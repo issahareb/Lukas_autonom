@@ -37,7 +37,7 @@
     "pino-http": "^10.5.0",
     "ssh2": "^1.17.0",
     "undici": "^8.10.0",
-    "ws": "^8.22.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",
