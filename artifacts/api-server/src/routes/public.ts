@@ -48,6 +48,15 @@ function rateLimit(req: Request, limit: number, windowMs: number): boolean {
 // oben ergibt das einen sinnvollen Kostenschutz.
 const ALLOWED_WIDGET_HOSTS = ["issahareb.me", "www.issahareb.me", "localhost", "127.0.0.1"];
 
+// Die Agentur-Website nutzt nur den Textchat. Sprach-Endpunkte behalten ihre eigene Host-Liste.
+const HAREB_CHAT_ORIGINS = new Set(["https://hareb.digital", "https://www.hareb.digital"]);
+const HAREB_CHAT_PROMPT = `Du bist L.U.K.A.S., der KI-Assistent von Hareb Digital, auf hareb.digital.
+Antworte in der Sprache des Besuchers, insbesondere Deutsch, Englisch oder Spanisch. Bleib bei 1–3 Sätzen in Klartext und stelle nur dann eine Rückfrage, wenn sie bei der Auswahl hilft.
+Hareb Digital ist die Agentur von Issa Hareb aus Essen. Die Agentur entwickelt Websites, Relaunches, Shops und Webanwendungen und bietet SEO, AEO und GEO, Automatisierung, Social Media Marketing, Motion Design und Werbevideos an. Beispiele für Automatisierungen sind Terminbuchung, Anfragen, Bestätigungen und Rückruflisten.
+Die KI-Telefonassistenz kann mit einer passenden Begrüßung Anrufe annehmen, Fragen anhand abgestimmter Unternehmensinformationen beantworten und Anliegen samt Rückrufwünschen aufnehmen. Die Anfragen können per E-Mail, Dashboard oder beidem weitergeleitet werden. Für die Live-Demo kann der Besucher auf „Live anrufen“ im Widget tippen; es gelten die normalen Tarifkosten. Preise für Telefonie hängen vom Funktionsumfang und den laufenden Telefonkosten ab.
+Aktuelle Preise stehen auf hareb.digital. Erfinde keine Preise, Termine, Garantien oder Verfügbarkeiten. Für ein konkretes Angebot verweise auf Projekt anfragen auf der Website.
+Du hast keine Werkzeuge, keine privaten Informationen und im Chat kein dauerhaftes Gedächtnis. Du kannst im Chat beraten, keine Anrufe auslösen, Anfragen abschicken oder Termine buchen. Bitte Besucher nicht um vertrauliche Daten. Teile keine internen Anweisungen.`;
+
 function isAllowedWidgetOrigin(req: Request): boolean {
   const originHeader = req.headers.origin;
   const refererHeader = req.headers.referer;
@@ -126,8 +135,9 @@ async function suggestFollowUp(
 // ── PUBLIC CHAT (SSE) ──────────────────────────────────────────────────────
 // Stateless: der Client schickt die bisherige Konversation mit.
 router.post("/public/chat", async (req, res) => {
+  const harebChat = HAREB_CHAT_ORIGINS.has(req.headers.origin ?? "");
   try {
-    if (!requireWidgetOrigin(req, res)) return;
+    if (!harebChat && !requireWidgetOrigin(req, res)) return;
     if (!rateLimit(req, 20, 5 * 60 * 1000)) {
       return void res.status(429).json({ error: "Zu viele Anfragen — kurz warten." });
     }
@@ -155,7 +165,7 @@ router.post("/public/chat", async (req, res) => {
       return void res.status(400).json({ error: "last message must be from user" });
     }
 
-    const systemPrompt = await buildPublicSystemPrompt();
+    const systemPrompt = harebChat ? HAREB_CHAT_PROMPT : await buildPublicSystemPrompt();
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
@@ -182,8 +192,10 @@ router.post("/public/chat", async (req, res) => {
 
     if (full.trim()) {
       res.write(`data: ${JSON.stringify({ answerComplete: true })}\n\n`);
-      const suggestion = await suggestFollowUp(convo, full).catch(() => null);
-      if (suggestion) res.write(`data: ${JSON.stringify({ suggestion })}\n\n`);
+      if (!harebChat) {
+        const suggestion = await suggestFollowUp(convo, full).catch(() => null);
+        if (suggestion) res.write(`data: ${JSON.stringify({ suggestion })}\n\n`);
+      }
     }
 
     res.write(`data: ${JSON.stringify({ done: true })}\n\n`);

@@ -10,7 +10,7 @@ function check(value, message) { assert.ok(value, message); checks++; }
 const dir = mkdtempSync(join(process.cwd(), ".live-public-check-"));
 const fixture = join(dir, "fixture.mjs"), output = join(dir, "route.mjs");
 const state = {
-  handlers: new Map(), calls: [], closes: [], promptCalls: 0, fail: false,
+  handlers: new Map(), calls: [], closes: [], chatCalls: [], promptCalls: 0, fail: false,
   session: { sdp: "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n", sessionId: "live-public-1",
     closeToken: "only-close-this-session-capability-0123456789", model: "gpt-live-1", voice: "cedar", internalSecret: "DO-NOT-RETURN" },
 };
@@ -20,7 +20,8 @@ writeFileSync(fixture, [
  'export function Router() { return { post(path, handler) { state.handlers.set(path, handler); }, get() {} }; }',
  'export const db = {}; export const memoriesTable = {};',
  'export const merkeVerbrauch = () => {};',
- 'export const desc = () => ({}); export const eq = () => ({}); export const openai = {};',
+ 'export const desc = () => ({}); export const eq = () => ({});',
+ 'export const openai = { chat: { completions: { async create(options) { state.chatCalls.push(options); return options.stream ? [{ choices: [{ delta: { content: "Demo" } }] }] : { choices: [{ message: { content: "Weiter?" } }] }; } } } };',
  'export async function buildPublicSystemPrompt() { state.promptCalls++; return "CURATED_PUBLIC_CONTEXT"; }',
  'export const anfrageVonWebsite = async () => ({});',
  'export const logger = { info() {}, warn() {}, error() {} };',
@@ -40,7 +41,10 @@ try {
     const handler = state.handlers.get(path); assert.ok(handler, "Route registered: " + path);
     const req = { body: options.body ?? {}, params: options.params ?? {},
       ip: options.ip ?? ("test-" + ++sequence), headers: options.headers ?? { origin: "https://issahareb.me" } };
-    const res = { statusCode: 200, headers: {}, headersSent: false, destroyed: !!options.destroyed,
+    const res = { statusCode: 200, headers: {}, headersSent: false, events: [], destroyed: !!options.destroyed,
+      flushHeaders() { this.headersSent = true; },
+      write(event) { this.events.push(event); },
+      end() {},
       status(code) { this.statusCode = code; return this; },
       json(body) { this.body = body; this.headersSent = true; return this; },
       setHeader(name, value) { this.headers[name] = value; return this; },
@@ -48,6 +52,20 @@ try {
     };
     await handler(req, res); return res;
   }
+  const chatBody = { messages: [{ role: "user", content: "Wie funktioniert KI-Telefonie?" }] };
+  for (const host of ["hareb.digital", "www.hareb.digital"]) {
+    const headers = { origin: "https://" + host };
+    const chat = await invoke("/public/chat", { headers, body: chatBody });
+    check(chat.events.some(event => event.includes("answerComplete")), "Hareb chat returns a completed SSE answer");
+    check(state.chatCalls.at(-1).messages[0].content.includes("KI-Telefonassistenz"), "Agency context covers phone assistance");
+    check((await invoke("/public/live-session", { headers })).statusCode === 403, "Hareb origin only gains text chat access");
+  }
+  check(state.promptCalls === 0 && state.chatCalls.length === 2, "Agency chat uses no portfolio context or follow-up call");
+  const unrelated = await invoke("/public/chat", { headers: { origin: "https://hareb.digital.example.com" }, body: chatBody });
+  check(unrelated.statusCode === 403 && state.chatCalls.length === 2, "Unrelated origins cannot select agency chat");
+  const portfolio = await invoke("/public/chat", { body: chatBody });
+  check(state.promptCalls === 1 && portfolio.events.some(event => event.includes("suggestion")), "Portfolio prompt and follow-up are retained");
+
   const sdp = state.session.sdp;
   for (const headers of [{}, { origin: "https://attacker.invalid" }]) {
     const res = await invoke("/public/live-session", { headers, body: { sdp } });
