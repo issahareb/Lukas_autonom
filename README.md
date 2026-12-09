@@ -1,7 +1,7 @@
 # L.U.K.A.S.
 
 Ein selbst gehosteter, zielgetriebener KI-Agent. Er hat ein dauerhaftes
-Gedächtnis, 34 Werkzeuge, ein Team von Subagenten, ein Dashboard zur Kontrolle
+Gedächtnis, 38 Werkzeuge, ein Team von Subagenten, ein Dashboard zur Kontrolle
 — und einen Kontrollpunkt aus Code, der entscheidet, was davon ohne Rückfrage
 laufen darf.
 
@@ -92,12 +92,15 @@ npm run dev
 **Prüfungen** (dieselben wie in CI):
 
 ```bash
-npm run typecheck         # tsc über alle Pakete, 44 check-*.mjs und 49 Frontend-Tests
-npm run test -w @workspace/lukas-ui   # nur die Frontend-Tests (49)
+npm run typecheck         # tsc über alle Pakete, 84 check-*.mjs, Bench-Prüfungen und 158 Frontend-Tests
+npm run test -w @workspace/lukas-ui   # nur die Frontend-Tests (158)
+npm run bench:vertrieb -w @workspace/api-server        # Vertriebs-Eval offline (Playbook deckt alle Szenarien)
+npm run bench:vertrieb:live -w @workspace/api-server   # echte Verkaufsgespräche + Richter, braucht OPENAI_API_KEY
 ```
 
 **Deployment:** Railway baut aus `main`. `start:deploy` führt vor dem Start
-`db:push` aus, Schemaänderungen gehen also von selbst mit. Schlägt es fehl,
+`db:deploy` aus (versionierte Migrationen aus `lib/db/migrations`),
+Schemaänderungen gehen also von selbst mit. Schlägt es fehl,
 startet der Server **nicht** — ein Server auf einem Schema, das er nicht kennt,
 scheitert sonst später und an unklarer Stelle.
 
@@ -209,13 +212,14 @@ eines mit bekannten Lücken.
   wachsen**. Eine neue Route ohne Spec-Eintrag macht die Prüfung rot. Die Lücke
   ist damit nicht geschlossen, aber sie kann sich nicht mehr vergrößern.
 
-- **Das Dashboard ist nur an den kritischen Stellen geprüft.** 49 Tests
+- **Das Dashboard ist nur an den kritischen Stellen geprüft.** 158 Tests
   (vitest + Testing Library, `npm run test -w @workspace/lukas-ui`) decken die
   Wege ab, an denen ein Fehler etwas auslöst statt nur schlecht auszusehen:
   Freigabe erteilen und ablehnen (richtige ID, richtiges Verb, Token dabei,
   abgelaufene Freigabe ohne Tasten), auf eine Meldung antworten, die
   Kennzahlen, der Block „Wartet auf dich" auf der Startseite, und dass die
-  Zugangs-Seite nie einen Wert anzeigt. Chat, Studio, Gedächtnis und Gehirn haben keine Tests.
+  Zugangs-Seite nie einen Wert anzeigt, Chatverlauf, Stream und Antwortbewertung,
+  Gehirn-Modell und Telefon. Studio und Gedächtnis haben keine Tests.
 
 **Fachlich**
 

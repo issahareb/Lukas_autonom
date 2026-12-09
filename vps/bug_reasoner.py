@@ -11,8 +11,11 @@ SAFETY MODEL:
   - Other patches are auto-applied if Claude marks them auto_apply_safe=true,
     file passes ast.parse after change, with backup. Otherwise: proposed.
   - Proposals stored in bug_findings.jsonl, accept via Telegram /apply <fid>.
+  - Every patch (applied or proposed) is written as a git-apply diff to
+    bug_patches/ so it can go back into the repository; BUG_AUTO_APPLY=0
+    turns auto-apply off entirely.
 """
-import os, sys, json, re, time, hashlib, shutil, subprocess, ast, traceback
+import os, sys, json, re, time, hashlib, shutil, subprocess, ast, traceback, difflib
 from pathlib import Path
 from datetime import datetime
 
@@ -24,6 +27,14 @@ STATE = BASE / "bug_reasoner_state.json"
 FINDINGS = BASE / "bug_findings.jsonl"
 LOG = BASE / "bug_reasoner.log"
 
+# Patches landen als Diff hier — der Weg zurueck ins Repository. Ein Patch,
+# der nur auf dem Server steht, ist beim naechsten Deploy still wieder weg
+# (oder der Server weicht unbemerkt vom Repo ab). Aus dem Repo-Wurzelordner:
+#   git apply bug_patches/<fid>_<datei>.diff
+PATCH_DIR = BASE / "bug_patches"
+REPO_PREFIX = os.environ.get("BUG_REPO_PREFIX", "vps")
+# 0 = nur vorschlagen, nie selbst anwenden (auch "sichere" Patches).
+AUTO_APPLY = os.environ.get("BUG_AUTO_APPLY", "1") != "0"
 SCAN_INTERVAL_S = int(os.environ.get("BUG_SCAN_INTERVAL_S", 30 * 60))
 WINDOW_S = int(os.environ.get("BUG_SCAN_WINDOW_S", 30 * 60))
 
@@ -267,6 +278,40 @@ Rules:
                 "severity": finding['severity']}
 
 
+def write_diff(fid: str, file: str, old_src: str, new_src: str) -> str:
+    """Patch als git-apply-faehigen Diff ablegen; Pfad relativ zum Repo."""
+    try:
+        rel = Path(file).resolve().relative_to(BASE.resolve()).as_posix()
+    except ValueError:
+        rel = Path(file).name
+    repo_path = f"{REPO_PREFIX}/{rel}" if REPO_PREFIX else rel
+    diff = "".join(difflib.unified_diff(
+        old_src.splitlines(keepends=True), new_src.splitlines(keepends=True),
+        fromfile=f"a/{repo_path}", tofile=f"b/{repo_path}",
+    ))
+    PATCH_DIR.mkdir(parents=True, exist_ok=True)
+    out = PATCH_DIR / f"{fid}_{Path(file).name}.diff"
+    out.write_text(diff)
+    return str(out)
+
+
+def preview_patch(patch: dict):
+    """Wie apply_patch, aber ohne zu schreiben: (neuer Quelltext, alter) oder Grund."""
+    file = patch.get("file", "")
+    find = patch.get("find", "")
+    replace = patch.get("replace", "")
+    if not file or not find or replace is None:
+        return None, None, "patch fields missing"
+    p = Path(file)
+    if not p.exists():
+        return None, None, "file not found"
+    src = p.read_text()
+    cnt = src.count(find)
+    if cnt != 1:
+        return None, None, "find-string not in file" if cnt == 0 else f"find-string matches {cnt}x (not unique)"
+    return src.replace(find, replace, 1), src, None
+
+
 def apply_patch(patch: dict) -> dict:
     file = patch.get("file", "")
     find = patch.get("find", "")
@@ -313,6 +358,8 @@ def format_alert(service, finding, diag, applied, proposed, fid):
         out += ["", f"✅ <b>{len(applied)} Patch(es) AUTOMATISCH angewandt:</b>"]
         for ap in applied:
             out.append(f"  • <code>{Path(ap['file']).name}</code> — {ap.get('reason','')[:140]}")
+        out += ["", "⚠️ Nur auf dem Server geändert. Ins Repo übernehmen, sonst ist es beim nächsten Deploy weg:"]
+        out += [f"  <code>git apply {ap['diff']}</code>" for ap in applied if ap.get("diff")]
     if proposed:
         out += ["", f"📝 <b>{len(proposed)} Patch(es) zur FREIGABE:</b>"]
         for pp in proposed:
@@ -332,10 +379,14 @@ def process_finding(service, finding, state):
     diag = ask_claude_for_patch(service, finding)
     applied, proposed = [], []
     for p in diag.get("patches", []) or []:
+        # Jeder Patch bekommt seinen Diff — angewandt oder nur vorgeschlagen.
+        neu, alt, _grund = preview_patch(p)
+        if neu is not None:
+            p = {**p, "diff": write_diff(fid, p["file"], alt, neu)}
         if is_protected(p.get("file", "")):
             proposed.append(p)
             continue
-        if diag.get("auto_apply_safe"):
+        if AUTO_APPLY and diag.get("auto_apply_safe"):
             res = apply_patch(p)
             if res.get("applied"):
                 applied.append({**p, "backup": res["backup"]})

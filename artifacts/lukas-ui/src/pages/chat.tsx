@@ -10,7 +10,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
-  Check, Copy, Plus, Trash2, ArrowUp, MessageSquare, Loader2, ArrowLeft, Search,
+  Check, Copy, Plus, Trash2, ThumbsUp, ThumbsDown, ArrowUp, MessageSquare, Loader2, ArrowLeft, Search,
   Paperclip, X, FileText, Film, ImageIcon, File as FileIcon, ArrowDown, Square, Menu, SquarePen, AudioLines, MicOff,
 } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -87,6 +87,7 @@ function Bubble({
   wartet,
   copyText,
   expression = "neutral",
+  onBewerten,
   children,
 }: {
   own: boolean;
@@ -94,8 +95,16 @@ function Bubble({
   wartet?: boolean;
   copyText?: string;
   expression?: Expression;
+  onBewerten?: (gut: boolean, notiz: string) => Promise<boolean>;
   children: React.ReactNode;
 }) {
+  const [bewertet, setBewertet] = useState<"gut" | "schlecht" | null>(null);
+  async function bewerte(gut: boolean) {
+    if (!onBewerten || bewertet) return;
+    // Bei "runter" ein Satz, was nicht stimmte — genau der landet als Korrektur in Lukas' Prompt.
+    const notiz = gut ? "" : window.prompt("Was war nicht gut? (ein Satz reicht, optional)") ?? "";
+    if (await onBewerten(gut, notiz)) setBewertet(gut ? "gut" : "schlecht");
+  }
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   useEffect(() => {
@@ -128,7 +137,13 @@ function Bubble({
           {wartet && <Loader2 className="w-3 h-3 animate-spin" />}
           <span>{own ? "Du" : "Lukas"}</span><span aria-hidden="true">·</span>{zeit}
           {copyText && <button type="button" className="chat-copy" onClick={copy} aria-label={copied ? "Kopiert" : "Nachricht kopieren"}>{copied ? <Check size={13} /> : <Copy size={13} />}<span>{copied ? "Kopiert" : "Kopieren"}</span></button>}
-          <span role="status">{copyError ? "Kopieren fehlgeschlagen" : ""}</span>
+          {onBewerten && (
+            <span className="chat-feedback">
+              <button type="button" className="chat-copy" onClick={() => bewerte(true)} disabled={bewertet !== null} aria-pressed={bewertet === "gut"} aria-label="Gute Antwort"><ThumbsUp size={13} /></button>
+              <button type="button" className="chat-copy" onClick={() => bewerte(false)} disabled={bewertet !== null} aria-pressed={bewertet === "schlecht"} aria-label="Schlechte Antwort"><ThumbsDown size={13} /></button>
+            </span>
+          )}
+          <span role="status">{copyError ? "Kopieren fehlgeschlagen" : bewertet ? "Danke, ist notiert" : ""}</span>
         </div>
       )}
     </div>
@@ -390,6 +405,20 @@ export default function Chat() {
   const authHeaders = (): Record<string, string> => {
     const token = localStorage.getItem("lukas_token");
     return token ? { Authorization: `Bearer ${token}` } : {};
+  };
+
+  const bewerteAntwort = async (messageId: number, gut: boolean, notiz: string): Promise<boolean> => {
+    if (!activeId) return false;
+    try {
+      const res = await fetch(`${BASE}/api/anthropic/conversations/${activeId}/messages/${messageId}/feedback`, {
+        method: "POST",
+        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({ gut, notiz }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
   };
 
   const handleFiles = async (files: FileList | null) => {
@@ -729,7 +758,8 @@ export default function Chat() {
                       return (
                         <Fragment key={m.id}>
                         {(index === 0 || new Date(m.createdAt).toDateString() !== new Date(allMessages[index - 1].createdAt).toDateString()) && <div className="chat-date-divider"><span>{relativeDay(m.createdAt)}</span></div>}
-                        <Bubble own={own} zeit={chatTime(m.createdAt)} copyText={m.content} expression={expressionFromSteps(steps)}>
+                        <Bubble own={own} zeit={chatTime(m.createdAt)} copyText={m.content} expression={expressionFromSteps(steps)}
+                          onBewerten={!own && typeof m.id === "number" && activeId ? (gut, notiz) => bewerteAntwort(m.id as number, gut, notiz) : undefined}>
                           {own ? <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">{renderWithLinks(m.content)}</div> : <ChatContent text={m.content} />}
                           {files.length > 0 && (
                             <div className="mt-3 flex flex-wrap gap-2">

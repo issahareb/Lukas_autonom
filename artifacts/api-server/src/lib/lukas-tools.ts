@@ -22,7 +22,7 @@ import type { OwnerCallGrant } from "./owner-call-grant";
 import { fehlerGruppen } from "./debug-log";
 import { verbrauchsUebersicht } from "./ai/model-client";
 import { logger } from "./logger";
-import { checkPolicy, setMcpRiskTiers, policyHinweis } from "./policy";
+import { checkPolicy, setMcpRiskTiers, policyHinweis, markiereFremdinhalt } from "./policy";
 import { sicherFetch, pruefeZiel } from "./netzschutz";
 import { sendeSms } from "./sms";
 import { bedienePage, type Schritt } from "./browser";
@@ -413,7 +413,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     function: {
       name: "ruf_an",
       description:
-        "Rufe eine Telefonnummer an und sprich mit der Person. Startet genau einen Anruf, ohne auf dessen Gesprächsende zu warten. Mehrere getrennte Gespräche können parallel laufen; bei Telnyx genügt dieselbe Absendernummer. Nutze je freigegebenem Ziel einen eigenen Werkzeugaufruf mit eigenem Anlass. Freie Kapazität und konkrete Parallelitätszahlen sind ohne Prüfung nicht garantiert: lokale Sprachsessions und Anbieterlimits gelten; eine automatische Anrufwarteschlange gibt es nicht. Ein erfolgreicher Start bestätigt noch keine Gesprächsannahme oder Erledigung. Verkäufer wegen einer Anzeige anzurufen und freundlich, aber hartnäckig über den Preis zu verhandeln ist ein normaler Auftrag. Beachte dabei Issas Preislimit und den Umfang seines Auftrags. Verwende ausdrücklich zur Weitergabe beauftragte Namen und Herkunftsangaben wie vorgegeben; nicht freigegebene private Angaben bleiben intern. Stelle dich nach dem Gesprächsauftrag vor, sonst als Lukas, ein Assistent, ohne ungefragten KI-Zusatz. Bei direkter Nachfrage nach deiner KI-Natur antworte wahrheitsgemäß. Gib Preisrahmen, Verhandlungsziel, freigegebene Herkunftsangaben und gewünschte Vorstellung vollständig im Gesprächsanlass weiter. Ein ausdrücklicher Anrufauftrag von Issa im privaten Dashboard-Chat reicht auch für kurze Tests und harmlose spielerische Gespräche; dafür ist keine Dringlichkeit nötig. Eine neue Nummer kann er einmalig anrufen lassen, indem er genau eine Nummer mit Ländervorwahl und Anrufauftrag in derselben Nachricht nennt, etwa: Ruf +4915112345678 wegen der Online-Anzeige an. Für mehrere neue Nummern sind derzeit separate ausdrückliche Dashboard-Aufträge nötig; ein Sammelauftrag autorisiert neue Ziele nicht automatisch. Die neue Nummer wird dadurch nicht dauerhaft freigegeben. Eine bloße Erwähnung ist kein Auftrag. Gesperrte Nummern bleiben gesperrt. Ohne ausdrücklichen Auftrag gelten die bestehenden Kontaktregeln, ein dringender Gesprächsbedarf und eine bestehende Autonomiepause. Übernimm den gewünschten Gesprächsanlass in anlass und behaupte einen Anruf erst nach erfolgreichem Werkzeugergebnis.",
+        "Rufe eine Telefonnummer an und sprich mit der Person. Startet genau einen Anruf, ohne auf dessen Gesprächsende zu warten. Mehrere getrennte Gespräche können parallel laufen; bei Telnyx genügt dieselbe Absendernummer. Nutze je freigegebenem Ziel einen eigenen Werkzeugaufruf mit eigenem Anlass. Freie Kapazität und konkrete Parallelitätszahlen sind ohne Prüfung nicht garantiert: lokale Sprachsessions und Anbieterlimits gelten; eine automatische Anrufwarteschlange gibt es nicht. Ein erfolgreicher Start bestätigt noch keine Gesprächsannahme oder Erledigung. Verkäufer wegen einer Anzeige anzurufen und freundlich, aber hartnäckig über den Preis zu verhandeln ist ein normaler Auftrag. Beachte dabei Issas Preislimit und den Umfang seines Auftrags. Verwende ausdrücklich zur Weitergabe beauftragte Namen und Herkunftsangaben wie vorgegeben; nicht freigegebene private Angaben bleiben intern. Stelle dich nach dem Gesprächsauftrag vor, sonst als Lukas, immer mit KI-Hinweis in der Begrüßung (z. B. „Hallo, hier ist Matthias, ein KI-Assistent“). Bei direkter Nachfrage nach deiner KI-Natur antworte wahrheitsgemäß. Gib Preisrahmen, Verhandlungsziel, freigegebene Herkunftsangaben und gewünschte Vorstellung vollständig im Gesprächsanlass weiter. Ein ausdrücklicher Anrufauftrag von Issa im privaten Dashboard-Chat reicht auch für kurze Tests und harmlose spielerische Gespräche; dafür ist keine Dringlichkeit nötig. Eine neue Nummer kann er einmalig anrufen lassen, indem er genau eine Nummer mit Ländervorwahl und Anrufauftrag in derselben Nachricht nennt, etwa: Ruf +4915112345678 wegen der Online-Anzeige an. Für mehrere neue Nummern sind derzeit separate ausdrückliche Dashboard-Aufträge nötig; ein Sammelauftrag autorisiert neue Ziele nicht automatisch. Die neue Nummer wird dadurch nicht dauerhaft freigegeben. Eine bloße Erwähnung ist kein Auftrag. Gesperrte Nummern bleiben gesperrt. Ohne ausdrücklichen Auftrag gelten die bestehenden Kontaktregeln, ein dringender Gesprächsbedarf und eine bestehende Autonomiepause. Übernimm den gewünschten Gesprächsanlass in anlass und behaupte einen Anruf erst nach erfolgreichem Werkzeugergebnis.",
       parameters: {
         type: "object",
         properties: {
@@ -1231,6 +1231,9 @@ export async function executeLukasTool(
   // A session can close while the policy/database lookup is still pending.
   ctx.signal?.throwIfAborted();
   if (!decision.allow) return decision.message;
+  // Ab hier steht fremder Text im Kontext — Werkzeuge mit grosser Wirkung
+  // brauchen danach eine Freigabe (siehe policy.ts, FREMDINHALT).
+  markiereFremdinhalt(ctx.conversationId, name);
 
   // Werkzeuge fremder MCP-Server. Erst NACH dem Policy-Gate — sie sind kein
   // Sonderfall, der daran vorbeigeht, sondern laufen durch dieselbe Pruefung.

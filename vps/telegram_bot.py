@@ -250,7 +250,7 @@ def claude_respond(user_message):
     for iteration in range(MAX_ROUNDS):
         try:
             body = {
-                "model": "claude-sonnet-4-20250514",
+                "model": os.environ.get("TELEGRAM_BOT_MODEL", "claude-sonnet-5-5"),
                 "max_tokens": 2048,
                 "system": system,
                 "messages": messages,

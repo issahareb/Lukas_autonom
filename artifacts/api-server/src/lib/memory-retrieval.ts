@@ -148,6 +148,29 @@ async function archiveCandidates(query: string) {
 }
 
 /*
+ * ALTE ERINNERUNGEN PER STICHWORT.
+ *
+ * Bewertet wurden nur die neuesten 500 Erinnerungen. Was Issa vor einem Jahr
+ * erzaehlt hat, kam nur noch zurueck, wenn der Graph zufaellig einen Einstieg
+ * fand — sonst war es praktisch vergessen, obwohl es in der Tabelle stand.
+ *
+ * Jetzt kommen zusaetzlich alle Erinnerungen in die Bewertung, die ein Wort
+ * der Frage enthalten, egal wie alt. Der Trigramm-Index (Migration 0015) macht
+ * das ILIKE schnell; ohne Index ist es langsamer, aber nicht falsch.
+ */
+async function memoryCandidates(query: string) {
+  const words = queryWords(query);
+  if (words.length === 0) return [];
+  const terms = [...new Set([...projekteImText(query).flatMap(p => p.aliases), ...words])].slice(0, 12);
+  return db
+    .select()
+    .from(memoriesTable)
+    .where(or(...terms.map((word) => ilike(memoriesTable.content, `%${word}%`))))
+    .orderBy(desc(memoriesTable.importance), desc(memoriesTable.createdAt))
+    .limit(150);
+}
+
+/*
  * Wie viele Zeilen die bewertete Suche durchgeht.
  *
  * "breit" ist der alte Weg: alles laden, in JavaScript bewerten. Er bleibt
@@ -174,14 +197,18 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   const gezielt = graph.einstieg.length > 0;
   const budget = gezielt ? ENG : BREIT;
 
-  const [memories, claims, episodes, archive, graphMemories, graphEpisoden] = await Promise.all([
+  const [neuesteMemories, claims, episodes, archive, graphMemories, graphEpisoden, stichwortMemories] = await Promise.all([
     db.select().from(memoriesTable).orderBy(desc(memoriesTable.createdAt)).limit(budget.memories),
     db.select().from(claimsTable).orderBy(desc(claimsTable.observedAt)).limit(budget.claims),
     db.select().from(episodesTable).orderBy(desc(episodesTable.startedAt)).limit(budget.episodes),
     archiveCandidates(q),
     gezielt ? erinnerungenZuKnoten(graph.einstieg, 8) : Promise.resolve([]),
     gezielt ? episodenZuIds(graph.episodenIds, 3) : Promise.resolve([]),
+    memoryCandidates(q),
   ]);
+  // Neueste plus alle Stichworttreffer, ohne Doppelte — siehe memoryCandidates.
+  const gesehen = new Set(neuesteMemories.map((m) => m.id));
+  const memories = [...neuesteMemories, ...stichwortMemories.filter((m) => !gesehen.has(m.id))];
 
   const queryVec = (await embed([q]))?.[0] ?? null;
 

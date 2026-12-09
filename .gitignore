@@ -60,6 +60,7 @@ __pycache__/
 .consent-check-*/
 .higgsfield-check-*/
 .sse-check-*/
+.check-vertrieb-*/
 .memory-check-*/
 .mcp-check-*/
 .schleife-check-*/
@@ -78,3 +79,11 @@ __pycache__/
 # Private case study responses and provider evidence exports
 case-study-results/
 .env.*
+.check-prompt-wahrheit-*/
+.check-erfolgsbeleg-*/
+.vertrieb-eval-*/
+.auftrag-check-*/
+.entdopp-check-*/
+.ghbuendel-check-*/
+.gefuehl-check*/
+.lern-check-*/

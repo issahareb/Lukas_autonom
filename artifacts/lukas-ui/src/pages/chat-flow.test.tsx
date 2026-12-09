@@ -54,6 +54,20 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     expect(await screen.findByRole('textbox',{name:'Nachricht an Lukas'})).toHaveValue('Text zur Datei');
     expect(sent).toHaveLength(0);
   });
+  it('schickt Issas Daumen runter samt Notiz an genau diese Antwort',async()=>{
+    state.messages=[{id:7,role:'user',content:'Was kostet ein Shop?',createdAt:new Date().toISOString()},{id:8,role:'assistant',content:'Ab 990 Euro.',createdAt:new Date().toISOString()}];
+    const posts:{url:string;body:string}[]=[];
+    vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{if(String(url).endsWith('/feedback')){posts.push({url:String(url),body:String(init?.body)});return new Response(null,{status:204});}return Response.json([]);}));
+    vi.stubGlobal('prompt',vi.fn(()=>'Shop kostet 1490'));
+    const user=userEvent.setup();render(<Chat/>);
+    await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));
+    expect(screen.getAllByRole('button',{name:'Schlechte Antwort'})).toHaveLength(1);
+    await user.click(screen.getByRole('button',{name:'Schlechte Antwort'}));
+    await waitFor(()=>expect(posts).toHaveLength(1));
+    expect(posts[0].url).toBe('/api/anthropic/conversations/51/messages/8/feedback');
+    expect(JSON.parse(posts[0].body)).toEqual({gut:false,notiz:'Shop kostet 1490'});
+    expect(screen.getByRole('button',{name:'Gute Antwort'})).toBeDisabled();
+  });
   it('erhält getrennte Entwürfe beim Gesprächswechsel',async()=>{
     const user=userEvent.setup();render(<Chat/>);
     await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));

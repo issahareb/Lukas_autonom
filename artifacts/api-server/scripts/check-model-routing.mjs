@@ -53,6 +53,9 @@ try {
   equal("Textanhang plus Werkzeugbild nutzt Vision", routeLukasModel({ userText: "weiter", hasAttachments: true, attachmentKinds: ["text", "image"] }).profile, "vision");
   equal("Neues Danke bleibt billig", routeLukasModel({ userText: "Danke!", previousUserText: "Analysiere unsere Strategie" }).profile, "fast");
   equal("Text braucht keine Vision", routeLukasModel({ userText: "Fasse das kurz zusammen", hasAttachments: true, attachmentKinds: ["text"] }).profile, "fast");
+  equal("Mail an Dritte nicht auf dem kleinsten Modell", routeLukasModel({ userText: "Schreib Herrn Krause eine Mail, dass es Donnerstag wird" }).profile, "general");
+  equal("Anruf nicht auf dem kleinsten Modell", routeLukasModel({ userText: "Ruf die Werkstatt an" }).profile, "general");
+  equal("Nach email_send keine Billigrunde", routeLukasModel({ userText: "ok", usedTools: ["email_send"] }).profile, "general");
   equal("Bild bleibt sichtbar", routeLukasModel({ userText: "Was siehst du?", attachmentKinds: ["image"] }).profile, "vision");
   equal("Langer Code", routeLukasModel({ userText: "const x = 1;\n".repeat(1500) }).profile, "long_context");
   process.env.LUKAS_PUBLIC_MODEL = "public-only";
@@ -156,6 +159,7 @@ try {
         contents: [
           'const MCP_TOOL_PREFIX = "mcp__";',
           'const checkPolicy = (...args) => globalThis.__abortPolicy(...args);',
+          'const markiereFremdinhalt = () => {};',
           'const executeCommand = (...args) => globalThis.__abortExecute(...args);',
           source.slice(start, end + 3),
         ].join("\n"), loader: "ts", resolveDir: process.cwd(),

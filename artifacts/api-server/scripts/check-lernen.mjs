@@ -44,11 +44,11 @@ writeFileSync(
 globalThis.__eingefuegt = [];
 export const erfahrungenTable = new Proxy({}, { get: (_t, k) => String(k) });
 export const and = () => ({}); export const eq = () => ({});
-export const gte = () => ({}); export const desc = () => ({});
+export const gte = () => ({}); export const desc = () => ({}); export const ne = () => ({});
 export const db = {
   select: () => ({
     from: () => ({
-      where: () => ({ limit: async () => globalThis.__zeilen }),
+      where: () => ({ limit: async () => globalThis.__zeilen, orderBy: () => ({ limit: async () => globalThis.__korrekturen ?? [] }) }),
       orderBy: () => ({ limit: async () => globalThis.__zeilen }),
     }),
   }),
@@ -71,7 +71,7 @@ await build({
   logLevel: "silent",
 });
 
-const { kontextAus, istMisserfolg, merkeErfahrung, schlechteLehren, lehrenText, bisherGescheitert } =
+const { kontextAus, istMisserfolg, merkeErfahrung, schlechteLehren, lehrenText, bisherGescheitert, merkeBewertung, issasKorrekturenText } =
   await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
@@ -230,7 +230,21 @@ const stand = await bisherGescheitert("browser_do", { sitzung: "higgsfield" });
 pruefe("die gezielte Frage zählt mit", stand.versuche === 2 && stand.gelungen === 0);
 pruefe("und nennt den Grund", stand.grund === "Cookie-Banner im Weg");
 
+// ── Issas Daumen ──────────────────────────────────────────────────────────
+globalThis.__eingefuegt = [];
+await merkeBewertung({ conversationId: 3, messageId: 41, gut: false, notiz: "  Zu lang,\n  und der Preis war falsch " });
+const bewertung = globalThis.__eingefuegt[0];
+pruefe("die Bewertung wird als 'antwort' abgelegt", bewertung?.werkzeug === "antwort" && bewertung.gelungen === false);
+pruefe("die Notiz wird gesaeubert", bewertung?.grund === "Zu lang, und der Preis war falsch");
+pruefe("ohne Korrekturen kein Block", (await issasKorrekturenText()) === "");
+globalThis.__korrekturen = [{ grund: "Zu lang, und der Preis war falsch", createdAt: new Date("2026-12-01") }];
+const korrektur = await issasKorrekturenText();
+pruefe("die Korrektur steht im Prompt-Block", korrektur.includes("Preis war falsch") && korrektur.includes("ISSAS KORREKTUREN"));
+globalThis.__zeilen = [];
+pruefe("und kommt ueber lehrenText im Prompt an", (await lehrenText()).includes("Preis war falsch"));
+globalThis.__korrekturen = [];
+
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — Lernen: Ausgänge werden gemerkt, gleiche Dinge fallen zusammen, ab drei Fehlschlägen steht der Grund im Prompt.",
+  "OK — Lernen: Ausgänge werden gemerkt, gleiche Dinge fallen zusammen, ab drei Fehlschlägen steht der Grund im Prompt, Issas Daumen-runter-Notizen auch.",
 );

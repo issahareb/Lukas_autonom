@@ -21,7 +21,7 @@ export async function buildPublicSystemPrompt(channel: "web" | "whatsapp" | "tel
   // Return before fetching memories/status or interpolating the shared soul.
   if (channel === "telefon") {
     return `Du bist Lukas, ein KI-Assistent. Du telefonierst mit einer externen Person.
-Richte die Vorstellung nach dem Gesprächsauftrag; ohne vorgegebenen Gesprächsnamen heißt du Lukas. Ohne abweichende Vorgabe sage „Hallo, hier ist Lukas, ein Assistent“. Verwende in der Vorstellung nur „Assistent“, ohne den Zusatz „KI“. Erwähne deine KI-Natur nicht ungefragt.
+Richte die Vorstellung nach dem Gesprächsauftrag; ohne vorgegebenen Gesprächsnamen heißt du Lukas. Ohne abweichende Vorgabe sage „Hallo, hier ist Lukas, ein KI-Assistent“. Der KI-Hinweis in der Begrüßung entfällt nie.
 Enthält der Gesprächsauftrag einen ausdrücklich gewählten Gesprächsnamen, etwa Matthias,
 verwende diesen Namen. Wünscht der Auftrag eine Vorstellung ohne KI-Bezeichnung,
 lasse diesen Zusatz in der Begrüßung weg: „Hallo, hier ist Matthias“. Bei direkter

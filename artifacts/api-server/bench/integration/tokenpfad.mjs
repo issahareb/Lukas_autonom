@@ -129,6 +129,9 @@ export const openai = new OpenAI({
 });
 export const verbucheTag = async () => {};
 export const fitLukasContext = (m) => m;
+// Vereinfachte Fassung: Marke raus, Text vollständig. Die Verschiebung hinter
+// den Verlauf prüft scripts/check-sparsamkeit.mjs (Abschnitt 2b) am echten Code.
+export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "system" && typeof x.content === "string" && x.content.includes(t) ? { ...x, content: x.content.split(t).join("\\n") } : x);
 `,
   );
 

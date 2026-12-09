@@ -71,7 +71,7 @@ export const mitVerbrauchsAuftrag=(_q,_id,fn)=>fn();
   }};`,
   'owner-call-grant': 'export const ownerCallGrantFromMessage=()=>undefined;',
   'bildablage': 'export const nimmBilder=()=>[]; export const entwerteAlteBilder=()=>{}; export const BILD_MARKE="";',
-  'lernen': 'export const merkeErfahrung=()=>{};',
+  'lernen': 'export const merkeErfahrung=()=>{}; export const merkeBewertung=async()=>{};',
   'emotion-engine': 'export const fuehleWerkzeug=()=>{};',
   'reflection': 'export const maybeReflect=()=>{};',
   'system-prompt': `import {waehleLukasPrompt} from ${JSON.stringify(resolve('src/lib/lukas-prompt-auswahl.ts'))};

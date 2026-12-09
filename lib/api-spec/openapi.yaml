@@ -70,7 +70,7 @@ paths:
                   id: { type: string }
                   status: { type: string, const: storniert }
         "401": { description: Owner authentication required }
-        "409": { description: Missing plan, dispatch already started or storage unavailable; not cancelled }
+        "409": { description: "Missing plan, dispatch already started or storage unavailable; not cancelled" }
   /public/website-events:
     post:
       operationId: ingestWebsiteEvents
@@ -1536,6 +1536,41 @@ paths:
           description: SSE stream of assistant response chunks
           content:
             text/event-stream: {}
+  /anthropic/conversations/{id}/messages/{messageId}/feedback:
+    post:
+      operationId: rateAnthropicMessage
+      tags: [anthropic]
+      summary: Rate one of Lukas' answers (thumbs up/down with optional note)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [gut]
+              properties:
+                gut:
+                  type: boolean
+                notiz:
+                  type: string
+      responses:
+        "204":
+          description: Rating stored
+        "400":
+          description: Invalid input
+        "404":
+          description: Answer not found in this conversation
 
   # ── TRADES (VPS trading system) ──────────────────────────────────────────
   /trades:
