@@ -193,6 +193,54 @@ function hostStufe(): RiskTier {
 export const DEFAULT_RISK: RiskTier = "R2";
 
 /*
+ * FREMDINHALT IM ZUG — die Antwort auf "eine Webseite sagt: fuehr X auf dem
+ * Server aus".
+ *
+ * Issa hat entschieden, dass Lukas auf dem Host ohne Freigabe arbeitet (R1),
+ * und dabei bleibt es. Diese Entscheidung setzt aber voraus, dass der Befehl
+ * von Lukas kommt — nicht aus einer Seite, die er gerade gelesen hat. Bisher
+ * war nur ein Link aus einer Mail als fremd markiert; Suchergebnisse, Seiten,
+ * Postfachinhalte und fremde MCP-Werkzeuge gelangten ungeprueft in denselben
+ * Kontext, aus dem dann execute_on_host lief.
+ *
+ * Jetzt merkt sich die Policy pro Unterhaltung, WANN zuletzt fremder Inhalt
+ * gelesen wurde. Innerhalb von FREMD_MINUTEN danach steigen die Werkzeuge mit
+ * grosser Wirkung auf R2. Issa kann im Chat mit "ja" zustimmen (darfImChat-
+ * Zustimmen) oder im Dashboard freigeben. Ohne fremden Inhalt aendert sich
+ * nichts — der Normalbetrieb bleibt so frei wie bisher.
+ */
+// 0 schaltet die Regel ab (Date.now() - t < 0 ist nie wahr).
+const FREMD_MINUTEN = Number(process.env.LUKAS_FREMDINHALT_MINUTEN ?? 30);
+export const FREMDINHALT_QUELLEN = new Set([
+  "web_search", "fetch_url", "browse_page", "browser_do", "email_search", "email_read",
+  "lese_anfragen", "get_moltbook_activity", "ask_subagent", "mcp_call",
+]);
+export const FREMDINHALT_ZIELE = new Set([
+  "execute_on_host", "execute_command", "ruf_an", "plane_rueckruf", "propose_code_change", "create_subagent",
+]);
+const fremdinhaltSeit = new Map<string, number>();
+const zugSchluessel = (conversationId?: number | null) => conversationId === undefined || conversationId === null ? "ohne-unterhaltung" : String(conversationId);
+
+export function istFremdinhaltQuelle(tool: string): boolean {
+  return FREMDINHALT_QUELLEN.has(tool) || tool.startsWith("mcp__");
+}
+
+export function markiereFremdinhalt(conversationId: number | null | undefined, tool: string): void {
+  if (!istFremdinhaltQuelle(tool)) return;
+  fremdinhaltSeit.set(zugSchluessel(conversationId), Date.now());
+  if (fremdinhaltSeit.size > 2000) {
+    const grenze = Date.now() - FREMD_MINUTEN * 60_000;
+    for (const [k, t] of fremdinhaltSeit) if (t < grenze) fremdinhaltSeit.delete(k);
+  }
+}
+
+export function hatFremdinhalt(conversationId?: number | null): boolean {
+  const t = fremdinhaltSeit.get(zugSchluessel(conversationId));
+  return t !== undefined && Date.now() - t < FREMD_MINUTEN * 60_000;
+}
+
+
+/*
  * Risikostufen der angebundenen MCP-Server, nach Kuerzel.
  *
  * riskFor() muss synchron bleiben — es sitzt im heissen Pfad jedes
@@ -217,7 +265,16 @@ export function setMcpRiskTiers(servers: Array<{ slug: string; riskTier: string 
   }
 }
 
-export function riskFor(tool: string): RiskTier {
+export function riskFor(tool: string, _input: Record<string, unknown> = {}, conversationId?: number | null): RiskTier {
+  const basis = basisStufe(tool);
+  if (conversationId !== undefined && FREMDINHALT_ZIELE.has(tool) && basis === "R1" && hatFremdinhalt(conversationId)) {
+    // execute_command im isolierten Container sieht keine Secrets — dort reicht R1.
+    if (tool !== "execute_command" || !isIsolatedBackend()) return "R2";
+  }
+  return basis;
+}
+
+function basisStufe(tool: string): RiskTier {
   /*
    * Werkzeuge fremder MCP-Server. Was ein Server unter "create_event" oder
    * "send_message" wirklich tut, wissen wir nicht — die Beschreibung stammt
@@ -360,7 +417,8 @@ const CONSENT_TOOLS = new Set(["email_send"]);
  * R3 bleibt ausgeschlossen; das prueft die Bedingung unten, nicht diese Liste.
  */
 function darfImChatZustimmen(tool: string): boolean {
-  return CONSENT_TOOLS.has(tool) || tool === "mcp_call" || tool.startsWith("mcp__");
+  // FREMDINHALT_ZIELE stehen nur nach fremdem Inhalt auf R2 — dann reicht Issas "ja" im Chat.
+  return CONSENT_TOOLS.has(tool) || FREMDINHALT_ZIELE.has(tool) || tool === "mcp_call" || tool.startsWith("mcp__");
 }
 
 const AFFIRMATION =
@@ -535,7 +593,7 @@ export async function checkPolicy(
   conversationId?: number,
   rawUserMessage?: string,
 ): Promise<PolicyDecision> {
-  const tier = escalate(riskFor(tool), tool, input);
+  const tier = escalate(riskFor(tool, input, conversationId ?? null), tool, input);
   if (!needsApproval(tier)) return { allow: true };
 
   const hash = hashArguments(tool, input);

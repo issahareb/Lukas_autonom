@@ -34,6 +34,7 @@ export const checkPolicy = async (name, input, conversationId, rawUserMessage) =
 // policyHinweis haengt jedem Werkzeug an, was die Policy dazu sagt — hier ohne
 // Belang, muss es aber geben, sonst laesst sich lukas-tools nicht buendeln.
 export const policyHinweis = () => "";
+export const markiereFremdinhalt = () => {};
 // Der Netzschutz prueft Ziele gegen interne Adressen — hier ohne Belang, aber
 // lukas-tools importiert ihn.
 export const sicherFetch = (url, init) => fetch(url, init);

@@ -156,6 +156,7 @@ try {
         contents: [
           'const MCP_TOOL_PREFIX = "mcp__";',
           'const checkPolicy = (...args) => globalThis.__abortPolicy(...args);',
+          'const markiereFremdinhalt = () => {};',
           'const executeCommand = (...args) => globalThis.__abortExecute(...args);',
           source.slice(start, end + 3),
         ].join("\n"), loader: "ts", resolveDir: process.cwd(),

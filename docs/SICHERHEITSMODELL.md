@@ -121,6 +121,7 @@ hergibt (und umgekehrt).
 | **E-Mail versenden** | R2 | ❌ | Dashboard **oder** Issas eindeutige Zustimmung im laufenden Zug | Raus ist raus, und der Absender ist Issa |
 | **SMS versenden** | R2 | ❌ | Dashboard | dito, unmittelbarer |
 | Link **aus einer gelesenen E-Mail** abrufen | R0→**R2** | ❌ | Dashboard | Der kürzeste Weg für eine Einschleusung: Mail gelesen, Link geholt, fremder Text im Kontext |
+| Host-Befehl, `execute_command` ohne Isolation, Anruf, Rückruf, Codevorschlag, neuer Subagent — **nachdem im selben Gespräch fremder Inhalt gelesen wurde** (Websuche, Seite, Browser, Postfach, Anfragen, fremde MCP-Werkzeuge, Subagent) | R1→**R2** für 30 Min. | ❌ | Dashboard **oder** Issas „ja“ im Chat | Eine gelesene Seite darf keinen Befehl auslösen. Ohne Fremdinhalt bleibt alles wie oben; `LUKAS_FREMDINHALT_MINUTEN=0` schaltet die Regel ab |
 | Befehl **direkt auf dem Droplet** | R1 | ✅ | nur mit `LUKAS_HOST_APPROVAL=true` → R3 | Issas ausdrückliche Entscheidung: der Droplet gehört ihm, Lukas hat dort root |
 | `execute_command`, wenn die Isolation **aus** ist | → wie Host | | | Die Einstufung hängt an der **Betriebsart**, nicht an einer Zusage: wer die Isolation abschaltet, schaltet nicht versehentlich die Freigabepflicht mit ab |
 | Unbekanntes / neues Werkzeug | **R2** | ❌ | Dashboard | *Fail closed* — wer eine Einstufung vergisst, bekommt eine Freigabepflicht, keine freie Fahrt |
@@ -170,6 +171,11 @@ für etwas, das es nicht ist.
    von Issa, und Lukas hat ohnehin root. Ein Assistent, der auf seinem
    eigenen Rechner für jedes `apt install` fragt, ist keiner.
    `LUKAS_HOST_APPROVAL=true` dreht es um.
+   Einzige Einschränkung: Hat Lukas im selben Gespräch gerade fremden Text
+   gelesen (Webseite, Mail, fremdes MCP-Werkzeug), braucht der nächste
+   Host-Befehl 30 Minuten lang ein „ja“ — damit nicht die Seite den Befehl
+   schreibt. Die Grundentscheidung bleibt unberührt;
+   `LUKAS_FREMDINHALT_MINUTEN=0` nimmt auch diese Einschränkung zurück.
 
    Diese Voreinstellung wurde einmal auf Empfehlung eines externen Audits
    umgedreht. Das war ein Fehler: eine fremde Einschätzung sticht keine

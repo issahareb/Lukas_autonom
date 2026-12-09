@@ -79,3 +79,4 @@ __pycache__/
 # Private case study responses and provider evidence exports
 case-study-results/
 .env.*
+.check-prompt-wahrheit-*/
