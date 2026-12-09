@@ -12,7 +12,7 @@ import { eq, desc, asc, and, isNull } from "drizzle-orm";
 import { allLukasTools, executeLukasTool } from "../lib/lukas-tools";
 import { ownerCallGrantFromMessage } from "../lib/owner-call-grant";
 import { nimmBilder, entwerteAlteBilder, BILD_MARKE } from "../lib/bildablage";
-import { merkeErfahrung } from "../lib/lernen";
+import { merkeErfahrung, merkeBewertung } from "../lib/lernen";
 import { fuehleWerkzeug } from "../lib/emotion-engine";
 import { maybeReflect } from "../lib/reflection";
 import { buildSystemPrompt } from "../lib/system-prompt";
@@ -158,6 +158,32 @@ router.delete("/anthropic/conversations/:id", async (req, res) => {
     res.status(204).end();
   } catch {
     res.status(500).json({ error: "Failed to delete conversation" });
+  }
+});
+
+/*
+ * Issas Daumen an einer Antwort. Nur an Lukas' eigenen Antworten in dieser
+ * Unterhaltung; die Notiz bei "runter" landet als Korrektur im Prompt
+ * (lib/lernen.ts, issasKorrekturenText).
+ */
+router.post("/anthropic/conversations/:id/messages/:messageId/feedback", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const messageId = Number(req.params.messageId);
+    const gut = req.body?.gut;
+    const notiz = typeof req.body?.notiz === "string" ? req.body.notiz : "";
+    if (!Number.isInteger(id) || !Number.isInteger(messageId) || typeof gut !== "boolean") {
+      return void res.status(400).json({ error: "gut (boolean) erforderlich" });
+    }
+    const [msg] = await db.select().from(messages).where(eq(messages.id, messageId));
+    if (!msg || msg.conversationId !== id || msg.role !== "assistant") {
+      return void res.status(404).json({ error: "Antwort nicht gefunden" });
+    }
+    await merkeBewertung({ conversationId: id, messageId, gut, notiz });
+    res.status(204).end();
+  } catch (err) {
+    logger.warn({ err }, "Bewertung nicht gespeichert");
+    res.status(500).json({ error: "Bewertung nicht gespeichert" });
   }
 });
 

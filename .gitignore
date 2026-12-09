@@ -81,3 +81,4 @@ case-study-results/
 .env.*
 .check-prompt-wahrheit-*/
 .check-erfolgsbeleg-*/
+.vertrieb-eval-*/

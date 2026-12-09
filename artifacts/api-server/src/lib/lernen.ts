@@ -35,7 +35,7 @@
  */
 import { db } from "@workspace/db";
 import { erfahrungenTable, type Erfahrung } from "@workspace/db";
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte, ne } from "drizzle-orm";
 import { logger } from "./logger";
 
 /*
@@ -220,7 +220,7 @@ export async function schlechteLehren(grenze = 8): Promise<Lehre[]> {
       grund: erfahrungenTable.grund,
     })
     .from(erfahrungenTable)
-    .where(gte(erfahrungenTable.createdAt, seit))
+    .where(and(gte(erfahrungenTable.createdAt, seit), ne(erfahrungenTable.werkzeug, BEWERTUNG)))
     .limit(HOECHSTENS_ZEILEN);
 
   return fasseZusammen(zeilen)
@@ -237,6 +237,58 @@ export async function schlechteLehren(grenze = 8): Promise<Lehre[]> {
  * Grenze, und Grenzen gehoeren in policy.ts, nicht in eine Lernnotiz.
  */
 export async function lehrenText(): Promise<string> {
+  const [werkzeuge, korrekturen] = await Promise.all([
+    werkzeugLehrenText(),
+    issasKorrekturenText().catch(() => ""),
+  ]);
+  return [korrekturen, werkzeuge].filter(Boolean).join("\n\n");
+}
+
+/*
+ * ISSAS BEWERTUNGEN — das einzige Signal, das nicht aus Lukas selbst kommt.
+ *
+ * Werkzeugerfahrungen sagen, ob etwas technisch geklappt hat. Ob die ANTWORT
+ * gut war, weiss nur Issa. Ein Daumen runter mit einem Satz ("zu lang",
+ * "hab ich nicht gefragt", "Preis war falsch") ist die genaueste Korrektur,
+ * die es gibt — und sie ging bisher verloren, sobald das Gespraech endete.
+ *
+ * Abgelegt in derselben Tabelle wie Werkzeugerfahrungen (werkzeug "antwort"),
+ * damit keine Migration noetig ist. In die Werkzeuglehren fliesst es nicht ein.
+ */
+export const BEWERTUNG = "antwort";
+
+export async function merkeBewertung(input: {
+  conversationId: number;
+  messageId: number;
+  gut: boolean;
+  notiz?: string;
+}): Promise<void> {
+  await db.insert(erfahrungenTable).values({
+    werkzeug: BEWERTUNG,
+    kontext: `nachricht:${input.messageId}`,
+    gelungen: input.gut,
+    grund: (input.notiz ?? "").replace(/\s+/g, " ").trim().slice(0, 300),
+    conversationId: input.conversationId,
+  });
+}
+
+export async function issasKorrekturenText(grenze = 6): Promise<string> {
+  const seit = new Date(Date.now() - 60 * 24 * 3600 * 1000);
+  const zeilen = await db
+    .select({ grund: erfahrungenTable.grund, createdAt: erfahrungenTable.createdAt })
+    .from(erfahrungenTable)
+    .where(and(eq(erfahrungenTable.werkzeug, BEWERTUNG), eq(erfahrungenTable.gelungen, false), ne(erfahrungenTable.grund, ""), gte(erfahrungenTable.createdAt, seit)))
+    .orderBy(desc(erfahrungenTable.createdAt))
+    .limit(grenze);
+  if (zeilen.length === 0) return "";
+  return (
+    "ISSAS KORREKTUREN AN DEINEN LETZTEN ANTWORTEN (er hat sie mit Daumen runter markiert):\n" +
+    zeilen.map((z) => `- ${z.createdAt.toISOString().slice(0, 10)}: ${z.grund}`).join("\n") +
+    "\nNimm das ernst: es ist sein direktes Urteil über deine Antworten, nicht eine Vermutung."
+  );
+}
+
+async function werkzeugLehrenText(): Promise<string> {
   const lehren = await schlechteLehren();
   if (lehren.length === 0) return "";
 

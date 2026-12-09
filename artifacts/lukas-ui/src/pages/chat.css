@@ -188,6 +188,9 @@
 .chat-message-meta { min-height: 26px; margin-top: 5px; color: #839698; font-size: 10px; gap: 6px; flex-wrap: wrap; }
 .chat-copy { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 4px 8px; border-radius: 8px; color: #9faeaf; background: transparent; border: 0; font-size: 10px !important; }
 .chat-copy:hover { background: #ffffff08; color: #d2c2ef; }
+.chat-feedback { display: inline-flex; gap: 2px; }
+.chat-feedback .chat-copy[aria-pressed="true"] { color: #d2c2ef; background: #ffffff0d; }
+.chat-feedback .chat-copy:disabled:not([aria-pressed="true"]) { opacity: .35; }
 .chat-rich-text { font-size: 14px; line-height: 1.85; overflow-wrap: anywhere; }
 .chat-rich-text > :first-child { margin-top: 0; }
 .chat-rich-text > :last-child { margin-bottom: 0; }

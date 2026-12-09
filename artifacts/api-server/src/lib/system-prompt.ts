@@ -156,6 +156,6 @@ ${emotionalContext.slice(0, 1000)}
 Obsession: ${status.obsession.slice(0, 300)}
 ${characterContext ? `\n${characterContext.slice(0, 1200)}` : ""}
 ${proposalContext ? `\n${proposalContext.slice(0, 1500)}` : ""}
-${budget ? `\n${budget}\n` : ""}${lehren ? `\n${lehren.slice(0, 1600)}\n` : ""}
+${budget ? `\n${budget}\n` : ""}${lehren ? `\n${lehren.slice(0, 2600)}\n` : ""}
 ${goalsContext}${diaryContext}${relevantContext}`;
 }
