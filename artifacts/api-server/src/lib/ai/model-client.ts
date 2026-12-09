@@ -4,7 +4,7 @@ import type OpenAI from "openai";
 import { openai } from "@workspace/integrations-openai-ai";
 import { logger } from "../logger";
 import { verbrauchSchreiben, type VerbrauchsQuelle } from "../verbrauch-quelle";
-import { fitLukasContext } from "./context-window";
+import { fitLukasContext, wechselndenTeilHinterVerlauf } from "./context-window";
 import type { ModelRoute } from "./model-router";
 import { fallbackRoutes, localBaseUrl, providerAvailable } from "./model-router";
 import { verdichteWerkzeugErgebnisse } from "./verdichten";
@@ -117,6 +117,17 @@ function toAnthropicUserContent(content: unknown): any[] {
     }
   }
   return blocks.length > 0 ? blocks : [{ type: "text", text: "" }];
+}
+
+export function markiereLetzteNachricht(messages: any[]): void {
+  const letzte = messages.at(-1);
+  if (!letzte || !Array.isArray(letzte.content)) return;
+  for (let i = letzte.content.length - 1; i >= 0; i--) {
+    const block = letzte.content[i];
+    // Leere Textbloecke lehnt Anthropic ab — eine Marke daran waere ein Fehler.
+    if (block?.type === "text" && !String(block.text ?? "").trim()) continue;
+    if (block && typeof block === "object") { block.cache_control = { type: "ephemeral" }; return; }
+  }
 }
 
 function toAnthropicMessages(
@@ -597,6 +608,13 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
    * ist genau das alte Verhalten und fuer kurze Prompts auch das richtige.
    */
   const systemBloecke_ = systemBloecke(converted.system);
+  /*
+   * DRITTE Marke: auf der letzten Nachricht. Ohne sie wird bei Anthropic nur
+   * der System-Prompt gecacht — der Verlauf und alle bisherigen Werkzeugrunden
+   * eines Zuges gingen in JEDER Runde voll bezahlt raus. Mit ihr liest Runde
+   * n+1 alles bis Runde n aus dem Cache. (Erlaubt sind vier Marken.)
+   */
+  markiereLetzteNachricht(converted.messages);
 
   const body: any = {
     model: input.route.model,
@@ -776,12 +794,13 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     typeof m?.content === "string" && m.content.includes(CACHE_TRENNER)
       ? { ...m, content: ohneTrenner(m.content) } : m,
   );
+  const hinten = wechselndenTeilHinterVerlauf(messages, CACHE_TRENNER);
   const routes = [input.route, ...fallbackRoutes(input.route)];
   let lastError: unknown = new Error("Kein konfiguriertes, erreichbares Modell fuer " + input.route.profile);
   for (const route of routes) {
     input.signal?.throwIfAborted();
     if (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider)) continue;
-    const prepared = { ...input, route, messages: route.provider === "anthropic" ? messages : clean };
+    const prepared = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? hinten : clean };
     try {
       const result = await messeModellAufruf(prepared, route !== input.route ? "fallback" : !input.tools?.length ? "antwort" : input.messages.some(m => m.role === "tool") ? "werkzeugfortsetzung" : "start", async () => route.provider === "anthropic" ? await callAnthropic(prepared)
         : route.provider === "google" ? await callGoogle(prepared)

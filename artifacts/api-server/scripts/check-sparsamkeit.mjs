@@ -104,8 +104,8 @@ await build({
 const { anlass, laufNotiert, anlassZuruecksetzen } = await import(
   `file://${join(dir, "autonomie-anlass.mjs")}`
 );
-const { fitLukasContext } = await import(`file://${join(dir, "ai", "context-window.mjs")}`);
-const { callLukasModel, verbrauchsUebersicht } = await import(
+const { fitLukasContext, wechselndenTeilHinterVerlauf } = await import(`file://${join(dir, "ai", "context-window.mjs")}`);
+const { callLukasModel, verbrauchsUebersicht, markiereLetzteNachricht } = await import(
   `file://${join(dir, "ai", "model-client.mjs")}`
 );
 rmSync(dir, { recursive: true, force: true });
@@ -210,6 +210,73 @@ process.env.LUKAS_CONTEXT_MAX_CHARS = "20000";
   pruefe("ein kurzes Gespräch bleibt unangetastet", fitLukasContext(kurz).length === 2);
 }
 delete process.env.LUKAS_CONTEXT_MAX_CHARS;
+
+
+// ── 2b. Verlauf bekommt sein eigenes Budget, und der Cache trifft ihn ─────
+{
+  delete process.env.LUKAS_CONTEXT_MAX_CHARS;
+  delete process.env.LUKAS_CONTEXT_COMPLEX_MAX_CHARS;
+  const seele = { role: "system", content: "SEELE".padEnd(24_000, "!") };
+  const wechsel = (n, von = 0) => Array.from({ length: n }, (_, i) => [
+    { role: "user", content: `frage ${von + i}`.padEnd(1500, ".") },
+    { role: "assistant", content: `antwort ${von + i}`.padEnd(1500, ".") },
+  ]).flat();
+  // 8 Wechsel = rund 25.000 Zeichen Verlauf, dazu 24.000 System-Prompt.
+  const acht = [seele, ...wechsel(8), { role: "user", content: "und jetzt?" }];
+  pruefe(
+    "ein langer System-Prompt frisst den Verlauf nicht mehr auf (alle 8 Wechsel bleiben)",
+    fitLukasContext(acht).length === acht.length,
+  );
+
+  // Gestufter Schnitt: der Anfang bleibt ueber mehrere Nachrichten gleich.
+  const anfaenge = [];
+  for (let n = 14; n < 26; n++) {
+    const packed = fitLukasContext([seele, ...wechsel(n), { role: "user", content: "weiter so" }]);
+    const ersterNutzer = packed.find((m) => m.role === "user");
+    anfaenge.push(String(ersterNutzer.content).split(".")[0]);
+  }
+  const wechselDesAnfangs = anfaenge.filter((a, i) => i > 0 && a !== anfaenge[i - 1]).length;
+  pruefe(
+    `der Schnitt springt in Stufen statt jede Nachricht (${wechselDesAnfangs} Spruenge auf 12 Nachrichten)`,
+    wechselDesAnfangs > 0 && wechselDesAnfangs <= 4,
+  );
+  for (let n = 14; n < 26; n++) {
+    const packed = fitLukasContext([seele, ...wechsel(n), { role: "user", content: "weiter so" }]);
+    const verlauf = packed.filter((m) => m.role !== "system").reduce((s, m) => s + String(m.content).length + 100, 0);
+    if (verlauf > 32_000 + 3100) { pruefe(`die Stufe kuerzt nie zu wenig (n=${n}, ${verlauf})`, false); break; }
+  }
+
+  // Wechselnder Teil hinter den Verlauf.
+  const T = "<<<T>>>";
+  const bau = (stand) => [
+    { role: "system", content: `KERN${T}STAND ${stand}` },
+    { role: "user", content: "alt" }, { role: "assistant", content: "alte antwort" },
+    { role: "user", content: "neu" },
+    { role: "assistant", content: null, tool_calls: [{ id: "x", type: "function", function: { name: "lies", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "x", content: "ergebnis" },
+    { role: "user", content: [{ type: "text", text: "Bild  [Werkzeugbild]" }] },
+  ];
+  const a = wechselndenTeilHinterVerlauf(bau("A"), T);
+  const b = wechselndenTeilHinterVerlauf(bau("B"), T);
+  const istNeu = a.findIndex((m) => m.content === "neu");
+  pruefe("der Kern steht vorne ohne Marke", a[0].content === "KERN");
+  pruefe("der Stand steht direkt vor der aktuellen Frage", String(a[istNeu - 1].content).includes("STAND A"));
+  pruefe("ein Werkzeugbild zaehlt nicht als neue Frage", !String(a.at(-2).content).includes("STAND"));
+  pruefe(
+    "alles vor dem Stand ist zwischen zwei Nachrichten byte-gleich (Cache trifft den Verlauf)",
+    JSON.stringify(a.slice(0, istNeu - 1)) === JSON.stringify(b.slice(0, istNeu - 1)),
+  );
+  pruefe("ohne Marke bleibt alles, wie es war", wechselndenTeilHinterVerlauf(bau("A").slice(1), T).length === 6);
+  pruefe("keine Marke bleibt im Text stehen", !JSON.stringify(a).includes(T));
+
+  // Anthropic: dritte Cache-Marke auf der letzten Nachricht, nie an leerem Text.
+  const nachrichten = [{ role: "user", content: [{ type: "text", text: "frage" }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "x", content: "r" }, { type: "text", text: "" }] }];
+  markiereLetzteNachricht(nachrichten);
+  pruefe("die letzte Nachricht traegt die Marke", nachrichten[1].content[0].cache_control?.type === "ephemeral");
+  pruefe("leerer Text bekommt keine Marke", !nachrichten[1].content[1].cache_control);
+  pruefe("fruehere Nachrichten bleiben unmarkiert", !nachrichten[0].content[0].cache_control);
+}
 
 // ── 3. Ereignis-Tor ───────────────────────────────────────────────────────
 const D = (msVorher) => new Date(Date.now() - msVorher);

@@ -19,6 +19,7 @@ import { activeRoutingTask, previousRoutingTask } from "./model-router";
  */
 const DEFAULT_MAX_CONTEXT_CHARS = 32_000;
 const DEFAULT_COMPLEX_CONTEXT_CHARS = 60_000;
+const SCHNITT_STUFE = 4;
 
 function contentCost(content: unknown): number {
   if (typeof content === "string") return content.length;
@@ -47,10 +48,26 @@ function messageCost(message: OpenAI.Chat.Completions.ChatCompletionMessageParam
   return total;
 }
 
-function maxContextChars(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]): number {
+/*
+ * WAS DIE GRENZE ZAEHLT — und warum sich das geaendert hat.
+ *
+ * Bisher zaehlte der System-Prompt mit. Der ist mit Seele, Werkzeugregeln,
+ * Erinnerungen und Zustand 16.000 bis 25.000 Zeichen lang; von 32.000 blieben
+ * damit fuer den eigentlichen Verlauf oft unter 10.000 — zwei, drei Wechsel.
+ * Lukas "vergass" so mitten im Gespraech, worueber gerade geredet wurde, und
+ * das war kein Modellfehler, sondern diese Rechnung.
+ *
+ * Jetzt gelten die Standardgrenzen (32k/60k) NUR fuer den Verlauf. Wer
+ * LUKAS_CONTEXT_MAX_CHARS setzt, setzt weiterhin eine GESAMTgrenze inklusive
+ * System-Prompt — eine ausdrueckliche Kostengrenze bleibt eine.
+ */
+function kontextGrenze(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]): { grenze: number; gesamt: boolean } {
   const explizit = Number(process.env.LUKAS_CONTEXT_MAX_CHARS);
-  // Ein konfiguriertes Limit gewinnt immer, auch wenn die Aufgabe komplex ist.
-  if (Number.isFinite(explizit) && explizit > 0) return Math.max(12_000, Math.floor(explizit));
+  if (Number.isFinite(explizit) && explizit > 0) return { grenze: Math.max(12_000, Math.floor(explizit)), gesamt: true };
+  return { grenze: maxContextChars(messages), gesamt: false };
+}
+
+function maxContextChars(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]): number {
 
   // Die letzten echten Nutzer-Nachrichten bestimmen die Tiefe. Ein kurzes
   // "weiter" nach einer Code-Recherche darf den erforderlichen Kontext
@@ -83,14 +100,14 @@ function isToolImage(message: OpenAI.Chat.Completions.ChatCompletionMessageParam
 export function fitLukasContext(
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
 ): OpenAI.Chat.Completions.ChatCompletionMessageParam[] {
-  const maxChars = maxContextChars(messages);
-  const total = messages.reduce((sum, message) => sum + messageCost(message), 0);
-  if (total <= maxChars) return messages;
-
+  const { grenze, gesamt } = kontextGrenze(messages);
   const systemMessages = messages.filter((m) => m.role === "system");
   const nonSystem = messages.filter((m) => m.role !== "system");
   const systemCost = systemMessages.reduce((sum, message) => sum + messageCost(message), 0);
-  const budget = Math.max(0, maxChars - systemCost - 1500);
+  const verlaufCost = nonSystem.reduce((sum, message) => sum + messageCost(message), 0);
+  if ((gesamt ? systemCost + verlaufCost : verlaufCost) <= grenze) return messages;
+
+  const budget = gesamt ? Math.max(0, grenze - systemCost - 1500) : grenze;
   // Ganze Dialogzuege statt einzelner Nachrichten: aktuelle Frage und alle
   // zusammengehoerigen Werkzeugaufrufe/-ergebnisse bleiben beieinander.
   const groups: typeof nonSystem[] = [];
@@ -99,20 +116,33 @@ export function fitLukasContext(
     if ((message.role === "user" && !toolImage) || groups.length === 0) groups.push([]);
     groups[groups.length - 1].push(message);
   }
-  const keptGroups: typeof groups = [];
+  const kosten = groups.map((g) => g.reduce((sum, m) => sum + messageCost(m), 0));
+  let start = groups.length;
   let used = 0;
   for (let i = groups.length - 1; i >= 0; i--) {
-    const cost = groups[i].reduce((sum, m) => sum + messageCost(m), 0);
     // Protect the immediately preceding exchange as well as the current one.
     // Optional memory must not displace the answer a follow-up refers to.
-    if (keptGroups.length >= 2 && used + cost > budget) break;
-    keptGroups.unshift(groups[i]);
-    used += cost;
+    if (groups.length - i > 2 && used + kosten[i] > budget) break;
+    start = i;
+    used += kosten[i];
   }
-  const kept = keptGroups.flat();
+  /*
+   * SCHNITT IN STUFEN statt Zug um Zug.
+   *
+   * Rueckt der Anfang des Verlaufs mit jeder Nachricht um einen Wechsel nach,
+   * ist der Praefix jedes Mal ein anderer — der Anbieter-Cache trifft den
+   * Verlauf dann NIE, und jeder Zug zahlt ihn voll. Der Schnitt springt
+   * deshalb in Schritten von SCHNITT_STUFE Wechseln: ein paar Nachrichten lang
+   * bleibt der Anfang byte-gleich und wird zum Cache-Preis gelesen. Es wird nur
+   * MEHR gekuerzt als noetig, nie weniger — die Grenze haelt.
+   */
+  const stufe = Math.ceil(start / SCHNITT_STUFE) * SCHNITT_STUFE;
+  start = Math.min(stufe, Math.max(0, groups.length - 2));
+  const kept = groups.slice(start).flat();
+  used = kosten.slice(start).reduce((a, b) => a + b, 0);
   while (kept[0]?.role === "tool") kept.shift();
-  if (systemCost + used > maxChars) {
-    logger.info({ systemCost, currentTurnCost: used, maxChars }, "Aktueller Zug ueberschreitet Kontextziel; bleibt vollstaendig");
+  if ((gesamt ? systemCost : 0) + used > grenze) {
+    logger.info({ systemCost, currentTurnCost: used, grenze }, "Aktueller Zug ueberschreitet Kontextziel; bleibt vollstaendig");
   }
 
   const dropped = nonSystem.length - kept.length;
@@ -125,6 +155,44 @@ export function fitLukasContext(
       `für die aktuelle Frage bereits per Memory-Retrieval gesucht; bei weiterer Unsicherheit nutze query_memory.`,
   };
 
-  logger.info({ totalCost: total, maxChars, dropped, kept: kept.length }, "Lukas context window packed");
+  logger.info({ verlaufCost, systemCost, grenze, gesamt, dropped, kept: kept.length }, "Lukas context window packed");
   return [...systemMessages, archiveHint, ...kept];
+}
+
+/*
+ * DER WECHSELNDE TEIL GEHOERT HINTER DEN VERLAUF.
+ *
+ * Der System-Prompt endet auf Gefuehlszustand, Erinnerungen, Budget — Dinge,
+ * die sich mit jeder Nachricht aendern. Stand das vor dem Verlauf, war der
+ * Praefix ab dort jedes Mal neu: der Verlauf (bei langen Gespraechen der
+ * groesste Posten) wurde zwischen zwei Nachrichten NIE aus dem Cache gelesen.
+ *
+ * Jetzt: stabiler Kern -> Verlauf -> aktueller Stand -> aktuelle Frage. Der
+ * Kern und alle frueheren Wechsel sind byte-gleich zur letzten Nachricht.
+ * Inhaltlich ist es eher besser: Erinnerungen zur Frage stehen direkt vor ihr.
+ *
+ * Nur fuer Anbieter, die System-Eintraege mitten im Verlauf sauber annehmen
+ * (OpenAI). Anthropic sammelt alle System-Teile ohnehin oben ein und hat dafuer
+ * eigene Cache-Marken; lokale Chat-Vorlagen vertragen es nicht immer.
+ */
+export function wechselndenTeilHinterVerlauf(
+  messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+  trenner: string,
+): OpenAI.Chat.Completions.ChatCompletionMessageParam[] {
+  const idx = messages.findIndex((m) => m.role === "system" && typeof m.content === "string" && m.content.includes(trenner));
+  if (idx < 0) return messages;
+  const [stabil, ...rest] = (messages[idx].content as string).split(trenner);
+  const wechselnd = rest.join("\n").trim();
+  let ziel = -1;
+  for (let i = messages.length - 1; i > idx; i--) {
+    if (messages[i].role === "user" && !isToolImage(messages[i])) { ziel = i; break; }
+  }
+  const out = [...messages];
+  if (ziel < 0 || !wechselnd) {
+    out[idx] = { role: "system", content: wechselnd ? `${stabil}\n${wechselnd}` : stabil };
+    return out;
+  }
+  out[idx] = { role: "system", content: stabil.trimEnd() };
+  out.splice(ziel, 0, { role: "system", content: `AKTUELLER STAND (gilt für die folgende Nachricht):\n${wechselnd}` });
+  return out;
 }
