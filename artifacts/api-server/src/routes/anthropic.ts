@@ -1,4 +1,5 @@
 import { runToolBatch } from "../lib/tool-batch";
+import { unbelegteErfolge, korrekturHinweis, waehleEndantwort, type WerkzeugAusgang } from "../lib/erfolgsbeleg";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { istMisserfolg } from "../lib/werkzeug-ergebnis";
 import { aktuellerAuftragId, markiereAuftrag, mitVerbrauchsAuftrag, auftragsStatus } from "../lib/verbrauch-auftrag";
@@ -355,6 +356,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     }
 
     const internalDraftPieces: string[] = [];
+    // Was die Werkzeuge in diesem Zug wirklich geliefert haben — der Beleg
+    // fuer jede "ist raus"-Meldung (lib/erfolgsbeleg.ts).
+    const ausgaenge: WerkzeugAusgang[] = [];
+    let letzteRunde = "";
+    let belegGeprueft = false;
     const usedTools: string[] = [];
     const blockedTools = new Set<string>();
     const discoveredNames = new Set<string>();
@@ -421,11 +427,24 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       });
 
       schleife.verbucht(result.usage);
-      if (result.content) internalDraftPieces.push(result.content);
       if (result.toolCalls.length === 0) {
+        const unbelegt = belegGeprueft ? [] : unbelegteErfolge(result.content, ausgaenge);
+        if (unbelegt.length && schleife.darfWeiter() && !gestoppt()) {
+          // Eine Korrekturrunde, nicht mehr: danach geht die Antwort raus,
+          // wie sie ist — lieber eine zweite Pruefung zu wenig als ein Kreis.
+          belegGeprueft = true;
+          logger.warn({ conversationId: convId, unbelegt, usedTools }, "Erfolgsmeldung ohne Werkzeugbeleg — Korrekturrunde");
+          recordDebugEvent("erfolgsbeleg", `Unbelegt: ${unbelegt.join(", ")}`);
+          convo.push({ role: "assistant", content: result.content });
+          convo.push({ role: "system", content: korrekturHinweis(unbelegt) });
+          continue;
+        }
+        if (result.content) internalDraftPieces.push(result.content);
+        letzteRunde = result.content;
         nochAmArbeiten = false;
         break;
       }
+      if (result.content) internalDraftPieces.push(result.content);
 
       convo.push({
         role: "assistant",
@@ -469,6 +488,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
             ownerCallGrant,
           });
           await finishWorkStep(toolCall, toolResult);
+          ausgaenge.push({ name: toolCall.name, ergebnis: String(toolResult) });
           message = { role: "tool", tool_call_id: toolCall.id, content: toolResult };
           // Ausgang merken — siehe lib/lernen.ts. Kein Modellaufruf, keine
           // Deutung, nur was passiert ist.
@@ -573,7 +593,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       }
     }
 
-    const draft = internalDraftPieces.join("").trim();
+    const draft = nochAmArbeiten ? internalDraftPieces.join("").trim() : waehleEndantwort(internalDraftPieces, letzteRunde);
 
     /*
      * Gestoppt: kein weiterer Modellaufruf (renderLukasVoice waere genau das).

@@ -81,6 +81,8 @@ const COMPLEX = /(\b(analysier|analyse|begründ|begruend|vergleich|plan|beweis|r
 const CONTINUATION = /^(?:ja[, ]+)?(?:bitte[, ]+)?(?:weiter|mach(?:e)? (?:das|weiter)|mach mal|umsetzen|setz(?:e)? (?:das )?um|ja bitte|und jetzt|passt das)(?: bitte)?[.!?]*$/i;
 // Eng begrenzte Definitionsfragen. "Was ist die Ursache fuer den Ausfall?" bleibt Analyse.
 const DEFINITION = /^(?:(?:kurz|einfach)[,:]?\s*)?(?:was (?:ist|sind|bedeutet|heißt|heisst)|wofür steht|what (?:is|are)|define|erklär(?:e)? mir(?: kurz)?|erklaer(?:e)? mir(?: kurz)?)\s+(?:(?:ein|eine|einen|der|die|das)\s+)?(?:python|typescript|javascript|json|yaml|react|docker|github|sql|ssh|api|regex|commit|merge|repository|plan|strategie|architektur|konzept)\s*[?.!]*$/i;
+const AUSSENWIRKUNG = /\b(e-?mail\w*|mail\w*|sms|anruf\w*|anrufen|ruf\w*\s+(?:\S+\s+){0,3}an\b|r(?:ü|ue)ckruf\w*|angebot\w*|rechnung\w*|k(?:ü|ue)ndig\w*|antworte\w*\s+(?:ihm|ihr|dem|der))/i;
+const WIRK_WERKZEUGE = new Set(["email_send", "send_sms", "ruf_an", "plane_rueckruf", "propose_code_change", "execute_on_host", "create_subagent"]);
 /** Share continuation handling between model, prompt and tool routing. */
 export function isTaskContinuation(userText: string): boolean { return CONTINUATION.test(userText.trim()); }
 export function activeRoutingTask(userText: string, previousUserText?: string): string {
@@ -115,6 +117,17 @@ export function routeLukasModel(input: RouteInput): ModelRoute {
       (tools.has("github_read_path") && (profile === "code" || CONTINUATION.test(text.trim())))) {
     if (profile !== "long_context") profile = "code";
     reason = "laufende Code-/Repo-Arbeit";
+  }
+  /*
+   * AUSSENWIRKUNG NIE AUF DAS KLEINSTE MODELL. "Schreib Herrn K., dass es
+   * Donnerstag wird" ist kurz und ohne Fragezeichen — und landete damit auf
+   * "fast". Eine Mail, ein Anruf, ein Angebot geht aber in Issas Namen raus;
+   * dort kostet ein Fehler mehr als das groessere Modell.
+   */
+  const aufgabe = activeRoutingTask(text, input.previousUserText);
+  if (profile === "fast" && (AUSSENWIRKUNG.test(aufgabe) || [...tools].some((t) => WIRK_WERKZEUGE.has(t)))) {
+    profile = "general";
+    reason = "Aussenwirkung (Mail, Anruf, Angebot) — nicht das kleinste Modell";
   }
   const kinds = input.attachmentKinds ?? [];
   const visual = kinds.some((k) => /image|video|pdf|bild|dokument/i.test(k)) || (input.hasAttachments && kinds.length === 0);

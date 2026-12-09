@@ -80,3 +80,4 @@ __pycache__/
 case-study-results/
 .env.*
 .check-prompt-wahrheit-*/
+.check-erfolgsbeleg-*/
