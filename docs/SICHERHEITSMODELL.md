@@ -89,6 +89,7 @@ herabsetzen oder eine Freigabe erzeugen.
 | **Issa (Dashboard)** | `LUKAS_API_TOKEN`, zeitkonstant verglichen | alles |
 | **Issa (WhatsApp)** | Absendernummer aus dem **von Meta signierten** Webhook, gegen `WHATSAPP_OWNER_NUMBERS` | alles |
 | **Fremder (WhatsApp)** | jede andere Nummer | Gespräch. **Keine Werkzeuge** — leeres Array im Modellaufruf, nicht bloß eine Anweisung. Eigener Gesprächsfaden, öffentlicher Prompt |
+| **Besucher (Website-Chat hareb.digital)** | Origin hareb.digital, Rate-Limit über `lib/client-ip.ts` (nur von Railway/Cloudflare gesetzte Köpfe) | Gespräch mit Vertriebsleitfaden. **Genau ein Werkzeug ohne Wirkung:** `kontaktkarte` füllt nur eine Karte im Widget aus. Der Server speichert und versendet nichts; abgeschickt wird erst per Klick des Besuchers über das Kontaktformular der Website. Schlimmster Fall einer Prompt-Injection: eine falsch ausgefüllte Karte, die der Besucher selbst sieht |
 | **Anrufer** | Nummer im SIP-From-Header | privat **oder** öffentlich — ⚠️ siehe Restrisiko 1 |
 | **SMS-Absender** | Nummer aus dem ClickSend-Webhook — **unsigniert**, also eine bloße Behauptung | **nichts.** Die Nachricht wird abgelegt und Issa gemeldet; sie löst kein Werkzeug aus und gibt nichts frei. Gesperrte Nummern werden abgelegt, aber nicht gemeldet |
 | **Widget auf dem Portfolio** | keine Anmeldung | öffentlicher Prompt, nur als `public` markierte Erinnerungen, eigene Drossel |

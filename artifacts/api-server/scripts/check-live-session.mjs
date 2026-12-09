@@ -525,8 +525,9 @@ try {
   const businessAccept = fixture.requests.find(r => r.url.endsWith("/business_inbound/accept"));
   assert.match(businessAccept.body.session.instructions, /HAREB DIGITAL/);
   assert.match(businessAccept.body.session.instructions, /Gründer und Inhaber ist Issa Hareb/);
-  assert.ok(businessAccept.body.session.instructions.includes("Hallo, hier ist Lukas, der Assistent von Haareb Digital. Wie kann ich Ihnen helfen?"), "Inbound SIP receives business assistant greeting before first speech");
-  assert.ok(!businessAccept.body.session.instructions.includes("hier ist Lukas, der KI-Assistent"), "Inbound SIP has no conflicting KI introduction example");
+  assert.ok(businessAccept.body.session.instructions.includes("Hallo, hier ist Lukas, der KI-Assistent von Haareb Digital. Wie kann ich Ihnen helfen?"), "Inbound SIP receives business assistant greeting before first speech");
+  assert.ok(!businessAccept.body.session.instructions.includes("der Assistent von Haareb Digital. Wie"), "Inbound SIP has no greeting without the AI notice");
+  assert.ok(businessAccept.body.session.instructions.includes("EINWANDBEHANDLUNG") && businessAccept.body.session.instructions.includes("990 €"), "Inbound business calls get the shared sales playbook");
   assert.match(businessAccept.body.session.instructions, /Bei direkter Nachfrage antworte wahrheitsgemäß/);
   for (const fact of ["TaxiBB Essen", "GuardianGrid", "issahareb.me", "Automatisierung"]) assert.ok(businessAccept.body.session.instructions.includes(fact), "Voice receives public company fact: " + fact);
   assert.match(businessAccept.body.session.instructions, /Ich möchte eine Website/);
