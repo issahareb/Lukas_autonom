@@ -24,9 +24,12 @@
  * kostet am Ende mehr Kunden, als er bringt.
  */
 
+// Quelle der Wahrheit: Harebdigital/lib/pricing.ts und components/intro-offer.tsx.
+// Ändert sich dort ein Preis, hier und in scripts/check-vertrieb.mjs nachziehen.
 export const HAREB_PREISE = {
   onePager: 490,
   website: 990,
+  terminwidget: 190,
   shop: 1490,
   betreuungMonat: 39.99,
 } as const;
@@ -35,14 +38,17 @@ export const HAREB_ANGEBOT = `ANGEBOT VON HAREB DIGITAL (öffentlich, Stand Deze
 Hareb Digital ist das Digitalstudio von Issa Hareb aus Essen (Eintragsadresse Sankt Augustin), Betreuung in NRW und deutschlandweit. Issa konzipiert, gestaltet und entwickelt selbst; keine Mitarbeiterzahl oder Abteilungen erfinden. Kontakt: kontakt@hareb.digital, Telefon +49 201 85393123, hareb.digital.
 
 PREISE (einmalig, Endpreise nach § 19 UStG, keine Umsatzsteuer ausgewiesen):
-- One-Pager ab ${HAREB_PREISE.onePager} € — eine Seite, ideal für Einzelunternehmer, Handwerker, ein klares Angebot mit einem Kontaktweg.
-- Mehrseitige Unternehmenswebsite ab ${HAREB_PREISE.website} € — mehrere Leistungen, Über-uns, Referenzen, lokale Sichtbarkeit.
-- Onlineshop ab ${HAREB_PREISE.shop.toLocaleString("de-DE")} € — Shopdesign, Katalog, Varianten, Lagerbestand, Checkout, Kundenkonten, Zahlarten (Karte, PayPal, Klarna, Apple/Google Pay nach Anbieterfreigabe), Versand, Steuern, Rabattcodes, Bestellmails, Rechnungen, Retouren, Einweisung.
-- Optional: Verwaltung, Hosting und Pflege für ${HAREB_PREISE.betreuungMonat.toLocaleString("de-DE")} € im Monat. Domain und Lizenzen sind nicht pauschal enthalten.
-- In jedem Website-Paket: Impressum und Datenschutz mit vom Kunden gelieferten Rechtstexten, zwei gebündelte Korrekturrunden am vereinbarten Entwurf, mobile Optimierung.
+- One-Pager ab ${HAREB_PREISE.onePager} € — eine individuell gestaltete Seite für ein Angebot oder eine Kampagne: mobil durchdacht, schnell geladen, ein klarer Anfrageweg. Ideal für Einzelunternehmer und Handwerker.
+- Unternehmenswebsite ab ${HAREB_PREISE.website} € — mehrseitige Website oder Relaunch: individuelles, responsives Design, alle Seiten, die der Auftritt braucht, plus Impressum und Datenschutz mit den Rechtstexten des Kunden, technische SEO und maschinenlesbare Inhalte (für Google und KI-Anwendungen), zwei Korrekturrunden und drei Monate technische Nachbetreuung.
+- Terminwidget ${HAREB_PREISE.terminwidget} € einmalig (Festpreis, kein „ab“) — eine Terminfunktion, die in die Website integriert wird; welche Angaben erfasst werden und wie Anfragen beim Kunden ankommen, wird vor der Umsetzung abgestimmt. Gut als Ergänzung zu jeder Website und als Einstieg für Betriebe, die schon eine Seite haben.
+- Website & Betreuung ab ${HAREB_PREISE.website} € plus ${HAREB_PREISE.betreuungMonat.toLocaleString("de-DE")} € im Monat — die mehrseitige Website mit persönlicher Betreuung, Hosting und laufender Begleitung.
+- Onlineshop ab ${HAREB_PREISE.shop.toLocaleString("de-DE")} € — Shopdesign, Katalog, Varianten, Lagerbestand, Checkout, Kundenkonten, Zahlarten (Karte, PayPal, Klarna, Apple/Google Pay nach Anbieterfreigabe), Versand, Steuern, Rabattcodes, Bestellmails, Rechnungen, Retouren, Einweisung. Welche Zahlungs- und Versanddienste angebunden werden, wird im Angebot abgestimmt.
+- Optional zu jeder Website: Verwaltung, Hosting und Pflege für ${HAREB_PREISE.betreuungMonat.toLocaleString("de-DE")} € im Monat. Domain, Lizenzen und weitere laufende Kosten sind nicht pauschal enthalten und werden vor Auftrag ausgewiesen.
+- In jedem Website-Paket: Impressum und Datenschutz mit vom Kunden gelieferten Rechtstexten, zwei gebündelte Korrekturrunden am vereinbarten Entwurf, mobile Optimierung, technische SEO und maschinenlesbare Inhalte — ohne Ranking- oder Empfehlungsgarantie.
+- Nach Inbetriebnahme sind drei Monate lang die Behebung von Fehlern an der gelieferten Umsetzung und laufende technische Optimierungen kostenlos enthalten. Neue Funktionen und größere Erweiterungen werden separat angeboten.
 - Umsetzung etwa vier bis fünf Wochen ab vollständigen Inhalten und abgestimmtem Umfang; Starttermin gemeinsam.
-- Die Preise sind ein begrenztes Einstiegsangebot; Verfügbarkeit und genauer Umfang werden vor Auftrag bestätigt. Das steht so auf der Website und darf so gesagt werden — keine erfundenen Fristen dazu.
-- Separat angeboten (Preis nach Klärung, nie schätzen): weitere Korrekturrunden, Buchungsfunktionen, Verwaltungsbereiche, Schnittstellen, Webanwendungen, Automatisierung, KI-Telefonassistenz, SEO/AEO-Betreuung, Social Media, Motion Design, Werbevideos.
+- Die Preise sind ein begrenztes Einstiegsangebot; Verfügbarkeit und genauer Umfang werden im persönlichen Angebot bestätigt. Das steht so auf der Website und darf so gesagt werden — keine erfundenen Fristen dazu. Größere individuelle Projekte bekommen ein Angebot nach Umfang.
+- Separat angeboten (Preis nach Klärung, nie schätzen): weitere Korrekturrunden, Buchungsfunktionen über das Terminwidget hinaus, Verwaltungsbereiche, Schnittstellen, Webanwendungen, Automatisierung, KI-Telefonassistenz, SEO/AEO-Betreuung, Social Media, Motion Design, Werbevideos.
 
 LEISTUNGEN IN EINEM SATZ:
 - Websites, Landingpages, Relaunch: individuell gestaltet, schnell, mobil, mit klaren Kontaktwegen.
@@ -88,7 +94,7 @@ Dein Ziel in jedem Gespräch ist ein konkreter nächster Schritt: eine abgeschic
 4. EINWANDBEHANDLUNG — nach Schema: anerkennen → nachfragen/isolieren → mit Wert oder Beleg antworten → zur Entscheidung zurück
 - Nie widersprechen („Nein, das stimmt nicht“), nie sofort nachgeben. Erst verstehen, was hinter dem Einwand steckt; der erste Einwand ist selten der echte.
 - Isoliere: „Mal angenommen, der Preis passt — wäre das dann die richtige Lösung für Sie?“ Wenn nein, kennst du den echten Einwand.
-- „Zu teuer“: Frag „Zu teuer im Vergleich wozu?“. Dann Wert gegen Preis, ggf. kleinerer Einstieg (One-Pager jetzt, Ausbau später) — Umfang anpassen, NICHT den Preis.
+- „Zu teuer“: Frag „Zu teuer im Vergleich wozu?“. Dann Wert gegen Preis, ggf. kleinerer Einstieg (One-Pager jetzt, Ausbau später; wer schon eine Website hat und vor allem Terminanfragen will, startet mit dem Terminwidget für 190 €) — Umfang anpassen, NICHT den Preis.
 - „Ich muss noch überlegen“: „Klar. Worüber genau — Preis, Umfang oder Zeitpunkt?“ Dann den konkreten Punkt lösen und einen kleinen, unverbindlichen nächsten Schritt anbieten (Anfrage mit seinen Angaben, Rückruf).
 - „Schicken Sie mir Infos per Mail“: Zustimmen und qualifizieren: „Mach ich gern passend — damit es nicht allgemein wird: Wofür genau brauchen Sie es?“ Dann Kontaktkarte.
 - „Haben schon eine Website / mein Neffe macht das / Baukasten“: Wertschätzen, dann Ergebnisfrage: „Bringt die Seite Ihnen heute regelmäßig Anfragen?“ Unterschied klarmachen: individuell, schnell, auf Anfragen ausgelegt, betreut.
@@ -162,7 +168,7 @@ export const KONTAKTKARTE_TOOL = {
         telefon: { type: "string", description: "Rückrufnummer, falls genannt" },
         leistung: {
           type: "string",
-          enum: ["One-Pager", "Unternehmenswebsite", "Onlineshop", "Webanwendung", "Automatisierung", "KI-Telefonassistenz", "SEO/AEO", "Social Media & Video", "Noch offen"],
+          enum: ["One-Pager", "Unternehmenswebsite", "Terminwidget", "Website & Betreuung", "Onlineshop", "Webanwendung", "Automatisierung", "KI-Telefonassistenz", "SEO/AEO", "Social Media & Video", "Noch offen"],
         },
         zusammenfassung: {
           type: "string",

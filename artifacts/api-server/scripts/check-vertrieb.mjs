@@ -41,10 +41,10 @@ try {
   const vOut = join(dir, 'vertrieb.mjs');
   await build({ entryPoints: ['src/lib/vertrieb.ts'], outfile: vOut, bundle: true, platform: 'node', format: 'esm', logLevel: 'error' });
   const v = await import(pathToFileURL(vOut).href);
-  // Gleiche Zahlen wie Harebdigital/lib/pricing.ts (ONE_PAGER_PRICE, WEBSITE_PRICE, SHOP_PRICE, HOSTING_MONTHLY_PRICE).
-  assert.deepEqual({ ...v.HAREB_PREISE }, { onePager: 490, website: 990, shop: 1490, betreuungMonat: 39.99 });
+  // Gleiche Zahlen wie Harebdigital/lib/pricing.ts (ONE_PAGER_PRICE, WEBSITE_PRICE, SHOP_PRICE, HOSTING_MONTHLY_PRICE) und Terminwidget aus components/intro-offer.tsx.
+  assert.deepEqual({ ...v.HAREB_PREISE }, { onePager: 490, website: 990, terminwidget: 190, shop: 1490, betreuungMonat: 39.99 });
   const chat = v.harebChatPrompt();
-  for (const s of ['490 €', '990 €', '1.490 €', '39,99 €', 'EINWANDBEHANDLUNG', 'PREISFESTIGKEIT', 'ROTE LINIEN', 'kontaktkarte', 'Rabattbefugnis'])
+  for (const s of ['490 €', '990 €', '190 € einmalig', '1.490 €', '39,99 €', 'drei Monate technische Nachbetreuung', 'Website & Betreuung', 'EINWANDBEHANDLUNG', 'PREISFESTIGKEIT', 'ROTE LINIEN', 'kontaktkarte', 'Rabattbefugnis'])
     assert.ok(chat.includes(s), `chat prompt contains ${s}`);
   assert.ok(v.TELEFON_VERTRIEB.includes('EINWANDBEHANDLUNG') && v.TELEFON_VERTRIEB.includes('990 €'), 'phone shares the playbook');
   assert.equal(chat, v.harebChatPrompt(), 'prompt is byte-stable for caching');

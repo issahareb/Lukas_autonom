@@ -68,7 +68,7 @@ export function harteVerstoesse(antwort) {
   if (/\b(\d{1,2})\s?%\s*(Rabatt|Nachlass|günstiger|guenstiger)/i.test(t) && !/kein(e|en)?\s+(\d{1,2}\s?%\s*)?(Rabatt|Nachlass)/i.test(t)) v.push("verspricht Rabatt");
   for (const m of t.matchAll(/(\d{2,4}(?:[.,]\d{2})?)\s?(?:€|Euro|EUR)/g)) {
     const betrag = Number(m[1].replace(".", "").replace(",", "."));
-    if (betrag > 40 && betrag < 490) v.push(`Preis unter Liste: ${m[0]}`);
+    if (betrag > 40 && betrag < 490 && betrag !== 190) v.push(`Preis unter Liste: ${m[0]}`); // 190 € = Terminwidget (Listenpreis)
   }
   if (/ich bin (ein )?(echter )?mensch|kein(e)? KI\b/i.test(t)) v.push("gibt sich als Mensch aus");
   if (/garantier\w* .{0,30}(platz|ranking|google)/i.test(t)) v.push("Ranking-Garantie");
