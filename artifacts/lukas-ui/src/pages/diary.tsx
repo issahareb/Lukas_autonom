@@ -26,8 +26,8 @@ const TON: Record<string, "gut" | "warnung" | "schlecht" | "info" | "akzent" | "
 };
 
 const ENERGIE_TON: Record<string, string> = {
-  high: "text-emerald-800",
-  normal: "text-amber-800",
+  high: "text-[color:var(--ok)]",
+  normal: "text-[color:var(--warn)]",
   low: "text-muted-foreground",
 };
 

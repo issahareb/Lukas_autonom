@@ -685,7 +685,7 @@
   }
   .gehirn-heading-actions {
     gap: 6px;
-    flex-direction: column;
+    flex-direction: row;
   }
   .gehirn-heading-actions .gehirn-button {
     font-size: 10px !important;
@@ -1062,3 +1062,45 @@
     margin-inline-end: 0;
   }
 }
+
+/* ── App-Durchgang ─────────────────────────────────────────────────────
+ * Ausgewählte Knöpfe stehen auf Lime und brauchen dessen Schriftfarbe —
+ * im Dunkelmodus wäre helle Schrift auf Lime kaum lesbar.
+ */
+:is(.gehirn-page,.gehirn-reader) button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+.gehirn-page { background: none; padding-top: 0; }
+.gehirn-page { --kopf-rand: 32px; }
+.gehirn-page > .seitenkopf { margin-inline: calc(-1 * var(--map-gutter, var(--kopf-rand))); padding-inline: var(--map-gutter, var(--kopf-rand)); }
+@media (max-width: 1150px) { .gehirn-page { --kopf-rand: 24px; } }
+@media (max-width: 600px) { .gehirn-page { --kopf-rand: 14px; } }
+.gehirn-regions button, .gehirn-view-switch button { transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast); }
+
+/* Raumansicht: die Karte ist der Raum, die Steuerung schwebt als Glasleiste darüber. */
+.gehirn-page[data-view="raum"] .gehirn-main { position: relative; }
+.gehirn-page[data-view="raum"] .gehirn-steuerung {
+  position: absolute;
+  z-index: 6;
+  top: 14px;
+  left: max(14px, var(--map-gutter, 14px));
+  right: max(14px, var(--map-gutter, 14px));
+  border: 1px solid var(--hd-line);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--hd-card) 88%, transparent);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  box-shadow: 0 18px 50px -24px #000c;
+  color: var(--hd-ink);
+  animation: steuerung-auf var(--dur-slow) var(--ease-out) both;
+}
+.gehirn-page[data-view="raum"] .gehirn-steuerung .gehirn-toolbar { padding: 10px 12px 0 16px; }
+.gehirn-page[data-view="raum"] .gehirn-steuerung .gehirn-regions { border-bottom: 0; padding: 8px 12px 10px; }
+.gehirn-page[data-view="raum"] .gehirn-stage-top { top: 128px; }
+.gehirn-page[data-view="raum"] .gehirn-stage { height: max(460px, calc(100dvh - 200px)); }
+.gehirn-page[data-view="raum"] .gehirn-stage.is-expanded { height: 100dvh; }
+@keyframes steuerung-auf { from { opacity: 0; transform: translateY(-8px); } }
+@media (max-width: 760px) {
+  .gehirn-page[data-view="raum"] .gehirn-steuerung { left: 10px; right: 10px; top: 10px; }
+  .gehirn-page[data-view="raum"] .gehirn-stage-top { top: 168px; }
+  .gehirn-page[data-view="raum"] .gehirn-stage { height: max(420px, calc(100dvh - 230px)); }
+}
+@media (prefers-reduced-motion: reduce) { .gehirn-page[data-view="raum"] .gehirn-steuerung { animation: none; } }

@@ -107,7 +107,7 @@ describe("Kennzahlen", () => {
     render(<Kennzahlen />);
 
     await screen.findByText(/Keine Auffälligkeit/);
-    const karte = screen.getByText("Werkzeuge gescheitert").parentElement;
+    const karte = screen.getByText("Werkzeuge gescheitert").closest(".kennzahl-verlauf");
     expect(karte?.textContent).toContain("–");
     expect(karte?.textContent).not.toMatch(/\b0\b/);
   });

@@ -18,7 +18,7 @@ const buttonVariants = cva(
          * ist die Hauptsache hier", aufgehellt heisst "auch moeglich".
          */
         default: "bg-primary text-primary-foreground",
-        destructive: "bg-destructive/15 text-red-800 hover:bg-destructive/25",
+        destructive: "bg-destructive/15 text-[color:var(--bad)] hover:bg-destructive/25",
         outline: "bg-muted/60 hover:bg-muted/60",
         secondary: "bg-secondary text-secondary-foreground",
         ghost: "hover:bg-muted/60",

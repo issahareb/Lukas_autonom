@@ -67,12 +67,12 @@ export const staffel = (i: number) => Math.min(i, 8) * 45;
 type Ton = "neutral" | "gut" | "warnung" | "schlecht" | "info" | "akzent";
 
 const TON: Record<Ton, string> = {
-  neutral: "bg-muted/60 text-muted-foreground",
-  gut: "bg-emerald-400/10 text-emerald-800",
-  warnung: "bg-amber-400/10 text-amber-800",
-  schlecht: "bg-destructive/15 text-red-800",
-  info: "bg-sky-400/10 text-sky-800",
-  akzent: "bg-primary/12 text-foreground",
+  neutral: "bg-muted text-muted-foreground",
+  gut: "bg-[var(--ok-soft)] text-[color:var(--ok)]",
+  warnung: "bg-[var(--warn-soft)] text-[color:var(--warn)]",
+  schlecht: "bg-[var(--bad-soft)] text-[color:var(--bad)]",
+  info: "bg-[var(--info-soft)] text-[color:var(--info)]",
+  akzent: "bg-[var(--hd-lime-soft)] text-foreground",
 };
 
 /**
@@ -90,7 +90,7 @@ export function Chip({
 }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-[3px] text-[11px] font-medium leading-none ${TON[ton]} ${className}`}
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-[4px] text-[12px] font-semibold leading-none ${TON[ton]} ${className}`}
     >
       {children}
     </span>
@@ -122,7 +122,10 @@ export function Leer({
 
 /** Wird geladen. Bewusst zurueckhaltend — es ist kein Ereignis. */
 export function Laedt({ was = "Wird geladen…" }: { was?: string }) {
-  return <p className="py-14 text-center text-sm text-muted-foreground">{was}</p>;
+  return <div className="laedt-skelett" role="status" aria-label={was}>
+    {[0, 1, 2].map((i) => <span key={i} style={{ animationDelay: `${i * 120}ms` }} />)}
+    <span className="sr-only">{was}</span>
+  </div>;
 }
 
 /**
@@ -133,6 +136,6 @@ export function Laedt({ was = "Wird geladen…" }: { was?: string }) {
  */
 export function Fehler({ text }: { text: string }) {
   return (
-    <div role="alert" className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-red-800">{text}</div>
+    <div role="alert" className="rise rounded-2xl bg-[var(--bad-soft)] px-4 py-3 text-sm text-[color:var(--bad)]">{text}</div>
   );
 }

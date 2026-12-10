@@ -525,6 +525,7 @@ export default function GehirnSeite() {
       )}
       <div className="gehirn-workspace">
         <section className="gehirn-main" aria-label="Gedächtniskarte">
+          <div className="gehirn-steuerung">
           <div className="gehirn-toolbar">
             <label className="gehirn-search">
               <Search size={17} aria-hidden="true" />
@@ -589,6 +590,7 @@ export default function GehirnSeite() {
                 <small>{counts[i]}</small>
               </button>
             ))}
+          </div>
           </div>
           {ansicht === "raum" ? (
             <div

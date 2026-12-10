@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Lightbulb,
   RefreshCw,
@@ -97,12 +98,12 @@ function OpenProposal({
 
   return (
     <div
-      className="card-soft rise space-y-4 rounded-3xl p-5 ring-1 ring-amber-400/25"
+      className="card-soft rise space-y-4 rounded-3xl p-5 ring-1 ring-[color:var(--warn-line)]"
       data-testid={`proposal-${proposal.id}`}
     >
       <div>
         <div className="flex flex-wrap items-center gap-2">
-          <Lightbulb className="h-4 w-4 shrink-0 text-amber-800" />
+          <Lightbulb className="h-4 w-4 shrink-0 text-[color:var(--warn)]" />
           <span className="text-[1.05rem] font-semibold tracking-tight">{proposal.title}</span>
           <span className="text-[11px] text-muted-foreground">#{proposal.id}</span>
         </div>
@@ -159,7 +160,7 @@ function OpenProposal({
                   </span>
                 </button>
                 {openFile === f.path && (
-                  <pre className="max-h-80 overflow-auto bg-black/30 p-3.5 text-[11px] leading-relaxed">
+                  <pre className="max-h-80 overflow-auto bg-muted p-3.5 text-[11px] leading-relaxed">
                     {f.content}
                   </pre>
                 )}
@@ -192,7 +193,7 @@ function OpenProposal({
             type="button"
             disabled={busy}
             onClick={() => decide("revise")}
-            className="flex items-center gap-1.5 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-white/[0.12] disabled:opacity-40"
+            className="flex items-center gap-1.5 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-[var(--hd-hover)] disabled:opacity-40"
           >
             <Undo2 className="h-4 w-4" /> Mit Kommentar zurück
           </button>
@@ -200,7 +201,7 @@ function OpenProposal({
             type="button"
             disabled={busy}
             onClick={() => decide("reject")}
-            className="flex items-center gap-1.5 rounded-full bg-destructive/12 px-4 py-2 text-sm text-red-800 transition-colors hover:bg-destructive/20 disabled:opacity-40"
+            className="flex items-center gap-1.5 rounded-full bg-destructive/12 px-4 py-2 text-sm text-[color:var(--bad)] transition-colors hover:bg-destructive/20 disabled:opacity-40"
           >
             <X className="h-4 w-4" /> Ablehnen
           </button>
@@ -283,9 +284,20 @@ export default function Proposals() {
       )}
 
       <div className="space-y-5">
-        {open.map((p) => (
-          <OpenProposal key={p.id} proposal={p} onDone={load} />
-        ))}
+        <AnimatePresence initial={false}>
+          {open.map((p) => (
+            <motion.div
+              key={p.id}
+              layout
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, x: 40, transition: { duration: 0.2 } }}
+              transition={{ type: "spring", stiffness: 420, damping: 36 }}
+            >
+              <OpenProposal proposal={p} onDone={load} />
+            </motion.div>
+          ))}
+        </AnimatePresence>
       </div>
 
       {rest.length > 0 && (

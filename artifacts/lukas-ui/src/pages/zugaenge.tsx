@@ -223,7 +223,7 @@ export default function Zugaenge() {
                 <div
                   key={z.feld}
                   className={`flex items-center justify-between gap-3 px-4 py-3 text-sm ${
-                    i > 0 ? "border-t border-white/[0.04]" : ""
+                    i > 0 ? "border-t border-border/60" : ""
                   }`}
                 >
                   <div className="min-w-0">

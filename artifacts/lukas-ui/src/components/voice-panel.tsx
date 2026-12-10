@@ -14,7 +14,7 @@ export function VoicePanel({ autoStart = false }: { autoStart?: boolean }) {
     spricht: "Lukas spricht…", hoert: "Lukas hört zu…", fehler: "Fehler",
   };
   return (
-    <div className="voice-panel border-b border-white/[0.05]" data-testid="panel-voice">
+    <div className="voice-panel border-b border-border/60" data-testid="panel-voice">
       <div className="flex items-center gap-3 px-4 py-2.5">
         <Button size="sm" variant={laeuft ? "destructive" : "default"}
           onClick={laeuft ? beenden : starten} className="gap-2 shrink-0"

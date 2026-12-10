@@ -28,7 +28,7 @@ export function RueckfrageFenster({ frage, busy, antworten }: { frage: Rueckfrag
   return <>
     <button type="button" className="rounded-full border px-4 py-2 text-sm" onClick={() => setOpen(true)}>Rückfrage beantworten</button>
     <Dialog.Root open={open} onOpenChange={setOpen}>
-      {open && <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[80] bg-black/40" />
+      {open && <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[80] bg-muted" />
         <Dialog.Content className="fixed left-1/2 top-1/2 z-[81] max-h-[85dvh] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border bg-background p-6 text-foreground shadow-xl">
           <Dialog.Title className="pr-8 text-xl font-semibold">Lukas hat eine Rückfrage</Dialog.Title>
           <Dialog.Description className="mt-2 text-sm text-muted-foreground">Deine Antwort gehört zu diesem Gespräch. Du kannst eine Option wählen oder selbst antworten.</Dialog.Description>

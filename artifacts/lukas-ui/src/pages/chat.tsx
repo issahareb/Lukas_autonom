@@ -21,6 +21,7 @@ import { ChatContent } from "@/components/chat-content";
 import { LukasAvatar } from "@/components/lukas-avatar";
 import { useSprachsitzung } from "@/hooks/use-sprachsitzung";
 import { useAppNavigation } from "@/components/app-navigation";
+import { useMeldeLukasZustand } from "@/lib/lukas-zustand";
 import { expressionFromSteps, type Expression } from "@/lib/expression";
 import "./chat.css";
 import { rueckfrageAus, RueckfrageFenster } from "@/components/rueckfrage";
@@ -209,6 +210,7 @@ export default function Chat() {
   const [creating, setCreating] = useState(false);
   const [conversationSearch, setConversationSearch] = useState("");
   const [streaming, setStreaming] = useState(false);
+  useMeldeLukasZustand("chat", streaming ? "thinking" : "idle");
   const [streamContent, setStreamContent] = useState("");
   const [pending, setPending] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -779,7 +781,7 @@ export default function Chat() {
                                     href={`${BASE}${a.url}`}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="flex items-center gap-2 rounded-2xl bg-muted/60 px-3.5 py-2 text-sm transition-colors hover:bg-white/[0.09]"
+                                    className="flex items-center gap-2 rounded-2xl bg-muted/60 px-3.5 py-2 text-sm transition-colors hover:bg-[var(--hd-hover)]"
                                   >
                                     <Icon className="w-4 h-4 text-foreground shrink-0" />
                                     <span className="truncate max-w-[180px]">{a.filename}</span>
@@ -819,8 +821,8 @@ export default function Chat() {
 
                     {wartetAufNachzuegler && (
                       <div className="flex min-w-0 animate-in fade-in slide-in-from-left-3 duration-300">
-                        <div className="min-w-0 max-w-[85%] rounded-2xl rounded-bl-sm border border-amber-400/30 bg-amber-400/10 px-4 py-3">
-                          <div className="text-sm font-medium text-amber-800 mb-1 flex items-center gap-2">
+                        <div className="min-w-0 max-w-[85%] rounded-2xl rounded-bl-sm border border-[color:var(--warn-line)] bg-[var(--warn-soft)] px-4 py-3">
+                          <div className="text-sm font-medium text-[color:var(--warn)] mb-1 flex items-center gap-2">
                             <Loader2 className="w-4 h-4 animate-spin" />
                             Verbindung war weg
                           </div>

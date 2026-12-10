@@ -1,0 +1,81 @@
+import { useEffect, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { Command } from "cmdk";
+import { useLocation } from "wouter";
+import { useTheme } from "next-themes";
+import { CornerDownLeft, LogOut, MessageSquarePlus, Moon, Search, Sparkles, Sun, SunMoon } from "lucide-react";
+import { navigation, navigationGroups } from "@/lib/navigation";
+import { queueChat } from "@/lib/chat-draft";
+
+/*
+ * ⌘K. Springen, suchen, handeln — ohne die Hand von der Tastatur zu nehmen.
+ * Was nicht zu einer Seite passt, wird zur Frage an Lukas.
+ */
+export function Befehlspalette({ offen, setOffen, abmelden }: { offen: boolean; setOffen: (v: boolean) => void; abmelden: () => void }) {
+  const [, navigate] = useLocation();
+  const { theme, setTheme } = useTheme();
+  const [suche, setSuche] = useState("");
+
+  useEffect(() => {
+    const taste = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setOffen(!offen);
+      }
+    };
+    window.addEventListener("keydown", taste);
+    return () => window.removeEventListener("keydown", taste);
+  }, [offen, setOffen]);
+
+  useEffect(() => { if (!offen) setSuche(""); }, [offen]);
+
+  const geh = (pfad: string) => { setOffen(false); navigate(pfad); };
+  const fragen = () => {
+    const frage = suche.trim();
+    if (!frage) return;
+    queueChat(frage, "send");
+    geh("/chat");
+  };
+
+  return <Dialog.Root open={offen} onOpenChange={setOffen}>
+    <Dialog.Portal>
+      <Dialog.Overlay className="palette-schleier" />
+      <Dialog.Content className="palette" aria-describedby={undefined}>
+        <Dialog.Title className="sr-only">Befehle und Bereiche</Dialog.Title>
+        <Command label="Befehle und Bereiche" loop>
+          <div className="palette-eingabe">
+            <Search size={18} aria-hidden="true" />
+            <Command.Input value={suche} onValueChange={setSuche} placeholder="Wohin – oder frag Lukas …" aria-label="Befehle durchsuchen" />
+            <kbd>esc</kbd>
+          </div>
+          <Command.List className="palette-liste">
+            <Command.Empty className="palette-leer">Nichts gefunden. Mit ↵ fragst du Lukas.</Command.Empty>
+            {suche.trim().length > 1 && <Command.Group heading="Lukas">
+              <Command.Item value={`frage ${suche}`} onSelect={fragen} forceMount>
+                <Sparkles size={17} aria-hidden="true" /><span>Lukas fragen: „{suche.trim()}“</span><CornerDownLeft size={14} className="palette-hinweis" aria-hidden="true" />
+              </Command.Item>
+            </Command.Group>}
+            {navigationGroups.map(gruppe => <Command.Group key={gruppe} heading={gruppe}>
+              {navigation.filter(n => n.group === gruppe).map(n => <Command.Item key={n.href} value={`${n.label} ${gruppe}`} onSelect={() => geh(n.href)}>
+                <n.icon size={17} aria-hidden="true" /><span>{n.label}</span>
+              </Command.Item>)}
+            </Command.Group>)}
+            <Command.Group heading="Aktionen">
+              <Command.Item value="neues gespräch chat" onSelect={() => { queueChat("", "draft"); geh("/chat"); }}>
+                <MessageSquarePlus size={17} aria-hidden="true" /><span>Neues Gespräch</span>
+              </Command.Item>
+              <Command.Item value="design hell dunkel system theme" onSelect={() => setTheme(theme === "dark" ? "light" : theme === "light" ? "system" : "dark")}>
+                {theme === "dark" ? <Moon size={17} /> : theme === "light" ? <Sun size={17} /> : <SunMoon size={17} />}
+                <span>Design: {theme === "dark" ? "Dunkel" : theme === "light" ? "Hell" : "wie das System"}</span>
+                <span className="palette-hinweis">wechseln</span>
+              </Command.Item>
+              <Command.Item value="abmelden logout" onSelect={abmelden}>
+                <LogOut size={17} aria-hidden="true" /><span>Abmelden</span>
+              </Command.Item>
+            </Command.Group>
+          </Command.List>
+        </Command>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}

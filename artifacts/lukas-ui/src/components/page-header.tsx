@@ -1,26 +1,51 @@
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Link, useLocation } from "wouter";
-import { navigation } from "@/lib/navigation";
+import { bereichFuer, seiteFuer, seitenImBereich } from "@/lib/navigation";
+import { useWartet } from "@/hooks/use-wartet";
 
+/*
+ * Der Seitenkopf. Kompakt, klebt beim Scrollen oben und wird dabei schmaler.
+ *
+ * Symbol, Titel und die Leuchtpille des Umschalters tragen feste
+ * view-transition-Namen: beim Seitenwechsel gleiten sie an ihre neue
+ * Stelle, statt zu verschwinden und neu aufzutauchen.
+ */
 export function PageHeader({ icon: Icon, title, subtitle, actions, children }: {
   icon?: LucideIcon; title: string; subtitle?: ReactNode; actions?: ReactNode; children?: ReactNode;
 }) {
   const [location] = useLocation();
-  const current = navigation.find(n => n.href === location);
-  const siblings = navigation.filter(n => n.group === current?.group);
-  return <header className="workspace-heading">
-    <div className="workspace-heading-row">
-      <div className="workspace-title-block">
-        <p className="workspace-eyebrow">{current?.group ?? "Dein Arbeitsraum"}</p>
-        <div className="workspace-title">{Icon && <span className="workspace-title-icon"><Icon size={24} aria-hidden="true" /></span>}<h1>{title}</h1></div>
-        {subtitle && <p className="workspace-description">{subtitle}</p>}
+  const seite = seiteFuer(location);
+  const bereich = bereichFuer(location);
+  const geschwister = seite ? seitenImBereich(seite.bereich) : [];
+  const wartet = useWartet();
+  const zaehler: Record<string, number> = {
+    "/approvals": wartet?.gesamt.freigaben ?? 0,
+    "/meldungen": wartet?.gesamt.meldungen ?? 0,
+  };
+  return <header className="seitenkopf">
+    <div className="seitenkopf-zeile">
+      <div className="seitenkopf-titel">
+        {Icon && <span className="seitenkopf-symbol"><Icon size={20} aria-hidden="true" /></span>}
+        <div className="min-w-0">
+          {bereich && bereich.label !== title && <p className="seitenkopf-bereich">{bereich.label}</p>}
+          <h1>{title}</h1>
+        </div>
       </div>
-      {actions && <div className="workspace-actions">{actions}</div>}
+      {actions && <div className="seitenkopf-aktionen">{actions}</div>}
     </div>
-    {siblings.length > 1 && <nav className="workspace-section-nav" aria-label={`${current?.group} – Bereiche`}>
-      {siblings.map(n => <Link key={n.href} href={n.href} aria-current={location === n.href ? "page" : undefined}><n.icon size={15} aria-hidden="true" />{n.label}</Link>)}
+    {subtitle && <p className="seitenkopf-unterzeile">{subtitle}</p>}
+    {geschwister.length > 1 && <nav className="segmente segmente--bereich" aria-label={`${bereich?.label ?? "Bereich"} – Ansichten`}>
+      {geschwister.map(n => {
+        const aktiv = location === n.href;
+        return <Link key={n.href} href={n.href} aria-current={aktiv ? "page" : undefined}>
+          {aktiv && <span className="segmente-pille" aria-hidden="true" />}
+          <n.icon size={15} aria-hidden="true" />
+          <span>{"kurz" in n ? n.kurz : n.label}</span>
+          {zaehler[n.href] > 0 && <span className="segmente-zahl">{zaehler[n.href]}</span>}
+        </Link>;
+      })}
     </nav>}
-    {children && <div className="workspace-header-extra">{children}</div>}
+    {children && <div className="seitenkopf-extra">{children}</div>}
   </header>;
 }

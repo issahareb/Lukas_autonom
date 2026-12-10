@@ -11,7 +11,10 @@ import {
   X,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { AnimatePresence, motion } from "framer-motion";
 import { de } from "date-fns/locale";
+
+import { aktualisiereWartet } from "@/hooks/use-wartet";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -52,8 +55,8 @@ function authHeaders(): Record<string, string> {
 const TIER_STYLE: Record<string, string> = {
   R0: "bg-muted/60 text-muted-foreground",
   R1: "bg-muted/60 text-muted-foreground",
-  R2: "bg-amber-400/10 text-amber-800",
-  R3: "bg-destructive/15 text-red-800",
+  R2: "bg-[var(--warn-soft)] text-[color:var(--warn)]",
+  R3: "bg-[var(--bad-soft)] text-[color:var(--bad)]",
 };
 
 const TIER_WORT: Record<string, string> = {
@@ -108,6 +111,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
       });
       setEntwuerfe((v) => ({ ...v, [id]: "" }));
       laden();
+      void aktualisiereWartet();
     } finally {
       setBeschaeftigt(null);
     }
@@ -124,6 +128,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
         headers: authHeaders(),
       }).catch(() => {});
       laden();
+      void aktualisiereWartet();
     } finally {
       setBeschaeftigt(null);
     }
@@ -160,16 +165,21 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
     gesamt > gezeigt ? ` · und ${gesamt - gezeigt} weitere` : "";
 
   return (
-    <section className="space-y-4">
+    <section className="wartet-liste space-y-4">
       <h2 className="flex items-center gap-2 text-sm font-medium">
         <Inbox className="h-4 w-4" /> Wartet auf dich
       </h2>
 
       {/* ── Freigaben zuerst: sie laufen ab, Meldungen nicht ─────────── */}
+      <AnimatePresence initial={false}>
       {freigaben.map((f) => (
-        <div
-          key={f.id}
-          className="card-soft space-y-3 rounded-3xl p-5 ring-1 ring-amber-400/25"
+        <motion.div
+          layout
+          key={`f${f.id}`}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, x: 48, transition: { duration: 0.22 } }}
+          className="card-soft wartet-eintrag wartet-eintrag--freigabe space-y-3 rounded-3xl p-5"
           data-testid={`wartet-freigabe-${f.id}`}
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -228,24 +238,28 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
             </div>
           </div>
           {/* Man gibt frei, was man SIEHT — nie nur einen Werkzeugnamen. */}
-          <pre className="overflow-x-auto rounded-2xl bg-black/30 p-3.5 text-xs break-words whitespace-pre-wrap">
+          <pre className="overflow-x-auto rounded-2xl bg-muted p-3.5 text-xs break-words whitespace-pre-wrap">
             {f.argumentsPreview}
           </pre>
-        </div>
+        </motion.div>
       ))}
 
       {/* ── Meldungen mit Antwortfeld ────────────────────────────────── */}
       {meldungen.map((m) => (
-        <div
-          key={m.id}
-          className={`card-soft space-y-3 rounded-3xl p-5 ${m.dringend ? "ring-1 ring-amber-400/30" : ""}`}
+        <motion.div
+          layout
+          key={`m${m.id}`}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, x: 48, transition: { duration: 0.22 } }}
+          className={`card-soft wartet-eintrag space-y-3 rounded-3xl p-5 ${m.dringend ? "wartet-eintrag--dringend" : ""}`}
           data-testid={`wartet-meldung-${m.id}`}
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-start gap-2 font-medium">
               {m.dringend && (
                 <AlertTriangle
-                  className="mt-0.5 h-4 w-4 shrink-0 text-amber-800"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--warn)]"
                   aria-label="dringend"
                 />
               )}
@@ -259,7 +273,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
             </span>
           </div>
 
-          {m.veraltet && <p className="text-xs text-amber-800">Ältere Meldung · erneut prüfen, bevor sie als aktueller Blocker gilt.</p>}
+          {m.veraltet && <p className="text-xs text-[color:var(--warn)]">Ältere Meldung · erneut prüfen, bevor sie als aktueller Blocker gilt.</p>}
           {m.geprueftAt && <p className="text-xs text-muted-foreground">Von dir bestätigt: {new Date(m.geprueftAt).toLocaleString("de-DE")}</p>}
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
             {m.text}
@@ -286,8 +300,9 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
               <Send className="h-4 w-4" /> Antworten
             </Button>
           </div>
-        </div>
+        </motion.div>
       ))}
+      </AnimatePresence>
 
       <div className="text-xs text-muted-foreground">
         {daten.gesamt.freigaben} Freigabe(n)
