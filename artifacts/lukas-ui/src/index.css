@@ -61,45 +61,115 @@
 
 :root {
   color-scheme: light;
+  /* Hareb-Digital-Palette: Papier, Tinte, Lime. Alles andere leitet sich ab. */
   --hd-paper: #f3f1eb;
-  --hd-ink: #20211e;
-  --hd-muted: #62645c;
-  --hd-line: #d3d3c9;
+  --hd-card: #fbfaf6;
+  --hd-raised: #ffffff;
+  --hd-ink: #1d1e1b;
+  --hd-muted: #575950;
+  --hd-faint: #85877c;
+  --hd-line: #dcdad0;
+  --hd-line-strong: #c9c8bc;
   --hd-lime: #d4ed8a;
+  --hd-lime-soft: #eef7d2;
+  --hd-olive: #4f642b;
+  --on-lime: #1d1e1b;
+  --hd-hover: #1d1e1b0a;
+  --hd-shadow: 0 1px 2px #1d1e1b0d, 0 8px 28px -12px #1d1e1b26;
+  --hd-shadow-lg: 0 2px 6px #1d1e1b14, 0 24px 60px -20px #1d1e1b40;
+  --ok: #2f6b45;
+  --ok-soft: #2f6b4514;
+  --warn: #8a5a0b;
+  --warn-soft: #c9860f1a;
+  --bad: #a32b35;
+  --bad-soft: #a32b3514;
+  --info: #2c5f80;
+  --info-soft: #2c5f8014;
+  --ok-line: #2f6b4540;
+  --warn-line: #c9860f55;
+  --bad-line: #a32b3540;
+  --info-line: #2c5f8040;
+
+  /* Bewegung: wenige feste Dauern und Kurven für die ganze App. */
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --ease-in: cubic-bezier(.55, 0, .75, .2);
+  --ease-in-out: cubic-bezier(.65, 0, .35, 1);
+  --ease-spring: linear(0, .009, .035 2.1%, .141 4.4%, .723 12.9%, .938 16.7%, 1.017 19.4%, 1.067, 1.099 24.4%, 1.108 26%, 1.1, 1.077 30.4%, 1.002 35.4%, .983 38.6%, .976 41.7%, .982 46.5%, 1.003 55.9%, 1.006 60.8%, 1 75.7%, 1);
+  --dur-fast: 140ms;
+  --dur: 220ms;
+  --dur-slow: 380ms;
+
   --background: var(--hd-paper);
   --foreground: var(--hd-ink);
   --border: var(--hd-line);
-  --input: #b9bcb0;
-  --ring: #4f642b;
-  --card: #faf9f5;
+  --input: var(--hd-line-strong);
+  --ring: var(--hd-olive);
+  --card: var(--hd-card);
   --card-foreground: var(--hd-ink);
   --card-border: var(--hd-line);
-  --popover: #faf9f5;
+  --popover: var(--hd-raised);
   --popover-foreground: var(--hd-ink);
   --popover-border: var(--hd-line);
   --primary: var(--hd-lime);
-  --primary-foreground: var(--hd-ink);
+  --primary-foreground: var(--on-lime);
   --secondary: #e9e7df;
   --secondary-foreground: var(--hd-ink);
-  --muted: #e9e7df;
+  --muted: #ebe9e1;
   --muted-foreground: var(--hd-muted);
   --accent: #e6e8dc;
   --accent-foreground: var(--hd-ink);
-  --destructive: #a32b35;
+  --destructive: var(--bad);
   --destructive-foreground: #fff;
-  --sidebar: var(--hd-paper);
+  --sidebar: var(--hd-card);
   --sidebar-foreground: var(--hd-ink);
   --sidebar-border: var(--hd-line);
   --sidebar-primary: var(--hd-lime);
-  --sidebar-primary-foreground: var(--hd-ink);
+  --sidebar-primary-foreground: var(--on-lime);
   --sidebar-accent: #e6e8dc;
   --sidebar-accent-foreground: var(--hd-ink);
-  --sidebar-ring: #4f642b;
+  --sidebar-ring: var(--hd-olive);
   --blue: #32688a;
   --purple: #73528a;
   --app-font-sans: 'Manrope', ui-sans-serif, system-ui, sans-serif;
   --app-font-mono: 'Geist Mono', ui-monospace, monospace;
   --radius: 0.75rem;
+}
+
+.dark {
+  color-scheme: dark;
+  --hd-paper: #11120f;
+  --hd-card: #191a16;
+  --hd-raised: #20221d;
+  --hd-ink: #ecebe3;
+  --hd-muted: #a8aa9c;
+  --hd-faint: #7d7f73;
+  --hd-line: #2b2d27;
+  --hd-line-strong: #3a3d35;
+  --hd-lime: #cfe884;
+  --hd-lime-soft: #cfe88414;
+  --hd-olive: #b9d872;
+  --hd-hover: #ffffff0b;
+  --hd-shadow: 0 1px 2px #0006, 0 10px 30px -14px #000c;
+  --hd-shadow-lg: 0 2px 8px #0008, 0 28px 70px -22px #000;
+  --ok: #8fd3a5;
+  --ok-soft: #8fd3a51a;
+  --warn: #f0c46b;
+  --warn-soft: #f0c46b1a;
+  --bad: #f2939a;
+  --bad-soft: #f2939a1a;
+  --info: #8cc4e8;
+  --info-soft: #8cc4e81a;
+  --ok-line: #8fd3a540;
+  --warn-line: #f0c46b4d;
+  --bad-line: #f2939a40;
+  --info-line: #8cc4e840;
+  --secondary: #23251f;
+  --muted: #23251f;
+  --accent: #262921;
+  --sidebar-accent: #262921;
+  --destructive-foreground: #1d1e1b;
+  --blue: #8cc4e8;
+  --purple: #c7a8e0;
 }
 
 @layer base {
@@ -109,7 +179,9 @@
   body {
     @apply font-sans antialiased bg-background text-foreground;
     text-rendering: optimizeLegibility;
+    font-size: 14px;
   }
+  :where(.tabular, time, [data-zahl]) { font-variant-numeric: tabular-nums; }
   /* Verhindert, dass ein zu breites Element die ganze Seite aufzieht (und
      mobile Browser dadurch rauszoomen). `clip` statt `hidden`, damit
      position:sticky weiter funktioniert. */
@@ -180,6 +252,24 @@
   .text-pretty {
     text-wrap: pretty;
   }
+  .laedt-skelett {
+    display: grid;
+    gap: 12px;
+    padding: 8px 0;
+  }
+  .laedt-skelett > span:not(.sr-only) {
+    display: block;
+    height: 76px;
+    border-radius: 18px;
+    background: linear-gradient(100deg, var(--hd-card) 30%, color-mix(in oklch, var(--hd-card) 60%, var(--hd-line)) 50%, var(--hd-card) 70%);
+    background-size: 220% 100%;
+    border: 1px solid var(--hd-line);
+    animation: shimmer 1.4s var(--ease-in-out) infinite;
+  }
+  .laedt-skelett > span:nth-child(2) { opacity: .7; }
+  .laedt-skelett > span:nth-child(3) { opacity: .45; }
+  .druck { transition: transform var(--dur-fast) var(--ease-out); }
+  .druck:active { transform: scale(.97); }
   .glass {
     background: color-mix(in oklch, var(--card) 55%, transparent);
     backdrop-filter: blur(16px) saturate(140%);

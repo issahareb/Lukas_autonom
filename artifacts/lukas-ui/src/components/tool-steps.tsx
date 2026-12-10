@@ -88,7 +88,7 @@ function Block({ titel, text }: { titel: string; text: string }) {
   return (
     <div className="space-y-2">
       <div className="text-xs font-medium text-muted-foreground">{titel}</div>
-      <pre className="max-h-[40vh] overflow-auto rounded-2xl bg-black/25 p-3.5 text-xs leading-relaxed break-words whitespace-pre-wrap">
+      <pre className="max-h-[40vh] overflow-auto rounded-2xl bg-muted p-3.5 text-xs leading-relaxed break-words whitespace-pre-wrap">
         {text || "—"}
       </pre>
     </div>
@@ -117,7 +117,7 @@ function Argumente({ input }: { input: string }) {
   return (
     <div className="space-y-2">
       <div className="text-xs font-medium text-muted-foreground">Womit</div>
-      <div className="divide-y divide-white/[0.05] overflow-hidden rounded-2xl bg-muted/60">
+      <div className="divide-y divide-border/60 overflow-hidden rounded-2xl bg-muted/60">
         {eintraege.map(([schluessel, wert]) => {
           const einfach = typeof wert !== "object" || wert === null;
           return (
@@ -207,7 +207,7 @@ export function ToolSteps({ steps }: { steps: ToolStep[] }) {
                   <span>·</span>
                   <span
                     className={`inline-flex items-center gap-1 ${
-                      offen.ok ? "text-emerald-800" : "text-destructive"
+                      offen.ok ? "text-[color:var(--ok)]" : "text-destructive"
                     }`}
                   >
                     {offen.ok ? <Check className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}

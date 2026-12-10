@@ -1,4 +1,7 @@
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useEffect } from "react";
+import { ThemeProvider } from "next-themes";
+import { MotionConfig } from "framer-motion";
+import { registriereVorlader, useUebergangsOrt } from "@/lib/uebergang";
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -23,18 +26,41 @@ import Zugaenge from "@/pages/zugaenge";
  * Die 3D-Ansicht bringt three.js mit — eine halbe Megabyte, die niemand
  * laden soll, der nur in den Chat will. Deshalb erst beim Öffnen des Tabs.
  */
-const Gehirn = lazy(() => import("@/pages/gehirn"));
+const ladeGehirn = () => import("@/pages/gehirn");
+const Gehirn = lazy(ladeGehirn);
 import Mcp from "@/pages/mcp";
 import Telefon from "@/pages/telefon";
-const Telefonanfragen = lazy(() => import("@/pages/telefonanfragen"));
+const ladeChat = () => import("@/pages/chat");
+const ladeTelefonanfragen = () => import("@/pages/telefonanfragen");
+const Telefonanfragen = lazy(ladeTelefonanfragen);
+
+/*
+ * Ein Seitenwechsel ist ein Morph: der Browser hält das alte Bild, bis die
+ * neue Seite steht. Eine nachgeladene Seite würde dabei kurz "Lädt…" zeigen
+ * und den Übergang zerreißen — deshalb kommen die Teile im Leerlauf vorab.
+ */
+function useVorladen() {
+  useEffect(() => {
+    const los = () => { void ladeChat(); void ladeTelefonanfragen(); void ladeGehirn(); };
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
+    if (w.requestIdleCallback) w.requestIdleCallback(los);
+    else setTimeout(los, 1500);
+  }, []);
+}
+
+const BASIS = import.meta.env.BASE_URL.replace(/\/$/, "");
+registriereVorlader(`${BASIS}/chat`, ladeChat);
+registriereVorlader(`${BASIS}/telefonanfragen`, ladeTelefonanfragen);
+registriereVorlader(`${BASIS}/gehirn`, ladeGehirn);
 
 const queryClient = new QueryClient();
 
 function Router() {
+  useVorladen();
   return (
     <Layout>
       <Suspense
-        fallback={<div className="p-6 text-sm text-muted-foreground">Lädt…</div>}
+        fallback={<div className="seite-laedt" aria-label="Lädt" />}
       >
       <Switch>
         <Route path="/" component={Dashboard} />
@@ -62,16 +88,20 @@ function Router() {
 
 function App() {
   return (
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="lukas_design" disableTransitionOnChange>
+    <MotionConfig reducedMotion="user">
     <AuthGate>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+          <WouterRouter hook={useUebergangsOrt} base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
             <Router />
           </WouterRouter>
           <Toaster />
         </TooltipProvider>
       </QueryClientProvider>
     </AuthGate>
+    </MotionConfig>
+    </ThemeProvider>
   );
 }
 

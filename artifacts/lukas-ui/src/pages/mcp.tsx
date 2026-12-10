@@ -25,9 +25,9 @@ type McpServer = {
 
 const STATUS: Record<McpServer["status"], { label: string; cls: string }> = {
   new: { label: "Nicht verbunden", cls: "bg-secondary text-muted-foreground" },
-  awaiting_auth: { label: "Anmeldung nötig", cls: "bg-amber-500/15 text-amber-800" },
-  connected: { label: "Verbunden", cls: "bg-emerald-500/15 text-emerald-800" },
-  error: { label: "Fehler", cls: "bg-red-500/15 text-red-800" },
+  awaiting_auth: { label: "Anmeldung nötig", cls: "bg-[var(--warn-soft)] text-[color:var(--warn)]" },
+  connected: { label: "Verbunden", cls: "bg-[var(--ok-soft)] text-[color:var(--ok)]" },
+  error: { label: "Fehler", cls: "bg-[var(--bad-soft)] text-[color:var(--bad)]" },
 };
 
 const RISK_HINT: Record<McpServer["riskTier"], string> = {
@@ -141,7 +141,7 @@ function ServerCard({ server, onChange }: { server: McpServer; onChange: () => v
       </div>
 
       {server.lastError && server.status === "error" && (
-        <pre className="rounded-2xl bg-destructive/10 p-3 text-xs break-words whitespace-pre-wrap text-red-800">
+        <pre className="rounded-2xl bg-destructive/10 p-3 text-xs break-words whitespace-pre-wrap text-[color:var(--bad)]">
           {server.lastError}
         </pre>
       )}

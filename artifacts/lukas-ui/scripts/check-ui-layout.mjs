@@ -75,6 +75,10 @@ try {
       if (path === "/api/lukas/status") body = status;
       else if (path === "/api/healthz") body = { status: "ok" };
       else if (path === "/api/lukas/dashboard") body = dashboard;
+      // Cockpit-Kacheln der Übersicht: feste, leere Beispielstände.
+      else if (path === "/api/telefon/anfragen") body = { rows: [], total: 0, limit: 1, offset: 0 };
+      else if (path === "/api/lukas/websites/analytics") body = { site: "hareb.digital", days: 7, fetchedAt: now, summary: { active: 0, sessions: 0, views: 0, seconds: 0, depth: 0 }, pages: [], clicks: [], sections: [], scroll: [], forms: [], exits: [], devices: [], referrers: [], visits: [] };
+      else if (path === "/api/lukas/verbrauch") body = { stand: now, tageswerte: [], modelle: [], liveModelle: [], guthaben: null };
       else if (path === "/api/lukas/telefon" && method === "POST") { neuerKontakt = route.request().postDataJSON(); body = { id: 2, ...neuerKontakt }; }
       else if (path === "/api/lukas/telefon") body = { anbieter: "telnyx", bereit: { webhook: true, anrufen: true },
         nummern: [{ id: 1, nummer: "4915112345678", name: "Max Muster", stufe: "oeffentlich", darfAngerufenWerden: true, aufnahmeZustimmung: true, aufnahmeQuelle: "homepage", aufnahmeBestaetigtAm: now, mithoerenZustimmung: true, mithoerenQuelle: "email", mithoerenBestaetigtAm: now }],
@@ -106,16 +110,16 @@ try {
     await page.evaluate(() => document.fonts.ready);
     await noOverflow(page, "Dashboard " + name);
     if (name === "desktop" || name === "mobil") await screenshot(page, "dashboard-" + name);
-    assert.equal(await page.locator(".home-composer").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(252, 251, 248)");
+    assert.equal(await page.locator(".home-composer").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(255, 255, 255)", "Composer sits raised on the paper");
     const composer = await page.locator(".home-composer").boundingBox();
     const field = await page.locator(".home-composer textarea").boundingBox();
     const clip = await page.locator(".home-attach").boundingBox();
     const voice = await page.locator(".home-speak").boundingBox();
-    assert.ok(composer.height <= 52 && field.x + field.width <= clip.x && clip.x + clip.width <= voice.x + 1);
+    assert.ok(composer.height <= 72 && field.x + field.width <= clip.x && clip.x + clip.width <= voice.x + 1);
     assert.ok(Math.abs(voice.y + voice.height / 2 - field.y - field.height / 2) < 2);
     assert.equal(await page.locator(".home-speak").evaluate(el => getComputedStyle(el).borderRadius), "50%");
-    assert.equal(await page.locator(".home-composer textarea").evaluate(el => getComputedStyle(el).color), "rgb(32, 33, 30)");
-    assert.equal(await page.locator(".home-conversation h1").evaluate(el => getComputedStyle(el).color), "rgb(32, 33, 30)");
+    assert.equal(await page.locator(".home-composer textarea").evaluate(el => getComputedStyle(el).color), "rgb(29, 30, 27)");
+    assert.equal(await page.locator(".home-conversation h1").evaluate(el => getComputedStyle(el).color), "rgb(29, 30, 27)");
     assert.equal(await page.locator(".home-orb, .home-conversation img").count(), 0, "No old black-backed orb remains");
     const face = page.locator(".home-character .lukas-avatar");
     if (name === "desktop") {
@@ -130,9 +134,9 @@ try {
     const hero = await page.locator(".home-conversation").boundingBox();
     const shortcuts = await page.locator(".home-shortcuts").boundingBox();
     const orb = await page.locator(".home-character .lukas-avatar").boundingBox();
-    assert.ok(orb.width >= 160, "The robot must remain visible on narrow phones");
+    assert.ok(orb.width >= 48, "The robot must remain visible on narrow phones");
     assert.ok(shortcuts.y >= hero.y + hero.height, "Tools belong after the conversation hero");
-    await page.getByRole("button", { name: "Deinen Arbeitsraum entdecken" }).click();
+    // Die Kacheln stehen direkt unter dem Kopf; kein eigener Sprung zum Arbeitsraum mehr.
     if (name === "desktop" || name === "mobil") await screenshot(page, "arbeitsraum-" + name);
     const question = page.getByRole("textbox", { name: "Frage an Lukas" });
     await question.fill("Ein Gedanke vom Dashboard");
@@ -143,7 +147,7 @@ try {
     assert.equal(await page.getByRole("textbox", { name: "Nachricht an Lukas" }).inputValue(), "Ein Gedanke vom Dashboard", "Attachment-entry draft survives the route change");
     if (width < 768) await page.getByRole("button", { name: "Zurück zur Liste" }).click();
     await page.getByRole("searchbox", { name: "Gespräche suchen" }).waitFor();
-    assert.equal(await page.locator(".chat-new-button").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(32, 33, 30)", "New chat uses the Hareb ink button, not legacy mint");
+    assert.equal(await page.locator(".chat-new-button").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(29, 30, 27)", "New chat uses the Hareb ink button, not legacy mint");
     await page.getByRole("searchbox", { name: "Gespräche suchen" }).fill("STUDIO");
     assert.equal(await page.locator(".chat-conversation-select").count(), 1, "Search should narrow the conversation list");
     const select = page.locator(".chat-conversation-select").filter({ hasText: "Ideen für das Studio" });

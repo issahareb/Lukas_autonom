@@ -21,9 +21,9 @@ import { prioritaet, zielstand } from "@/lib/worte";
 const PRIO_TON = { high: "schlecht", medium: "warnung", low: "gut" } as const;
 
 const STAND_SYMBOL: Record<string, React.ReactNode> = {
-  active: <Clock className="h-4 w-4 text-sky-800" />,
-  completed: <CheckCircle2 className="h-4 w-4 text-emerald-800" />,
-  failed: <AlertCircle className="h-4 w-4 text-red-800" />,
+  active: <Clock className="h-4 w-4 text-[color:var(--info)]" />,
+  completed: <CheckCircle2 className="h-4 w-4 text-[color:var(--ok)]" />,
+  failed: <AlertCircle className="h-4 w-4 text-[color:var(--bad)]" />,
 };
 
 const FILTER = ["all", "active", "completed", "failed"];
@@ -191,14 +191,14 @@ export default function Goals() {
                       <button
                         type="button"
                         onClick={() => handleStatusChange(g.id, "completed")}
-                        className="flex items-center gap-1.5 rounded-full bg-emerald-400/10 px-3.5 py-1.5 text-xs text-emerald-800 transition-colors hover:bg-emerald-400/20"
+                        className="flex items-center gap-1.5 rounded-full bg-[var(--ok-soft)] px-3.5 py-1.5 text-xs text-[color:var(--ok)] transition-colors hover:bg-[var(--ok-soft)]"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" /> Erledigt
                       </button>
                       <button
                         type="button"
                         onClick={() => handleStatusChange(g.id, "failed")}
-                        className="flex items-center gap-1.5 rounded-full bg-destructive/12 px-3.5 py-1.5 text-xs text-red-800 transition-colors hover:bg-destructive/20"
+                        className="flex items-center gap-1.5 rounded-full bg-destructive/12 px-3.5 py-1.5 text-xs text-[color:var(--bad)] transition-colors hover:bg-destructive/20"
                       >
                         <AlertCircle className="h-3.5 w-3.5" /> Gescheitert
                       </button>

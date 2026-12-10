@@ -47,10 +47,10 @@ interface GeneratedPromptData {
 
 function JobStatusBadge({ status }: { status: string }) {
   const configs: Record<string, { color: string; icon: React.ReactNode }> = {
-    pending: { color: "bg-yellow-500/10 text-yellow-800 border-yellow-500/20", icon: <Clock className="w-3 h-3" /> },
-    processing: { color: "bg-blue-500/10 text-blue-800 border-blue-500/20", icon: <Loader2 className="w-3 h-3 animate-spin" /> },
-    completed: { color: "bg-green-500/10 text-green-800 border-green-500/20", icon: <CheckCircle2 className="w-3 h-3" /> },
-    failed: { color: "bg-red-500/10 text-red-800 border-red-500/20", icon: <AlertCircle className="w-3 h-3" /> },
+    pending: { color: "bg-[var(--warn-soft)] text-[color:var(--warn)] border-[color:var(--warn-line)]", icon: <Clock className="w-3 h-3" /> },
+    processing: { color: "bg-[var(--info-soft)] text-[color:var(--info)] border-[color:var(--info-line)]", icon: <Loader2 className="w-3 h-3 animate-spin" /> },
+    completed: { color: "bg-[var(--ok-soft)] text-[color:var(--ok)] border-[color:var(--ok-line)]", icon: <CheckCircle2 className="w-3 h-3" /> },
+    failed: { color: "bg-[var(--bad-soft)] text-[color:var(--bad)] border-[color:var(--bad-line)]", icon: <AlertCircle className="w-3 h-3" /> },
   };
   const cfg = configs[status] ?? configs.pending;
   // Kein GESCHREI in Grossbuchstaben — der Zustand auf Deutsch reicht.
@@ -108,12 +108,12 @@ function JobCard({ job }: { job: { id: number; requestId?: string | null; status
       </div>
       {/* Fehlgeschlagene Jobs zeigen jetzt den echten Grund statt nur "FAILED" */}
       {displayStatus === "failed" && (job as { error?: string | null }).error && (
-        <div className="mt-3 text-xs bg-red-500/10 border border-red-500/20 text-red-800 rounded-md px-3 py-2 break-words">
+        <div className="mt-3 text-xs bg-[var(--bad-soft)] border border-[color:var(--bad-line)] text-[color:var(--bad)] rounded-md px-3 py-2 break-words">
           {(job as { error?: string | null }).error}
         </div>
       )}
       <div className="flex items-center gap-3 mt-3 pt-3 border-t border-border/50">
-        <span className={`text-xs flex items-center gap-1 ${job.mediaType === "video" ? "text-purple-800" : "text-blue-800"}`}>
+        <span className={`text-xs flex items-center gap-1 ${job.mediaType === "video" ? "text-purple-800" : "text-[color:var(--info)]"}`}>
           {job.mediaType === "video" ? <Film className="w-3 h-3" /> : <Image className="w-3 h-3" />}
           {job.mediaType === "video" ? "Video" : "Bild"}
         </span>
@@ -244,7 +244,7 @@ export default function Studio() {
     // nichts uebrig und die Inhalte schoben sich ineinander.
     <div className="flex flex-col lg:flex-row lg:h-full">
       {/* Left: Studio */}
-      <div className="flex min-w-0 flex-1 flex-col border-b border-white/[0.05] lg:border-b-0 lg:border-r">
+      <div className="studio-links flex min-w-0 flex-1 flex-col">
         <PageHeader
           icon={Wand2}
           title="Studio"
@@ -268,7 +268,7 @@ export default function Studio() {
         </PageHeader>
 
         <ScrollArea className="lg:flex-1">
-          <div className="p-5 sm:p-6 space-y-6 max-w-2xl">
+          <div className="space-y-6 max-w-2xl py-5 sm:py-6">
             {actionError && <Fehler text={actionError} />}
             {/* Step 1: Vision */}
             {step === "vision" && (
@@ -450,7 +450,7 @@ export default function Studio() {
             {/* Step 4: Done */}
             {step === "done" && (
               <div className="flex flex-col items-center justify-center py-12 space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-300">
-                <CheckCircle2 className="w-16 h-16 text-green-800" />
+                <CheckCircle2 className="w-16 h-16 text-[color:var(--ok)]" />
                 <div className="text-center space-y-2">
                   <div className="font-bold text-lg">Auftrag läuft</div>
                   <div className="text-sm text-muted-foreground">Den Fortschritt siehst du in der Warteschlange</div>
@@ -465,7 +465,7 @@ export default function Studio() {
       </div>
 
       {/* Right: Job list */}
-      <div className="w-full lg:w-80 shrink-0 flex flex-col">
+      <div className="studio-queue w-full lg:w-80 shrink-0 flex flex-col">
         <div className="border-b border-border p-4">
           <h2 className="text-sm font-medium">Warteschlange</h2>
           <p className="text-xs text-muted-foreground mt-1">{jobs.length} Jobs total</p>

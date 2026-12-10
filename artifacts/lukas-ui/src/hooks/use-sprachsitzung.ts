@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useMeldeLukasZustand } from "@/lib/lukas-zustand";
 
 export type SprachStatus = "aus" | "verbindet" | "bereit" | "hoert" | "spricht" | "fehler";
 export type Gespraechszeile = { role: "user" | "assistant"; text: string };
@@ -76,6 +77,7 @@ function transkript(s: Sitzung, event: Record<string, unknown>): Gespraechszeile
 /** GPT Live: SDP über unsere geschützte API, Audio direkt per WebRTC. */
 export function useSprachsitzung() {
   const [status, setStatus] = useState<SprachStatus>("aus");
+  useMeldeLukasZustand("sprache", status === "spricht" ? "speaking" : status === "hoert" ? "listening" : status === "verbindet" ? "thinking" : "idle");
   const [fehler, setFehler] = useState<string | null>(null);
   const [zeilen, setZeilen] = useState<Gespraechszeile[]>([]);
   const [mikro, setMikro] = useState<MediaStream | null>(null);

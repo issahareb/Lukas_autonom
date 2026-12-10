@@ -64,7 +64,7 @@ function EnquiryCard({ row }: { row: Enquiry }) {
     </section>
     {row.weitergabe === "offen" && <p className="mt-3 text-xs text-muted-foreground">E-Mail-Weiterleitung nicht freigegeben. Eine vorhandene interne Gesprächsnotiz bleibt hier sichtbar.</p>}
     {fields.length > 0 && <dl className="mt-4 grid gap-3 sm:grid-cols-2">{fields.map(([key, label]) => <div key={key} className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-sm">{row.details[key]}</dd></div>)}</dl>}
-    {row.auswertung === "fehler" && <p className="mt-3 text-sm text-amber-800">Die automatische Notiz konnte nicht vollständig erstellt werden. Vorhandene Angaben können unvollständig sein.</p>}
+    {row.auswertung === "fehler" && <p className="mt-3 text-sm text-[color:var(--warn)]">Die automatische Notiz konnte nicht vollständig erstellt werden. Vorhandene Angaben können unvollständig sein.</p>}
     <div className="mt-5 flex flex-wrap items-center gap-3">
       {number && <Button asChild size="sm" variant="outline"><a href={`tel:${number}`} aria-label={`Rückruf ${number}`}><Phone size={14} className="mr-2" />Rückruf</a></Button>}
       <label className="flex items-center gap-2 text-sm">Status

@@ -2,6 +2,7 @@ import TaxiWebsiteStats from "@/components/taxi-website-stats";
 import WebsiteActivity from "@/components/website-activity";
 import Verbrauch from "@/components/verbrauch";
 import { useCallback, useEffect, useState } from "react";
+import { motion } from "framer-motion";
 import { Seite, Fehler } from "@/components/seite";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Activity, AlertTriangle, Info, Inbox, ShieldCheck, Wrench } from "lucide-react";
@@ -58,55 +59,83 @@ function authHeaders(): Record<string, string> {
  * Eine Reihe je Bild heißt außerdem: keine Legende nötig, die Überschrift
  * benennt sie. Farbe trägt hier keine Bedeutung, sie ist nur Tinte.
  */
+function median(werte: number[]): number | null {
+  if (!werte.length) return null;
+  const sortiert = [...werte].sort((x, y) => x - y);
+  const mitte = Math.floor(sortiert.length / 2);
+  return sortiert.length % 2 ? sortiert[mitte] : (sortiert[mitte - 1] + sortiert[mitte]) / 2;
+}
+
 function Verlauf({
   titel,
   reihe,
   wert,
   zeige,
   einheit,
+  index = 0,
 }: {
   titel: string;
   reihe: Tageswert[];
   wert: (t: Tageswert) => number | null;
   zeige: (v: number | null) => string;
   einheit?: string;
+  index?: number;
 }) {
   const [ueber, setUeber] = useState<number | null>(null);
   const werte = reihe.map(wert);
   const max = Math.max(...werte.map((v) => v ?? 0), 0);
   const heute = werte[werte.length - 1];
   const gezeigt = ueber === null ? heute : werte[ueber];
+  /*
+   * Der Vergleich steht als Wort neben der Zahl: "über üblich" sagt mehr als
+   * jede Kurve. Üblich ist der Median der Vortage mit Messwert, wie oben bei
+   * den Auffälligkeiten.
+   */
+  const ueblich = median(werte.slice(0, -1).filter((v): v is number => v !== null));
+  const abweichung =
+    ueber === null && heute !== null && ueblich !== null && ueblich > 0
+      ? Math.round(((heute - ueblich) / ueblich) * 100)
+      : null;
 
-  const H = 44;
+  const H = 52;
   const BREITE = 12;
-  const LUECKE = 2; // Der Spalt lässt benachbarte Balken zwei Balken bleiben.
+  const LUECKE = 3; // Der Spalt lässt benachbarte Balken zwei Balken bleiben.
   const R = 3;
 
   return (
     <div
-      className="card-soft rounded-3xl p-4"
+      className="kennzahl-verlauf"
+      style={{ ["--i" as string]: index }}
       onMouseLeave={() => setUeber(null)}
     >
-      <div className="text-xs font-medium text-muted-foreground">{titel}</div>
+      <div className="kennzahl-verlauf-kopf">
+        <span>{titel}</span>
+        {abweichung !== null && abweichung !== 0 && (
+          <em data-richtung={abweichung > 0 ? "hoch" : "runter"}>
+            {abweichung > 0 ? "▲" : "▼"} {Math.abs(abweichung)} % ggü. üblich
+          </em>
+        )}
+      </div>
       <div className="mt-1 flex items-baseline gap-1.5">
-        <span className="text-2xl font-semibold tabular-nums">{zeige(gezeigt)}</span>
+        <span className="text-[28px] font-semibold leading-none tracking-tight tabular-nums">{zeige(gezeigt)}</span>
         {/* Ohne Wert auch keine Einheit: "– %" behauptet eine Messung, die es
             nicht gab. */}
         {einheit && gezeigt !== null && (
           <span className="text-xs text-muted-foreground">{einheit}</span>
         )}
       </div>
-      <div className="mt-0.5 h-4 text-[11px] text-muted-foreground">
+      <div className="mt-1 h-4 text-[11px] text-muted-foreground">
         {ueber === null
           ? "heute"
           : new Date(reihe[ueber].tag).toLocaleDateString("de-DE", {
+              weekday: "short",
               day: "2-digit",
               month: "2-digit",
             })}
       </div>
 
       <svg
-        className="mt-2 w-full"
+        className="kennzahl-balken mt-3 w-full"
         viewBox={`0 0 ${reihe.length * (BREITE + LUECKE)} ${H}`}
         height={H}
         preserveAspectRatio="none"
@@ -132,14 +161,9 @@ function Verlauf({
             <path
               key={reihe[i].tag}
               d={d}
-              className={
-                v === null
-                  ? "fill-muted"
-                  : letzter
-                    ? "fill-primary"
-                    : "fill-primary/35"
-              }
-              opacity={ueber !== null && ueber !== i ? 0.4 : 1}
+              style={{ ["--b" as string]: i }}
+              data-art={v === null ? "leer" : letzter ? "heute" : "tag"}
+              data-gedimmt={ueber !== null && ueber !== i ? "" : undefined}
               onMouseEnter={() => setUeber(i)}
               onClick={() => setUeber(i)}
             />
@@ -158,12 +182,17 @@ function Verlauf({
  * wäre es eine Ansicht, in der man selbst suchen muss — und genau das ist
  * vorher niemand gewesen.
  *
+ * Danach: Verbrauch, dann die Websites. Die beiden Websites teilen sich einen
+ * Umschalter, statt untereinander zu stehen — eine nicht erreichbare TaxiBB-
+ * Statistik soll nicht die erste Zeile der Seite sein.
+ *
  * Leer ist deshalb ein gutes Ergebnis und wird auch so beschriftet, nicht als
  * fehlender Inhalt.
  */
 export default function KennzahlenSeite() {
   const [daten, setDaten] = useState<Kennzahlen | null>(null);
   const [laedt, setLaedt] = useState(true);
+  const [website, setWebsite] = useState<"hareb" | "taxibb">("hareb");
 
   const laden = useCallback(() => {
     fetch(`${BASE}/api/lukas/kennzahlen`, { headers: authHeaders() })
@@ -190,12 +219,17 @@ export default function KennzahlenSeite() {
       titel="Kennzahlen"
       breit
       unterzeile="Vierzehn Tage, verglichen gegen den Median der Vortage."
+      aktionen={
+        daten && (daten.jetzt.freigabenOffen > 0 || daten.jetzt.meldungenOffen > 0) ? (
+          <div className="kennzahl-offen" aria-label="Gerade offen">
+            <span><ShieldCheck className="h-3.5 w-3.5" /><strong>{daten.jetzt.freigabenOffen}</strong><span>Freigaben offen</span></span>
+            <span><Inbox className="h-3.5 w-3.5" /><strong>{daten.jetzt.meldungenOffen}</strong><span>Meldungen offen</span></span>
+          </div>
+        ) : undefined
+      }
     >
-      <div className="space-y-6">
-      <TaxiWebsiteStats />
-      <WebsiteActivity />
-      <Verbrauch />
-      {laedt && <Skeleton className="h-24 w-full" />}
+      <div className="kennzahlen space-y-10">
+      {laedt && <div className="grid gap-3 sm:grid-cols-3"><Skeleton className="h-36 rounded-3xl" /><Skeleton className="h-36 rounded-3xl" /><Skeleton className="h-36 rounded-3xl" /></div>}
 
       {!laedt && !daten && (
         <Fehler text="Die Kennzahlen konnten nicht geladen werden." />
@@ -204,24 +238,23 @@ export default function KennzahlenSeite() {
       {daten && (
         <>
           {/* ── Was heute anders läuft ────────────────────────────────── */}
-          <section className="space-y-2">
+          <section className="space-y-2" aria-label="Auffälligkeiten">
             {daten.auffaelligkeiten.length === 0 ? (
-              <div className="card-soft rounded-3xl p-5 text-sm text-muted-foreground">
-                Keine Auffälligkeit in den vorhandenen Messdaten erkannt. Fehlende Messungen sind keine Bestätigung eines störungsfreien Betriebs.
+              <div className="kennzahl-ruhig">
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+                <span>Keine Auffälligkeit in den vorhandenen Messdaten erkannt. Fehlende Messungen sind keine Bestätigung eines störungsfreien Betriebs.</span>
               </div>
             ) : (
               daten.auffaelligkeiten.map((a) => (
                 <div
                   key={a.kennzahl}
-                  className={
-                    "card-soft flex gap-3 rounded-3xl p-4 text-sm " +
-                    (a.schwere === "warnung" ? "ring-1 ring-destructive/30" : "")
-                  }
+                  className="kennzahl-hinweis"
+                  data-schwere={a.schwere}
                 >
                   {a.schwere === "warnung" ? (
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                   ) : (
-                    <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                    <Info className="mt-0.5 h-4 w-4 shrink-0" />
                   )}
                   <div>
                     {/* Nie nur die Farbe: das Wort steht daneben. */}
@@ -235,74 +268,23 @@ export default function KennzahlenSeite() {
             )}
           </section>
 
-          {/* ── Was gerade offen ist ──────────────────────────────────── */}
-          <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="card-soft rounded-3xl p-5">
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <ShieldCheck className="h-3.5 w-3.5" /> Freigaben offen
-              </div>
-              <div className="mt-1 text-2xl font-semibold tabular-nums">
-                {daten.jetzt.freigabenOffen}
-              </div>
-            </div>
-            <div className="card-soft rounded-3xl p-5">
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Inbox className="h-3.5 w-3.5" /> Meldungen offen
-              </div>
-              <div className="mt-1 text-2xl font-semibold tabular-nums">
-                {daten.jetzt.meldungenOffen}
-              </div>
-            </div>
-          </section>
-
           {/* ── Die Verläufe ──────────────────────────────────────────── */}
-          <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Verlauf
-              titel="Werkzeuge gescheitert"
-              reihe={daten.reihe}
-              wert={(t) => t.fehlerquote}
-              zeige={prozent}
-              einheit="%"
-            />
-            <Verlauf
-              titel="Werkzeugaufrufe"
-              reihe={daten.reihe}
-              wert={(t) => t.werkzeugAufrufe}
-              zeige={zahl}
-            />
-            <Verlauf
-              titel="Tokens"
-              reihe={daten.reihe}
-              wert={(t) => t.verbrauchErfasst === false ? null : (t.tokenGesamt ?? t.tokenRein + t.tokenRaus)}
-              zeige={kurz}
-            />
-            <Verlauf
-              titel="Aus dem Cache"
-              reihe={daten.reihe}
-              wert={(t) => t.cacheQuote}
-              zeige={prozent}
-              einheit="%"
-            />
-            <Verlauf
-              titel="Störungen"
-              reihe={daten.reihe}
-              wert={(t) => t.stoerungen}
-              zeige={zahl}
-            />
-            <Verlauf
-              titel="Freigaben angefragt"
-              reihe={daten.reihe}
-              wert={(t) => t.freigabenGefragt}
-              zeige={zahl}
-            />
+          <section aria-labelledby="kennzahl-lukas">
+            <div className="workspace-subhead"><h2 id="kennzahl-lukas">Lukas im Betrieb</h2><p>14 Tage · fahre über die Balken</p></div>
+            <div className="kennzahl-raster">
+              <Verlauf index={0} titel="Werkzeuge gescheitert" reihe={daten.reihe} wert={(t) => t.fehlerquote} zeige={prozent} einheit="%" />
+              <Verlauf index={1} titel="Werkzeugaufrufe" reihe={daten.reihe} wert={(t) => t.werkzeugAufrufe} zeige={zahl} />
+              <Verlauf index={2} titel="Tokens" reihe={daten.reihe} wert={(t) => t.verbrauchErfasst === false ? null : (t.tokenGesamt ?? t.tokenRein + t.tokenRaus)} zeige={kurz} />
+              <Verlauf index={3} titel="Aus dem Cache" reihe={daten.reihe} wert={(t) => t.cacheQuote} zeige={prozent} einheit="%" />
+              <Verlauf index={4} titel="Störungen" reihe={daten.reihe} wert={(t) => t.stoerungen} zeige={zahl} />
+              <Verlauf index={5} titel="Freigaben angefragt" reihe={daten.reihe} wert={(t) => t.freigabenGefragt} zeige={zahl} />
+            </div>
           </section>
 
           {/* ── Was heute scheitert ───────────────────────────────────── */}
           {daten.schlechtesteWerkzeuge.length > 0 && (
             <section>
-              <h2 className="mb-3 flex items-center gap-2 px-1 text-[11px] tracking-wide text-muted-foreground">
-                <Wrench className="h-4 w-4" /> Was heute am häufigsten scheitert
-              </h2>
+              <div className="workspace-subhead"><h2 className="flex items-center gap-2"><Wrench className="h-4 w-4" /> Was heute am häufigsten scheitert</h2></div>
               <div className="card-soft overflow-x-auto rounded-3xl">
                 <table className="w-full text-sm">
                   <thead>
@@ -314,7 +296,7 @@ export default function KennzahlenSeite() {
                   </thead>
                   <tbody>
                     {daten.schlechtesteWerkzeuge.map((w) => (
-                      <tr key={w.schluessel} className="border-t border-white/[0.04]">
+                      <tr key={w.schluessel} className="border-t border-border/60">
                         <td className="px-4 py-2 font-mono text-xs">{w.schluessel}</td>
                         <td className="px-4 py-2 tabular-nums">{w.fehler}</td>
                         <td className="px-4 py-2 text-muted-foreground">{w.grund}</td>
@@ -327,6 +309,34 @@ export default function KennzahlenSeite() {
           )}
         </>
       )}
+
+      <Verbrauch />
+
+      {/* ── Websites ─────────────────────────────────────────────────── */}
+      <section aria-labelledby="kennzahl-websites">
+        <div className="workspace-subhead kennzahl-websites-kopf">
+          <h2 id="kennzahl-websites">Websites</h2>
+          <div className="segmente segmente--klein" role="tablist" aria-label="Website wählen">
+            {([["hareb", "hareb.digital"], ["taxibb", "TaxiBB"]] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={website === key}
+                className="segmente-link"
+                data-aktiv={website === key ? "" : undefined}
+                onClick={() => setWebsite(key)}
+              >
+                {website === key && <motion.span layoutId="website-pille" className="segmente-pille" aria-hidden="true" transition={{ type: "spring", stiffness: 520, damping: 38 }} />}
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div key={website} className="kennzahl-website">
+          {website === "hareb" ? <WebsiteActivity /> : <TaxiWebsiteStats />}
+        </div>
+      </section>
       </div>
     </Seite>
   );

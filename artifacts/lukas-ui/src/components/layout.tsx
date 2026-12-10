@@ -1,21 +1,53 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import * as Dialog from "@radix-ui/react-dialog";
+import { useTheme } from "next-themes";
 import { useHealthCheck } from "@workspace/api-client-react";
 import { Fehlergrenze } from "@/components/fehlergrenze";
-import { LukasAvatar } from "@/components/lukas-avatar";
-import { LogOut, X, Grid2X2, Menu, ArrowUpRight, Search, ChevronRight } from "lucide-react";
-import { navigation, navigationGroups } from "@/lib/navigation";
+import { LukasAvatar, type LukasMood } from "@/components/lukas-avatar";
+import { Befehlspalette } from "@/components/befehlspalette";
+import { LogOut, X, Menu, ArrowUpRight, Search, Moon, Sun, LayoutGrid } from "lucide-react";
+import { bereiche, bereichFuer, mobileNavigation, navigation, navigationGroups, seiteFuer } from "@/lib/navigation";
+import { useLukasZustand } from "@/lib/lukas-zustand";
+import { wechsleDesign } from "@/lib/uebergang";
+import { offenGesamt, useWartet, useWartetAbfrage } from "@/hooks/use-wartet";
 import { AppNavigationContext } from "./app-navigation";
 import "./app-shell.css";
 import "./workspace.css";
-import "./app-motion.css";
-import "./hareb-shell.css";
+
+const ZUSTAND_TEXT: Record<LukasMood, string> = {
+  idle: "Bereit",
+  thinking: "Denkt nach …",
+  listening: "Hört zu",
+  speaking: "Spricht",
+};
+
+/** Lukas oben in der Seitenleiste: sein Gesicht zeigt, was er gerade tut. */
+function LukasKopf({ online, offen }: { online: boolean; offen: number }) {
+  const mood = useLukasZustand();
+  const aufmerksam = mood === "idle" && offen > 0;
+  const text = !online ? "Nicht verbunden" : aufmerksam ? `${offen} ${offen === 1 ? "Sache wartet" : "Sachen warten"} auf dich` : ZUSTAND_TEXT[mood];
+  return <Link href="/" className="lukas-kopf" data-mood={mood} data-aufmerksam={aufmerksam || undefined}>
+    <span className="lukas-kopf-bild">
+      <LukasAvatar mood={mood} expression={aufmerksam ? "curious" : mood === "thinking" ? "curious" : "happy"} />
+      <span className={`lukas-kopf-punkt ${online ? "is-online" : ""}`} aria-hidden="true" />
+    </span>
+    <span className="lukas-kopf-text">
+      <strong>LUKAS</strong>
+      <small aria-live="polite">{text}</small>
+    </span>
+  </Link>;
+}
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const { data: health, isError: healthError } = useHealthCheck();
+  const { resolvedTheme, setTheme } = useTheme();
+  useWartetAbfrage();
+  const wartet = useWartet();
+  const offen = offenGesamt(wartet);
   const [mehr, setMehr] = useState(false);
+  const [palette, setPalette] = useState(false);
   const [suche, setSuche] = useState("");
   const menuOpener = useRef<HTMLElement | null>(null);
   const openMenu = () => {
@@ -24,7 +56,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
   };
   const shell = useRef<HTMLDivElement>(null),
     scroll = useRef<HTMLDivElement>(null);
-  const current = navigation.find((n) => n.href === location);
+  const current = seiteFuer(location);
+  const bereich = bereichFuer(location);
   const title = current?.label ?? "Lukas";
   const shown = navigation.filter(n => n.label.toLocaleLowerCase("de").includes(suche.toLocaleLowerCase("de")));
   const online = !healthError && health?.status === "ok";
@@ -68,6 +101,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     localStorage.removeItem("lukas_token");
     window.location.reload();
   };
+  const dunkel = resolvedTheme === "dark";
   const status = (
     <span className={`app-connection ${online ? "is-online" : ""}`}>
       <span />
@@ -80,54 +114,68 @@ export function Layout({ children }: { children: React.ReactNode }) {
           : "Verbindet …"}
     </span>
   );
+  const zahlFuer = (id: string) => (id === "posteingang" ? offen : 0);
   return (
     <AppNavigationContext.Provider value={openMenu}>
-    <div ref={shell} className="app-shell" data-tone={current?.tone ?? "mint"} data-page={location}>
+    <div ref={shell} className="app-shell" data-tone={current?.tone ?? "mint"} data-page={location} data-bereich={bereich?.id}>
       <aside className="app-sidebar" aria-label="Desktop-Navigation">
-        <Link href="/" className="app-brand">
-          <LukasAvatar className="app-brand-image" />
-          <span>
-            LUKAS<small>Dein persönlicher Arbeitsraum</small>
-          </span>
-        </Link>
-        <nav aria-label="Bereiche">
-          {navigationGroups.map((group, index) => (
-            <section className="app-nav-group" key={group} aria-labelledby={"app-nav-group-" + index}>
-              <h2 id={"app-nav-group-" + index} className="app-nav-heading">{group}</h2>
-              {navigation.filter((n) => n.group === group).map((n) => (
-                <Link key={n.href} href={n.href} aria-current={location === n.href ? "page" : undefined} className="app-sidebar-link">
-                  <n.icon size={18} aria-hidden="true" />
-                  {n.label}
-                  {location === n.href && <span className="app-nav-dot" aria-hidden="true" />}
-                </Link>
-              ))}
-            </section>
-          ))}
+        <LukasKopf online={online} offen={offen} />
+        <button type="button" className="app-suche" onClick={() => setPalette(true)}>
+          <Search size={15} aria-hidden="true" /><span>Suchen &amp; springen</span><kbd>⌘K</kbd>
+        </button>
+        <nav aria-label="Bereiche" className="app-bereiche">
+          {bereiche.map((b) => {
+            const aktiv = bereich?.id === b.id;
+            const zahl = zahlFuer(b.id);
+            return <Link key={b.id} href={b.start} aria-current={aktiv ? "page" : undefined} className="app-sidebar-link">
+              {aktiv && <span className="nav-pille" aria-hidden="true" />}
+              <b.icon size={18} aria-hidden="true" />
+              <span>{b.label}</span>
+              {zahl > 0 && <span className="app-zahl" aria-label={`${zahl} offen`}>{zahl}</span>}
+            </Link>;
+          })}
         </nav>
         <div className="app-sidebar-bottom">
           {status}
-          <button type="button" onClick={logout} aria-label="Abmelden">
-            <LogOut size={17} />
-          </button>
+          <span className="app-sidebar-knoepfe">
+            <button type="button" onClick={(e) => wechsleDesign(() => setTheme(dunkel ? "light" : "dark"), e)} aria-label={dunkel ? "Helles Design" : "Dunkles Design"}>
+              {dunkel ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+            <button type="button" onClick={logout} aria-label="Abmelden">
+              <LogOut size={16} />
+            </button>
+          </span>
         </div>
       </aside>
       <header className="app-mobile-header">
         <button type="button" className="app-menu-toggle" aria-label="Menü öffnen" aria-expanded={mehr} aria-haspopup="dialog" onClick={openMenu}><Menu size={22} /></button>
         <Link href="/" className="app-mobile-brand">
           <LukasAvatar className="app-brand-image" />
-          {location === "/chat" || location === "/" ? "Lukas" : title}
+          <span className="app-mobile-titel">{location === "/chat" || location === "/" ? "Lukas" : title}</span>
         </Link>
-        {status}
+        <button type="button" className="app-menu-toggle" aria-label="Suchen" onClick={() => setPalette(true)}><Search size={20} /></button>
       </header>
       <main className="app-main" id="arbeitsbereich">
-        <div className="app-topbar">
-          <span className="app-breadcrumb">Lukas <ChevronRight size={13} /> {current?.group} <ChevronRight size={13} /> <strong>{title}</strong></span>
-          <button type="button" className="app-jump" onClick={openMenu}><Search size={15} /> Bereich wechseln <Grid2X2 size={14} /></button>
-        </div>
         <div className="app-scroll" ref={scroll}>
-          <div className="app-route" key={location}><Fehlergrenze schluessel={location}>{children}</Fehlergrenze></div>
+          <div className="app-route"><Fehlergrenze schluessel={location}>{children}</Fehlergrenze></div>
         </div>
       </main>
+      {/* Im Chat gehört der ganze Platz dem Gespräch; das Menü oben reicht. */}
+      {location !== "/chat" && <nav className="app-tabbar" aria-label="Schnellnavigation">
+        {mobileNavigation.map(id => {
+          const b = bereiche.find(x => x.id === id)!;
+          const aktiv = bereich?.id === id;
+          const zahl = zahlFuer(id);
+          return <Link key={id} href={b.start} aria-current={aktiv ? "page" : undefined}>
+            <span>{aktiv && <i className="tab-pille" aria-hidden="true" />}<b.icon size={20} aria-hidden="true" />{zahl > 0 && <em>{zahl}</em>}</span>
+            {b.label}
+          </Link>;
+        })}
+        <button type="button" onClick={openMenu} className={bereich && !(mobileNavigation as readonly string[]).includes(bereich.id) ? "is-current" : ""}>
+          <span><LayoutGrid size={20} aria-hidden="true" /></span>Mehr
+        </button>
+      </nav>}
+      <Befehlspalette offen={palette} setOffen={setPalette} abmelden={logout} />
       <Dialog.Root open={mehr} onOpenChange={setMehr}>
         {mehr && <Dialog.Portal>
           <Dialog.Overlay className="app-sheet-overlay" />
@@ -136,7 +184,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
             if (menuOpener.current?.isConnected) menuOpener.current.focus();
             else shell.current?.querySelector<HTMLButtonElement>(".app-menu-toggle")?.focus();
           }}>
-            <div className="app-sheet-handle" aria-hidden="true" />
             <div className="app-sheet-heading">
               <div>
                 <LukasAvatar className="app-menu-avatar" />
@@ -163,10 +210,17 @@ export function Layout({ children }: { children: React.ReactNode }) {
               })}
               {shown.length === 0 && <p className="workspace-muted">Kein Bereich passt zu deiner Suche.</p>}
             </nav>
-            <button type="button" className="app-sheet-logout" onClick={logout}>
-              <LogOut size={17} aria-hidden="true" />
-              Abmelden
-            </button>
+            <div className="app-sheet-fuss">
+              <button type="button" className="app-sheet-logout" onClick={(e) => wechsleDesign(() => setTheme(dunkel ? "light" : "dark"), e)}>
+                {dunkel ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+                {dunkel ? "Helles Design" : "Dunkles Design"}
+              </button>
+              <button type="button" className="app-sheet-logout" onClick={logout}>
+                <LogOut size={17} aria-hidden="true" />
+                Abmelden
+              </button>
+            </div>
+            {status}
           </Dialog.Content>
         </Dialog.Portal>}
       </Dialog.Root>

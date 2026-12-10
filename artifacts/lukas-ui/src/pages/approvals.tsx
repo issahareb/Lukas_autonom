@@ -1,4 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { aktualisiereWartet } from "@/hooks/use-wartet";
 import { ShieldCheck, RefreshCw, Check, CheckCheck, X, Clock, Search, History } from "lucide-react";
 import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/seite";
 import { freigabe } from "@/lib/worte";
@@ -98,6 +100,7 @@ export default function Approvals() {
       const res = await fetch(`${BASE}/api/lukas/approvals/${id}/${action}`, { method: "POST", headers: authHeaders() });
       if (!res.ok) throw new Error(`Entscheidung nicht gespeichert (HTTP ${res.status}). Bitte erneut versuchen.`);
       await load();
+      void aktualisiereWartet();
     } catch (err) {
       setDecisionError(err instanceof Error ? err.message : "Entscheidung nicht gespeichert.");
     } finally {
@@ -128,11 +131,11 @@ export default function Approvals() {
         </button>
       }
     >
-      <div className="workspace-stats" aria-label="Freigaben im Überblick">
+      {rows.length > 0 && <div className="workspace-stats" aria-label="Freigaben im Überblick">
         <div className="workspace-stat"><Clock /><div><strong>{(loading || error) && !rows.length ? "–" : pending.length}</strong><span>Warten auf dich</span></div></div>
         <div className="workspace-stat"><CheckCheck /><div><strong>{(loading || error) && !rows.length ? "–" : rows.filter(r => r.status === "allowed" || r.status === "used").length}</strong><span>Freigegeben</span></div></div>
         <div className="workspace-stat"><History /><div><strong>{(loading || error) && !rows.length ? "–" : rest.length}</strong><span>Im Verlauf</span></div></div>
-      </div>
+      </div>}
       <div className="workspace-filters" aria-label="Freigaben filtern">
         {([{ key: "offen", label: "Offen", count: pending.length }, { key: "verlauf", label: "Verlauf", count: rest.length }, { key: "alle", label: "Alle", count: rows.length }] as const).map(item => <button key={item.key} type="button" aria-pressed={filter === item.key} onClick={() => changeFilter(item.key)}>{item.label}<span>{item.count}</span></button>)}
         <label className="workspace-search"><Search size={17} /><input type="search" aria-label="Freigaben suchen" placeholder="Aktion oder Inhalt suchen" value={suche} onChange={e => { setSuche(e.target.value); setLimit(20); }} /></label>
@@ -150,14 +153,25 @@ export default function Approvals() {
       )}
 
       <div className="approval-queue">
+        {/* Schlüssel am Filter: beim Umschalten verschwinden Karten sofort,
+            nur eine Entscheidung lässt sie hinausgleiten. */}
+        <AnimatePresence initial={false} key={filter}>
         {shownPending.map((r, idx) => (
-          <div key={r.id} data-testid={`approval-${r.id}`}>
+          <motion.div
+            key={r.id}
+            data-testid={`approval-${r.id}`}
+            layout
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, x: 40, transition: { duration: 0.2 } }}
+            transition={{ type: "spring", stiffness: 420, damping: 36 }}
+          >
             {/*
               Die offenen Freigaben tragen als Einzige einen farbigen Rand —
               hier ist es keine Zierde, sondern die Aussage: DAS wartet auf
               dich. Der Verlauf darunter bleibt ruhig.
             */}
-            <Karte verzoegerung={staffel(idx)} className="ring-1 ring-amber-400/25">
+            <Karte verzoegerung={staffel(idx)} className="ring-1 ring-[color:var(--warn-line)]">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -179,7 +193,7 @@ export default function Approvals() {
                 </div>
               </div>
 
-              <pre className="mt-3 overflow-x-auto rounded-2xl bg-black/30 p-3.5 text-xs leading-relaxed break-words whitespace-pre-wrap">
+              <pre className="mt-3 overflow-x-auto rounded-2xl bg-muted p-3.5 text-xs leading-relaxed break-words whitespace-pre-wrap">
                 {r.argumentsPreview}
               </pre>
 
@@ -200,7 +214,7 @@ export default function Approvals() {
                     disabled={busy !== null}
                   onClick={() => decide(r.id, "allow-auftrag")}
                     title="Gilt für dieses Werkzeug in dieser Unterhaltung — 30 Minuten, höchstens 25 Aufrufe"
-                    className="flex items-center gap-1.5 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-white/[0.12]"
+                    className="flex items-center gap-1.5 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-[var(--hd-hover)]"
                   >
                     <CheckCheck className="h-4 w-4" /> Für die Aufgabe
                   </button>
@@ -209,7 +223,7 @@ export default function Approvals() {
                   type="button"
                   disabled={busy !== null}
                   onClick={() => decide(r.id, "deny")}
-                  className="flex items-center gap-1.5 rounded-full bg-destructive/12 px-4 py-2 text-sm text-red-800 transition-colors hover:bg-destructive/20"
+                  className="flex items-center gap-1.5 rounded-full bg-destructive/12 px-4 py-2 text-sm text-[color:var(--bad)] transition-colors hover:bg-destructive/20"
                 >
                   <X className="h-4 w-4" /> Ablehnen
                 </button>
@@ -229,8 +243,9 @@ export default function Approvals() {
                 )}
               </p></details>
             </Karte>
-          </div>
+          </motion.div>
         ))}
+        </AnimatePresence>
       </div>
 
       {!loading && !error && (suche || filter !== "offen") && shownPending.length + shownRest.length === 0 && <Leer icon={Search} titel="Keine passenden Freigaben" hinweis="Ändere die Suche oder den ausgewählten Bereich." />}
@@ -243,7 +258,7 @@ export default function Approvals() {
             <div className="flex flex-wrap gap-2"><Chip ton={TIER_TON[r.riskTier as keyof typeof TIER_TON] ?? "neutral"}>{TIER_WORT[r.riskTier] ?? r.riskTier}</Chip><Chip ton={STATUS_TON[stand]}>{stand === "used" ? "benutzt" : freigabe(stand)}</Chip></div>
           </div>;
         })}</div>
-        {shownRest.length > limit && <button type="button" className="mt-4 min-h-11 w-full rounded-xl bg-white/5 text-sm" onClick={() => setLimit(n => n + 20)}>Weitere Entscheidungen anzeigen</button>}
+        {shownRest.length > limit && <button type="button" className="mt-4 min-h-11 w-full rounded-xl bg-muted/60 text-sm" onClick={() => setLimit(n => n + 20)}>Weitere Entscheidungen anzeigen</button>}
       </section>}
 
     </Seite>
