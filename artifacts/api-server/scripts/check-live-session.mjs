@@ -494,6 +494,12 @@ try {
   await api.acceptLiveSipSession({...ownerOptions,sessionId:"owner_long_job"});
   const longSocket=socketFor("owner_long_job");input(longSocket,"Bearbeite das Repository vollständig.");delegate(longSocket,"long_owner_work");await settle();
   const longCall=fixture.calls.at(-1);
+  const ownerNote=fixture.enquiry;
+  const ownerEventsBefore=longSocket.sent.length;
+  ownerNote.acknowledge("Technische Bestätigung: Die bisherige interne Gesprächsnotiz ist gespeichert.");
+  ownerNote.acknowledge("Technische Bestätigung: Die bisherige interne Gesprächsnotiz ist gespeichert.");
+  ownerNote.acknowledge("Technischer Hinweis: Die Anfrage konnte nicht gespeichert werden.");
+  assert.equal(longSocket.sent.length,ownerEventsBefore,"owner note events never enter the speech channel during work");
   assert.equal([...timers.values()].filter(t=>t.milliseconds===120000).length,deadlinesBefore,"verified owner work has dashboard budget rather than phone two-minute deadline");
   longSocket.emit({type:"session.closed",reason:"remote_hangup"});await settle();
   assert.equal(longCall.signal.aborted,false,"hangup does not revoke an already accepted owner task");
@@ -535,6 +541,13 @@ try {
   const businessSocket = fixture.sockets.at(-1);
   businessSocket.emit({ type: "session.input_transcript.delta", event_id: "business_words", delta: "Ich möchte eine Website", start_ms: 0, end_ms: 100 });
   assert.equal(fixture.enquiry.parts.length, 1);
+  const businessNote=fixture.enquiry;
+  const storedNotice="Technische Bestätigung: Die bisherige interne Gesprächsnotiz ist gespeichert.";
+  businessNote.acknowledge(storedNotice);
+  businessNote.acknowledge(storedNotice);
+  const noteEvents=businessSocket.sent.filter(e=>e.type==="session.thinking.append" && String(e.content).includes("Interner Speicherstatus"));
+  assert.equal(noteEvents.length,1,"identical reception status is not injected repeatedly");
+  assert.match(noteEvents[0].content,/Nicht unaufgefordert vorlesen/);
   businessSocket.emit({ type: "session.closed", reason: "remote_hangup" });
   assert.equal(fixture.enquiry.closed, 1);
   // Every SIP peer gets a note, independently of reception mode and direction.
