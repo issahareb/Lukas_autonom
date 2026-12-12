@@ -58,6 +58,10 @@ try {
     await client.query(
       readFileSync(new URL("./003.sql", import.meta.url), "utf8"),
     );
+  if (revision < 4)
+    await client.query(
+      readFileSync(new URL("./004.sql", import.meta.url), "utf8"),
+    );
 } finally {
   await client.end();
 }

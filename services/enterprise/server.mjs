@@ -1,3 +1,6 @@
+import { formsFor, submitForm } from "./forms.mjs";
+import { account, watches, appendDraft } from "./mailbox.mjs";
+import { invalidate, readers, editFile } from "./scope.mjs";
 import { activity, teams } from "./teams.mjs";
 import { sso, begin, complete, sessionCookie } from "./identity.mjs";
 import { saveProfile } from "./profiles.mjs";
@@ -29,7 +32,14 @@ const models = (process.env.ENTERPRISE_ALLOWED_MODELS || "")
   .filter((x) => /^(openai|anthropic|google|local):[a-zA-Z0-9._:/-]+$/.test(x))
   .slice(0, 12);
 const bootstrap = process.env.ENTERPRISE_BOOTSTRAP_TOKEN;
-if (!sso && (!bootstrap || bootstrap.length < 32))
+const bootstrapDigest = process.env.ENTERPRISE_BOOTSTRAP_SHA256;
+if (
+  !sso &&
+  bootstrapDigest &&
+  (!/^[a-f0-9]{64}$/.test(bootstrapDigest) || bootstrap)
+)
+  throw Error("Invalid bootstrap configuration");
+if (!sso && !bootstrapDigest && (!bootstrap || bootstrap.length < 32))
   throw Error("Strong bootstrap credential required");
 const hash = (x) => crypto.createHash("sha256").update(x).digest("hex");
 const safeEqual = (a, b) => {
@@ -49,20 +59,21 @@ const asUser = (r) =>
         active: r.active,
         agents: r.agents,
         slackId: r.slack_id,
+        policyVersion: r.policy_version,
       }
     : null;
 const tenant = process.env.ENTERPRISE_TENANT;
 const workspace = async () =>
   (
     await q(
-      "SELECT expires FROM enterprise_workspace WHERE tenant=$1 AND revision=3 AND expires>now()",
+      "SELECT expires FROM enterprise_workspace WHERE tenant=$1 AND revision=4 AND expires>now()",
       [tenant],
     )
   ).rows[0];
 if (!(await workspace())) throw Error("Workspace mismatch or expired");
 await q(
   "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at) SELECT 'owner','Geschäftsführung','owner',$1,$2,expires FROM enterprise_workspace ON CONFLICT(id) DO NOTHING",
-  [hash(sso ? id() : bootstrap), AGENT_IDS],
+  [sso ? hash(id()) : (bootstrapDigest ?? hash(bootstrap)), AGENT_IDS],
 );
 if (sso)
   await q("UPDATE enterprise_users SET entra_id=$1 WHERE id='owner'", [
@@ -132,16 +143,13 @@ const getUser = async (uid) =>
       )
     ).rows[0],
   );
-const policy = async () =>
-  (await q("SELECT version FROM enterprise_policy WHERE id=1")).rows[0].version;
-async function changePolicy(c) {
-  await c.query("UPDATE enterprise_policy SET version=version+1 WHERE id=1");
-  await c.query("DELETE FROM enterprise_history");
-  await c.query("DELETE FROM enterprise_artifacts");
-  await c.query(
-    "UPDATE enterprise_jobs SET result=null,callback=null,state=CASE WHEN state IN ('queued','running','paused','waiting_approval') THEN 'canceled' ELSE state END",
-  );
-}
+const policy = async (uid) =>
+  (
+    await q(
+      "SELECT policy_version FROM enterprise_users WHERE id=$1 AND active AND expires_at>now()",
+      [uid],
+    )
+  ).rows[0]?.policy_version;
 async function transaction(fn) {
   const c = await pool.connect();
   try {
@@ -176,14 +184,15 @@ async function body(req, max = 200000) {
   }
   return Buffer.concat(chunks).toString("utf8");
 }
-const status = () => ({
+const status = (user) => ({
   runtime: "runLukasTurn",
   release:
     process.env.RAILWAY_GIT_COMMIT_SHA ||
+    process.env.BUILD_REVISION ||
     process.env.ENTERPRISE_RELEASE ||
     null,
   models,
-  connections: { ...connectionStatus(), teams },
+  connections: { ...connectionStatus(user), teams },
   slack: !!(
     process.env.SLACK_SIGNING_SECRET &&
     process.env.SLACK_TEAM_ID &&
@@ -191,7 +200,7 @@ const status = () => ({
   ),
   limits,
 });
-async function reserve(user, agent, channel) {
+async function reserve(user, agent, channel, job) {
   return transaction(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(7162037)");
     const {
@@ -205,17 +214,27 @@ async function reserve(user, agent, channel) {
       r.own >= limits.runsPerUserDay ||
       r.running >= 3
     )
-      throw Error("Auftragsbudget oder Parallelitätsgrenze erreicht");
+      throw Error(r.running >= 3 ? "capacity" : "quota");
     const run = id();
     await c.query(
       "INSERT INTO enterprise_runs(id,user_id,agent,channel,status) VALUES($1,$2,$3,$4,'running')",
       [run, user.id, agent, channel],
     );
+    if (
+      job &&
+      !(
+        await c.query(
+          "UPDATE enterprise_jobs SET run_id=$1 WHERE id=$2 AND state='running' AND run_id IS NULL AND attempts=$3 AND lease>now() AND (deadline IS NULL OR deadline>now())",
+          [run, job.id, job.attempts],
+        )
+      ).rowCount
+    )
+      throw Error("Lease expired");
     return run;
   });
 }
 async function run(user, agent, query, model, channel, job, signal) {
-  const version = await policy();
+  const version = user?.policyVersion;
   user = user && (await getUser(user.id));
   if (!allowed(user, agent)) {
     await audit(user, agent, "denied");
@@ -228,29 +247,25 @@ async function run(user, agent, query, model, channel, job, signal) {
     !(model === "auto" || models.includes(model))
   )
     return { error: "Ungültige Anfrage oder Modellwahl" };
-  if (!models.length) return { error: "Noch kein Modell konfiguriert" };
+  if (!models.length)
+    return { error: "Noch kein Modell konfiguriert", blocked: true };
   const a = AGENTS[agent];
   let runId;
   try {
     if (job && version !== job.version) throw Error("Expired job");
-    runId = await reserve(user, agent, channel);
+    runId = await reserve(user, agent, channel, job);
     const history = (
       await q(
         "SELECT role,body AS content FROM enterprise_history WHERE user_id=$1 AND agent=$2 AND channel=$3 ORDER BY id DESC LIMIT 6",
         [user.id, agent, channel],
       )
     ).rows.reverse();
-    if (job)
-      await q("UPDATE enterprise_jobs SET run_id=$1 WHERE id=$2", [
-        runId,
-        job.id,
-      ]);
     const guard = async (target) => {
       const live = await getUser(user.id);
       if (
         !allowed(live, target) ||
         !allowed(live, agent) ||
-        (await policy()) !== version ||
+        (await policy(user.id)) !== version ||
         !(await workspace())
       )
         throw Error("Revoked");
@@ -352,8 +367,41 @@ async function run(user, agent, query, model, channel, job, signal) {
             target,
             value.status === "connected" ? "source_read" : "source_unavailable",
           );
+          if (tool.startsWith("search_") && value.status === "connected") {
+            await transaction(async (c) => {
+              const live = (
+                await c.query(
+                  "SELECT policy_version FROM enterprise_users WHERE id=$1 FOR SHARE",
+                  [user.id],
+                )
+              ).rows[0];
+              if (live.policy_version !== version)
+                throw Error("Access revoked");
+              for (const hit of value.records)
+                await c.query(
+                  "INSERT INTO enterprise_run_sources VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",
+                  [
+                    runId,
+                    hit.id,
+                    String(hit.version ?? hit.date ?? "live"),
+                    target,
+                  ],
+                );
+            });
+          }
           return JSON.stringify(value);
         } catch (e) {
+          if (!runId && ["capacity", "quota"].includes(e.message)) {
+            await audit(user, agent, e.message);
+            return {
+              error:
+                e.message === "quota"
+                  ? "Auftragsbudget erreicht"
+                  : "Alle Plätze belegt",
+              blocked: e.message === "quota",
+              retry: e.message === "capacity",
+            };
+          }
           await q("UPDATE enterprise_steps SET status='failed' WHERE id=$1", [
             step.id,
           ]);
@@ -363,15 +411,15 @@ async function run(user, agent, query, model, channel, job, signal) {
     });
     await guard(agent);
     const live = await getUser(user.id);
-    if (!allowed(live, agent) || (await policy()) !== version)
+    if (!allowed(live, agent) || (await policy(user.id)) !== version)
       throw Error("Access revoked");
     await transaction(async (c) => {
-      await c.query(
-        "SELECT version FROM enterprise_policy WHERE id=1 FOR SHARE",
-      );
       const current = (
-        await c.query("SELECT version FROM enterprise_policy WHERE id=1")
-      ).rows[0].version;
+        await c.query(
+          "SELECT policy_version FROM enterprise_users WHERE id=$1 AND active AND expires_at>now() FOR SHARE",
+          [user.id],
+        )
+      ).rows[0]?.policy_version;
       if (current !== version) throw Error("Policy changed");
       await c.query(
         "UPDATE enterprise_runs SET status='completed',model=$2,usage=$3,finished_at=now() WHERE id=$1",
@@ -401,6 +449,8 @@ async function run(user, agent, query, model, channel, job, signal) {
       );
     await audit(user, agent, "failed");
     return {
+      retry: !runId && e.message === "capacity",
+      blocked: !runId && e.message === "quota",
       error: runId
         ? "Modell oder Datenquelle derzeit nicht verfügbar. Kein Ergebnis erfunden."
         : "Auftragsbudget erreicht oder Dienst nicht verfügbar",
@@ -455,14 +505,26 @@ async function putDoc(c, p) {
   )
     throw Error("Invalid vault path");
   const roles = [...new Set(["owner", ...p.roles])].sort();
+  const agents = p.agents == null ? null : grants(p.agents).sort();
+  if (
+    agents &&
+    agents.some((agent) => AGENTS[agent].tool !== "search_knowledge")
+  )
+    throw Error("Not a knowledge agent");
+  await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [p.source]);
+  const old = (
+    await c.query("SELECT * FROM enterprise_docs WHERE source=$1 FOR UPDATE", [
+      p.source,
+    ])
+  ).rows[0];
   const digest = hash(p.content);
   const {
     rows: [d],
   } = await c.query(
-    `INSERT INTO enterprise_docs(id,title,source,roles,user_ids,content,digest) VALUES($1,$2,$3,$4,$5,$6,$7)
- ON CONFLICT(source) DO UPDATE SET title=EXCLUDED.title,roles=EXCLUDED.roles,user_ids=EXCLUDED.user_ids,content=EXCLUDED.content,digest=EXCLUDED.digest,version=enterprise_docs.version+1,created_at=now()
- WHERE (enterprise_docs.title,enterprise_docs.roles,enterprise_docs.user_ids,enterprise_docs.digest) IS DISTINCT FROM (EXCLUDED.title,EXCLUDED.roles,EXCLUDED.user_ids,EXCLUDED.digest) RETURNING id`,
-    [id(), p.title, p.source, roles, users.sort(), p.content, digest],
+    `INSERT INTO enterprise_docs(id,title,source,roles,user_ids,content,digest,agents) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+ ON CONFLICT(source) DO UPDATE SET agents=EXCLUDED.agents,title=EXCLUDED.title,roles=EXCLUDED.roles,user_ids=EXCLUDED.user_ids,content=EXCLUDED.content,digest=EXCLUDED.digest,version=enterprise_docs.version+1,created_at=now()
+ WHERE enterprise_docs.agents IS DISTINCT FROM EXCLUDED.agents OR (enterprise_docs.title,enterprise_docs.roles,enterprise_docs.user_ids,enterprise_docs.digest) IS DISTINCT FROM (EXCLUDED.title,EXCLUDED.roles,EXCLUDED.user_ids,EXCLUDED.digest) RETURNING id`,
+    [id(), p.title, p.source, roles, users.sort(), p.content, digest, agents],
   );
   if (!d)
     return (
@@ -478,7 +540,7 @@ async function putDoc(c, p) {
       clean.slice(i, i + 1800),
     ]);
   }
-  await changePolicy(c);
+  await invalidate(c, await readers(c, old));
   return d.id;
 }
 if (process.env.ENTERPRISE_PUBLIC_REFERENCES === "true") {
@@ -526,6 +588,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         ok: true,
         runtime: "runLukasTurn",
+        release: status().release,
         sso,
         configuredModels: models.length,
       });
@@ -560,7 +623,6 @@ const server = http.createServer(async (req, res) => {
       return res.end(html);
     }
     if (path === "/teams/messages" && req.method === "POST") {
-      const version = await policy();
       const data = await activity(
         req,
         JSON.parse(await body(req, 64000)),
@@ -586,7 +648,7 @@ const server = http.createServer(async (req, res) => {
           deadline: new Date(Date.now() + 1500000),
         },
         {
-          version,
+          version: user.policyVersion,
           channel: "teams",
           signature: hash(data.receipt),
           url: data.url,
@@ -624,7 +686,6 @@ const server = http.createServer(async (req, res) => {
           p.get("api_app_id") !== process.env.SLACK_APP_ID)
       )
         return json(res, 403, { error: "Unknown workspace" });
-      const version = await policy();
       const uid = p.get("user_id");
       const user = asUser(
         (
@@ -677,7 +738,7 @@ const server = http.createServer(async (req, res) => {
           deadline: new Date(Date.now() + 1500000),
         },
         {
-          version,
+          version: user.policyVersion,
           channel: "slack",
           signature: hash(sig),
           url: responseURL.href,
@@ -689,9 +750,63 @@ const server = http.createServer(async (req, res) => {
         text: task ? "Auftrag angenommen." : "Bereits verarbeitet.",
       });
     }
-    const requestVersion = await policy();
+
     const user = await tokenAuth(req);
     if (!user) return json(res, 401, { error: "Anmeldung erforderlich" });
+    if (path === "/api/forms" && req.method === "POST") {
+      const p = JSON.parse(await body(req, 40000));
+      if (!formsFor(user).some((f) => f.id === p.id))
+        return json(res, 403, { error: "Keine gültige Formularfreigabe" });
+      const outcome = await submitForm({
+        user,
+        p,
+        q,
+        tenant,
+        transaction,
+        workspace,
+      });
+      await audit(user, "computer", "form_" + outcome + ":" + p.id);
+      if (outcome !== "confirmed")
+        return json(res, 409, {
+          error:
+            "Freigabe verbraucht oder Ausgang unklar. Vor weiterer Aktion Beleg prüfen.",
+        });
+      return json(res, 201, { status: outcome });
+    }
+    if (path === "/api/drafts" && req.method === "POST") {
+      if (!allowed(user, "mail") || !account(user.id)?.drafts)
+        return json(res, 403, { error: "Kein freigegebener Entwurfsordner" });
+      const p = JSON.parse(await body(req, 250000));
+      const result = await appendDraft({ user, p, q, policy, workspace });
+      await audit(user, "mail", "draft_" + result.status + ":" + p.requestId);
+      if (result.status !== "saved")
+        return json(res, 409, {
+          error:
+            "Vorgang bereits erfasst oder Ausgang unklar. Bitte Entwurfsordner prüfen.",
+        });
+      return json(res, 201, result);
+    }
+    if (path === "/api/files" && req.method === "POST") {
+      const p = JSON.parse(await body(req, 1200000));
+      if (p.read === true) {
+        const file = (
+          await q(
+            "SELECT id,path,content,revision,agents FROM enterprise_files WHERE user_id=$1 AND id=$2",
+            [user.id, p.id],
+          )
+        ).rows[0];
+        return file
+          ? json(res, 200, file)
+          : json(res, 404, { error: "Datei nicht gefunden" });
+      }
+      const result = await transaction((c) => editFile(c, user, p));
+      await audit(
+        user,
+        "files",
+        (result.removed ? "deleted:" : "saved:") + result.id,
+      );
+      return json(res, 200, result);
+    }
     if (path === "/api/jobs" && req.method === "POST") {
       const task = await worker.add(user, JSON.parse(await body(req, 12000)));
       void worker.wake();
@@ -710,7 +825,7 @@ const server = http.createServer(async (req, res) => {
       const { id } = JSON.parse(await body(req, 500));
       const row = (
         await q(
-          "SELECT kind,body FROM enterprise_artifacts WHERE id=$1 AND user_id=$2 AND version=(SELECT version FROM enterprise_policy WHERE id=1)",
+          "SELECT kind,body FROM enterprise_artifacts WHERE id=$1 AND user_id=$2 AND version=(SELECT policy_version FROM enterprise_users WHERE id=enterprise_artifacts.user_id)",
           [id, user.id],
         )
       ).rows[0];
@@ -740,7 +855,15 @@ const server = http.createServer(async (req, res) => {
       const p = JSON.parse(await body(req, 40000));
       await transaction(async (c) => {
         await saveProfile(c, p, models, limits);
-        await changePolicy(c);
+        await invalidate(
+          c,
+          (
+            await c.query(
+              "SELECT id FROM enterprise_users WHERE $1=ANY(agents)",
+              [p.id],
+            )
+          ).rows.map((r) => r.id),
+        );
       });
       await audit(user, p.id, "agent_updated");
       return json(res, 200, { ok: true });
@@ -755,7 +878,7 @@ const server = http.createServer(async (req, res) => {
       ).rows;
       const docs = (
         await q(
-          "SELECT id,title,source,roles,version,digest,created_at FROM enterprise_docs WHERE $1=ANY(roles) OR $1='owner' OR $2=ANY(user_ids) ORDER BY created_at DESC LIMIT 100",
+          "SELECT id,title,source,roles,agents,version,digest,created_at FROM enterprise_docs WHERE $1=ANY(roles) OR $1='owner' OR $2=ANY(user_ids) ORDER BY created_at DESC LIMIT 100",
           [user.role, user.id],
         )
       ).rows;
@@ -789,21 +912,38 @@ const server = http.createServer(async (req, res) => {
       ).rows;
       const jobs = (
         await q(
-          "SELECT id,agent,channel,query,due,priority,criterion,approval_at,repeat_minutes,deadline,dependency,state,result,run_id FROM enterprise_jobs WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100",
+          "SELECT id,agent,channel,query,due,priority,attempts,last_error,criterion,approval_at,repeat_minutes,deadline,dependency,state,result,run_id FROM enterprise_jobs WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100",
+          [user.id],
+        )
+      ).rows;
+      const files = (
+        await q(
+          "SELECT id,path,revision,updated_at,agents,octet_length(content) AS bytes FROM enterprise_files WHERE user_id=$1 ORDER BY path",
+          [user.id],
+        )
+      ).rows;
+      const citations = (
+        await q(
+          "SELECT s.* FROM enterprise_run_sources s JOIN enterprise_runs r ON r.id=s.run_id WHERE r.user_id=$1 AND EXISTS(SELECT FROM enterprise_steps t WHERE t.run_id=r.id AND t.status='connected') ORDER BY r.created_at DESC LIMIT 100",
           [user.id],
         )
       ).rows;
       const artifacts = (
         await q(
-          "SELECT id,run_id,kind FROM enterprise_artifacts WHERE user_id=$1 AND version=(SELECT version FROM enterprise_policy WHERE id=1) LIMIT 50",
+          "SELECT id,run_id,kind FROM enterprise_artifacts WHERE user_id=$1 AND version=(SELECT policy_version FROM enterprise_users WHERE id=enterprise_artifacts.user_id) LIMIT 50",
           [user.id],
         )
       ).rows;
-      if (requestVersion !== (await policy()) || !(await tokenAuth(req)))
+      if (
+        user.policyVersion !== (await policy(user.id)) ||
+        !(await tokenAuth(req))
+      )
         return json(res, 403, { error: "Berechtigungen geändert" });
       return json(res, 200, {
         user,
         profiles,
+        files,
+        citations,
         sso,
         jobs,
         artifacts,
@@ -814,16 +954,35 @@ const server = http.createServer(async (req, res) => {
           .map((x) => ({
             id: x,
             title: AGENTS[x].title,
+            knowledge: AGENTS[x].tool === "search_knowledge",
             description: AGENTS[x].description,
           })),
         catalog: own
-          ? AGENT_IDS.map((x) => ({ id: x, title: AGENTS[x].title }))
+          ? AGENT_IDS.map((x) => ({
+              id: x,
+              title: AGENTS[x].title,
+              knowledge: AGENTS[x].tool === "search_knowledge",
+            }))
           : [],
         docs,
         users,
         runs,
         events,
-        ...status(),
+        ...status(user),
+        forms: formsFor(user),
+        receipts: (
+          await q(
+            "SELECT grant_id,status,http_status,artifact,created_at FROM enterprise_forms WHERE user_id=$1 ORDER BY created_at DESC",
+            [user.id],
+          )
+        ).rows,
+        draftsEnabled: allowed(user, "mail") && !!account(user.id)?.drafts,
+        drafts: (
+          await q(
+            "SELECT request_id,status,created_at FROM enterprise_drafts WHERE user_id=$1 ORDER BY created_at DESC LIMIT 10",
+            [user.id],
+          )
+        ).rows,
       });
     }
     if (path === "/api/run" && req.method === "POST") {
@@ -934,7 +1093,7 @@ const server = http.createServer(async (req, res) => {
             [p.id],
           );
         }
-        await changePolicy(c);
+        await invalidate(c, [p.id]);
       });
       await audit(user, "admin", "permissions_changed:" + p.id);
       return json(res, 200, { ok: true });
@@ -952,8 +1111,13 @@ const server = http.createServer(async (req, res) => {
         return json(res, 403, { error: "Nur Geschäftsführung" });
       const p = JSON.parse(await body(req, 2000));
       await transaction(async (c) => {
-        await c.query("DELETE FROM enterprise_docs WHERE id=$1", [p.id]);
-        await changePolicy(c);
+        const removed = (
+          await c.query("DELETE FROM enterprise_docs WHERE id=$1 RETURNING *", [
+            p.id,
+          ])
+        ).rows[0];
+        if (!removed) throw Error("Missing document");
+        await invalidate(c, await readers(c, removed));
       });
       await audit(user, "knowledge", "document_deleted");
       return json(res, 200, { ok: true });
@@ -977,7 +1141,7 @@ setInterval(() => {
     "UPDATE enterprise_runs SET status='interrupted',finished_at=now() WHERE status='running' AND created_at<now()-interval '5 minutes'",
   ).catch(() => {});
 }, 60000).unref();
-if (process.env.ENTERPRISE_MAIL_WATCH_USER)
+if (watches.length)
   setInterval(
     () =>
       pollMailbox({ workspace, transaction }).catch(() =>

@@ -14,6 +14,8 @@ services:
   runtime:
     build:
       context: ../..
+      args:
+        BUILD_REVISION: ${ENTERPRISE_RELEASE:?required}
       dockerfile: services/enterprise/Dockerfile
     image: lukas-enterprise:${ENTERPRISE_RELEASE:?required}
     env_file: .env

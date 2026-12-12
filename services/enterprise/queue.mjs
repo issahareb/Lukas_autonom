@@ -1,6 +1,7 @@
 import { replyTeams } from "./teams.mjs";
 import {
   randomUUID,
+  createHash,
   randomBytes,
   createCipheriv,
   createDecipheriv,
@@ -49,6 +50,7 @@ export function queue({
       due,
       deadline,
       priority = 0,
+      requestId,
       dependency,
       criterion = null,
       approval = false,
@@ -86,10 +88,43 @@ export function queue({
       const {
         rows: [{ version }],
       } = await c.query(
-        "SELECT version FROM enterprise_policy WHERE id=1 FOR SHARE",
+        "SELECT policy_version AS version FROM enterprise_users WHERE id=$1 AND active AND expires_at>now() AND $2=ANY(agents) FOR SHARE",
+        [user.id, agent],
       );
       await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [user.id]);
-      if (delivery && delivery.version !== version)
+      const digest = createHash("sha256")
+        .update(
+          JSON.stringify([
+            agent,
+            query,
+            due,
+            deadline,
+            priority,
+            dependency,
+            criterion,
+            approval,
+            repeatMinutes,
+            model,
+          ]),
+        )
+        .digest("hex");
+      if (requestId) {
+        const {
+          rows: [prev],
+        } = await c.query(
+          "SELECT payload,job_id FROM enterprise_requests WHERE key=$1 AND user_id=$2",
+          [requestId, user.id],
+        );
+        if (prev) {
+          if (digest !== prev.payload)
+            throw Error("Conflicting idempotency key");
+          return prev.job_id;
+        }
+      }
+      if (
+        user.policyVersion !== version ||
+        (delivery && delivery.version !== version)
+      )
         throw Error("Identity changed");
       if (
         delivery &&
@@ -102,7 +137,7 @@ export function queue({
       )
         return null;
       const pending = await c.query(
-        "SELECT FROM enterprise_jobs WHERE user_id=$1 AND state IN ('queued','paused','running','waiting_approval') LIMIT 100",
+        "SELECT FROM enterprise_jobs WHERE user_id=$1 AND state IN ('queued','paused','running','waiting_approval','retry_at') LIMIT 100",
         [user.id],
       );
       if (pending.rowCount >= 100) throw Error("Queue full");
@@ -137,10 +172,24 @@ export function queue({
           criterion,
         ],
       );
+      if (requestId)
+        await c.query("INSERT INTO enterprise_requests VALUES($1,$2,$3,$4)", [
+          user.id,
+          requestId,
+          digest,
+          id,
+        ]);
       return id;
     });
   }
   async function control(user, { id, action }) {
+    if (action === "now")
+      return (
+        await q(
+          "UPDATE enterprise_jobs SET due=now() WHERE id=$1 AND user_id=$2 AND state='queued'",
+          [id, user.id],
+        )
+      ).rowCount;
     const next = {
       approve: "queued",
       pause: "paused",
@@ -155,7 +204,7 @@ export function queue({
           ? ["queued"]
           : action === "resume"
             ? ["paused"]
-            : ["queued", "running", "paused", "waiting_approval"];
+            : ["queued", "running", "paused", "waiting_approval", "retry_at"];
     return (
       await q(
         "UPDATE enterprise_jobs SET state=$3,approval_at=CASE WHEN state='waiting_approval' AND $3='queued' THEN now() ELSE approval_at END,callback=CASE WHEN $3='canceled' THEN null ELSE callback END WHERE id=$1 AND user_id=$2 AND state=ANY($4) RETURNING id",
@@ -165,12 +214,15 @@ export function queue({
   }
   async function tick() {
     if (!(await workspace())) return;
+    await q(
+      "UPDATE enterprise_jobs SET state='queued' WHERE state='retry_at' AND due<=now()",
+    );
     // Never replay potentially billed work or an ambiguous external delivery.
     await q(
-      "UPDATE enterprise_jobs SET state='uncertain',callback=null WHERE state='running' AND lease<=now()",
+      "UPDATE enterprise_jobs SET state=CASE WHEN run_id IS NULL AND attempts<4 THEN 'retry_at' ELSE 'uncertain' END, due=now()+interval '30 seconds', last_error='lease_expired',callback=CASE WHEN run_id IS NULL AND attempts<4 THEN callback ELSE null END WHERE state='running' AND lease<=now()",
     );
     await q(
-      "UPDATE enterprise_jobs SET state='failed',callback=null WHERE state IN ('queued','paused','waiting_approval') AND deadline<=now()",
+      "UPDATE enterprise_jobs SET state='failed',callback=null WHERE state IN ('queued','paused','waiting_approval','retry_at') AND deadline<=now()",
     );
     await q(
       "UPDATE enterprise_jobs j SET state='blocked' FROM enterprise_jobs d WHERE j.state='queued' AND j.dependency=d.id AND d.state IN ('failed','uncertain','blocked','canceled')",
@@ -178,16 +230,18 @@ export function queue({
     const {
       rows: [job],
     } =
-      await q(`UPDATE enterprise_jobs SET state='running',lease=now()+interval '60 seconds'
+      await q(`UPDATE enterprise_jobs SET state='running',attempts=attempts+1,started_at=now(),lease=now()+interval '60 seconds'
    WHERE id=(SELECT j.id FROM enterprise_jobs j WHERE j.state='queued' AND j.due<=now() AND
     (j.dependency IS NULL OR EXISTS(SELECT FROM enterprise_jobs d WHERE d.id=j.dependency AND d.state='completed'))
-    ORDER BY priority DESC,deadline NULLS LAST,due,id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`);
+    ORDER BY (priority+floor(extract(epoch FROM (now()-due))/600)) DESC,
+    (SELECT max(h.started_at) FROM enterprise_jobs h WHERE h.user_id=j.user_id) NULLS FIRST,
+    deadline NULLS LAST,due,id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`);
     if (!job) return;
     const timer = setInterval(
       () =>
         q(
-          "UPDATE enterprise_jobs SET lease=now()+interval '60 seconds' WHERE id=$1 AND state='running' AND lease>now()",
-          [job.id],
+          "UPDATE enterprise_jobs SET lease=now()+interval '60 seconds' WHERE id=$1 AND state='running' AND lease>now() AND attempts=$2",
+          [job.id, job.attempts],
         ).catch(() => {}),
       15000,
     );
@@ -203,18 +257,28 @@ export function queue({
       );
       if (
         !allowed(await getUser(job.user_id), job.agent) ||
-        (await policy()) !== job.version ||
+        (await policy(job.user_id)) !== job.version ||
         !(await workspace())
       )
         throw Error("Revoked");
-      let status = answer.error ? "failed" : "completed";
+      if (answer.retry && job.attempts < 4) {
+        await q(
+          "UPDATE enterprise_jobs SET state='retry_at',last_error='capacity',due=now()+make_interval(secs=>$2),lease=null WHERE id=$1 AND state='running' AND run_id IS NULL AND attempts=$3",
+          [job.id, 10 * 2 ** job.attempts, job.attempts],
+        );
+        return;
+      }
+      let status = answer.blocked
+        ? "blocked"
+        : answer.error
+          ? "failed"
+          : "completed";
       if (!answer.error && job.criterion) {
         const evidence =
           job.criterion === "source"
-            ? await q(
-                "SELECT FROM enterprise_steps WHERE run_id=$1 AND status='connected' AND operation LIKE 'search_%'",
-                [answer.id],
-              )
+            ? await q("SELECT FROM enterprise_run_sources WHERE run_id=$1", [
+                answer.id,
+              ])
             : await q(
                 "SELECT FROM enterprise_artifacts WHERE run_id=$1 AND user_id=$2 AND kind='image/jpeg' AND version=$3",
                 [answer.id, user.id, job.version],
@@ -257,17 +321,23 @@ export function queue({
       await q(
         `WITH done AS (
     UPDATE enterprise_jobs SET state=$2,result=$3,callback=null
-    WHERE id=$1 AND state='running' AND lease>now() AND version=(SELECT version FROM enterprise_policy WHERE id=1) RETURNING *)
+    WHERE id=$1 AND attempts=$5 AND state='running' AND lease>now() AND version=(SELECT policy_version FROM enterprise_users WHERE id=enterprise_jobs.user_id) RETURNING *)
     INSERT INTO enterprise_jobs(id,user_id,agent,query,channel,version,model,due,deadline,priority,state,repeat_minutes,criterion)
     SELECT $4,user_id,agent,query,channel,version,model,now()+make_interval(mins=>repeat_minutes),deadline,priority,CASE WHEN approval_at IS NULL THEN 'queued' ELSE 'waiting_approval' END,repeat_minutes,criterion
     FROM done WHERE state='completed' AND repeat_minutes IS NOT NULL AND
     (deadline IS NULL OR deadline>now()+make_interval(mins=>repeat_minutes))`,
-        [job.id, status, answer.error ?? answer.answer, randomUUID()],
+        [
+          job.id,
+          status,
+          answer.error ?? answer.answer,
+          randomUUID(),
+          job.attempts,
+        ],
       );
     } catch {
       await q(
-        "UPDATE enterprise_jobs SET state='uncertain',callback=null WHERE id=$1 AND state='running'",
-        [job.id],
+        "UPDATE enterprise_jobs SET state='uncertain',callback=null WHERE id=$1 AND attempts=$2 AND state='running'",
+        [job.id, job.attempts],
       );
     } finally {
       clearInterval(timer);

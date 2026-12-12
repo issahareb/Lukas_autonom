@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import pg from "pg";
 import { chromium } from "playwright";
@@ -41,12 +41,43 @@ async function create(port) {
   const instance = { db, client, env, origin: "http://127.0.0.1:" + port };
   servers.push(instance);
   await client.connect();
+  if (servers.length === 2) {
+    await client.query(
+      "CREATE TABLE enterprise_workspace(singleton boolean primary key default true check(singleton),tenant text unique not null,expires timestamptz not null,revision int not null default 0)",
+    );
+    await client.query(
+      "INSERT INTO enterprise_workspace(tenant,expires) VALUES($1,'infinity')",
+      [tenant],
+    );
+    for (const version of ["001", "002", "003"])
+      await client.query(
+        readFileSync("services/enterprise/" + version + ".sql", "utf8"),
+      );
+    await client.query("UPDATE enterprise_policy SET version=12");
+    await client.query(
+      "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at) VALUES('owner','Geschäftsführung','owner',$1,ARRAY['knowledge'],'infinity')",
+      [
+        createHash("sha256")
+          .update(env.ENTERPRISE_BOOTSTRAP_TOKEN)
+          .digest("hex"),
+      ],
+    );
+  }
   const provision = () =>
     spawnSync(process.execPath, ["services/enterprise/provision.mjs"], {
       env,
       stdio: "inherit",
     }).status;
   assert.equal(provision(), 0);
+  if (servers.length === 2)
+    check(
+      "v3 upgrade preserves owner policy version",
+      (
+        await client.query(
+          "SELECT FROM enterprise_users,enterprise_workspace WHERE id='owner' AND policy_version=12 AND enterprise_workspace.revision=4",
+        )
+      ).rowCount === 1,
+    );
   if (servers.length === 1) check("migration idempotent", provision() === 0);
   instance.proc = spawn(process.execPath, ["services/enterprise/server.mjs"], {
     env,
@@ -192,6 +223,14 @@ try {
   const staff = (path, body) => request(a, path, body, ec);
   check("team hidden on mobile", !(await employee.isVisible("#team")));
   check("no admin API", (await staff("users", { name: "x" })).status === 403);
+  check(
+    "ungranted form denied",
+    (await owner("forms", { id: randomUUID(), confirm: true })).status === 403,
+  );
+  check(
+    "mail draft out of scope",
+    (await staff("drafts", { confirm: true })).status === 403,
+  );
   const uid = (await staff("state")).data.user.id;
   const doc = {
     title: "pr38-verification.md",
@@ -235,7 +274,74 @@ try {
     query: "Prüfe den PR-38-Bericht.",
     due: new Date(Date.now() + 3600000),
   };
-  const job = (await staff("jobs", task)).data;
+  process.env.DATABASE_URL = a.env.DATABASE_URL;
+  const { executeSource } = await import("./sources.mjs");
+  const search = async (call) =>
+    (
+      await executeSource({
+        pool: a.client,
+        user: (await call("state")).data.user,
+        agent: "knowledge",
+        tool: "search_knowledge",
+        query: "Schema-Bytes",
+      })
+    ).records;
+  const file = { path: "Berichte/PR38.md", content: doc.content, agents: [] };
+  const created = (await staff("files", file)).data;
+  check("private by default", created.id && (await search(staff)).length === 0);
+  check(
+    "file access denied to owner",
+    (await owner("files", { read: true, id: created.id })).status === 404 &&
+      (await owner("files", { ...file, ...created })).status === 400,
+  );
+  check(
+    "file path traversal rejected",
+    (await staff("files", { ...file, path: "../PR.md" })).status === 400,
+  );
+  const updated = (
+    await staff("files", { ...file, ...created, agents: ["knowledge"] })
+  ).data;
+  check(
+    "explicit memory grant",
+    updated.revision === 2 &&
+      (await search(staff)).some((r) => r.id === "file:" + created.id) &&
+      (await search(owner)).length === 0,
+  );
+  check(
+    "lost update rejected",
+    (await staff("files", { ...file, ...created })).status === 400,
+  );
+  check(
+    "personal content intact",
+    (await staff("files", { read: true, id: created.id })).data.content ===
+      doc.content,
+  );
+  check(
+    "file removal",
+    (await staff("files", { ...updated, remove: true })).status === 200 &&
+      (await search(staff)).length === 0,
+  );
+  const withheld = await owner("docs", { ...doc, agents: [] });
+  check(
+    "agent denied even with user grant",
+    withheld.status === 201 &&
+      (await search(staff)).length === 0 &&
+      (await staff("export", withheld.data)).status === 200,
+  );
+  await owner("docs/delete", withheld.data);
+  const requestId = randomUUID();
+  const concurrent = await Promise.all(
+    Array.from({ length: 6 }, () => staff("jobs", { ...task, requestId })),
+  );
+  const job = concurrent[0].data;
+  check(
+    "idempotent concurrent submissions",
+    job.id && concurrent.every((r) => r.status === 202 && r.data.id === job.id),
+  );
+  check(
+    "conflicting payload denied",
+    (await staff("jobs", { ...task, requestId, priority: 3 })).status === 400,
+  );
   check(
     "job IDOR",
     (await owner("control", { id: job.id, action: "cancel" })).status === 409,
@@ -292,10 +398,17 @@ try {
     "expired activation",
     (await request(a, "activate", { code: race[1].data.token })).status === 401,
   );
+  const retry = (await staff("jobs", task)).data;
+  const independent = (await owner("jobs", task)).data;
+  check(
+    "manual start denied across users",
+    (await staff("control", { id: independent.id, action: "now" })).status ===
+      409,
+  );
   const expired = (await staff("jobs", task)).data;
   await a.client.query(
-    "UPDATE enterprise_jobs SET state='running',lease=now()-interval '30 seconds' WHERE id=$1",
-    [expired.id],
+    "UPDATE enterprise_jobs SET attempts=CASE WHEN id=$1 THEN 4 ELSE 1 END,state='running',lease=now()-interval '30 seconds' WHERE id IN ($1,$2)",
+    [expired.id, retry.id],
   );
   const pending = (await staff("jobs", task)).data;
   for (let i = 0; i < 24; i++) {
@@ -311,12 +424,23 @@ try {
     (await staff("state")).data.jobs.find((j) => j.id === expired.id).state ===
       "uncertain",
   );
+  check(
+    "retry before dispatch",
+    (await staff("state")).data.jobs.find((j) => j.id === retry.id)?.state ===
+      "retry_at",
+  );
   await owner("users/update", {
     id: uid,
     role: "employee",
     active: false,
     agents: [],
   });
+  check(
+    "other user's queue preserved",
+    (await owner("state")).data.jobs.find((j) => j.id === independent.id)
+      ?.state === "queued",
+  );
+  await owner("control", { id: independent.id, action: "cancel" });
   check("session revoked", (await staff("state")).status === 401);
   check(
     "job revoked",
@@ -360,6 +484,7 @@ try {
         "Delegiere über delegate an knowledge den Auftrag: Rufe search_knowledge mit der Suchanfrage '12 gleichgewichtete Fälle Schema-Bytes' auf. Nenne aus PR-38 die Anzahl Schema-Bytes vorher und nachher mit Quellen-ID. Antworte kurz.",
     });
     assert.equal(j.status, 202);
+    let done = false;
     for (let i = 0; i < 135; i++) {
       await delay(2000);
       const state = (await owner("state")).data;
@@ -389,11 +514,22 @@ try {
           ),
       );
       check(
+        "run provenance",
+        state.citations.some(
+          (c) =>
+            c.run_id === current.run_id &&
+            c.source.startsWith("doc:") &&
+            c.revision === "1",
+        ),
+      );
+      check(
         "grounded result",
         /127[.,]?360/.test(current.result) && /30[.,]?991/.test(current.result),
       );
+      done = true;
       break;
     }
+    assert.ok(done, "Live model timed out");
     const stopped = await owner("run", {
       agent: "knowledge",
       query: "Rufe den Bericht erneut ab.",
@@ -410,6 +546,93 @@ try {
       final.filter((j) => j.state === "queued").length === 1 &&
         final.filter((j) => j.state === "completed").length === 1,
     );
+  }
+  if (process.env.ENTERPRISE_TEST_IMAP === "1") {
+    // Only the ephemeral server created by test-mail.py is eligible.
+    const { connectMailbox, account } = await import("./mailbox.mjs");
+    const config = account("owner");
+    assert.equal(config.host, "127.0.0.1");
+    assert.equal(config.drafts, "Drafts");
+    const { pollMailbox } = await import("./sources.mjs");
+    const poll = () =>
+      pollMailbox({
+        workspace: async () => true,
+        transaction: async (fn) => {
+          await a.client.query("BEGIN");
+          try {
+            await fn(a.client);
+            await a.client.query("COMMIT");
+          } catch (e) {
+            await a.client.query("ROLLBACK");
+            throw e;
+          }
+        },
+      });
+    await connectMailbox(config, async (c) => c.mailboxCreate(config.drafts));
+    await poll();
+    const draft = {
+      subject: doc.title,
+      content: doc.content.slice(0, 3500),
+      requestId: randomUUID(),
+      confirm: true,
+    };
+    check(
+      "explicit confirmation required",
+      (await owner("drafts", { ...draft, confirm: false })).status === 400,
+    );
+    check(
+      "draft denied for revoked session",
+      (await staff("drafts", draft)).status === 401,
+    );
+    check(
+      "draft header injection rejected",
+      (await owner("drafts", { ...draft, subject: doc.title + "\r\nBcc:" }))
+        .status === 400,
+    );
+    check(
+      "draft saved over TLS",
+      (await owner("drafts", draft)).status === 201,
+    );
+    check("draft replay denied", (await owner("drafts", draft)).status === 409);
+    await connectMailbox(config, async (c) => {
+      await c.mailboxOpen(config.drafts);
+      const msg = await c.fetchOne("1", {
+        flags: true,
+        envelope: true,
+        source: true,
+      });
+      check(
+        "one recipient-free draft on server",
+        c.mailbox.exists === 1 &&
+          msg.flags.has("\\Draft") &&
+          !msg.envelope?.to?.length &&
+          msg.envelope.subject === doc.title,
+      );
+      await c.append("INBOX", msg.source);
+    });
+    const actual = await executeSource({
+      pool: a.client,
+      user: (await owner("state")).data.user,
+      agent: "mail",
+      tool: "search_mail",
+      query: "pr38",
+    });
+    check(
+      "actual inbox search",
+      actual.records[0]?.subject === doc.title &&
+        actual.records[0].body.includes(doc.content.slice(0, 30)),
+    );
+    check("no shared fallback", !account(uid));
+    await poll();
+    await poll();
+    const mailJobs = (await owner("state")).data.jobs.filter(
+      (j) => j.channel === "mail",
+    );
+    check(
+      "one event per IMAP UID",
+      mailJobs.length === 1 && mailJobs[0].query.includes(actual.records[0].id),
+    );
+    await owner("control", { id: mailJobs[0].id, action: "cancel" });
   }
   await b.client.query("update enterprise_workspace set expires=now()");
   check(

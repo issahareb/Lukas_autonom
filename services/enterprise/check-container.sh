@@ -18,7 +18,7 @@ stack exec -T db sh -euc '
  pg_dump -U postgres -Fc lukas > /tmp/backup
  createdb -U postgres restored
  pg_restore --exit-on-error -U postgres -d restored /tmp/backup
- test "$(psql -U postgres restored -Atc "select revision from enterprise_workspace")" = 3
+ test "$(psql -U postgres restored -Atc "select revision from enterprise_workspace")" = 4
  test "$(psql -U postgres restored -Atc "select count(*) from enterprise_users")" = 1
 '
 echo "PASS fresh install, restart, backup and restore"

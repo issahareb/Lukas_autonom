@@ -2,7 +2,7 @@
 // never by the model. The registry imports only role prompts, never private tool grants.
 import { specialists } from "./dist/enterprise-runtime.mjs";
 import { createHash, randomUUID } from "node:crypto";
-import { ImapFlow } from "imapflow";
+import { account, watches, withInbox } from "./mailbox.mjs";
 import { simpleParser } from "mailparser";
 
 export const AGENTS = Object.freeze({
@@ -88,7 +88,7 @@ const ids = (x) =>
     .map((x) => x.trim())
     .filter(Boolean);
 const text = (x, n = 1200) => String(x ?? "").slice(0, n);
-export function connectionStatus() {
+export function connectionStatus(user) {
   return {
     knowledge: true,
     computer: !!(
@@ -96,11 +96,7 @@ export function connectionStatus() {
       env.ENTERPRISE_BROWSER_TOKEN &&
       env.ENTERPRISE_BROWSER_HOSTS
     ),
-    mail: !!(
-      env.ENTERPRISE_IMAP_HOST &&
-      env.ENTERPRISE_IMAP_USER &&
-      env.ENTERPRISE_IMAP_PASSWORD
-    ),
+    mail: !!account(user?.id),
     project: !!(
       env.ENTERPRISE_CLICKUP_TOKEN &&
       ids(env.ENTERPRISE_CLICKUP_LIST_IDS).length
@@ -152,37 +148,9 @@ function ranked(records, query, limit = 5) {
     .slice(0, limit)
     .map((x) => x.r);
 }
-async function withInbox(fn) {
-  const client = new ImapFlow({
-    host: env.ENTERPRISE_IMAP_HOST,
-    port: 993,
-    secure: true,
-    auth: {
-      user: env.ENTERPRISE_IMAP_USER,
-      pass: env.ENTERPRISE_IMAP_PASSWORD,
-    },
-    logger: false,
-    connectionTimeout: 8000,
-    greetingTimeout: 8000,
-    socketTimeout: 10000,
-  });
-  client.on("error", () => client.close());
-  let connected = false,
-    lock;
-  try {
-    await client.connect();
-    connected = true;
-    lock = await client.getMailboxLock("INBOX", { readOnly: true });
-    return await fn(client);
-  } finally {
-    lock?.release();
-    if (connected) await client.logout().catch(() => {});
-    else client.close();
-  }
-}
-async function searchMail(query) {
-  if (!connectionStatus().mail) return { status: "not_connected", records: [] };
-  return withInbox(async (client) => {
+async function searchMail(query, user) {
+  if (!account(user.id)) return { status: "not_connected", records: [] };
+  return withInbox(account(user.id), async (client) => {
     const count = client.mailbox?.exists ?? 0;
     if (!count) return { status: "connected", records: [] };
     const uidQuery = /^mail:(\d+):(\d+)$/.exec(query);
@@ -234,18 +202,22 @@ async function searchMail(query) {
 // UIDNEXT is the first unseen UID, not the current message count. Establish
 // a high-water mark without replaying the inbox on first connection/reset.
 export async function pollMailbox({ workspace, transaction }) {
-  const principal = env.ENTERPRISE_MAIL_WATCH_USER;
-  if (!principal || !connectionStatus().mail || !(await workspace())) return;
+  let errors = 0;
+  for (const principal of watches)
+    try {
+      await pollOne({ workspace, transaction, principal });
+    } catch {
+      errors++;
+    }
+  if (errors) throw Error("Mailbox poll incomplete");
+}
+async function pollOne({ workspace, transaction, principal }) {
+  const config = account(principal);
+  if (!principal || !config || !(await workspace())) return;
   const mailbox = createHash("sha256")
-    .update(
-      JSON.stringify([
-        env.ENTERPRISE_IMAP_HOST,
-        env.ENTERPRISE_IMAP_USER,
-        principal,
-      ]),
-    )
+    .update(JSON.stringify([config.host, config.port, config.user, principal]))
     .digest("hex");
-  await withInbox((client) =>
+  await withInbox(config, (client) =>
     transaction(async (c) => {
       if (
         !(await c.query("SELECT pg_try_advisory_xact_lock(7162050) AS ok"))
@@ -282,7 +254,8 @@ export async function pollMailbox({ workspace, transaction }) {
         const {
           rows: [{ version }],
         } = await c.query(
-          "SELECT version FROM enterprise_policy WHERE id=1 FOR SHARE",
+          "SELECT policy_version AS version FROM enterprise_users WHERE id=$1 AND active AND expires_at>now() AND 'mail'=ANY(agents) FOR SHARE",
+          [user.id],
         );
         for (const uid of uids) {
           if (uid < start || uid >= cursor) throw Error("Unexpected UID");
@@ -405,7 +378,7 @@ export function passages(rows, terms) {
     }
     best.push({
       score,
-      record: { ...row, id: "doc:" + row.id, body: body.slice(0, 800) },
+      record: { ...row, id: row.id, body: body.slice(0, 800) },
     });
   }
   best.sort((a, b) => b.score - a.score);
@@ -441,11 +414,20 @@ export async function executeSource({
       ].slice(0, 20);
       if (!terms.length) return { status: "connected", records: [] };
       const { rows } = await pool.query(
-        `SELECT d.id,d.title,d.source,d.version,c.body FROM enterprise_docs d
-        JOIN enterprise_chunks c ON c.doc_id=d.id, to_tsquery('simple',$3) term
-        WHERE ($1=ANY(d.roles) OR $2=ANY(d.user_ids)) AND to_tsvector('simple',c.body) @@ term
-        ORDER BY ts_rank_cd(to_tsvector('simple',c.body),term) DESC,c.id LIMIT 20`,
-        [user.role, user.id, terms.join(" | ")],
+        `WITH visible AS (
+         SELECT 'doc:'||d.id AS ref,d.title,d.source,d.version,c.body FROM enterprise_docs d
+          JOIN enterprise_chunks c ON c.doc_id=d.id
+          WHERE ($1=ANY(d.roles) OR $2=ANY(d.user_ids)) AND (d.agents IS NULL OR $4=ANY(d.agents))
+          AND to_tsvector('simple',c.body) @@ to_tsquery('simple',$3)
+         UNION ALL
+         SELECT 'file:'||f.id,f.path,'Persönliche Datei',f.revision,substring(f.content FROM pos FOR 1800)
+          FROM enterprise_files f CROSS JOIN LATERAL generate_series(1,length(f.content),1600) pos
+          WHERE f.user_id=$2 AND $4=ANY(f.agents)
+        )
+        SELECT ref AS id,title,source,version,body FROM visible, to_tsquery('simple',$3) term
+        WHERE to_tsvector('simple',body) @@ term
+        ORDER BY ts_rank_cd(to_tsvector('simple',body),term) DESC,ref LIMIT 20`,
+        [user.role, user.id, terms.join(" | "), agent],
       );
       return {
         status: "connected",
@@ -465,11 +447,11 @@ export async function executeSource({
       )
         throw Error("Destination denied");
       const sitzung = createHash("sha256")
-        .update(JSON.stringify([tenant, user.id, version]))
+        .update(JSON.stringify([tenant, user.id, version, "read", url.origin]))
         .digest("hex");
       const r = await requestBrowser({
         sitzung,
-        schritte: [{ art: "oeffne", url: url.href }],
+        url: url.href,
       });
       if (!r.ok || !r.bild) throw Error("Browser failed");
       const id = randomUUID();
@@ -485,7 +467,7 @@ export async function executeSource({
       };
     }
     case "search_mail":
-      return searchMail(query);
+      return searchMail(query, user);
     case "search_projects":
       return searchProjects(query);
     case "search_meetings":
@@ -495,8 +477,8 @@ export async function executeSource({
   }
 }
 
-async function requestBrowser(payload) {
-  const res = await fetch(new URL("/operate", env.ENTERPRISE_BROWSER_URL), {
+export async function requestBrowser(payload) {
+  const res = await fetch(new URL("/restricted", env.ENTERPRISE_BROWSER_URL), {
     method: "POST",
     headers: {
       authorization: "Bearer " + env.ENTERPRISE_BROWSER_TOKEN,

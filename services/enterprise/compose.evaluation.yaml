@@ -1,0 +1,51 @@
+# Independent Compose project. Reuse an existing image, never build a fork.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: evaluation
+      POSTGRES_PASSWORD: ${EVAL_DB_PASSWORD:?required}
+    volumes: [database:/var/lib/postgresql/data]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "evaluation"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  runtime:
+    image: ${EVAL_IMAGE:?required}
+    pull_policy: never
+    environment:
+      DATABASE_URL: postgresql://postgres:${EVAL_DB_PASSWORD:?required}@db/evaluation
+      ENTERPRISE_ISOLATED_DB: "true"
+      ENTERPRISE_TENANT: ${EVAL_TENANT:?required}
+      ENTERPRISE_BOOTSTRAP_SHA256: ${EVAL_BOOTSTRAP_SHA256:?required}
+      ENTERPRISE_EXPIRES_AT: ${EVAL_EXPIRES_AT:?required}
+      ENTERPRISE_PUBLIC_REFERENCES: "true"
+      ENTERPRISE_ACCOUNTS: "11"
+      ENTERPRISE_RUNS: "40"
+      ENTERPRISE_USER_RUNS: "10"
+      ENTERPRISE_TOKENS: "12000"
+      ENTERPRISE_ROUNDS: "6"
+      ENTERPRISE_ALLOWED_MODELS: ${EVAL_MODELS:?required}
+      LUKAS_LOCAL_BASE_URL: ${EVAL_LOCAL_URL:-}
+      LUKAS_LOCAL_API_KEY: ${EVAL_LOCAL_KEY:-}
+      AI_INTEGRATIONS_OPENAI_API_KEY: ${EVAL_OPENAI_KEY:-}
+      ENTERPRISE_RESEND_KEY: ${EVAL_RESEND_KEY:-}
+      ENTERPRISE_URL: ${EVAL_PUBLIC_URL:-}
+      ENTERPRISE_FROM: ${EVAL_FROM:-}
+      ENTERPRISE_SUPPORT: ${EVAL_SUPPORT:-}
+      PORT: "3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    ports: ["127.0.0.1:${EVAL_PORT:-3100}:3000"]
+    healthcheck:
+      test: ["CMD", "node","-e","fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+volumes:
+  database:

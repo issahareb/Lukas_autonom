@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LukasAvatar } from "../../artifacts/lukas-ui/src/components/lukas-avatar";
 
@@ -6,6 +7,7 @@ const avatar = createRoot(document.querySelector(".hero-avatar"));
 const labels = {
   waiting_approval: "Freigabe ausstehend",
   queued: "In Warteschlange",
+  retry_at: "Wartet auf freien Platz",
   running: "In Arbeit",
   paused: "Pausiert",
   canceled: "Abgebrochen",
@@ -52,6 +54,24 @@ export function renderCockpit({ state, agent, act, api, load }) {
           />
         </details>
       )}
+      {state.draftsEnabled && (
+        <Drafts key={state.user.id} {...{ state, act, api, load }} />
+      )}
+      <Files
+        key={state.user.id}
+        state={state}
+        act={act}
+        api={api}
+        load={load}
+      />
+      <details>
+        <summary>Quellenbelege ({state.citations.length})</summary>
+        {state.citations.map((c) => (
+          <p key={[c.run_id, c.source, c.agent, c.revision].join("/")}>
+            {c.run_id.slice(0, 8)} · {c.agent} · {c.source} · v{c.revision}
+          </p>
+        ))}
+      </details>
       <h3>Geplante Aufträge</h3>
       <p>
         Der Auftrag aus dem Chat läuft zum gewählten Zeitpunkt mit den dann
@@ -68,6 +88,7 @@ export function renderCockpit({ state, agent, act, api, load }) {
             const date = (key) =>
               data.get(key) ? new Date(data.get(key)).toISOString() : undefined;
             await api("/api/jobs", {
+              requestId: crypto.randomUUID(),
               agent,
               query,
               model: document.getElementById("model").value,
@@ -156,6 +177,11 @@ export function renderCockpit({ state, agent, act, api, load }) {
                 </button>
               )}
               {j.state === "queued" && (
+                <button onClick={() => perform(j.id, "now")}>
+                  Jetzt starten
+                </button>
+              )}
+              {j.state === "queued" && (
                 <button onClick={() => perform(j.id, "pause")}>Pause</button>
               )}
               {j.state === "paused" && (
@@ -163,9 +189,13 @@ export function renderCockpit({ state, agent, act, api, load }) {
                   Fortsetzen
                 </button>
               )}
-              {["queued", "paused", "running", "waiting_approval"].includes(
-                j.state,
-              ) && (
+              {[
+                "queued",
+                "paused",
+                "running",
+                "waiting_approval",
+                "retry_at",
+              ].includes(j.state) && (
                 <button
                   className="secondary"
                   onClick={() => perform(j.id, "cancel")}
@@ -178,10 +208,68 @@ export function renderCockpit({ state, agent, act, api, load }) {
         ))}
       </div>
       <h3>Computer</h3>
+      {state.forms
+        .filter((f) => !state.receipts.some((r) => r.grant_id === f.id))
+        .map((f) => (
+          <details key={f.id}>
+            <summary>{f.purpose}</summary>
+            <p>
+              Einmalige Freigabe bis{" "}
+              {new Date(f.expires).toLocaleString("de-DE")} · Ziel {f.endpoint}
+            </p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const values = Object.fromEntries(new FormData(e.target));
+                act(async () => {
+                  if (
+                    !confirm(
+                      f.purpose +
+                        "\nJetzt an " +
+                        f.endpoint +
+                        " senden?\n" +
+                        Object.entries(values)
+                          .map(([k, v]) => k + ": " + v)
+                          .join("\n"),
+                    )
+                  )
+                    return;
+                  try {
+                    await api("/api/forms", {
+                      id: f.id,
+                      confirm: true,
+                      values,
+                    });
+                  } finally {
+                    await load();
+                  }
+                });
+              }}
+            >
+              {f.fields.map((k) => (
+                <label key={k}>
+                  {k}
+                  <input name={k} required maxLength={500} autoComplete="off" />
+                </label>
+              ))}
+              <button>Eingaben und Ziel prüfen</button>
+            </form>
+          </details>
+        ))}
+      {state.receipts.map((r) => (
+        <p key={r.grant_id}>
+          {r.grant_id} ·{" "}
+          {r.status === "confirmed"
+            ? "Bestätigt · HTTP " + r.http_status
+            : "Ausgang unklar · Ziel prüfen"}
+        </p>
+      ))}
       {state.artifacts.length ? (
         state.artifacts.map((a) => (
           <button key={a.id} onClick={() => download(a)}>
-            Screenshot · {a.run_id.slice(0, 8)}
+            Screenshot ·{" "}
+            {a.run_id?.slice(0, 8) ??
+              state.receipts.find((r) => r.artifact === a.id)?.grant_id}
           </button>
         ))
       ) : (
@@ -270,10 +358,165 @@ function Profile({ state, agent, save }) {
         <textarea name="skill" maxLength={6000} defaultValue={p?.skill} />
       </label>
       <p>
-        Änderungen löschen Gesprächskontexte, Ergebnisse und Screenshots im
-        Workspace und stoppen alle offenen Aufträge.
+        Änderungen setzen die Kontexte der zugewiesenen Personen zurück und
+        stoppen ihre offenen Aufträge.
       </p>
       <button disabled={!state.models.length}>Agent aktualisieren</button>
     </form>
+  );
+}
+
+function Files({ state, act, api, load }) {
+  const blank = { path: "", content: "", agents: [] };
+  const [draft, setDraft] = useState(blank);
+  const update = (values) => setDraft((old) => ({ ...old, ...values }));
+  const save = (remove) =>
+    act(async () => {
+      if (remove && !confirm("Persönliche Datei löschen?")) return;
+      await api("/api/files", { ...draft, remove });
+      setDraft(blank);
+      await load();
+    });
+  function download() {
+    const link = document.createElement("a");
+    link.download = draft.path.split("/").pop();
+    link.href = URL.createObjectURL(
+      new Blob([draft.content], { type: "text/plain;charset=utf-8" }),
+    );
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+  return (
+    <details>
+      <summary>
+        Persönliche Dateien und Gedächtnis ({state.files.length})
+      </summary>
+      <p>
+        Nur du siehst diese Dateien. Ausgewählte Agenten können sie in deinen
+        Aufträgen durchsuchen und Treffer an das gewählte Modell weitergeben.
+      </p>
+      <div className="row">
+        <button onClick={() => setDraft(blank)}>Neu</button>
+        {state.files.map((f) => (
+          <button
+            key={f.id}
+            className="secondary"
+            onClick={() =>
+              act(async () =>
+                setDraft(await api("/api/files", { id: f.id, read: true })),
+              )
+            }
+          >
+            {f.path} · v{f.revision}
+          </button>
+        ))}
+      </div>
+      <label>
+        Dateipfad
+        <input
+          value={draft.path}
+          onChange={(e) => update({ path: e.target.value })}
+          placeholder="Notizen/Briefing.md"
+          maxLength={240}
+        />
+      </label>
+      <label>
+        Inhalt
+        <textarea
+          value={draft.content}
+          onChange={(e) => update({ content: e.target.value })}
+          rows={8}
+        />
+      </label>
+      <fieldset>
+        <legend>Für meine Agenten freigeben</legend>
+        {state.agents
+          .filter((a) => a.knowledge)
+          .map((a) => (
+            <label key={a.id} className="check">
+              <input
+                type="checkbox"
+                checked={draft.agents.includes(a.id)}
+                onChange={(e) =>
+                  update({
+                    agents: e.target.checked
+                      ? [...draft.agents, a.id]
+                      : draft.agents.filter((x) => x !== a.id),
+                  })
+                }
+              />
+              {a.title}
+            </label>
+          ))}
+      </fieldset>
+      <div className="row">
+        <button disabled={!draft.path} onClick={() => save(false)}>
+          Datei speichern
+        </button>
+        <button className="secondary" disabled={!draft.path} onClick={download}>
+          Herunterladen
+        </button>
+        {draft.id && (
+          <button className="secondary" onClick={() => save(true)}>
+            Löschen
+          </button>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function Drafts({ state, act, api, load }) {
+  const [id, setId] = useState(() => crypto.randomUUID());
+  return (
+    <details>
+      <summary>Im persönlichen Postfach als Entwurf speichern</summary>
+      <p>
+        Prüfe den Text vor der Freigabe. Der Entwurf enthält keinen Empfänger.
+        L.U.K.A.S. versendet ihn nicht.
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          const data = new FormData(form);
+          act(async () => {
+            if (
+              !confirm(
+                "Diesen Text jetzt im Entwurfsordner deines Mailkontos ablegen?",
+              )
+            )
+              return;
+            await api("/api/drafts", {
+              requestId: id,
+              confirm: true,
+              subject: data.get("subject"),
+              content: data.get("content"),
+            });
+            form.reset();
+            setId(crypto.randomUUID());
+            await load();
+          });
+        }}
+      >
+        <label>
+          Betreff
+          <input name="subject" required maxLength={200} />
+        </label>
+        <label>
+          Entwurf
+          <textarea name="content" required maxLength={40000} rows={7} />
+        </label>
+        <button>Entwurf prüfen und ablegen</button>
+      </form>
+      {state.drafts.map((d) => (
+        <p key={d.request_id}>
+          {new Date(d.created_at).toLocaleString("de-DE")} ·{" "}
+          {d.status === "saved"
+            ? "Gespeichert"
+            : "Ausgang unklar, Postfach prüfen"}
+        </p>
+      ))}
+    </details>
   );
 }

@@ -114,6 +114,17 @@ function render() {
     o.value = v;
   }
   if (state.models.includes(prev)) $("model").value = prev;
+  const currentGrants = $("docAgents").childElementCount
+    ? new Set(selected($("docAgents")))
+    : null;
+  empty($("docAgents"));
+  for (const a of state.catalog.filter((a) => a.knowledge))
+    check(
+      $("docAgents"),
+      a.id,
+      a.title,
+      currentGrants ? currentGrants.has(a.id) : a.id === "knowledge",
+    );
   empty($("documents"));
   if (!state.docs.length)
     add($("documents"), "p", "Noch keine Dokumente importiert.", "notice");
@@ -379,6 +390,7 @@ $("importDocs").onclick = () =>
         content: await f.text(),
         roles,
         userIds,
+        agents: selected($("docAgents")),
       });
     }
     await load();
@@ -395,12 +407,16 @@ setInterval(async () => {
   if (
     !document.hidden &&
     state &&
-    (request || state.jobs.some((j) => ["running", "queued"].includes(j.state)))
+    (request ||
+      state.jobs.some((j) =>
+        ["running", "retry_at", "queued"].includes(j.state),
+      ))
   )
     try {
       const fresh = await api("/api/state");
       state.jobs = fresh.jobs;
       state.steps = fresh.steps;
+      state.citations = fresh.citations;
       state.artifacts = fresh.artifacts;
       renderCockpit({ state, agent, api, act, load });
     } catch {

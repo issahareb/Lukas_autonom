@@ -11,5 +11,8 @@ COPY docs/pr38-verification.md docs/prompting-optimierung.md ./docs/
 RUN node artifacts/api-server/build-enterprise.mjs
 ENV NODE_ENV=production
 RUN chmod -R a+rX /app/services /app/lib /app/artifacts /app/docs /app/scripts /app/package*.json /app/tsconfig*.json /app/.npmrc
+ARG BUILD_REVISION
+ENV BUILD_REVISION=$BUILD_REVISION
+LABEL org.opencontainers.image.revision=$BUILD_REVISION
 USER node
 CMD ["sh","-c","node services/enterprise/provision.mjs && exec node services/enterprise/server.mjs"]
