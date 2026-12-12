@@ -583,7 +583,7 @@ const server = http.createServer(async (req, res) => {
       return await complete(q, req, res, hash);
     if (!sso && path === "/api/activate" && req.method === "POST")
       return await activate(req, res);
-    if (path === "/health" && req.method === "GET") {
+    if ((path === "/health" || path === "/api/healthz") && req.method === "GET") {
       await q("SELECT 1");
       return json(res, 200, {
         ok: true,
