@@ -1,3 +1,4 @@
+import {restrictedPage} from "./restricted.mjs";
 import { chromium } from 'playwright';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, realpath } from 'node:fs/promises';
@@ -41,8 +42,8 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     sessions.delete(key);
     await state.context.close().catch(() => {});
   }
-  async function session(name) {
-    const key = createHash('sha256').update(name).digest('hex');
+  async function session(name,restricted=false) {
+    const key = createHash('sha256').update(restricted?'restricted:'+name:name).digest('hex');
     if (sessions.get(key)?.busy) throw new Error('Diese Browsersitzung arbeitet bereits. Nicht parallel wiederholen.');
     if (sessions.has(key)) return sessions.get(key);
     if (sessions.size >= 3) {
@@ -56,7 +57,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     try {
       const dir = resolve(dataDir, 'profiles', key);
       await mkdir(dir, { recursive: true, mode: 0o700 });
-      state.context = await chromium.launchPersistentContext(dir, launch);
+      state.context = await chromium.launchPersistentContext(dir, restricted?{...launch,javaScriptEnabled:false}:launch);
       state.context.setDefaultTimeout(10000);
       await state.context.route('**/*', async route => {
         if (!/^https?:/.test(route.request().url())) return route.abort();
@@ -107,15 +108,23 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
   async function run(operation, input) {
     if (active >= 2) throw new Error('Browser ausgelastet. Später erneut versuchen.');
     if (operation === 'operate' && (!Array.isArray(input.schritte) || input.schritte.length < 1 || input.schritte.length > 40)) throw new Error('1 bis 40 Schritte erforderlich.');
-    const name = operation === 'operate' ? input.sitzung : `read-${crypto.randomUUID()}`;
+    const name = ['operate','restricted'].includes(operation) ? input.sitzung : `read-${crypto.randomUUID()}`;
     if (typeof name !== 'string' || name.length > 200) throw new Error('Ungültige Sitzung.');
     active++;
     let state, timer;
     try {
-      state = await session(name); state.busy = true;
+      if(operation==='restricted'){
+       if(!/^[a-f0-9]{64}$/.test(name)||new URL(input.url).protocol!=='https:')throw Error('Invalid scope');
+       await publicTarget(input.url);
+     }
+     state = await session(name,operation==='restricted'); state.busy = true;
       timer = setTimeout(() => { void close(state.key); }, 150000);
       let page = state.page;
       let status = null;
+      if(operation==='restricted'){
+        const receipt=await restrictedPage(page,input);
+        return {ok:true,receipt,...await snapshot(state,true)};
+      }
       if (operation === 'search') {
         const query = encodeURIComponent(String(input.query || '').slice(0,1000));
         const providers = [

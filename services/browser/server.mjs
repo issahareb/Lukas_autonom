@@ -17,7 +17,7 @@ export async function startServer({ token = process.env.LUKAS_BROWSER_TOKEN, por
     if(req.method==='GET' && req.url==='/healthz') return reply(200,{status:'ok',browser:'chromium',backend:'railway'});
     const got=Buffer.from(req.headers.authorization || ''); const expected=Buffer.from('Bearer '+token);
     if(got.length!==expected.length || !timingSafeEqual(got,expected)) return reply(401,{ok:false,fehler:'Unauthorized'});
-    const operation={'/render':'render','/operate':'operate','/search':'search'}[req.url];
+    const operation={'/restricted':'restricted','/render':'render','/operate':'operate','/search':'search'}[req.url];
     if(req.method!=='POST'||!operation) return reply(404,{ok:false});
     try {
       let bytes=0;const chunks=[];

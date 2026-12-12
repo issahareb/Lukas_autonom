@@ -61,3 +61,34 @@ test('real Chromium extracts source links from all fallback providers',async()=>
     await page.setContent('<h1>Verify you are human</h1>');assert.deepEqual(await extractSearchResults(page,'bing'),[]);
   }finally{await browser.close();}
 });
+
+test('restricted Chromium submits only the approved fields to an owned form and refuses redirects',async()=>{
+ const {restrictedPage}=await import('./restricted.mjs');
+ const {createServer}=await import('node:http');
+ const received=[];
+ const site=createServer(async(req,res)=>{
+   res.setHeader('content-type','text/html');
+   if(req.url==='/moved'){res.writeHead(307,{Location:'/unapproved'});return res.end();}
+   if(req.url==='/unapproved')received.push('redirect');
+   if(req.method==='POST'){
+    let data='';for await(const chunk of req)data+=chunk;
+    received.push(data);return res.end('<body><strong>Gespeichert</strong></body>');
+   }
+   res.end('<form action="/receipt" method="post"><input name="report"><button type="submit">OK</button></form>');
+ });
+ await new Promise(resolve=>site.listen(0,'127.0.0.1',resolve));
+ const browser=await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE_PATH||undefined});
+ const url='http://127.0.0.1:'+site.address().port+'/';
+ const form={endpoint:url+'receipt',values:{report:'pr38-verification.md'},success:'Gespeichert'};
+ try{
+   const next=()=>browser.newPage({javaScriptEnabled:false,serviceWorkers:'block'});
+   const page=await next();
+   assert.deepEqual(await restrictedPage(page,{url,form}),{status:200,confirmed:true});
+   const screenshot=await page.screenshot({type:'jpeg'});
+   assert.ok(screenshot.length>1000);
+   if(process.env.LUKAS_FORM_EVIDENCE)await (await import('node:fs/promises')).writeFile(process.env.LUKAS_FORM_EVIDENCE,screenshot);
+   await assert.rejects(restrictedPage(await next(),{url,form:{...form,endpoint:url+'other'}}));
+   await assert.rejects(restrictedPage(await next(),{url:url+'moved'}));
+   assert.deepEqual(received,['report=pr38-verification.md']);
+ }finally{await browser.close();site.close();}
+});
