@@ -34,6 +34,7 @@ async function create(port) {
     DATABASE_URL: u.href,
     ENTERPRISE_PUBLIC_REFERENCES: "false",
     ENTERPRISE_ALLOWED_MODELS: "local:qwen",
+    ENTERPRISE_USER_RUNS: "1",
     NODE_ENV: "production",
   };
   const client = new pg.Client({ connectionString: u.href });
@@ -106,11 +107,63 @@ try {
   browser = await chromium.launch({
     executablePath: process.env.BROWSER_EXECUTABLE_PATH || undefined,
   });
+  const mismatch = spawnSync(
+    process.execPath,
+    ["services/enterprise/provision.mjs"],
+    {
+      env: { ...a.env, ENTERPRISE_TENANT: b.env.ENTERPRISE_TENANT },
+      encoding: "utf8",
+    },
+  );
+  check(
+    "provisioning mismatch denied",
+    mismatch.status !== 0 && mismatch.stderr.includes("Workspace mismatch"),
+  );
+  const old = await request(b, "activate", {
+    code: b.env.ENTERPRISE_BOOTSTRAP_TOKEN,
+  });
+  const fresh = secret();
+  const rotate = spawnSync(
+    process.execPath,
+    ["services/enterprise/rotate.mjs"],
+    {
+      env: { ...b.env, ENTERPRISE_BOOTSTRAP_TOKEN: fresh },
+    },
+  );
+  check(
+    "bootstrap rotation",
+    old.status === 200 &&
+      rotate.status === 0 &&
+      (await request(b, "state", null, old.cookie)).status === 401 &&
+      (await request(b, "activate", { code: fresh })).status === 200,
+  );
   const page = await login(a, a.env.ENTERPRISE_BOOTSTRAP_TOKEN, 1366);
   const cookie =
     "__Host-lukas=" +
     (await page.context().cookies()).find((c) => c.name === "__Host-lukas")
       .value;
+  const flags = (await page.context().cookies()).find(
+    (c) => c.name === "__Host-lukas",
+  );
+  check(
+    "session flags",
+    flags.httpOnly && flags.secure && flags.sameSite === "Strict",
+  );
+  const cross = await fetch(a.origin + "/api/jobs", {
+    method: "POST",
+    headers: {
+      cookie,
+      "content-type": "application/json",
+      "sec-fetch-site": "cross-site",
+    },
+    body: "{}",
+  });
+  check("cross-site denial", cross.status === 415);
+  const unsigned = await fetch(a.origin + "/teams/messages", {
+    method: "POST",
+    body: "{}",
+  });
+  check("unsigned Teams denied", unsigned.status === 401);
   const owner = (path, body) => request(a, path, body, cookie);
   check(
     "tenant boundary",
@@ -341,6 +394,16 @@ try {
       );
       break;
     }
+    const stopped = await owner("run", {
+      agent: "knowledge",
+      query: "Rufe den Bericht erneut ab.",
+    });
+    check(
+      "budget stops before second run",
+      stopped.status === 422 &&
+        stopped.data.error.includes("Auftragsbudget") &&
+        (await owner("state")).data.runs.length === 1,
+    );
     const final = (await owner("state")).data.jobs;
     check(
       "scheduled successor once",
