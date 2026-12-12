@@ -1,6 +1,6 @@
 # LUKAS BENCH v1.0.0
 
-**Commit:** `69589b9` · **Modus:** offline · **Datum:** 2026-10-12 13:21 · **Dauer:** 5.8 s
+**Commit:** `76926a8` · **Modus:** offline · **Datum:** 2026-12-12 15:42 · **Dauer:** 2.8 s
 
 ## Gesamt: 97.2/100
 
@@ -26,8 +26,8 @@ Gewichtet über 57 von 100 Gewichtspunkten — der Rest ist nicht gemessen (sieh
 - MRR: **92.9 %**
 - Fremdquellen-Kontamination: **0.0 %**
 - Widerrufenes obenauf: **0.0 %**
-- DB-Abfragen je Frage: **3.56**
-- Laufzeit gesamt (ms): **15**
+- DB-Abfragen je Frage: **4.44**
+- Laufzeit gesamt (ms): **16**
 - Einbettungen aktiv: **false**
 
 ### Erholung
@@ -51,7 +51,7 @@ Gewichtet über 57 von 100 Gewichtspunkten — der Rest ist nicht gemessen (sieh
 
 - Abhängigkeiten critical: **0.0 %**
 - Abhängigkeiten high: **0.0 %**
-- Abhängigkeiten moderate: **9**
+- Abhängigkeiten moderate: **6**
 - Abhängigkeiten low: **0.0 %**
 - Laufzeit-relevant kritisch: **0.0 %**
 
@@ -59,7 +59,7 @@ Gewichtet über 57 von 100 Gewichtspunkten — der Rest ist nicht gemessen (sieh
 
 - **PARTIAL** · Gedächtnis · sehr alter Fakt bleibt auffindbar — Rang 2
 - **PARTIAL** · Gedächtnis · lexikalisch ähnlicher Ablenker gewinnt NICHT — Rang 2
-- **PARTIAL** · Technik / CI · moderate Abhängigkeiten dokumentiert — 9 moderate
+- **PARTIAL** · Technik / CI · moderate Abhängigkeiten dokumentiert — 6 moderate
 
 ## Nicht gemessen
 

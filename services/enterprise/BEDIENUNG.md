@@ -19,9 +19,15 @@ Die Geschäftsführung verwaltet Agenten, Personen und Dokumente. Ein Administra
 - Unter **Team** Namen, Rolle, Agenten und optional E-Mail-Adresse eintragen. Im SSO-Modus zusätzlich die vom Administrator bestätigte Entra-Objekt-ID eintragen. Die Zuordnung besonders sorgfältig prüfen.
 - Bei Einladungen ohne E-Mail den angezeigten Einmalcode sicher übergeben. Im SSO-Modus wird kein Code benötigt. Der Status accepted belegt die Annahme durch den Versanddienst. Bei uncertain zuerst beim Anbieter prüfen. Eine erneute Einladung beendet bestehende Sitzungen und ersetzt den alten Code.
 - Für Slack die Mitglieds-ID des freigegebenen Workspace speichern. Vor einem Entzug **Aktiv** abwählen und die Rechte speichern. Bei späterer Reaktivierung wird im Codemodus ein neuer Code benötigt.
-- Unter **Wissen** die erlaubten Rollen oder Personen auswählen und Markdown importieren. Der Browser verwendet den Dateinamen als Quellschlüssel. Gleiche Dateinamen aktualisieren dasselbe Dokument. Für Verzeichnisstrukturen den Betreiber um einen Vault-Import bitten. Änderungen an Inhalt oder Rechten erhöhen die Version. Löschen entfernt die zugehörigen Textabschnitte.
-- **Achtung** Änderungen an Personenrechten, Profilen oder Dokumenten machen alte Kontexte ungültig. Die aktuelle Implementierung entfernt dazu sämtliche Chatverläufe, Ergebnisse und Screenshots dieses Workspace und bricht offene Aufträge ab. Vor Änderungen benötigte Ergebnisse sichern.
+- Unter **Wissen** die erlaubten Rollen oder Personen und die für die Suche zugelassenen Agenten auswählen. Dann Markdown importieren. Auch Personen mit Leserecht können nur über ausgewählte Agenten suchen. Der direkte Download bleibt für leseberechtigte Personen möglich. Der Browser verwendet den Dateinamen als Quellschlüssel. Gleiche Dateinamen aktualisieren dasselbe Dokument. Für Verzeichnisstrukturen den Betreiber um einen Vault-Import bitten. Änderungen an Inhalt oder Rechten erhöhen die Version. Löschen entfernt die zugehörigen Textabschnitte.
+- **Achtung** Änderungen an Personenrechten, Profilen oder Dokumenten machen alte Kontexte ungültig. Für betroffene Personen entfernt L.U.K.A.S. alle Chatverläufe, Ergebnisse und Screenshots und bricht offene Aufträge ab. Bei Dokumentänderungen betrifft dies die bisher leseberechtigten Personen. Vor Änderungen benötigte Ergebnisse sichern.
 - Unter **Cockpit → Agent konfigurieren** Zusatzanweisungen, Modellliste, Runden und Automationsrecht festlegen. Eine geprüfte SKILL.md kann als Text eingefügt werden. Zugelassen sind ausschließlich die YAML-Felder name und description sowie eigenständiger Anleitungstext. Skripte und Ressourcen manuell auf Kompatibilität prüfen. Die Oberfläche gewährt keine neuen Werkzeuge durch Skill-Inhalte.
+
+## Persönliche Dateien und Gedächtnis
+
+Unter **Cockpit → Persönliche Dateien und Gedächtnis** legst du Texte mit einem eigenen Pfad ab. Eine neue Datei ist zunächst für keinen Agenten sichtbar. Wähle die erlaubten Agenten bewusst. Treffer können an das ausgewählte Modell gelangen. Bei einer Änderung an bereits freigegebenen Dateien werden auch deine bisherigen Ergebnisse, Screenshots und Verläufe entfernt und offene Aufträge abgebrochen. Sichere benötigte Ergebnisse zuerst. Bei konkurrierenden Änderungen öffne die aktuelle Datei erneut, bevor du speicherst. Das Limit beträgt 200 Dateien, 512 KiB pro Datei und 10 MiB zusammen.
+
+Unter **Quellenbelege** zeigen Auftragskennung, Agent, Quelle und Version die tatsächlich abgerufenen Treffer. Vergleiche die Version mit dem Dokument. Ein Treffer ist kein Beweis, dass alle Behauptungen einer Antwort stimmen.
 
 ## Aufträge und Kanäle
 
@@ -31,9 +37,9 @@ Bei **Ausgang unklar** vor einem erneuten Auftrag das Zielsystem prüfen lassen.
 
 - **Slack** verwendet `/lukas help` oder `/lukas knowledge <Frage>`. Antworten sind für den Aufrufer vorgesehen. Bei fehlender Verbindung den Auftrag in der Weboberfläche stellen.
 - **Teams** ist für persönlichen Bot-Chat mit `knowledge <Frage>` vorgesehen. Vor Betrieb muss die IT den eigenen Tenant testen.
-- **E-Mail** durchsucht das explizit delegierte Postfach. Der optionale Monitor beginnt ab der Einrichtung. Entwürfe erscheinen als Text im Auftrag. Kein Versand und keine Ablage im Entwurfsordner.
+- **E-Mail** durchsucht das explizit delegierte Postfach. Der optionale Monitor beginnt ab der Einrichtung. Für persönlich zugeordnete Postfächer mit Schreibfreigabe kannst du Betreff und Text im Cockpit prüfen und einen Entwurf ohne Empfänger speichern. Es erfolgt kein Versand. Bei unklarer Rückmeldung den Ordner kontrollieren.
 - **Projektmanagement und Meetings** lesen die konfigurierten ClickUp-Listen bzw. freigegebenen Fathom-IDs auf Anfrage. Bei fehlenden Ergebnissen Umfang und Verbindung prüfen.
-- **Computer** öffnet eine freigegebene öffentliche HTTPS-Adresse. Screenshots stehen im Cockpit. Keine Passwörter, Kontoregistrierungen, Zahlungen oder rechtlichen Erklärungen eingeben.
+- **Computer** öffnet eine freigegebene öffentliche HTTPS-Adresse. Screenshots stehen im Cockpit. Ein ausdrücklich freigegebenes Formular zeigt dort Zweck, Ziel und Felder. Prüfe jede Angabe vor dem einmaligen Absenden. Bei unklarem Ausgang prüfe das Zielsystem und informiere die IT. Keine Passwörter, Kontoregistrierungen, Zahlungen oder rechtlichen Erklärungen eingeben.
 - **Mobil** nutzt du dieselbe Adresse und die Navigation am unteren Rand. Fehlende Funktionen können auf Rechte oder noch ausstehende Integrationen zurückgehen.
 
 ## Rundgang zur Abnahme

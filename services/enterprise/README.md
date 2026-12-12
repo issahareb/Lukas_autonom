@@ -36,7 +36,7 @@ node services/enterprise/provision.mjs
 NODE_ENV=production PORT=3000 ENTERPRISE_BIND_HOST=127.0.0.1 node services/enterprise/server.mjs
 ```
 
-Für Railway als Konfigurationsdatei services/enterprise/railway.json wählen. Der Repository-Root enthält den privaten Deploy-Pfad. Keine Deployments über den Vorschau-Branch. Ein Image bauen, per Digest festhalten und für weitere Workspaces unverändert verwenden. Neue Datenbank und neue Secret-Gruppe pro Workspace bereitstellen. Bei einer Evaluation keine produktiven Konten freischalten.
+Bei Railway die Dockerfile-Einstellung direkt am neuen Dienst auf services/enterprise/Dockerfile setzen, Healthcheck /health auf dem konfigurierten PORT, Timeout 180 Sekunden. Den geprüften Commit fest zuordnen. Der bisherige Mechanismus zur Auswahl einer weiteren railway.json wird nicht mehr unterstützt. Der Root-Startpfad unterscheidet in scripts/railway-runtime.sh zwischen privater und Enterprise-Installation. Beide Enterprise-Variablen ENTERPRISE_TENANT und ENTERPRISE_ISOLATED_DB=true vor dem Verbinden der Quelle setzen. Keine produktiven Datenbanken an einen neuen Dienst binden. Die Dienste eines Railway-Environments teilen ein Netz. Eigene Datenbank und individuelle Passwörter ersetzen keine Firewall zwischen Projekten. Keine Deployments über den Vorschau-Branch. Ein Image bauen, per Digest festhalten und für weitere Workspaces unverändert verwenden. Neue Datenbank und neue Secret-Gruppe pro Workspace bereitstellen. Bei einer Evaluation keine produktiven Konten freischalten.
 
 ## Konfiguration
 
@@ -54,16 +54,36 @@ Für Railway als Konfigurationsdatei services/enterprise/railway.json wählen. D
 | LUKAS_LOCAL_BASE_URL, LUKAS_LOCAL_API_KEY | OpenAI-kompatibler lokaler Endpunkt einschließlich /v1 und optionaler Schlüssel. Für reine lokale Verarbeitung ausschließlich local-Modelle zulassen. Im Container bezeichnet localhost den Container |
 | AI_INTEGRATIONS_OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY | Nur für ausdrücklich freigegebene Cloud-Modelle, getrennt vom privaten System |
 | ENTERPRISE_BOOTSTRAP_TOKEN | Einmalwert für Erstaktivierung im Codemodus, mindestens 32 zufällige Bytes. Nur über einen gesicherten Kanal weitergeben |
+| ENTERPRISE_BOOTSTRAP_SHA256 | Alternative zum Klartext beim Erststart. Ausschließlich den kleingeschriebenen SHA-256-Hexdigest eines hochentropischen Einmalcodes übergeben. Im Codemodus genau eine der beiden Bootstrap-Variablen setzen |
 | ENTERPRISE_ENTRA_TENANT, ENTERPRISE_ENTRA_CLIENT, ENTERPRISE_ENTRA_SECRET, ENTERPRISE_ENTRA_OWNER | Einzelmandanten-App mit Callback /oidc/callback registrieren. Die letzte Variable ist die Objekt-ID des Owners. Alle vier zusammen setzen. MFA über Conditional Access erzwingen. In diesem Modus ist Code-Login deaktiviert |
 | ENTERPRISE_RESEND_KEY, ENTERPRISE_FROM, ENTERPRISE_SUPPORT | Eingeschränkter Sendeschlüssel, verifizierter Absender, Supportkontakt. Vor Einsatz mit einer ausdrücklich autorisierten Adresse Annahme und Zustellung getrennt prüfen |
 | SLACK_SIGNING_SECRET, SLACK_TEAM_ID, SLACK_APP_ID | Manifest hier anpassen und installieren. Slash-Command an /slack/commands senden. Mitglieds-ID im Team zuordnen |
 | ENTERPRISE_QUEUE_KEY | 32 zufällige Bytes Base64 für verschlüsselte Slack- und Teams-Rückkanäle. Vor Rotation Queue abarbeiten. Keine alten Anfragen erneut senden |
 | ENTERPRISE_BOT_CLIENT, ENTERPRISE_BOT_SECRET | Azure Bot mit Entra-Einzelmandant, HTTPS-Endpunkt /teams/messages und persönlichem Teams-Chat. Keine Gruppen oder Kanäle |
 | ENTERPRISE_IMAP_HOST, ENTERPRISE_IMAP_USER, ENTERPRISE_IMAP_PASSWORD | Dediziertes, allen Mail-Agent-Nutzern explizit delegiertes Postfach, TLS 993, INBOX lesend. Keine persönlichen Postfächer anderer Personen verbinden |
+| ENTERPRISE_MAILBOXES | JSON-Objekt im Secret-Manager, Schlüssel ist die interne Personen-ID. Jeder Eintrag enthält host, user und password oder accessToken, optional port, starttls, watch und drafts. Vorgabe TLS 993, bei starttls=true verpflichtendes STARTTLS auf 143. Die Zuordnung ersetzt das delegierte Postfach vollständig. Ohne Eintrag kein Zugriff. Kurze Token extern erneuern |
 | ENTERPRISE_MAIL_WATCH_USER | Optional die interne ID genau einer berechtigten Person. Ab erstem UID-Stand alle zwei Minuten neue Nachrichten als Arbeitsauftrag einplanen. Bei UIDVALIDITY-Wechsel neue Basis setzen. Alle neuen Nachrichten können Modellkosten auslösen |
 | ENTERPRISE_CLICKUP_TOKEN, ENTERPRISE_CLICKUP_LIST_IDS | Lesender Zugang, kommagetrennte Listen-IDs. Maximal fünf Listen und zehn Seiten je Liste |
 | ENTERPRISE_FATHOM_KEY, ENTERPRISE_FATHOM_MEETING_IDS | Nur freigegebene Recording-IDs. Bis zu zehn Seiten, gekürzte Zusammenfassungen und Transkripte |
-| ENTERPRISE_BROWSER_URL, ENTERPRISE_BROWSER_TOKEN, ENTERPRISE_BROWSER_HOSTS | Separater privater Browserdienst aus services/browser, gemeinsames RPC-Geheimnis mit LUKAS_BROWSER_TOKEN, kommagetrennte erlaubte Start-Hosts. Persistentes BROWSER_DATA_DIR. Keine Anmeldedaten oder vertraulichen URLs verwenden. Weiterleitungen zusätzlich per Netzwerkregel beschränken |
+| ENTERPRISE_BROWSER_URL, ENTERPRISE_BROWSER_TOKEN, ENTERPRISE_BROWSER_HOSTS | Separater privater Browserdienst aus services/browser, gemeinsames RPC-Geheimnis mit LUKAS_BROWSER_TOKEN, kommagetrennte erlaubte Start-Hosts. Persistentes BROWSER_DATA_DIR. Keine Anmeldedaten oder vertraulichen URLs verwenden. Neues RPC /restricted erforderlich, ohne Seiten-JavaScript, externe Ressourcen und Redirects. Dedizierte private Instanz verwenden |
+| ENTERPRISE_FORM_GRANTS | Optionales JSON-Array mit einmaligen Freigaben nur für selbst kontrollierte, risikoarme Formulare. Ohne Eintrag keine Übertragung |
+
+## Aktionsfreigaben und Datenhaltung
+
+Freigaben sind Betreiberkonfiguration. Ein Formular benötigt eine einmalige id aus Kleinbuchstaben, Ziffern und Bindestrichen, interne Personen-ID user, Zweck purpose, vollständige HTTPS-Adresse url, Ziel endpoint derselben Origin, erlaubte Feldnamen fields, exakten Bestätigungstext success und absoluten Ablauf expires mit Zeitzone. Nur ein Formular mit POST und URL-kodierten Text-, Such- oder E-Mail-Feldern und einem namenlosen Submit-Button. Kein Zugang zu Passwörtern, rechtlichen Erklärungen, Kontoregistrierungen, Zahlungen oder beliebigen Websites. Die IT muss diese Bedingungen vor der Freigabe am konkreten Ziel überprüfen. Eingaben werden nur bei persönlicher Bestätigung übermittelt. Ein verbrauchter Grant darf nicht umgewidmet werden. Im Zweifel liegt der Ausgang im Zielsystem. Keine automatische Wiederholung. Der Screenshot kann personenbezogene Daten enthalten.
+
+Für IMAP aktiviert watch=true den Eingangswächter für genau diese Personen-ID. drafts bezeichnet einen existierenden Entwurfsordner. Zum Schreiben muss die Person den Text im Web bestätigen. Eintrag und Übertragung sind getrennt. Bei unklarer Serverantwort verbleibt ein Prüfvermerk. Es gibt keinen SMTP-Versandpfad. Bei Änderung der Zuordnung vorab das Mailrecht entziehen, den Postfachwechsel prüfen und die Person erneut berechtigen. Damit werden laufende Aufträge beendet und alte Kontexte verworfen. Die Ablage im Postfach unterliegt dessen Löschrichtlinie.
+
+Die Migration 004 führt personenbezogene Versionsnummern ein und übernimmt die bisherige Versionsnummer. Ein Entzug löscht die Ergebnisse und den Kontext der betroffenen Personen. Metadaten, Auftragstexte, persönliche Dateien, Aktionsbelege und externe Postfächer haben einen eigenen Lebenszyklus. Das Deaktivieren eines Kontos ist keine vollständige Löschung. Die privaten Dateien liegen in PostgreSQL, ohne zusätzliche anwendungsseitige Verschlüsselung. Datenbank, Browser-Datenträger und Sicherungen geschützt und verschlüsselt betreiben.
+
+## Evaluation aus demselben Image
+
+Nach Abnahme das vorhandene Image per unveränderlichem Digest in EVAL_IMAGE referenzieren und vorab auf den Rechner laden. Ein neues Compose-Projekt verwenden. Vom Repository-Stamm mit getrenntem Secret-Manager starten. EVAL_DB_PASSWORD, EVAL_TENANT, EVAL_BOOTSTRAP_SHA256, EVAL_EXPIRES_AT und EVAL_MODELS sind Pflicht. EVAL_LOCAL_URL samt optionalem EVAL_LOCAL_KEY oder EVAL_OPENAI_KEY ausschließlich für die Evaluation konfigurieren. Die Frist durch ein absolutes UTC-Datum setzen. Der erste Start bindet sie an die Datenbank. Die Vorlage beschränkt den Zugang auf elf Konten, zehn Aufträge je Person und 40 pro Tag, sechs Modellrunden und 12000 Tokens je Lauf. Die Provider-Obergrenze separat setzen. Einladungsversand benötigt EVAL_RESEND_KEY, EVAL_FROM, EVAL_PUBLIC_URL und EVAL_SUPPORT. Das lokale Portmapping EVAL_PORT ist auf Loopback beschränkt. Keine produktiven Secrets aus der normalen Installation übernehmen.
+
+```sh
+docker compose -f services/enterprise/compose.evaluation.yaml -p lukas-evaluation up -d --no-build --wait
+docker compose -f services/enterprise/compose.evaluation.yaml -p lukas-evaluation ps
+```
 
 ## Wartung und Wiederanlauf
 
