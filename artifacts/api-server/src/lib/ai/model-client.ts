@@ -35,6 +35,8 @@ type CallInput = {
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[];
   tools?: OpenAI.Chat.Completions.ChatCompletionTool[];
   maxTokens?: number;
+  /** Strict provider isolation, especially for on-premises customers. */
+  allowFallback?: boolean;
   /*
    * Lenkt gleichartige Anfragen auf dieselbe Maschine, damit der Cache
    * ueberhaupt greifen kann. Pro Unterhaltung, nicht pro Aufruf: die Runden
@@ -795,7 +797,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       ? { ...m, content: ohneTrenner(m.content) } : m,
   );
   const hinten = wechselndenTeilHinterVerlauf(messages, CACHE_TRENNER);
-  const routes = [input.route, ...fallbackRoutes(input.route)];
+  const routes = input.allowFallback === false ? [input.route] : [input.route, ...fallbackRoutes(input.route)];
   let lastError: unknown = new Error("Kein konfiguriertes, erreichbares Modell fuer " + input.route.profile);
   for (const route of routes) {
     input.signal?.throwIfAborted();
