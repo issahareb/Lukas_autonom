@@ -145,4 +145,4 @@ const server=http.createServer(async(req,res)=>{try{
  }catch(e){if(!res.headersSent)json(res,400,{error:"Anfrage nicht ausführbar. Eingaben oder Konfiguration prüfen."});}});
 server.requestTimeout=90000;server.headersTimeout=15000;
 setInterval(()=>{q("DELETE FROM enterprise_slack_receipts WHERE created_at<now()-interval '24 hours'").catch(()=>{});q("UPDATE enterprise_runs SET status='interrupted',finished_at=now() WHERE status='running' AND created_at<now()-interval '5 minutes'").catch(()=>{});},60000).unref();
-server.listen(Number(process.env.PORT||8080),"0.0.0.0");
+server.listen(Number(process.env.PORT||8080),process.env.ENTERPRISE_BIND_HOST||"0.0.0.0");
