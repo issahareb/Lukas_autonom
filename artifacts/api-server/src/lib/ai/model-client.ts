@@ -26,7 +26,7 @@ export type LukasModelResult = {
    * Gesamtstatistik — die weiss aber nicht, welcher Zug dahintersteckt. Fuer
    * ein Budget PRO ZUG muss die Arbeitsschleife es sehen.
    */
-  usage?: { rein: number; raus: number };
+  usage?: { rein: number; raus: number; cacheRead?: number; cacheWrite?: number; measured?: boolean };
 };
 
 type CallInput = {
@@ -368,15 +368,15 @@ function cacheTreffer(usage: any, provider: string): { gelesen: number; geschrie
   };
 }
 
-export function merkeVerbrauch(model: string, usage: any, provider = "unbekannt", quelle: VerbrauchsQuelle = "sonstige"): { rein: number; raus: number } {
+export function merkeVerbrauch(model: string, usage: any, provider = "unbekannt", quelle: VerbrauchsQuelle = "sonstige"): { rein: number; raus: number; cacheRead?: number; cacheWrite?: number; measured?: boolean } {
   const nonnegative = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
   if (!usage || !nonnegative(usage.input_tokens ?? usage.prompt_tokens) || !nonnegative(usage.output_tokens ?? usage.completion_tokens)) {
-    return { rein: 0, raus: 0 }; // Missing receipt stays NULL in the individual call, never a measured zero.
+    return { rein: 0, raus: 0, measured: false }; // Missing receipt stays NULL in the individual call, never a measured zero.
   }
   const eintrag = verbrauch.get(model) ?? { aufrufe: 0, rein: 0, raus: 0, ausCache: 0, inCache: 0 };
   const cache = cacheTreffer(usage, provider);
   const gemeldet = Number(usage.input_tokens ?? usage.prompt_tokens ?? 0);
-  if (!nonnegative(cache.gelesen) || !nonnegative(cache.geschrieben) || (cache.imEingang && cache.gelesen > gemeldet)) return { rein: 0, raus: 0 };
+  if (!nonnegative(cache.gelesen) || !nonnegative(cache.geschrieben) || (cache.imEingang && cache.gelesen > gemeldet)) return { rein: 0, raus: 0, measured: false };
   merkeAufrufUsage({ eingabe: cache.imEingang ? Math.max(0, gemeldet - cache.gelesen) : gemeldet,
     ausgabe: Number(usage.output_tokens ?? usage.completion_tokens ?? 0), cacheLesen: cache.gelesen,
     cacheSchreiben: cache.imEingang ? null : cache.geschrieben });
@@ -445,6 +445,7 @@ export function merkeVerbrauch(model: string, usage: any, provider = "unbekannt"
   return {
     rein: cache.imEingang ? gemeldet : gemeldet + cache.gelesen + cache.geschrieben,
     raus: Number(usage.output_tokens ?? usage.completion_tokens ?? 0),
+    cacheRead: cache.gelesen, cacheWrite: cache.geschrieben, measured: true,
   };
 }
 
