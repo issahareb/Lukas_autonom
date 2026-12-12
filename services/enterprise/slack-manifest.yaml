@@ -7,7 +7,7 @@ features:
     always_online: false
   slash_commands:
     - command: /lukas
-      url: https://YOUR-DEMO-HOST/slack/commands
+      url: https://YOUR-ENTERPRISE-HOST/slack/commands
       description: Einen freigegebenen Agenten beauftragen
       usage_hint: knowledge <Auftrag>
       should_escape: false

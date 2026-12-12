@@ -113,6 +113,13 @@ jobs:
       - name: Browser für den Integrationslauf
         run: npx playwright install --with-deps chromium
 
+      - name: Enterprise – Mandanten, Einladungen, Queue und mobile Bedienung
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: |
+          node artifacts/api-server/build-enterprise.mjs
+          node services/enterprise/integration.mjs
+
       - name: Dashboard-Abläufe (mobiler Browser, lokale API-Fixtures)
         run: node artifacts/lukas-ui/scripts/check-browser-flows.mjs
 
