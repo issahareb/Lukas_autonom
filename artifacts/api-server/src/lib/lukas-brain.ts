@@ -52,7 +52,28 @@ function fehlerGrund(err: unknown): string {
   return fehlerText(err).slice(0, 300);
 }
 
+import type { ModelRoute } from "./ai/model-router";
+import type { LukasModelResult } from "./ai/model-client";
+
+/** Injected only by the authenticated gateway, never deserialized from a request. */
+export interface ScopedTurn {
+  tenant: string;
+  principal: string;
+  agent: string;
+  conversation: string;
+  channel: string;
+  run: string;
+  policyVersion: string;
+  capabilities: readonly string[];
+  cacheKey: string;
+  maxTokens: number;
+  authorizeModel(route: ModelRoute): Promise<ModelRoute>;
+  receipt(result: LukasModelResult): Promise<void>;
+  dispatch(name: string, args: Record<string, unknown>): Promise<string>;
+}
+
 export async function runLukasTurn(opts: {
+  scope?: ScopedTurn;
   quelle?: VerbrauchsQuelle;
   /** Stable private job scope for restart recovery, e.g. autonomy. */
   progressKey?: string;
@@ -92,6 +113,10 @@ export async function runLukasTurn(opts: {
    */
   ohneZieleUndTagebuch?: boolean;
 }): Promise<string> {
+  const scope = opts.scope;
+  if (scope && (!opts.systemPromptOverride || !opts.tools || !opts.signal || opts.ownerCallGrant)) {
+    throw Error("Incomplete scoped turn");
+  }
   return mitVerbrauchsAuftrag(opts.quelle ?? "sonstige", opts.conversationId, () => withWorkProgress(
     opts.systemPromptOverride ? undefined : opts.progressKey ?? (opts.conversationId && opts.conversationId > 0 ? `conversation:${opts.conversationId}` : undefined),
     opts.userText, async () => {
@@ -173,12 +198,20 @@ export async function runLukasTurn(opts: {
 
     const result = await callLukasModel({
       quelle: opts.quelle ?? "sonstige",
-      cacheKey: `lukas-${opts.conversationId ?? "ohne"}`,
-      route,
+      cacheKey: scope?.cacheKey ?? `lukas-${opts.conversationId ?? "ohne"}`,
+      route: scope ? await scope.authorizeModel(route) : route,
+      ...(scope ? { allowFallback: false, maxTokens: scope.maxTokens } : {}),
       tools,
       messages: fuerModell,
       signal: opts.signal,
     });
+    if (scope) {
+      await scope.receipt(result);
+      if (!result.toolCalls.length) {
+        if (!result.content.trim() || result.finishReason === "length") throw Error("Incomplete response");
+        return result.content;
+      }
+    }
     opts.signal?.throwIfAborted();
 
     schleife.verbucht(result.usage);
@@ -215,6 +248,15 @@ export async function runLukasTurn(opts: {
         input = tc.arguments ? JSON.parse(tc.arguments) : {};
       } catch {
         // Kaputtes JSON vom Modell — das Tool meldet fehlende Felder selbst.
+      }
+      // Never pass scoped arguments into the private dispatcher, learner or diagnostics.
+      if (scope) {
+        if (!scope.capabilities.includes(tc.name) ||
+            !tools.some(t => t.type === "function" && t.function.name === tc.name) ||
+            !input || Array.isArray(input) || typeof input !== "object") throw Error("Tool denied");
+        const content = await scope.dispatch(tc.name, input);
+        opts.signal?.throwIfAborted();
+        return { role: "tool" as const, tool_call_id: tc.id, content };
       }
       await startWorkStep(tc);
       const started = Date.now();
@@ -339,7 +381,7 @@ export async function runLukasTurn(opts: {
      * schickt der Router die naechste Runde womoeglich an ein reines
      * Textmodell — und dann ist das Bild bestenfalls verschwendet.
      */
-    const neueBilder = nimmBilder(conversationId);
+    const neueBilder = scope ? [] : nimmBilder(conversationId);
     if (neueBilder.length) entwerteAlteBilder(convo);
     for (const bild of neueBilder) {
       hasAttachments = true;
@@ -356,6 +398,7 @@ export async function runLukasTurn(opts: {
   }
 
   opts.signal?.throwIfAborted();
+  if (scope) throw Error("Turn interrupted");
   const abbruch = schleife.abbruchGrund();
   if (abbruch) {
     workProgressStatus("interrupted");

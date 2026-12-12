@@ -815,6 +815,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       // Cancellation must never trigger another paid provider request.
       input.signal?.throwIfAborted();
       if (err instanceof Error && err.name === "AbortError") throw err;
+      if (input.allowFallback === false) throw Error("Configured provider unavailable");
       lastError = err;
       const unavailable = isModelUnavailable(err);
       if (unavailable) markModelBroken(route, err);

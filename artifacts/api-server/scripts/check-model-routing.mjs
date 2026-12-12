@@ -105,7 +105,7 @@ try {
   await assert.rejects(call()); equal("Defekter Ersatz wird uebersprungen", globalThis.__requests.length, 2);
   reset();
   const result = await call();
-  equal("Verbrauch pro Zug", result.usage, { rein: 100, raus: 20 });
+  equal("Verbrauch pro Zug", result.usage, { rein: 100, raus: 20, cacheRead: 0, cacheWrite: 0, measured: true });
   await new Promise((r) => setTimeout(r, 0));
   equal("Verbrauch dauerhaft gebucht", globalThis.__booked.length, 1);
 
