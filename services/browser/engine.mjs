@@ -64,7 +64,11 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       });
       await configureContext(state.context);
       state.context.on('page', page => { page.on('dialog', dialog => dialog.dismiss().catch(() => {})); });
-      state.page = state.context.pages()[0] || await state.context.newPage();
+      // Restored tabs may already have navigated before routing was installed.
+      // Resume from the saved URL only after the network policy is active.
+      const restored = state.context.pages();
+      state.page = await state.context.newPage();
+      await Promise.all(restored.map(tab => tab.close().catch(() => {})));
       state.page.on('dialog', dialog => dialog.dismiss().catch(() => {}));
       state.lastFile = resolve(dataDir, 'profiles', key, 'last-url.json');
       try { state.lastUrl = JSON.parse(await readFile(state.lastFile, 'utf8')); } catch {}
