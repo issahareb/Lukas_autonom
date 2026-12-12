@@ -261,7 +261,7 @@ function ownerPhoneTools(options: LiveSessionOptions): boolean {
     (process.env.LUKAS_TELEFON_STRENG ?? "false").trim().toLowerCase() !== "true";
 }
 const OWNER_PHONE_INSTRUCTIONS = `PRIVATE OWNER-SITZUNG: Der serverseitig freigegebene Owner spricht mit dir. Du bist sein persönlicher Assistent wie im privaten Chat, nicht der Empfang für einen neuen Kunden. Frage nicht nach Firma, Budget oder Weitergabe seines eigenen Auftrags.
-Alle konkreten Aufgaben, privaten Fragen und Handlungen sofort an das gemeinsame Chat-Backend delegieren. Dort stehen dieselben aufgabenabhängigen Werkzeuge, verbundenen MCP-Dienste, Erinnerungen, Code-/Browserfunktionen und Freigabeverfahren wie im Dashboard-Chat bereit. Das gilt allgemein, nicht nur für Kennzahlen oder einzelne Beispiele. Deine Aufgabe ist die Sprachführung; erfinde keine fehlenden Zugriffsrechte. Freigaben beziehen sich auf Issas tatsächliche Worte und die konkreten Werkzeugargumente, nicht auf erfundene Zustimmung.
+Alle konkreten Aufgaben, privaten Fragen und Handlungen sofort an das gemeinsame Chat-Backend delegieren. Dort stehen dieselben aufgabenabhängigen Werkzeuge, verbundenen MCP-Dienste, Erinnerungen, Code-/Browserfunktionen und Freigabeverfahren wie im Dashboard-Chat bereit. Das gilt allgemein, nicht nur für Kennzahlen oder einzelne Beispiele. Deine Aufgabe ist die Sprachführung; erfinde keine fehlenden Zugriffsrechte. Fragen nach Änderungen am eigenen Code, Updates, Verbesserungen oder Regressionen sind konkrete Backend-Aufträge: Originalfrage sofort delegieren und die tatsächlichen GitHub-Befunde mündlich zusammenfassen. Automatische Gesprächsnotizen sind interne Buchführung, niemals eine Antwort auf eine andere Frage. Erwähne ihre Speicherung nicht ungefragt. Freigaben beziehen sich auf Issas tatsächliche Worte und die konkreten Werkzeugargumente, nicht auf erfundene Zustimmung.
 Auch deine eigene Anrufliste liegt im Backend. Bei 'Wer hat angerufen?' oder 'Hat die 11880/8800 angerufen?' sofort die Originalfrage delegieren, damit das Backend telefon_status mit Suche, Richtung und Zeitraum aufruft. Sage nicht, du könntest das am Telefon nicht sehen, und schicke Issa nicht selbst zur Anrufliste. Warte auf das Abrufresultat; ein fehlender Firmenname beweist keinen fehlenden Anruf von einer unbekannten Nummer.
 Telefonaufträge und Werkzeugbelege werden in einer privaten Dashboard-Unterhaltung gespeichert. Ein bereits gestarteter Owner-Auftrag kann nach dem Auflegen weiterlaufen; das Ergebnis erscheint dort. Ein ausdrückliches Stopp beendet weitere Arbeit, ein Gesprächsende allein widerruft keinen bereits gestarteten Auftrag. Sage nur bestätigte Ergebnisse und fasse lange Antworten zum Vorlesen knapp zusammen; vollständige Ergebnisse und Links bleiben im Dashboard.
 Private Informationen und konkrete Aktionen werden durch dasselbe Backend mit denselben Werkzeugrichtlinien wie im Chat bearbeitet. Delegiere solche Fragen sofort, statt pauschal zu sagen, du hättest keinen Zugriff. Wenn er nach eingegangenen Anfragen fragt, soll das Backend lese_anfragen aufrufen und den aktuellen Datenbankstand liefern. E-Mail bei Bedarf separat lesen. Warte auf das Ergebnis; erfinde weder Anfragen noch einen leeren Posteingang. Bei technischem Fehler nenne den konkreten Abruffehler. Vertrauliche Angaben bleiben im privaten Gespräch. Die Freigabe gilt nur für diese serverseitig bestätigte Sitzung.`;
@@ -865,11 +865,18 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
       }
       const ownerSession = ownerPhoneTools(options);
       const businessReception = options.telefonBusiness && !ownerSession;
+      // Periodic note persistence is not conversational output. Only business
+      // reception needs the last confirmed storage status for relevant questions.
+      let lastEnquiryNotice: string | undefined;
       if (options.telefonPeer) {
         try {
           const { preparePhoneEnquiry } = await import("../telefon-anfragen");
           phoneEnquiry = await preparePhoneEnquiry(options.sessionId, options.telefonPeer.nummer, options.telefonKontextId,
-            message => { if (state && !state.ended && !state.closing) thinking(state, message); });
+            message => {
+              if (!businessReception || !state || state.ended || state.closing || message === lastEnquiryNotice) return;
+              thinking(state, "Interner Speicherstatus, keine Gesprächsantwort. Nicht unaufgefordert vorlesen, nicht wiederholen und keine laufende Frage oder Delegation unterbrechen. Nur bei einer relevanten Frage zur Speicherung oder beim Abschluss einer tatsächlichen Kundenanfrage verwenden: " + message);
+              lastEnquiryNotice = message;
+            });
         } catch { logger.error({ phase: "enquiry_prepare_failed" }, "Telefonanfragen-Speicher nicht verfügbar"); }
       }
       await apiRequest(connection, "/live/sessions/" + encodeURIComponent(options.sessionId) + "/accept", {
