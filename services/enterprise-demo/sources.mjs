@@ -82,7 +82,7 @@ export async function executeSource({pool,user,agent,tool,query}){
   switch(tool){
     case "search_knowledge":{
       // Authorisation BEFORE retrieval; no unfiltered document content in model prompts.
-      const {rows}=await pool.query("SELECT d.id,d.title,d.source,c.body FROM enterprise_docs d JOIN enterprise_chunks c ON c.doc_id=d.id WHERE $1=ANY(d.roles) OR $1='owner' ORDER BY c.id DESC LIMIT 500",[user.role]);
+      const {rows}=await pool.query("SELECT d.id,d.title,d.source,c.body FROM enterprise_docs d JOIN enterprise_chunks c ON c.doc_id=d.id WHERE $1=ANY(d.roles) OR $1='owner' OR $2=ANY(d.user_ids) ORDER BY c.id DESC LIMIT 500",[user.role,user.id]);
       return {status:"connected",records:ranked(rows.map(r=>({id:"doc:"+r.id,title:r.title,source:r.source,body:r.body})),query)};
     }
     case "search_mail":return searchMail(query);
