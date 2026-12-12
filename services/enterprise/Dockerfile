@@ -4,9 +4,10 @@ COPY package.json package-lock.json .npmrc tsconfig*.json ./
 COPY artifacts ./artifacts
 COPY lib ./lib
 COPY scripts ./scripts
-COPY services/enterprise-demo ./services/enterprise-demo
+COPY services/enterprise ./services/enterprise
 COPY docs/pr38-verification.md docs/prompting-optimierung.md ./docs/
 RUN npm ci --include=dev --no-audit --no-fund
 RUN node artifacts/api-server/build-enterprise.mjs
 ENV NODE_ENV=production
-CMD ["sh","-c","npm run db:deploy && node services/enterprise-demo/acceptance.mjs && node services/enterprise-demo/server.mjs"]
+USER node
+CMD ["sh","-c","node services/enterprise/provision.mjs && exec node services/enterprise/server.mjs"]

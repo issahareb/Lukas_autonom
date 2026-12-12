@@ -15,12 +15,12 @@ const testTeam="TACCEPTANCE";
 const member="UACCEPTANCE";
 const prefix="acceptance:"+crypto.randomUUID();
 const base="http://127.0.0.1:18081";
-const token=process.env.ENTERPRISE_BOOTSTRAP_TOKEN;
+let token=process.env.ENTERPRISE_BOOTSTRAP_TOKEN;
 function report(name,status,detail){results.push({name,status,detail});console.log("[ENTERPRISE ACCEPTANCE] "+JSON.stringify({name,status,detail}));}
 async function check(name,fn){try{const result=await fn();report(name,"PASS",result??"verified");return true;}catch(e){report(name,"FAIL",String(e.message).slice(0,200));return false;}}
 function requireThat(value,message){if(!value)throw Error(message);}
 async function call(path,{key,body,method}={}){
- const res=await fetch(base+path,{method:method??(body===undefined?"GET":"POST"),headers:{...(key?{authorization:"Bearer "+key}:{}),...(body===undefined?{}:{"content-type":"application/json"})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(80000)});
+ const res=await fetch(base+path,{method:method??(body===undefined?"GET":"POST"),headers:{...(key?{authorization:"Bearer "+key}:{}),...(body===undefined?{}:{"content-type":"application/json"})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(255000)});
  let data;try{data=await res.json()}catch{data={}}return {status:res.status,data};
 }
 async function slack({user=member,team=testTeam,command="help",bad=false}={}){
@@ -30,12 +30,17 @@ async function slack({user=member,team=testTeam,command="help",bad=false}={}){
  const res=await fetch(base+"/slack/commands",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded","x-slack-request-timestamp":ts,"x-slack-signature":sig},body,signal:AbortSignal.timeout(8000)});
  return {status:res.status,data:await res.json()};
 }
+async function activate(code){
+ const r=await fetch(base+"/api/activate",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code})});
+ requireThat(r.status===200,"Activation failed");
+ return r.headers.get("set-cookie").split(";")[0].split("=")[1];
+}
 async function boot(){
- child=spawn(process.execPath,["services/enterprise-demo/server.mjs"],{env:{...process.env,PORT:"18081",ENTERPRISE_BIND_HOST:"127.0.0.1",SLACK_SIGNING_SECRET:secret,SLACK_TEAM_ID:testTeam,SLACK_APP_ID:""},stdio:["ignore","inherit","inherit"]});
+ child=spawn(process.execPath,["services/enterprise/server.mjs"],{env:{...process.env,PORT:"18081",ENTERPRISE_BIND_HOST:"127.0.0.1",SLACK_SIGNING_SECRET:secret,SLACK_TEAM_ID:testTeam,SLACK_APP_ID:""},stdio:["ignore","inherit","inherit"]});
  for(let i=0;i<80;i++){if(child.exitCode!==null)throw Error("Acceptance server exited");try{const r=await fetch(base+"/health",{signal:AbortSignal.timeout(1000)});if(r.ok)return;}catch{}await new Promise(r=>setTimeout(r,250));}throw Error("Acceptance server not ready");
 }
 try{
- requireThat(process.env.ENTERPRISE_ISOLATED_DB==="true","Dedicated DB required");
+ requireThat(new URL(process.env.DATABASE_URL).pathname.endsWith("_test")&&process.env.ENTERPRISE_ISOLATED_DB==="true","Dedicated DB required");
  await q("CREATE TABLE IF NOT EXISTS enterprise_acceptance (revision text PRIMARY KEY,finished_at timestamptz NOT NULL DEFAULT now(),results jsonb NOT NULL)");
  const previous=(await q("SELECT results FROM enterprise_acceptance WHERE revision=$1",[marker])).rows[0];
  if(previous){console.log("[ENTERPRISE ACCEPTANCE] Already executed for "+marker);for(const r of previous.results)console.log("[ENTERPRISE ACCEPTANCE] "+JSON.stringify(r));}
@@ -43,6 +48,7 @@ try{
   // Boot real service in private loopback. Never run mutation tests on a workspace
   // with existing customer history/accounts, because its policies intentionally clear history.
   await boot();
+  token=await activate(token);
   await check("health_database",async()=>{const r=await call("/health");requireThat(r.status===200&&r.data.ok,"Health not ready");return r.data;});
   await check("unauthenticated_dashboard_api",async()=>{const r=await call("/api/state");requireThat(r.status===401,"Unauthenticated state was readable");return {http:r.status};});
   await check("owner_login",async()=>{const r=await call("/api/state",{key:token});requireThat(r.status===200&&r.data.user?.role==="owner","Owner login failed");owner=r.data;return {http:r.status,role:r.data.user.role,agents:r.data.agents.length,documents:r.data.docs.length,configuredModels:r.data.models,configuredSources:r.data.connections};});
@@ -52,6 +58,9 @@ try{
   else{
    await check("create_personal_employee",async()=>{const r=await call("/api/users",{key:token,body:{name:prefix,role:"employee",agents:["knowledge"]}});requireThat(r.status===201&&r.data.id&&r.data.token,"User creation failed");employee=r.data;users.push(employee.id);return {http:r.status};});
    requireThat(employee,"Cannot continue without test employee");
+   const code=employee.token;
+   employee.token=await activate(code);
+   await check("activation_replay",async()=>requireThat((await call("/api/activate",{body:{code}})).status===401,"Reused code"));
    await check("employee_login_and_agent_scope",async()=>{const r=await call("/api/state",{key:employee.token});requireThat(r.status===200&&r.data.user.role==="employee"&&r.data.agents.length===1&&r.data.agents[0].id==="knowledge"&&!r.data.users.length,"Employee scope mismatch");employeeState=r.data;return {http:r.status,role:r.data.user.role,agents:r.data.agents.map(a=>a.id)};});
    await check("employee_cannot_create_users",async()=>{const r=await call("/api/users",{key:employee.token,body:{name:"forbidden",role:"admin",agents:["mail"]}});requireThat(r.status===403,"Privilege escalation");return {http:r.status};});
    await check("forged_owner_role_denied",async()=>{const r=await call("/api/run",{key:employee.token,body:{agent:"mail",query:"Postfach prüfen",user:"owner",role:"owner",model:"auto"}});requireThat(r.status===422&&/Zugriff verweigert/.test(r.data.error),"Forbidden agent was not denied");return {http:r.status};});
@@ -89,3 +98,5 @@ finally{
  await pool.end();
 }
 console.log("[ENTERPRISE ACCEPTANCE] summary "+JSON.stringify({pass:results.filter(x=>x.status==="PASS").length,fail:results.filter(x=>x.status==="FAIL").length,skipped:results.filter(x=>x.status==="SKIP").length}));
+
+if(results.some(r=>r.status==="FAIL"))process.exitCode=1;

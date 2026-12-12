@@ -1,9 +1,14 @@
 // Read-only enterprise connectors. Credentials are supplied by the operator,
-// never by the model, and no production Lukas tools or credentials are loaded.
+// never by the model. The registry imports only role prompts, never private tool grants.
+import { specialists } from "./dist/enterprise-runtime.mjs";
+import { createHash, randomUUID } from "node:crypto";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 
 export const AGENTS = Object.freeze({
+  ...Object.fromEntries(Object.entries(specialists).map(([id,a])=>[id,{...a,tool:"search_knowledge",description:"Freigegebene Dokumente durchsuchen"}])),
+  orchestrator:{title:"Orchestrator",tool:"delegate",description:"Teilauftrag an einen freigegebenen Spezialisten delegieren",instruction:"Delegiere an geeignete Agenten und fasse ihre Ergebnisse mit Quellen zusammen."},
+  computer:{title:"Computer",tool:"read_page",description:"Freigegebene öffentliche HTTPS-Adresse im Browser öffnen. query ist die vollständige URL.",instruction:"Lies die gewünschte öffentliche Seite mit read_page. Keine externen Änderungen."},
   knowledge:{title:"Company Brain",tool:"search_knowledge",description:"Obsidian, Markdown, Skills und freigegebenes Unternehmenswissen",instruction:"Beantworte Fragen zum freigegebenen Wissen. Zitiere Dokumenttitel und Quellen-IDs."},
   mail:{title:"E-Mail",tool:"search_mail",description:"Lesen und auswerten eines autorisierten Testpostfachs",instruction:"Suche im freigegebenen Postfach, fasse zusammen und verfasse bei Bedarf Entwürfe. Du kannst keine Mail verschicken."},
   project:{title:"Projektmanagement",tool:"search_projects",description:"Freigegebene ClickUp-Listen",instruction:"Analysiere die tatsächlichen Aufgaben, Status und Fristen. Ändere keine Projekte."},
@@ -18,7 +23,7 @@ const ids=(x)=>String(x||"").split(",").map(x=>x.trim()).filter(Boolean);
 const text=(x,n=1200)=>String(x??"").slice(0,n);
 export function connectionStatus(){
   return {
-    knowledge:true,
+    knowledge:true,computer:!!(env.ENTERPRISE_BROWSER_URL&&env.ENTERPRISE_BROWSER_TOKEN&&env.ENTERPRISE_BROWSER_HOSTS),
     mail:!!(env.ENTERPRISE_IMAP_HOST&&env.ENTERPRISE_IMAP_USER&&env.ENTERPRISE_IMAP_PASSWORD),
     project:!!(env.ENTERPRISE_CLICKUP_TOKEN&&ids(env.ENTERPRISE_CLICKUP_LIST_IDS).length),
     meeting:!!(env.ENTERPRISE_FATHOM_KEY&&ids(env.ENTERPRISE_FATHOM_MEETING_IDS).length)
@@ -76,18 +81,40 @@ async function searchMeetings(query){
   }
   return {status:"connected",records:ranked(out,query),scope:"Freigegebene Recording-IDs auf der ersten Ergebnisseite"};
 }
-export async function executeSource({pool,user,agent,tool,query}){
+export async function executeSource({pool,user,agent,tool,query,tenant,runId,version}){
   if(!allowed(user,agent)||AGENTS[agent].tool!==tool)throw Error("Zugriff verweigert");
   if(typeof query!=="string"||!query.trim()||query.length>500)throw Error("Ungültige Suchanfrage");
   switch(tool){
     case "search_knowledge":{
       // Authorisation BEFORE retrieval; no unfiltered document content in model prompts.
-      const {rows}=await pool.query("SELECT d.id,d.title,d.source,c.body FROM enterprise_docs d JOIN enterprise_chunks c ON c.doc_id=d.id WHERE $1=ANY(d.roles) OR $1='owner' OR $2=ANY(d.user_ids) ORDER BY c.id DESC LIMIT 500",[user.role,user.id]);
-      return {status:"connected",records:ranked(rows.map(r=>({id:"doc:"+r.id,title:r.title,source:r.source,body:r.body})),query)};
+      const terms=[...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu))].slice(0,20);
+      if(!terms.length)return {status:"connected",records:[]};
+      const {rows}=await pool.query(`SELECT d.id,d.title,d.source,d.version,c.body FROM enterprise_docs d
+        JOIN enterprise_chunks c ON c.doc_id=d.id, to_tsquery('simple',$3) term
+        WHERE ($1=ANY(d.roles) OR $2=ANY(d.user_ids)) AND to_tsvector('simple',c.body) @@ term
+        ORDER BY ts_rank_cd(to_tsvector('simple',c.body),term) DESC,c.id LIMIT 4`,[user.role,user.id,terms.join(" | ")]);
+      return {status:"connected",records:rows.map(r=>({...r,id:"doc:"+r.id}))};
+    }
+    case "read_page":{
+      if(!connectionStatus().computer)return {status:"not_connected",records:[]};
+      const url=new URL(query);
+      if(url.protocol!=="https:"||url.username||url.password||url.port||!ids(env.ENTERPRISE_BROWSER_HOSTS).includes(url.hostname))throw Error("Destination denied");
+      const sitzung=createHash("sha256").update(JSON.stringify([tenant,user.id,version])).digest("hex");
+      const r=await requestBrowser({sitzung,schritte:[{art:"oeffne",url:url.href}]});
+      if(!r.ok||!r.bild)throw Error("Browser failed");
+      const id=randomUUID();
+      await pool.query("INSERT INTO enterprise_artifacts VALUES($1,$2,$3,$4,'image/jpeg',$5)",[id,user.id,runId,version,r.bild]);
+      return {status:"connected",records:[{id,url:r.url,title:r.titel,text:r.text?.slice(0,6000)}]};
     }
     case "search_mail":return searchMail(query);
     case "search_projects":return searchProjects(query);
     case "search_meetings":return searchMeetings(query);
     default:throw Error("Zugriff verweigert");
   }
+}
+
+async function requestBrowser(payload){
+ const res=await fetch(new URL("/operate",env.ENTERPRISE_BROWSER_URL),{method:"POST",headers:{authorization:"Bearer "+env.ENTERPRISE_BROWSER_TOKEN,"content-type":"application/json"},body:JSON.stringify(payload),redirect:"error",signal:AbortSignal.timeout(60000)});
+ if(!res.ok)throw Error("Browser RPC");
+ return res.json();
 }

@@ -15,6 +15,11 @@ async function buildAll() {
   await rm(distDir, { recursive: true, force: true });
 
   await esbuild({
+    entryPoints: [path.resolve(distDir, "../cockpit.jsx")],
+    bundle: true, minify: true, format: "esm", jsx: "automatic", outdir: distDir,
+  });
+
+  await esbuild({
     entryPoints: [path.resolve(artifactDir, "src/enterprise-runtime.ts")],
     platform: "node",
     bundle: true,
