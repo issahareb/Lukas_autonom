@@ -68,6 +68,16 @@ Bei Railway die Dockerfile-Einstellung direkt am neuen Dienst auf services/enter
 | ENTERPRISE_BROWSER_URL, ENTERPRISE_BROWSER_TOKEN, ENTERPRISE_BROWSER_HOSTS | Separater privater Browserdienst aus services/browser, gemeinsames RPC-Geheimnis mit LUKAS_BROWSER_TOKEN, kommagetrennte erlaubte Start-Hosts. Persistentes BROWSER_DATA_DIR. Keine Anmeldedaten oder vertraulichen URLs verwenden. Neues RPC /restricted erforderlich, ohne Seiten-JavaScript, externe Ressourcen und Redirects. Dedizierte private Instanz verwenden |
 | ENTERPRISE_FORM_GRANTS | Optionales JSON-Array mit einmaligen Freigaben nur für selbst kontrollierte, risikoarme Formulare. Ohne Eintrag keine Übertragung |
 
+## Obsidian-Import
+
+Einmalig vom Repository-Stamm mit einer gültigen persönlichen Owner-Sitzung im geschützten Prozess-Environment ausführen. ENTERPRISE_OWNER_TOKEN ist das temporäre Sitzungstoken, kein Aktivierungscode. ENTERPRISE_URL auf den freigegebenen HTTPS-Origin setzen. Pfad und Inhalt der zu importierenden Dateien vorab prüfen.
+
+```sh
+node services/enterprise/import-vault.mjs "$VAULT_PATH"
+```
+
+Der Import überspringt versteckte Ordner, Symlinks und Markdown-Dateien über 100000 Bytes. Die Quelle ist der relative Pfad ab dem gewählten Verzeichnis. Ein gleicher Pfad aktualisiert denselben Eintrag und setzt die Personenrechte auf den Owner zurück. Freigaben vorab dokumentieren und nach dem Import erneut setzen. Löschungen im Vault werden nicht automatisch übertragen. Das Skript erst nach Prüfung gegen einen eigenen Testbestand auf einen weiteren Bestand anwenden.
+
 ## Aktionsfreigaben und Datenhaltung
 
 Freigaben sind Betreiberkonfiguration. Ein Formular benötigt eine einmalige id aus Kleinbuchstaben, Ziffern und Bindestrichen, interne Personen-ID user, Zweck purpose, vollständige HTTPS-Adresse url, Ziel endpoint derselben Origin, erlaubte Feldnamen fields, exakten Bestätigungstext success und absoluten Ablauf expires mit Zeitzone. Nur ein Formular mit POST und URL-kodierten Text-, Such- oder E-Mail-Feldern und einem namenlosen Submit-Button. Kein Zugang zu Passwörtern, rechtlichen Erklärungen, Kontoregistrierungen, Zahlungen oder beliebigen Websites. Die IT muss diese Bedingungen vor der Freigabe am konkreten Ziel überprüfen. Eingaben werden nur bei persönlicher Bestätigung übermittelt. Ein verbrauchter Grant darf nicht umgewidmet werden. Im Zweifel liegt der Ausgang im Zielsystem. Keine automatische Wiederholung. Der Screenshot kann personenbezogene Daten enthalten.

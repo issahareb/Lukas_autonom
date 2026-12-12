@@ -105,6 +105,56 @@ async function request(instance, path, body, cookie) {
     cookie: r.headers.get("set-cookie")?.split(";")[0],
   };
 }
+async function mobileFiles(page, client) {
+  const errors = [];
+  page.on("pageerror", (err) => errors.push(err.name));
+  page.on("dialog", async (d) => {
+    if (d.type() !== "confirm") errors.push(d.message());
+    await d.accept();
+  });
+  const file = page
+    .locator("details")
+    .filter({
+      has: page.locator("summary", { hasText: "Persönliche Dateien" }),
+    });
+  await file.locator("summary").click();
+  const report = readFileSync("docs/pr38-verification.md", "utf8");
+  await file.getByLabel("Dateipfad").fill("docs/pr38-verification.md");
+  await file.getByLabel("Inhalt").fill(report);
+  await file.getByLabel("Company Brain").check();
+  await file.getByRole("button", { name: "Datei speichern" }).click();
+  const saved = file.getByRole("button", {
+    name: "docs/pr38-verification.md · v1",
+  });
+  await saved.waitFor();
+  await saved.click();
+  await page.waitForFunction(
+    () => document.querySelector("#cockpit details textarea") !== null,
+  );
+  const del = file.getByRole("button", { name: "Löschen", exact: true });
+  await del.waitFor();
+  check(
+    "mobile readback",
+    (await file.getByLabel("Inhalt").inputValue()) === report,
+  );
+  check(
+    "mobile agent grant",
+    await file.getByLabel("Company Brain").isChecked(),
+  );
+  const download = page.waitForEvent("download");
+  await file.getByRole("button", { name: "Herunterladen" }).click();
+  check(
+    "mobile download exact bytes",
+    readFileSync(await (await download).path(), "utf8") === report,
+  );
+  await del.click();
+  await saved.waitFor({ state: "detached" });
+  check(
+    "mobile file removal",
+    !(await client.query("select from enterprise_files")).rowCount,
+  );
+  check("no file dialog errors", errors.length === 0);
+}
 async function login(instance, code, width) {
   const page = await browser.newPage({
     viewport: { width, height: 820 },
@@ -129,6 +179,28 @@ async function login(instance, code, width) {
     "no horizontal overflow " + width,
     await page.evaluate(() => document.body.scrollWidth <= innerWidth + 1),
   );
+  await page.waitForSelector(".hero-avatar .lukas-eye");
+  check(
+    "avatar stylesheet loaded " + width,
+    await page.evaluate(() => {
+      const eye = document.querySelector(".hero-avatar .lukas-eye");
+      return (
+        getComputedStyle(eye).fill === "rgb(212, 237, 138)" &&
+        getComputedStyle(document.querySelector(".lukas-mouth-speaking"))
+          .display === "none"
+      );
+    }),
+  );
+  if (width === 390) {
+    await page.setViewportSize({ width: 320, height: 740 });
+    check(
+      "compact mobile layout",
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1,
+      ),
+    );
+    await page.setViewportSize({ width, height: 820 });
+  }
   return page;
 }
 try {
@@ -231,6 +303,7 @@ try {
     "mail draft out of scope",
     (await staff("drafts", { confirm: true })).status === 403,
   );
+  await mobileFiles(employee, a.client);
   const uid = (await staff("state")).data.user.id;
   const doc = {
     title: "pr38-verification.md",
@@ -331,7 +404,7 @@ try {
   await owner("docs/delete", withheld.data);
   const requestId = randomUUID();
   const concurrent = await Promise.all(
-    Array.from({ length: 6 }, () => staff("jobs", { ...task, requestId })),
+    Array.from({ length: 64 }, () => staff("jobs", { ...task, requestId })),
   );
   const job = concurrent[0].data;
   check(

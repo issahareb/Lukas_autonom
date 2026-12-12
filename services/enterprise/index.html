@@ -478,6 +478,8 @@
         background: var(--panel);
       }
       .agentButton {
+        min-width: 0;
+        overflow-wrap: anywhere;
         background: var(--panel);
         color: var(--text);
         border-radius: 18px;
@@ -697,7 +699,7 @@
           grid-template-columns: repeat(2, minmax(0, 1fr));
         }
         .grid#agentCards {
-          grid-template-columns: 1fr 1fr;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
         }
         .grid#connections {
           grid-template-columns: 1fr 1fr;
@@ -743,6 +745,15 @@
         }
       }
       @media (max-width: 370px) {
+        .grid#agentCards, .grid#connections {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .agentButton {
+          min-height: 76px;
+        }
+        #stats .card {
+          padding: 10px 8px;
+        }
         .hero-avatar {
           display: none;
         }
