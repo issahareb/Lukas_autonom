@@ -19,4 +19,6 @@ try{
  if(spawnSync("npm",["run","db:deploy"],{stdio:"inherit"}).status!==0)throw Error("Runtime migration failed");
  const {rows:[{revision}]}=await client.query("select revision from enterprise_workspace");
  if(revision===0)await client.query(readFileSync(new URL("./001.sql",import.meta.url),"utf8"));
+ if(revision<2)await client.query(readFileSync(new URL("./002.sql",import.meta.url),"utf8"));
+ if(revision<3)await client.query(readFileSync(new URL("./003.sql",import.meta.url),"utf8"));
 }finally{await client.end()}

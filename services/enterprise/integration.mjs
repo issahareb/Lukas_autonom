@@ -88,13 +88,33 @@ try{
  check("no idle model calls",(await staff("state")).data.runs.length===0);
  check("provider denied",(await staff("run",{...task,model:"openai:unauthorized"})).status===422);
  check("private tools denied",(await staff("run",{...task,agent:"execute_on_host"})).status===422);
+ const gate=(await staff("jobs",{...task,approval:true})).data;
+ check("no cross-user approval",(await owner("control",{id:gate.id,action:"approve"})).status===409);
+ check("one-time approval",(await staff("control",{id:gate.id,action:"approve"})).status===200&&(await staff("control",{id:gate.id,action:"approve"})).status===409);
+ const race=await Promise.all(Array.from({length:6},()=>owner("users",{name:"Concurrent",agents:["knowledge"],role:"employee"})));
+ const code=race[0].data.token;
+ const activated=await Promise.all(Array.from({length:6},()=>request(a,"activate",{code})));
+ check("atomic activation",activated.filter(x=>x.status===200).length===1);
+ await a.client.query("UPDATE enterprise_users SET issued_at=now()-interval '25 hours' WHERE id=$1",[race[1].data.id]);
+ check("expired activation",(await request(a,"activate",{code:race[1].data.token})).status===401);
+ const expired=(await staff("jobs",task)).data;
+ await a.client.query("UPDATE enterprise_jobs SET state='running',lease=now()-interval '30 seconds' WHERE id=$1",[expired.id]);
  const pending=(await staff("jobs",task)).data;
+ for(let i=0;i<24;i++){
+   if((await staff("state")).data.jobs.find(j=>j.id===expired.id).state==="uncertain")break;
+   await delay(500);
+ }
+ check("expired lease quarantined",(await staff("state")).data.jobs.find(j=>j.id===expired.id).state==="uncertain");
  await owner("users/update",{id:uid,role:"employee",active:false,agents:[]});
  check("session revoked",(await staff("state")).status===401);
  check("job revoked",(await a.client.query("select state from enterprise_jobs where id=$1",[pending.id])).rows[0].state==="canceled");
+ const profile={id:"knowledge",models:["local:qwen"],rounds:5,automation:true,instruction:"",skill:""};
+ check("unapproved model in agent rejected",(await owner("agents",{...profile,models:["openai:unauthorized"]})).status===400);
+ check("untrusted skill rejected",(await owner("agents",{...profile,skill:"---\nname: test\ndescription: test\nallowed-tools: Bash\n---\nrun"})).status===400);
+ check("save agent policy",(await owner("agents",profile)).status===200);
  if(process.env.ENTERPRISE_TEST_MODEL==="1"){
   await owner("docs",doc);
-  const j=await owner("jobs",{agent:"orchestrator",query:"Delegiere über delegate an knowledge den Auftrag: Rufe search_knowledge mit der Suchanfrage '12 gleichgewichtete Fälle Schema-Bytes' auf. Nenne aus PR-38 die Anzahl Schema-Bytes vorher und nachher mit Quellen-ID. Antworte kurz."});
+  const j=await owner("jobs",{agent:"orchestrator",criterion:"source",repeatMinutes:60,query:"Delegiere über delegate an knowledge den Auftrag: Rufe search_knowledge mit der Suchanfrage '12 gleichgewichtete Fälle Schema-Bytes' auf. Nenne aus PR-38 die Anzahl Schema-Bytes vorher und nachher mit Quellen-ID. Antworte kurz."});
   assert.equal(j.status,202);
   for(let i=0;i<135;i++){
    await delay(2000);
@@ -106,7 +126,8 @@ try{
    check("grounded result",/127[.,]?360/.test(current.result)&&/30[.,]?991/.test(current.result));
    break;
   }
-  assert.equal((await owner("state")).data.jobs[0].state,"completed");
+  const final=(await owner("state")).data.jobs;
+  check("scheduled successor once",final.filter(j=>j.state==="queued").length===1&&final.filter(j=>j.state==="completed").length===1);
  }
  await b.client.query("update enterprise_workspace set expires=now()");
  check("workspace expiration",(await request(b,"activate",{code:b.env.ENTERPRISE_BOOTSTRAP_TOKEN})).status===403);

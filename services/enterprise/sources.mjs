@@ -42,44 +42,95 @@ function ranked(records,query,limit=5){
   return records.map((r,i)=>({r,i,score:terms.reduce((s,t)=>s+(JSON.stringify(r).toLowerCase().includes(t)?1:0),0)}))
     .sort((a,b)=>b.score-a.score||a.i-b.i).slice(0,limit).map(x=>x.r);
 }
-async function searchMail(query){
-  if(!connectionStatus().mail)return {status:"not_connected",records:[]};
+async function withInbox(fn){
   const client=new ImapFlow({host:env.ENTERPRISE_IMAP_HOST,port:993,secure:true,auth:{user:env.ENTERPRISE_IMAP_USER,pass:env.ENTERPRISE_IMAP_PASSWORD},logger:false,connectionTimeout:8000,greetingTimeout:8000,socketTimeout:10000});
+  client.on("error",()=>client.close());
   let connected=false,lock;
   try{
     await client.connect();connected=true;lock=await client.getMailboxLock("INBOX",{readOnly:true});
+    return await fn(client);
+  }finally{lock?.release();if(connected)await client.logout().catch(()=>{});else client.close();}
+}
+async function searchMail(query){
+  if(!connectionStatus().mail)return {status:"not_connected",records:[]};
+  return withInbox(async client=>{
     const count=client.mailbox?.exists??0;if(!count)return {status:"connected",records:[]};
-    const matches=await client.search({or:[{subject:query.slice(0,150)},{body:query.slice(0,150)}]},{uid:true});
+    const uidQuery=/^mail:(\d+):(\d+)$/.exec(query);
+    if(uidQuery&&uidQuery[1]!==String(client.mailbox.uidValidity))throw Error("Mailbox changed");
+    const matches=uidQuery?[uidQuery[2]]:await client.search({or:[{subject:query.slice(0,150)},{body:query.slice(0,150)}]},{uid:true});
     const selected=(Array.isArray(matches)?matches:[]).slice(-8).reverse();const out=[];
     for(const uid of selected){
       // Envelope and a bounded preview only; no attachment or write action.
       const msg=await client.fetchOne(uid,{envelope:true,source:{start:0,maxLength:16000}},{uid:true});
       if(!msg)continue;
       let body="";if(msg.source){const parsed=await simpleParser(msg.source,{skipHtmlToText:false,skipTextToHtml:true});body=text(parsed.text,2000);}
-      out.push({id:"mail:"+uid,subject:text(msg.envelope?.subject,200),from:text(msg.envelope?.from?.map(a=>a.address).join(", "),200),date:msg.envelope?.date,body});
+      out.push({id:"mail:"+client.mailbox.uidValidity+":"+uid,subject:text(msg.envelope?.subject,200),from:text(msg.envelope?.from?.map(a=>a.address).join(", "),200),date:msg.envelope?.date,body});
     }
     return {status:"connected",records:out};
-  }finally{lock?.release();if(connected)await client.logout().catch(()=>{});else client.close();}
+  });
+}
+
+// UIDNEXT is the first unseen UID, not the current message count. Establish
+// a high-water mark without replaying the inbox on first connection/reset.
+export async function pollMailbox({workspace,transaction}){
+ const principal=env.ENTERPRISE_MAIL_WATCH_USER;
+ if(!principal||!connectionStatus().mail||!await workspace())return;
+ const mailbox=createHash("sha256").update(JSON.stringify([env.ENTERPRISE_IMAP_HOST,env.ENTERPRISE_IMAP_USER,principal])).digest("hex");
+ await withInbox(client=>transaction(async c=>{
+  if(!(await c.query("SELECT pg_try_advisory_xact_lock(7162050) AS ok")).rows[0].ok)return;
+  const {rows:[user]}=await c.query("SELECT * FROM enterprise_users WHERE id=$1 AND active AND expires_at>now()",[principal]);
+  if(!allowed(user,"mail"))return;
+  const validity=String(client.mailbox.uidValidity),next=Number(client.mailbox.uidNext);
+  if(!Number.isSafeInteger(next)||next<1||!/^\d+$/.test(validity))throw Error("Missing UID");
+  const {rows:[row]}=await c.query("SELECT * FROM enterprise_mail_cursor WHERE mailbox=$1",[mailbox]);
+  let cursor=next;
+  if(row?.validity===validity){
+   const start=Number(row.next_uid);
+   if(next<=start)return;
+   cursor=Math.min(start+20,next);
+   const uids=await client.search({uid:start+":"+(cursor-1)},{uid:true});
+   if(!Array.isArray(uids))throw Error("Search failed");
+   const {rows:[{version}]}=await c.query("SELECT version FROM enterprise_policy WHERE id=1 FOR SHARE");
+   for(const uid of uids){
+    if(uid<start||uid>=cursor)throw Error("Unexpected UID");
+    const key="mail:"+validity+":"+uid;
+    const query="Rufe search_mail mit dem exakten Schlüssel "+key+" auf. Prüfe Relevanz, extrahiere Aufgaben und Fristen und formuliere bei Bedarf einen Antwortentwurf. Kein Versand.";
+    await c.query(`INSERT INTO enterprise_jobs(id,user_id,agent,query,channel,version,model,due,priority,state,event_key)
+      VALUES($1,$2,'mail',$3,'mail',$4,'auto',now(),0,'queued',$5) ON CONFLICT(event_key) DO NOTHING`,
+      [randomUUID(),user.id,query,version,mailbox+key]);
+   }
+  }
+  await c.query(`INSERT INTO enterprise_mail_cursor VALUES($1,$2,$3,now()) ON CONFLICT(mailbox)
+    DO UPDATE SET validity=excluded.validity,next_uid=excluded.next_uid,checked_at=now()`,[mailbox,validity,cursor]);
+ }));
 }
 async function searchProjects(query){
   if(!connectionStatus().project)return {status:"not_connected",records:[]};
   const out=[];
   for(const id of ids(env.ENTERPRISE_CLICKUP_LIST_IDS).slice(0,5)){
     if(!/^[0-9]+$/.test(id))throw Error("Ungültige konfigurierte ClickUp-Liste");
-    const data=await requestJson("https://api.clickup.com/api/v2/list/"+id+"/task?include_closed=true&page=0",{Authorization:env.ENTERPRISE_CLICKUP_TOKEN});
+    for(let page=0;page<10;page++){
+    const data=await requestJson("https://api.clickup.com/api/v2/list/"+id+"/task?include_closed=true&page="+page,{Authorization:env.ENTERPRISE_CLICKUP_TOKEN});
     for(const t of (data.tasks??[]).slice(0,100))out.push({id:"clickup:"+text(t.id,100),title:text(t.name,250),status:text(t.status?.status,100),due:t.due_date?new Date(Number(t.due_date)).toISOString():null,description:text(t.description,1500),url:text(t.url,300)});
+    if(data.last_page||!data.tasks?.length)break;
+    }
   }
-  return {status:"connected",records:ranked(out,query),scope:"Konfigurierte Listen, jeweils erste Seite"};
+  return {status:"connected",records:ranked(out,query),scope:"Konfigurierte Listen, bis zu zehn Seiten je Liste"};
 }
 async function searchMeetings(query){
   if(!connectionStatus().meeting)return {status:"not_connected",records:[]};
   const permitted=ids(env.ENTERPRISE_FATHOM_MEETING_IDS);const out=[];
-  const data=await requestJson("https://api.fathom.ai/external/v1/meetings?include_summary=true&include_action_items=true",{"X-Api-Key":env.ENTERPRISE_FATHOM_KEY});
+  let cursor="";
+  for(let page=0;page<10;page++){
+  const data=await requestJson("https://api.fathom.ai/external/v1/meetings?include_summary=true&include_action_items=true&include_transcript=true"+(cursor?"&cursor="+encodeURIComponent(cursor):""),{"X-Api-Key":env.ENTERPRISE_FATHOM_KEY});
   for(const m of (data.items??[])){
     if(!permitted.includes(String(m.recording_id)))continue;
-    out.push({id:"fathom:"+m.recording_id,title:text(m.title??m.meeting_title,250),date:m.created_at,summary:text(m.default_summary?.markdown_formatted??m.summary,2200),actions:(m.action_items??[]).slice(0,8).map(x=>text(x.description??x,250))});
+    out.push({id:"fathom:"+m.recording_id,title:text(m.title??m.meeting_title,250),date:m.created_at,summary:text(m.default_summary?.markdown_formatted??m.summary,2200),transcript:text(m.transcript?.map(t=>t.text).join(" "),4000),actions:(m.action_items??[]).slice(0,8).map(x=>text(x.description??x,250))});
   }
-  return {status:"connected",records:ranked(out,query),scope:"Freigegebene Recording-IDs auf der ersten Ergebnisseite"};
+  if(!data.next_cursor||data.next_cursor===cursor)break;
+  cursor=data.next_cursor;
+  }
+  return {status:"connected",records:ranked(out,query),scope:"Freigegebene Recording-IDs auf maximal zehn Seiten"};
 }
 export async function executeSource({pool,user,agent,tool,query,tenant,runId,version}){
   if(!allowed(user,agent)||AGENTS[agent].tool!==tool)throw Error("Zugriff verweigert");

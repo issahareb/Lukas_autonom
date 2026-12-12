@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: lukas
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?required}
+    volumes: [database:/var/lib/postgresql/data]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "lukas"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  runtime:
+    build:
+      context: ../..
+      dockerfile: services/enterprise/Dockerfile
+    image: lukas-enterprise:${ENTERPRISE_RELEASE:?required}
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD:?required}@db/lukas
+      ENTERPRISE_ISOLATED_DB: "true"
+      PORT: "3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    ports: ["127.0.0.1:${LOCAL_PORT:-3000}:3000"]
+    healthcheck:
+      test: ["CMD", "node","-e","fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+volumes:
+  database:

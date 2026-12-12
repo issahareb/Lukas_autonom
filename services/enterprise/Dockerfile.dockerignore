@@ -1,0 +1,17 @@
+**
+!package.json
+!package-lock.json
+!.npmrc
+!tsconfig*.json
+!lib/**
+!artifacts/**
+!scripts/**
+!services/enterprise/**
+!docs/pr38-verification.md
+!docs/prompting-optimierung.md
+**/.env*
+**/node_modules
+**/dist
+**/*.pem
+**/*.key
+**/*.tsbuildinfo

@@ -13,6 +13,8 @@ export const specialists = Object.fromEntries(
 
 type Context = Pick<ScopedTurn,"tenant"|"principal"|"conversation"|"channel"|"run"|"policyVersion">;
 interface Agent {
+  models?: string[];
+  rounds?: number;
   instruction: string;
   tool: string;
   description: string;
@@ -38,10 +40,15 @@ export async function enterpriseTurn(req:Request) {
   let model="", provider="";
   const {tenant,principal,conversation,channel,run,policyVersion}=req;
   const context={tenant,principal,conversation,channel,run,policyVersion};
+  const rootModels=req.allowedModels.filter(m=>req.agents[req.agent]?.models?.includes(m)??true);
+  const ceiling=Math.min(req.rounds,req.agents[req.agent]?.rounds??req.rounds);
+  const delegateRounds=new Map<string,number>();
   const delegates=Object.keys(req.agents).filter(id=>id!=="orchestrator");
   async function turn(agent:string, query:string, child=false):Promise<string> {
     if(!Object.hasOwn(req.agents,agent)) throw Error("Agent denied");
     const a=req.agents[agent];
+    const permitted=rootModels.filter(m=>a.models?.includes(m)??true);
+    if(!permitted.length)throw Error("No permitted model");
     const delegate=agent==="orchestrator";
     if(delegate && (child || !delegates.length)) throw Error("No permitted delegate");
     const scope: ScopedTurn={
@@ -49,10 +56,12 @@ export async function enterpriseTurn(req:Request) {
       cacheKey:createHash("sha256").update(JSON.stringify([tenant,principal,agent,conversation,channel,policyVersion])).digest("hex"),
       async authorizeModel(route){
         await req.guard(agent);
-        if(++rounds>req.rounds || !measured || usage.rein+usage.raus>=req.tokenLimit) throw Error("Budget exhausted");
+        const used=(delegateRounds.get(agent)??0)+1;
+        delegateRounds.set(agent,used);
+        if(used>(a.rounds??ceiling)||++rounds>ceiling || !measured || usage.rein+usage.raus>=req.tokenLimit) throw Error("Budget exhausted");
         const suggested=route.provider+":"+route.model;
-        const spec=req.model==="auto"?(req.allowedModels.includes(suggested)?suggested:req.allowedModels[0]):req.model;
-        if(!spec||!req.allowedModels.includes(spec))throw Error("Model denied");
+        const spec=req.model==="auto"?(permitted.includes(suggested)?suggested:permitted[0]):req.model;
+        if(!spec||!permitted.includes(spec))throw Error("Model denied");
         const idx=spec.indexOf(":");
         return {...route,provider:spec.slice(0,idx) as LukasProvider,model:spec.slice(idx+1),reason:"Enterprise allowlist"};
       },
