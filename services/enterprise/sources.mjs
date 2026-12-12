@@ -373,6 +373,52 @@ async function searchMeetings(query) {
     scope: "Freigegebene Recording-IDs auf maximal zehn Seiten",
   };
 }
+// Full-text search locates chunks. Re-rank by distinct term coverage on a
+// single line, preserving surrounding prose or the header of a Markdown table.
+export function passages(rows, terms) {
+  const best = [];
+  for (const row of rows) {
+    const lines = row.body.split("\n");
+    let score = 0,
+      index = -1;
+    for (const [i, line] of lines.entries()) {
+      const words = new Set(line.toLowerCase().match(/[\p{L}\p{N}]+/gu));
+      const hits = terms.filter((t) => words.has(t)).length;
+      if (hits > score) {
+        score = hits;
+        index = i;
+      }
+    }
+    if (index < 0) continue;
+    const line = lines[index];
+    let body;
+    if (/^\s*\|/.test(line)) {
+      let start = index;
+      while (start > 0 && /^\s*\|/.test(lines[start - 1])) start--;
+      body = lines
+        .slice(start, Math.min(index, start + 2))
+        .concat(line)
+        .join("\n");
+    } else {
+      const pos = lines.slice(0, index).reduce((n, l) => n + l.length + 1, 0);
+      body = row.body.slice(Math.max(0, pos - 180), pos + 500);
+    }
+    best.push({
+      score,
+      record: { ...row, id: "doc:" + row.id, body: body.slice(0, 800) },
+    });
+  }
+  best.sort((a, b) => b.score - a.score);
+  const seen = new Set();
+  return best
+    .filter(({ score, record }) => {
+      if (score < best[0].score / 2 || seen.has(record.body)) return false;
+      seen.add(record.body);
+      return true;
+    })
+    .slice(0, 3)
+    .map((item) => item.record);
+}
 export async function executeSource({
   pool,
   user,
@@ -398,12 +444,12 @@ export async function executeSource({
         `SELECT d.id,d.title,d.source,d.version,c.body FROM enterprise_docs d
         JOIN enterprise_chunks c ON c.doc_id=d.id, to_tsquery('simple',$3) term
         WHERE ($1=ANY(d.roles) OR $2=ANY(d.user_ids)) AND to_tsvector('simple',c.body) @@ term
-        ORDER BY ts_rank_cd(to_tsvector('simple',c.body),term) DESC,c.id LIMIT 4`,
+        ORDER BY ts_rank_cd(to_tsvector('simple',c.body),term) DESC,c.id LIMIT 20`,
         [user.role, user.id, terms.join(" | ")],
       );
       return {
         status: "connected",
-        records: rows.map((r) => ({ ...r, id: "doc:" + r.id })),
+        records: passages(rows, terms),
       };
     }
     case "read_page": {

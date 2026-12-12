@@ -197,7 +197,7 @@ async function reserve(user, agent, channel) {
     const {
       rows: [r],
     } = await c.query(
-      "SELECT count(*)::int AS total,count(*) FILTER(WHERE user_id=$1)::int AS own,count(*) FILTER(WHERE status='running' AND created_at>now()-interval '3 minutes')::int AS running FROM enterprise_runs WHERE created_at>=date_trunc('day',now())",
+      "SELECT count(*) FILTER(WHERE created_at>=current_date)::int AS total,count(*) FILTER(WHERE user_id=$1 AND created_at>=current_date)::int AS own,count(*) FILTER(WHERE status='running')::int AS running FROM enterprise_runs WHERE created_at>=current_date OR status='running'",
       [user.id],
     );
     if (
@@ -343,7 +343,9 @@ async function run(user, agent, query, model, channel, job, signal) {
           await guard(target);
           await q("UPDATE enterprise_steps SET status=$2 WHERE id=$1", [
             step.id,
-            value.status,
+            value.status === "connected" && !value.records?.length
+              ? "empty"
+              : value.status,
           ]);
           await audit(
             live,
