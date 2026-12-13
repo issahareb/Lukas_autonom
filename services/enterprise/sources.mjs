@@ -1,3 +1,4 @@
+import { localMcp, searchMcp } from "./mcp.mjs";
 // Read-only enterprise connectors. Credentials are supplied by the operator,
 // never by the model. The registry imports only role prompts, never private tool grants.
 import { specialists } from "./dist/enterprise-runtime.mjs";
@@ -16,6 +17,13 @@ export const AGENTS = Object.freeze({
       },
     ]),
   ),
+  mcp: {
+    title: "MCP",
+    tool: "search_mcp",
+    description: "Freigegebene Suche über MCP",
+    instruction:
+      "Nutze search_mcp nur für die freigegebene Suche und zitiere Quellen.",
+  },
   orchestrator: {
     title: "Orchestrator",
     tool: "delegate",
@@ -401,13 +409,41 @@ export async function executeSource({
   tenant,
   runId,
   version,
+  group = [agent],
 }) {
   if (!allowed(user, agent) || AGENTS[agent].tool !== tool)
     throw Error("Zugriff verweigert");
   if (typeof query !== "string" || !query.trim() || query.length > 500)
     throw Error("Ungültige Suchanfrage");
   switch (tool) {
+    case "search_mcp": {
+      const links = JSON.parse(env.ENTERPRISE_MCP_ASSIGNMENTS || "{}");
+      if (Object.hasOwn(links, user.id))
+        return searchMcp(links[user.id], query);
+      if (!allowed(user, "knowledge")) throw Error("Knowledge denied");
+      return localMcp(
+        (term) =>
+          executeSource({
+            pool,
+            user,
+            agent: "knowledge",
+            tool: "search_knowledge",
+            query: term,
+            tenant,
+            runId,
+            version,
+          }),
+        query,
+      );
+    }
     case "search_knowledge": {
+      if (
+        !group.includes(agent) ||
+        group.some(
+          (k) => !allowed(user, k) || AGENTS[k].tool !== "search_knowledge",
+        )
+      )
+        throw Error("Invalid group");
       // Authorisation BEFORE retrieval; no unfiltered document content in model prompts.
       const terms = [
         ...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu)),
@@ -417,17 +453,17 @@ export async function executeSource({
         `WITH visible AS (
          SELECT 'doc:'||d.id AS ref,d.title,d.source,d.version,c.body FROM enterprise_docs d
           JOIN enterprise_chunks c ON c.doc_id=d.id
-          WHERE ($1=ANY(d.roles) OR $2=ANY(d.user_ids)) AND (d.agents IS NULL OR $4=ANY(d.agents))
+          WHERE ($1=ANY(d.roles) OR $2=ANY(d.user_ids)) AND (d.agents IS NULL OR $4::text[] <@ d.agents)
           AND to_tsvector('simple',c.body) @@ to_tsquery('simple',$3)
          UNION ALL
          SELECT 'file:'||f.id,f.path,'Persönliche Datei',f.revision,substring(f.content FROM pos FOR 1800)
           FROM enterprise_files f CROSS JOIN LATERAL generate_series(1,length(f.content),1600) pos
-          WHERE f.user_id=$2 AND $4=ANY(f.agents)
+          WHERE f.user_id=$2 AND $4::text[] <@ f.agents
         )
         SELECT ref AS id,title,source,version,body FROM visible, to_tsquery('simple',$3) term
         WHERE to_tsvector('simple',body) @@ term
         ORDER BY ts_rank_cd(to_tsvector('simple',body),term) DESC,ref LIMIT 20`,
-        [user.role, user.id, terms.join(" | "), agent],
+        [user.role, user.id, terms.join(" | "), group],
       );
       return {
         status: "connected",

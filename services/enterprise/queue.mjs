@@ -231,7 +231,7 @@ export function queue({
       rows: [job],
     } =
       await q(`UPDATE enterprise_jobs SET state='running',attempts=attempts+1,started_at=now(),lease=now()+interval '60 seconds'
-   WHERE id=(SELECT j.id FROM enterprise_jobs j WHERE j.state='queued' AND j.due<=now() AND
+   WHERE id=(SELECT j.id FROM enterprise_jobs j WHERE j.state='queued' AND NOT (SELECT paused FROM enterprise_control) AND j.due<=now() AND
     (j.dependency IS NULL OR EXISTS(SELECT FROM enterprise_jobs d WHERE d.id=j.dependency AND d.state='completed'))
     ORDER BY (priority+floor(extract(epoch FROM (now()-due))/600)) DESC,
     (SELECT max(h.started_at) FROM enterprise_jobs h WHERE h.user_id=j.user_id) NULLS FIRST,

@@ -62,6 +62,10 @@ try {
     await client.query(
       readFileSync(new URL("./004.sql", import.meta.url), "utf8"),
     );
+  if (revision < 5)
+    await client.query(
+      readFileSync(new URL("./005.sql", import.meta.url), "utf8"),
+    );
 } finally {
   await client.end();
 }

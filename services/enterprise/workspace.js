@@ -58,6 +58,7 @@ function formatUsage(u) {
   );
 }
 function render() {
+  $("trialLabel").hidden = state.sso;
   $("entraId").hidden = !state.sso;
   const owner = state.user.role === "owner";
   $("identity").textContent = state.user.name + " · " + state.user.role;
@@ -217,10 +218,16 @@ function render() {
           " · " +
           u.role +
           " · " +
-          (u.activated_at ? "aktiviert" : u.delivery),
+          (u.trial_48h
+            ? u.activated_at
+              ? "Test bis " + new Date(u.expires_at).toLocaleString("de-DE")
+              : "48h · noch nicht gestartet"
+            : u.activated_at
+              ? "aktiviert"
+              : u.delivery),
       );
       const renew = add(row, "button", "Code erneuern", "secondary");
-      renew.hidden = state.sso;
+      renew.hidden = state.sso || u.trial_48h;
       renew.onclick = () =>
         act(async () => {
           if (
@@ -260,6 +267,7 @@ function render() {
           });
           await load();
         });
+      if (u.trial_48h) roles.disabled = true;
       if (u.id === "owner") {
         roles.disabled = true;
         active.disabled = true;
@@ -282,6 +290,9 @@ async function act(fn) {
   }
 }
 $("signin").onclick = async () => {
+  if ($("signin").disabled) return;
+  $("signin").disabled = true;
+  $("loginError").textContent = "";
   try {
     if ($("key").value)
       await api("/api/activate", { code: $("key").value.trim() });
@@ -292,6 +303,8 @@ $("signin").onclick = async () => {
     $("key").value = "";
   } catch (e) {
     $("loginError").textContent = e.message;
+  } finally {
+    $("signin").disabled = false;
   }
 };
 $("logout").onclick = () =>
@@ -370,11 +383,12 @@ $("invite").onclick = () =>
       entraId: $("entraId").value,
       email: $("email").value,
       name: $("personName").value,
+      trial: $("trial").checked,
       role: $("personRole").value,
       agents: selected($("newGrants")),
     });
     $("tokenOut").textContent = r.token
-      ? "Einmalcode: " + r.token
+      ? ($("trial").checked ? "48h-Testschlüssel: " : "Einmalcode: ") + r.token
       : "Versandstatus: " + r.delivery;
     await load();
   });

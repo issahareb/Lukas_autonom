@@ -800,6 +800,7 @@
         outline: 3px solid var(--olive);
         outline-offset: 3px;
       }
+      .sys{overflow-wrap:anywhere;min-width:0;padding:16px 0}.sysgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:10px}.sysgrid>div,.sysconfirm{border:1px solid var(--line);border-radius:14px;padding:14px}.sysgrid strong{display:block;font-size:13px;margin-top:5px}.sys h3,.sysconfirm{margin-top:24px}.sys form{margin:14px 0}.sys input,.sys select{min-width:0;flex:1 1 158px}.sys progress{display:block;width:100%;margin:5px 0 12px}.sysconfirm{border:2px solid var(--text)}.sys button{font-size:14px}
     </style>
     <link rel="stylesheet" href="/cockpit.css" />
   </head>
@@ -891,7 +892,7 @@
         <div id="activation">
           <h2>Persönlicher Zugang</h2>
           <p class="notice">
-            Aktiviere deinen persönlichen Einmalcode. Die Sitzung gilt zwölf
+            Gib deinen persönlichen Zugangsschlüssel ein. Die Sitzung gilt zwölf
             Stunden.
           </p>
           <label for="key">Zugangsschlüssel</label
@@ -1150,6 +1151,7 @@
             </select>
           </div>
           <div id="newGrants"></div>
+          <label class="check" id="trialLabel"><input type="checkbox" id="trial"/> 48 Stunden ab erster Anmeldung, höchstens bis zum Workspace-Ende. Nur Mitarbeiter ohne E-Mail. Der Testschlüssel ist in diesem Zeitraum wiederverwendbar.</label>
           <button id="invite">Einladen</button>
           <pre id="tokenOut"></pre>
           <p class="small">

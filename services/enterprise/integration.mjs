@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
@@ -11,6 +12,34 @@ assert(["localhost", "127.0.0.1"].includes(url.hostname));
 const admin = new pg.Client({ connectionString: url.href });
 const servers = [];
 const secret = () => randomBytes(32).toString("base64url");
+const seen = [];
+const mock =
+  process.env.ENTERPRISE_TEST_MODEL === "1"
+    ? null
+    : createServer(async (req, res) => {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        const payload = JSON.parse(body);
+        seen.push(payload);
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            model: "qwen",
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  role: "assistant",
+                  content: body.includes("Erster Beitrag")
+                    ? "Zweiter Beitrag"
+                    : "Erster Beitrag",
+                },
+              },
+            ],
+            usage: { prompt_tokens: 120, completion_tokens: 10 },
+          }),
+        );
+      });
 let browser,
   passed = 0;
 function check(name, condition) {
@@ -34,7 +63,14 @@ async function create(port) {
     DATABASE_URL: u.href,
     ENTERPRISE_PUBLIC_REFERENCES: "false",
     ENTERPRISE_ALLOWED_MODELS: "local:qwen",
-    ENTERPRISE_USER_RUNS: "1",
+    ENTERPRISE_USER_RUNS: mock ? "3" : "1",
+    ...(mock
+      ? {
+          LUKAS_LOCAL_BASE_URL:
+            "http://127.0.0.1:" + mock.address().port + "/v1",
+          LUKAS_LOCAL_API_KEY: "fixture",
+        }
+      : {}),
     NODE_ENV: "production",
   };
   const client = new pg.Client({ connectionString: u.href });
@@ -74,7 +110,7 @@ async function create(port) {
       "v3 upgrade preserves owner policy version",
       (
         await client.query(
-          "SELECT FROM enterprise_users,enterprise_workspace WHERE id='owner' AND policy_version=12 AND enterprise_workspace.revision=4",
+          "SELECT FROM enterprise_users,enterprise_workspace WHERE id='owner' AND policy_version=12 AND enterprise_workspace.revision=5",
         )
       ).rowCount === 1,
     );
@@ -112,11 +148,9 @@ async function mobileFiles(page, client) {
     if (d.type() !== "confirm") errors.push(d.message());
     await d.accept();
   });
-  const file = page
-    .locator("details")
-    .filter({
-      has: page.locator("summary", { hasText: "Persönliche Dateien" }),
-    });
+  const file = page.locator("details").filter({
+    has: page.locator("summary", { hasText: "Persönliche Dateien" }),
+  });
   await file.locator("summary").click();
   const report = readFileSync("docs/pr38-verification.md", "utf8");
   await file.getByLabel("Dateipfad").fill("docs/pr38-verification.md");
@@ -167,7 +201,12 @@ async function login(instance, code, width) {
   await page.goto(instance.origin);
   await page.fill("#key", code);
   await page.click("#signin");
-  await page.waitForSelector("#workspace");
+  await page.waitForFunction(
+    () =>
+      !document.getElementById("workspace").hidden ||
+      document.getElementById("loginError").textContent.length > 0,
+  );
+  assert.equal(await page.textContent("#loginError"), "");
   await page.click("#themeToggle");
   check(
     "theme " + width,
@@ -204,6 +243,7 @@ async function login(instance, code, width) {
   return page;
 }
 try {
+  if (mock) await new Promise((r) => mock.listen(0, "127.0.0.1", r));
   await admin.connect();
   const a = await create(18113),
     b = await create(18114);
@@ -296,6 +336,103 @@ try {
   check("team hidden on mobile", !(await employee.isVisible("#team")));
   check("no admin API", (await staff("users", { name: "x" })).status === 403);
   check(
+    "owner only system view",
+    (await staff("system/status")).status === 403 &&
+      !(await employee.isVisible("#maintenance")),
+  );
+  check(
+    "owner only system actions",
+    (await staff("system/change", { mode: "preview", action: "pause" }))
+      .status === 403,
+  );
+  const sys = async () => (await owner("system/status")).data;
+  check(
+    "no fake backup or Teams status",
+    (await sys()).backups.length === 0 && !(await sys()).configured.teams,
+  );
+  await page.locator("#maintenance > summary").click();
+  await page.locator("#maintenance").getByText("Teams prüfen").click();
+  await page
+    .locator("#maintenance [role=status]")
+    .filter({ hasText: "Konfiguration fehlt" })
+    .waitFor();
+  await page.setViewportSize({ width: 375, height: 810 });
+  check(
+    "mobile maintenance fits",
+    await page.evaluate(() => document.body.scrollWidth <= innerWidth + 1),
+  );
+  if (process.env.ENTERPRISE_CAPTURE)
+    await page.locator("#maintenance").screenshot({
+      path: process.env.ENTERPRISE_CAPTURE,
+      style: ".nav{visibility:hidden!important}",
+    });
+  await page.setViewportSize({ width: 1280, height: 840 });
+  const preview = async (x) =>
+    (await owner("system/change", { mode: "preview", ...x })).data;
+  const apply = (id) =>
+    owner("system/change", { mode: "confirm", id, confirm: true });
+  const pause = await preview({ action: "pause" }),
+    obsolete = await preview({ action: "resume" });
+  check("preview has no effect", !(await sys()).control.paused);
+  check(
+    "concurrent confirmation once",
+    (await Promise.all([apply(pause.id), apply(pause.id)])).filter(
+      (x) => x.status === 200,
+    ).length === 1,
+  );
+  check("stale confirmation denied", (await apply(obsolete.id)).status === 409);
+  check(
+    "pause blocks new model requests",
+    (
+      await owner("run", { agent: "knowledge", query: "Hallo" })
+    ).data.error.includes("pausiert"),
+  );
+  await apply((await preview({ action: "resume" })).id);
+  check("reopened", !(await sys()).control.paused);
+  check(
+    "no commands",
+    (await owner("system/change", { mode: "preview", action: "exec" }))
+      .status === 400,
+  );
+  const digest = await preview({
+    action: "budget",
+    agent: "knowledge",
+    tokens: 42,
+  });
+  await apply(digest.id);
+  check("limit persisted", Number((await sys()).caps[0].tokens) === 42);
+  await a.client.query(
+    "INSERT INTO enterprise_runs(id,user_id,agent,channel,status) VALUES('probe','owner','knowledge','web','completed')",
+  );
+  await a.client.query(
+    "INSERT INTO enterprise_steps(run_id,agent,operation,status,usage) VALUES('probe','knowledge','local:qwen','received',$1)",
+    [{ rein: 35, raus: 7 }],
+  );
+  check(
+    "limit blocks next call",
+    (
+      await owner("run", { agent: "knowledge", query: "Test" })
+    ).data.error.includes("Monatsbudget"),
+  );
+  check(
+    "24 hour accounting",
+    (
+      await owner("system/ask", { question: "Tokenverbrauch?" })
+    ).data.answer.includes("42 gemessene"),
+  );
+  await a.client.query("DELETE FROM enterprise_runs WHERE id='probe'");
+  await apply(
+    (await preview({ action: "budget", agent: "knowledge", tokens: 0 })).id,
+  );
+  check(
+    "no private file contents",
+    !JSON.stringify(
+      (await owner("system/access", { user: "owner", agent: "knowledge" }))
+        .data,
+    ).includes("secret"),
+  );
+  await page.locator("#maintenance > summary").click();
+  check(
     "ungranted form denied",
     (await owner("forms", { id: randomUUID(), confirm: true })).status === 403,
   );
@@ -379,6 +516,34 @@ try {
     updated.revision === 2 &&
       (await search(staff)).some((r) => r.id === "file:" + created.id) &&
       (await search(owner)).length === 0,
+  );
+  const lookupUser = (await staff("state")).data.user;
+  const localDocs = {
+    pool: a.client,
+    user: lookupUser,
+    agent: "knowledge",
+    tool: "search_knowledge",
+    query: "Schema-Bytes",
+  };
+  check(
+    "group cannot access a single-agent file",
+    (await executeSource({ ...localDocs, group: ["knowledge", "analyst"] }))
+      .records.length === 0,
+  );
+  const mcpSearch = {
+    ...localDocs,
+    agent: "mcp",
+    tool: "search_mcp",
+    user: { ...lookupUser, agents: ["knowledge", "mcp"] },
+  };
+  check(
+    "MCP limited to document grants",
+    (await executeSource(mcpSearch)).records.some(
+      (x) => x.id === "file:" + created.id,
+    ),
+  );
+  await assert.rejects(
+    executeSource({ ...mcpSearch, user: { ...lookupUser, agents: ["mcp"] } }),
   );
   check(
     "lost update rejected",
@@ -547,6 +712,93 @@ try {
     ).status === 400,
   );
   check("save agent policy", (await owner("agents", profile)).status === 200);
+  if (process.env.ENTERPRISE_TEST_BACKUP === "1") {
+    const { mkdtempSync, rmSync, appendFileSync } = await import("node:fs");
+    const dir = mkdtempSync("/tmp/lukas-test-");
+    try {
+      const env = {
+        ...a.env,
+        ENTERPRISE_BACKUP_KEY: randomBytes(32).toString("hex"),
+        ENTERPRISE_BACKUP_DIR: dir,
+      };
+      const backup = (...args) =>
+        spawnSync(
+          process.execPath,
+          ["services/enterprise/backup.mjs", ...args],
+          { env, encoding: "utf8" },
+        );
+      const worker = () =>
+        spawnSync(process.execPath, ["services/enterprise/backup-worker.mjs"], {
+          env,
+          encoding: "utf8",
+        });
+      const started = worker();
+      check(
+        "operator backup service active",
+        started.status === 0 && (await sys()).control.backup_ready,
+      );
+      const plan = await preview({ action: "backup" });
+      check(
+        "no backup before confirmation",
+        worker().status === 0 && !(await sys()).backups.length,
+      );
+      check("backup queued", (await apply(plan.id)).status === 200);
+      check(
+        "backup executed once",
+        worker().status === 0 &&
+          worker().status === 0 &&
+          (await sys()).backups.length === 1,
+      );
+      const drill = await preview({
+        action: "drill",
+        snapshot: (await sys()).backups[0].id,
+      });
+      check(
+        "approved drill",
+        (await apply(drill.id)).status === 200 &&
+          worker().status === 0 &&
+          (await sys()).actions[0].task === "done",
+      );
+      const r = backup("create");
+      assert.equal(r.status, 0, r.stderr);
+      const id = r.stdout.trim();
+      check(
+        "encrypted backup saved",
+        (await sys()).backups[0].id === id &&
+          !readFileSync(dir + "/" + id + ".lukas").includes(
+            a.env.ENTERPRISE_TENANT,
+          ),
+      );
+      const d = backup("drill", id);
+      assert.equal(d.status, 0, d.stderr);
+      check(
+        "separate restore verified",
+        !!(await sys()).backups[0].restored_at,
+      );
+      appendFileSync(dir + "/" + id + ".lukas", "x");
+      check("tampered archive refused", backup("verify", id).status !== 0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const firstVersion = (await sys()).versions[0];
+  await owner("agents", { ...profile, instruction: "Neue Version" });
+  check(
+    "profile rollback confirmed",
+    (
+      await apply(
+        (
+          await preview({
+            action: "restoreProfile",
+            agent: "knowledge",
+            versionId: firstVersion.id,
+          })
+        ).id,
+      )
+    ).status === 200 &&
+      (await owner("state")).data.profiles.find((p) => p.id === "knowledge")
+        .instruction === "",
+  );
   if (process.env.ENTERPRISE_TEST_MODEL === "1") {
     await owner("docs", doc);
     const j = await owner("jobs", {
@@ -707,6 +959,123 @@ try {
     );
     await owner("control", { id: mailJobs[0].id, action: "cancel" });
   }
+  check(
+    "mail probe cannot select arbitrary host",
+    (await owner("system/probe", { target: "https://example.org" })).status ===
+      400,
+  );
+  check(
+    "MCP probe lists scoped tool",
+    (await owner("system/probe", { target: "mcp" })).data.ok,
+  );
+  if (mock) {
+    const explanation = await owner("system/ask", {
+      question: "Warum Teams?",
+      local: true,
+    });
+    check(
+      "read-only maintenance model",
+      explanation.data.model === "local:qwen" &&
+        JSON.stringify(seen.at(-1)).includes("Betriebsleitfaden") &&
+        !JSON.stringify(seen.at(-1)).includes(a.env.ENTERPRISE_BOOTSTRAP_TOKEN),
+    );
+    check(
+      "only status tool",
+      seen.at(-1).tools.length === 1 &&
+        seen.at(-1).tools[0].function.name === "read_status",
+    );
+  }
+  const trial = (
+    await owner("users", {
+      name: "Short test",
+      agents: ["knowledge", "analyst"],
+      role: "employee",
+      trial: true,
+    })
+  ).data;
+  const trialInfo = async () =>
+    (
+      await a.client.query(
+        "select activated_at,expires_at,expires_at-activated_at=interval '48 hours' as correct from enterprise_users where id=$1",
+        [trial.id],
+      )
+    ).rows[0];
+  check("trial clock pending", !(await trialInfo()).activated_at);
+  const firstLogins = await Promise.all(
+    [1, 2].map(() => request(a, "activate", { code: trial.token })),
+  );
+  const initial = await trialInfo();
+  check(
+    "trial concurrent first login",
+    firstLogins.every((x) => x.status === 200) && initial.correct,
+  );
+  const trialApi = (p, b) => request(a, p, b, firstLogins[0].cookie);
+  await request(a, "activate", { code: trial.token });
+  check(
+    "trial deadline not renewed",
+    +initial.expires_at === +(await trialInfo()).expires_at,
+  );
+  check(
+    "ungranted group member denied",
+    (
+      await trialApi("group", {
+        members: ["knowledge", "writer"],
+        query: "test",
+      })
+    ).status === 403,
+  );
+  if (mock) {
+    const group = await trialApi("group", {
+      members: ["knowledge", "analyst"],
+      query: "Teamprobe",
+    });
+    check(
+      "group responses",
+      group.data.replies?.length === 2 &&
+        group.data.replies[1].answer.includes("Zweiter Beitrag"),
+    );
+    check(
+      "ordered group handoff",
+      JSON.stringify(seen.at(-1)).includes("Erster Beitrag"),
+    );
+    check(
+      "private history separate",
+      (await trialApi("state")).data.history.length === 0,
+    );
+  }
+  await a.client.query(
+    "update enterprise_users set expires_at=now()-interval '1 second' where id=$1",
+    [trial.id],
+  );
+  check(
+    "expired trial rejects session and code",
+    (await trialApi("state")).status === 401 &&
+      (await request(a, "activate", { code: trial.token })).status === 401,
+  );
+  const { chooseModel } = await import("./dist/enterprise-runtime.mjs");
+  const available = [
+    "openai:gpt-6-luna",
+    "openai:gpt-6.1-terra",
+    "openai:gpt-6.2-sol",
+  ];
+  check(
+    "three allowed tiers",
+    ["Hallo", "Fasse das zusammen", "Vergleiche Risiken"].every(
+      (q, i) =>
+        chooseModel(available, "knowledge", q, "fast", "other") ===
+        available[i],
+    ),
+  );
+  check(
+    "local priority",
+    chooseModel(
+      ["local:qwen", ...available],
+      "writer",
+      "Analyse",
+      "reasoning",
+      "other",
+    ) === "local:qwen",
+  );
   await b.client.query("update enterprise_workspace set expires=now()");
   check(
     "workspace expiration",
@@ -715,6 +1084,7 @@ try {
   );
   console.log("Passed", passed);
 } finally {
+  mock?.close();
   await browser?.close();
   for (const { proc, client, db } of servers) {
     proc?.kill();

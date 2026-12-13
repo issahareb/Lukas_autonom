@@ -1,3 +1,5 @@
+import { Group } from "./group";
+import { SystemPanel } from "./system";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LukasAvatar } from "../../artifacts/lukas-ui/src/components/lukas-avatar";
@@ -38,11 +40,23 @@ export function renderCockpit({ state, agent, act, api, load }) {
   );
   root.render(
     <>
+      <Group
+        key={state.user.id + ":" + state.user.policyVersion}
+        state={state}
+        api={api}
+        load={load}
+      />
+      {state.user.role === "owner" && (
+        <SystemPanel key={state.user.id} {...{ state, api, load }} />
+      )}
       {state.user.role === "owner" && agent && (
         <details>
           <summary>Agent konfigurieren · {agent}</summary>
           <Profile
-            key={agent}
+            key={
+              agent +
+              JSON.stringify(state.profiles.find((row) => row.id === agent))
+            }
             agent={agent}
             state={state}
             save={(data) =>
@@ -355,6 +369,21 @@ function Profile({ state, agent, save }) {
       <label>
         Geprüfte SKILL.md einfügen · nur Text mit name und description im
         YAML-Kopf
+        <input
+          type="file"
+          accept=".md,text/markdown"
+          aria-label="SKILL.md laden"
+          onChange={async (e) => {
+            const el = e.target,
+              file = el.files[0];
+            if (!file) return;
+            if (file.size > 24000 || !file.name.toLowerCase().endsWith(".md"))
+              return alert("Bitte eine kleine Markdown-Datei wählen.");
+            const content = await file.text();
+            if (content.length > 6000) return alert("Maximal 6000 Zeichen.");
+            if (el.form) el.form.elements.skill.value = content;
+          }}
+        />
         <textarea name="skill" maxLength={6000} defaultValue={p?.skill} />
       </label>
       <p>

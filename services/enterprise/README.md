@@ -1,5 +1,7 @@
 # L.U.K.A.S. Enterprise · Betrieb
 
+[Systemwartung und Migration](WARTUNG.md) · [Betriebsleitfaden für die lokale Diagnose](RUNBOOK.md)
+
 Entwicklungsstand mit lokaler Abnahme. Für den Kundenbetrieb fehlen die im [Prüfprotokoll](ABNAHME.md) ausgewiesenen Nachweise. [Bedienung und Rundgang](BEDIENUNG.md)
 
 ## Architektur und Vertrauensgrenze
@@ -60,8 +62,8 @@ Bei Railway die Dockerfile-Einstellung direkt am neuen Dienst auf services/enter
 | SLACK_SIGNING_SECRET, SLACK_TEAM_ID, SLACK_APP_ID | Manifest hier anpassen und installieren. Slash-Command an /slack/commands senden. Mitglieds-ID im Team zuordnen |
 | ENTERPRISE_QUEUE_KEY | 32 zufällige Bytes Base64 für verschlüsselte Slack- und Teams-Rückkanäle. Vor Rotation Queue abarbeiten. Keine alten Anfragen erneut senden |
 | ENTERPRISE_BOT_CLIENT, ENTERPRISE_BOT_SECRET | Azure Bot mit Entra-Einzelmandant, HTTPS-Endpunkt /teams/messages und persönlichem Teams-Chat. Keine Gruppen oder Kanäle |
-| ENTERPRISE_IMAP_HOST, ENTERPRISE_IMAP_USER, ENTERPRISE_IMAP_PASSWORD | Dediziertes, allen Mail-Agent-Nutzern explizit delegiertes Postfach, TLS 993, INBOX lesend. Keine persönlichen Postfächer anderer Personen verbinden |
-| ENTERPRISE_MAILBOXES | JSON-Objekt im Secret-Manager, Schlüssel ist die interne Personen-ID. Jeder Eintrag enthält host, user und password oder accessToken, optional port, starttls, watch und drafts. Vorgabe TLS 993, bei starttls=true verpflichtendes STARTTLS auf 143. Die Zuordnung ersetzt das delegierte Postfach vollständig. Ohne Eintrag kein Zugriff. Kurze Token extern erneuern |
+| ENTERPRISE_IMAP_HOST, ENTERPRISE_IMAP_USER, ENTERPRISE_IMAP_PASSWORD | Dediziertes Postfach nur für den Owner, TLS 993, INBOX lesend. Keine persönlichen Postfächer anderer Personen verbinden |
+| ENTERPRISE_MAILBOXES | JSON-Objekt im Secret-Manager, Schlüssel ist die interne Personen-ID. Jeder Eintrag enthält host, user und password oder accessToken, optional port, starttls, watch und drafts. Vorgabe TLS 993, bei starttls=true verpflichtendes STARTTLS auf 143. Die Zuordnung ersetzt das Standardpostfach vollständig. Ohne Eintrag kein Zugriff. Kurze Token extern erneuern |
 | ENTERPRISE_MAIL_WATCH_USER | Optional die interne ID genau einer berechtigten Person. Ab erstem UID-Stand alle zwei Minuten neue Nachrichten als Arbeitsauftrag einplanen. Bei UIDVALIDITY-Wechsel neue Basis setzen. Alle neuen Nachrichten können Modellkosten auslösen |
 | ENTERPRISE_CLICKUP_TOKEN, ENTERPRISE_CLICKUP_LIST_IDS | Lesender Zugang, kommagetrennte Listen-IDs. Maximal fünf Listen und zehn Seiten je Liste |
 | ENTERPRISE_FATHOM_KEY, ENTERPRISE_FATHOM_MEETING_IDS | Nur freigegebene Recording-IDs. Bis zu zehn Seiten, gekürzte Zusammenfassungen und Transkripte |

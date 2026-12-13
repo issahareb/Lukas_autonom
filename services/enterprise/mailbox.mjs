@@ -10,6 +10,7 @@ if (accounts && (typeof accounts !== "object" || Array.isArray(accounts)))
   throw Error("Invalid mailbox configuration");
 export function account(id) {
   if (accounts) return Object.hasOwn(accounts, id) ? accounts[id] : null;
+  if(id!=="owner")return null;
   if (
     env.ENTERPRISE_IMAP_HOST &&
     env.ENTERPRISE_IMAP_USER &&

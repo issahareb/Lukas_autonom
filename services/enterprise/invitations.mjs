@@ -22,13 +22,15 @@ export async function invite({
   )
     throw Error("Invitation configuration incomplete");
   if (sso && !profile.entraId) throw Error("Entra ID required");
+  if (profile.trial && (sso || role !== "employee" || email))
+    throw Error("Test code is for manually invited employees only");
   const code = crypto.randomBytes(32).toString("base64url");
   const digest = crypto.createHash("sha256").update(code).digest("hex");
   const issued = await transaction(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(7162038)");
     if (renew) {
       const result = await c.query(
-        "UPDATE enterprise_users SET token_hash=$1,issued_at=now(),activated_at=null,provider_receipt=null WHERE id=$2 AND active AND expires_at>now() AND issued_at<now()-interval '1 minute' RETURNING id",
+        "UPDATE enterprise_users SET token_hash=$1,issued_at=now(),activated_at=null,provider_receipt=null WHERE id=$2 AND NOT trial_48h AND active AND expires_at>now() AND issued_at<now()-interval '1 minute' RETURNING id",
         [digest, id],
       );
       if (!result.rowCount) throw Error("Rate limit");
@@ -37,13 +39,13 @@ export async function invite({
       if (
         (
           await c.query(
-            "select count(*)::int as n from enterprise_users where active and expires_at>now()",
+            "select count(*)::int as n from enterprise_users where active and (expires_at>now() or (trial_48h and activated_at is null))",
           )
         ).rows[0].n >= limit
       )
         throw Error("Account limit");
       await c.query(
-        "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at,email,entra_id) SELECT $1,$2,$3,$4,$5,expires,$6,$7 FROM enterprise_workspace",
+        "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at,email,entra_id,trial_48h) SELECT $1,$2,$3,$4,$5,CASE WHEN $8 THEN '-infinity'::timestamptz ELSE expires END,$6,$7,$8 FROM enterprise_workspace",
         [
           id,
           name,
@@ -52,6 +54,7 @@ export async function invite({
           agents,
           email || null,
           sso ? profile.entraId : null,
+          profile.trial === true,
         ],
       );
     }

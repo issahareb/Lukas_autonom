@@ -45,3 +45,15 @@ Bei **Ausgang unklar** vor einem erneuten Auftrag das Zielsystem prüfen lassen.
 ## Rundgang zur Abnahme
 
 Mit zwei persönlich berechtigten Testpersonen zunächst nur einer Person Dokumentzugriff geben. Dieselbe Datei mit beiden Konten suchen und den Download prüfen. Danach den Orchestrator mit einer Quellenfrage beauftragen und die Nachweise abgleichen. Eine Aufgabe mit Freigabe und einen abhängigen Folgeauftrag erstellen. Nach dem Export der Belege eine Person sperren und den Zugriff über ihren noch geöffneten Browser sowie den echten freigegebenen Chatkanal erneut prüfen. Keine echten Kontoänderungen bei Dritten vornehmen. Nur nach Zustimmung aufzeichnen.
+
+## Testzugänge und Gruppen
+
+Beim Einladen unter **Team** kann die Geschäftsführung im Codemodus einen persönlichen, wiederverwendbaren 48-Stunden-Testschlüssel für einen Mitarbeiter ohne E-Mail-Versand erstellen. Die Laufzeit beginnt bei der ersten Aktivierung und endet spätestens mit dem Workspace. Erneutes Anmelden verlängert sie nicht. Die Sitzung läuft weiterhin nach zwölf Stunden ab. Testzugänge nach Verwendung deaktivieren. Ablauf ist keine Datenlöschung.
+
+Unter **Cockpit → Agenten-Gruppenchat** zwei bis vier Wissensrollen in der gewünschten Reihenfolge wählen. Alle Rollen müssen für dasselbe Modell freigegeben sein. Die letzte Rolle fasst zusammen. Jede Runde startet ohne Einzelgespräche, jede Antwort belastet das Tageskontingent. Nur gemeinsam zugelassene Dokumente und Dateien werden durchsucht. Geteilte Beiträge können von allen gewählten Rollen verarbeitet werden.
+
+## Wartung
+
+Unter **Cockpit → System & Wartung** prüft die Geschäftsführung die Datenbank, die Warteschlange und die eingerichteten Verbindungen. Die Schnellprüfung braucht kein Modell. Für eine ausführlichere Erklärung steht bei lokaler Konfiguration die Schaltfläche **Mit lokaler KI erklären** bereit. Niemals Schlüssel eingeben. Die Antwort kann Fehler enthalten. Den jeweiligen Messwert und den Zeitpunkt kontrollieren.
+
+Bei einer Störung zuerst die Konfiguration, dann die einzelnen Prüfungen ansehen. **Zugriff prüfen** zeigt für eine konkrete Person und eine Rolle die Freigabe und bis zu 100 gemeinsame Dokumenttitel. Persönliche Dateiinhalte und Anmeldedaten bleiben ausgeblendet. In **Verbrauch & Monatslimits** kannst du neue Modellaufrufe pausieren. Vor jeder Änderung die angezeigte Wirkung prüfen und erst danach freigeben. Eine Freigabe gilt fünf Minuten und nur in dieser Sitzung. Sicherungsaufträge und die Grenzen der Wiederherstellung sind in [Wartung](WARTUNG.md) beschrieben.
