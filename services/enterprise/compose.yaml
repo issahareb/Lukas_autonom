@@ -20,7 +20,7 @@ services:
     image: lukas-enterprise:${ENTERPRISE_RELEASE:?required}
     env_file: .env
     environment:
-      DATABASE_URL: postgresql://postgres:${DB_PASSWORD:?required}@db/lukas
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD:?required}@db/${ENTERPRISE_DB_NAME:-lukas}
       ENTERPRISE_ISOLATED_DB: "true"
       PORT: "3000"
     depends_on:

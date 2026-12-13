@@ -47,3 +47,25 @@ ENTERPRISE_TEST_BACKUP=1 node services/enterprise/integration.mjs
 ```
 
 Der Standardlauf nutzt für die neue Gruppen- und Diagnoseprüfung einen lokalen Modell-Doppelgänger. Er prüft Schnittstelle, Kontext und Berechtigungen. Die Antwortqualität eines echten Modells, Teams, Slack und die Mac-Hardware benötigen separate Abnahmen. ENTERPRISE_TEST_MODEL=1 ist für die bereits dokumentierte lokale Qwen-Prüfung vorgesehen.
+
+## Mac mini mit Docker Compose aktualisieren
+
+Der Betreiber führt den Wechsel außerhalb der Webanwendung aus. Vorab die aktuelle und die freigegebene Zielversion lokal als lukas-enterprise mit vollständiger Commit-ID als Tag bereitstellen. Herkunft und Digest der Images separat prüfen. Die Versionsmarkierung im Image dient nur zur Zuordnung. Beide Images benötigen die in dieser Version verwendeten Datenbanktabellen. Node ab 22, Docker Compose, ein eindeutiges Projekt und eine private .env mit Dateimodus 600 sind erforderlich. Die aktuelle Version muss in ENTERPRISE_RELEASE stehen. Keine abweichenden Compose-Variablen im Terminal setzen.
+
+Vor jeder Wartung eine verschlüsselte Sicherung mit Wiederherstellungsprobe erstellen. Den externen Zugriff am Proxy sperren, die Warteschlange im Cockpit pausieren, laufende Aufträge abschließen und weitere Datenbankclients trennen. Platz für eine vollständige Kopie der Datenbank einplanen.
+
+Aus services/enterprise nach der Freigabe ausführen.
+
+```sh
+node release.mjs "$PROJEKT" "$FREIGEGEBENER_COMMIT"
+```
+
+Der Ablauf prüft die Images und den Zustand der Warteschlange. Er stoppt die Runtime, kopiert die Datenbank im PostgreSQL-Cluster und startet die Zielversion auf der Kopie. Nur bei erfolgreicher Prüfung von Version, Datenbank und Modellkonfiguration erfolgt die dauerhafte Umschaltung. Bei Fehlern versucht er die vorherige Kombination wieder zu starten. Bei Abbruch oder Stromausfall zuerst den Zustand von .env, Runtime und Datenbank abgleichen. Eine zurückgebliebene .release-lock erst nach dieser Prüfung entfernen.
+
+Für die reine Rückkehr zum vorherigen Code den ersten Befehl mit der alten Commit-ID ausführen. Für die Rückkehr zum vorherigen Datenstand ist eine separate ausdrückliche Freigabe erforderlich. Alle seither erstellten Daten fehlen danach im aktiven System. Beide ursprünglichen Datenbanken bleiben erhalten.
+
+```sh
+node release.mjs "$PROJEKT" "$VORHERIGER_COMMIT" --restore-previous-data
+```
+
+Bei abweichenden Berechtigungen, Aufträgen oder Sitzungen bricht die Wiederherstellung ab. In diesem Fall ist ein manueller Abgleich erforderlich. Externe Aktionen wie bereits gesendete Nachrichten bleiben bestehen. Nach jedem Wechsel Anmeldungen, Verbindungen und Modellantworten prüfen, dann erst die Warteschlange und den Proxy freigeben. Die Datenbankkopien im selben Volume sind kein Schutz vor Hardwareverlust. Die separate Sicherung und der Schutz der Schlüssel bleiben erforderlich.
