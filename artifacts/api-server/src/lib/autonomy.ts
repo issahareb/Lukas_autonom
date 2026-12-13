@@ -1,5 +1,5 @@
 import { routineFor, submitReview, startReviews, processReview } from "./autonomy-review";
-import { backgroundPaused, supervised } from "./background-pause";
+import { backgroundPaused, supervised, goalEventsOnly } from "./background-pause";
 import { db } from "@workspace/db";
 import { goalsTable, diaryTable, approvals } from "@workspace/db";
 import { eq, desc, and, gt, inArray } from "drizzle-orm";
@@ -195,8 +195,8 @@ Wichtig, damit das hier nicht zur Beschäftigungstherapie wird:
   return {text, reviewTask};
 }
 
-export async function runAutonomyCycle(): Promise<void> {
-  if (backgroundPaused()) return;
+export async function runAutonomyCycle(event = false): Promise<void> {
+  if (backgroundPaused() && !(event && goalEventsOnly())) return;
   /*
    * Erst nachsehen, ob es etwas zu tun gibt — das kostet vier kleine Abfragen
    * und kein Token. Ohne diese Frage lief alle 30 Minuten ein voller Lauf,
@@ -298,6 +298,16 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function startAutonomy(): void {
+  if (goalEventsOnly()) {
+    if (!endReviews) {
+      endReviews=startReviews(async () => (await mitSperre("autonomie",async () => {
+        await runAutonomyCycle(true);
+        return true;
+      }))===true);
+      logger.info("Goal events enabled, periodic autonomy remains off");
+    }
+    return;
+  }
   if (backgroundPaused()) {
     logger.info("startAutonomy: pausiert (LUKAS_BACKGROUND_PAUSED=true)");
     return;

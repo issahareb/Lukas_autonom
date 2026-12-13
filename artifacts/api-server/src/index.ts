@@ -1,3 +1,5 @@
+import {reviewProbe} from "./lib/review-probe";
+import {initReviews} from "./lib/autonomy-review";
 import { startVerbrauchsArchiv, stopVerbrauchsArchiv } from "./lib/verbrauch-archiv";
 import { startRueckrufe, stopRueckrufe } from "./lib/rueckrufe";
 import { inspectTelefonOwnerContact } from "./lib/telefon-owner";
@@ -36,6 +38,15 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
+if(process.env.LUKAS_SUPERVISION==="true" && process.env.LUKAS_GOAL_EVENTS_ONLY==="true"){
+  try{
+    await reviewProbe();
+    await initReviews();
+  } catch(e){
+    console.error("Goal release gate failed",e instanceof Error?e.name:"unknown");
+    process.exit(1);
+  }
+}
 const server = app.listen(port, (err) => {
   if (err) {
     logger.error({ err }, "Error listening on port");

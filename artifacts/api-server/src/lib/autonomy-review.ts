@@ -7,7 +7,11 @@ import {
   pickReviewer,
   remember,
 } from "./supervision";
-import { backgroundPaused, supervised } from "./background-pause";
+import {
+  backgroundPaused,
+  supervised,
+  goalEventsOnly,
+} from "./background-pause";
 import { budgetTor } from "./tagesbudget";
 import { logger } from "./logger";
 
@@ -71,7 +75,7 @@ export async function submitReview(
   if (!r.rowCount) throw Error("Episode already finalized");
 }
 export async function processReview() {
-  if (!supervised() || backgroundPaused()) return;
+  if (!supervised() || (backgroundPaused() && !goalEventsOnly())) return;
   // Never issue a second paid request after losing a worker mid-call.
   await q(`WITH stale AS (DELETE FROM lukas_review_queue WHERE claimed_at<now()-interval '2 minutes' OR created_at<now()-interval '24 hours' RETURNING episode)
  UPDATE lukas_episodes SET summary='Prüfung unterbrochen. Manuell abgleichen.' WHERE id IN (SELECT episode FROM stale)`);
@@ -159,7 +163,13 @@ export function startReviews(run: () => Promise<boolean>) {
     immediate: ReturnType<typeof setTimeout> | undefined;
   let release: (() => void) | undefined;
   const poll = async () => {
-    if (stopped || busy || backgroundPaused() || !supervised()) return;
+    if (
+      stopped ||
+      busy ||
+      (backgroundPaused() && !goalEventsOnly()) ||
+      !supervised()
+    )
+      return;
     busy = true;
     try {
       await processReview();
@@ -204,6 +214,7 @@ export function startReviews(run: () => Promise<boolean>) {
     });
     try {
       await c.query("LISTEN lukas_autonomy");
+      logger.info("Goal event worker listening");
       void poll();
     } catch {
       close();

@@ -29,3 +29,7 @@ node --import tsx scripts/check-supervision.mjs
 ```
 
 Der Test erstellt eine zufällig benannte Datenbank auf 127.0.0.1 und verwendet einen lokalen HTTP-Testserver. Er benötigt keine produktiven Schlüssel. Zusätzlich prüft npm run typecheck die bestehenden Regressionstests. Vor produktiver Aktivierung dieselben Aufgaben mit freigegebenen echten Modellen abnehmen.
+
+## Nur Ereignisse freigeben
+
+LUKAS_GOAL_EVENTS_ONLY=true und LUKAS_SUPERVISION=true aktivieren ausschließlich den ereignisgesteuerten Ziellauf einschließlich der Ergebnisprüfung auch bei aktiver Hintergrundpause. Die bisherige periodische Zielschleife bleibt in diesem Modus aus. Andere Dienste beachten unverändert LUKAS_BACKGROUND_PAUSED. Zum Beenden dieser Ausnahme LUKAS_GOAL_EVENTS_ONLY auf false setzen. Die erste Aktivierung testet vor dem Öffnen des HTTP-Ports eine synthetische Rechenaufgabe mit Luna, eine korrekte Antwort und eine absichtlich falsche Antwort mit Terra und Sol. Dafür müssen die beiden Prüfmodelle freigegeben sein. Die Testdaten für die Wiederverwendung einer bewerteten Routine bleiben in einer temporären Tabelle. Nach erfolgreicher Abnahme wird der Prüfstand in der Datenbank vermerkt.

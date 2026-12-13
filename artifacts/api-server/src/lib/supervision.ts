@@ -129,7 +129,7 @@ export async function checkDraft(input: {
     },
     allowFallback: false,
     tools: [],
-    maxTokens: 400,
+    maxTokens: 900,
     signal: AbortSignal.any([
       AbortSignal.timeout(45000),
       ...(input.signal ? [input.signal] : []),

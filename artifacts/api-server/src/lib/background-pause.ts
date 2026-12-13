@@ -7,3 +7,7 @@ export function backgroundPaused(): boolean {
 }
 
 export const supervised = () => process.env.LUKAS_SUPERVISION === "true";
+
+// An explicit event-only exception. Never affects unrelated workers or the old timer.
+export const goalEventsOnly = () =>
+  supervised() && process.env.LUKAS_GOAL_EVENTS_ONLY === "true";
