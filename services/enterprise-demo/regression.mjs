@@ -1,0 +1,316 @@
+// Integration fixture. Only a disposable, loopback Postgres database is permitted.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import crypto from "node:crypto";
+import http from "node:http";
+import pg from "pg";
+import { JSDOM } from "jsdom";
+import { readFileSync } from "node:fs";
+import { parseSkill } from "./workspace.mjs";
+const url = process.env.DATABASE_URL;
+assert.equal(new URL(url).hostname, "127.0.0.1");
+const pool = new pg.Pool({ connectionString: url });
+const q = (sql, args) => pool.query(sql, args);
+const ns = "qa_" + crypto.randomBytes(6).toString("hex");
+const db = new URL(url);
+db.searchParams.set("options", "-c search_path=" + ns + ",public");
+const uid = () => crypto.randomBytes(32).toString("hex");
+const secret = uid().slice(0, 32),
+  owner = uid();
+let child;
+const payloads = [];
+const provider = http.createServer(async (req, res) => {
+  let raw = "";
+  for await (const part of req) raw += part;
+  const p = JSON.parse(raw);
+  payloads.push(p);
+  const useTool =
+    raw.includes("lookup_fixture") && !raw.includes("function_call_output");
+  const output = useTool
+    ? [
+        {
+          type: "function_call",
+          name: p.tools[0].name,
+          arguments: '{"query":"polarlicht"}',
+          call_id: "fixture",
+        },
+      ]
+    : [
+        {
+          type: "message",
+          role: "assistant",
+          content: [
+            {
+              type: "output_text",
+              text: "fixture-" + payloads.length,
+              annotations: [],
+            },
+          ],
+        },
+      ];
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(
+    JSON.stringify({
+      id: "test",
+      object: "response",
+      model: p.model,
+      status: "completed",
+      output,
+      usage: { input_tokens: 15, output_tokens: 8, total_tokens: 23 },
+    }),
+  );
+});
+await new Promise((r) => provider.listen(0, "127.0.0.1", r));
+const base = "http://127.0.0.1:18087";
+async function request(path, data, key = owner, status = 200) {
+  const res = await fetch(base + path, {
+    method: data ? "POST" : "GET",
+    headers: {
+      authorization: "Bearer " + key,
+      "content-type": "application/json",
+    },
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  const j = await res.json();
+  assert.equal(res.status, status, path + " " + (j.error || ""));
+  return j;
+}
+const post = (path, p, key, status) => request("/api/" + path, p, key, status);
+const state = (k) => request("/api/state", null, k);
+const sha = (text) =>
+  "v0=" + crypto.createHmac("sha256", secret).update(text).digest("hex");
+async function slack(
+  team = "T123456",
+  user = "U123456",
+  text = "help",
+  bad = false,
+) {
+  const ts = String(Math.floor(Date.now() / 1000));
+  const body = new URLSearchParams({
+    team_id: team,
+    user_id: user,
+    api_app_id: "A123456",
+    command: "/lukas",
+    text,
+  }).toString();
+  return fetch(base + "/slack/commands", {
+    method: "POST",
+    headers: {
+      "x-slack-request-timestamp": ts,
+      "x-slack-signature": bad ? "bad" : sha("v0:" + ts + ":" + body),
+    },
+    body,
+  });
+}
+try {
+  assert.equal(
+    (await q("SELECT to_regclass('enterprise_users') AS existing")).rows[0]
+      .existing,
+    null,
+    "Use a clean fixture database",
+  );
+  await q("CREATE SCHEMA " + ns);
+  // Force all enterprise fixtures into the empty schema.
+  child = spawn(process.execPath, ["services/enterprise-demo/server.mjs"], {
+    stdio: ["ignore", "inherit", "inherit"],
+    env: {
+      PATH: process.env.PATH,
+      PORT: "18087",
+      ENTERPRISE_BIND_HOST: "127.0.0.1",
+      DATABASE_URL: db.href,
+      ENTERPRISE_ISOLATED_DB: "true",
+      ENTERPRISE_BOOTSTRAP_TOKEN: owner,
+      ENTERPRISE_PLUGIN_KEY: uid(),
+      ENTERPRISE_ALLOWED_MODELS:
+        "openai:gpt-4.1-mini,openai:gpt-4.1,openai:gpt-4.1-nano",
+      AI_INTEGRATIONS_OPENAI_API_KEY: "fixture",
+      AI_INTEGRATIONS_OPENAI_BASE_URL:
+        "http://127.0.0.1:" + provider.address().port + "/v1",
+    },
+  });
+  for (let i = 0; i < 80; i++) {
+    if (child.exitCode !== null) throw Error("Server failed");
+    try {
+      if ((await fetch(base + "/health")).ok) break;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  const start = await state();
+  assert.equal(start.user.role, "owner");
+  assert.equal(start.agents.length, 7);
+  const manifest = await (await fetch(base + "/slack-manifest.yaml")).text();
+  assert.match(manifest, /demo-production.up.railway.app\/slack\/commands/);
+  const agents = ["knowledge", "analyst", "writer"],
+    member = await post(
+      "users",
+      { name: "fixture", role: "employee", agents },
+      owner,
+      201,
+    );
+  const key = member.token;
+  assert.deepEqual((await state(key)).users, []);
+  const update = (patch = {}) =>
+    post("users/update", {
+      role: "employee",
+      id: member.id,
+      active: true,
+      agents,
+      slackId: "U123456",
+      ...patch,
+    });
+  await post(
+    "plugin",
+    {
+      action: "connect",
+      kind: "slack",
+      secret,
+      team: "T123456",
+      app: "A123456",
+    },
+    key,
+    403,
+  );
+  await post("plugin", {
+    action: "connect",
+    kind: "slack",
+    secret,
+    team: "T123456",
+    app: "A123456",
+  });
+  await update();
+  assert.equal((await slack(undefined, undefined, "help", true)).status, 401);
+  assert.equal((await slack("T000000")).status, 403);
+  assert.match((await (await slack()).json()).text, /knowledge/);
+  assert.equal((await (await slack()).json()).response_type, "ephemeral");
+  assert.ok((await state()).plugins.slack.verified);
+  assert.match(
+    (
+      await (
+        await slack(undefined, undefined, "gruppe mail,analyst Test")
+      ).json()
+    ).text,
+    /verweigert/,
+  );
+  assert.ok(!JSON.stringify(await state(key)).includes(secret));
+  assert.ok(
+    !(
+      await q("SELECT secret FROM " + ns + ".enterprise_plugins")
+    ).rows[0].secret.includes(secret),
+  );
+  console.log(
+    "PASS Slack manifest, signature, workspace, user scope, group denial, encrypted storage",
+  );
+  const doc = await post(
+    "docs",
+    {
+      title: "Polarlicht",
+      source: "fixture",
+      content: "polarlicht private fixture",
+      roles: [],
+    },
+    owner,
+    201,
+  );
+  assert.equal((await state(key)).docs.length, 0);
+  await post("run", { agent: "knowledge", query: "lookup_fixture" });
+  await post("run", { agent: "writer", query: "separate" });
+  await post("run", { agent: "knowledge", query: "employee-only" }, key);
+  const n = (await state()).history.length;
+  await post(
+    "docs",
+    { title: "new", source: "new", content: "unrelated", roles: [] },
+    owner,
+    201,
+  );
+  assert.equal((await state()).history.length, n);
+  await post("docs/delete", { id: doc.id });
+  assert.deepEqual(
+    (await state()).history.map((t) => t.agent),
+    ["writer", "writer"],
+  );
+  assert.equal((await state(key)).history.length, 2);
+  await post("run", { members: ["knowledge", "mail"], query: "no" }, key, 422);
+  await post("run", { members: ["writer", "writer"], query: "no" }, key, 422);
+  const r = await post(
+    "run",
+    { members: ["knowledge", "analyst"], query: "joint" },
+    key,
+  );
+  assert.deepEqual(
+    r.replies.map((t) => t.model),
+    ["gpt-4.1-mini", "gpt-4.1"],
+  );
+  assert.ok(JSON.stringify(payloads.at(-1)).includes(r.replies[0].answer));
+  assert.ok(!JSON.stringify(payloads.at(-1)).includes("employee-only"));
+  await update({ agents: ["knowledge", "writer"] });
+  assert.equal((await state(key)).history.length, 2);
+  assert.equal((await state()).history.length, 2);
+  console.log(
+    "PASS targeted document cleanup, isolated group, handover, revocation and model selection",
+  );
+  const raw = "---\nname: Prüfung\n---\nPrüfe Kennzahl XKQ.";
+  assert.equal(parseSkill(raw).name, "Prüfung");
+  await post("skill", { action: "install", raw, agent: "writer" }, key);
+  const skill = (await state(key)).skills[0];
+  assert.equal(skill.active, false);
+  await post("skill", { action: "enable", id: skill.id }, key);
+  await post("model", { agent: "writer", model: "openai:gpt-4.1-nano" }, key);
+  await post("run", { agent: "writer", query: "neuer text" }, key);
+  assert.equal(payloads.at(-1).model, "gpt-4.1-nano");
+  assert.match(JSON.stringify(payloads.at(-1)), /XKQ/);
+  assert.equal((await state()).skills.length, 0);
+  await post("skill", { action: "remove", id: skill.id }, key);
+  await post(
+    "plugin",
+    {
+      action: "connect",
+      kind: "mail",
+      host: "invalid",
+      login: "a@b",
+      secret: "fixture",
+    },
+    owner,
+    400,
+  );
+  const mcp = await post("run", { agent: "mcp", query: "lookup_fixture" });
+  assert.equal(mcp.toolCalls, 1);
+  assert.match(JSON.stringify(payloads.at(-1)), /records/);
+  assert.doesNotMatch(JSON.stringify(payloads.at(-1)), /Zugriff verweigert/);
+  await post("run", { agent: "mcp", query: "Test" }, key, 422);
+  await post("history/clear", {}, key);
+  assert.equal((await state(key)).history.length, 0);
+  assert.equal((await state()).history.length, 4);
+  await update({ active: false });
+  await request("/api/state", null, key, 401);
+  console.log(
+    "PASS skill installation, per-user preferences, connector gating, scoped reset",
+  );
+  const dom = new JSDOM(
+    readFileSync(new URL("./index.html", import.meta.url), "utf8"),
+    { url: base, runScripts: "outside-only", pretendToBeVisual: true },
+  );
+  const w = dom.window;
+  w.scrollTo = () => {};
+  const js = readFileSync(new URL("./workspace.js", import.meta.url), "utf8");
+  w.fixture = await state();
+  w.eval(js + "\nstate=window.fixture;render()");
+  const el = (id) => w.document.getElementById(id);
+  assert.equal(el("agentCards").children.length, 7);
+  el("group").click();
+  for (const k of ["Company Brain", "Analyse & Strategie"])
+    Array.from(el("agentCards").children)
+      .find((b) => b.textContent.includes(k))
+      .click();
+  assert.equal(el("send").disabled, false);
+  assert.equal(el("integrations").children.length, 5);
+  assert.equal(el("team").hidden, true);
+  w.document.querySelector('[data-jump="plugins"]').click();
+  assert.equal(el("plugins").hidden, false);
+  console.log("PASS rendered group picker, plugins and navigation");
+  w.close();
+} finally {
+  child?.kill();
+  provider.close();
+  await q("DROP SCHEMA IF EXISTS " + ns + " CASCADE");
+  await pool.end();
+}

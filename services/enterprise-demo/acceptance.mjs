@@ -40,8 +40,7 @@ try{
  const previous=(await q("SELECT results FROM enterprise_acceptance WHERE revision=$1",[marker])).rows[0];
  if(previous){console.log("[ENTERPRISE ACCEPTANCE] Already executed for "+marker);for(const r of previous.results)console.log("[ENTERPRISE ACCEPTANCE] "+JSON.stringify(r));}
  else{
-  // Boot real service in private loopback. Never run mutation tests on a workspace
-  // with existing customer history/accounts, because its policies intentionally clear history.
+  // Only for a disposable database. Do not execute automatically on deployment.
   await boot();
   await check("health_database",async()=>{const r=await call("/health");requireThat(r.status===200&&r.data.ok,"Health not ready");return r.data;});
   await check("unauthenticated_dashboard_api",async()=>{const r=await call("/api/state");requireThat(r.status===401,"Unauthenticated state was readable");return {http:r.status};});

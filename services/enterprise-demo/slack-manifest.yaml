@@ -9,7 +9,7 @@ features:
     - command: /lukas
       url: https://YOUR-DEMO-HOST/slack/commands
       description: Einen freigegebenen Agenten beauftragen
-      usage_hint: knowledge <Auftrag>
+      usage_hint: "help | knowledge <Frage> | gruppe knowledge,analyst <Auftrag>"
       should_escape: false
 oauth_config:
   scopes:
