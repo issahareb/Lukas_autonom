@@ -8,6 +8,13 @@ laufen darf.
 Dieses README beschreibt, was **da ist**. Was fehlt, steht unter
 [Aktuelle Grenzen](#aktuelle-grenzen) — mit derselben Sorgfalt.
 
+
+## Lizenz
+
+Der eigene Quellcode dieses Repositories steht unter der GNU Affero General Public License, Version 3.0 (nur diese Version). Siehe [LICENSE](LICENSE).
+
+Drittmaterial bleibt unter den jeweils dafür geltenden Bedingungen. Das mitgelieferte Manrope-Fontpaket steht unter der [SIL Open Font License 1.1](artifacts/lukas-ui/public/fonts/OFL-Manrope.txt). Namen, Logos und Medien werden durch die Lizenz des Quellcodes nicht neu lizenziert.
+
 ---
 
 ## Was ihn von einem Chatbot unterscheidet
