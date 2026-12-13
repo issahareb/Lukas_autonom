@@ -1,3 +1,8 @@
+import {
+  schema as supervisionSchema,
+  checkpoint,
+  hint,
+} from "./supervision.mjs";
 import { explain, probe } from "./diagnostics.mjs";
 import { checkCapacity, report, diagnose, change } from "./maintenance.mjs";
 import { formsFor, submitForm } from "./forms.mjs";
@@ -52,6 +57,7 @@ const safeEqual = (a, b) => {
 };
 const id = () => crypto.randomUUID();
 const q = (sql, args = []) => pool.query(sql, args);
+await q(supervisionSchema);
 const asUser = (r) =>
   r
     ? {
@@ -298,6 +304,7 @@ async function run(
     const profiles = (
       await q("select * from enterprise_agents where id=ANY($1)", [user.agents])
     ).rows;
+    const routine = job ? await hint(q, job) : "";
     const agents = {};
     for (const k of user.agents) {
       if (!Object.hasOwn(AGENTS, k)) continue;
@@ -310,6 +317,7 @@ async function run(
         rounds: p?.rounds,
         instruction: [
           AGENTS[k].instruction,
+          k === agent && routine,
           group &&
             (agent === group.members.at(-1)
               ? "Fasse die Ergebnisse der Gruppe knapp zusammen."
@@ -454,6 +462,7 @@ async function run(
           JSON.stringify(result.tokens),
         ],
       );
+      if (job) await checkpoint(c, job, runId, result);
       if (!job)
         await c.query(
           "INSERT INTO enterprise_history(user_id,agent,channel,role,body) VALUES($1,$2,$3,'user',$4),($1,$2,$3,'assistant',$5)",
@@ -500,6 +509,7 @@ function validRole(role) {
   return ["admin", "employee"].includes(role);
 }
 const worker = queue({
+  limits,
   q,
   transaction,
   run,
@@ -1313,6 +1323,9 @@ setInterval(() => {
   q(
     "DELETE FROM enterprise_changes WHERE applied IS NULL AND expires<=now()",
   ).catch(() => {});
+  q(
+    "DELETE FROM enterprise_checkpoints WHERE created_at<now()-interval '1 day' OR job IN (SELECT id FROM enterprise_jobs WHERE state NOT IN ('queued','running','retry_at','paused'))",
+  ).catch(() => {});
   q("DELETE FROM enterprise_sessions WHERE expires<=now()").catch(() => {});
   q(
     "DELETE FROM enterprise_slack_receipts WHERE created_at<now()-interval '24 hours'",
@@ -1333,3 +1346,18 @@ server.listen(
   Number(process.env.PORT || 8080),
   process.env.ENTERPRISE_BIND_HOST || "0.0.0.0",
 );
+
+// Wake independent replicas after commit. Polling still catches scheduled
+// deadlines and missed notifications while a connection is down.
+const listener = new pg.Client({
+  connectionString: process.env.DATABASE_URL,
+  keepAlive: true,
+});
+listener.on("error", () =>
+  console.warn("Job notifications disconnected, polling continues"),
+);
+listener.on("notification", () => void worker.wake());
+listener
+  .connect()
+  .then(() => listener.query("LISTEN lukas_jobs"))
+  .catch(() => console.warn("Job notifications unavailable"));

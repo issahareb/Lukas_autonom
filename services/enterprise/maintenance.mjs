@@ -42,6 +42,17 @@ export async function report(q, info) {
  ${sumWhen("created_at<now()-interval '24 hours' AND created_at>=now()-interval '48 hours'")} AS previous,
  ${sumWhen("created_at>=" + month)} AS monthly
  FROM enterprise_steps WHERE status='received' AND created_at>=least(${month},now()-interval '48 hours') GROUP BY agent,operation ORDER BY today DESC`);
+  const {
+    rows: [reviews],
+  } = await q(`SELECT count(*)::int AS total,
+    count(*) FILTER(WHERE passed)::int AS accepted,
+    count(*) FILTER(WHERE NOT passed)::int AS rejected,
+    coalesce(sum(tokens),0) AS tokens FROM lukas_review_log WHERE created_at>now()-interval '30 days'`);
+  const {
+    rows: [risk],
+  } = await q(
+    "SELECT count(*)::int AS uncertain FROM enterprise_jobs WHERE state='uncertain'",
+  );
   const { rows: caps } = await q(
     "SELECT agent,tokens FROM enterprise_caps ORDER BY agent",
   );
@@ -59,6 +70,12 @@ export async function report(q, info) {
   );
   return {
     checked: new Date(),
+    reviews: {
+      ...reviews,
+      ...risk,
+      enabled: process.env.ENTERPRISE_SUPERVISION === "true",
+      configured: !!process.env.ENTERPRISE_REVIEW_MODELS?.trim(),
+    },
     release: info.release,
     configured: { ...info.connections, slack: info.slack },
     models: info.models,

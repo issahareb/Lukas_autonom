@@ -24,15 +24,26 @@ const mock =
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
-            model: "qwen",
+            model: payload.model,
             choices: [
               {
                 finish_reason: "stop",
                 message: {
                   role: "assistant",
-                  content: body.includes("Erster Beitrag")
-                    ? "Zweiter Beitrag"
-                    : "Erster Beitrag",
+                  content:
+                    payload.model === "qa-review"
+                      ? body.includes("QA-Invalid")
+                        ? "invalid"
+                        : JSON.stringify({
+                            pass: !body.includes("QA-Reject"),
+                            reason: body.includes("QA-Reject")
+                              ? "unsupported"
+                              : "ok",
+                            routine: ["scope", "outcome"],
+                          })
+                      : body.includes("Erster Beitrag")
+                        ? "Zweiter Beitrag"
+                        : "Erster Beitrag",
                 },
               },
             ],
@@ -73,6 +84,13 @@ async function create(port) {
       : {}),
     NODE_ENV: "production",
   };
+  if (port === 18115 && mock)
+    Object.assign(env, {
+      ENTERPRISE_SUPERVISION: "true",
+      ENTERPRISE_ALLOWED_MODELS: "local:qwen,local:qa-review",
+      ENTERPRISE_REVIEW_MODELS: "local:qa-review",
+      ENTERPRISE_USER_RUNS: "18",
+    });
   const client = new pg.Client({ connectionString: u.href });
   const instance = { db, client, env, origin: "http://127.0.0.1:" + port };
   servers.push(instance);
@@ -1082,6 +1100,87 @@ try {
     (await request(b, "activate", { code: b.env.ENTERPRISE_BOOTSTRAP_TOKEN }))
       .status === 403,
   );
+  if (mock) {
+    const v = await create(18115);
+    const { cookie: token } = await request(v, "activate", {
+      code: v.env.ENTERPRISE_BOOTSTRAP_TOKEN,
+    });
+    assert(token);
+    const api = (path, body) => request(v, path, body, token);
+    const waitJob = async (id) => {
+      for (let i = 0; i < 130; i++) {
+        const j = (await api("state")).data.jobs.find((r) => r.id === id);
+        if (!["queued", "running"].includes(j.state)) return j;
+        await delay(120);
+      }
+      throw Error("worker timed out");
+    };
+    const enqueue = async (p) => {
+      const r = await api("jobs", {
+        agent: "knowledge",
+        query: "Vergleich QA",
+        ...p,
+      });
+      assert.equal(r.status, 202);
+      return waitJob(r.data.id);
+    };
+    const success = await enqueue({});
+    check(
+      "independent reviewed job",
+      success.state === "completed" &&
+        success.result === "Erster Beitrag" &&
+        seen.at(-1).model === "qa-review" &&
+        !seen.at(-1).tools,
+    );
+    const rejected = await enqueue({ query: "Vergleich QA-Reject" });
+    check(
+      "negative review suppresses content",
+      rejected.state === "blocked" &&
+        !rejected.result.includes("Erster Beitrag"),
+    );
+    const missing = await enqueue({ criterion: "source" });
+    check(
+      "missing source suppresses content",
+      missing.state === "blocked" && !missing.result.includes("Erster Beitrag"),
+    );
+    const fail = await enqueue({ query: "Vergleich QA-Invalid" });
+    check(
+      "invalid grade cannot pass",
+      fail.state === "uncertain" && !fail.result,
+    );
+    const summary = (await api("system/status")).data.reviews;
+    check(
+      "review dashboard reports valid decisions",
+      summary.enabled &&
+        summary.accepted === 1 &&
+        summary.rejected === 1 &&
+        summary.uncertain === 1,
+    );
+    const count = seen.length;
+    const db = v.client;
+    await db.query(
+      "UPDATE enterprise_jobs SET state='running',result=null,lease=now()-interval '2 minutes' WHERE id IN ($1,$2)",
+      [success.id, fail.id],
+    );
+    await db.query("SELECT pg_notify('lukas_jobs','wake')");
+    const resumed = await waitJob(success.id);
+    const unknown = await waitJob(fail.id);
+    check(
+      "resumes verified checkpoint without replay",
+      resumed.state === "completed" &&
+        resumed.result === success.result &&
+        seen.length === count,
+    );
+    check("uncertain review not repeated", unknown.state === "uncertain");
+    check(
+      "reviewers are metered",
+      (
+        await db.query(
+          "SELECT count(*)::int AS n FROM enterprise_steps WHERE operation='local:qa-review' AND usage IS NOT NULL",
+        )
+      ).rows[0].n === 3,
+    );
+  }
   console.log("Passed", passed);
 } finally {
   mock?.close();

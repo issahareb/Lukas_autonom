@@ -1,3 +1,4 @@
+import { enabled, required, supervise, transition } from "./supervision.mjs";
 import { replyTeams } from "./teams.mjs";
 import {
   randomUUID,
@@ -34,6 +35,7 @@ function open(id, encoded) {
   return Buffer.concat([c.update(b.subarray(12, -16)), c.final()]).toString();
 }
 export function queue({
+  limits,
   q,
   transaction,
   run,
@@ -179,6 +181,7 @@ export function queue({
           digest,
           id,
         ]);
+      await c.query("SELECT pg_notify('lukas_jobs','wake')");
       return id;
     });
   }
@@ -217,6 +220,10 @@ export function queue({
     await q(
       "UPDATE enterprise_jobs SET state='queued' WHERE state='retry_at' AND due<=now()",
     );
+    // A committed draft is resumable. An ambiguous model call or delivery is not.
+    await q(
+      "UPDATE enterprise_jobs j SET state='queued',lease=null WHERE state='running' AND lease<=now() AND attempts<4 AND EXISTS(SELECT FROM enterprise_checkpoints c WHERE c.job=j.id AND c.run_id=j.run_id AND c.phase IN ('ready','approved','blocked'))",
+    );
     // Never replay potentially billed work or an ambiguous external delivery.
     await q(
       "UPDATE enterprise_jobs SET state=CASE WHEN run_id IS NULL AND attempts<4 THEN 'retry_at' ELSE 'uncertain' END, due=now()+interval '30 seconds', last_error='lease_expired',callback=CASE WHEN run_id IS NULL AND attempts<4 THEN callback ELSE null END WHERE state='running' AND lease<=now()",
@@ -247,14 +254,24 @@ export function queue({
     );
     try {
       const user = await getUser(job.user_id);
-      const answer = await run(
-        user,
-        job.agent,
-        job.query,
-        job.model,
-        job.channel,
-        job,
-      );
+      if (
+        !allowed(user, job.agent) ||
+        !(await workspace()) ||
+        (await policy(job.user_id)) !== job.version
+      )
+        throw Error("Revoked");
+      const saved = job.run_id
+        ? (
+            await q(
+              "SELECT draft,phase FROM enterprise_checkpoints WHERE job=$1 AND run_id=$2 AND phase IN ('ready','approved','blocked')",
+              [job.id, job.run_id],
+            )
+          ).rows[0]
+        : null;
+      if (job.run_id && !saved) throw Error("Unsafe replay");
+      const answer =
+        saved?.draft ??
+        (await run(user, job.agent, job.query, job.model, job.channel, job));
       if (
         !allowed(await getUser(job.user_id), job.agent) ||
         (await policy(job.user_id)) !== job.version ||
@@ -285,7 +302,30 @@ export function queue({
               );
         if (!evidence.rowCount) status = "blocked";
       }
-      if (job.callback) {
+      if (status === "completed") {
+        if (saved?.phase === "blocked") status = "blocked";
+        else if (saved?.phase !== "approved") {
+          if (enabled && required(job)) {
+            if (
+              !(await supervise(
+                { q, transaction, models, limits, workspace },
+                job,
+                answer,
+              ))
+            )
+              status = "blocked";
+          } else await transition(q, job, "ready", "approved");
+        }
+      }
+      const output =
+        status === "completed"
+          ? answer.answer
+          : status === "blocked"
+            ? "Ergebnis gesperrt. Bitte Nachweise und Freigaben prüfen."
+            : "Auftrag fehlgeschlagen.";
+      if (job.callback && status === "completed") {
+        if (!(await workspace())) throw Error("Workspace expired");
+        await transition(q, job, "approved", "sending");
         if (
           !(
             await q(
@@ -295,7 +335,7 @@ export function queue({
           ).rowCount
         )
           throw Error("Expired");
-        const text = String(answer.error ?? answer.answer)
+        const text = String(output)
           .replaceAll("&", "&amp;")
           .replaceAll("<", "&lt;")
           .replaceAll(">", "&gt;")
@@ -321,18 +361,12 @@ export function queue({
       await q(
         `WITH done AS (
     UPDATE enterprise_jobs SET state=$2,result=$3,callback=null
-    WHERE id=$1 AND attempts=$5 AND state='running' AND lease>now() AND version=(SELECT policy_version FROM enterprise_users WHERE id=enterprise_jobs.user_id) RETURNING *)
+    WHERE id=$1 AND attempts=$5 AND state='running' AND lease>now() AND (deadline IS NULL OR deadline>now()) AND version=(SELECT policy_version FROM enterprise_users WHERE id=enterprise_jobs.user_id AND active AND expires_at>now()) RETURNING *)
     INSERT INTO enterprise_jobs(id,user_id,agent,query,channel,version,model,due,deadline,priority,state,repeat_minutes,criterion)
     SELECT $4,user_id,agent,query,channel,version,model,now()+make_interval(mins=>repeat_minutes),deadline,priority,CASE WHEN approval_at IS NULL THEN 'queued' ELSE 'waiting_approval' END,repeat_minutes,criterion
     FROM done WHERE state='completed' AND repeat_minutes IS NOT NULL AND
     (deadline IS NULL OR deadline>now()+make_interval(mins=>repeat_minutes))`,
-        [
-          job.id,
-          status,
-          answer.error ?? answer.answer,
-          randomUUID(),
-          job.attempts,
-        ],
+        [job.id, status, output, randomUUID(), job.attempts],
       );
     } catch {
       await q(

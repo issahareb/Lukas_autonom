@@ -215,6 +215,35 @@ export function SystemPanel({ state, api, load }) {
                 {answer}
               </p>
             )}
+            {data.reviews && (
+              <>
+                <h3>Unabhängige Ergebnisprüfung</h3>
+                <div className="entry">
+                  <strong>
+                    {!data.reviews.enabled
+                      ? "Deaktiviert"
+                      : !data.reviews.configured
+                        ? "Prüfmodell fehlt"
+                        : "Für komplexe Warteschlangenaufträge aktiviert"}
+                  </strong>
+                  <p>
+                    Letzte 30 Tage · {fmt(data.reviews.accepted)} angenommen ·{" "}
+                    {fmt(data.reviews.rejected)} abgelehnt
+                  </p>
+                  <p className="small">
+                    {fmt(data.reviews.tokens)} Tokens für abgeschlossene
+                    Prüfungen. Abgebrochene Modellanfragen können zusätzliche
+                    Kosten verursachen.
+                  </p>
+                  {data.reviews.uncertain > 0 && (
+                    <p role="status">
+                      {fmt(data.reviews.uncertain)} Aufträge mit unklarem
+                      Ausgang. Vor erneutem Start den bisherigen Verlauf prüfen.
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
             <h3>Verbrauch & Monatslimits</h3>
             <p className="small">
               Gemessene Ein- und Ausgabetokens der letzten 24 Stunden im

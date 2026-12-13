@@ -14,6 +14,10 @@ export async function invalidate(c, ids) {
     "DELETE FROM enterprise_run_sources WHERE run_id IN (SELECT id FROM enterprise_runs WHERE user_id=ANY($1))",
     [ids],
   );
+  await c.query(
+    "DELETE FROM enterprise_checkpoints WHERE job IN (SELECT id FROM enterprise_jobs WHERE user_id=ANY($1))",
+    [ids],
+  );
   await c.query("DELETE FROM enterprise_history WHERE user_id=ANY($1)", [ids]);
   await c.query("DELETE FROM enterprise_artifacts WHERE user_id=ANY($1)", [
     ids,
