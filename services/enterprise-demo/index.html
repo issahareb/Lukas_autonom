@@ -1217,8 +1217,8 @@
         <section id="team" hidden>
           <h2>Team & Berechtigungen</h2>
           <p class="notice">
-            Einzelne Testkonten mit maximal 14 Tagen Laufzeit. Rechte und
-            Slack-Identitäten werden serverseitig kontrolliert.
+            Wähle die Laufzeit je Testkonto. Rechte und Slack-Identitäten werden
+            serverseitig kontrolliert.
           </p>
           <div id="people" class="list"></div>
           <h3 style="margin-top: 24px">Mitarbeiter einladen</h3>
@@ -1231,6 +1231,11 @@
             </select>
           </div>
           <div id="newGrants"></div>
+          <label for="trialTerm">Laufzeit</label>
+          <select id="trialTerm">
+            <option value="48">48 Stunden ab erster Anmeldung</option>
+            <option value="14">14 Tage ab Erstellung</option>
+          </select>
           <button id="invite">Testkonto anlegen</button>
           <pre id="tokenOut"></pre>
           <p class="small">

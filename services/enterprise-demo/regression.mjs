@@ -16,7 +16,8 @@ const db = new URL(url);
 db.searchParams.set("options", "-c search_path=" + ns + ",public");
 const uid = () => crypto.randomBytes(32).toString("hex");
 const secret = uid().slice(0, 32),
-  owner = uid();
+  owner = uid(),
+  trialKey = uid();
 let child;
 const payloads = [];
 const provider = http.createServer(async (req, res) => {
@@ -120,6 +121,10 @@ try {
       DATABASE_URL: db.href,
       ENTERPRISE_ISOLATED_DB: "true",
       ENTERPRISE_BOOTSTRAP_TOKEN: owner,
+      ENTERPRISE_TRIAL_SHA256: crypto
+        .createHash("sha256")
+        .update(trialKey)
+        .digest("hex"),
       ENTERPRISE_PLUGIN_KEY: uid(),
       ENTERPRISE_ALLOWED_MODELS:
         "openai:gpt-4.1-mini,openai:gpt-4.1,openai:gpt-4.1-nano",
@@ -138,6 +143,45 @@ try {
   const start = await state();
   assert.equal(start.user.role, "owner");
   assert.equal(start.agents.length, 7);
+  const demo = start.users.find((x) => x.trial_48h);
+  assert.equal(demo.role, "employee");
+  assert.equal(demo.activated_at, null);
+  await post("history/clear", {}, trialKey, 401);
+  await request("/api/state", null, uid(), 401);
+  assert.equal(
+    (await state()).users.find((x) => x.trial_48h).activated_at,
+    null,
+  );
+  const logins = await Promise.all(
+    Array.from({ length: 6 }, () => state(trialKey)),
+  );
+  assert.equal(new Set(logins.map((x) => x.user.expiresAt)).size, 1);
+  const guest = logins[0].user;
+  assert.equal(
+    Date.parse(guest.expiresAt) - Date.parse(guest.activatedAt),
+    48 * 3600000,
+  );
+  assert.equal((await state(trialKey)).user.expiresAt, guest.expiresAt);
+  assert.equal(logins[0].users.length, 0);
+  await post("users", {}, trialKey, 403);
+  await q(
+    "UPDATE " +
+      ns +
+      ".enterprise_users SET activated_at=now()-interval '49 hours',expires_at=now()-interval '1 hour' WHERE id=$1",
+    [demo.id],
+  );
+  await request("/api/state", null, trialKey, 401);
+  await post("run", { agent: "writer", query: "Test" }, trialKey, 401);
+  const guest2 = await post(
+    "users",
+    { name: "48h", role: "employee", agents: ["writer"], trial48h: true },
+    owner,
+    201,
+  );
+  assert.equal((await state(guest2.token)).user.trial, true);
+  console.log(
+    "PASS pending trial, concurrent first login, fixed 48h, no renewal, expiration and role boundaries",
+  );
   const manifest = await (await fetch(base + "/slack-manifest.yaml")).text();
   assert.match(manifest, /demo-production.up.railway.app\/slack\/commands/);
   const agents = ["knowledge", "analyst", "writer"],

@@ -64,7 +64,14 @@ function formatUsage(u) {
 }
 function render() {
   const owner = state.user.role === "owner";
-  $("identity").textContent = state.user.name + " · " + state.user.role;
+  $("identity").textContent =
+    state.user.name +
+    " · " +
+    state.user.role +
+    (state.user.trial
+      ? " · Testzugang bis " +
+        new Date(state.user.expiresAt).toLocaleString("de-DE")
+      : "");
   $("teamNav").hidden = !owner;
   $("upload").hidden = !owner;
   empty($("stats"));
@@ -156,6 +163,15 @@ function render() {
     for (const u of state.users) {
       if (u.id !== "owner") check($("docUsers"), u.id, u.name, false);
       const row = entry($("people"), u.name, u.id + " · " + u.role);
+      if (u.trial_48h)
+        add(
+          row,
+          "div",
+          u.activated_at
+            ? "Testzugang bis " + new Date(u.expires_at).toLocaleString("de-DE")
+            : "48 Stunden ab erster Anmeldung · noch nicht gestartet",
+          "small",
+        );
       const roles = el("select");
       for (const v of u.id === "owner" ? ["owner"] : ["admin", "employee"]) {
         const o = add(roles, "option", v);
@@ -197,6 +213,7 @@ $("invite").onclick = () =>
   act(async () => {
     const r = await api("/api/users", {
       name: $("personName").value,
+      trial48h: $("trialTerm").value === "48",
       role: $("personRole").value,
       agents: selected($("newGrants")),
     });

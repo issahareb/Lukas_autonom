@@ -57,6 +57,9 @@ const asUser = (r) =>
         active: r.active,
         agents: r.agents,
         slackId: r.slack_id,
+        trial: r.trial_48h,
+        activatedAt: r.activated_at,
+        expiresAt: r.expires_at,
       }
     : null;
 await q(
@@ -88,19 +91,48 @@ await q(
   "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at) VALUES('owner','Geschäftsführung','owner',$1,$2,now()+interval '14 days') ON CONFLICT(id) DO UPDATE SET token_hash=EXCLUDED.token_hash, agents=EXCLUDED.agents, expires_at=CASE WHEN enterprise_users.token_hash<>EXCLUDED.token_hash THEN EXCLUDED.expires_at ELSE enterprise_users.expires_at END",
   [hash(bootstrap), AGENT_IDS],
 );
+// A pending invitation is already expired for all standard authorization
+// checks. Only a successful browser sign-in may start its non-renewable term.
+await q(
+  "ALTER TABLE enterprise_users ADD COLUMN IF NOT EXISTS trial_48h boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS activated_at timestamptz",
+);
+const inviteHash = process.env.ENTERPRISE_TRIAL_SHA256;
+if (inviteHash) {
+  if (!/^[a-f0-9]{64}$/.test(inviteHash)) throw Error("Invalid trial digest");
+  const guestName = (process.env.ENTERPRISE_TRIAL_NAME || "Gast")
+    .trim()
+    .slice(0, 80);
+  const invite = await q(
+    "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at,trial_48h) VALUES($1,$2,'employee',$3,$4,'-infinity',true) ON CONFLICT(token_hash) DO NOTHING",
+    [id(), guestName, inviteHash, AGENT_IDS],
+  );
+  const check = (
+    await q(
+      "SELECT active,trial_48h,activated_at,role FROM enterprise_users WHERE token_hash=$1",
+      [inviteHash],
+    )
+  ).rows[0];
+  if (!check?.trial_48h) throw Error("Invalid trial account");
+  console.log(
+    "Enterprise trial",
+    invite.rowCount ? "created" : "retained",
+    check.role,
+    !check.active ? "disabled" : check.activated_at ? "redeemed" : "pending",
+  );
+}
 const audit = (user, agent, event) =>
   q("INSERT INTO enterprise_events(user_id,agent,event) VALUES($1,$2,$3)", [
     user?.id ?? null,
     String(agent ?? "").slice(0, 60),
     event,
   ]);
-const tokenAuth = async (req) => {
+const tokenAuth = async (req, login) => {
   const t = req.headers.authorization;
   if (typeof t !== "string" || !/^Bearer [A-Za-z0-9_-]{32,160}$/.test(t))
     return null;
   const { rows } = await q(
-    "SELECT * FROM enterprise_users WHERE token_hash=$1 AND active AND expires_at>now()",
-    [hash(t.slice(7))],
+    "SELECT * FROM enterprise_users WHERE token_hash=$1 AND active AND (expires_at>now() OR ($2 AND trial_48h AND activated_at IS NULL))",
+    [hash(t.slice(7)), login],
   );
   return asUser(rows[0]);
 };
@@ -465,11 +497,12 @@ async function putDoc(c, p) {
   const users = Array.isArray(p.userIds)
     ? [...new Set(p.userIds.map(String))].slice(0, 11)
     : [];
+  const proposedId = id();
   const {
     rows: [d],
   } = await c.query(
     "INSERT INTO enterprise_docs(id,title,source,roles,user_ids) VALUES($1,$2,$3,$4,$5) ON CONFLICT(source) DO UPDATE SET title=EXCLUDED.title,roles=EXCLUDED.roles,user_ids=EXCLUDED.user_ids RETURNING id",
-    [id(), p.title, p.source, [...new Set(["owner", ...p.roles])], users],
+    [proposedId, p.title, p.source, [...new Set(["owner", ...p.roles])], users],
   );
   await c.query("DELETE FROM enterprise_chunks WHERE doc_id=$1", [d.id]);
   const clean = p.content.replace(/\u0000/g, "");
@@ -479,7 +512,7 @@ async function putDoc(c, p) {
       clean.slice(i, i + 1800),
     ]);
   }
-  await invalidate(c, { document: d.id });
+  if (d.id !== proposedId) await invalidate(c, { document: d.id });
   return d.id;
 }
 if (process.env.ENTERPRISE_PUBLIC_REFERENCES === "true") {
@@ -671,7 +704,10 @@ const server = http.createServer(async (req, res) => {
       }
       return;
     }
-    const user = await tokenAuth(req);
+    let user = await tokenAuth(
+      req,
+      path === "/api/state" && req.method === "GET",
+    );
     if (!user) return json(res, 401, { error: "Anmeldung erforderlich" });
     if (
       ["/api/model", "/api/plugin", "/api/skill"].includes(path) &&
@@ -696,7 +732,7 @@ const server = http.createServer(async (req, res) => {
       const users = own
         ? (
             await q(
-              "SELECT id,name,role,agents,active,slack_id,expires_at FROM enterprise_users ORDER BY name",
+              "SELECT id,name,role,agents,active,slack_id,expires_at,trial_48h,activated_at FROM enterprise_users ORDER BY name",
             )
           ).rows
         : [];
@@ -706,6 +742,16 @@ const server = http.createServer(async (req, res) => {
           [own, user.id],
         )
       ).rows;
+      if (user.trial && !user.activatedAt) {
+        // Compare-and-set. Concurrent logins see the same deadline, even
+        // across replicas. Renewals and reactivation never change the clock.
+        const first = await q(
+          "UPDATE enterprise_users SET activated_at=statement_timestamp(),expires_at=statement_timestamp()+interval '48 hours' WHERE id=$1 AND active AND trial_48h AND activated_at IS NULL RETURNING *",
+          [user.id],
+        );
+        user = asUser(first.rows[0]) || (await getUser(user.id));
+        if (!user) return json(res, 401, { error: "Anmeldung erforderlich" });
+      }
       return json(res, 200, {
         user,
         agents: user.agents.map((x) => ({ id: x, ...AGENTS[x] })),
@@ -753,13 +799,20 @@ const server = http.createServer(async (req, res) => {
         await c.query("SELECT pg_advisory_xact_lock(7162038)");
         const n = (
           await c.query(
-            "SELECT count(*)::int AS n FROM enterprise_users WHERE active AND expires_at>now()",
+            "SELECT count(*)::int AS n FROM enterprise_users WHERE active AND (expires_at>now() OR (trial_48h AND activated_at IS NULL))",
           )
         ).rows[0].n;
         if (n >= 11) throw Error("Account limit");
         await c.query(
-          "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '14 days')",
-          [uid, p.name.trim(), p.role, hash(token), agents],
+          "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at,trial_48h) VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN '-infinity'::timestamptz ELSE now()+interval '14 days' END,$6)",
+          [
+            uid,
+            p.name.trim(),
+            p.role,
+            hash(token),
+            agents,
+            p.trial48h === true,
+          ],
         );
       });
       await audit(user, "admin", "user_created");
