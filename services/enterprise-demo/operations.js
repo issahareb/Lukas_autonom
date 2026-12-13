@@ -1,7 +1,7 @@
 async function openOperations() {
   const box = $("maintenance");
   box.replaceChildren();
-  const { flows, system: s } = await api("/api/operations");
+  const { latest, flows, system: s } = await api("/api/operations");
   const grid = add(box, "div", undefined, "grid");
   entry(grid, "Agent Runtime", s.runtime + " · " + s.release);
   entry(grid, "PostgreSQL", s.postgres);
@@ -82,7 +82,7 @@ async function openOperations() {
   add(
     builder,
     "p",
-    "Wähle zwei bis vier Agenten. Jeder erhält die vorherigen Ergebnisse. Jeder Schritt zählt als Auftrag.",
+    "Wähle zwei bis vier Agenten. Jeder erhält die vorherigen Ergebnisse. Jeder Schritt und die unabhängige Prüfung zählen je als Auftrag. Die ausgewählten Modelle erhalten die bisherigen Beiträge. Ein anderes enthaltenes OpenAI-Modell erhält für die Prüfung Auftrag, Antworten und Quellenbelege.",
     "small",
   );
   const name = add(builder, "input");
@@ -139,6 +139,26 @@ async function openOperations() {
   const output = add(builder, "div", undefined, "entry");
   output.setAttribute("role", "status");
   output.hidden = true;
+  async function watch(r) {
+    output.hidden = false;
+    for (let i = 0; i < 240 && ["pending", "busy"].includes(r.state); i++) {
+      output.textContent =
+        "Abgeschlossen · " +
+        (r.step || 0) +
+        " Schritte. " +
+        (r.total === r.step ? "Ergebnis wird geprüft …" : "Agenten arbeiten …");
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      if (!output.isConnected || !token) return;
+      r = await api("/api/flows", { action: "status", id: r.id });
+    }
+    output.textContent = r.answer
+      ? "Geprüft mit " + r.reviewer + "\n\n" + r.answer
+      : r.error || "Noch in Bearbeitung. Öffne den Bereich später erneut.";
+  }
+  if (latest)
+    void watch(latest).catch((e) => {
+      output.textContent = e.message;
+    });
   const saved = add(builder, "div", undefined, "list");
   const save = async () => {
     const n = name.value.trim();
@@ -169,7 +189,7 @@ async function openOperations() {
         name: n,
         query: query.value,
       });
-      output.textContent = r.answer;
+      await watch(r);
       await load();
     } catch (e) {
       output.textContent = e.message;

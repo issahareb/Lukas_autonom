@@ -63,11 +63,17 @@ export function preferences(models, rows) {
   return Object.fromEntries(
     AGENT_IDS.map((k) => {
       const configured = rows.find((x) => x.agent === k)?.model;
-      return [k, models.includes(configured) ? configured : "auto"];
+      return [
+        k,
+        configured?.startsWith("own:") || models.includes(configured)
+          ? configured
+          : "auto",
+      ];
     }),
   );
 }
 export function workspace({
+  registry,
   q,
   transaction,
   audit,
@@ -78,7 +84,7 @@ export function workspace({
 }) {
   const prefs = async (uid) =>
     preferences(
-      models,
+      await registry.choices(uid),
       (
         await q(
           "SELECT agent,model FROM enterprise_preferences WHERE user_id=$1",
@@ -110,6 +116,8 @@ export function workspace({
     const allowed = user.agents;
     return {
       settings,
+      models: await registry.choices(user.id),
+      modelCatalog: await registry.view(user),
       skills: list.filter((s) => allowed.includes(s.agent)),
       plugins: connections,
       usage: usage.rows[0],
@@ -250,7 +258,11 @@ export function workspace({
       } else return reject("Unbekannte Aktion.");
       await audit(user, "skill", "skill_" + p.action);
     } else if (path === "/api/model") {
-      if (!granted(agent) || (p.model !== "auto" && !models.includes(p.model)))
+      if (
+        !granted(agent) ||
+        (p.model !== "auto" &&
+          !(await registry.choices(user.id)).includes(p.model))
+      )
         return reject("Modell oder Agent nicht freigegeben.", 403);
       await q(
         "INSERT INTO enterprise_preferences VALUES($1,$2,$3) ON CONFLICT(user_id,agent) DO UPDATE SET model=EXCLUDED.model",

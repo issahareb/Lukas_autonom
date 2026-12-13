@@ -15,3 +15,11 @@ Bei einem Fehler nach der Umschaltung im Railway-Dienst der Demo das letzte erfo
 ## Teams einrichten
 
 Einen Azure Bot für genau einen Tenant mit der Route /api/teams/messages registrieren. ENTERPRISE_ENTRA_TENANT, ENTERPRISE_BOT_CLIENT und ENTERPRISE_BOT_SECRET im Hosting hinterlegen. ENTERPRISE_TEAMS_USERS enthält eine JSON-Zuordnung von Entra-Objekt-ID zu lokaler Benutzer-ID. Ausschließlich freigegebene Konten zuordnen. Der persönliche Chat akzeptiert die Agenten-ID gefolgt von der Frage, etwa „analyst Welche Prioritäten ergeben sich?“. Der Bot aktiviert keine Einladungen. Nicht verknüpfte, gesperrte und abgelaufene Konten erhalten keinen Zugriff. Für die Abnahme sind ein realer Tenant, ein Slack-Workspace und ein freigegebenes Postfach erforderlich.
+
+## Modellwechsel und Prüfung
+
+Die Demo startet mit den enthaltenen Modellen. Unter Plugins → KI-Anbieter & Modelle kann jedes Konto optional eigene Schlüssel für OpenAI, Anthropic oder Google hinterlegen. Die Verschlüsselung ist an Konto und Anbieter gebunden. Die Geschäftsführung prüft neue Modellkennungen, sieht keine Schlüssel und kann die drei Stufen der Automatik getrennt ändern. Eine Anbieterfreigabe gilt für die aktuell verbundenen Konten mit diesem Modell. Der Dienst fragt die Kataloge bei Fälligkeit täglich ab, sofern der Anbieter den Abruf erlaubt. Er vergleicht keine Preise. Vor einem Wechsel aktuelle Preise, Datenfreigaben und Eignung für Werkzeuge prüfen.
+
+Bei getrenntem Anbieter werden betroffene Agenten auf Automatik gesetzt. Den Schlüssel zusätzlich beim Anbieter widerrufen. Eigene Schlüssel werden beim nächsten stündlichen Durchlauf nach Ablauf des Zugangs entfernt. Für die eigenen Agenten gilt die Auswahl auch in Gruppenchats und verbundenen Kanälen. Verlauf und freigegebene Quellen können zum gewählten Anbieter gelangen.
+
+Gespeicherte Workflows verwenden eine PostgreSQL-Warteschlange mit einem Checkpoint je Ergebnis. Je Schritt wird ein Auftrag verbraucht, die unabhängige Prüfung durch ein enthaltenes OpenAI-Modell verbraucht einen weiteren. Ein unklarer laufender Schritt wird nach fünf Minuten gestoppt. Vor erneutem Start den Verlauf prüfen. Ergebnisse sind bis zu 24 Stunden abrufbar und werden bei geänderten Zugriffsrechten gesperrt. Die Lernstatistik enthält feste Prüfschritte, keine Antworttexte.

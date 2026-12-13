@@ -87,12 +87,19 @@ export async function preflight(q, models) {
       content: "Die fiktive Bestellnummer ist " + code + ".",
       roles: [],
     });
-    const flow = await api("flows", {
+    let flow = await api("flows", {
       action: "run",
       name: "QA",
       query:
         "Welche fünfstellige Bestellnummer steht im Dokument Polarlicht? Erster Agent: Verwende unbedingt search_knowledge mit der Suche Polarlicht. Zweiter Agent: Übernimm die Nummer aus der ersten Antwort. Beide nennen die Nummer.",
     });
+    for (let i = 0; i < 360 && ["pending", "busy"].includes(flow.state); i++) {
+      await wait(250);
+      flow = await api("flows", { action: "status", id: flow.id });
+    }
+    assert.equal(flow.state, "approved");
+    assert.equal(flow.reviewer, "openai:" + sol);
+    console.log("Enterprise independent review PASS", flow.reviewer);
     assert(flow.replies?.[0]?.toolCalls > 0, "Knowledge retrieval required");
     check(flow.replies[0], luna, new RegExp(code));
     check(flow.replies[1], terra, new RegExp(code));

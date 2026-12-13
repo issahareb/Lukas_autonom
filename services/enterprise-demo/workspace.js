@@ -96,6 +96,8 @@ function render() {
       null;
   renderChat();
   renderPlugins();
+  if (typeof renderProviders === "function" && state.modelCatalog)
+    renderProviders();
   renderSkills();
   showTab(activeTab);
   empty($("documents"));
@@ -425,7 +427,16 @@ function renderChat() {
     $("model"),
     [
       ["auto", "Automatisch nach Aufgabe"],
-      ...state.models.map((x) => [x, x.split(":").slice(1).join(":")]),
+      ...(state.settings[agent]?.startsWith("own:") &&
+      !state.models.includes(state.settings[agent])
+        ? [[state.settings[agent], "Modell nicht verfügbar · bitte neu wählen"]]
+        : []),
+      ...state.models.map((x) => [
+        x,
+        x.startsWith("own:")
+          ? "Eigenes Konto · " + x.slice(4)
+          : "Inklusive · " + x,
+      ]),
     ],
     state.settings[agent],
   );

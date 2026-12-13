@@ -25,7 +25,9 @@ const provider = http.createServer(async (req, res) => {
   for await (const part of req) raw += part;
   const p = JSON.parse(raw);
   payloads.push(p);
+  const isReview = raw.includes("Prüfe die tatsächliche Zielerfüllung");
   const useTool =
+    !isReview &&
     (raw.includes("lookup_fixture") ||
       (raw.includes("Dokument Polarlicht") && !raw.includes("Texter:"))) &&
     !raw.includes("function_call_output");
@@ -45,12 +47,17 @@ const provider = http.createServer(async (req, res) => {
           content: [
             {
               type: "output_text",
-              text:
-                raw.match(/Bestellnummer ist (\d+)/)?.[1] ||
-                raw.match(/Texter: (\d+)/)?.[1] ||
-                (raw.includes("laut Systemstatus")
-                  ? "PostgreSQL verbunden"
-                  : "fixture-" + payloads.length),
+              text: isReview
+                ? JSON.stringify({
+                    pass: true,
+                    reason: "ok",
+                    routine: ["scope", "sources"],
+                  })
+                : raw.match(/Bestellnummer ist (\d+)/)?.[1] ||
+                  raw.match(/Texter: (\d+)/)?.[1] ||
+                  (raw.includes("laut Systemstatus")
+                    ? "PostgreSQL verbunden"
+                    : "fixture-" + payloads.length),
               annotations: [],
             },
           ],
@@ -119,28 +126,36 @@ try {
   );
   await q("CREATE SCHEMA " + ns);
   // Force all enterprise fixtures into the empty schema.
-  child = spawn(process.execPath, ["services/enterprise-demo/supervisor.mjs"], {
-    stdio: ["ignore", "inherit", "inherit"],
-    env: {
-      PATH: process.env.PATH,
-      PORT: "18087",
-      RAILWAY_DEPLOYMENT_ID: ns,
-      ENTERPRISE_BIND_HOST: "127.0.0.1",
-      DATABASE_URL: db.href,
-      ENTERPRISE_ISOLATED_DB: "true",
-      ENTERPRISE_BOOTSTRAP_TOKEN: owner,
-      ENTERPRISE_TRIAL_SHA256: crypto
-        .createHash("sha256")
-        .update(trialKey)
-        .digest("hex"),
-      ENTERPRISE_PLUGIN_KEY: uid(),
-      ENTERPRISE_ALLOWED_MODELS:
-        "openai:gpt-6-luna,openai:gpt-6.1-terra,openai:gpt-6.2-sol",
-      AI_INTEGRATIONS_OPENAI_API_KEY: "fixture",
-      AI_INTEGRATIONS_OPENAI_BASE_URL:
-        "http://127.0.0.1:" + provider.address().port + "/v1",
+  child = spawn(
+    process.execPath,
+    [
+      "--import",
+      "./services/enterprise-demo/provider-fixture.mjs",
+      "services/enterprise-demo/supervisor.mjs",
+    ],
+    {
+      stdio: ["ignore", "inherit", "inherit"],
+      env: {
+        PATH: process.env.PATH,
+        PORT: "18087",
+        RAILWAY_DEPLOYMENT_ID: ns,
+        ENTERPRISE_BIND_HOST: "127.0.0.1",
+        DATABASE_URL: db.href,
+        ENTERPRISE_ISOLATED_DB: "true",
+        ENTERPRISE_BOOTSTRAP_TOKEN: owner,
+        ENTERPRISE_TRIAL_SHA256: crypto
+          .createHash("sha256")
+          .update(trialKey)
+          .digest("hex"),
+        ENTERPRISE_PLUGIN_KEY: uid(),
+        ENTERPRISE_ALLOWED_MODELS:
+          "openai:gpt-6-luna,openai:gpt-6.1-terra,openai:gpt-6.2-sol",
+        AI_INTEGRATIONS_OPENAI_API_KEY: "fixture",
+        AI_INTEGRATIONS_OPENAI_BASE_URL:
+          "http://127.0.0.1:" + provider.address().port + "/v1",
+      },
     },
-  });
+  );
   for (let i = 0; i < 80; i++) {
     if (child.exitCode !== null) throw Error("Server failed");
     try {
@@ -231,6 +246,64 @@ try {
       201,
     );
   const key = member.token;
+  await post(
+    "providers",
+    {
+      action: "approve",
+      provider: "anthropic",
+      model: "anthropic:claude-example",
+    },
+    key,
+    403,
+  );
+  await post(
+    "providers",
+    {
+      action: "tier",
+      provider: "included",
+      tier: "basic",
+      model: "openai:gpt-6.2-sol",
+    },
+    key,
+    403,
+  );
+  await post(
+    "providers",
+    { action: "connect", provider: "google", secret: "" },
+    key,
+    422,
+  );
+  await post(
+    "providers",
+    {
+      action: "tier",
+      provider: "included",
+      tier: "basic",
+      model: "openai:gpt-7",
+    },
+    owner,
+    422,
+  );
+  await post(
+    "providers",
+    {
+      action: "tier",
+      provider: "included",
+      tier: "basic",
+      model: "openai:gpt-6.2-sol",
+    },
+    owner,
+  );
+  assert.equal(
+    (await request("/api/state", null, owner)).modelCatalog.tiers.basic,
+    "openai:gpt-6.2-sol",
+  );
+  await post(
+    "providers",
+    { action: "tier", provider: "included", tier: "basic", model: "" },
+    owner,
+  );
+  console.log("PASS model tier approval, rejection and missing keys");
   await post("restart", { preview: true }, key, 403);
   await post(
     "flows",
@@ -437,6 +510,28 @@ try {
       await page.goto(base);
       await page.fill("#key", owner);
       await page.click("#signin");
+      await page.click("#openProviders");
+      await page
+        .locator("#providers > details:first-of-type > summary")
+        .click();
+      for (const [id, part, url] of [
+        ["openai", "OpenAI-Plattform", "platform.openai.com"],
+        ["anthropic", "Claude Console", "platform.claude.com"],
+        ["google", "Google AI Studio", "aistudio.google.com"],
+      ]) {
+        await page.selectOption("#providerChoice", id);
+        const guide = page.locator("#providerGuide");
+        assert.ok((await guide.textContent()).includes(part));
+        assert.ok(
+          (await guide.locator("a").first().getAttribute("href")).includes(url),
+        );
+        assert.equal(await guide.locator("li").count(), 4);
+        assert.equal(await page.inputValue("#providerSecret"), "");
+        await page.fill("#providerSecret", "not-a-real-key");
+      }
+      console.log(
+        "PASS mobile Chromium three provider guides, links and field isolation",
+      );
       await page.click('[data-jump="ops"]');
       await page.fill("#flowBuilder input", "Test");
       await page
@@ -468,6 +563,41 @@ try {
     } finally {
       await browser.close();
     }
+  }
+  const person = await post(
+    "users",
+    { name: "Provider fixture", role: "employee", agents: ["writer"] },
+    owner,
+    201,
+  );
+  for (const [provider, id] of [
+    ["anthropic", "claude-test"],
+    ["google", "gemini-test"],
+    ["openai", "gpt-7-test"],
+  ]) {
+    const local = person.token,
+      model = provider + ":" + id,
+      secret = "fixture-provider-" + provider;
+    await post("providers", { action: "connect", provider, secret }, local);
+    const meta = await state(local);
+    assert.ok(!JSON.stringify(meta).includes(secret));
+    assert.ok(!meta.models.includes("own:" + model));
+    assert.ok(
+      (await state()).modelCatalog.pending.some((m) => m.model === model),
+    );
+    await post("providers", { action: "approve", provider, model }, owner);
+    assert.ok(!(await state()).models.includes("own:" + model));
+    await post("model", { agent: "writer", model: "own:" + model }, owner, 403);
+    await post("model", { agent: "writer", model: "own:" + model }, local);
+    const answer = await post(
+      "run",
+      { agent: "writer", query: "Hallo" },
+      local,
+    );
+    assert.equal(answer.answer, "provider-" + provider);
+    await post("providers", { action: "disconnect", provider }, local);
+    assert.equal((await state(local)).settings.writer, "auto");
+    console.log("PASS isolated provider fixture", provider);
   }
   const { nonce } = await post("restart", { preview: true });
   await post("restart", { nonce: "wrong" }, owner, 403);

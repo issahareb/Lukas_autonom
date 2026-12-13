@@ -1105,7 +1105,7 @@
           <div class="grid" id="agentCards"></div>
           <div class="row between" id="routing">
             <label for="model">Modell für diesen Agenten</label
-            ><select id="model"></select>
+            ><select id="model"></select><button id="openProviders" class="secondary" type="button">KI-Anbieter &amp; Modelle</button>
           </div>
           <div id="messages" role="log" aria-live="polite"></div>
           <label for="prompt" id="ask">Dein Auftrag</label>
@@ -1123,7 +1123,7 @@
           <p id="runState" class="small" role="status"></p>
         </section>
         <section id="plugins" hidden>
-          <h2>Plugins</h2>
+          <h2>Plugins</h2><div id="providers"></div>
           <p class="notice">
             Deine Postfach-, Projekt-, Meeting- und MCP-Zugänge sind persönlich.
             Slack wird für das Team eingerichtet. Freigegebene Inhalte können
@@ -1253,6 +1253,7 @@
       </div>
     </main>
     <script src="/operations.js"></script>
+    <script src="/providers.js"></script>
     <script src="/workspace.js"></script>
   </body>
 </html>

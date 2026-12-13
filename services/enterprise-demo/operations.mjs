@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS enterprise_releases (
  revision text PRIMARY KEY, passed_at timestamptz NOT NULL DEFAULT now());
 `;
 export function operations({
+  worker,
   q,
   transaction,
   dispatch,
@@ -64,12 +65,17 @@ count(usage)::int AS measured FROM enterprise_runs WHERE user_id=$1 AND created_
       ).rows;
       return json(res, 200, {
         system: await report(user),
+        latest: await worker.status(user, null),
         flows: flows.filter((f) => f.members.every((a) => allowed(user, a))),
       });
     }
     if (req.method !== "POST") return fail("Unzulässige Methode", 405);
     const p = JSON.parse(await body(req, 12000));
     if (path === "/api/flows") {
+      if (p.action === "status") {
+        const r = await worker.status(user, p.id);
+        return r ? json(res, 200, r) : fail("Ablauf nicht gefunden", 404);
+      }
       const name = typeof p.name === "string" ? p.name.trim() : "";
       if (!name || name.length > 60)
         return fail("Bitte einen Namen mit bis zu 60 Zeichen wählen.");
@@ -121,16 +127,8 @@ count(usage)::int AS measured FROM enterprise_runs WHERE user_id=$1 AND created_
           )
         ).rows[0];
         if (!f) return fail("Ablauf nicht gefunden", 404);
-        const room = "flow-" + randomUUID();
-        try {
-          const r = await dispatch(user, f.members, p.query, "auto", room);
-          return json(res, r.error ? 422 : 200, r);
-        } finally {
-          await q(
-            "DELETE FROM enterprise_history WHERE user_id=$1 AND channel=$2",
-            [user.id, room + ":" + f.members.join(",")],
-          );
-        }
+        const r = await worker.start(user, f.members, p.query);
+        return json(res, r.error ? 422 : 202, r);
       }
     }
     if (path === "/api/diagnose") {
@@ -192,7 +190,7 @@ count(usage)::int AS measured FROM enterprise_runs WHERE user_id=$1 AND created_
       if (
         (
           await q(
-            "SELECT 1 FROM enterprise_runs WHERE status='running' AND created_at>now()-interval '5 minutes' LIMIT 1",
+            "SELECT 1 FROM enterprise_runs WHERE status='running' AND created_at>now()-interval '5 minutes' UNION ALL SELECT 1 FROM enterprise_flow_jobs WHERE state IN ('pending','busy') LIMIT 1",
           )
         ).rowCount
       )

@@ -17,7 +17,7 @@ export const hosts = [
 const master = env.ENTERPRISE_PLUGIN_KEY;
 export const writable = /^[a-f0-9]{64}$/i.test(master || "");
 export const kinds = ["mail", "project", "meeting", "mcp", "slack"];
-function seal(data, scope) {
+export function seal(data, scope) {
   if (!writable) throw Error("Plugin key missing");
   const iv = crypto.randomBytes(12);
   const enc = crypto.createCipheriv(
@@ -29,7 +29,7 @@ function seal(data, scope) {
   const bytes = Buffer.concat([enc.update(JSON.stringify(data)), enc.final()]);
   return Buffer.concat([iv, enc.getAuthTag(), bytes]).toString("base64");
 }
-function open(data, scope) {
+export function open(data, scope) {
   const bytes = Buffer.from(data, "base64"),
     dec = crypto.createDecipheriv(
       "aes-256-gcm",

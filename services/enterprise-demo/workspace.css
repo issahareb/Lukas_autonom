@@ -238,3 +238,37 @@ section,
 #ops h3 {
   margin-top: 20px;
 }
+
+#providers {
+  margin: 1rem 0 1.5rem;
+  overflow-wrap: anywhere;
+}
+#providers li {
+  margin: 0.55rem 0;
+  line-height: 1.55;
+}
+#providers a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+#providers label {
+  display: block;
+  margin: 0.9rem 0;
+  line-height: 1.4;
+}
+#providers input[type="checkbox"] {
+  width: auto;
+  margin-right: 0.45rem;
+}
+#providers button {
+  margin: 0.4rem 0.35rem 0.4rem 0;
+}
+#providers select,
+#routing select {
+  max-width: 100%;
+  min-width: 0;
+}
+#providers .row select {
+  flex: 1 1 11rem;
+}

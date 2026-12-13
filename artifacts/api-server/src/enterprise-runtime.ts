@@ -21,6 +21,8 @@ export async function enterpriseTurn(input: {
   user: string;
   model: string;
   allowedModels: string[];
+  providerKey?: string;
+  tiers?: Record<string, string>;
   tool: string;
   execute: (query: string) => Promise<string>;
   history?: { role: "user" | "assistant"; content: string }[];
@@ -55,6 +57,8 @@ export async function enterpriseTurn(input: {
     : medium
       ? [terra, sol, "openai:gpt-4.1", luna]
       : [luna, terra, "openai:gpt-4.1-mini", sol];
+  const override = input.tiers?.[hard ? "hard" : medium ? "medium" : "basic"];
+  if (override) priorities.unshift(override);
   const spec =
     input.model === "auto"
       ? (priorities.find((m) => input.allowedModels.includes(m)) ??
@@ -116,6 +120,7 @@ export async function enterpriseTurn(input: {
       const result = await callLukasModel({
         route,
         allowFallback: false,
+        providerKey: input.providerKey,
         maxTokens: hard ? 3072 : medium ? 1536 : 1024,
         tools: i < 2 ? tools : [],
         cacheKey: "enterprise-" + input.user + "-" + input.agent,
@@ -172,3 +177,5 @@ export async function enterpriseTurn(input: {
     throw Error("Agent budget reached");
   });
 }
+
+export * from "./lib/supervision";

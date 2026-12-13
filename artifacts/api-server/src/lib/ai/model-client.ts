@@ -1,6 +1,6 @@
 import { usageBeleg } from "../verbrauch-methodik";
 import { merkeProviderBeleg, hatAufrufMessung, bucheEinzelBeleg, merkeAufrufUsage, merkeToolSchema, messeModellAufruf, hatAktivenAuftrag, mitVerbrauchsAuftrag } from "../verbrauch-auftrag";
-import type OpenAI from "openai";
+import OpenAI from "openai";
 import { openai } from "@workspace/integrations-openai-ai";
 import { logger } from "../logger";
 import { verbrauchSchreiben, type VerbrauchsQuelle } from "../verbrauch-quelle";
@@ -30,6 +30,7 @@ export type LukasModelResult = {
 };
 
 type CallInput = {
+  providerKey?: string;
   quelle?: VerbrauchsQuelle;
   route: ModelRoute;
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[];
@@ -507,6 +508,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
    * Praefix, und genau die sollen sich treffen.
    */
   request.prompt_cache_key = input.cacheKey ?? "lukas";
+  if (input.providerKey) request.store = false;
   const effort = reasoningEffort(input.route);
   if (effort) request.reasoning = { effort };
 
@@ -516,7 +518,11 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   request.input = toResponsesInput(input.messages, tools.length > 0);
   merkeToolSchema(tools);
 
-  const response: any = await openai.responses.create(request, { signal: input.signal });
+  const client = input.providerKey ? new OpenAI({
+    apiKey: input.providerKey, baseURL: "https://api.openai.com/v1", maxRetries: 0,
+    fetch: (url, init) => fetch(url, { ...init, redirect: "error" }),
+  }) : openai;
+  const response: any = await client.responses.create(request, { signal: input.signal });
   merkeProviderBeleg({ responseId: response.id, gemeldetesModell: response.model });
   const toolCalls: LukasToolCall[] = [];
   for (const item of response.output ?? []) {
@@ -631,9 +637,10 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
   }
 
   const response = await fetch("https://api.anthropic.com/v1/messages", {
+    redirect: "error",
     method: "POST",
     headers: {
-      "x-api-key": anthropicKey(),
+      "x-api-key": input.providerKey ?? anthropicKey(),
       "anthropic-version": "2023-06-01",
       "content-type": "application/json",
     },
@@ -755,9 +762,10 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
   if (input.tools?.length) body.tools = input.tools;
 
   const response = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
+    redirect:"error",
     method: "POST",
     headers: {
-      Authorization: `Bearer ${googleKey()}`,
+      Authorization: `Bearer ${input.providerKey ?? googleKey()}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
@@ -798,20 +806,21 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       ? { ...m, content: ohneTrenner(m.content) } : m,
   );
   const hinten = wechselndenTeilHinterVerlauf(messages, CACHE_TRENNER);
-  const routes = input.allowFallback === false ? [input.route] : [input.route, ...fallbackRoutes(input.route)];
+  const routes = input.providerKey || input.allowFallback === false ? [input.route] : [input.route, ...fallbackRoutes(input.route)];
   let lastError: unknown = new Error("Kein konfiguriertes, erreichbares Modell fuer " + input.route.profile);
   for (const route of routes) {
     input.signal?.throwIfAborted();
-    if (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider)) continue;
+    if (!input.providerKey && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
     const prepared = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? hinten : clean };
     try {
-      const result = await messeModellAufruf(prepared, route !== input.route ? "fallback" : !input.tools?.length ? "antwort" : input.messages.some(m => m.role === "tool") ? "werkzeugfortsetzung" : "start", async () => route.provider === "anthropic" ? await callAnthropic(prepared)
+      const result = await messeModellAufruf({...prepared,providerKey:undefined} as CallInput, route !== input.route ? "fallback" : !input.tools?.length ? "antwort" : input.messages.some(m => m.role === "tool") ? "werkzeugfortsetzung" : "start", async () => route.provider === "anthropic" ? await callAnthropic(prepared)
         : route.provider === "google" ? await callGoogle(prepared)
         : route.provider === "local" ? await callLocal(prepared)
         : await callOpenAI(prepared));
       input.signal?.throwIfAborted();
       return result;
     } catch (err) {
+      if (input.providerKey) throw Error("Provider request failed");
       // Cancellation must never trigger another paid provider request.
       input.signal?.throwIfAborted();
       if (err instanceof Error && err.name === "AbortError") throw err;

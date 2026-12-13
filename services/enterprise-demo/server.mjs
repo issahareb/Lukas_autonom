@@ -1,4 +1,6 @@
 import { operations, setup } from "./operations.mjs";
+import { workflows } from "./flow-worker.mjs";
+import { catalogs } from "./models.mjs";
 import { preflight } from "./preflight.mjs";
 import { workspace, schema, invalidate } from "./workspace.mjs";
 import { pluginStore } from "./plugins.mjs";
@@ -189,10 +191,9 @@ const json = (res, status, data) => {
 };
 const html = readFileSync(new URL("./index.html", import.meta.url));
 const files = new Map(
-  ["workspace.js", "workspace.css", "operations.js"].map((name) => [
-    "/" + name,
-    readFileSync(new URL("./" + name, import.meta.url)),
-  ]),
+  ["providers.js", "workspace.js", "workspace.css", "operations.js"].map(
+    (name) => ["/" + name, readFileSync(new URL("./" + name, import.meta.url))],
+  ),
 );
 const manifest = readFileSync(
   new URL("./slack-manifest.yaml", import.meta.url),
@@ -212,7 +213,26 @@ async function body(req, max = 200000) {
   }
   return Buffer.concat(chunks).toString("utf8");
 }
-const ui = workspace({ q, transaction, audit, models, json, body, plugins });
+const registry = await catalogs({
+  q,
+  transaction,
+  models,
+  turn: enterpriseTurn,
+  audit,
+  body,
+  json,
+  reserve,
+});
+const ui = workspace({
+  registry,
+  q,
+  transaction,
+  audit,
+  models,
+  json,
+  body,
+  plugins,
+});
 const status = () => ({
   runtime: "L.U.K.A.S. model-client",
   models,
@@ -251,6 +271,7 @@ async function run(
   group = [],
   expectedVersion = null,
   first = true,
+  flow = null,
 ) {
   const version = await policy();
   if (expectedVersion !== null && version !== expectedVersion)
@@ -264,7 +285,7 @@ async function run(
     typeof query !== "string" ||
     !query.trim() ||
     query.length > 2000 ||
-    !(model === "auto" || models.includes(model))
+    !(model === "auto" || (await registry.choices(user.id)).includes(model))
   )
     return { error: "Ungültige Anfrage oder Modellwahl" };
   if (!models.length) return { error: "Noch kein Modell konfiguriert" };
@@ -279,6 +300,14 @@ async function run(
     const config = links[agent] ? await plugins.config(user.id, agent) : {};
     const selected =
       model === "auto" ? (await ui.prefs(user.id))[agent] : model;
+    if (
+      selected !== "auto" &&
+      !(await registry.choices(user.id)).includes(selected)
+    )
+      return { error: "Modell nicht mehr verfügbar. Bitte Modellwahl prüfen." };
+    const providerKey = await registry.credential(user.id, selected);
+    const spec = selected.replace(/^own:/, "");
+    const proof = [];
     const skill = (await ui.skills(user.id)).find(
       (x) => x.agent === agent && x.active,
     );
@@ -299,6 +328,7 @@ async function run(
           : "") + t.body,
     }));
     const instructions = [
+      flow?.routine || "",
       a.instruction,
       "Antworte standardmäßig kurz und präzise. Nenne zuerst das Ergebnis, danach nur die wichtigsten Gründe oder Schritte. Auch schwierige Fragen gründlich prüfen und in wenigen Sätzen beantworten. Bei ausdrücklich gewünschter Ausführlichkeit liefere die nötigen Details.",
       skill
@@ -323,8 +353,13 @@ async function run(
       instructions,
       query,
       user: hash(user.id + ":" + channel).slice(0, 26),
-      model: selected,
-      allowedModels: models,
+      model: spec,
+      providerKey,
+      allowedModels:
+        spec === "auto"
+          ? (await registry.bundled()).filter((m) => m !== flow?.except)
+          : [spec],
+      tiers: spec === "auto" ? await registry.tiers() : undefined,
       tool: a.tool,
       context: JSON.stringify({
         knowledge: true,
@@ -349,6 +384,19 @@ async function run(
         if (["search_knowledge", "search_mcp"].includes(a.tool))
           for (const item of value.records)
             if (item.id.startsWith("doc:")) refs.add(item.id.slice(4));
+        if (flow)
+          proof.push({
+            tool: a.tool,
+            status: value.status,
+            records: value.records
+              ?.slice(0, 3)
+              .map((x) => ({
+                id: x.id,
+                body: String(
+                  x.body || x.text || x.content || x.snippet || "",
+                ).slice(0, 500),
+              })),
+          });
         await audit(live, agent, "source_read");
         return JSON.stringify(value);
       },
@@ -385,6 +433,8 @@ async function run(
         );
       if (first) await add("user", query);
       await add("assistant", result.answer.slice(0, 12000));
+      if (flow)
+        await flow.save(c, { ...result, id: runId, agent: a.title }, proof);
       await c.query(
         "DELETE FROM enterprise_history WHERE user_id=$1 AND agent=$2 AND channel=$3 AND id NOT IN (SELECT id FROM enterprise_history WHERE user_id=$1 AND agent=$2 AND channel=$3 ORDER BY id DESC LIMIT 24)",
         [user.id, historyKey, channel],
@@ -553,7 +603,20 @@ if (process.env.ENTERPRISE_PUBLIC_REFERENCES === "true") {
     }
   }
 }
+const flows = await workflows({
+  q,
+  transaction,
+  run,
+  reserve,
+  getUser,
+  models,
+  plugins,
+  policy,
+  pool,
+  prefs: ui.prefs,
+});
 const ops = operations({
+  worker: flows,
   q,
   transaction,
   dispatch,
@@ -569,6 +632,7 @@ const ops = operations({
   stop() {
     process.send("drain");
     server.close(async () => {
+      flows.close();
       await pool.end();
       process.exit(0);
     });
@@ -748,6 +812,8 @@ const server = http.createServer(async (req, res) => {
       path === "/api/state" && req.method === "GET",
     );
     if (!user) return json(res, 401, { error: "Anmeldung erforderlich" });
+    if (path === "/api/providers" && req.method === "POST")
+      return await registry.handle(req, res, user);
     if (
       [
         "/api/operations",
@@ -826,7 +892,12 @@ const server = http.createServer(async (req, res) => {
       return json(res, result.error ? 422 : 200, result);
     }
     if (path === "/api/history/clear" && req.method === "POST") {
-      await transaction((c) => invalidate(c, { user: user.id }));
+      await transaction(async (c) => {
+        await invalidate(c, { user: user.id });
+        await c.query("DELETE FROM enterprise_flow_jobs WHERE user_id=$1", [
+          user.id,
+        ]);
+      });
       return json(res, 200, { ok: true });
     }
     if (path === "/api/users" && req.method === "POST") {
@@ -957,6 +1028,8 @@ setInterval(() => {
   ).catch(() => {});
 }, 60000).unref();
 await preflight(q, models);
+flows.listen();
+registry.schedule();
 server.listen(
   Number(process.env.PORT || 8080),
   process.env.ENTERPRISE_BIND_HOST || "0.0.0.0",
