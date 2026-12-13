@@ -60,24 +60,10 @@ export function parseSkill(raw, name) {
   return { name: name.trim(), instructions: text };
 }
 export function preferences(models, rows) {
-  const picks = {
-    analyst: 1,
-    writer: 0,
-    mail: 2,
-    project: 0,
-    meeting: 1,
-    knowledge: 0,
-    mcp: 2,
-  };
   return Object.fromEntries(
     AGENT_IDS.map((k) => {
       const configured = rows.find((x) => x.agent === k)?.model;
-      return [
-        k,
-        models.includes(configured)
-          ? configured
-          : models[picks[k] % models.length],
-      ];
+      return [k, models.includes(configured) ? configured : "auto"];
     }),
   );
 }
@@ -264,7 +250,7 @@ export function workspace({
       } else return reject("Unbekannte Aktion.");
       await audit(user, "skill", "skill_" + p.action);
     } else if (path === "/api/model") {
-      if (!granted(agent) || !models.includes(p.model))
+      if (!granted(agent) || (p.model !== "auto" && !models.includes(p.model)))
         return reject("Modell oder Agent nicht freigegeben.", 403);
       await q(
         "INSERT INTO enterprise_preferences VALUES($1,$2,$3) ON CONFLICT(user_id,agent) DO UPDATE SET model=EXCLUDED.model",

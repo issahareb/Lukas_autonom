@@ -25,38 +25,51 @@ if (marker) {
           .join(",")
           .split(","),
       ),
-    ].slice(0, 3);
-    for (const model of models) {
-      if (!/^openai:gpt-4[.]1(-mini|-nano)?$/.test(model)) continue;
-      const claim = await db.query(
-        "INSERT INTO enterprise_model_checks(marker,model,ok) VALUES($1,$2,false) ON CONFLICT DO NOTHING",
-        [marker, model],
-      );
-      if (!claim.rowCount) continue;
-      let ok = false;
-      try {
-        const r = await Promise.race([
-          enterpriseTurn({
-            agent: "writer",
-            instructions: "Kurzer Verbindungstest, kein Werkzeug erforderlich.",
-            query: "Antworte nur mit OK.",
-            user: "model-check",
+    ].slice(0, 12);
+    await Promise.all(
+      models.map(async (model) => {
+        if (
+          !/^openai:gpt-(?:4[.]1(?:-mini|-nano)?|6-luna|6[.]1-terra|6[.]2-sol)$/.test(
             model,
-            allowedModels: models,
-            tool: "search_knowledge",
-            context: "{}",
-            execute: async () => "[]",
-          }),
-          new Promise((_, reject) => setTimeout(reject, 20000).unref()),
-        ]);
-        ok = r.provider + ":" + r.model === model && r.answer.trim().length > 0;
-      } catch {}
-      await db.query(
-        "UPDATE enterprise_model_checks SET ok=$3,checked_at=now() WHERE marker=$1 AND model=$2",
-        [marker, model, ok],
-      );
-      console.log("Enterprise model check", model, ok ? "PASS" : "FAIL");
-    }
+          )
+        )
+          return;
+        const claim = await db.query(
+          "INSERT INTO enterprise_model_checks(marker,model,ok) VALUES($1,$2,false) ON CONFLICT DO NOTHING",
+          [marker, model],
+        );
+        if (!claim.rowCount) return;
+        let ok = false;
+        try {
+          const r = await Promise.race([
+            enterpriseTurn({
+              agent: "writer",
+              instructions:
+                "Kurzer Verbindungstest, kein Werkzeug erforderlich.",
+              query: model.endsWith("-sol")
+                ? "Vergleiche 7 und 9. Antworte nur mit der größeren Zahl."
+                : model.endsWith("-terra")
+                  ? "Fasse den Text kurz zusammen: Test erfolgreich."
+                  : "Antworte nur mit OK.",
+              user: "model-check",
+              model,
+              allowedModels: models,
+              tool: "search_knowledge",
+              context: "{}",
+              execute: async () => "[]",
+            }),
+            new Promise((_, reject) => setTimeout(reject, 35000).unref()),
+          ]);
+          ok =
+            r.provider + ":" + r.model === model && r.answer.trim().length > 0;
+        } catch {}
+        await db.query(
+          "UPDATE enterprise_model_checks SET ok=$3,checked_at=now() WHERE marker=$1 AND model=$2",
+          [marker, model, ok],
+        );
+        console.log("Enterprise model check", model, ok ? "PASS" : "FAIL");
+      }),
+    );
   } finally {
     await db.end();
   }

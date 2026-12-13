@@ -127,7 +127,7 @@ try {
         .digest("hex"),
       ENTERPRISE_PLUGIN_KEY: uid(),
       ENTERPRISE_ALLOWED_MODELS:
-        "openai:gpt-4.1-mini,openai:gpt-4.1,openai:gpt-4.1-nano",
+        "openai:gpt-6-luna,openai:gpt-6.1-terra,openai:gpt-6.2-sol",
       AI_INTEGRATIONS_OPENAI_API_KEY: "fixture",
       AI_INTEGRATIONS_OPENAI_BASE_URL:
         "http://127.0.0.1:" + provider.address().port + "/v1",
@@ -181,6 +181,37 @@ try {
   assert.equal((await state(guest2.token)).user.trial, true);
   console.log(
     "PASS pending trial, concurrent first login, fixed 48h, no renewal, expiration and role boundaries",
+  );
+  const answerModel = async (query) =>
+    (await post("run", { agent: "writer", query }, guest2.token)).model;
+  assert.equal(await answerModel("Hallo!"), "gpt-6-luna");
+  assert.equal(
+    await answerModel("Fasse die Besprechung zusammen."),
+    "gpt-6.1-terra",
+  );
+  assert.equal(
+    await answerModel("Vergleiche die Risiken beider Strategien kurz."),
+    "gpt-6.2-sol",
+  );
+  assert.equal(await answerModel("Weiter"), "gpt-6.2-sol");
+  assert.equal(await answerModel("Was ist der Break-even?"), "gpt-6.2-sol");
+  await post(
+    "model",
+    { agent: "writer", model: "openai:gpt-6-luna" },
+    guest2.token,
+  );
+  assert.equal(await answerModel("Analysiere die Risiken."), "gpt-6-luna");
+  await post("model", { agent: "writer", model: "auto" }, guest2.token);
+  assert.equal(await answerModel("Analysiere die Risiken."), "gpt-6.2-sol");
+  await post(
+    "model",
+    { agent: "writer", model: "openai:gpt-6.3-astra" },
+    guest2.token,
+    403,
+  );
+  await post("history/clear", {}, guest2.token);
+  console.log(
+    "PASS automatic difficulty routing, continuation, manual override and allowlist",
   );
   const manifest = await (await fetch(base + "/slack-manifest.yaml")).text();
   assert.match(manifest, /demo-production.up.railway.app\/slack\/commands/);
@@ -282,7 +313,7 @@ try {
   );
   assert.deepEqual(
     r.replies.map((t) => t.model),
-    ["gpt-4.1-mini", "gpt-4.1"],
+    ["gpt-6-luna", "gpt-6.1-terra"],
   );
   assert.ok(JSON.stringify(payloads.at(-1)).includes(r.replies[0].answer));
   assert.ok(!JSON.stringify(payloads.at(-1)).includes("employee-only"));
@@ -298,9 +329,9 @@ try {
   const skill = (await state(key)).skills[0];
   assert.equal(skill.active, false);
   await post("skill", { action: "enable", id: skill.id }, key);
-  await post("model", { agent: "writer", model: "openai:gpt-4.1-nano" }, key);
+  await post("model", { agent: "writer", model: "openai:gpt-6.1-terra" }, key);
   await post("run", { agent: "writer", query: "neuer text" }, key);
-  assert.equal(payloads.at(-1).model, "gpt-4.1-nano");
+  assert.equal(payloads.at(-1).model, "gpt-6.1-terra");
   assert.match(JSON.stringify(payloads.at(-1)), /XKQ/);
   assert.equal((await state()).skills.length, 0);
   await post("skill", { action: "remove", id: skill.id }, key);

@@ -398,7 +398,9 @@ function renderChat() {
       b,
       "small",
       connected(k)
-        ? (state.settings[k] || "Kein Modell").split(":").pop()
+        ? state.settings[k] === "auto"
+          ? "Automatisch"
+          : (state.settings[k] || "Kein Modell").split(":").pop()
         : "Plugin einrichten",
     );
     b.disabled = working;
@@ -420,7 +422,10 @@ function renderChat() {
   $("routing").hidden = groupMode || !agent;
   opts(
     $("model"),
-    state.models.map((x) => [x, x]),
+    [
+      ["auto", "Automatisch nach Aufgabe"],
+      ...state.models.map((x) => [x, x.split(":").slice(1).join(":")]),
+    ],
     state.settings[agent],
   );
   $("model").disabled = working;

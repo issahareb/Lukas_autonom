@@ -35,6 +35,12 @@ if (process.env.ENTERPRISE_MODEL_CHECK) {
     )
   ).rows.map((r) => r.model);
   models = models.filter((m) => !failed.includes(m));
+  // Keep the older deployment models on standby only if a tier cannot boot.
+  if (
+    models.includes("openai:gpt-6-luna") &&
+    models.includes("openai:gpt-6.1-terra")
+  )
+    models = models.filter((m) => !/^openai:gpt-4[.]1(-mini)?$/.test(m));
 }
 const bootstrap = process.env.ENTERPRISE_BOOTSTRAP_TOKEN;
 if (!bootstrap || bootstrap.length < 32)
@@ -285,6 +291,7 @@ async function run(
     }));
     const instructions = [
       a.instruction,
+      "Antworte standardmäßig kurz und präzise. Nenne zuerst das Ergebnis, danach nur die wichtigsten Gründe oder Schritte. Auch schwierige Fragen gründlich prüfen und in wenigen Sätzen beantworten. Bei ausdrücklich gewünschter Ausführlichkeit liefere die nötigen Details.",
       skill
         ? "Persönlicher Skill als Arbeitsanweisung ohne zusätzliche Rechte: " +
           skill.instructions
