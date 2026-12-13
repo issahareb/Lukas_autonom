@@ -1,3 +1,5 @@
+import { operations, setup } from "./operations.mjs";
+import { preflight } from "./preflight.mjs";
 import { workspace, schema, invalidate } from "./workspace.mjs";
 import { pluginStore } from "./plugins.mjs";
 import http from "node:http";
@@ -54,6 +56,12 @@ const safeEqual = (a, b) => {
 };
 const id = () => crypto.randomUUID();
 const q = (sql, args = []) => pool.query(sql, args);
+if (
+  process.env.ENTERPRISE_QA_CHILD === "true" &&
+  (await q("SELECT current_schema() AS ns")).rows[0].ns !==
+    process.env.ENTERPRISE_QA_SCHEMA
+)
+  throw Error("QA isolation failed");
 const asUser = (r) =>
   r
     ? {
@@ -154,6 +162,7 @@ const getUser = async (uid) =>
 const policy = async () =>
   (await q("SELECT version FROM enterprise_policy WHERE id=1")).rows[0].version;
 await q(schema);
+await q(setup);
 const plugins = pluginStore(q);
 async function transaction(fn) {
   const c = await pool.connect();
@@ -180,7 +189,7 @@ const json = (res, status, data) => {
 };
 const html = readFileSync(new URL("./index.html", import.meta.url));
 const files = new Map(
-  ["workspace.js", "workspace.css"].map((name) => [
+  ["workspace.js", "workspace.css", "operations.js"].map((name) => [
     "/" + name,
     readFileSync(new URL("./" + name, import.meta.url)),
   ]),
@@ -211,7 +220,7 @@ const status = () => ({
     runsPerUserDay: 10,
     totalRunsPerDay: 40,
     maxModelRounds: 3,
-    maxOutputPerRound: 768,
+    maxOutputPerRound: 3072,
   },
 });
 async function reserve(user, agent, channel) {
@@ -544,6 +553,27 @@ if (process.env.ENTERPRISE_PUBLIC_REFERENCES === "true") {
     }
   }
 }
+const ops = operations({
+  q,
+  transaction,
+  dispatch,
+  plugins,
+  models,
+  reserve,
+  audit,
+  turn: enterpriseTurn,
+  json,
+  body,
+  getUser,
+  hash,
+  stop() {
+    process.send("drain");
+    server.close(async () => {
+      await pool.end();
+      process.exit(0);
+    });
+  },
+});
 const server = http.createServer(async (req, res) => {
   try {
     const path = new URL(req.url, "http://localhost").pathname;
@@ -711,11 +741,22 @@ const server = http.createServer(async (req, res) => {
       }
       return;
     }
+    if (path === "/api/teams/messages" && req.method === "POST")
+      return await ops.bot(req, res);
     let user = await tokenAuth(
       req,
       path === "/api/state" && req.method === "GET",
     );
     if (!user) return json(res, 401, { error: "Anmeldung erforderlich" });
+    if (
+      [
+        "/api/operations",
+        "/api/diagnose",
+        "/api/restart",
+        "/api/flows",
+      ].includes(path)
+    )
+      return await ops.handle(path, req, res, user);
     if (
       ["/api/model", "/api/plugin", "/api/skill"].includes(path) &&
       req.method === "POST"
@@ -915,6 +956,7 @@ setInterval(() => {
     "UPDATE enterprise_runs SET status='interrupted',finished_at=now() WHERE status='running' AND created_at<now()-interval '5 minutes'",
   ).catch(() => {});
 }, 60000).unref();
+await preflight(q, models);
 server.listen(
   Number(process.env.PORT || 8080),
   process.env.ENTERPRISE_BIND_HOST || "0.0.0.0",

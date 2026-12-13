@@ -212,3 +212,29 @@ section,
     grid-template-columns: 1fr;
   }
 }
+#maintenance,
+#flowBuilder {
+  margin-bottom: 24px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid #87938b40;
+}
+#ops .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 12px;
+}
+#ops .entry {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-block: 10px;
+}
+#ops textarea {
+  min-height: 84px;
+  resize: vertical;
+  margin-block: 10px;
+  width: 100%;
+}
+#ops h3 {
+  margin-top: 20px;
+}

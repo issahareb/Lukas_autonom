@@ -26,7 +26,9 @@ const provider = http.createServer(async (req, res) => {
   const p = JSON.parse(raw);
   payloads.push(p);
   const useTool =
-    raw.includes("lookup_fixture") && !raw.includes("function_call_output");
+    (raw.includes("lookup_fixture") ||
+      (raw.includes("Dokument Polarlicht") && !raw.includes("Texter:"))) &&
+    !raw.includes("function_call_output");
   const output = useTool
     ? [
         {
@@ -43,7 +45,12 @@ const provider = http.createServer(async (req, res) => {
           content: [
             {
               type: "output_text",
-              text: "fixture-" + payloads.length,
+              text:
+                raw.match(/Bestellnummer ist (\d+)/)?.[1] ||
+                raw.match(/Texter: (\d+)/)?.[1] ||
+                (raw.includes("laut Systemstatus")
+                  ? "PostgreSQL verbunden"
+                  : "fixture-" + payloads.length),
               annotations: [],
             },
           ],
@@ -112,11 +119,12 @@ try {
   );
   await q("CREATE SCHEMA " + ns);
   // Force all enterprise fixtures into the empty schema.
-  child = spawn(process.execPath, ["services/enterprise-demo/server.mjs"], {
+  child = spawn(process.execPath, ["services/enterprise-demo/supervisor.mjs"], {
     stdio: ["ignore", "inherit", "inherit"],
     env: {
       PATH: process.env.PATH,
       PORT: "18087",
+      RAILWAY_DEPLOYMENT_ID: ns,
       ENTERPRISE_BIND_HOST: "127.0.0.1",
       DATABASE_URL: db.href,
       ENTERPRISE_ISOLATED_DB: "true",
@@ -223,6 +231,37 @@ try {
       201,
     );
   const key = member.token;
+  await post("restart", { preview: true }, key, 403);
+  await post(
+    "flows",
+    { action: "save", name: "Plan", members: ["writer", "mail"] },
+    key,
+    422,
+  );
+  await post(
+    "flows",
+    { action: "save", name: "Plan", members: ["writer", "writer"] },
+    key,
+    422,
+  );
+  await post(
+    "flows",
+    { action: "save", name: "Plan", members: ["writer", "analyst"] },
+    key,
+  );
+  await post(
+    "flows",
+    { action: "run", name: "Plan", query: "demo" },
+    owner,
+    404,
+  );
+  assert.equal((await request("/api/operations", null, key)).flows.length, 1);
+  await post("flows", { action: "delete", name: "Plan" }, key);
+  await post("teams/messages", {}, owner, 503);
+  console.log(
+    "PASS workflow grants, account isolation, Teams disabled and restart protection",
+  );
+
   assert.deepEqual((await state(key)).users, []);
   const update = (patch = {}) =>
     post("users/update", {
@@ -383,6 +422,62 @@ try {
   assert.equal(el("plugins").hidden, false);
   console.log("PASS rendered group picker, plugins and navigation");
   w.close();
+  if (process.env.BROWSER_EXECUTABLE_PATH) {
+    const { chromium } = await import("playwright");
+    const browser = await chromium.launch({
+      executablePath: process.env.BROWSER_EXECUTABLE_PATH,
+      args: ["--no-sandbox", "--disable-dev-shm-usage"],
+    });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+      });
+      page.setDefaultTimeout(5500);
+      page.on("pageerror", (e) => console.log(e.message));
+      await page.goto(base);
+      await page.fill("#key", owner);
+      await page.click("#signin");
+      await page.click('[data-jump="ops"]');
+      await page.fill("#flowBuilder input", "Test");
+      await page
+        .locator("#flowBuilder button")
+        .filter({ hasText: "+ Company Brain" })
+        .click();
+      await page
+        .locator("#flowBuilder button")
+        .filter({ hasText: "+ Analyse" })
+        .click();
+      await page.fill("#flowBuilder textarea", "Test");
+      await page.getByText("Speichern & starten", { exact: true }).click();
+      await page
+        .locator("#flowBuilder [role=status]")
+        .filter({ hasText: "fixture-" })
+        .waitFor();
+      await page.fill("#maintenance textarea", "Verbrauch?");
+      await page.getByText("System prüfen", { exact: true }).click();
+      await page
+        .locator("#maintenance [role=status]")
+        .filter({ hasText: "fixture-" })
+        .waitFor();
+      assert(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      console.log("PASS mobile Chromium workflow and diagnosis");
+    } finally {
+      await browser.close();
+    }
+  }
+  const { nonce } = await post("restart", { preview: true });
+  await post("restart", { nonce: "wrong" }, owner, 403);
+  await post("restart", { nonce }, owner, 403);
+  const approved = await post("restart", { preview: true });
+  await post("restart", approved, owner, 202);
+  await new Promise((r) => setTimeout(r, 1600));
+  assert.equal((await state()).user.role, "owner");
+  await post("restart", approved, owner, 403);
+  console.log("PASS runtime restart, retained owner and single-use approval");
 } finally {
   child?.kill();
   provider.close();

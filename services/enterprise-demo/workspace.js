@@ -315,6 +315,7 @@ function showTab(k) {
 for (const b of document.querySelectorAll("[data-jump]"))
   b.onclick = () => {
     showTab(b.dataset.jump);
+    if (b.dataset.jump === "ops") void act(openOperations);
     notify("");
     window.scrollTo(0, 0);
   };
