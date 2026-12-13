@@ -1,4 +1,5 @@
-import { backgroundPaused } from "./background-pause";
+import { routineFor, submitReview, startReviews, processReview } from "./autonomy-review";
+import { backgroundPaused, supervised } from "./background-pause";
 import { db } from "@workspace/db";
 import { goalsTable, diaryTable, approvals } from "@workspace/db";
 import { eq, desc, and, gt, inArray } from "drizzle-orm";
@@ -43,7 +44,7 @@ function enabled(): boolean {
 }
 
 /** Was Lukas in diesem Lauf vor sich sieht. */
-async function briefing(): Promise<string | null> {
+async function briefing(): Promise<{text:string; reviewTask:string} | null> {
   const goals = await db
     .select()
     .from(goalsTable)
@@ -135,7 +136,7 @@ async function briefing(): Promise<string | null> {
       letzte.map((d) => `- ${d.content.slice(0, 300)}`).join("\n")
     : "";
 
-  return `Niemand schaut dir gerade zu. Das hier ist deine eigene Arbeitszeit.
+  const text = `Niemand schaut dir gerade zu. Das hier ist deine eigene Arbeitszeit.
 
 DEINE AKTIVEN ZIELE:
 
@@ -188,6 +189,10 @@ Wichtig, damit das hier nicht zur Beschäftigungstherapie wird:
   einem Code-Vorschlag lohnt sich derselbe Weg mit "code_reviewer".
 - Berichte am Ende in zwei, drei Sätzen, was du getan hast und was dabei
   herauskam. Ehrlich, auch wenn es nichts war.`;
+  // Do not copy diary entries, pending approvals or replies to the reviewer.
+  const reviewTask = "Eines der folgenden Ziele nachweislich voranbringen und kurz über den erreichten Stand berichten.\n" +
+    goals.map(g => JSON.stringify([g.id,g.title.slice(0,160),g.description.slice(0,500),g.progress.slice(0,240)])).join("\n");
+  return {text, reviewTask};
 }
 
 export async function runAutonomyCycle(): Promise<void> {
@@ -253,14 +258,20 @@ export async function runAutonomyCycle(): Promise<void> {
    * angefangen und nie abgeschlossen wurde. Unten haette er zwischen Zielen
    * und Freigaben gestanden und waere untergegangen.
    */
-  const auftrag = unterbrechung ? `${unterbrechung}\n\n${brief}` : brief;
+  const auftrag = unterbrechung ? `${unterbrechung}\n\n${brief.text}` : brief.text;
 
+  const review = supervised();
+  const routine = review ? await routineFor(brief.reviewTask) : "";
+  const authors=new Set<string>();
+  const evidence: {tool:string;ok:boolean}[]=[];
   const episode = await openEpisode("autonomer_lauf");
   try {
     const result = await runLukasTurn({
       quelle: "autonomie",
       progressKey: "autonomie",
-      history: [{ role: "user", content: auftrag }],
+      history: [{ role: "user", content: routine ? auftrag+"\n"+routine : auftrag }],
+      onModelUsed: review ? name=>authors.add(name):undefined,
+      onToolStep: review ? async ({tool,ok})=>{if(evidence.length<60)evidence.push({tool,ok})}:undefined,
       userText: auftrag,
       // Ziele und Tagebuch stehen oben im Auftrag — nicht noch einmal.
       ohneZieleUndTagebuch: true,
@@ -268,7 +279,10 @@ export async function runAutonomyCycle(): Promise<void> {
 
     const summary = (result || "").trim();
     logger.info({ laenge: summary.length }, "Autonomer Lauf abgeschlossen");
-    await closeEpisode(episode.id, summary.slice(0, 2000) || "Lauf ohne Ergebnis");
+    if (review) {
+      await submitReview(episode.id,brief.reviewTask,summary,[...authors],JSON.stringify(evidence));
+      void processReview().catch(()=>logger.warn("Prüfung wird nachgeholt"));
+    } else await closeEpisode(episode.id, summary.slice(0, 2000) || "Lauf ohne Ergebnis");
   } catch (err) {
     logger.warn({ err }, "Autonomer Lauf fehlgeschlagen");
     await closeEpisode(episode.id, `Fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`);
@@ -279,6 +293,7 @@ export async function runAutonomyCycle(): Promise<void> {
   }
 }
 
+let endReviews: (() => void) | undefined;
 let timer: ReturnType<typeof setInterval> | null = null;
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -303,6 +318,12 @@ export function startAutonomy(): void {
       logger.warn({ err }, "Autonomie-Zyklus abgestürzt"),
     );
   };
+  if (supervised()) {
+    endReviews = startReviews(async () => (await mitSperre("autonomie", async () => {
+      await runAutonomyCycle();
+      return true;
+    })) === true);
+  }
   // Nicht sofort beim Start: erst soll das Deployment stehen.
   startupTimer = setTimeout(() => { startupTimer = null; safeRun(); }, 3 * 60 * 1000);
   startupTimer.unref?.();
@@ -311,6 +332,8 @@ export function startAutonomy(): void {
 }
 
 export function stopAutonomy(): void {
+  endReviews?.();
+  endReviews = undefined;
   if (startupTimer) clearTimeout(startupTimer);
   startupTimer = null;
   if (timer) clearInterval(timer);

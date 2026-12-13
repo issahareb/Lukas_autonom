@@ -5,3 +5,5 @@
 export function backgroundPaused(): boolean {
   return (process.env.LUKAS_BACKGROUND_PAUSED ?? "false").trim().toLowerCase() === "true";
 }
+
+export const supervised = () => process.env.LUKAS_SUPERVISION === "true";

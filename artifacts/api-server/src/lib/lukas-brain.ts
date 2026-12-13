@@ -63,6 +63,7 @@ export async function runLukasTurn(opts: {
   ownerCallGrant?: OwnerCallGrant;
   /** Server-only additions; do not replace task-aware private context. */
   systemPromptExtra?: string;
+  onModelUsed?: (name:string)=>void;
   onToolStep?: (step: ToolStep) => Promise<void>;
   /** Stop future model/tool work when the caller leaves or the task expires. */
   signal?: AbortSignal;
@@ -181,6 +182,7 @@ export async function runLukasTurn(opts: {
     });
     opts.signal?.throwIfAborted();
 
+    opts.onModelUsed?.(result.route.provider+":"+result.route.model);
     schleife.verbucht(result.usage);
     if (result.content) textPieces.push(result.content);
     if (result.toolCalls.length === 0) break;
@@ -407,6 +409,7 @@ export async function runLukasTurn(opts: {
           },
         ],
       });
+      opts.onModelUsed?.(letzte.route.provider+":"+letzte.route.model);
       schleife.verbucht(letzte.usage);
       draft = (letzte.content || "").trim();
     } catch (err) {

@@ -1,0 +1,218 @@
+import { pool } from "@workspace/db";
+import {
+  reviewSchema,
+  category,
+  checkDraft,
+  learned,
+  pickReviewer,
+  remember,
+} from "./supervision";
+import { backgroundPaused, supervised } from "./background-pause";
+import { budgetTor } from "./tagesbudget";
+import { logger } from "./logger";
+
+const scope = "personal/autonomy";
+const q = pool.query.bind(pool);
+export const personalSchema =
+  reviewSchema +
+  `
+CREATE TABLE IF NOT EXISTS lukas_review_queue(
+ episode integer PRIMARY KEY REFERENCES lukas_episodes ON DELETE CASCADE,
+ task text NOT NULL,draft text NOT NULL,authors text[] NOT NULL,evidence text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),claimed_at timestamptz);
+CREATE TABLE IF NOT EXISTS lukas_wake(
+ id boolean PRIMARY KEY DEFAULT true CHECK(id), changed_at timestamptz NOT NULL,
+ next_at timestamptz NOT NULL DEFAULT now(),pending boolean NOT NULL);
+CREATE OR REPLACE FUNCTION lukas_signal_autonomy() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ INSERT INTO lukas_wake(id,changed_at,pending) VALUES(true,clock_timestamp(),true)
+ ON CONFLICT(id) DO UPDATE SET changed_at=excluded.changed_at,pending=true;
+ PERFORM pg_notify('lukas_autonomy','change');
+ RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER lukas_goal_wake AFTER INSERT OR UPDATE OF title,priority,description,status ON lukas_goals FOR EACH ROW EXECUTE FUNCTION lukas_signal_autonomy();
+CREATE OR REPLACE TRIGGER lukas_approval_wake AFTER UPDATE OF status ON lukas_approvals FOR EACH ROW WHEN(NEW.status='allowed' AND OLD.status IS DISTINCT FROM NEW.status) EXECUTE FUNCTION lukas_signal_autonomy();
+CREATE OR REPLACE TRIGGER lukas_reply_wake AFTER UPDATE OF antwort ON lukas_meldungen FOR EACH ROW WHEN (NEW.antwort IS NOT NULL AND NEW.antwort IS DISTINCT FROM OLD.antwort) EXECUTE FUNCTION lukas_signal_autonomy();`;
+export async function initReviews() {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(7162055)");
+    await client.query(personalSchema);
+    await client.query("COMMIT");
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+export const routineFor = (task: string) => learned(q, scope, category(task));
+export async function submitReview(
+  episode: number,
+  task: string,
+  draft: string,
+  authors: string[],
+  evidence: string,
+) {
+  if (
+    !authors.length ||
+    !draft.trim() ||
+    draft.length > 12000 ||
+    task.length > 16000
+  )
+    throw Error("Review scope unavailable");
+  // Persist the draft and close the open episode in one statement. Never replay tools.
+  const r = await q(
+    `WITH closed AS (UPDATE lukas_episodes SET ended_at=now(),summary='Prüfung ausstehend' WHERE id=$1 AND ended_at IS NULL AND kind='autonomer_lauf' RETURNING id)
+ INSERT INTO lukas_review_queue(episode,task,draft,authors,evidence) SELECT id,$2,$3,$4,$5 FROM closed RETURNING episode`,
+    [episode, task, draft, authors, evidence],
+  );
+  if (!r.rowCount) throw Error("Episode already finalized");
+}
+export async function processReview() {
+  if (!supervised() || backgroundPaused()) return;
+  // Never issue a second paid request after losing a worker mid-call.
+  await q(`WITH stale AS (DELETE FROM lukas_review_queue WHERE claimed_at<now()-interval '2 minutes' OR created_at<now()-interval '24 hours' RETURNING episode)
+ UPDATE lukas_episodes SET summary='Prüfung unterbrochen. Manuell abgleichen.' WHERE id IN (SELECT episode FROM stale)`);
+  if (
+    !(
+      await q(
+        "SELECT 1 FROM lukas_review_queue WHERE claimed_at IS NULL LIMIT 1",
+      )
+    ).rowCount
+  )
+    return;
+  if (!(await budgetTor({ istIssa: false })).weiter) return;
+  const job = (
+    await q(
+      `UPDATE lukas_review_queue SET claimed_at=now() WHERE episode=(SELECT episode FROM lukas_review_queue WHERE claimed_at IS NULL ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`,
+    )
+  ).rows[0];
+  if (!job) return;
+  try {
+    const kind = category(job.task);
+    const options = (process.env.LUKAS_REVIEW_MODELS || "")
+      .split(",")
+      .map((x) => x.trim())
+      .filter(
+        (x) =>
+          !job.authors.some((a: string) => a.startsWith("local:")) ||
+          x.startsWith("local:"),
+      );
+    const reviewer = await pickReviewer(q, scope, kind, options, job.authors);
+    const verdict = await checkDraft({ ...job, reviewer });
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      if (
+        !(
+          await client.query(
+            "DELETE FROM lukas_review_queue WHERE episode=$1 AND claimed_at IS NOT NULL RETURNING episode",
+            [job.episode],
+          )
+        ).rowCount
+      )
+        throw Error("Review expired");
+      await remember(
+        client.query.bind(client),
+        scope,
+        String(job.episode),
+        kind,
+        verdict,
+      );
+      await client.query(
+        "UPDATE lukas_episodes SET summary=$2,details=details || $3::jsonb WHERE id=$1",
+        [
+          job.episode,
+          verdict.pass
+            ? job.draft.slice(0, 2000)
+            : "Prüfung abgelehnt. Zielerfüllung manuell prüfen.",
+          JSON.stringify({ review: verdict.reason, reviewer }),
+        ],
+      );
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
+  } catch {
+    await q(
+      `WITH failed AS (DELETE FROM lukas_review_queue WHERE episode=$1 RETURNING episode) UPDATE lukas_episodes SET summary='Ungeprüft. Keine automatische Wiederholung.' WHERE id IN (SELECT episode FROM failed)`,
+      [job.episode],
+    );
+    logger.warn("Autonomieprüfung nicht abgeschlossen");
+  }
+}
+export async function claimWake() {
+  return !!(
+    await q(
+      "UPDATE lukas_wake SET pending=false,next_at=now()+interval '5 minutes' WHERE pending AND next_at<=now() AND changed_at<=now()-interval '5 seconds' RETURNING id",
+    )
+  ).rowCount;
+}
+export function startReviews(run: () => Promise<boolean>) {
+  let stopped = false,
+    busy = false,
+    immediate: ReturnType<typeof setTimeout> | undefined;
+  let release: (() => void) | undefined;
+  const poll = async () => {
+    if (stopped || busy || backgroundPaused() || !supervised()) return;
+    busy = true;
+    try {
+      await processReview();
+      if (await claimWake()) {
+        try {
+          if (!(await run())) await q("UPDATE lukas_wake SET pending=true");
+        } catch (e) {
+          await q("UPDATE lukas_wake SET pending=true");
+          throw e;
+        }
+      }
+    } catch {
+      logger.warn("Autonomieprüfung oder Ereignisverarbeitung unterbrochen");
+    } finally {
+      busy = false;
+    }
+  };
+  const timer = setInterval(() => void poll(), 30000);
+  timer.unref();
+  void (async () => {
+    await initReviews();
+    if (stopped) return;
+    const c = await pool.connect();
+    if (stopped) {
+      c.release();
+      return;
+    }
+    const close = () => {
+      if (release) {
+        release = undefined;
+        c.release(true);
+      }
+    };
+    release = close;
+    c.on("error", close);
+    c.on("notification", () => {
+      if (!immediate)
+        immediate = setTimeout(() => {
+          immediate = undefined;
+          void poll();
+        }, 5500);
+    });
+    try {
+      await c.query("LISTEN lukas_autonomy");
+      void poll();
+    } catch {
+      close();
+    }
+  })().catch(() => logger.warn("Ereigniswarteschlange nicht verfügbar"));
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    clearTimeout(immediate);
+    release?.();
+  };
+}

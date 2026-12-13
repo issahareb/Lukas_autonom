@@ -30,6 +30,7 @@ export type LukasModelResult = {
 };
 
 type CallInput = {
+  allowFallback?: boolean;
   quelle?: VerbrauchsQuelle;
   route: ModelRoute;
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[];
@@ -795,7 +796,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       ? { ...m, content: ohneTrenner(m.content) } : m,
   );
   const hinten = wechselndenTeilHinterVerlauf(messages, CACHE_TRENNER);
-  const routes = [input.route, ...fallbackRoutes(input.route)];
+  const routes = input.allowFallback === false ? [input.route] : [input.route, ...fallbackRoutes(input.route)];
   let lastError: unknown = new Error("Kein konfiguriertes, erreichbares Modell fuer " + input.route.profile);
   for (const route of routes) {
     input.signal?.throwIfAborted();
