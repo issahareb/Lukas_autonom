@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const dir = mkdtempSync(join(process.cwd(), ".background-pause-check-"));
-const envNames = ["LUKAS_BACKGROUND_PAUSED", "LUKAS_AUTONOMY_ENABLED", "LUKAS_HEILUNG_ENABLED"];
+const envNames = ["LUKAS_GOAL_EVENTS_ONLY","LUKAS_SUPERVISION","LUKAS_BACKGROUND_PAUSED", "LUKAS_AUTONOMY_ENABLED", "LUKAS_HEILUNG_ENABLED"];
 const previousEnv = Object.fromEntries(envNames.map(name => [name, process.env[name]]));
 const originals = { setTimeout: globalThis.setTimeout, setInterval: globalThis.setInterval, clearTimeout: globalThis.clearTimeout, clearInterval: globalThis.clearInterval, fetch: globalThis.fetch };
 const state = { calls: [] };
@@ -28,6 +28,8 @@ function fakeTimer(kind) {
   };
 }
 try {
+  delete process.env.LUKAS_GOAL_EVENTS_ONLY;
+  delete process.env.LUKAS_SUPERVISION;
   const names = new Set();
   const dependencies = new Set();
   for (const file of [...files.map(row => row[1]), "reflection.ts"]) {
@@ -112,6 +114,20 @@ try {
   await check("Explicit manual reflection is not disabled by the background flag", async () => {
     await assert.rejects(modules.reflection.runReflection(true), /Unexpected background service: db\.select/);
     assert.deepEqual(state.calls, ["db.select"]); state.calls.length = 0;
+  });
+  await check("Only the explicitly allowed goal event listener can start under pause", async () => {
+    process.env.LUKAS_GOAL_EVENTS_ONLY = "true";
+    modules.autonomy.startAutonomy();
+    assert.deepEqual(state.calls, []);
+    process.env.LUKAS_SUPERVISION = "true";
+    for (const [alias, , start] of files.slice(1)) modules[alias][start]();
+    assert.deepEqual(state.calls, []);
+    assert.throws(() => modules.autonomy.startAutonomy(), /Unexpected background service: startReviews/);
+    assert.deepEqual(state.calls, ["startReviews"]);
+    assert.equal(scheduled.length, 0);
+    state.calls.length = 0;
+    delete process.env.LUKAS_GOAL_EVENTS_ONLY;
+    delete process.env.LUKAS_SUPERVISION;
   });
   process.env.LUKAS_BACKGROUND_PAUSED = "false";
   for (const [alias, , start, stop] of files) {
