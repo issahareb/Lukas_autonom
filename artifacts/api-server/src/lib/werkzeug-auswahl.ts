@@ -22,6 +22,7 @@ const GRUPPEN: Array<[RegExp, string[]]> = [
   [/fl[uü]ster|whisper|(?:sag|hinweis).*?(?:telefon|gespr[aä]ch|anruf)/i, ["telefon_hinweis"]],
   [/\bziele?\b|\bplan\b|\bplane\b|aufgab|fortschritt/i, ["create_goal", "update_goal"]],
   [/merk|speicher/i, ["save_memory", "query_memory"]],
+  [/lies_ergebnis|gekürzt|gekuerzt/i, ["lies_ergebnis"]],
   [/skill|anleitung|ablauf|checkliste|wie immer|wie letztes mal|vorgehen/i, ["skill_lesen"]],
   [/(?:skill|ablauf|vorgehen).*(?:fest|speicher|merk|anleg)|(?:fest|speicher|merk|anleg).*(?:skill|ablauf|vorgehen)/i, ["skill_entwerfen"]],
   [/dauerauftrag|jeden (?:tag|morgen|abend|montag|dienstag|mittwoch|donnerstag|freitag)|werktags|täglich|taeglich|wöchentlich|woechentlich|regelmäßig|regelmaessig|alle \d+ (?:minuten|stunden)/i, ["plane_dauerauftrag"]],

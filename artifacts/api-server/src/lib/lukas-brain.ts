@@ -139,6 +139,7 @@ export async function runLukasTurn(opts: {
    * sich wiederholt, bekommt er das gesagt statt abgeschnitten zu werden.
    */
   const schleife = new Arbeitsschleife();
+  let fehlrunden = 0;
   while (schleife.darfWeiter()) {
     opts.signal?.throwIfAborted();
     const i = schleife.naechsteRunde();
@@ -170,6 +171,10 @@ export async function runLukasTurn(opts: {
     const gespart = ersparnis(convo, fuerModell);
     if (gespart > 0) {
       logger.info({ gespart, runde: i }, "Alte Werkzeug-Ergebnisse gekürzt");
+      // Der Kuerzungshinweis nennt lies_ergebnis — dann muss es auch da sein (hinten an: Praefix bleibt stabil).
+      if (opts.tools === undefined && !tools.some((t) => t.type === "function" && t.function.name === "lies_ergebnis")) {
+        tools = mergeDiscoveredTools(tools, await allLukasTools("lies_ergebnis"), blockedTools);
+      }
     }
 
     const result = await callLukasModel({
@@ -179,6 +184,7 @@ export async function runLukasTurn(opts: {
       tools,
       messages: fuerModell,
       signal: opts.signal,
+      ...(fehlrunden >= 2 ? { effort: "high" as const } : {}),
     });
     opts.signal?.throwIfAborted();
 
@@ -321,6 +327,13 @@ export async function runLukasTurn(opts: {
       return message;
     }, { signal: opts.signal });
     convo.push(...toolMessages);
+    /*
+     * Adaptive Denktiefe: scheitert eine ganze Runde zweimal in Folge, denkt
+     * das naechste Modell gruendlicher nach, statt denselben Fehler billig zu
+     * wiederholen. Ein Erfolg setzt zurueck — die Regel kostet im Normalfall nichts.
+     */
+    const rundeGescheitert = toolMessages.length > 0 && toolMessages.every((m) => istMisserfolg(String((m as { content?: unknown }).content ?? "")));
+    fehlrunden = rundeGescheitert ? fehlrunden + 1 : 0;
     if (opts.tools === undefined && result.toolCalls.some(call => call.name === "mcp_find_tool")) {
       const ids = new Set(result.toolCalls.filter(call => call.name === "mcp_find_tool").map(call => call.id));
       for (const message of toolMessages) if (message.role === "tool" && ids.has(message.tool_call_id)) {

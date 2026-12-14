@@ -30,6 +30,7 @@
  * Hand zu nehmen, mit dem er gerade hantiert.
  */
 import type OpenAI from "openai";
+import { legeAb } from "./ergebnis-ablage";
 
 type Nachricht = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
@@ -54,12 +55,13 @@ export const VERDICHTET_MARKE = "[…gekürzt…]";
 
 function kuerze(text: string): string {
   const weg = text.length - KOPF - FUSS;
+  const ref = legeAb(text);
   return (
     text.slice(0, KOPF) +
     `\n\n${VERDICHTET_MARKE} ${weg.toLocaleString("de-DE")} Zeichen aus der Mitte dieses ` +
     `Werkzeug-Ergebnisses wurden entfernt, weil sie sonst in jeder weiteren Runde erneut ` +
-    `bezahlt würden. Brauchst du den Teil doch, ruf das Werkzeug erneut auf — bei fetch_url ` +
-    `und browse_page mit einem offset.\n\n` +
+    `bezahlt würden. Brauchst du den Teil doch: lies_ergebnis({ref:"${ref}", offset:${KOPF}}) ` +
+    `— ohne neuen Abruf.\n\n` +
     text.slice(text.length - FUSS)
   );
 }

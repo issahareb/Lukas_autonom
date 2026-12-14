@@ -25,6 +25,7 @@ import { logger } from "./logger";
 import { checkPolicy, setMcpRiskTiers, policyHinweis, markiereFremdinhalt, riskFor } from "./policy";
 import { notstoppAktiv, notstoppMeldung } from "./notstopp-zustand";
 import { brauchtAktionsbuch, mitAktionsbuch } from "./aktionsbuch";
+import { istCachebar, leseCacheHole, leseCacheMerke, leseCacheLeeren } from "./lese-cache";
 import { sicherFetch, pruefeZiel } from "./netzschutz";
 import { sendeSms } from "./sms";
 import { bedienePage, type Schritt } from "./browser";
@@ -75,6 +76,18 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
           ersetzt: { type: "integer", description: "ID einer Erinnerung, die hiermit nicht mehr gilt (z. B. neue Adresse statt alter). Die alte bleibt als Geschichte erhalten." },
         },
         required: ["content"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "lies_ergebnis",
+      description: "Lies einen Ausschnitt eines gekürzten Werkzeug-Ergebnisses (Referenz steht im Kürzungshinweis). Kein neuer Abruf.",
+      parameters: {
+        type: "object",
+        properties: { ref: { type: "string" }, offset: { type: "integer" }, laenge: { type: "integer", description: "200–8000, Standard 4000" } },
+        required: ["ref"],
       },
     },
   },
@@ -1293,8 +1306,17 @@ export async function executeLukasTool(
   // brauchen danach eine Freigabe (siehe policy.ts, FREMDINHALT).
   markiereFremdinhalt(ctx.conversationId, name);
   // Aussenwirkung: vorher reservieren, nachher abschliessen (siehe aktionsbuch.ts).
-  if (brauchtAktionsbuch(name)) return await mitAktionsbuch(name, input, ctx.conversationId, () => fuehreWerkzeugAus(name, input, ctx));
-  return await fuehreWerkzeugAus(name, input, ctx);
+  if (brauchtAktionsbuch(name)) {
+    leseCacheLeeren();
+    return await mitAktionsbuch(name, input, ctx.conversationId, () => fuehreWerkzeugAus(name, input, ctx));
+  }
+  // Idempotentes Lesen: dasselbe innerhalb weniger Minuten nicht neu holen (siehe lese-cache.ts).
+  const gecacht = leseCacheHole(name, input);
+  if (gecacht !== undefined) return gecacht;
+  const ergebnis = await fuehreWerkzeugAus(name, input, ctx);
+  if (istCachebar(name)) leseCacheMerke(name, input, ergebnis);
+  else if (riskFor(name, input, ctx.conversationId) !== "R0") leseCacheLeeren();
+  return ergebnis;
 }
 
 async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, ctx: WerkzeugKontext): Promise<string> {
@@ -1351,6 +1373,10 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
           : `Erinnerung #${row.id} gespeichert. #${ersetzt} war nicht (mehr) gültig und blieb unverändert.`;
       }
       return `Erinnerung #${row.id} gespeichert.`;
+    }
+    case "lies_ergebnis": {
+      const { liesAusschnitt } = await import("./ai/ergebnis-ablage");
+      return liesAusschnitt(input.ref, input.offset, input.laenge);
     }
     case "skill_lesen": {
       const { skillLesen } = await import("./skills");

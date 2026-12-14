@@ -44,6 +44,8 @@ type CallInput = {
   cacheKey?: string;
   /** Cancels a disconnected voice session or an expired delegation. */
   signal?: AbortSignal;
+  /** Hebt die Denktiefe an (nie ab) — z. B. nach wiederholt gescheiterten Runden. */
+  effort?: "low" | "medium" | "high";
 };
 
 function modelRequestSignal(input: CallInput, timeoutMs: number): AbortSignal {
@@ -473,11 +475,13 @@ function outputLimit(input: CallInput): number {
     positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + input.route.profile.toUpperCase()]) ??
     positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS) ?? OUTPUT_LIMITS[input.route.profile];
 }
-function reasoningEffort(route: ModelRoute): string | undefined {
+const STUFEN = ["low", "medium", "high"];
+export function reasoningEffort(route: ModelRoute, anheben?: string): string | undefined {
   if (!/^gpt-(?:5|6)(?:[.-]|$)/.test(route.model) || /chat-latest/.test(route.model)) return undefined;
   const configured = process.env["LUKAS_REASONING_EFFORT_" + route.profile.toUpperCase()]?.trim();
-  if (configured && ["low", "medium", "high"].includes(configured)) return configured;
-  return ["fast", "general", "vision"].includes(route.profile) ? "low" : "medium";
+  const basis = configured && STUFEN.includes(configured) ? configured
+    : ["fast", "general", "vision"].includes(route.profile) ? "low" : "medium";
+  return anheben && STUFEN.indexOf(anheben) > STUFEN.indexOf(basis) ? anheben : basis;
 }
 async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   /*
@@ -507,7 +511,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   // Ohne eigenen Schluessel wenigstens nach Kanal trennen: Telefon, Supervision und
   // Reflexion haben verschiedene Praefixe und sollen sich nicht gegenseitig verdraengen.
   request.prompt_cache_key = input.cacheKey ?? `lukas-${input.quelle ?? "sonstige"}`;
-  const effort = reasoningEffort(input.route);
+  const effort = reasoningEffort(input.route, input.effort);
   if (effort) request.reasoning = { effort };
 
   const tools = toResponsesTools(input.tools);

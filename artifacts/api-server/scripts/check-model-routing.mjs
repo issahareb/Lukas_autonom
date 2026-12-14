@@ -163,6 +163,7 @@ try {
           'const markiereFremdinhalt = () => {};',
           'const riskFor = () => "R1"; const notstoppAktiv = () => false; const notstoppMeldung = (n) => n;',
           'const brauchtAktionsbuch = () => false; const mitAktionsbuch = (_n, _i, _c, arbeit) => arbeit();',
+          'const istCachebar = () => false; const leseCacheHole = () => undefined; const leseCacheMerke = () => {}; const leseCacheLeeren = () => {};',
           'const executeCommand = (...args) => globalThis.__abortExecute(...args);',
           source.slice(start, end + 3),
         ].join("\n"), loader: "ts", resolveDir: process.cwd(),

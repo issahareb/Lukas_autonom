@@ -29,6 +29,10 @@ export const memoriesTable = {}; export const goalsTable = {}; export const diar
 export const eq = () => ({});
 export const and = () => ({});
 export const isNull = () => ({});
+export const istCachebar = () => false;
+export const leseCacheHole = () => undefined;
+export const leseCacheMerke = () => {};
+export const leseCacheLeeren = () => {};
 export const logger = { warn() {}, info() {}, error() {} };
 
 // Das Policy-Gate laesst hier alles durch; geprueft wird das Lesen, nicht die Freigabe.

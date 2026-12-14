@@ -53,8 +53,8 @@ einer Seite verrät nicht, ob ein Cookie-Banner über dem Knopf liegt.
 
 | Bereich | Konkret | Wo |
 |---|---|---|
-| **Gedächtnis** | Erinnerungen, Ziele, Tagebuch, Episoden, Gefühle in Postgres; Abruf über Einbettungen mit pgvector-Index; Verdichtung langer Verläufe; ein Graph aus Knoten und Kanten, als Obsidian-Vault exportierbar; Konsolidierungs-Worker | `lib/memory-*.ts`, `lib/gehirn.ts`, `lib/consolidation-worker.ts` |
-| **Lernen** | Jeder Werkzeugaufruf hinterlässt seinen Ausgang; ab drei Fehlschlägen steht im Prompt, **woran** es lag. Antworten lassen sich im Chat bewerten, Korrekturen fließen zurück. Mit Supervision: gelernte Prüf-Checklisten (2–5 Schritte), erst nach mehrfacher Bestätigung wiederverwendet | `lib/lernen.ts`, `lib/reflection.ts`, `lib/supervision.ts` |
+| **Gedächtnis** | Erinnerungen, Ziele, Tagebuch, Episoden, Gefühle in Postgres; hybrider Abruf — deutsche Volltextsuche mit Wortstamm (GIN-Index), Einbettungen und Stichwortnähe, per Rangfusion (RRF) vereint; versionierte Erinnerungen (eine ersetzte Angabe bleibt als Geschichte, gilt aber nicht mehr); Verdichtung langer Verläufe; ein Graph aus Knoten und Kanten, als Obsidian-Vault exportierbar; Konsolidierungs-Worker | `lib/memory-*.ts`, `lib/gehirn.ts`, `lib/consolidation-worker.ts` |
+| **Lernen** | Jeder Werkzeugaufruf hinterlässt seinen Ausgang; ab drei Fehlschlägen steht im Prompt, **woran** es lag. Antworten lassen sich im Chat bewerten, Korrekturen fließen zurück. Mit Supervision: gelernte Prüf-Checklisten (2–5 Schritte), erst nach mehrfacher Bestätigung wiederverwendet. **Skills**: bewährte Abläufe als wiederverwendbare Anleitung — im Prompt nur Name und ein Satz, die Anleitung bei Bedarf (`skill_lesen`); Lukas entwirft nur, Issa gibt frei | `lib/lernen.ts`, `lib/reflection.ts`, `lib/supervision.ts`, `lib/skills.ts` |
 | **Gefühle** | Aus dem Anlass abgeleitet statt benannt; jedes Gefühl trägt eine Folge für das nächste Handeln | `lib/bewertung.ts`, `lib/emotion-engine.ts` |
 | **Web** | lesen (`browse_page`), **bedienen** (`browser_do`), suchen, abrufen — über einen eigenen Browser-Dienst auf Railway, ohne VPS | `lib/browser*.ts`, `services/browser` |
 | **Code** | Sandbox pro Gespräch und Shell auf dem Droplet (beides über SSH), GitHub lesen und durchsuchen, Änderungsvorschläge, die Issa im Dashboard annimmt | `lib/code-sandbox.ts`, `lib/github.ts`, `lib/proposals.ts` |
@@ -63,8 +63,9 @@ einer Seite verrät nicht, ob ein Cookie-Banner über dem Knopf liegt.
 | **Vertrieb** | Website-Chat auf hareb.digital und Geschäftsanrufe mit einem gemeinsamen Vertriebs-Playbook: Bedarfsanalyse, Einwandbehandlung, Preisfestigkeit, echte Preise und Belege, rote Linien. Eine Kontaktkarte, die der Besucher selbst abschickt. Schlagfertige Persona, die themenfremde Fragen mit einem Konter zurück zum Geschäft lenkt | `lib/vertrieb.ts`, `lib/hareb-digital.ts`, `routes/public.ts` |
 | **Team** | neun Subagenten mit eigenen Profilen — Macher, Rechercheur, Ideenprüfer, Analyst, Texter, Code-Prüfer, Entwickler, Fehleranalyst, Sammler | `lib/subagents.ts` |
 | **Modelle** | Routing nach Aufgabenprofil (schnell, allgemein, Begründung, Code, langer Kontext) über OpenAI, Anthropic, Google oder ein lokales OpenAI-kompatibles Modell; Prompt-Cache, Verbrauchsbeleg pro Aufruf, Ausweichmodelle | `lib/ai/model-router.ts`, `lib/ai/model-client.ts`, [docs/modellrouting.md](docs/modellrouting.md) |
-| **Kosten** | Verbrauch pro Auftrag, Kanal und Modell mit Cache-Anteil; Wochenbericht; Tagesbudget mit Warnung und optionalem Stopp. Werkzeugsatz bleibt pro Unterhaltung stabil, damit der Prompt-Cache auch zwischen zwei Nachrichten trifft; eigener Cache-Schlüssel je Kanal und je Telefonnotiz | `lib/verbrauch-*.ts`, `lib/tagesbudget.ts`, `lib/werkzeug-auswahl.ts` |
-| **Kontrolle** | Globaler Not-Stopp (dauerhaft in der Datenbank, ein Klick im Dashboard): hält alle Werkzeuge mit Wirkung und jede selbst gestartete Arbeit an, Lesen bleibt. Aktionsbuch für Werkzeuge mit Außenwirkung: vorher reserviert, nachher abgeschlossen; was unterbrochen wurde, gilt als *unklar* und wird erst nach Issas Klärung wiederholt | `lib/notstopp*.ts`, `lib/aktionsbuch.ts`, `routes/notstopp.ts` |
+| **Kosten** | Verbrauch pro Auftrag, Kanal und Modell mit Cache-Anteil; Wochenbericht; Tagesbudget mit Warnung und optionalem Stopp. Werkzeugsatz bleibt pro Unterhaltung stabil, damit der Prompt-Cache auch zwischen zwei Nachrichten trifft; eigener Cache-Schlüssel je Kanal und je Telefonnotiz. Lese-Cache für idempotentes Lesen (5 Min., jede Aktion mit Wirkung leert ihn); gekürzte Werkzeugergebnisse bleiben per Referenz lesbar (`lies_ergebnis`) statt neu geholt zu werden; autonome Läufe ohne einen erfolgreichen Arbeitsschritt werden deterministisch abgelehnt, vor jeder bezahlten Prüfung; die Denktiefe steigt nur nach zwei gescheiterten Runden in Folge | `lib/verbrauch-*.ts`, `lib/tagesbudget.ts`, `lib/werkzeug-auswahl.ts` |
+| **Ziele & Zeitpläne** | Ziele tragen ein prüfbares Abnahmekriterium (`erledigt_wenn`); *erledigt* ohne Nachweis wird abgelehnt. Daueraufträge: täglich, werktags, wöchentlich oder alle N Minuten (≥ 15) in der Zeitzone des Auftrags, sommerzeitfest, genau einmal auch bei gleichzeitigen Takten. Checkpoints je Werkzeugschritt: ein abgerissener Lauf sagt dem nächsten, was schon passiert ist | `lib/zeitplan*.ts`, `lib/lauf-wiederaufnahme.ts`, `routes/plaene.ts` |
+| **Kontrolle** | Globaler Not-Stopp (dauerhaft in der Datenbank, ein Klick im Dashboard): hält alle Werkzeuge mit Wirkung und jede selbst gestartete Arbeit an, Lesen bleibt. Aktionsbuch für Werkzeuge mit Außenwirkung: vorher reserviert, nachher abgeschlossen; was unterbrochen wurde, gilt als *unklar* und wird erst nach Issas Klärung wiederholt. Dringende Meldungen gehen zusätzlich als gebündelte Mail an eine feste Adresse (höchstens alle 30 Min.) | `lib/notstopp*.ts`, `lib/aktionsbuch.ts`, `lib/alarm.ts`, `routes/notstopp.ts` |
 | **Websites** | Besucher- und Anfragezahlen eigener Websites (z. B. TaxiBB, hareb.digital) als Werkzeug und im Dashboard | `lib/website-kennzahlen.ts`, `routes/website-analytics.ts` |
 | **Erweiterung** | fremde MCP-Server, OAuth 2.1 mit PKCE, Discovery, Dynamic Registration | `lib/mcp.ts` |
 | **Selbstheilung** | wiederkehrende Fehler werden erkannt, analysiert und als Vorschlag vorgelegt | `lib/selbstheilung.ts` |
@@ -164,6 +165,8 @@ unklarer Stelle.
 | `LUKAS_GOAL_EVENTS_ONLY` | erlaubt trotz Pause genau den ereignisgesteuerten Ziel-Lauf (nur mit Supervision). Scheitert die Startprüfung der Prüfmodelle, bleibt nur die selbst gestartete Arbeit aus; Chat und Telefon laufen weiter |
 | `LUKAS_TAGESBUDGET_WARNUNG` / `_STOPP` | Token-Tagesgrenzen; Stopp 0 heißt aus |
 | `LUKAS_STABILE_WERKZEUGE_MAX` | Obergrenze des cache-stabilen Werkzeugsatzes pro Unterhaltung (Standard 24) |
+| `LUKAS_ALARM_EMAIL` | feste Adresse für Alarm-Mails bei dringenden Meldungen; leer = keine |
+| `LUKAS_LESE_CACHE_TTL_MS` | Lebensdauer des Lese-Caches (Standard 300000, 0 = aus) |
 
 Der **Not-Stopp** ist bewusst keine Variable: `GET/POST /api/lukas/notstopp`
 oder der Schalter auf der Startseite. Er wirkt sofort und gilt über Deploys
@@ -220,10 +223,11 @@ eines mit bekannten Lücken.
   SSE-Leitungen, geparkte Anrufanlässe, Stoppwünsche einzelner Gespräche) ist
   nicht geteilt. Der globale Not-Stopp liegt in der Datenbank und wird alle
   15 Sekunden abgeglichen.
-- **Kein allgemeiner Lauf-Zustand.** Ein abgebrochener autonomer Lauf wird
-  erkannt und sauber geschlossen (`lib/lauf-wiederaufnahme.ts`), aber nicht an
-  der Stelle fortgesetzt, an der er stand. Es gibt keine gespeicherten
-  Zwischenschritte pro Werkzeugaufruf.
+- **Checkpoints, keine Fortsetzung.** Ein abgebrochener autonomer Lauf wird
+  erkannt und geschlossen (`lib/lauf-wiederaufnahme.ts`), seine Werkzeugschritte
+  sind gespeichert, der nächste Lauf weiß also, was schon passiert ist. Er macht
+  aber nicht automatisch an der Stelle weiter — mit Absicht, Wirkungen müssen
+  erst geprüft werden.
 - **Shell und Sandbox hängen am Droplet.** Beide laufen per SSH; passt der
   Schlüssel nicht, fallen sie aus, während Browser, Suche und Chat weiterlaufen.
 - **Lernen ist eng.** Gelernt wird aus dem Ausgang von Werkzeugaufrufen, aus
@@ -247,8 +251,10 @@ eines mit bekannten Lücken.
   unterbrochener Versuch gilt als *unklar* und wird nicht wiederholt, bis Issa
   ihn klärt. Eine erfolgreiche Aktion darf dagegen erneut laufen — dieselbe
   Eingabe zweimal ist dort oft gewollt.
-- **Kein geprüfter Restore.** Die Datenbank liegt bei Railway; eine geübte
-  Wiederherstellung mit gemessener Dauer gibt es nicht.
+- **Restore ist übbar, in Produktion noch nicht geübt.**
+  `npm run backup:probe -w @workspace/db` sichert, spielt in eine
+  Wegwerf-Datenbank zurück, vergleicht die Zeilen aller `lukas_*`-Tabellen und
+  misst die Dauer. Lokal gelaufen, gegen die Railway-Datenbank noch nicht.
 
 **Prüfungen**
 
@@ -258,7 +264,7 @@ eines mit bekannten Lücken.
   Was fehlt: dass ein `docker exec` auf dem Droplet wirklich so antwortet, wie
   die Attrappe behauptet.
 - **Die OpenAPI-Spezifikation deckt nicht alles ab — aber sie driftet nicht.**
-  `lib/api-spec/openapi.yaml` beschreibt 72 Operationen; 35 Routen sind bewusst
+  `lib/api-spec/openapi.yaml` beschreibt 77 Operationen; 35 Routen sind bewusst
   undokumentiert. `scripts/check-openapi.mjs` erzwingt in CI, dass die Spec
   keine Route verspricht, die der Server nicht hat, und dass die Zahl der
   undokumentierten Routen nicht wächst. Mehrere Dashboard-Seiten rufen weiter

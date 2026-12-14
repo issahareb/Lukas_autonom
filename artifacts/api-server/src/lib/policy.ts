@@ -32,6 +32,7 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   // R0 — lesend
   query_memory: "R0",
   skill_lesen: "R0",
+  lies_ergebnis: "R0",
   frage_issa: 'R0',
   telefon_status: "R0",
   telefon_kontakte: "R0",

@@ -74,6 +74,28 @@ export async function submitReview(
   );
   if (!r.rowCount) throw Error("Episode already finalized");
 }
+/*
+ * Deterministische Vorpruefung — vor jedem bezahlten Pruefaufruf.
+ *
+ * Ein Bericht "Ziel vorangebracht" ohne einen einzigen erfolgreichen
+ * Arbeitsschritt ist nicht pruefwuerdig, sondern widerlegt: Gefuehle,
+ * Mimik, Status und Tagebuch sind keine Arbeit am Ziel. Dafuer braucht es
+ * kein Modell. Gibt null zurueck, wenn das Modell urteilen soll.
+ */
+const KEINE_ARBEIT = new Set(["feel", "set_expression", "set_status", "write_diary", "melde_dich_bei_issa", "frage_issa", "query_memory", "skill_lesen", "lies_ergebnis"]);
+export function vorpruefung(evidence: string): { pass: false; reason: "unsupported"; routine: ("outcome" | "sources")[]; reviewer: string; tokens: number; hinweis: string } | null {
+  let schritte: { tool?: unknown; ok?: unknown }[];
+  try { schritte = JSON.parse(evidence || "[]"); } catch { return null; }
+  if (!Array.isArray(schritte)) return null;
+  const arbeit = schritte.filter((s) => typeof s?.tool === "string" && !KEINE_ARBEIT.has(s.tool));
+  if (arbeit.some((s) => s.ok === true)) return null;
+  return {
+    pass: false, reason: "unsupported", routine: ["outcome", "sources"], reviewer: "deterministisch", tokens: 0,
+    hinweis: arbeit.length
+      ? `Deterministisch abgelehnt: alle ${arbeit.length} Arbeitsschritte sind gescheitert, kein Beleg für Fortschritt.`
+      : "Deterministisch abgelehnt: kein einziger Arbeitsschritt am Ziel, nur Bericht.",
+  };
+}
 export async function processReview() {
   if (!supervised() || (backgroundPaused() && !goalEventsOnly())) return;
   // Never issue a second paid request after losing a worker mid-call.
@@ -104,8 +126,9 @@ export async function processReview() {
           !job.authors.some((a: string) => a.startsWith("local:")) ||
           x.startsWith("local:"),
       );
-    const reviewer = await pickReviewer(q, scope, kind, options, job.authors);
-    const verdict = await checkDraft({ ...job, reviewer });
+    const vorab = vorpruefung(job.evidence);
+    const reviewer = vorab ? "deterministisch" : await pickReviewer(q, scope, kind, options, job.authors);
+    const verdict = vorab ?? await checkDraft({ ...job, reviewer });
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -132,7 +155,7 @@ export async function processReview() {
           verdict.pass
             ? job.draft.slice(0, 2000)
             : "Prüfung abgelehnt. Zielerfüllung manuell prüfen.",
-          JSON.stringify({ review: verdict.reason, reviewer }),
+          JSON.stringify({ review: verdict.reason, reviewer, ...(vorab ? { hinweis: vorab.hinweis } : {}) }),
         ],
       );
       await client.query("COMMIT");

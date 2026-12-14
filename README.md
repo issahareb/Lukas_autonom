@@ -61,8 +61,8 @@ cookie banner covers the button.
 
 | Area | Concretely | Where |
 |---|---|---|
-| **Memory** | Memories, goals, diary, episodes and feelings in Postgres; retrieval via embeddings with a pgvector index; compaction of long histories; a node/edge graph exportable as an Obsidian vault; consolidation worker | `lib/memory-*.ts`, `lib/gehirn.ts`, `lib/consolidation-worker.ts` |
-| **Learning** | Every tool call records its outcome; after three failures the prompt states **why** it failed. Answers can be rated in chat (thumbs up/down), corrections flow back, and each rating is booked as an acceptance of the task it came from. With supervision: learned review checklists (2–5 steps), reused only after repeated confirmation | `lib/lernen.ts`, `lib/reflection.ts`, `lib/supervision.ts` |
+| **Memory** | Memories, goals, diary, episodes and feelings in Postgres; hybrid retrieval — German full-text search with stemming (GIN index), embeddings and keyword proximity fused by rank (RRF); versioned memories (a replaced fact stays as history but is no longer current knowledge); compaction of long histories; a node/edge graph exportable as an Obsidian vault; consolidation worker | `lib/memory-*.ts`, `lib/gehirn.ts`, `lib/consolidation-worker.ts` |
+| **Learning** | Every tool call records its outcome; after three failures the prompt states **why** it failed. Answers can be rated in chat (thumbs up/down), corrections flow back, and each rating is booked as an acceptance of the task it came from. With supervision: learned review checklists (2–5 steps), reused only after repeated confirmation. **Skills**: proven workflows as reusable instructions — only name and one line in the prompt, the full instruction on demand (`skill_lesen`); Lukas can only draft, the owner activates | `lib/lernen.ts`, `lib/reflection.ts`, `lib/supervision.ts`, `lib/skills.ts` |
 | **Feelings** | Derived from the situation instead of named; each feeling carries a consequence for the next action | `lib/bewertung.ts`, `lib/emotion-engine.ts` |
 | **Web** | read (`browse_page`), **operate** (`browser_do`), search, fetch — through a dedicated browser service on Railway, no VPS needed | `lib/browser*.ts`, `services/browser` |
 | **Code** | Per-conversation sandbox and a shell on the droplet (both via SSH), reading and searching GitHub, change proposals the owner accepts in the dashboard | `lib/code-sandbox.ts`, `lib/github.ts`, `lib/proposals.ts` |
@@ -71,8 +71,9 @@ cookie banner covers the button.
 | **Sales** | Website chat and business calls sharing one sales playbook: needs analysis, objection handling, price firmness, real prices and proof, hard red lines. A contact card the visitor submits themselves. A quick-witted persona that turns off-topic questions back to business | `lib/vertrieb.ts`, `lib/hareb-digital.ts`, `routes/public.ts` |
 | **Team** | nine subagents with their own profiles — doer, researcher, idea checker, analyst, writer, code reviewer, developer, failure analyst, collector | `lib/subagents.ts` |
 | **Models** | Routing by task profile (fast, general, reasoning, code, long context) across OpenAI, Anthropic, Google or a local OpenAI-compatible model; prompt cache, per-call usage receipts, fallback models | `lib/ai/model-router.ts`, `lib/ai/model-client.ts`, [docs/modellrouting.md](docs/modellrouting.md) |
-| **Cost** | Usage per task, channel and model including cache share; weekly report; daily budget with warning and optional stop. The tool set stays stable per conversation so the prompt cache also hits between two messages; separate cache keys per channel and per phone note | `lib/verbrauch-*.ts`, `lib/tagesbudget.ts`, `lib/werkzeug-auswahl.ts` |
-| **Control** | Global emergency stop (persistent, one click). Action ledger for tools with external effect: reserved before, closed after; anything interrupted is marked *unclear* and is not retried until the owner resolves it | `lib/notstopp*.ts`, `lib/aktionsbuch.ts`, `routes/notstopp.ts` |
+| **Cost** | Usage per task, channel and model including cache share; weekly report; daily budget with warning and optional stop. The tool set stays stable per conversation so the prompt cache also hits between two messages; separate cache keys per channel and per phone note. Read cache for idempotent reads (5 min, cleared by any action with effect); shortened tool results stay readable by reference (`lies_ergebnis`) instead of being fetched again; autonomous runs without a single successful work step are rejected deterministically, before any paid review; reasoning depth is raised only after two failed rounds in a row | `lib/verbrauch-*.ts`, `lib/tagesbudget.ts`, `lib/werkzeug-auswahl.ts` |
+| **Goals & schedules** | Goals carry a checkable acceptance criterion (`erledigt_wenn`); *completed* is refused without evidence. Standing orders: daily, weekdays, weekly or every N minutes (≥ 15) in the order's time zone, DST-safe, run exactly once even with concurrent ticks. Checkpoints per tool step, so an interrupted run tells the next one what already happened | `lib/zeitplan*.ts`, `lib/lauf-wiederaufnahme.ts`, `routes/plaene.ts` |
+| **Control** | Global emergency stop (persistent, one click). Action ledger for tools with external effect: reserved before, closed after; anything interrupted is marked *unclear* and is not retried until the owner resolves it. Urgent notifications additionally go out as one bundled email to a fixed address (at most every 30 min) | `lib/notstopp*.ts`, `lib/aktionsbuch.ts`, `lib/alarm.ts`, `routes/notstopp.ts` |
 | **Websites** | Visitor and enquiry numbers of the owner's websites as a tool and in the dashboard | `lib/website-kennzahlen.ts`, `routes/website-analytics.ts` |
 | **Extensions** | external MCP servers, OAuth 2.1 with PKCE, discovery, dynamic registration | `lib/mcp.ts` |
 | **Self-healing** | recurring errors are detected, analysed and presented as a proposal | `lib/selbstheilung.ts` |
@@ -169,6 +170,8 @@ does not know fails later and somewhere unclear.
 | `LUKAS_GOAL_EVENTS_ONLY` | allows exactly the event-driven goal run despite the pause (supervision only). If the review-model probe fails at startup, only self-started work stays off; chat and phone keep running |
 | `LUKAS_TAGESBUDGET_WARNUNG` / `_STOPP` | daily token limits; stop 0 means off |
 | `LUKAS_STABILE_WERKZEUGE_MAX` | cap of the cache-stable tool set per conversation (default 24) |
+| `LUKAS_ALARM_EMAIL` | fixed address for urgent-notification emails; unset = no alarm mails |
+| `LUKAS_LESE_CACHE_TTL_MS` | lifetime of the read cache (default 300000, 0 = off) |
 
 The **emergency stop** is deliberately not a variable: `GET/POST
 /api/lukas/notstopp` or the switch on the home page. It takes effect
@@ -222,9 +225,10 @@ one with known gaps.
   advisory locks, but in-memory state (open SSE streams, parked call reasons,
   per-conversation stop requests) is not shared. The global emergency stop is in
   the database and synced every 15 seconds.
-- **No general run state.** An interrupted autonomous run is detected and
-  closed cleanly (`lib/lauf-wiederaufnahme.ts`) but not resumed where it
-  stopped. There are no stored intermediate steps per tool call.
+- **Checkpoints, not resumption.** An interrupted autonomous run is detected
+  and closed (`lib/lauf-wiederaufnahme.ts`), and its tool steps are stored, so
+  the next run knows what already happened. It does not continue automatically
+  where it stopped — on purpose, effects have to be checked first.
 - **Shell and sandbox depend on the droplet.** Both run over SSH; if the key does
   not match, they fail while browser, search and chat keep working.
 - **Learning is narrow.** It learns from tool-call outcomes, chat ratings and —
@@ -246,8 +250,10 @@ one with known gaps.
   action ledger: an interrupted attempt is *unclear* and is not repeated until
   the owner resolves it. A successful action may run again — the same input
   twice is often intended there.
-- **No tested restore.** The database is hosted at Railway; there is no
-  rehearsed restore with a measured duration.
+- **Restore is rehearsable, not yet rehearsed in production.**
+  `npm run backup:probe -w @workspace/db` dumps, restores into a throwaway
+  database, compares row counts of every `lukas_*` table and reports the
+  duration. It has been run locally, not yet against the Railway database.
 
 **Testing**
 
@@ -256,7 +262,7 @@ one with known gaps.
   browser and the whole token path against a real HTTP server. Missing: proof
   that a `docker exec` on the droplet answers the way the fake claims.
 - **The OpenAPI spec does not cover everything — but it does not drift.**
-  `lib/api-spec/openapi.yaml` describes 72 operations; 35 routes are deliberately
+  `lib/api-spec/openapi.yaml` describes 77 operations; 35 routes are deliberately
   undocumented. `scripts/check-openapi.mjs` enforces in CI that the spec promises
   no route the server lacks and that the undocumented count does not grow.
   Several dashboard pages still call `fetch` directly instead of the generated
