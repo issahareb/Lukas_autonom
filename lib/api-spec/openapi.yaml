@@ -301,6 +301,116 @@ paths:
               schema: { $ref: "#/components/schemas/NotstoppStand" }
         "400": { description: Ungültige Eingabe. }
         "503": { description: Nicht gespeichert. }
+  /lukas/dauerauftraege:
+    get:
+      operationId: listDauerauftraege
+      tags: [lukas]
+      summary: Wiederkehrende Aufträge, die Lukas zur geplanten Zeit selbst erledigt
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: Alle Daueraufträge.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Dauerauftrag" } }
+        "503": { description: Nicht lesbar. }
+    post:
+      operationId: createDauerauftrag
+      tags: [lukas]
+      summary: Dauerauftrag anlegen (täglich, werktags, wöchentlich oder Intervall ab 15 Minuten)
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [titel, auftrag, plan]
+              properties:
+                titel: { type: string, maxLength: 120 }
+                auftrag: { type: string, maxLength: 2000 }
+                zeitzone: { type: string, default: Europe/Berlin }
+                plan:
+                  type: object
+                  required: [art]
+                  properties:
+                    art: { type: string, enum: [taeglich, werktags, woechentlich, intervall] }
+                    zeit: { type: string, description: "HH:MM in der Zeitzone" }
+                    tage: { type: array, items: { type: integer, minimum: 1, maximum: 7 } }
+                    minuten: { type: integer, minimum: 15 }
+      responses:
+        "201":
+          description: Angelegt.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dauerauftrag" }
+        "400": { description: Ungültiger Plan. }
+        "503": { description: Nicht gespeichert. }
+  /lukas/dauerauftraege/{id}/aktiv:
+    post:
+      operationId: setDauerauftragAktiv
+      tags: [lukas]
+      summary: Dauerauftrag pausieren oder fortsetzen
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [aktiv], properties: { aktiv: { type: boolean } } }
+      responses:
+        "200": { description: Geändert. }
+        "400": { description: Ungültige Eingabe. }
+        "404": { description: Nicht gefunden. }
+  /lukas/skills:
+    get:
+      operationId: listSkills
+      tags: [lukas]
+      summary: Wiederverwendbare Arbeitsabläufe (Entwürfe, aktive und archivierte Versionen)
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: Alle Skills.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, beschreibung, anleitung, status, version, nutzungen]
+                  properties:
+                    id: { type: integer }
+                    name: { type: string }
+                    beschreibung: { type: string }
+                    anleitung: { type: string }
+                    status: { type: string, enum: [entwurf, aktiv, archiviert] }
+                    version: { type: integer }
+                    nutzungen: { type: integer }
+        "503": { description: Nicht lesbar. }
+  /lukas/skills/{id}/status:
+    post:
+      operationId: setSkillStatus
+      tags: [lukas]
+      summary: Skill freigeben (aktiv) oder archivieren
+      description: Eine Freigabe archiviert die bisher aktive Version desselben Namens.
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [status], properties: { status: { type: string, enum: [aktiv, archiviert] } } }
+      responses:
+        "200": { description: Geändert. }
+        "400": { description: Ungültige Eingabe. }
+        "404": { description: Nicht gefunden. }
   /lukas/aktionen:
     get:
       operationId: listAktionen
@@ -1766,6 +1876,20 @@ components:
         grund: { type: string }
         geaendertAt: { type: string, format: date-time, nullable: true }
         startsperre: { type: string, nullable: true, description: Grund, falls eine Startprüfung selbst gestartete Arbeit gesperrt hat. }
+    Dauerauftrag:
+      type: object
+      required: [id, titel, auftrag, plan, zeitzone, aktiv, naechster_lauf]
+      properties:
+        id: { type: integer }
+        titel: { type: string }
+        auftrag: { type: string }
+        plan: { type: object, additionalProperties: true }
+        zeitzone: { type: string }
+        aktiv: { type: boolean }
+        naechster_lauf: { type: string, format: date-time }
+        letzter_lauf: { type: string, format: date-time, nullable: true }
+        letzter_status: { type: string }
+        text: { type: string, description: Lesbarer Plan (nur beim Anlegen). }
     OpenaiGuthaben:
       type: object
       required: [id, usd, organisation, bestaetigtAt]

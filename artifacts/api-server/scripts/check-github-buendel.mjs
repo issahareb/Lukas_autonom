@@ -27,6 +27,8 @@ writeFileSync(
 export const db = new Proxy({}, { get: () => () => ({}) });
 export const memoriesTable = {}; export const goalsTable = {}; export const diaryTable = {};
 export const eq = () => ({});
+export const and = () => ({});
+export const isNull = () => ({});
 export const logger = { warn() {}, info() {}, error() {} };
 
 // Das Policy-Gate laesst hier alles durch; geprueft wird das Lesen, nicht die Freigabe.

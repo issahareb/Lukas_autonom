@@ -35,7 +35,7 @@ export const logger = { info(){},warn(){},error(){},debug(){} };
 export const memoriesTable = {}; export const claimsTable = {}; export const episodesTable = {};
 export const conversations = {}; export const messages = {}; export const memActionsTable = {};
 export const knownAgentsTable = {}; export const strategiesTable = {}; export const goalsTable = {};
-export const diaryTable = {};
+export const diaryTable = {}; export const pool = { query: async () => ({ rows: [] }) };
 export const eq = () => ({}); export const ne = () => ({}); export const and = () => ({});
 export const or = () => ({}); export const desc = () => ({}); export const asc = () => ({});
 export const gte = () => ({}); export const lte = () => ({}); export const sql = () => ({});

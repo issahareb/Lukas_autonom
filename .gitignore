@@ -87,3 +87,4 @@ case-study-results/
 .ghbuendel-check-*/
 .gefuehl-check*/
 .lern-check-*/
+artifacts/api-server/.*-check-*/

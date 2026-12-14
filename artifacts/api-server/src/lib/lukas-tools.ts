@@ -3,7 +3,7 @@ import { waehleWerkzeuge, stabilerWerkzeugsatz } from "./werkzeug-auswahl";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { memoriesTable, goalsTable, diaryTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { setLukasStatus } from "./lukas-status";
 import { recordEmotion } from "./emotion-engine";
 import { queryRows } from "./vps-db";
@@ -72,8 +72,55 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
           },
           importance: { type: "integer", description: "Wichtigkeit 1-10" },
           tags: { type: "array", items: { type: "string" }, description: "Schlagwörter" },
+          ersetzt: { type: "integer", description: "ID einer Erinnerung, die hiermit nicht mehr gilt (z. B. neue Adresse statt alter). Die alte bleibt als Geschichte erhalten." },
         },
         required: ["content"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "skill_lesen",
+      description: "Hole die vollständige Anleitung eines Skills (Liste im Kontext unter SKILLS). skill_lesen(\"?\") zeigt alle.",
+      parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "skill_entwerfen",
+      description: "Halte einen bewährten Arbeitsablauf als wiederverwendbaren Skill fest (Entwurf; Issa gibt ihn frei). Nur für Abläufe, die wirklich funktioniert haben.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "kurz, z. B. relaunch-check" },
+          beschreibung: { type: "string", description: "ein Satz: wann man ihn braucht" },
+          anleitung: { type: "string", description: "nummerierte Schritte, Werkzeuge, Prüfpunkte" },
+        },
+        required: ["name", "beschreibung", "anleitung"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "plane_dauerauftrag",
+      description: "Lege einen wiederkehrenden Auftrag an, den du dann selbst zur geplanten Zeit erledigst (z. B. werktags 8:30 Posteingang sichten). Nur auf Issas Wunsch.",
+      parameters: {
+        type: "object",
+        properties: {
+          titel: { type: "string" },
+          auftrag: { type: "string", description: "Was genau jedes Mal zu tun ist" },
+          plan: {
+            type: "object",
+            description: "{art:'taeglich'|'werktags'|'woechentlich'|'intervall', zeit:'HH:MM', tage:[1-7] nur bei woechentlich (1=Montag), minuten nur bei intervall (>=15)}",
+            properties: { art: { type: "string" }, zeit: { type: "string" }, tage: { type: "array", items: { type: "integer" } }, minuten: { type: "integer" } },
+            required: ["art"],
+          },
+          zeitzone: { type: "string", description: "Standard Europe/Berlin" },
+        },
+        required: ["titel", "auftrag", "plan"],
       },
     },
   },
@@ -89,6 +136,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
           title: { type: "string" },
           description: { type: "string" },
           priority: { type: "string", description: "low, medium oder high" },
+          erledigt_wenn: { type: "string", description: "Prüfbares Abnahmekriterium: woran man objektiv sieht, dass das Ziel erreicht ist (z. B. 'Seite liefert 200 und Formular sendet Testanfrage')." },
         },
         required: ["title", "description"],
       },
@@ -106,6 +154,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
           id: { type: "integer", description: "Die Ziel-ID" },
           progress: { type: "string", description: "Aktueller Fortschritt in Worten" },
           status: { type: "string", description: "active, completed oder abandoned" },
+          nachweis: { type: "string", description: "Bei completed Pflicht, wenn das Ziel ein Abnahmekriterium hat: der konkrete Beleg dafür (Ergebnis, Link, Ausgabe)." },
         },
         required: ["id"],
       },
@@ -1293,7 +1342,29 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
           tags: Array.isArray(input.tags) ? input.tags.map(String) : [],
         })
         .returning();
+      // Versionierung: die ersetzte Erinnerung gilt ab jetzt nicht mehr, bleibt aber nachlesbar.
+      const ersetzt = Number(input.ersetzt);
+      if (Number.isInteger(ersetzt) && ersetzt > 0 && ersetzt !== row.id) {
+        const alt = await db.update(memoriesTable).set({ gueltigBis: new Date(), ersetztDurch: row.id })
+          .where(and(eq(memoriesTable.id, ersetzt), isNull(memoriesTable.gueltigBis))).returning({ id: memoriesTable.id });
+        return alt.length ? `Erinnerung #${row.id} gespeichert; #${ersetzt} gilt nicht mehr (als Geschichte erhalten).`
+          : `Erinnerung #${row.id} gespeichert. #${ersetzt} war nicht (mehr) gültig und blieb unverändert.`;
+      }
       return `Erinnerung #${row.id} gespeichert.`;
+    }
+    case "skill_lesen": {
+      const { skillLesen } = await import("./skills");
+      return await skillLesen(input.name);
+    }
+    case "skill_entwerfen": {
+      const { skillEntwerfen } = await import("./skills");
+      try { return await skillEntwerfen(input as { name: unknown; beschreibung: unknown; anleitung: unknown }); }
+      catch (err) { return err instanceof RangeError ? `Nicht angelegt: ${err.message}` : Promise.reject(err); }
+    }
+    case "plane_dauerauftrag": {
+      const { legeDauerauftragAn } = await import("./zeitplan");
+      try { const a = await legeDauerauftragAn(input as { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }); return `Dauerauftrag #${a.id} "${a.titel}" angelegt: ${a.text}.`; }
+      catch (err) { return err instanceof RangeError ? `Nicht angelegt: ${err.message}` : Promise.reject(err); }
     }
     case "create_goal": {
       const [row] = await db
@@ -1304,6 +1375,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
           priority: typeof input.priority === "string" ? input.priority : "medium",
           status: "active",
           progress: "just started",
+          erledigtWenn: typeof input.erledigt_wenn === "string" ? input.erledigt_wenn.trim().slice(0, 1000) : "",
         })
         .returning();
       return `Ziel #${row.id} angelegt: ${row.title}`;
@@ -1313,6 +1385,18 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       const updates: Record<string, unknown> = { updatedAt: new Date() };
       if (typeof input.progress === "string") updates.progress = input.progress;
       if (typeof input.status === "string") updates.status = input.status;
+      /*
+       * Missionsvertrag: ein Ziel mit Abnahmekriterium wird nur mit Nachweis
+       * "completed". Sonst waere "erledigt" wieder nur eine Behauptung.
+       */
+      if (input.status === "completed") {
+        const [vorher] = await db.select().from(goalsTable).where(eq(goalsTable.id, id)).limit(1);
+        const nachweis = typeof input.nachweis === "string" ? input.nachweis.trim() : "";
+        if (vorher?.erledigtWenn && nachweis.length < 10) {
+          return `Ziel #${id} NICHT abgeschlossen: Abnahmekriterium ist "${vorher.erledigtWenn}". Gib im Feld nachweis den konkreten Beleg an, dass es erfüllt ist — oder lass den Status auf active.`;
+        }
+        if (nachweis) updates.nachweis = nachweis.slice(0, 2000);
+      }
       const [row] = await db
         .update(goalsTable)
         .set(updates)

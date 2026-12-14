@@ -18,6 +18,8 @@ import app from "./app";
 import { starteTelefonMithoeren } from "./lib/telefon-mithoeren";
 import { startMoltbookWorker, stopMoltbookWorker } from "./lib/moltbook-worker";
 import { startAutonomy, stopAutonomy } from "./lib/autonomy";
+import { starteZeitplan, stopZeitplan } from "./lib/zeitplan";
+import { starteAlarme, stopAlarme } from "./lib/alarm";
 import { startSelbstheilung, stopSelbstheilung } from "./lib/selbstheilung";
 import { startSandboxCleanup, stopSandboxCleanup } from "./lib/code-sandbox";
 import { startConsolidationWorker, stopConsolidationWorker } from "./lib/consolidation-worker";
@@ -160,6 +162,8 @@ const server = app.listen(port, (err) => {
   startSelbstheilung();
   startConsolidationWorker();
   startSandboxCleanup();
+  starteZeitplan();
+  starteAlarme();
   seedPublicFactsOnce();
 
   /*
@@ -176,6 +180,8 @@ const server = app.listen(port, (err) => {
     stopSelbstheilung();
     stopConsolidationWorker();
     stopSandboxCleanup();
+    stopZeitplan();
+    stopAlarme();
     return Promise.all([stopRueckrufe(), shutdownLiveSessions()]).then(() => {});
   });
 });

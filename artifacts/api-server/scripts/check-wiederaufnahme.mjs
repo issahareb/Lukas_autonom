@@ -37,19 +37,32 @@ writeFileSync(
   `globalThis.__episoden = [];
 globalThis.__dbKaputt = false;
 const t = (n) => new Proxy({ __name: n }, { get: (o, k) => (k === "__name" ? n : String(k)) });
+globalThis.__schritte = [];
 export const episodesTable = t("episoden");
+export const laufSchritteTable = t("schritte");
 export const eq = (f, w) => (z) => z[f] === w;
 export const isNull = (f) => (z) => z[f] === null || z[f] === undefined;
 export const lt = (f, w) => (z) => new Date(z[f]).getTime() < new Date(w).getTime();
 export const and = (...b) => (z) => b.filter(Boolean).every((fn) => fn(z));
+export const inArray = (f, w) => (z) => w.includes(z[f]);
+export const asc = (f) => f;
+const zeilen = (tab) => tab.__name === "schritte" ? globalThis.__schritte : globalThis.__episoden;
 export const db = {
-  select: () => ({ from: () => ({ where: async (b) => {
-    if (globalThis.__dbKaputt) throw new Error("DB weg");
-    return globalThis.__episoden.filter(b);
+  select: () => ({ from: (tab) => ({ where: (b) => {
+    const p = (async () => {
+      if (globalThis.__dbKaputt) throw new Error("DB weg");
+      return zeilen(tab).filter(b);
+    })();
+    p.orderBy = (f) => ({ limit: async (n) => (await p).sort((x, y) => x[f] - y[f]).slice(0, n) });
+    return p;
   } }) }),
   update: () => ({ set: (w) => ({ where: async (b) => {
     for (const z of globalThis.__episoden.filter(b)) Object.assign(z, w);
   } }) }),
+  insert: (tab) => ({ values: async (v) => {
+    if (globalThis.__dbKaputt) throw new Error("DB weg");
+    zeilen(tab).push(v);
+  } }),
 };
 export const logger = { info(){}, warn(){}, error(){}, debug(){} };`,
 );
@@ -67,7 +80,7 @@ await build({
   logLevel: "silent",
 });
 
-const { abgerisseneLaeufeAbschliessen, unterbrechungsHinweis } = await import(`file://${out}`);
+const { abgerisseneLaeufeAbschliessen, unterbrechungsHinweis, notiereSchritt } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
 let fehler = 0;
@@ -178,8 +191,32 @@ globalThis.__dbKaputt = true;
 }
 globalThis.__dbKaputt = false;
 
+// ── Checkpoints: der naechste Lauf erfaehrt, welche Schritte schon liefen ──
+globalThis.__episoden = [
+  { id: 21, kind: "autonomer_lauf", startedAt: vorMinuten(120), endedAt: null, summary: "" },
+];
+globalThis.__schritte = [];
+await notiereSchritt(21, 1, "github_read_path", true, "README gelesen " + "x".repeat(500));
+await notiereSchritt(21, 2, "email_send", false, { fehler: "SMTP weg" });
+await notiereSchritt(99, 1, "web_search", true, "fremder Lauf");
+{
+  pruefe("ein Checkpoint wird auf 200 Zeichen gekürzt", globalThis.__schritte[0].kurz.length === 200);
+  const gefunden = await abgerisseneLaeufeAbschliessen();
+  pruefe("der Lauf kennt seine zwei Schritte, nicht die eines anderen Laufs", gefunden[0]?.schritte?.length === 2);
+  const text = unterbrechungsHinweis(gefunden) ?? "";
+  pruefe("der Hinweis nennt die Schritte in Reihenfolge", /Schritt 1: github_read_path ok[\s\S]*Schritt 2: email_send FEHLER/.test(text));
+  pruefe("und mahnt trotzdem, die Wirkung an der Sache zu prüfen", /an der Sache prüfen/.test(text));
+}
+globalThis.__dbKaputt = true;
+{
+  let geworfen = false;
+  try { await notiereSchritt(1, 1, "x", true, "y"); } catch { geworfen = true; }
+  pruefe("ein fehlender Checkpoint hält den Lauf nicht auf", !geworfen);
+}
+globalThis.__dbKaputt = false;
+
 if (fehler > 0) process.exit(1);
 console.log(
   "OK — Wiederaufnahme: abgerissene Läufe werden gefunden und ehrlich vermerkt, " +
-    "laufende nicht angefasst, und der Hinweis warnt vor dem Wiederholen.",
+    "laufende nicht angefasst, Checkpoints zeigen die Schritte, und der Hinweis warnt vor dem Wiederholen.",
 );

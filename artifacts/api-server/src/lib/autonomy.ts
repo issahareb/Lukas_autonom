@@ -11,7 +11,7 @@ import { anlass, laufNotiert } from "./autonomie-anlass";
 import { mitSperre } from "./lauf-sperre";
 import { budgetTor } from "./tagesbudget";
 import { kennzahlenHinweis, meldeAuffaelligkeiten } from "./kennzahlen";
-import { abgerisseneLaeufeAbschliessen, unterbrechungsHinweis } from "./lauf-wiederaufnahme";
+import { abgerisseneLaeufeAbschliessen, unterbrechungsHinweis, notiereSchritt } from "./lauf-wiederaufnahme";
 
 /*
  * Lukas arbeitet an Issas Zielen.
@@ -60,6 +60,7 @@ async function briefing(): Promise<{text:string; reviewTask:string} | null> {
         `#${g.id} [${g.priority}] ${g.title}\n` +
         `    Worum es geht: ${g.description}\n` +
         `    Stand: ${g.progress}\n` +
+        (g.erledigtWenn ? `    Erledigt wenn: ${g.erledigtWenn} (abschließen nur mit nachweis)\n` : "") +
         `    Zuletzt bewegt: ${g.updatedAt.toLocaleDateString("de-DE")}`,
     )
     .join("\n\n");
@@ -191,7 +192,7 @@ Wichtig, damit das hier nicht zur Beschäftigungstherapie wird:
   herauskam. Ehrlich, auch wenn es nichts war.`;
   // Do not copy diary entries, pending approvals or replies to the reviewer.
   const reviewTask = "Eines der folgenden Ziele nachweislich voranbringen und kurz über den erreichten Stand berichten.\n" +
-    goals.map(g => JSON.stringify([g.id,g.title.slice(0,160),g.description.slice(0,500),g.progress.slice(0,240)])).join("\n");
+    goals.map(g => JSON.stringify([g.id,g.title.slice(0,160),g.description.slice(0,500),g.progress.slice(0,240),...(g.erledigtWenn?[`erledigt wenn: ${g.erledigtWenn.slice(0,300)}`]:[])])).join("\n");
   return {text, reviewTask};
 }
 
@@ -265,13 +266,22 @@ export async function runAutonomyCycle(event = false): Promise<void> {
   const authors=new Set<string>();
   const evidence: {tool:string;ok:boolean}[]=[];
   const episode = await openEpisode("autonomer_lauf");
+  let schritt = 0;
   try {
     const result = await runLukasTurn({
       quelle: "autonomie",
       progressKey: "autonomie",
       history: [{ role: "user", content: routine ? auftrag+"\n"+routine : auftrag }],
       onModelUsed: review ? name=>authors.add(name):undefined,
-      onToolStep: review ? async ({tool,ok})=>{if(evidence.length<60)evidence.push({tool,ok})}:undefined,
+      /*
+       * Checkpoint je Werkzeugschritt — immer, nicht nur mit Aufsicht. Reisst der
+       * Lauf ab (Neustart), weiss der naechste Lauf, was schon passiert ist,
+       * statt nur "es steht nirgends".
+       */
+      onToolStep: async ({tool,ok,result})=>{
+        if(review&&evidence.length<60)evidence.push({tool,ok});
+        await notiereSchritt(episode.id,++schritt,tool,ok,result);
+      },
       userText: auftrag,
       // Ziele und Tagebuch stehen oben im Auftrag — nicht noch einmal.
       ohneZieleUndTagebuch: true,
