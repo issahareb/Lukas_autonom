@@ -94,6 +94,8 @@ try {
         { id: 2, tool: "file_read", riskTier: "R1", argumentsPreview: "Projektplan lesen", status: "used", createdAt: now, decidedAt: now, expired: false },
       ];
       else if (path === "/api/lukas/sms") body = { bereit: false, sms: [] };
+      else if (path === "/api/lukas/notstopp") body = { aktiv: false, grund: "", geaendertAt: null, startsperre: null };
+      else if (path === "/api/lukas/aktionen") body = [];
       else if (path === "/api/lukas/wartet") body = { freigaben: [], meldungen: [], gesamt: { freigaben: 0, meldungen: 0 } };
       else if (path === "/api/anthropic/conversations" && method === "GET") body = conversations;
       else if (path === "/api/anthropic/conversations" && method === "POST") body = { id: 3, title: "Neues Gespräch", createdAt: now, updatedAt: now };

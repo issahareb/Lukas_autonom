@@ -88,3 +88,4 @@ case-study-results/
 .gefuehl-check*/
 .lern-check-*/
 artifacts/api-server/.*-check-*/
+artifacts/api-server/bench/swe/dist/

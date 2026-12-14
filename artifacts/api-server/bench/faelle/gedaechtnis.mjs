@@ -73,6 +73,7 @@ export const db = {
   execute: async () => ({ rows: [] }),
 };
 export const ilike = () => () => true;
+export const pool = { query: async () => ({ rows: [] }) };
 export const like = () => () => true;
 export const logger = { info(){}, warn(){}, error(){}, debug(){} };
 
