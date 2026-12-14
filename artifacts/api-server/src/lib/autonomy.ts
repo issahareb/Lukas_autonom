@@ -1,5 +1,5 @@
 import { routineFor, submitReview, startReviews, processReview } from "./autonomy-review";
-import { backgroundPaused, supervised, goalEventsOnly } from "./background-pause";
+import { backgroundPaused, supervised, goalEventsOnly, pauseKonfiguriert, goalEventsKonfiguriert } from "./background-pause";
 import { db } from "@workspace/db";
 import { goalsTable, diaryTable, approvals } from "@workspace/db";
 import { eq, desc, and, gt, inArray } from "drizzle-orm";
@@ -298,7 +298,8 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function startAutonomy(): void {
-  if (goalEventsOnly()) {
+  // Startentscheidung nach Konfiguration; Not-Stopp/Startsperre greifen bei jeder Ausfuehrung.
+  if (goalEventsKonfiguriert()) {
     if (!endReviews) {
       endReviews=startReviews(async () => (await mitSperre("autonomie",async () => {
         await runAutonomyCycle(true);
@@ -308,7 +309,7 @@ export function startAutonomy(): void {
     }
     return;
   }
-  if (backgroundPaused()) {
+  if (pauseKonfiguriert()) {
     logger.info("startAutonomy: pausiert (LUKAS_BACKGROUND_PAUSED=true)");
     return;
   }

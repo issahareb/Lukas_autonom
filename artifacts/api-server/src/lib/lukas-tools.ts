@@ -1,5 +1,5 @@
 import { webSearch } from "./web-search";
-import { waehleWerkzeuge } from "./werkzeug-auswahl";
+import { waehleWerkzeuge, stabilerWerkzeugsatz } from "./werkzeug-auswahl";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { memoriesTable, goalsTable, diaryTable } from "@workspace/db";
@@ -22,7 +22,9 @@ import type { OwnerCallGrant } from "./owner-call-grant";
 import { fehlerGruppen } from "./debug-log";
 import { verbrauchsUebersicht } from "./ai/model-client";
 import { logger } from "./logger";
-import { checkPolicy, setMcpRiskTiers, policyHinweis, markiereFremdinhalt } from "./policy";
+import { checkPolicy, setMcpRiskTiers, policyHinweis, markiereFremdinhalt, riskFor } from "./policy";
+import { notstoppAktiv, notstoppMeldung } from "./notstopp-zustand";
+import { brauchtAktionsbuch, mitAktionsbuch } from "./aktionsbuch";
 import { sicherFetch, pruefeZiel } from "./netzschutz";
 import { sendeSms } from "./sms";
 import { bedienePage, type Schritt } from "./browser";
@@ -1210,10 +1212,11 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
   return disclaimer + data.items.slice(0, 15).map((it) => `- ${it.path}`).join("\n");
 }
 
+type WerkzeugKontext = { rawUserMessage?: string; conversationId?: number; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
-  ctx: { rawUserMessage?: string; conversationId?: number; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant } = {},
+  ctx: WerkzeugKontext = {},
 ): Promise<string> {
   // Resolve a discovered built-in to its canonical tool, then apply THAT
   // tool's unchanged policy (including raw owner message and call grants).
@@ -1227,6 +1230,12 @@ export async function executeLukasTool(
    * vorbeischleusen kann, ist keine Prüfung.
    */
   ctx.signal?.throwIfAborted();
+  /*
+   * Not-Stopp vor allem anderen, auch vor der Policy: selbst eine
+   * Freigabeanfrage waere schon eine Wirkung. Lesen (R0) bleibt erlaubt,
+   * damit Lukas erklaeren kann, was los ist.
+   */
+  if (notstoppAktiv() && riskFor(name, input, ctx.conversationId) !== "R0") return notstoppMeldung(name);
   const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage);
   // A session can close while the policy/database lookup is still pending.
   ctx.signal?.throwIfAborted();
@@ -1234,7 +1243,12 @@ export async function executeLukasTool(
   // Ab hier steht fremder Text im Kontext — Werkzeuge mit grosser Wirkung
   // brauchen danach eine Freigabe (siehe policy.ts, FREMDINHALT).
   markiereFremdinhalt(ctx.conversationId, name);
+  // Aussenwirkung: vorher reservieren, nachher abschliessen (siehe aktionsbuch.ts).
+  if (brauchtAktionsbuch(name)) return await mitAktionsbuch(name, input, ctx.conversationId, () => fuehreWerkzeugAus(name, input, ctx));
+  return await fuehreWerkzeugAus(name, input, ctx);
+}
 
+async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, ctx: WerkzeugKontext): Promise<string> {
   // Werkzeuge fremder MCP-Server. Erst NACH dem Policy-Gate — sie sind kein
   // Sonderfall, der daran vorbeigeht, sondern laufen durch dieselbe Pruefung.
   if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input);
@@ -1747,8 +1761,12 @@ function sanitizeToolSchema(schema: unknown): Record<string, unknown> {
 /** Initial schemas are task-scoped; discovery can add at most eight exact names.
  * MCP policy tiers are refreshed independently of schema selection.
  */
-export async function allLukasTools(task?: string, discovered?: string[]): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
-  const selected = waehleWerkzeuge(LUKAS_TOOLS, task);
+export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
+  const gewaehlt = waehleWerkzeuge(LUKAS_TOOLS, task);
+  // Gleiche Unterhaltung, gleicher Praefix: siehe stabilerWerkzeugsatz().
+  const namen = stabilerWerkzeugsatz(opts.stabilKey, gewaehlt.map(t => t.type === "function" ? t.function.name : "").filter(Boolean));
+  const byName = new Map(LUKAS_TOOLS.filter(t => t.type === "function").map(t => [t.function.name, t] as const));
+  const selected: OpenAI.Chat.Completions.ChatCompletionTool[] = namen.flatMap(n => { const t = byName.get(n); return t ? [t] : []; });
   if (!discovered && selected.length === 0) return [];
   let servers: Awaited<ReturnType<typeof activeServers>> = [];
   try {

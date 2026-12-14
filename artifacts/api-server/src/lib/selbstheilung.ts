@@ -1,4 +1,4 @@
-import { backgroundPaused } from "./background-pause";
+import { backgroundPaused, pauseKonfiguriert } from "./background-pause";
 import { fehlerGruppen, recordDebugEvent, type Fehlergruppe } from "./debug-log";
 import { fixError } from "./subagents";
 import { runLukasTurn } from "./lukas-brain";
@@ -140,7 +140,7 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function startSelbstheilung(): void {
-  if (backgroundPaused()) {
+  if (pauseKonfiguriert()) {
     logger.info("startSelbstheilung: pausiert (LUKAS_BACKGROUND_PAUSED=true)");
     return;
   }

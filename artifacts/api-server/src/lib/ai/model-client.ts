@@ -504,7 +504,9 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
    * Pro Unterhaltung, nicht pro Aufruf: die Runden EINES Zuges teilen sich den
    * Praefix, und genau die sollen sich treffen.
    */
-  request.prompt_cache_key = input.cacheKey ?? "lukas";
+  // Ohne eigenen Schluessel wenigstens nach Kanal trennen: Telefon, Supervision und
+  // Reflexion haben verschiedene Praefixe und sollen sich nicht gegenseitig verdraengen.
+  request.prompt_cache_key = input.cacheKey ?? `lukas-${input.quelle ?? "sonstige"}`;
   const effort = reasoningEffort(input.route);
   if (effort) request.reasoning = { effort };
 

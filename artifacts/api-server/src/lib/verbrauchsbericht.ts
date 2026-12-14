@@ -72,7 +72,7 @@ export async function verbrauchsbericht(zeitraum: number | {von?: unknown; bis?:
 export function formatiereVerbrauch(bericht: ReturnType<typeof fasseVerbrauchZusammen>) {
   const rows = bericht.modelle;
   return `Dauerhaft erfasster Verbrauch: ${bericht.tageswerte[0]?.tag} bis ${bericht.tageswerte.at(-1)?.tag} (UTC), Stand ${bericht.stand}. Dieselbe Datenquelle wie im Dashboard; Serverneustarts setzen diese Werte NICHT zurück.\n` +
-    rows.map(m => `${m.model} [${m.quelle}]: ${m.aufrufe} Aufrufe; frische Eingabe ${m.eingabe}; Ausgabe inkl. Denken ${m.ausgabe}; Cache-Lesen ${m.cacheLesen}; Cache-Schreiben ${m.provider === "openai" ? "nicht separat gemeldet" : m.cacheSchreiben}; Gesamt ${m.gesamt}.`).join("\n") +
+    rows.map(m => `${m.model} [${m.quelle}]: ${m.aufrufe} Aufrufe; frische Eingabe ${m.eingabe}; Ausgabe inkl. Denken ${m.ausgabe}; Cache-Lesen ${m.cacheLesen} (${m.eingabe + m.cacheLesen > 0 ? Math.round(100 * m.cacheLesen / (m.eingabe + m.cacheLesen)) : 0} % der Eingabe); Cache-Schreiben ${m.provider === "openai" ? "nicht separat gemeldet" : m.cacheSchreiben}; Gesamt ${m.gesamt}.`).join("\n") +
     `\nGesamt: ${rows.reduce((s,m) => s + m.gesamt, 0)} Tokens. Jede gemeldete Kategorie genau einmal. OpenAI-Eingabe enthält bereits Cache-Schreibvorgänge, soweit diese nicht als Cache-Lesen gemeldet sind. Keine zusätzliche Schreibzahl erfinden. Der laufende Auftrag ist noch nicht abgeschlossen. Tage ohne Messung sind kein belegter Nullverbrauch. Telefon-/Live-Minuten und externe Gebühren sind keine Texttokens.`;
 }
 

@@ -260,6 +260,90 @@ paths:
           description: Zugang erforderlich.
         "503":
           description: Verbrauchsdaten gerade nicht verfügbar.
+  /lukas/notstopp:
+    get:
+      operationId: getNotstopp
+      tags: [lukas]
+      summary: Stand des globalen Not-Stopps und einer eventuellen Startsperre
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: Not-Stopp-Stand.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotstoppStand" }
+        "503": { description: Status nicht lesbar. }
+    post:
+      operationId: setNotstopp
+      tags: [lukas]
+      summary: Not-Stopp setzen oder aufheben
+      description: >
+        Aktiv hält alle Werkzeuge mit Wirkung (alles außer R0) und jede selbst
+        gestartete Arbeit an, auch über Neustarts hinweg. Lesen bleibt möglich.
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [aktiv]
+              properties:
+                aktiv: { type: boolean }
+                grund: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: Neuer Stand.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotstoppStand" }
+        "400": { description: Ungültige Eingabe. }
+        "503": { description: Nicht gespeichert. }
+  /lukas/aktionen:
+    get:
+      operationId: listAktionen
+      tags: [lukas]
+      summary: Aktionsbuch der Werkzeuge mit Außenwirkung
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [reserviert, erfolgreich, fehlgeschlagen, unklar, geklaert] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: Neueste Einträge zuerst.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, werkzeug, status, ergebnis, createdAt, updatedAt]
+                  properties:
+                    id: { type: integer }
+                    werkzeug: { type: string }
+                    fingerabdruck: { type: string }
+                    status: { type: string }
+                    ergebnis: { type: string }
+                    unterhaltung: { type: integer, nullable: true }
+                    createdAt: { type: string, format: date-time }
+                    updatedAt: { type: string, format: date-time }
+        "400": { description: Ungültiger Filter. }
+  /lukas/aktionen/{id}/geklaert:
+    post:
+      operationId: klaereAktion
+      tags: [lukas]
+      summary: Unklare Aktion nach Prüfung als geklärt markieren
+      description: Erst danach darf dieselbe Aktion wieder ausgeführt werden.
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: Geklärt. }
+        "404": { description: Keine unklare Aktion mit dieser ID. }
   /lukas/verbrauch/fallstudie:
     get:
       operationId: getVerbrauchFallstudie
@@ -1674,6 +1758,14 @@ components:
       type: http
       scheme: bearer
   schemas:
+    NotstoppStand:
+      type: object
+      required: [aktiv, grund, geaendertAt, startsperre]
+      properties:
+        aktiv: { type: boolean }
+        grund: { type: string }
+        geaendertAt: { type: string, format: date-time, nullable: true }
+        startsperre: { type: string, nullable: true, description: Grund, falls eine Startprüfung selbst gestartete Arbeit gesperrt hat. }
     OpenaiGuthaben:
       type: object
       required: [id, usd, organisation, bestaetigtAt]

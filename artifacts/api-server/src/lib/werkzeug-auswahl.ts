@@ -61,6 +61,31 @@ export function waehleWerkzeuge(tools: OpenAI.Chat.Completions.ChatCompletionToo
   return tools.filter(t => t.type === "function" && names.has(t.function.name));
 }
 
+/*
+ * Cache-stabiler Werkzeugsatz pro Unterhaltung.
+ *
+ * Werkzeugdefinitionen stehen beim Provider VOR dem Systemprompt im Praefix.
+ * Wechselt der Satz von Nachricht zu Nachricht, ist jeder Zug ein Cache-Fehlschuss,
+ * auch fuer den stabilen Teil des Systemprompts dahinter. Deshalb waechst der
+ * Satz einer Unterhaltung nur monoton (alte Werkzeuge bleiben in ihrer Reihenfolge,
+ * neue kommen hinten dran). Cache-Lesen kostet etwa ein Zehntel frischer Eingabe,
+ * ein paar zusaetzliche Definitionen sind also billiger als ein neuer Praefix.
+ * Ueber der Obergrenze beginnt der Satz neu, damit die Auswahl scharf bleibt.
+ */
+const STABILE_SAETZE = new Map<string, string[]>();
+const MAX_SAETZE = 500;
+export function stabilerWerkzeugsatz(key: string | undefined, gewaehlt: string[], max = Number(process.env.LUKAS_STABILE_WERKZEUGE_MAX ?? 24)): string[] {
+  if (!key || gewaehlt.length === 0) return gewaehlt;
+  const vorher = STABILE_SAETZE.get(key) ?? [];
+  const neu = gewaehlt.filter(n => !vorher.includes(n));
+  let satz = [...vorher, ...neu];
+  if (satz.length > max) satz = gewaehlt;
+  STABILE_SAETZE.delete(key);
+  STABILE_SAETZE.set(key, satz);
+  if (STABILE_SAETZE.size > MAX_SAETZE) STABILE_SAETZE.delete(STABILE_SAETZE.keys().next().value!);
+  return satz;
+}
+
 /** Names come only from the controlled discovery tool's output. */
 export function discoveredToolNames(result: string): string[] {
   // A broad catalogue without schemas is for browsing, not an eager load.

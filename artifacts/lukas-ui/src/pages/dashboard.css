@@ -131,6 +131,16 @@ button.kachel:active { transform: scale(.985); }
 .kachel-text { font-size: 14px; color: var(--hd-muted); line-height: 1.5; }
 .kachel-zitat { font-size: 13px; color: var(--hd-ink); line-height: 1.5; padding: 10px 12px; border-radius: 12px; background: var(--hd-paper); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .kachel-ruhe { font-size: 14px; color: var(--hd-muted); }
+/* Not-Stopp: ruhig, solange er aus ist; unuebersehbar, sobald er greift. */
+.notstopp { display: grid; gap: 8px; margin-bottom: 10px; }
+.notstopp-zeile { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.notstopp.is-aktiv { padding: 10px 12px; border-radius: 12px; background: var(--bad-soft); box-shadow: inset 0 0 0 1px var(--bad-line); color: var(--bad); }
+.notstopp.is-aktiv .notstopp-zeile { justify-content: space-between; }
+.notstopp.is-aktiv p { flex: 1 1 220px; font-size: 14px; line-height: 1.4; }
+.notstopp-hinweis { font-size: 13px; color: var(--hd-muted); margin-right: auto; }
+.notstopp-unklar { display: grid; gap: 6px; list-style: none; padding: 0; margin: 0; }
+.notstopp-unklar li { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 10px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); }
+.notstopp-unklar li span { flex: 1; color: var(--hd-ink, inherit); }
 .kachel-live { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
 .kachel-live i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: live-puls 1.4s var(--ease-in-out) infinite; }
 @keyframes live-puls { 0% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--ok) 60%, transparent); } 100% { box-shadow: 0 0 0 9px transparent; } }

@@ -26,6 +26,7 @@ import { offenGesamt, useWartet } from "@/hooks/use-wartet";
 import { morphQuelle } from "@/lib/uebergang";
 import { LukasAvatar, type LukasMood } from "@/components/lukas-avatar";
 import { WartetAufDich } from "@/components/wartet-auf-dich";
+import { Notstopp } from "@/components/notstopp";
 import { useSprachsitzung } from "@/hooks/use-sprachsitzung";
 import "./dashboard.css";
 import { queueChat, readHomeDraft, saveHomeDraft } from '@/lib/chat-draft';
@@ -208,6 +209,7 @@ export default function Dashboard() {
             {offen > 0 && <span className="kachel-zaehler"><Zahl wert={offen} /></span>}
             <button type="button" className="kachel-mehr" onClick={oeffne("/approvals")} aria-label="Posteingang öffnen"><ArrowUpRight size={17} /></button>
           </header>
+          <Notstopp />
           <div className="home-pending"><WartetAufDich kompakt /></div>
           {offen === 0 && <p className="kachel-ruhe">Alles erledigt. Lukas braucht gerade nichts von dir.</p>}
         </motion.section>

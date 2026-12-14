@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { db, tageskostenTable, liveVerbrauchTable, verbrauchAuftraege, verbrauchAufrufe, verbrauchAbnahmen } from '@workspace/db';
-import { and, gte, lt, lte, inArray, isNull, or, eq } from 'drizzle-orm';
+import { and, gte, lt, lte, inArray, isNull, or, eq, desc, like } from 'drizzle-orm';
 import { verbrauchLeeren } from './verbrauch-quelle';
 import { verbrauchsZeitraum, type ZeitraumInput } from './verbrauch-zeitraum';
 import { werteVerbrauchAus, vergleicheVerbrauch, belegHash } from './verbrauch-auswertung';
@@ -53,6 +53,25 @@ export async function nehmeAuftragAb(rootId: string, input: unknown) {
   if (!a.beendetAt) throw new RangeError('Auftrag ist noch nicht abgeschlossen.');
   const [row] = await db.insert(verbrauchAbnahmen).values({id:randomUUID(),rootId,ergebnis:String(v.ergebnis),beleg:v.beleg.trim(),pruefer:v.pruefer.trim()}).returning();
   return row;
+}
+/*
+ * Daumen hoch/runter im Chat ist Issas Urteil ueber genau einen Auftrag. Bis
+ * hierher landete es nur im Lernspeicher; die Abnahmen-Tabelle blieb leer
+ * (0 von 30 Auftraegen abgenommen), und "erfolgreich erledigt" liess sich nie
+ * zaehlen. Jetzt wird die Bewertung zusaetzlich als Abnahme des Auftrags
+ * gebucht, aus dem die Antwort stammt: der juengste abgeschlossene Chat-Auftrag
+ * dieser Unterhaltung, der vor der Antwort begann. Eine Abnahme je Auftrag.
+ */
+export async function abnahmeAusChatBewertung(conversationId: number, messageId: number, messageAt: Date, gut: boolean, notiz: string) {
+  const [a] = await db.select({ id: verbrauchAuftraege.id }).from(verbrauchAuftraege)
+    .where(and(eq(verbrauchAuftraege.conversationId, conversationId), isNull(verbrauchAuftraege.parentId), lte(verbrauchAuftraege.gestartetAt, messageAt)))
+    .orderBy(desc(verbrauchAuftraege.gestartetAt)).limit(1);
+  if (!a) return null;
+  const vorhanden = await db.select({ id: verbrauchAbnahmen.id }).from(verbrauchAbnahmen)
+    .where(and(eq(verbrauchAbnahmen.rootId, a.id), like(verbrauchAbnahmen.pruefer, 'Issa (Chat%'))).limit(1);
+  if (vorhanden.length) return null;
+  return nehmeAuftragAb(a.id, { ergebnis: gut ? 'erfolgreich' : 'fehlgeschlagen', pruefer: 'Issa (Chat-Bewertung)',
+    beleg: `Chat-Bewertung der Antwort #${messageId}${notiz.trim() ? ': ' + notiz.trim().slice(0, 1000) : ''}` });
 }
 export function formatiereFallstudie(b: Awaited<ReturnType<typeof fallstudienBericht>>) {
   return JSON.stringify({stand:b.stand,zeitzone:'UTC',methodik:b.methodik,nachweis:b.nachweis,

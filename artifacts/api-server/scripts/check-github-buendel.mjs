@@ -35,6 +35,12 @@ export const checkPolicy = async (name, input, conversationId, rawUserMessage) =
 // Belang, muss es aber geben, sonst laesst sich lukas-tools nicht buendeln.
 export const policyHinweis = () => "";
 export const markiereFremdinhalt = () => {};
+// Not-Stopp aus, Aktionsbuch durchgereicht: geprueft wird hier das Lesen.
+export const riskFor = () => "R0";
+export const notstoppAktiv = () => false;
+export const notstoppMeldung = (name) => "stopp " + name;
+export const brauchtAktionsbuch = () => false;
+export const mitAktionsbuch = (_n, _i, _c, arbeit) => arbeit();
 // Der Netzschutz prueft Ziele gegen interne Adressen — hier ohne Belang, aber
 // lukas-tools importiert ihn.
 export const sicherFetch = (url, init) => fetch(url, init);

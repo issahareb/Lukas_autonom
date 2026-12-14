@@ -45,6 +45,9 @@ export async function toolHarness({baselineRef,live=false}={}) {
   const entry=join(dir,'entry.ts');
   writeFileSync(entry,`
     import {waehleWerkzeuge} from './selection';
+    import * as auswahl from './selection';
+    // Aeltere Baselines kennen den stabilen Werkzeugsatz noch nicht.
+    const stabilerWerkzeugsatz=(auswahl as any).stabilerWerkzeugsatz??((_k:unknown,g:string[])=>g);
     import {policyHinweis,setMcpRiskTiers} from '../src/lib/policy';
     import {ordneMcpWerkzeuge} from '../src/lib/mcp-auswahl';
     const MCP_TOOL_PREFIX='mcp__'; const MCP_TOOLS_PER_SERVER=18;

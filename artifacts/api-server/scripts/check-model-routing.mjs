@@ -151,7 +151,8 @@ try {
   // Exercise the actual tool dispatcher across an asynchronous policy boundary.
   {
     const source = readFileSync("src/lib/lukas-tools.ts", "utf8");
-    const start = source.indexOf("export async function executeLukasTool("), end = source.indexOf("\n}\n", start);
+    // Dispatcher plus Ausfuehrung (seit dem Aktionsbuch zwei Funktionen hintereinander).
+    const start = source.indexOf("export async function executeLukasTool("), end = source.indexOf("\n}\n", source.indexOf("async function fuehreWerkzeugAus(", start));
     assert.ok(start >= 0 && end > start);
     const toolEntry = join(dir, "tool-abort.mjs");
     await build({
@@ -160,6 +161,8 @@ try {
           'const MCP_TOOL_PREFIX = "mcp__";',
           'const checkPolicy = (...args) => globalThis.__abortPolicy(...args);',
           'const markiereFremdinhalt = () => {};',
+          'const riskFor = () => "R1"; const notstoppAktiv = () => false; const notstoppMeldung = (n) => n;',
+          'const brauchtAktionsbuch = () => false; const mitAktionsbuch = (_n, _i, _c, arbeit) => arbeit();',
           'const executeCommand = (...args) => globalThis.__abortExecute(...args);',
           source.slice(start, end + 3),
         ].join("\n"), loader: "ts", resolveDir: process.cwd(),

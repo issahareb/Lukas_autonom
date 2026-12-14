@@ -15,7 +15,7 @@ try{
  const url=new URL(adminUrl);url.pathname='/'+name;process.env.DATABASE_URL=url.toString();process.env.NODE_ENV='production';
  const deploy=spawnSync('npm',['run','db:deploy'],{cwd:process.cwd(),env:process.env,encoding:'utf8'});assert.equal(deploy.status,0,deploy.stdout+deploy.stderr);
  client=new pg.Client({connectionString:url.toString()});await client.connect();
- const out=join(dir,'audit.mjs');await build({stdin:{contents:`export * from './artifacts/api-server/src/lib/verbrauch-fallstudie';export * from './artifacts/api-server/src/lib/verbrauch-archiv';export * from './artifacts/api-server/src/lib/verbrauch-auswertung';export * from './artifacts/api-server/src/lib/verbrauch-auftrag';export * from './artifacts/api-server/src/lib/verbrauch-quelle';export {pool} from '@workspace/db';`,resolveDir:process.cwd()},outfile:out,bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent',plugins:[{name:'workspace',setup(b){b.onResolve({filter:/^@workspace\/db$/},()=>({path:join(process.cwd(),'lib/db/src/index.ts')}));}}]});
+ const out=join(dir,'audit.mjs');await build({stdin:{contents:`export * from './artifacts/api-server/src/lib/verbrauch-fallstudie';export * from './artifacts/api-server/src/lib/verbrauch-archiv';export * from './artifacts/api-server/src/lib/verbrauch-auswertung';export * from './artifacts/api-server/src/lib/verbrauch-auftrag';export * from './artifacts/api-server/src/lib/verbrauch-quelle';export * from './artifacts/api-server/src/lib/aktionsbuch';export * from './artifacts/api-server/src/lib/notstopp';export {pool} from '@workspace/db';`,resolveDir:process.cwd()},outfile:out,bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent',plugins:[{name:'workspace',setup(b){b.onResolve({filter:/^@workspace\/db$/},()=>({path:join(process.cwd(),'lib/db/src/index.ts')}));}}]});
  // External runtime modules resolve from the repository, not /tmp.
  const output=join(process.cwd(),'node_modules','.usage-case-sql-'+process.pid+'.mjs');
  const fs=await import('node:fs/promises');await fs.copyFile(out,output);
@@ -37,7 +37,18 @@ try{
  const {nachweis,...payload}=JSON.parse(JSON.stringify(b));const crypto=await import('node:crypto');assert.equal(m.belegHash(payload),nachweis.sha256);
  const logLine=m.archivLogZeile({art:'vergleich',tokens:150,hinweis:'first\nsecond'});assert.equal(logLine.split('\n').length,1);assert.equal(JSON.parse(logLine.slice('LUKAS_EFFIZIENZ '.length)).tokens,150,'filtered log line contains numeric evidence');
  const a=await m.archiviereVerbrauch();const a2=await m.archiviereVerbrauch();assert.equal(a.sha256,a2.sha256);const {nachweis:archiveProof,...archivePayload}=a2.daten;assert.equal(m.belegHash(archivePayload),archiveProof.sha256,'JSONB field reordering must preserve the canonical evidence hash');assert.equal((await client.query('SELECT count(*)::int AS n FROM lukas_verbrauch_berichte')).rows[0].n,1);
- await m.pool.end();console.log('PASS PostgreSQL usage: migrations, async receipts, review persistence, historical API, reconciliation, export hash, immutable daily archive');
+ // Chat-Bewertung zaehlt als Abnahme, einmal je Auftrag.
+ const chatAb=await m.abnahmeAusChatBewertung(42,7,new Date(Date.now()+1000),true,'passt');assert.equal(chatAb.ergebnis,'erfolgreich');assert.equal(chatAb.rootId,id);
+ assert.equal(await m.abnahmeAusChatBewertung(42,8,new Date(Date.now()+1000),false,''),null,'zweite Chat-Bewertung bucht keine zweite Abnahme');
+ assert.equal(await m.abnahmeAusChatBewertung(999,1,new Date(),true,''),null);
+ // Not-Stopp und Aktionsbuch gegen echtes Schema.
+ assert.equal((await m.ladeNotstopp()).aktiv,false);await m.setzeNotstopp(true,'sql');assert.equal((await m.ladeNotstopp()).grund,'sql');await m.setzeNotstopp(false);assert.equal((await m.ladeNotstopp()).aktiv,false);
+ assert.equal(await m.mitAktionsbuch('ruf_an',{nummer:'1'},42,async()=>'ok'),'ok');
+ await client.query("INSERT INTO lukas_aktionen(werkzeug,fingerabdruck,status,prozess) VALUES('ruf_an','alt','reserviert','frueherer-prozess')");
+ assert.equal(await m.markiereVerwaisteAktionen(),1);assert.equal((await m.listeAktionen('unklar')).length,1);
+ const unklarId=(await m.listeAktionen('unklar'))[0].id;assert.equal(await m.klaereAktion(unklarId),true);assert.equal(await m.klaereAktion(unklarId),false);
+ assert.equal((await client.query("SELECT count(*)::int n FROM lukas_aktionen WHERE status='erfolgreich'")).rows[0].n,1);
+ await m.pool.end();console.log('PASS PostgreSQL usage (+ Chat-Abnahme, Not-Stopp, Aktionsbuch): migrations, async receipts, review persistence, historical API, reconciliation, export hash, immutable daily archive');
 }finally{
  if(client)await client.end();await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);await admin.end();await rm(dir,{recursive:true,force:true});
 }

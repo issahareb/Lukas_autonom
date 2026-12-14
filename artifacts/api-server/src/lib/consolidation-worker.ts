@@ -1,4 +1,4 @@
-import { backgroundPaused } from "./background-pause";
+import { backgroundPaused, pauseKonfiguriert } from "./background-pause";
 /*
  * Konsolidierungs-Worker — der "nächtliche" Gedächtnispfleger.
  *
@@ -101,7 +101,7 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function startConsolidationWorker(): void {
-  if (backgroundPaused()) {
+  if (pauseKonfiguriert()) {
     logger.info("startConsolidationWorker: pausiert (LUKAS_BACKGROUND_PAUSED=true)");
     return;
   }

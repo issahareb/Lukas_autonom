@@ -121,7 +121,7 @@ export async function runLukasTurn(opts: {
       routingTask,
     })) + workProgressContext()) + (opts.systemPromptExtra ? "\n\n" + opts.systemPromptExtra : "");
   opts.signal?.throwIfAborted();
-  let tools = opts.tools ?? (await allLukasTools(routingTask));
+  let tools = opts.tools ?? (await allLukasTools(routingTask, undefined, { stabilKey: opts.conversationId ? `${opts.quelle ?? "chat"}-${opts.conversationId}` : undefined }));
   opts.signal?.throwIfAborted();
   const convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     { role: "system", content: systemPrompt },

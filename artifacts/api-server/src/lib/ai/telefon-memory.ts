@@ -57,7 +57,8 @@ export class PhoneTranscript {
   }
   snapshot(): string {
     // Preserve original fragments/times, including intentional repeated words and overlapping speakers.
-    return JSON.stringify({ truncated: this.truncated, fragments: this.parts });
+    // fragments first: the snapshot only grows at its end, so revisions of one call share a cacheable prefix.
+    return JSON.stringify({ fragments: this.parts, truncated: this.truncated });
   }
 }
 function keywords(text: string): string {

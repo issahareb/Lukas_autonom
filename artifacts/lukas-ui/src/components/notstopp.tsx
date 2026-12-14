@@ -1,0 +1,94 @@
+/*
+ * Not-Stopp: ein Griff, der ALLES mit Wirkung anhaelt.
+ *
+ * Steht auf der Startseite, nicht in den Einstellungen: wer ihn braucht, hat
+ * keine Zeit zum Suchen. Aktiv ist er nicht zu uebersehen und mit einem Klick
+ * aufzuheben. Daneben stehen Aktionen, deren Ausgang unklar ist — die darf
+ * Lukas erst wiederholen, wenn Issa sie hier als geklaert markiert.
+ */
+import { useCallback, useEffect, useState } from "react";
+import { OctagonX, Play, CircleHelp } from "lucide-react";
+import { Button } from "@/components/ui/button";
+
+const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+type Stand = { aktiv: boolean; grund: string; geaendertAt: string | null; startsperre: string | null };
+type Aktion = { id: number; werkzeug: string; ergebnis: string; createdAt: string };
+
+function kopf(json = false): Record<string, string> {
+  const token = localStorage.getItem("lukas_token");
+  return { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(json ? { "Content-Type": "application/json" } : {}) };
+}
+
+export function Notstopp() {
+  const [stand, setStand] = useState<Stand | null>(null);
+  const [unklar, setUnklar] = useState<Aktion[]>([]);
+  const [fehler, setFehler] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const laden = useCallback(async () => {
+    try {
+      const [s, a] = await Promise.all([
+        fetch(`${BASE}/api/lukas/notstopp`, { headers: kopf() }),
+        fetch(`${BASE}/api/lukas/aktionen?status=unklar&limit=20`, { headers: kopf() }),
+      ]);
+      if (s.ok) setStand(await s.json());
+      if (a.ok) setUnklar(await a.json());
+    } catch { /* Startseite bleibt nutzbar; der naechste Abgleich versucht es erneut. */ }
+  }, []);
+  useEffect(() => { void laden(); const t = setInterval(laden, 30_000); return () => clearInterval(t); }, [laden]);
+
+  const setze = async (aktiv: boolean) => {
+    let grund = "";
+    if (aktiv) {
+      const eingabe = window.prompt("Not-Stopp: alle Aktionen mit Wirkung und alle selbst gestarteten Läufe anhalten. Grund (optional):", "");
+      if (eingabe === null) return;
+      grund = eingabe;
+    }
+    setBusy(true); setFehler("");
+    try {
+      const r = await fetch(`${BASE}/api/lukas/notstopp`, { method: "POST", headers: kopf(true), body: JSON.stringify({ aktiv, grund }) });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || "Nicht gespeichert.");
+      setStand(data);
+    } catch (err) { setFehler(err instanceof Error ? err.message : "Nicht gespeichert."); }
+    finally { setBusy(false); }
+  };
+
+  const klaere = async (id: number) => {
+    const r = await fetch(`${BASE}/api/lukas/aktionen/${id}/geklaert`, { method: "POST", headers: kopf() });
+    if (r.ok) setUnklar(u => u.filter(a => a.id !== id));
+  };
+
+  if (!stand) return null;
+  return (
+    <div className={"notstopp" + (stand.aktiv ? " is-aktiv" : "")} role={stand.aktiv ? "alert" : undefined}>
+      {stand.aktiv ? (
+        <div className="notstopp-zeile">
+          <OctagonX size={18} aria-hidden="true" />
+          <p><strong>Not-Stopp aktiv.</strong> Lukas führt nichts mit Wirkung aus und startet nichts von selbst.{stand.grund ? ` Grund: ${stand.grund}` : ""}</p>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setze(false)}><Play size={14} aria-hidden="true" /> Aufheben</Button>
+        </div>
+      ) : (
+        <div className="notstopp-zeile">
+          {stand.startsperre && <p className="notstopp-hinweis">Selbst gestartete Arbeit gesperrt: {stand.startsperre}</p>}
+          <Button size="sm" variant="destructive" disabled={busy} onClick={() => setze(true)} aria-label="Not-Stopp: alles anhalten">
+            <OctagonX size={14} aria-hidden="true" /> Not-Stopp
+          </Button>
+        </div>
+      )}
+      {unklar.length > 0 && (
+        <ul className="notstopp-unklar" aria-label="Aktionen mit unklarem Ausgang">
+          {unklar.map(a => (
+            <li key={a.id}>
+              <CircleHelp size={15} aria-hidden="true" />
+              <span><strong>{a.werkzeug}</strong> — Ausgang unklar. {a.ergebnis.slice(0, 160)}</span>
+              <Button size="sm" variant="ghost" onClick={() => klaere(a.id)}>Geprüft</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {fehler && <p className="notstopp-hinweis" role="status">{fehler}</p>}
+    </div>
+  );
+}
