@@ -15,7 +15,7 @@ import { fuehleWerkzeug } from "./emotion-engine";
 import { logger } from "./logger";
 import { fehlerText, netzDiagnose } from "./fehlertext";
 import { recordDebugEvent } from "./debug-log";
-import { routeLukasModel, directRoute, previousRoutingTask, activeRoutingTask } from "./ai/model-router";
+import { routeLukasModel, directRoute, modelRoutingSnapshot, previousRoutingTask, activeRoutingTask } from "./ai/model-router";
 import { callLukasModel } from "./ai/model-client";
 import { renderLukasVoice } from "./ai/voice-renderer";
 import type { VerbrauchsQuelle } from "./verbrauch-quelle";
@@ -143,10 +143,16 @@ export async function runLukasTurn(opts: {
    * Keine feste Rundenzahl mehr. Er arbeitet, solange er vorankommt; wenn er
    * sich wiederholt, bekommt er das gesagt statt abgeschnitten zu werden.
    */
+  // Scoped runs must use the configured route even when the router would
+  // otherwise resolve a missing provider to a different model.
+  const fixedRoute = opts.scopedExecutor
+    ? modelRoutingSnapshot().find(route => route.profile === opts.profil)
+    : undefined;
+  if (opts.scopedExecutor && !fixedRoute) throw Error("Scoped execution requires a configured profile");
   const schleife = new Arbeitsschleife();
   let fehlrunden = 0;
   const runden = agentenRunden(schleife, async (i) => {
-    const route = opts.profil
+    const route = fixedRoute ?? (opts.profil
       ? { ...directRoute(opts.profil), profile: opts.profil }
       : routeLukasModel({
           userText: routingTask,
@@ -154,7 +160,7 @@ export async function runLukasTurn(opts: {
           hasAttachments,
           usedTools,
           iteration: i,
-        });
+        }));
     // Budget bewusst offen lassen — siehe callOpenAI: bei Reasoning-Modellen
     // teilen sich Denken und Antwort dasselbe max_output_tokens.
     /*
@@ -182,6 +188,7 @@ export async function runLukasTurn(opts: {
 
     return callLukasModel({
       quelle: opts.quelle ?? "sonstige",
+      allowFallback: !fixedRoute,
       cacheKey: `lukas-${opts.conversationId ?? "ohne"}`,
       route,
       tools,
@@ -204,14 +211,20 @@ export async function runLukasTurn(opts: {
       usedTools.push(tc.name);
       let input: Record<string, unknown> = {};
       try {
-        input = tc.arguments ? JSON.parse(tc.arguments) : {};
+        const parsed = JSON.parse(tc.arguments || "{}");
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw Error("Invalid arguments");
+        input = parsed;
       } catch {
-        // Kaputtes JSON vom Modell — das Tool meldet fehlende Felder selbst.
+        const content = "Fehler: Werkzeugargumente müssen ein gültiges JSON-Objekt sein.";
+        await finishWorkStep(tc, content, true);
+        return { role: "tool" as const, tool_call_id: tc.id, content };
       }
       await startWorkStep(tc);
       const started = Date.now();
       try {
         opts.signal?.throwIfAborted();
+        if (opts.scopedExecutor && !tools.some(t => t.type === "function" && t.function.name === tc.name))
+          throw Error("Werkzeug außerhalb der Freigabe");
         const toolResult = opts.scopedExecutor
           ? await opts.scopedExecutor(tc.name, input)
           : await executeLukasTool(tc.name, input, {
@@ -232,11 +245,11 @@ export async function runLukasTurn(opts: {
          * beim naechsten Mal steht es im Prompt — aber nur, wenn dasselbe schon
          * dreimal danebengegangen ist.
          */
-        void merkeErfahrung({ werkzeug: tc.name, eingabe: input, ergebnis: toolResult, conversationId });
+        if (!opts.scopedExecutor) void merkeErfahrung({ werkzeug: tc.name, eingabe: input, ergebnis: toolResult, conversationId });
         // Und gefuehlt wird auch — aber nur, wenn dieselbe Sache vorher
         // wiederholt schiefgegangen ist. Sonst stuenden hier ein Dutzend
         // belangloser Zeilen pro Zug.
-        void fuehleWerkzeug({
+        if (!opts.scopedExecutor) void fuehleWerkzeug({
           werkzeug: tc.name,
           eingabe: input,
           gelungen: !istMisserfolg(toolResult),
@@ -278,14 +291,14 @@ export async function runLukasTurn(opts: {
         };
         // Ein geworfener Fehler ist der eindeutigste Misserfolg, den es gibt —
         // hier wird nichts geraten.
-        void merkeErfahrung({
+        if (!opts.scopedExecutor) void merkeErfahrung({
           werkzeug: tc.name,
           eingabe: input,
           ergebnis: fehlerGrund(err),
           gelungen: false,
           conversationId,
         });
-        if (tc.name !== "feel") {
+        if (!opts.scopedExecutor && tc.name !== "feel") {
           /*
            * Nicht mehr pauschal "frustration, -0.3, 0.3".
            *
@@ -388,14 +401,15 @@ export async function runLukasTurn(opts: {
       const letzte = await callLukasModel({
       quelle: opts.quelle ?? "sonstige",
         signal: opts.signal,
+        allowFallback: !fixedRoute,
         cacheKey: `lukas-${opts.conversationId ?? "ohne"}`,
-        route: opts.profil ? directRoute(opts.profil) : routeLukasModel({
+        route: fixedRoute ?? (opts.profil ? directRoute(opts.profil) : routeLukasModel({
           userText: routingTask,
           previousUserText: routingTask,
           hasAttachments,
           usedTools,
           iteration: schleife.rundenZahl,
-        }),
+        })),
         messages: [
           ...convo,
           {
@@ -488,6 +502,7 @@ export async function runLukasTurn(opts: {
   }
 
   opts.signal?.throwIfAborted();
+  if (fixedRoute) return draft;
   return renderLukasVoice({ systemPrompt, conversation: convo, draft, signal: opts.signal });
   }));
 }

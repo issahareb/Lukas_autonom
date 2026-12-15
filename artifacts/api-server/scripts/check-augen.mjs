@@ -64,7 +64,7 @@ export function markiereAuftrag() {}
 export function auftragsStatus() {}
 export async function recordEmotion() {}
 export async function fuehleWerkzeug() {}
-export async function merkeErfahrung() {}
+export async function merkeErfahrung() { globalThis.__learned = true; }
 export function recordDebugEvent() {}
 export const logger = { info() {}, warn() {}, error() {}, debug() {} };
 export async function renderLukasVoice({ draft }) { return draft; }
@@ -74,13 +74,13 @@ export async function renderLukasVoice({ draft }) { return draft; }
  * die ganze Pruefung — und ruft zweimal browser_do auf, damit es ueberhaupt
  * ein zweites, aelteres Bild gibt, das entwertet werden kann.
  */
-export async function callLukasModel({ route, messages }) {
-  globalThis.__aufrufe.push({ route, messages: JSON.parse(JSON.stringify(messages)) });
+export async function callLukasModel({ route, messages, allowFallback }) {
+  globalThis.__aufrufe.push({ route, allowFallback, messages: JSON.parse(JSON.stringify(messages)) });
   const runde = globalThis.__aufrufe.length;
   if (runde <= 2) {
     return {
       content: '',
-      toolCalls: [{ id: 't' + runde, name: 'browser_do', arguments: JSON.stringify({ sitzung: 'higgsfield', schritte: [{ art: 'klicke', wahl: 'Anmelden ' + runde }] }) }],
+      toolCalls: [{ id: 't' + runde, name: 'browser_do', arguments: globalThis.__invalid ?? JSON.stringify({ sitzung: 'higgsfield', schritte: [{ art: 'klicke', wahl: 'Anmelden ' + runde }] }) }],
       usage: { input: 100, output: 10 },
     };
   }
@@ -222,6 +222,25 @@ pruefe(
 
 for (const rest of (await import("node:fs")).readdirSync(process.cwd()).filter((n) => n.startsWith(".augen-check")))
   rmSync(join(process.cwd(), rest), { recursive: true, force: true });
+
+// Scoped runs use the same loop with an explicit tool and provider boundary.
+for (const invalid of [undefined, "{", "null", "[]"]) {
+  globalThis.__aufrufe = [];
+  globalThis.__learned = false;
+  globalThis.__invalid = invalid;
+  process.env.LUKAS_MODEL_GENERAL = "local:fixture";
+  let executed = 0;
+  await runLukasTurn({
+    userText: "Test", history: [{ role: "user", content: "Test" }],
+    systemPromptOverride: "Test", profil: "general",
+    tools: [{ type: "function", function: { name: "browser_do" } }],
+    scopedExecutor: async () => { executed++; return "ok"; },
+  });
+  pruefe("nur gültige Aufrufe", executed === (invalid ? 0 : 2));
+  pruefe("keine Lernspur", !globalThis.__learned);
+  pruefe("feste Modellroute", globalThis.__aufrufe.length === 3 &&
+    globalThis.__aufrufe.every(a => a.allowFallback === false && a.route.model === "fixture"));
+}
 
 if (fehler > 0) process.exit(1);
 console.log(
