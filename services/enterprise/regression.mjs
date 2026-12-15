@@ -435,6 +435,7 @@ try {
   console.log(
     "PASS targeted document cleanup, isolated group, handover, revocation and model selection",
   );
+  assert.throws(() => parseSkill("sk-" + "X".repeat(32), "Test"), /credentials/);
   const raw = "---\nname: Prüfung\n---\nPrüfe Kennzahl XKQ.";
   assert.equal(parseSkill(raw).name, "Prüfung");
   await post("skill", { action: "install", raw, agent: "writer" }, key);

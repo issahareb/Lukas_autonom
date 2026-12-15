@@ -1,4 +1,4 @@
-import { mitFortsetzung } from "@workspace/lukas-core/modell/fortsetzung";
+import { agentenRunden } from "../../../../lib/lukas-core/src/agent/runden";
 import { runToolBatch } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
 import { istMisserfolg } from "./werkzeug-ergebnis";
@@ -82,6 +82,8 @@ export async function runLukasTurn(opts: {
    * im Aufruf.
    */
   tools?: OpenAI.Chat.Completions.ChatCompletionTool[];
+  /** A closed adapter owns ALL tool calls for this turn. Never fall through to private tools. */
+  scopedExecutor?: (name: string, input: Record<string, unknown>) => Promise<string>;
   /*
    * Festes Modellprofil statt der Routing-Heuristik. Ein Code-Auftrag gehoert
    * auf das Code-Modell — die Heuristik kennt nur den Nutzertext und wuesste
@@ -94,6 +96,8 @@ export async function runLukasTurn(opts: {
    */
   ohneZieleUndTagebuch?: boolean;
 }): Promise<string> {
+  if (opts.scopedExecutor && (!opts.tools || !opts.systemPromptOverride))
+    throw Error("Scoped execution requires explicit tools and prompt");
   return mitVerbrauchsAuftrag(opts.quelle ?? "sonstige", opts.conversationId, () => withWorkProgress(
     opts.systemPromptOverride ? undefined : opts.progressKey ?? (opts.conversationId && opts.conversationId > 0 ? `conversation:${opts.conversationId}` : undefined),
     opts.userText, async () => {
@@ -141,9 +145,7 @@ export async function runLukasTurn(opts: {
    */
   const schleife = new Arbeitsschleife();
   let fehlrunden = 0;
-  while (schleife.darfWeiter()) {
-    opts.signal?.throwIfAborted();
-    const i = schleife.naechsteRunde();
+  const runden = agentenRunden(schleife, async (i) => {
     const route = opts.profil
       ? { ...directRoute(opts.profil), profile: opts.profil }
       : routeLukasModel({
@@ -178,7 +180,7 @@ export async function runLukasTurn(opts: {
       }
     }
 
-    const result = await callLukasModel({
+    return callLukasModel({
       quelle: opts.quelle ?? "sonstige",
       cacheKey: `lukas-${opts.conversationId ?? "ohne"}`,
       route,
@@ -187,33 +189,14 @@ export async function runLukasTurn(opts: {
       signal: opts.signal,
       ...(fehlrunden >= 2 ? { effort: "high" as const } : {}),
     });
+  }, opts.signal);
+  for await (const { i, result, assistant, hinweise } of runden) {
     opts.signal?.throwIfAborted();
-
     opts.onModelUsed?.(result.route.provider+":"+result.route.model);
-    schleife.verbucht(result.usage);
     if (result.content) textPieces.push(result.content);
-    if (result.toolCalls.length === 0) break;
-
-    convo.push(mitFortsetzung({
-      role: "assistant" as const,
-      content: result.content || null,
-      tool_calls: result.toolCalls.map((tc) => ({
-        id: tc.id,
-        type: "function" as const,
-        function: { name: tc.name, arguments: tc.arguments },
-      })),
-    }, result));
-
-    /*
-     * Hinweise JETZT berechnen, aber erst NACH den Tool-Ergebnissen einfuegen.
-     *
-     * Auf eine Assistenten-Nachricht mit tool_calls muessen unmittelbar die
-     * zugehoerigen Ergebnisse folgen — schiebt man eine System-Nachricht
-     * dazwischen, weist die API den ganzen Aufruf zurueck.
-     */
-
-    const hinweise = schleife.hinweise(result.toolCalls);
-
+    if (!assistant) break;
+    convo.push(assistant);
+    // Hinweise erst nach allen zugehörigen Werkzeugergebnissen einfügen.
     await planWorkBatch(result.toolCalls);
     const toolMessages = await runToolBatch(result.toolCalls, async (tc) => {
       let message: OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -229,7 +212,9 @@ export async function runLukasTurn(opts: {
       const started = Date.now();
       try {
         opts.signal?.throwIfAborted();
-        const toolResult = await executeLukasTool(tc.name, input, {
+        const toolResult = opts.scopedExecutor
+          ? await opts.scopedExecutor(tc.name, input)
+          : await executeLukasTool(tc.name, input, {
           rawUserMessage: opts.userText,
           telefonOwnerContactId: opts.telefonOwnerContactId,
           ownerCallGrant: opts.ownerCallGrant,

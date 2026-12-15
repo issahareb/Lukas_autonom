@@ -1,3 +1,4 @@
+import { sucheFreigegeben } from "../../../../lib/lukas-core/src/agent/memory-relevance";
 import { queryWords, lexicalRelevance, relevantEnough, grundform } from "./memory-relevance";
 import { projekteImText } from "./projekt-aliasse";
 import { projektGedachtnis } from "./projekt-kontext";
@@ -310,8 +311,8 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   const imVolltext = new Set(volltext.memories);
   const semantisch = queryVec ? memories.filter((m) => m.embedding).map((m) => [m.id, cosine(queryVec, m.embedding!)] as const)
     .sort((a, b) => b[1] - a[1]).slice(0, 40).map(([id]) => id) : [];
-  const lexikalisch = memories.map((m) => [m.id, lexicalRelevance(q, m.content)] as const).filter(([, r]) => r > 0)
-    .sort((a, b) => b[1] - a[1]).slice(0, 40).map(([id]) => id);
+  const lexikalisch = (await sucheFreigegeben(async () => memories,
+    m => lexicalRelevance(q, m.content), 40)).map(m => m.id);
   const fusion = rrfNormiert([volltext.memories, semantisch, lexikalisch]);
   const imClaimVolltext = new Set(volltext.claims);
 

@@ -38,7 +38,7 @@ const dir = mkdtempSync(join(tmpdir(), "kern-check-"));
 const out = join(dir, "kern.mjs");
 try {
   await build({
-    stdin: { contents: `export * from "${kern}/modell/model-client.ts"; export * from "${kern}/haken.ts"; export { mitFortsetzung } from "${kern}/modell/fortsetzung.ts";`, resolveDir: process.cwd(), loader: "ts" },
+    stdin: { contents: `export * from "${kern}/modell/model-client.ts"; export * from "${kern}/haken.ts"; export * from "${kern}/agent/runden.ts"; export * from "${kern}/agent/arbeitsschleife.ts"; export * from "${kern}/agent/memory-relevance.ts"; export { mitFortsetzung } from "${kern}/modell/fortsetzung.ts";`, resolveDir: process.cwd(), loader: "ts" },
     bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "silent", packages: "external",
     plugins: [{ name: "attrappen", setup(b) {
       b.onResolve({ filter: /^@workspace\/(db|integrations-openai-ai)$|(^|\/)logger$/ }, (a) => ({ path: a.path, namespace: "attrappe" }));
@@ -49,6 +49,28 @@ try {
     } }],
   });
   const m = await import(`file://${out}`);
+
+  const budget = new m.Arbeitsschleife();
+  const fakeRound = async i => ({
+    content: "", toolCalls: [{ id: String(i), name: "test", arguments: "{}" }],
+    usage: { rein: 2, raus: 1 },
+  });
+  const calls = [];
+  for await (const runde of m.agentenRunden(budget, fakeRound, undefined, 2)) {
+    calls.push(runde.assistant.tool_calls[0].id);
+  }
+  ok("Produktgrenze und Verbrauch", calls.join() === "0,1" && budget.verbrauchteTokens === 6);
+  const cancel = new AbortController();
+  const loop = m.agentenRunden(new m.Arbeitsschleife(), async i => {
+    cancel.abort();
+    return fakeRound(i);
+  }, cancel.signal);
+  await assert.rejects(loop.next(), { name: "AbortError" });
+  ok("kein Werkzeug nach Abbruch", (await loop.next()).done);
+  const allowed = await m.sucheFreigegeben(async () => ["Bäume", "Quartalsziele", "Budget"],
+    text => m.lexicalRelevance("Quartalsziel", text), 5);
+  ok("Wissenssuche verwendet nur freigegebene Kandidaten", allowed.join() === "Quartalsziele");
+  await assert.rejects(m.sucheFreigegeben(async () => { throw Error("denied"); }, () => 1, 1), /denied/);
 
   const anfragen = [];
   let antwort = () => new Response(JSON.stringify({ id: "msg_1", model: "claude-x", content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 12, output_tokens: 3 } }), { status: 200 });

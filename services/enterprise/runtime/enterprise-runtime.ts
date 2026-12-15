@@ -1,4 +1,5 @@
-import { mitFortsetzung } from "@workspace/lukas-core/modell/fortsetzung";
+import { agentenRunden } from "@workspace/lukas-core/agent/runden";
+import { Arbeitsschleife } from "@workspace/lukas-core/agent/arbeitsschleife";
 import { callLukasModel } from "@workspace/lukas-core/modell/model-client";
 import {
   routeLukasModel,
@@ -117,8 +118,8 @@ export async function enterpriseTurn(input: {
     let usage: Usage | null = { rein: 0, raus: 0, cacheRead: 0, cacheWrite: 0 };
     let rounds = 0;
     let toolCalls = 0;
-    for (let i = 0; i < 3; i++) {
-      const result = await callLukasModel({
+    // Das Evaluationsbudget bleibt auf zwei Werkzeugrunden plus Antwort begrenzt.
+    const loop = agentenRunden(new Arbeitsschleife(), i => callLukasModel({
         route,
         allowFallback: false,
         providerKey: input.providerKey,
@@ -127,7 +128,8 @@ export async function enterpriseTurn(input: {
         cacheKey: "enterprise-" + input.user + "-" + input.agent,
         signal,
         messages,
-      });
+      }), signal, 3);
+    for await (const { i, result, assistant, hinweise } of loop) {
       rounds++;
       if (usage && result.usage?.measured) {
         usage.rein += result.usage.rein;
@@ -135,7 +137,7 @@ export async function enterpriseTurn(input: {
         usage.cacheRead += result.usage.cacheRead ?? 0;
         usage.cacheWrite += result.usage.cacheWrite ?? 0;
       } else usage = null;
-      if (!result.toolCalls.length) {
+      if (!assistant) {
         if (!result.content.trim()) throw Error("Empty provider response");
         return {
           answer: result.content,
@@ -147,15 +149,7 @@ export async function enterpriseTurn(input: {
         };
       }
       if (i === 2) throw Error("Tool limit reached");
-      messages.push(mitFortsetzung({
-        role: "assistant" as const,
-        content: result.content || null,
-        tool_calls: result.toolCalls.map((t) => ({
-          id: t.id,
-          type: "function" as const,
-          function: { name: t.name, arguments: t.arguments },
-        })),
-      }, result));
+      messages.push(assistant);
       for (const [index, t] of result.toolCalls.entries()) {
         let content = "Zugriff verweigert oder Werkzeugbudget erreicht.";
         if (t.name === input.tool && index === 0) {
@@ -174,6 +168,7 @@ export async function enterpriseTurn(input: {
           content: content.slice(0, 12000),
         });
       }
+      messages.push(...hinweise);
     }
     throw Error("Agent budget reached");
   });

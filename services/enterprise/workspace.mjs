@@ -1,3 +1,4 @@
+import { ohneGeheimnisse } from "./dist/wissen.mjs";
 import yaml from "js-yaml";
 import crypto from "node:crypto";
 import { AGENT_IDS } from "./sources.mjs";
@@ -57,6 +58,8 @@ export function parseSkill(raw, name) {
     text.length > 12000
   )
     throw Error("Invalid skill");
+  if (ohneGeheimnisse(name) !== name || ohneGeheimnisse(text) !== text)
+    throw Error("Skill contains credentials");
   return { name: name.trim(), instructions: text };
 }
 export function preferences(models, rows) {
