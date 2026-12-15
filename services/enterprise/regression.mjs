@@ -31,7 +31,15 @@ const provider = http.createServer(async (req, res) => {
     (raw.includes("lookup_fixture") ||
       (raw.includes("Dokument Polarlicht") && !raw.includes("Texter:"))) &&
     !raw.includes("function_call_output");
-  const output = useTool
+  const adaptive = raw.includes("mehrstufig_fixture");
+  const step = p.input.filter(item => item.type === "function_call_output").length;
+  const queries = ["fehlend", "polarlicht", "polarlicht"];
+  const output = adaptive ? (step < queries.length && p.tools?.length ? [{
+    type: "function_call", name: p.tools[0].name,
+    arguments: JSON.stringify({query: queries[step]}), call_id: "step" + step,
+  }] : [{ type: "message", role: "assistant", content: [
+    { type: "output_text", text: "fixture-result", annotations: [] },
+  ] }]) : useTool
     ? [
         {
           type: "function_call",
@@ -146,6 +154,7 @@ try {
         ENTERPRISE_BIND_HOST: "127.0.0.1",
         DATABASE_URL: db.href,
         ENTERPRISE_ISOLATED_DB: "true",
+        ENTERPRISE_MAX_MODEL_ROUNDS: "5",
         ENTERPRISE_BOOTSTRAP_TOKEN: owner,
         ENTERPRISE_TRIAL_SHA256: crypto
           .createHash("sha256")
@@ -431,6 +440,11 @@ try {
     201,
   );
   assert.equal((await state(key)).docs.length, 0);
+  const adaptive = await post("run", { agent: "knowledge", query: "mehrstufig_fixture" });
+  assert.equal(adaptive.rounds, 4);
+  assert.equal(adaptive.toolCalls, 2);
+  assert.ok(JSON.stringify(payloads.at(-1)).includes("Identische Suche"));
+  console.log("PASS adaptive search, duplicate suppression and final answer");
   await post("run", { agent: "knowledge", query: "lookup_fixture" });
   await post("run", { agent: "writer", query: "separate" });
   await post("run", { agent: "knowledge", query: "employee-only" }, key);

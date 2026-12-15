@@ -9,6 +9,19 @@ import {
 import { CACHE_TRENNER } from "@workspace/lukas-core/modell/cache-marke";
 import { mitVerbrauchsAuftrag, markiereAuftrag } from "@workspace/lukas-core/verbrauch/auftrag";
 import type OpenAI from "openai";
+export const maxModelRounds = Number(process.env.ENTERPRISE_MAX_MODEL_ROUNDS ?? 3);
+if (!Number.isInteger(maxModelRounds) || maxModelRounds < 2 || maxModelRounds > 6)
+  throw Error("ENTERPRISE_MAX_MODEL_ROUNDS must be an integer from 2 to 6");
+
+function hasRecords(content: string): boolean {
+  try {
+    const source = JSON.parse(content);
+    return source?.status === "connected" && Array.isArray(source.records) && source.records.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 type Usage = {
   rein: number;
   raus: number;
@@ -118,17 +131,24 @@ export async function enterpriseTurn(input: {
     let usage: Usage | null = { rein: 0, raus: 0, cacheRead: 0, cacheWrite: 0 };
     let rounds = 0;
     let toolCalls = 0;
-    // Das Evaluationsbudget bleibt auf zwei Werkzeugrunden plus Antwort begrenzt.
-    const loop = agentenRunden(new Arbeitsschleife(), i => callLukasModel({
+    // Reserve one final answer. Extra rounds require both explicit capacity
+    // and new evidence. Keep the original aggregate output allowance.
+    const cap = hard ? maxModelRounds : Math.min(3, maxModelRounds);
+    const output = hard ? 3072 : medium ? 1536 : 1024;
+    const queries = new Set<string>();
+    const evidence = new Set<string>();
+    let toolRounds = Math.min(2, cap - 1);
+    const budget = new Arbeitsschleife();
+    const loop = agentenRunden(budget, i => callLukasModel({
         route,
         allowFallback: false,
         providerKey: input.providerKey,
-        maxTokens: hard ? 3072 : medium ? 1536 : 1024,
-        tools: i < 2 ? tools : [],
+        maxTokens: Math.floor(output * 3 / Math.max(3, cap)),
+        tools: i < toolRounds ? tools : [],
         cacheKey: "enterprise-" + input.user + "-" + input.agent,
         signal,
         messages,
-      }), signal, 3);
+      }), signal, cap);
     for await (const { i, result, assistant, hinweise } of loop) {
       rounds++;
       if (usage && result.usage?.measured) {
@@ -148,17 +168,33 @@ export async function enterpriseTurn(input: {
           toolCalls,
         };
       }
-      if (i === 2) throw Error("Tool limit reached");
+      if (i >= toolRounds) throw Error("Tool limit reached");
       messages.push(assistant);
       for (const [index, t] of result.toolCalls.entries()) {
         let content = "Zugriff verweigert oder Werkzeugbudget erreicht.";
         if (t.name === input.tool && index === 0) {
           try {
             const p = JSON.parse(t.arguments);
-            signal.throwIfAborted();
-            content = await input.execute(p.query);
-            toolCalls++;
+            const query = typeof p?.query === "string" ? p.query.trim() : "";
+            if (!query || query.length > 500 || Object.keys(p).length !== 1) {
+              content = "Ungültige Suchanfrage. Nur query mit 1 bis 500 Zeichen ist erlaubt.";
+            } else if (queries.has(query)) {
+              content = "Identische Suche bereits ausgeführt. Nutze das vorhandene Ergebnis.";
+            } else {
+              signal.throwIfAborted();
+              toolCalls++;
+              content = await input.execute(query);
+              signal.throwIfAborted();
+              queries.add(query);
+              if (i + 1 === toolRounds && toolRounds < cap - 1 &&
+                  usage && budget.budgetAnteil() < 1 && Date.now() - budget.begonnen < 45000 &&
+                  !evidence.has(content) && hasRecords(content)) {
+                toolRounds++;
+              }
+              evidence.add(content);
+            }
           } catch {
+            signal.throwIfAborted();
             content = "Quelle nicht verfügbar oder Zugriff verweigert.";
           }
         }

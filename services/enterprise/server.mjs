@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { AGENTS, AGENT_IDS, allowed, executeSource } from "./sources.mjs";
-import { enterpriseTurn } from "./dist/enterprise-runtime.mjs";
+import { enterpriseTurn, maxModelRounds } from "./dist/enterprise-runtime.mjs";
 if (process.env.ENTERPRISE_ISOLATED_DB !== "true" || !process.env.DATABASE_URL)
   throw Error("Dedicated enterprise database required");
 const pool = new pg.Pool({
@@ -239,7 +239,7 @@ const status = () => ({
   limits: {
     runsPerUserDay: 10,
     totalRunsPerDay: 40,
-    maxModelRounds: 3,
+    maxModelRounds,
     maxOutputPerRound: 3072,
   },
 });
