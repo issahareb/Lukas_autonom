@@ -1,3 +1,4 @@
+import { mitFortsetzung } from "@workspace/lukas-core/modell/fortsetzung";
 import { callLukasModel } from "@workspace/lukas-core/modell/model-client";
 import {
   routeLukasModel,
@@ -146,15 +147,15 @@ export async function enterpriseTurn(input: {
         };
       }
       if (i === 2) throw Error("Tool limit reached");
-      messages.push({
-        role: "assistant",
+      messages.push(mitFortsetzung({
+        role: "assistant" as const,
         content: result.content || null,
         tool_calls: result.toolCalls.map((t) => ({
           id: t.id,
-          type: "function",
+          type: "function" as const,
           function: { name: t.name, arguments: t.arguments },
         })),
-      });
+      }, result));
       for (const [index, t] of result.toolCalls.entries()) {
         let content = "Zugriff verweigert oder Werkzeugbudget erreicht.";
         if (t.name === input.tool && index === 0) {

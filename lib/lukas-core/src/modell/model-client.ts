@@ -1,3 +1,4 @@
+import { lokaleNachricht, merkeFortsetzung } from "./fortsetzung";
 import { usageBeleg } from "../verbrauch/methodik";
 import { merkeProviderBeleg, hatAufrufMessung, bucheEinzelBeleg, merkeAufrufUsage, merkeToolSchema, messeModellAufruf, hatAktivenAuftrag, mitVerbrauchsAuftrag } from "../verbrauch/auftrag";
 import type OpenAI from "openai";
@@ -715,10 +716,15 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
 
   const body: any = {
     model: input.route.model,
-    messages: input.messages,
+    messages: input.messages.map(m => lokaleNachricht(m, input.route.model, base)),
     max_tokens: outputLimit(input),
     stream: false,
   };
+  // OpenRouter nutzt reasoning.effort. Andere kompatible Server lehnen
+  // unbekannte Felder teils ab und behalten deshalb ihren bisherigen Vertrag.
+  if (input.effort && new URL(base).origin === "https://openrouter.ai") {
+    body.reasoning = { effort: input.effort };
+  }
   if (input.tools?.length) body.tools = input.tools;
 
   const response = await fetch(url, {
@@ -759,7 +765,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   }
 
   const denkweg = choice?.message?.reasoning_details;
-  return {
+  return merkeFortsetzung({
     content: String(choice?.message?.content ?? ""),
     toolCalls,
     finishReason: String(choice?.finish_reason ?? "stop"),
@@ -767,7 +773,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
     usage: verbraucht,
     ...(Array.isArray(denkweg) && denkweg.length ? { reasoningDetails: denkweg } : {}),
     ...(typeof data.usage?.cost === "number" ? { kostenUsd: data.usage.cost } : {}),
-  };
+  }, base);
 }
 
 async function callGoogle(input: CallInput): Promise<LukasModelResult> {

@@ -38,7 +38,7 @@ const dir = mkdtempSync(join(tmpdir(), "kern-check-"));
 const out = join(dir, "kern.mjs");
 try {
   await build({
-    stdin: { contents: `export * from "${kern}/modell/model-client.ts"; export * from "${kern}/haken.ts";`, resolveDir: process.cwd(), loader: "ts" },
+    stdin: { contents: `export * from "${kern}/modell/model-client.ts"; export * from "${kern}/haken.ts"; export { mitFortsetzung } from "${kern}/modell/fortsetzung.ts";`, resolveDir: process.cwd(), loader: "ts" },
     bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "silent", packages: "external",
     plugins: [{ name: "attrappen", setup(b) {
       b.onResolve({ filter: /^@workspace\/(db|integrations-openai-ai)$|(^|\/)logger$/ }, (a) => ({ path: a.path, namespace: "attrappe" }));
@@ -82,6 +82,27 @@ try {
   await m.callLukasModel({ route, messages: [{ role: "user", content: "Hallo" }] });
   ok("ohne Haken bucht der Kern kein Tagesbudget", gebucht.length === 0);
   ok("ohne Kundenschluessel der Plattformschluessel", anfragen.at(-1).init.headers["x-api-key"] === "plattform-schluessel");
+
+  // Nur der Transport zum selben Modell darf die Anbieterblöcke sehen.
+  const local = { ...route, provider: "local", model: "test/a" };
+  const details = [{ type: "reasoning.encrypted", data: "test-block" }];
+  process.env.LUKAS_LOCAL_BASE_URL = "https://openrouter.ai/api/v1";
+  antwort = () => Response.json({ choices: [{ message: { content: "", reasoning_details: details } }] });
+  const start = await m.callLukasModel({ route: local, messages: [{ role: "user", content: "Test" }], allowFallback: false });
+  const sent = () => JSON.parse(anfragen.at(-1).init.body);
+  ok("ohne Vorgabe keine Denktiefe", !sent().reasoning);
+  const assistant = m.mitFortsetzung({ role: "assistant", content: "Antwort" }, start);
+  const messages = [{ role: "user", content: "Test" }, assistant, { role: "user", content: "Weiter" }];
+  const weiter = (ziel) => m.callLukasModel({ route: ziel, messages, effort: "high", allowFallback: false });
+  ok("keine Speicherung der Bloecke im Verlauf oder Ergebnis", !JSON.stringify([messages, start]).includes("test-block"));
+  await weiter(local);
+  ok("Fortsetzung unveraendert", JSON.stringify(sent().messages[1].reasoning_details) === JSON.stringify(details));
+  ok("Denktiefe fuer OpenRouter", sent().reasoning?.effort === "high");
+  await weiter({ ...local, model: "test/b" });
+  ok("Modellwechsel ohne Bloecke", !anfragen.at(-1).init.body.includes("test-block"));
+  process.env.LUKAS_LOCAL_BASE_URL = "https://openrouter.ai.example.org/v1";
+  await weiter(local);
+  ok("anderer Endpunkt ohne Bloecke und Sonderfelder", !anfragen.at(-1).init.body.includes("test-block") && !sent().reasoning);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

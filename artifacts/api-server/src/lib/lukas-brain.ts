@@ -1,3 +1,4 @@
+import { mitFortsetzung } from "@workspace/lukas-core/modell/fortsetzung";
 import { runToolBatch } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
 import { istMisserfolg } from "./werkzeug-ergebnis";
@@ -193,15 +194,15 @@ export async function runLukasTurn(opts: {
     if (result.content) textPieces.push(result.content);
     if (result.toolCalls.length === 0) break;
 
-    convo.push({
-      role: "assistant",
+    convo.push(mitFortsetzung({
+      role: "assistant" as const,
       content: result.content || null,
       tool_calls: result.toolCalls.map((tc) => ({
         id: tc.id,
         type: "function" as const,
         function: { name: tc.name, arguments: tc.arguments },
       })),
-    });
+    }, result));
 
     /*
      * Hinweise JETZT berechnen, aber erst NACH den Tool-Ergebnissen einfuegen.
