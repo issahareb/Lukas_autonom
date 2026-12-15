@@ -43,3 +43,17 @@ Echte HTTP-, SQL- und Chromium-Interaktionen mit kontrollierten Testkonten. Anme
 2. Fehler bei der Belegspeicherung als Betriebsmetrik erfassen. Volle Kostenreserve einschließlich Abschlüssen, Reviews, Wiederholungen und fehlender Usage vor einer kostenpflichtigen Freigabe umsetzen.
 3. Enterprise-Wissenssuche mit Altbestand über 500 Chunks und getrennten Konten messen. Korrektur, Verfall, Quellenvertrauen und Skill-Rollback testen. Die UI-Abdeckung auf alle Rollen und Fehlersituationen ausbauen.
 4. Isolierten Benchmark-Runner und Wiederanlauf nach [PawBench](PAWBENCH.md) fertigstellen. Erst danach Pilotbudget einholen. Ein belastbarer Vergleich von Autonomie, Zuverlässigkeit und Kosten pro Erfolg steht aus.
+
+## Nachprüfung mit PostgreSQL
+
+Alle fünf SQL-Prüfungen im flüchtigen lokalen Cluster mit separaten Datenbanken und bereinigter Prozessumgebung erfolgreich. Zur Wiederholung ADMIN_DATABASE_URL ausschließlich auf einen Wegwerfcluster setzen und die fünf Node-Skripte aus .github/workflows/pruefungen.yml ausführen.
+
+| Skript | Prüfumfang |
+| --- | --- |
+| lib/db/check-migrationen.mjs | Neuinstallation und Upgrade gegen das erwartete Schema |
+| artifacts/api-server/scripts/check-verbrauch-fallstudie-sql.mjs | asynchrone Belege, Archiv, Alarm, Checkpoints, Volltext |
+| artifacts/api-server/scripts/check-skill-lernen-sql.mjs | Persistenz von Import, Probe und Beförderung mit kontrollierten Ergebnissen |
+| artifacts/api-server/scripts/check-instanz-bus-sql.mjs | Stopp und Not-Stopp zwischen Instanzen |
+| artifacts/api-server/bench/gedaechtnis-eval-sql.mjs | produktive Suche ohne Embedding-Dienst auf kontrollierten Fakten |
+
+Der SQL-Abruf reproduzierte den [versionierten Bericht](../../artifacts/api-server/bench/results/gedaechtnis-eval.json) unverändert. 18/18 reguläre Fragen und 10/10 zuvor zurückgehaltene Fragen mit Solltreffer unter den ersten fünf, mittlerer reziproker Rang 0,963 für die regulären Fragen. Vier von vier neuen Versionen gefunden und kein ersetzter Fakt im geprüften Ergebnissatz. Nur 3/4 korrekte Enthaltungen. Der Debuglauf zeigte eine bloße Namensübereinstimmung bei einer Frage über eine andere Person. Das ist ein irrelevanter Abruf, keine gemessene Halluzination einer Antwort. Die zehn Zusatzfragen sind inzwischen eingesehen und künftig als Regression zu behandeln. Für neue Schwellenwerte einen frischen, unabhängigen Testsatz mit gleichnamigen Personen und Beziehungen verwenden.
