@@ -25,6 +25,7 @@ const GRUPPEN: Array<[RegExp, string[]]> = [
   [/lies_ergebnis|gekürzt|gekuerzt/i, ["lies_ergebnis"]],
   [/skill|anleitung|ablauf|checkliste|wie immer|wie letztes mal|vorgehen/i, ["skill_lesen"]],
   [/(?:skill|ablauf|vorgehen).*(?:fest|speicher|merk|anleg)|(?:fest|speicher|merk|anleg).*(?:skill|ablauf|vorgehen)/i, ["skill_entwerfen"]],
+  [/skill\.md|(?:lern|import|install|hinzuf[uü]g|übernimm|uebernimm)\w*.{0,60}skill|skill.{0,60}(?:lern|import|install|hinzuf[uü]g)/i, ["skill_importieren"]],
   [/dauerauftrag|jeden (?:tag|morgen|abend|montag|dienstag|mittwoch|donnerstag|freitag)|werktags|täglich|taeglich|wöchentlich|woechentlich|regelmäßig|regelmaessig|alle \d+ (?:minuten|stunden)/i, ["plane_dauerauftrag"]],
   [/erinner|gedächtnis|gedaechtnis|wei[ßs]t.*(?:noch|mich)|wei[ßs].*über mich|vorliebe|damals|vorhin|wer bin ich|mein name/i, ["query_memory"]],
   [/tagebuch|rückblick|recap/i, ["write_diary"]],

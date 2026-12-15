@@ -258,30 +258,68 @@ export const SetDauerauftragAktivResponse = zod.unknown()
 
 
 /**
- * @summary Wiederverwendbare Arbeitsabläufe (Entwürfe, aktive und archivierte Versionen)
+ * @summary Wiederverwendbare Arbeitsabläufe (Entwürfe, in Probe, aktive und archivierte Versionen)
  */
 export const ListSkillsResponseItem = zod.object({
   "id": zod.int(),
   "name": zod.string(),
   "beschreibung": zod.string(),
   "anleitung": zod.string(),
-  "status": zod.enum(['entwurf', 'aktiv', 'archiviert']),
+  "status": zod.enum(['entwurf', 'probe', 'aktiv', 'archiviert']),
   "version": zod.int(),
-  "nutzungen": zod.int()
+  "nutzungen": zod.int(),
+  "herkunft": zod.enum(['manuell', 'destilliert', 'import']).optional(),
+  "quelle": zod.record(zod.string(), zod.unknown()).optional(),
+  "warnungen": zod.array(zod.string()).optional(),
+  "erfolge": zod.int().optional().describe('Erfolgreiche Läufe mit diesem Skill (30 Tage)'),
+  "fehlschlaege": zod.int().optional()
 })
 export const ListSkillsResponse = zod.array(ListSkillsResponseItem)
 
 
 /**
- * Eine Freigabe archiviert die bisher aktive Version desselben Namens.
- * @summary Skill freigeben (aktiv) oder archivieren
+ * SKILL.md als Text oder https-URL (GitHub-Links werden zu Rohlinks). Verdächtige Stellen werden als Warnung vermerkt.
+ * @summary Skill aus einer SKILL.md lernen (Entwurf)
+ */
+export const importSkillBodyUrlMax = 2000;
+
+export const importSkillBodyTextMax = 40000;
+
+
+
+export const ImportSkillBody = zod.object({
+  "url": zod.string().max(importSkillBodyUrlMax).optional(),
+  "text": zod.string().max(importSkillBodyTextMax).optional()
+})
+
+export const ImportSkillResponse = zod.object({
+  "meldung": zod.string()
+})
+
+
+/**
+ * Destilliert neue Entwürfe aus wiederholten erfolgreichen Läufen, wertet Proben aus und markiert schwache Skills. Läuft sonst täglich.
+ * @summary Skill-Pflege jetzt ausführen
+ */
+export const LearnSkillsResponse = zod.object({
+  "laeufe": zod.int(),
+  "neu": zod.array(zod.string()),
+  "befoerdert": zod.array(zod.string()),
+  "zurueck": zod.array(zod.string()),
+  "schwach": zod.array(zod.string())
+})
+
+
+/**
+ * probe: Lukas nutzt ihn markiert, nach 2 erfolgreichen Läufen wird er aktiv, nach 2 gescheiterten wieder Entwurf. Eine Freigabe (aktiv) archiviert die bisher aktive Version desselben Namens.
+ * @summary Skill erproben, freigeben, archivieren oder zurück in den Entwurf
  */
 export const SetSkillStatusParams = zod.object({
   "id": zod.coerce.number().int()
 })
 
 export const SetSkillStatusBody = zod.object({
-  "status": zod.enum(['aktiv', 'archiviert'])
+  "status": zod.enum(['entwurf', 'probe', 'aktiv', 'archiviert'])
 })
 
 export const SetSkillStatusResponse = zod.unknown()

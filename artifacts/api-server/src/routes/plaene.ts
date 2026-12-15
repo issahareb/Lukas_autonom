@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { legeDauerauftragAn, listeDauerauftraege, setzeDauerauftragAktiv } from "../lib/zeitplan";
 import { listeSkills, setzeSkillStatus } from "../lib/skills";
+import { skillImportieren, skillPflege } from "../lib/skill-lernen";
 import { logger } from "../lib/logger";
 
 // Hinter lukasAuth gemountet: Daueraufträge und Skills verwaltet nur Issa.
@@ -43,11 +44,28 @@ router.get("/lukas/skills", async (_req, res) => {
 
 router.post("/lukas/skills/:id/status", async (req, res) => {
   const id = Number(req.params.id);
-  const body = z.object({ status: z.enum(["aktiv", "archiviert"]) }).safeParse(req.body);
-  if (!Number.isInteger(id) || id <= 0 || !body.success) { res.status(400).json({ error: "id und status (aktiv|archiviert) erforderlich." }); return; }
+  const body = z.object({ status: z.enum(["entwurf", "probe", "aktiv", "archiviert"]) }).safeParse(req.body);
+  if (!Number.isInteger(id) || id <= 0 || !body.success) { res.status(400).json({ error: "id und status (entwurf|probe|aktiv|archiviert) erforderlich." }); return; }
   const ok = await setzeSkillStatus(id, body.data.status);
   if (!ok) { res.status(404).json({ error: "Skill nicht gefunden." }); return; }
   res.json({ id, status: body.data.status });
+});
+
+router.post("/lukas/skills/import", async (req, res) => {
+  const body = z.object({ url: z.string().max(2000).optional(), text: z.string().max(40000).optional() })
+    .refine((b) => Boolean(b.url?.trim() || b.text?.trim()), "url oder text erforderlich").safeParse(req.body);
+  if (!body.success) { res.status(400).json({ error: "url oder text (SKILL.md) erforderlich." }); return; }
+  try { res.json({ meldung: await skillImportieren(body.data) }); }
+  catch (err) {
+    if (err instanceof RangeError) { res.status(400).json({ error: err.message }); return; }
+    logger.warn({ err }, "Skill-Import fehlgeschlagen"); res.status(502).json({ error: "Import fehlgeschlagen." });
+  }
+});
+
+/** Lernen jetzt anstossen (sonst taeglich in der Konsolidierung). */
+router.post("/lukas/skills/lernen", async (_req, res) => {
+  try { res.json(await skillPflege()); }
+  catch (err) { logger.warn({ err }, "Skill-Pflege fehlgeschlagen"); res.status(503).json({ error: "Skill-Pflege fehlgeschlagen." }); }
 });
 
 export default router;

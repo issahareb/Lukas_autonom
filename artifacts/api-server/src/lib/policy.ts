@@ -60,6 +60,8 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   // R1 — interner Schreibzugriff, umkehrbar
   save_memory: "R1",
   skill_entwerfen: "R1",
+  // Holt eine fremde SKILL.md, legt aber nur einen Entwurf an; aktiv erst durch Issa.
+  skill_importieren: "R1",
   // Ein Dauerauftrag startet spaeter selbststaendig Laeufe: nach Fremdinhalt nur mit Freigabe (siehe FREMDINHALT_ZIELE).
   plane_dauerauftrag: "R1",
   create_goal: "R1",
@@ -222,7 +224,7 @@ export const FREMDINHALT_QUELLEN = new Set([
 ]);
 export const FREMDINHALT_ZIELE = new Set([
   "execute_on_host", "execute_command", "ruf_an", "plane_rueckruf", "propose_code_change", "create_subagent",
-  "plane_dauerauftrag", "skill_entwerfen",
+  "plane_dauerauftrag", "skill_entwerfen", "skill_importieren",
 ]);
 const fremdinhaltSeit = new Map<string, number>();
 const zugSchluessel = (conversationId?: number | null) => conversationId === undefined || conversationId === null ? "ohne-unterhaltung" : String(conversationId);

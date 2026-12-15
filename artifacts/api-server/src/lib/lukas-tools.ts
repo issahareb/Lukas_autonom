@@ -118,6 +118,20 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   {
     type: "function",
     function: {
+      name: "skill_importieren",
+      description: "Lerne einen neuen Skill aus einer SKILL.md (offenes Format: YAML-Kopf mit name/description, darunter die Anleitung) — per https-URL (GitHub-Links gehen) oder als Text. Landet als Entwurf; Issa gibt ihn frei.",
+      parameters: {
+        type: "object",
+        properties: {
+          url: { type: "string", description: "https-Adresse der SKILL.md oder ihres GitHub-Ordners" },
+          text: { type: "string", description: "alternativ der Inhalt der SKILL.md" },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "plane_dauerauftrag",
       description: "Lege einen wiederkehrenden Auftrag an, den du dann selbst zur geplanten Zeit erledigst (z. B. werktags 8:30 Posteingang sichten). Nur auf Issas Wunsch.",
       parameters: {
@@ -1386,6 +1400,11 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       const { skillEntwerfen } = await import("./skills");
       try { return await skillEntwerfen(input as { name: unknown; beschreibung: unknown; anleitung: unknown }); }
       catch (err) { return err instanceof RangeError ? `Nicht angelegt: ${err.message}` : Promise.reject(err); }
+    }
+    case "skill_importieren": {
+      const { skillImportieren } = await import("./skill-lernen");
+      try { return await skillImportieren(input as { url?: unknown; text?: unknown }); }
+      catch (err) { return err instanceof RangeError ? `Nicht importiert: ${err.message}` : Promise.reject(err); }
     }
     case "plane_dauerauftrag": {
       const { legeDauerauftragAn } = await import("./zeitplan");

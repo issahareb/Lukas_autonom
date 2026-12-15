@@ -64,7 +64,12 @@ for teil in "$LISTE".stapel.*; do
     --instance_file "$teil" --timeout "${CLAW_TIMEOUT:-3600}" --workers "${CLAW_WORKERS:-1}" "$@")
   # shellcheck disable=SC2086
   (cd "$CLAW_BENCH" && "$CLAW_PYTHON" run_eval.py --run_id "$RUN_ID" --dataset "$DATENSATZ" --instance_ids $ids) || echo "Auswertung des Stapels meldete einen Fehler"
-  [ "${BILDER_BEHALTEN:-0}" = 1 ] || bash "$HIER/bilder.sh" "$teil" --entfernen
+  if [ "${BILDER_BEHALTEN:-0}" != 1 ]; then
+    bash "$HIER/bilder.sh" "$teil" --entfernen
+    # netz-ca.sh baut je Instanz eine Schicht; ohne Aufraeumen waechst der
+    # Build-Cache um mehrere GB pro Stapel.
+    docker builder prune -f >/dev/null 2>&1 || true
+  fi
 done
 
 python3 "$HIER/auswertung.py" "$RUN_ID" "$INSTANZEN" --bench "$CLAW_BENCH" --work "$SWEBENCH_WORK_DIR"

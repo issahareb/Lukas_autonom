@@ -127,6 +127,13 @@
       "when": 1797285655372,
       "tag": "0017_skills_zeitplan_checkpoints",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797304594130,
+      "tag": "0018_skills_lernen",
+      "breakpoints": true
     }
   ]
 }

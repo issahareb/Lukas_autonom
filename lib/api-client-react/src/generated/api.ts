@@ -70,8 +70,11 @@ import type {
   GoalInput,
   GoalUpdate,
   HealthStatus,
+  ImportSkill200,
+  ImportSkillBody,
   IngestWebsiteEventsBody,
   KnowledgeClaim,
+  LearnSkills200,
   ListAktionen200Item,
   ListAktionenParams,
   ListBankrollHistoryParams,
@@ -1303,7 +1306,7 @@ export const getListSkillsUrl = () => {
 }
 
 /**
- * @summary Wiederverwendbare Arbeitsabläufe (Entwürfe, aktive und archivierte Versionen)
+ * @summary Wiederverwendbare Arbeitsabläufe (Entwürfe, in Probe, aktive und archivierte Versionen)
  */
 export const listSkills = async ( options?: Parameters<typeof customFetch>[1]): Promise<ListSkills200Item[]> => {
 
@@ -1350,7 +1353,7 @@ export type ListSkillsQueryError = ErrorType<void>
 
 
 /**
- * @summary Wiederverwendbare Arbeitsabläufe (Entwürfe, aktive und archivierte Versionen)
+ * @summary Wiederverwendbare Arbeitsabläufe (Entwürfe, in Probe, aktive und archivierte Versionen)
  */
 
 export function useListSkills<TData = Awaited<ReturnType<typeof listSkills>>, TError = ErrorType<void>>(
@@ -1371,6 +1374,170 @@ export function useListSkills<TData = Awaited<ReturnType<typeof listSkills>>, TE
 
 
 
+export const getImportSkillUrl = () => {
+
+
+
+
+  return `/api/lukas/skills/import`
+}
+
+/**
+ * SKILL.md als Text oder https-URL (GitHub-Links werden zu Rohlinks). Verdächtige Stellen werden als Warnung vermerkt.
+ * @summary Skill aus einer SKILL.md lernen (Entwurf)
+ */
+export const importSkill = async (importSkillBody: ImportSkillBody, options?: Parameters<typeof customFetch>[1]): Promise<ImportSkill200> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ImportSkill200>(getImportSkillUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(importSkillBody)
+  }
+);}
+
+
+
+
+
+export const getImportSkillMutationKey = () => ['importSkill'] as const;
+
+export const getImportSkillMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSkill>>, TError,ImportSkillMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof importSkill>>, TError,ImportSkillMutationVariables, TContext> => {
+
+const mutationKey = getImportSkillMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importSkill>>, ImportSkillMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  importSkill(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ImportSkillMutationResult = NonNullable<Awaited<ReturnType<typeof importSkill>>>
+    export type ImportSkillMutationBody = BodyType<ImportSkillBody>
+    export type ImportSkillMutationError = ErrorType<void>
+    export type ImportSkillMutationVariables = {data: BodyType<ImportSkillBody>}
+
+    /**
+ * @summary Skill aus einer SKILL.md lernen (Entwurf)
+ */
+export const useImportSkill = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSkill>>, TError,ImportSkillMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof importSkill>>,
+        TError,
+        ImportSkillMutationVariables,
+        TContext
+      > => {
+      return useMutation(getImportSkillMutationOptions(options));
+    }
+
+export const getLearnSkillsUrl = () => {
+
+
+
+
+  return `/api/lukas/skills/lernen`
+}
+
+/**
+ * Destilliert neue Entwürfe aus wiederholten erfolgreichen Läufen, wertet Proben aus und markiert schwache Skills. Läuft sonst täglich.
+ * @summary Skill-Pflege jetzt ausführen
+ */
+export const learnSkills = async ( options?: Parameters<typeof customFetch>[1]): Promise<LearnSkills200> => {
+
+  return customFetch<LearnSkills200>(getLearnSkillsUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getLearnSkillsMutationKey = () => ['learnSkills'] as const;
+
+export const getLearnSkillsMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof learnSkills>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof learnSkills>>, TError,void, TContext> => {
+
+const mutationKey = getLearnSkillsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof learnSkills>>, void> = () => {
+
+
+          return  learnSkills(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LearnSkillsMutationResult = NonNullable<Awaited<ReturnType<typeof learnSkills>>>
+
+    export type LearnSkillsMutationError = ErrorType<void>
+
+
+    /**
+ * @summary Skill-Pflege jetzt ausführen
+ */
+export const useLearnSkills = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof learnSkills>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof learnSkills>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getLearnSkillsMutationOptions(options));
+    }
+
 export const getSetSkillStatusUrl = (id: number,) => {
 
 
@@ -1380,8 +1547,8 @@ export const getSetSkillStatusUrl = (id: number,) => {
 }
 
 /**
- * Eine Freigabe archiviert die bisher aktive Version desselben Namens.
- * @summary Skill freigeben (aktiv) oder archivieren
+ * probe: Lukas nutzt ihn markiert, nach 2 erfolgreichen Läufen wird er aktiv, nach 2 gescheiterten wieder Entwurf. Eine Freigabe (aktiv) archiviert die bisher aktive Version desselben Namens.
+ * @summary Skill erproben, freigeben, archivieren oder zurück in den Entwurf
  */
 export const setSkillStatus = async (id: number,
     setSkillStatusBody: SetSkillStatusBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
@@ -1448,7 +1615,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SetSkillStatusMutationVariables = {id: number;data: BodyType<SetSkillStatusBody>}
 
     /**
- * @summary Skill freigeben (aktiv) oder archivieren
+ * @summary Skill erproben, freigeben, archivieren oder zurück in den Entwurf
  */
 export const useSetSkillStatus = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setSkillStatus>>, TError,SetSkillStatusMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

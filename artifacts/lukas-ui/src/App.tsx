@@ -22,6 +22,7 @@ import Proposals from "@/pages/proposals";
 import Meldungen from "@/pages/meldungen";
 import Kennzahlen from "@/pages/kennzahlen";
 import Zugaenge from "@/pages/zugaenge";
+import Skills from "@/pages/skills";
 /*
  * Die 3D-Ansicht bringt three.js mit — eine halbe Megabyte, die niemand
  * laden soll, der nur in den Chat will. Deshalb erst beim Öffnen des Tabs.
@@ -78,6 +79,7 @@ function Router() {
         <Route path="/telefonanfragen" component={Telefonanfragen} />
         <Route path="/kennzahlen" component={Kennzahlen} />
         <Route path="/zugaenge" component={Zugaenge} />
+        <Route path="/skills" component={Skills} />
         <Route path="/diagnostics" component={Diagnostics} />
         <Route component={NotFound} />
       </Switch>

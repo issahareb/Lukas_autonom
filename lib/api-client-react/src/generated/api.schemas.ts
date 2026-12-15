@@ -725,9 +725,21 @@ export type ListSkills200ItemStatus = typeof ListSkills200ItemStatus[keyof typeo
 
 export const ListSkills200ItemStatus = {
   entwurf: 'entwurf',
+  probe: 'probe',
   aktiv: 'aktiv',
   archiviert: 'archiviert',
 } as const;
+
+export type ListSkills200ItemHerkunft = typeof ListSkills200ItemHerkunft[keyof typeof ListSkills200ItemHerkunft];
+
+
+export const ListSkills200ItemHerkunft = {
+  manuell: 'manuell',
+  destilliert: 'destilliert',
+  import: 'import',
+} as const;
+
+export type ListSkills200ItemQuelle = { [key: string]: unknown };
 
 export type ListSkills200Item = {
   id: number;
@@ -737,12 +749,39 @@ export type ListSkills200Item = {
   status: ListSkills200ItemStatus;
   version: number;
   nutzungen: number;
+  herkunft?: ListSkills200ItemHerkunft;
+  quelle?: ListSkills200ItemQuelle;
+  warnungen?: string[];
+  /** Erfolgreiche Läufe mit diesem Skill (30 Tage) */
+  erfolge?: number;
+  fehlschlaege?: number;
+};
+
+export type ImportSkillBody = {
+  /** @maxLength 2000 */
+  url?: string;
+  /** @maxLength 40000 */
+  text?: string;
+};
+
+export type ImportSkill200 = {
+  meldung: string;
+};
+
+export type LearnSkills200 = {
+  laeufe: number;
+  neu: string[];
+  befoerdert: string[];
+  zurueck: string[];
+  schwach: string[];
 };
 
 export type SetSkillStatusBodyStatus = typeof SetSkillStatusBodyStatus[keyof typeof SetSkillStatusBodyStatus];
 
 
 export const SetSkillStatusBodyStatus = {
+  entwurf: 'entwurf',
+  probe: 'probe',
   aktiv: 'aktiv',
   archiviert: 'archiviert',
 } as const;

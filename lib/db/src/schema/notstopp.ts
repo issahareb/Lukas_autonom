@@ -54,10 +54,19 @@ export const skillsTable = pgTable(
     name: text("name").notNull(),
     beschreibung: text("beschreibung").notNull(),
     anleitung: text("anleitung").notNull(),
-    /** entwurf | aktiv | archiviert */
+    /** entwurf | probe | aktiv | archiviert */
     status: text("status").notNull().default("entwurf"),
     version: integer("version").notNull().default(1),
     nutzungen: integer("nutzungen").notNull().default(0),
+    /** manuell | destilliert | import */
+    herkunft: text("herkunft").notNull().default("manuell"),
+    /** destilliert: Werkzeugsignatur und Laeufe; import: URL */
+    quelle: jsonb("quelle").$type<Record<string, unknown>>().notNull().default({}),
+    /** Hinweise fuer Issa (verdaechtige Stellen, schwache Quote) */
+    warnungen: jsonb("warnungen").$type<string[]>().notNull().default([]),
+    /** Laeufe der letzten 30 Tage, in denen der Skill gelesen wurde */
+    erfolge: integer("erfolge").notNull().default(0),
+    fehlschlaege: integer("fehlschlaege").notNull().default(0),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },

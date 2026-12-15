@@ -100,6 +100,11 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node artifacts/api-server/scripts/check-verbrauch-fallstudie-sql.mjs
 
+      - name: Skill-Lernen (echte PostgreSQL-Persistenz)
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: node artifacts/api-server/scripts/check-skill-lernen-sql.mjs
+
       - name: Telefon-Gedächtnis (echte PostgreSQL-Persistenz)
         env:
           PHONE_MEMORY_SQL_URL: postgresql://postgres:postgres@localhost:5432/postgres

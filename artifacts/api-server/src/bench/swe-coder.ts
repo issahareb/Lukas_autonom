@@ -40,6 +40,8 @@ export type CoderOptionen = {
   ausfuehren?: (befehl: string, eingabe?: string, timeoutMs?: number) => Promise<{ code: number; out: string }>;
   /** Fuer Tests: Modell ersetzen. */
   modell?: typeof callLukasModel;
+  /** Pause vor dem ersten Wiederholversuch nach einem Modellfehler (Tests: 0). */
+  wiederholPauseMs?: number;
 };
 
 const AUSGABE_MAX = 12_000;
@@ -209,17 +211,30 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
       convo.push({ role: "user", content: `[system] Little budget left (${maxRunden - runde} turns, ~${restMin} min). Converge: make sure your fix is applied and verified, then call finish.` });
     }
     const route = directRoute("code");
+    /*
+     * Ein einzelner Fehler des Anbieters (Ueberlastung, Zeitueberschreitung,
+     * abgerissene Verbindung) darf nicht die ganze Aufgabe beenden: bis zu
+     * vier Versuche mit wachsender Pause, immer beim selben Modell (kein
+     * Wechsel auf einen nicht eingerichteten Ersatz). Jeder Fehler steht im
+     * Protokoll.
+     */
     let r;
-    try {
-      r = await modell({
-        quelle: "sonstige", cacheKey: `lukas-swe-${o.container}`, route, tools: WERKZEUGE,
-        messages: verdichteWerkzeugErgebnisse(convo), ...(fehlrunden >= 2 ? { effort: "high" as const } : {}),
-      });
-    } catch (err) {
-      log({ runde, fehler: err instanceof Error ? err.message : String(err) });
-      ende = "model_error";
-      break;
+    for (let versuch = 1; ; versuch++) {
+      try {
+        r = await modell({
+          quelle: "sonstige", cacheKey: `lukas-swe-${o.container}`, route, tools: WERKZEUGE, allowFallback: false,
+          messages: verdichteWerkzeugErgebnisse(convo), ...(fehlrunden >= 2 ? { effort: "high" as const } : {}),
+        });
+        break;
+      } catch (err) {
+        const fehler = err instanceof Error ? err.message : String(err);
+        log({ runde, versuch, fehler });
+        const pause = (o.wiederholPauseMs ?? Number(process.env.LUKAS_SWE_WIEDERHOL_MS ?? 5000)) * 4 ** (versuch - 1);
+        if (versuch >= 4 || Date.now() + pause > deadline) break;
+        await new Promise((ok) => setTimeout(ok, pause));
+      }
     }
+    if (!r) { ende = "model_error"; break; }
     schleife.verbucht(r.usage);
     log({ runde, model: `${r.route.provider}:${r.route.model}`, text: r.content, calls: r.toolCalls, usage: r.usage });
 
