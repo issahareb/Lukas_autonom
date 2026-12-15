@@ -1,4 +1,5 @@
 import { LUKAS_SOUL } from "./lukas-soul";
+import { mitBetreiber } from "./betreiber";
 import { istAntwortEntwurf, ANTWORT_ENTWURF_REGEL } from "./aufgaben-bedarf";
 
 /**
@@ -9,7 +10,9 @@ import { istAntwortEntwurf, ANTWORT_ENTWURF_REGEL } from "./aufgaben-bedarf";
  *
  * Die dynamischen Module gehoeren HINTER die Cache-Trennmarke.
  */
-function abschnitt(anfang: string, ende?: string): string {
+function abschnitt(anfangText: string, endeText?: string): string {
+  const anfang = mitBetreiber(anfangText);
+  const ende = endeText === undefined ? undefined : mitBetreiber(endeText);
   const start = LUKAS_SOUL.indexOf(anfang);
   if (start < 0) throw new Error("Lukas-Prompt-Abschnitt nicht gefunden: " + anfang);
   const stop = ende ? LUKAS_SOUL.indexOf(ende, start + anfang.length) : LUKAS_SOUL.length;

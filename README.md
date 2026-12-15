@@ -164,6 +164,7 @@ does not know fails later and somewhere unclear.
 
 | Variable | Effect |
 |---|---|
+| `LUKAS_OWNER_NAME` | operator name in Lukas' prompts (default `Issa`; unset keeps every prompt byte-identical) |
 | `LUKAS_AUTONOMY_ENABLED` | allow autonomous runs at all |
 | `LUKAS_AUTONOMY_INTERVAL_MIN` | interval of the "anything to do?" check (default 270) |
 | `LUKAS_BACKGROUND_PAUSED` | pauses all self-started work; chat and phone keep working |

@@ -159,6 +159,7 @@ unklarer Stelle.
 
 | Variable | Wirkung |
 |---|---|
+| `LUKAS_OWNER_NAME` | Name des Betreibers in Lukas' Prompts (Standard `Issa`; ohne Angabe bleibt jeder Prompt byte-gleich) |
 | `LUKAS_AUTONOMY_ENABLED` | autonome Läufe überhaupt erlauben |
 | `LUKAS_AUTONOMY_INTERVAL_MIN` | Takt der Anlassprüfung (Standard 270) |
 | `LUKAS_BACKGROUND_PAUSED` | pausiert alle selbst gestartete Arbeit; Chat und Telefon bleiben |
