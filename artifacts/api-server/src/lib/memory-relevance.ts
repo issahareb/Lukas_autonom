@@ -20,7 +20,9 @@ const GENERISCH = new Set(`bis wann muss musst müssen muessen werden wird wurde
 // Leichte deutsche Grundform: Endungen ab, Umlaute bleiben. Kein Woerterbuch.
 const ENDUNGEN = ["ierten", "innen", "ungen", "ierte", "iert", "heit", "keit", "ung", "in", "en", "er", "es", "em", "e", "n", "s", "t"];
 export function grundform(wort: string): string {
-  for (const e of ENDUNGEN) if (wort.length - e.length >= 4 && wort.endsWith(e)) return wort.slice(0, -e.length);
+  // Ein einzelner Endbuchstabe faellt erst ab einem Stamm von 5 Zeichen weg:
+  // sonst wird "Issas Hund" zu "Issa" und jede Erinnerung ueber Issa passt.
+  for (const e of ENDUNGEN) if (wort.length - e.length >= (e.length === 1 ? 5 : 4) && wort.endsWith(e)) return wort.slice(0, -e.length);
   return wort;
 }
 
