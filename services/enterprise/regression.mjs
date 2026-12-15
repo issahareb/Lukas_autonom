@@ -125,7 +125,11 @@ try {
     "Use a clean fixture database",
   );
   await q("CREATE SCHEMA " + ns);
-  // Force all enterprise fixtures into the empty schema.
+  // Apply the same consumption schema as db:deploy, confined to this fixture.
+  const migrations = ["0007_heavy_hulk", "0013_tricky_brother_voodoo"].map(
+    name => readFileSync(new URL("../../lib/db/migrations/" + name + ".sql", import.meta.url), "utf8"),
+  );
+  await q(`BEGIN; SET LOCAL search_path TO ${ns}; ${migrations.join("\n")} COMMIT;`);
   child = spawn(
     process.execPath,
     [
@@ -162,6 +166,34 @@ try {
       if ((await fetch(base + "/health")).ok) break;
     } catch {}
     await new Promise((r) => setTimeout(r, 150));
+  }
+  if (process.env.ENTERPRISE_BROWSER_TEST === "1") {
+    const { chromium } = await import("playwright");
+    const browser = await chromium.launch();
+    try {
+      for (const width of [390, 1440]) {
+        const page = await browser.newPage({ viewport: { width, height: 844 } });
+        page.setDefaultTimeout(5000);
+        const errors = [];
+        page.on("pageerror", error => errors.push(error.name));
+        await page.route("**/*", route => new URL(route.request().url()).origin === base
+          ? route.continue() : route.abort());
+        await page.goto(base);
+        await page.fill("#key", owner);
+        await page.click("#signin");
+        await page.waitForSelector("#workspace");
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.click("#themeToggle");
+        await page.click("#logout");
+        await page.waitForSelector("#signin");
+        assert.ok(await page.evaluate(() => document.querySelector("#key").value === ""));
+        assert.deepEqual(errors, []);
+        await page.close();
+        console.log("PASS Chromium", width);
+      }
+    } finally {
+      await browser.close();
+    }
   }
   const start = await state();
   assert.equal(start.user.role, "owner");
@@ -600,6 +632,11 @@ try {
     assert.equal((await state(local)).settings.writer, "auto");
     console.log("PASS isolated provider fixture", provider);
   }
+  const receipts = await q(`SELECT count(*)::int AS total FROM ${ns}.lukas_verbrauch_aufrufe c
+    JOIN ${ns}.lukas_verbrauch_auftraege a ON a.id=c.auftrag_id
+    WHERE a.beendet_at IS NOT NULL AND c.status='ok' AND c.eingabe IS NOT NULL`);
+  assert.ok(receipts.rows[0].total > 0, "Missing persisted usage");
+  console.log("PASS persisted model calls", receipts.rows[0].total);
   const { nonce } = await post("restart", { preview: true });
   await post("restart", { nonce: "wrong" }, owner, 403);
   await post("restart", { nonce }, owner, 403);
