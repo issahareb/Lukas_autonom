@@ -120,6 +120,19 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node artifacts/api-server/scripts/abdeckung-server.mjs
 
+      # Enterprise baut ausschließlich auf @workspace/lukas-core auf. Die
+      # Regression läuft gegen eine eigene, leere Datenbank, damit sie nicht
+      # von Resten der anderen Prüfungen abhängt.
+      - name: Enterprise auf dem gemeinsamen Kern (Regression, eigene leere Datenbank)
+        env:
+          PGPASSWORD: postgres
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/enterprise_test
+        run: |
+          psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE enterprise_test"
+          node services/enterprise/build.mjs
+          npm run db:deploy
+          node services/enterprise/regression.mjs
+
       - name: Telefon-Gedächtnis (echte PostgreSQL-Persistenz)
         env:
           PHONE_MEMORY_SQL_URL: postgresql://postgres:postgres@localhost:5432/postgres

@@ -1,0 +1,19 @@
+{
+  "name": "@workspace/lukas-core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Gemeinsamer L.U.K.A.S.-Kern: Modellschicht, Verbrauchsmessung und Anschlusspunkte fuer beide Produkte (Lukas persoenlich und Enterprise).",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@workspace/db": "*",
+    "@workspace/integrations-openai-ai": "*",
+    "openai": "^6.48.0",
+    "pino": "^9.14.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.3.3"
+  }
+}

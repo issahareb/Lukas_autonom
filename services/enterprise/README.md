@@ -1,0 +1,58 @@
+# L.U.K.A.S. Enterprise — reale Evaluation
+
+Diese isolierte Instanz verwendet den vorhandenen L.U.K.A.S.-Modellclient, das Modellrouting, die Provider-Auswahl und die Verbrauchsmessung. Sie verwendet **keine private Owner-Memory, keine produktiven Tools und keine fiktiven Antworten**. Alle externen Integrationen sind lesend. Der Branch ist eine separate Deployment-Variante und darf nicht unverändert nach main gemergt werden.
+
+## Inbetriebnahme
+Node 22+, eigene leere PostgreSQL-Datenbank. Niemals die produktive L.U.K.A.S.-Datenbank verwenden. Grundkonfiguration über Umgebungsvariablen. Persönliche Verbindungen werden unter Plugins eingerichtet.
+- `DATABASE_URL` (dedizierte Datenbank), `ENTERPRISE_ISOLATED_DB=true`
+- `ENTERPRISE_BOOTSTRAP_TOKEN`: zufälliger Zugangsschlüssel mit mindestens 32 Zeichen, nur privat übermitteln.
+- `ENTERPRISE_ALLOWED_MODELS=openai:gpt-4.1-mini` (Beispiel; nur wirklich verfügbare Modell-IDs eintragen); Provider-Variablen gemäß bestehendem Modellclient.
+- `ENTERPRISE_PUBLIC_REFERENCES=true`: optionale echte, öffentliche Hareb-Digital-Benchmark-Dokumente; ausdrücklich keine Kundendaten.
+- `SLACK_SIGNING_SECRET`, `SLACK_TEAM_ID`, optional `SLACK_APP_ID`; Slack-App aus Manifest installieren und Mitglieds-IDs im Team-Dashboard zuordnen.
+- IMAP: `ENTERPRISE_IMAP_HOST`, `ENTERPRISE_IMAP_USER`, `ENTERPRISE_IMAP_PASSWORD`. Ausschließlich ein dediziertes Testpostfach freigeben.
+- ClickUp: `ENTERPRISE_CLICKUP_TOKEN`, `ENTERPRISE_CLICKUP_LIST_IDS` (Komma-getrennt).
+- Fathom: `ENTERPRISE_FATHOM_KEY`, `ENTERPRISE_FATHOM_MEETING_IDS` (Komma-getrennt, nur explizit freigegebene Aufzeichnungen).
+
+Start: `npm ci --include=dev`, `node services/enterprise/build.mjs`, `npm run db:deploy`, `node services/enterprise/server.mjs`. Railway verwendet den separaten Dockerfile. Mac mini: dieselben Befehle mit eigenem PostgreSQL, optional lokalem OpenAI-kompatiblen Modellserver und `launchd` für den Prozess. TLS über Reverse-Proxy bzw. privaten VPN-Zugang, Backups, Firewall und Neustarttests gehören zur Übergabe. On-prem-Modellpfade müssen explizit in die Allowlist; kein stiller Provider-Fallback.
+
+## Testablauf
+Owner anmelden; persönliche Mitarbeiterkonten anlegen; Wissensrechte und Agentenrechte vergeben; echte Markdown-Datei importieren; Modellaufträge ausführen; Verbrauch und Audit einsehen. Mitarbeiter mit unterschiedlichen Rechten anmelden und Zugriffsverweigerung überprüfen. Slack `/lukas help`, dann `/lukas knowledge <Frage>`; Antworten sind nur für den ausführenden Nutzer sichtbar. Quellenstatus zeigt Konfiguration, nicht verifizierte Erreichbarkeit. Ohne externe Zugangsdaten bleiben Anschlüsse inaktiv.
+
+Obsidian: manuell im Web importieren oder `ENTERPRISE_URL=... ENTERPRISE_OWNER_TOKEN=... node services/enterprise/import-vault.mjs /pfad/zum/vault`. Importiert echte Markdown-Dateien als getrennte Quellen, standardmäßig nur für Owner. Kein automatischer Löschabgleich.
+
+## Grenzen
+Evaluation, kein produktionsreifes IAM: persönliche zufällige Schlüssel statt SSO, 48 Stunden ab erster Anmeldung oder 14 Tage ab Anlage, höchstens 11 aktive Konten, eine Organisation, eine explizit freigegebene Mailbox je Nutzer, keine Schreibaktionen, begrenzte Quellenabfragen und Modellrunden. Skills werden als persönliche Textanweisungen installiert. API-Zugänge und Slack-Installation sind notwendige Voraussetzungen für echte externe Integrationstests. Mac-Dauerbetrieb muss auf der Zielhardware getestet werden. Kein Zugriff auf produktive Konten oder private Erinnerungen. Der Gesamtverbrauch pro Aufgabe wird anhand der Provider-Nutzung erfasst, unbekannte Usage bleibt null. Dokumentänderungen verwerfen davon abhängige Kontexte. Rechteentzug betrifft den jeweiligen Benutzer.
+
+## Gruppen, Skills und Integrationen
+
+Der Webclient und Slack verwenden dieselben Freigaben. Unter Agenten einen Agenten wählen und das Modell festlegen. Pro Person und Agent bleibt die Wahl erhalten. Im Gruppenchat zwei bis vier Agenten in der gewünschten Reihenfolge auswählen. Jede Antwort verbraucht einen Auftrag. Die Agenten sehen den gemeinsamen Verlauf dieser Gruppe und die bisherigen Beiträge, keine separaten Einzelchats. Der letzte Agent fasst zusammen. Gruppen sind je Person, Kanal und Reihenfolge getrennt. Bis zu 24 Nachrichten je Verlauf bleiben gespeichert, die letzten sechs stehen beim nächsten Modellaufruf im Kontext. Die Anzeige lädt bis zu 100 eigene Webnachrichten.
+
+Der Agent Builder erstellt persönliche Arbeitsprofile für vorhandene Agenten. Im Installer eine SKILL.md auswählen oder Anweisungen einfügen, Zielagent und Inhalt prüfen und installieren. Die Aktivierung erfolgt gesondert. Ein aktives Profil pro Agent. Keine Skripte, Dateianhänge oder automatischen zusätzlichen Rechte. Die Anweisungen erreichen den gewählten Modellanbieter.
+
+Für OAuth-pflichtige Postfächer ist ein separater OAuth-Adapter erforderlich. Bei IMAP ein persönliches freigegebenes Testpostfach mit App-Passwort und IMAP über TLS (993) verwenden. Weitere zulässige Server nur durch den Betreiber in ENTERPRISE_MAIL_HOSTS freigeben. Die Mailansicht liest höchstens acht Treffer aus INBOX. Für ClickUp und Fathom werden die freigegebenen IDs geprüft, jeweils nur die erste Ergebnisseite. Kein Versand und keine Änderungen durch den Agenten. Die UI speichert persönliche Verbindungen mit AES-256-GCM. ENTERPRISE_PLUGIN_KEY muss ein separater zufälliger 32-Byte-Schlüssel in Hex sein und darf bei der Rotation der Anmeldeschlüssel nicht ersetzt werden. Vor Schlüsselverlust die Verbindungen neu einrichten. Betreiberkonfiguration aus der Umgebung ist nur für den Owner verfügbar.
+
+### Slack
+
+1. Als Owner im Plugin Slack das Manifest herunterladen. Die Domain der installierten Demo im YAML prüfen.
+2. In https://api.slack.com/apps die App aus dem Manifest im gewünschten Workspace erstellen und nach Freigabe installieren. Nur die Berechtigung commands ist erforderlich.
+3. Workspace-ID, App-ID und Signing Secret im geschützten Pluginformular der Demo eintragen. Das Secret nicht per E-Mail oder im Chat weitergeben. Bei einem Workspace-Wechsel zuvor sämtliche Slack-Zuordnungen entfernen.
+4. Unter Team die Slack-Mitglieds-ID dem persönlichen Testkonto zuweisen. Niemals einen externen Nutzer dem Owner zuordnen.
+5. Mit /lukas help die Signatur und Zuordnung prüfen. Dann /lukas knowledge Welche Referenzen gibt es? und /lukas gruppe knowledge,analyst Fasse die Ergebnisse zusammen. Antworten werden als private Slack-Antworten ausgeliefert. Im Audit-Protokoll signed_help und slack_delivered kontrollieren.
+
+### MCP
+
+Der interne MCP-Server über InMemoryTransport durchsucht ausschließlich freigegebene Dokumente, wenn sowohl MCP als auch Company Brain freigegeben sind. Zusätzliche externe Suchwerkzeuge als JSON-Liste in ENTERPRISE_MCP_SERVERS konfigurieren, etwa [{"name":"Katalog","url":"https://example.org/mcp","tool":"search","argument":"query"}]. Nur vorab geprüfte HTTPS-Endpunkte und tatsächliche Lesefunktionen auswählen. Eine Serverannotation allein ist keine Sicherheitsgarantie. Erst dann persönlichen Zugriffstoken unter Plugins hinterlegen. Streamable HTTP, Bearer-Authentifizierung und ein Lesewerkzeug mit genau einem erforderlichen Textparameter werden unterstützt. Keine automatische Werkzeugfreigabe. Beim Trennen einer externen Verbindung ist die interne Suche wieder verfügbar, sofern freigegeben.
+
+### Betrieb und Prüfung
+
+ENTERPRISE_ADDITIONAL_MODELS ergänzt die vorhandene Modellliste. Die drei freigegebenen GPT-4.1-Varianten können mit einer neuen, eindeutigen ENTERPRISE_MODEL_CHECK-Kennung je einmal mit einem kurzen Testauftrag geprüft werden. Der Docker-Start ruft smoke.mjs nach den Migrationen auf. Fehlgeschlagene Prüfungen sperren dieses Modell für diese Kennung. Für einen erneuten Test eine neue Kennung vergeben. Keine Benutzer- oder Dokumentänderungen durch den Modelltest. Bestehende Owner-Zugänge behalten ihr Ablaufdatum bis zum Schlüsselwechsel.
+
+Für den Integrationstest aus dem Repository-Stamm: npm ci, node services/enterprise/build.mjs, npm run db:deploy und node services/enterprise/regression.mjs. Nur mit einer leeren, separaten PostgreSQL-Testdatenbank auf 127.0.0.1. Der Test verwendet lokale Testantworten und synthetische Slack-Signaturen. Kein produktiver Slack- oder Postfachtest. acceptance.mjs nur für eine getrennte leere Abnahmedatenbank mit Modellzugang verwenden.
+
+### Zeitlich begrenzte Demo
+Unter Team lässt sich ein 48-Stunden-Zugang anlegen. Nur der erste erfolgreiche authentifizierte Abruf von GET /api/state startet die Frist. Vorher sind Agenten und Slack gesperrt. Abmelden, erneutes Anmelden, Sperren, Entsperren und Serverneustart verlängern den Zeitraum nicht. Die Frist beendet den Zugriff und ist keine automatische Datenlöschung.
+
+Alternativ provisioniert ENTERPRISE_TRIAL_SHA256 einmalig einen Mitarbeiterzugang mit allen Demo-Agenten und ohne Verwaltungsrechte. Als Wert ausschließlich den SHA-256-Hash (64 kleine Hex-Zeichen) eines zufälligen 32-Byte-Schlüssels im Base64url-Textformat verwenden. ENTERPRISE_TRIAL_NAME ist optional. Ein vorhandener Hash reaktiviert kein gesperrtes oder abgelaufenes Konto. Neue Hashes ersetzen frühere Konten nicht. Zum Sperren das Konto im Team deaktivieren.
+
+### Modellwahl pro Aufgabe
+Automatisch wählt anhand des L.U.K.A.S.-Aufgabenprofils, der Agentenrolle und des bisherigen Auftrags zwischen GPT-6 Luna (kurze Routinefragen), GPT-6.1 Terra (Auswertung, Entwürfe) und GPT-6.2 Sol (komplexe Analyse, Code und Planung). Die Einteilung ist heuristisch. Die Auswahl im Einzelchat überschreibt die Automatik für diesen Agenten auch in Gruppen und Slack. Das tatsächliche Modell steht im Verlauf. Bei konfiguriertem Starttest werden fehlgeschlagene Modelle herausgefiltert. GPT-4.1 und mini entfallen bei erfolgreicher Aktivierung von Luna und Terra. Keine automatische Wiederholung einer fehlgeschlagenen Anfrage mit einem anderen Anbieter.

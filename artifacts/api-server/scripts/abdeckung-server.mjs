@@ -65,7 +65,7 @@ for (const datei of readdirSync(roh)) {
   const daten = JSON.parse(readFileSync(p, "utf8"));
   daten.result = daten.result
     .map((s) => ({ ...s, url: zuordnung.get(s.url.split("?")[0]) ?? s.url }))
-    .filter((s) => s.url.startsWith("file://") && (s.url.includes(ablage) || s.url.includes("/artifacts/api-server/src/")));
+    .filter((s) => s.url.startsWith("file://") && (s.url.includes(ablage) || s.url.includes("/artifacts/api-server/src/") || s.url.includes("/lib/lukas-core/src/")));
   writeFileSync(p, JSON.stringify(daten));
 }
 
@@ -74,20 +74,23 @@ const bericht = join(arbeit, "bericht");
 // die Buendel, weil sie nicht unter src/ liegen. Gefiltert wird danach selbst.
 const c8 = spawnSync("npx", ["c8", "report",
   "--temp-directory", roh, "--reports-dir", bericht, "--reporter", "json-summary",
-  "--all", "--src", "src", "--exclude", "**/*.d.ts",
+  "--all", "--src", "src", "--src", "../../lib/lukas-core/src", "--exclude", "**/*.d.ts",
   "--exclude-after-remap", "--allowExternal"], { cwd: server, encoding: "utf8" });
 if (c8.status !== 0) { console.error(c8.stderr); process.exit(1); }
 
+// Gezaehlt wird, was der persoenliche Lukas ausfuehrt: sein src und der
+// gemeinsame Kern, den er seit lib/lukas-core mitbringt.
 const quellen = join(server, "src") + "/";
+const kern = join(server, "../../lib/lukas-core/src") + "/";
 const roheSumme = JSON.parse(readFileSync(join(bericht, "coverage-summary.json"), "utf8"));
-const eintraege = Object.entries(roheSumme).filter(([k]) => k.startsWith(quellen) && !k.endsWith(".d.ts"));
+const eintraege = Object.entries(roheSumme).filter(([k]) => (k.startsWith(quellen) || k.startsWith(kern)) && !k.endsWith(".d.ts"));
 const summe = { total: {} };
 for (const art of ["lines", "statements", "functions", "branches"]) {
   const total = eintraege.reduce((n, [, w]) => n + w[art].total, 0);
   const covered = eintraege.reduce((n, [, w]) => n + w[art].covered, 0);
   summe.total[art] = { total, covered, pct: total ? +(100 * covered / total).toFixed(2) : 0 };
 }
-const pro = eintraege.map(([datei, w]) => ({ datei: datei.slice(quellen.length), zeilen: w.lines.pct, gesamt: w.lines.total }));
+const pro = eintraege.map(([datei, w]) => ({ datei: datei.startsWith(kern) ? "kern/" + datei.slice(kern.length) : datei.slice(quellen.length), zeilen: w.lines.pct, gesamt: w.lines.total }));
 const ergebnis = {
   datum: new Date().toISOString().slice(0, 10),
   pruefungen: kette.length + zusatz.length,
