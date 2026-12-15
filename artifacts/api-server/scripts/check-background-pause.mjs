@@ -32,7 +32,8 @@ try {
   delete process.env.LUKAS_SUPERVISION;
   const names = new Set();
   const dependencies = new Set();
-  for (const file of [...files.map(row => row[1]), "reflection.ts"]) {
+  // skill-lernen.ts und skills.ts laedt die Konsolidierung dynamisch nach; ihre Importe gehoeren mit in die Attrappe.
+  for (const file of [...files.map(row => row[1]), "reflection.ts", "skill-lernen.ts", "skills.ts"]) {
     const source = readFileSync(join("src/lib", file), "utf8");
     for (const match of source.matchAll(/import\s*\{([\s\S]*?)\}\s*from\s*["']([^"']+)["']/g)) {
       if (/(?:^|\/)background-pause(?:\.ts)?$/.test(match[2])) continue;

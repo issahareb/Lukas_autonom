@@ -370,7 +370,7 @@ paths:
     get:
       operationId: listSkills
       tags: [lukas]
-      summary: Wiederverwendbare Arbeitsabläufe (Entwürfe, aktive und archivierte Versionen)
+      summary: Wiederverwendbare Arbeitsabläufe (Entwürfe, in Probe, aktive und archivierte Versionen)
       security:
         - LukasBearer: []
       responses:
@@ -388,16 +388,69 @@ paths:
                     name: { type: string }
                     beschreibung: { type: string }
                     anleitung: { type: string }
-                    status: { type: string, enum: [entwurf, aktiv, archiviert] }
+                    status: { type: string, enum: [entwurf, probe, aktiv, archiviert] }
                     version: { type: integer }
                     nutzungen: { type: integer }
+                    herkunft: { type: string, enum: [manuell, destilliert, import] }
+                    quelle: { type: object, additionalProperties: true }
+                    warnungen: { type: array, items: { type: string } }
+                    erfolge: { type: integer, description: "Erfolgreiche Läufe mit diesem Skill (30 Tage)" }
+                    fehlschlaege: { type: integer }
         "503": { description: Nicht lesbar. }
+  /lukas/skills/import:
+    post:
+      operationId: importSkill
+      tags: [lukas]
+      summary: Skill aus einer SKILL.md lernen (Entwurf)
+      description: SKILL.md als Text oder https-URL (GitHub-Links werden zu Rohlinks). Verdächtige Stellen werden als Warnung vermerkt.
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url: { type: string, maxLength: 2000 }
+                text: { type: string, maxLength: 40000 }
+      responses:
+        "200":
+          description: Importiert.
+          content:
+            application/json:
+              schema: { type: object, required: [meldung], properties: { meldung: { type: string } } }
+        "400": { description: Ungültige Eingabe oder keine SKILL.md. }
+        "502": { description: Abruf fehlgeschlagen. }
+  /lukas/skills/lernen:
+    post:
+      operationId: learnSkills
+      tags: [lukas]
+      summary: Skill-Pflege jetzt ausführen
+      description: Destilliert neue Entwürfe aus wiederholten erfolgreichen Läufen, wertet Proben aus und markiert schwache Skills. Läuft sonst täglich.
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: Ergebnis der Pflege.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [laeufe, neu, befoerdert, zurueck, schwach]
+                properties:
+                  laeufe: { type: integer }
+                  neu: { type: array, items: { type: string } }
+                  befoerdert: { type: array, items: { type: string } }
+                  zurueck: { type: array, items: { type: string } }
+                  schwach: { type: array, items: { type: string } }
+        "503": { description: Fehlgeschlagen. }
   /lukas/skills/{id}/status:
     post:
       operationId: setSkillStatus
       tags: [lukas]
-      summary: Skill freigeben (aktiv) oder archivieren
-      description: Eine Freigabe archiviert die bisher aktive Version desselben Namens.
+      summary: Skill erproben, freigeben, archivieren oder zurück in den Entwurf
+      description: "probe: Lukas nutzt ihn markiert, nach 2 erfolgreichen Läufen wird er aktiv, nach 2 gescheiterten wieder Entwurf. Eine Freigabe (aktiv) archiviert die bisher aktive Version desselben Namens."
       security:
         - LukasBearer: []
       parameters:
@@ -406,7 +459,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [status], properties: { status: { type: string, enum: [aktiv, archiviert] } } }
+            schema: { type: object, required: [status], properties: { status: { type: string, enum: [entwurf, probe, aktiv, archiviert] } } }
       responses:
         "200": { description: Geändert. }
         "400": { description: Ungültige Eingabe. }

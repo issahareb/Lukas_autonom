@@ -1,4 +1,4 @@
-import { House, MessageSquare, Phone, PhoneIncoming, Network, Brain, Target, BookOpen, Film, Inbox, Lightbulb, ShieldCheck, Plug, BarChart3, KeyRound, AlertTriangle, Layers, Settings2 } from "lucide-react";
+import { House, MessageSquare, Phone, PhoneIncoming, Network, Brain, Target, BookOpen, Film, Inbox, Lightbulb, ShieldCheck, Plug, BarChart3, KeyRound, AlertTriangle, Layers, Settings2, GraduationCap } from "lucide-react";
 
 /*
  * Jede Seite gehört zu genau einem Bereich. Die Seitenleiste zeigt Bereiche,
@@ -18,6 +18,7 @@ export const navigation = [
   { href: "/gehirn", label: "Gehirn", icon: Network, group: "Wissen", bereich: "wissen", tone: "violet" },
   { href: "/memory", label: "Gedächtnis", icon: Brain, group: "Wissen", bereich: "wissen", tone: "violet" },
   { href: "/diary", label: "Tagebuch", icon: BookOpen, group: "Wissen", bereich: "wissen", tone: "violet" },
+  { href: "/skills", label: "Skills", icon: GraduationCap, group: "Wissen", bereich: "wissen", tone: "violet" },
   { href: "/kennzahlen", label: "Kennzahlen", icon: BarChart3, group: "System", bereich: "system", tone: "mint" },
   { href: "/mcp", label: "Verbindungen", icon: Plug, group: "System", bereich: "system", tone: "cyan" },
   { href: "/zugaenge", label: "Zugänge", icon: KeyRound, group: "System", bereich: "system", tone: "cyan" },

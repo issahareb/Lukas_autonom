@@ -17,6 +17,9 @@
 #                     Keeps disk use at ~1.5 GB x STAPEL.
 #   NETZ_CA           CA file for TLS-intercepting proxies; "off" skips [/root/.ccr/ca-bundle.crt if present]
 #   BILDER_BEHALTEN   1 keeps images after each batch    [0]
+#   DATENSATZ         verified | multilingual            [verified]
+# Re-running the same run_id resumes: batches whose instances all have an
+# official report are skipped (no image pull), inference skips finished ones.
 # Requires swebench 4.x in SWEBENCH_VENV (5.x dropped --namespace).
 # Tools run inside the task container via docker exec with --network none;
 # the model is called from the host, so SWE_NETWORK_WHITELIST defaults to "off".
@@ -38,6 +41,8 @@ if [ -z "${NETZ_CA:-}" ] && [ -s /root/.ccr/ca-bundle.crt ]; then NETZ_CA=/root/
 mkdir -p "$SWEBENCH_WORK_DIR"
 INSTANZEN="$(cd "$(dirname "$INSTANZEN")" && pwd)/$(basename "$INSTANZEN")"
 STAPEL="${STAPEL:-0}"
+DATENSATZ="${DATENSATZ:-verified}"
+ausgewertet() { compgen -G "$SWEBENCH_WORK_DIR/logs/run_evaluation/$RUN_ID/*/$1/report.json" >/dev/null; }
 
 # Images already present first, so a batch never pulls what is on disk.
 LISTE="$(mktemp)"; trap 'rm -f "$LISTE" "$LISTE".*' EXIT
@@ -49,15 +54,22 @@ GESAMT=$(wc -l < "$LISTE")
 split -l "$STAPEL" -d -a 3 "$LISTE" "$LISTE.stapel."
 
 for teil in "$LISTE".stapel.*; do
+  offen=0; while read -r id; do ausgewertet "$id" || offen=1; done < "$teil"
+  if [ "$offen" = 0 ]; then echo "=== Stapel $(basename "$teil" | sed 's/.*\.//'): schon ausgewertet, uebersprungen"; continue; fi
   ids=$(tr '\n' ' ' < "$teil")
   echo "=== Stapel $(basename "$teil" | sed 's/.*\.//'): $(wc -l < "$teil") Instanzen"
   bash "$HIER/bilder.sh" "$teil"
   if [ -n "${NETZ_CA:-}" ] && [ "$NETZ_CA" != "off" ]; then bash "$HIER/netz-ca.sh" "$teil" "$NETZ_CA"; fi
-  (cd "$CLAW_BENCH" && "$CLAW_PYTHON" run_infer.py --claw lukas --dataset verified --run_id "$RUN_ID" \
+  (cd "$CLAW_BENCH" && "$CLAW_PYTHON" run_infer.py --claw lukas --dataset "$DATENSATZ" --run_id "$RUN_ID" \
     --instance_file "$teil" --timeout "${CLAW_TIMEOUT:-3600}" --workers "${CLAW_WORKERS:-1}" "$@")
   # shellcheck disable=SC2086
-  (cd "$CLAW_BENCH" && "$CLAW_PYTHON" run_eval.py --run_id "$RUN_ID" --dataset verified --instance_ids $ids) || echo "Auswertung des Stapels meldete einen Fehler"
-  [ "${BILDER_BEHALTEN:-0}" = 1 ] || bash "$HIER/bilder.sh" "$teil" --entfernen
+  (cd "$CLAW_BENCH" && "$CLAW_PYTHON" run_eval.py --run_id "$RUN_ID" --dataset "$DATENSATZ" --instance_ids $ids) || echo "Auswertung des Stapels meldete einen Fehler"
+  if [ "${BILDER_BEHALTEN:-0}" != 1 ]; then
+    bash "$HIER/bilder.sh" "$teil" --entfernen
+    # netz-ca.sh baut je Instanz eine Schicht; ohne Aufraeumen waechst der
+    # Build-Cache um mehrere GB pro Stapel.
+    docker builder prune -f >/dev/null 2>&1 || true
+  fi
 done
 
 python3 "$HIER/auswertung.py" "$RUN_ID" "$INSTANZEN" --bench "$CLAW_BENCH" --work "$SWEBENCH_WORK_DIR"

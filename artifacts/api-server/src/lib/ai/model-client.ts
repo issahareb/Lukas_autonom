@@ -804,6 +804,9 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   const hinten = wechselndenTeilHinterVerlauf(messages, CACHE_TRENNER);
   const routes = input.allowFallback === false ? [input.route] : [input.route, ...fallbackRoutes(input.route)];
   let lastError: unknown = new Error("Kein konfiguriertes, erreichbares Modell fuer " + input.route.profile);
+  // Der Fehler des eigentlichen Modells zaehlt: scheitert danach nur der
+  // Ersatz (etwa weil er nicht eingerichtet ist), verdeckt das sonst die Ursache.
+  let primaryError: unknown;
   for (const route of routes) {
     input.signal?.throwIfAborted();
     if (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider)) continue;
@@ -820,14 +823,15 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       input.signal?.throwIfAborted();
       if (err instanceof Error && err.name === "AbortError") throw err;
       lastError = err;
+      if (route === input.route) primaryError = err;
       const unavailable = isModelUnavailable(err);
       if (unavailable) markModelBroken(route, err);
       logger.warn({ err, ...route }, "Lukas provider call failed");
       // Auth-/Budget-/Rate-Limit-/Payloadfehler loest ein Modellwechsel nicht.
-      if (route.provider === "openai" && !unavailable) throw err;
+      if (route.provider === "openai" && !unavailable) throw primaryError ?? err;
     }
   }
-  throw lastError;
+  throw primaryError ?? lastError;
 }
 const brokenModels = new Map<string, number>();
 const BROKEN_TTL_MS = 60 * 60 * 1000;

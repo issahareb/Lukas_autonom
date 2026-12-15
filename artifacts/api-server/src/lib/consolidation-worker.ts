@@ -94,6 +94,8 @@ export async function runConsolidation(): Promise<void> {
   const prunedDebugLogs = await pruneDebugLog();
   const vaultDir = await syncObsidianVault();
   runGraphifyIfAvailable(vaultDir);
+  // Neue Skills aus wiederholten erfolgreichen Laeufen, Probe-Bilanz, Verfall.
+  await import("./skill-lernen").then((m) => m.skillPflege()).catch((err) => logger.warn({ err }, "Skill-Pflege fehlgeschlagen"));
   logger.info({ decayed, embedded, prunedDebugLogs }, "Gedächtnis-Konsolidierung abgeschlossen");
 }
 

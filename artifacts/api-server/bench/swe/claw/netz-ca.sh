@@ -17,6 +17,33 @@ CA="${2:-${NETZ_CA:-/root/.ccr/ca-bundle.crt}}"
 KONTEXT="$(mktemp -d)"
 trap 'rm -rf "$KONTEXT"' EXIT
 cp "$CA" "$KONTEXT/swe-proxy-ca.crt"
+# Runs inside the image (plain sh, also busybox): system + certifi bundles,
+# and every Java keystore so Maven/Gradle tests trust the proxy too.
+cat > "$KONTEXT/ca-einbauen.sh" <<'SH'
+CA=/usr/local/share/ca-certificates/swe-proxy-ca.crt
+SYS=/etc/ssl/certs/ca-certificates.crt
+T=/tmp/swe-ca; mkdir -p /etc/ssl/certs "$T"
+if [ -f "$SYS" ]; then cp "$SYS" "$T/vorher.crt"; else : > "$T/vorher.crt"; fi
+for f in "$SYS" $(find / -xdev -name cacert.pem -path '*certifi*' 2>/dev/null); do
+  cat "$CA" >> "$f"
+done
+# keytool imports only the first certificate of a bundle: split it and import
+# each one the image does not trust yet (normally just the proxy CAs).
+KT=$(command -v keytool 2>/dev/null || find / -xdev -name keytool -type f 2>/dev/null | head -n 1)
+if [ -n "$KT" ]; then
+  awk -v d="$T" '/BEGIN CERT/{n++} n{print > (d "/teil-" n ".pem")}' "$CA"
+  for ks in $(find / -xdev -name cacerts -type f -size +10k 2>/dev/null); do
+    i=0
+    for p in "$T"/teil-*.pem; do
+      i=$((i+1))
+      grep -qF "$(sed -n 2p "$p")" "$T/vorher.crt" && continue
+      "$KT" -importcert -noprompt -alias "swe-proxy-ca-$i" -file "$p" -keystore "$ks" -storepass changeit >/dev/null 2>&1 || true
+    done
+  done
+fi
+rm -rf "$T"
+exit 0
+SH
 ok=0; fehler=0
 while read -r id; do
   [ -z "$id" ] && continue
@@ -27,10 +54,9 @@ while read -r id; do
   fi
   cat > "$KONTEXT/Dockerfile" <<EOF
 FROM $lokal
-COPY swe-proxy-ca.crt /usr/local/share/ca-certificates/swe-proxy-ca.crt
-RUN for f in /etc/ssl/certs/ca-certificates.crt \$(find / -xdev -name cacert.pem -path '*certifi*' 2>/dev/null); do \
-      cat /usr/local/share/ca-certificates/swe-proxy-ca.crt >> "\$f"; done
-ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+COPY swe-proxy-ca.crt ca-einbauen.sh /usr/local/share/ca-certificates/
+RUN sh /usr/local/share/ca-certificates/ca-einbauen.sh
+ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/swe-proxy-ca.crt
 LABEL lukas.netz-ca=1
 EOF
   if docker build -q --network none -t "$lokal" -t "$hub" "$KONTEXT" >/dev/null; then

@@ -11,7 +11,11 @@
  */
 import { pool } from "@workspace/db";
 
-export type Skill = { id: number; name: string; beschreibung: string; anleitung: string; status: string; version: number; nutzungen: number };
+export type Skill = {
+  id: number; name: string; beschreibung: string; anleitung: string; status: string; version: number; nutzungen: number;
+  herkunft?: string; quelle?: Record<string, unknown>; warnungen?: string[]; erfolge?: number; fehlschlaege?: number;
+};
+export type SkillStatus = "entwurf" | "probe" | "aktiv" | "archiviert";
 
 const PROMPT_DECKEL = 900;
 let cache: { text: string; bis: number } | null = null;
@@ -23,12 +27,13 @@ export function skillName(name: unknown): string {
 }
 
 /** Zeile fuer den Prompt; gedeckelt, damit viele Skills den Prompt nicht aufblaehen. */
-export function skillUebersicht(skills: Pick<Skill, "name" | "beschreibung">[], deckel = PROMPT_DECKEL): string {
+export function skillUebersicht(skills: (Pick<Skill, "name" | "beschreibung"> & { status?: string })[], deckel = PROMPT_DECKEL): string {
   if (!skills.length) return "";
   const kopf = "SKILLS (Anleitung bei Bedarf mit skill_lesen holen):\n";
   let text = kopf;
   for (const s of skills) {
-    const zeile = `- ${s.name}: ${s.beschreibung.slice(0, 140)}\n`;
+    const probe = s.status === "probe" ? " (Probe: nach dem Lauf zählt, ob es geklappt hat)" : "";
+    const zeile = `- ${s.name}${probe}: ${s.beschreibung.slice(0, 140)}\n`;
     if (text.length + zeile.length > deckel) { text += `- … weitere mit skill_lesen("?")\n`; break; }
     text += zeile;
   }
@@ -38,7 +43,7 @@ export function skillUebersicht(skills: Pick<Skill, "name" | "beschreibung">[], 
 export async function skillPromptText(): Promise<string> {
   if (cache && cache.bis > Date.now()) return cache.text;
   try {
-    const { rows } = await pool.query<Skill>("SELECT name, beschreibung FROM lukas_skills WHERE status='aktiv' ORDER BY nutzungen DESC, name LIMIT 40");
+    const { rows } = await pool.query<Skill>("SELECT name, beschreibung, status FROM lukas_skills WHERE status IN ('aktiv','probe') ORDER BY (status='aktiv') DESC, nutzungen DESC, name LIMIT 40");
     cache = { text: skillUebersicht(rows), bis: Date.now() + 60_000 };
   } catch { cache = { text: "", bis: Date.now() + 60_000 }; }
   return cache.text;
@@ -46,14 +51,15 @@ export async function skillPromptText(): Promise<string> {
 
 export async function skillLesen(name: unknown): Promise<string> {
   if (String(name ?? "").trim() === "?") {
-    const { rows } = await pool.query<Skill>("SELECT name, beschreibung FROM lukas_skills WHERE status='aktiv' ORDER BY name LIMIT 200");
+    const { rows } = await pool.query<Skill>("SELECT name, beschreibung FROM lukas_skills WHERE status IN ('aktiv','probe') ORDER BY name LIMIT 200");
     return rows.length ? rows.map(r => `- ${r.name}: ${r.beschreibung}`).join("\n") : "Es gibt noch keine aktiven Skills.";
   }
   const n = skillName(name);
   const { rows } = await pool.query<Skill>(`UPDATE lukas_skills SET nutzungen = nutzungen + 1
-    WHERE id = (SELECT id FROM lukas_skills WHERE name=$1 AND status='aktiv' ORDER BY version DESC LIMIT 1) RETURNING *`, [n]);
+    WHERE id = (SELECT id FROM lukas_skills WHERE name=$1 AND status IN ('aktiv','probe') ORDER BY (status='aktiv') DESC, version DESC LIMIT 1) RETURNING *`, [n]);
   if (!rows[0]) return `Kein aktiver Skill "${n}". skill_lesen("?") listet alle.`;
-  return `SKILL ${rows[0].name} (v${rows[0].version})\n${rows[0].anleitung}`;
+  const probe = rows[0].status === "probe" ? " — PROBE: prüfe jeden Schritt, der Skill ist noch nicht bewährt" : "";
+  return `SKILL ${rows[0].name} (v${rows[0].version})${probe}\n${rows[0].anleitung}`;
 }
 
 export async function skillEntwerfen(input: { name: unknown; beschreibung: unknown; anleitung: unknown }): Promise<string> {
@@ -74,7 +80,10 @@ export async function listeSkills(): Promise<Skill[]> {
 }
 
 /** Freigabe durch Issa: aktiv schaltet aeltere aktive Versionen desselben Namens auf archiviert. */
-export async function setzeSkillStatus(id: number, status: "aktiv" | "archiviert"): Promise<boolean> {
+export function skillCacheLeeren(): void { cache = null; }
+
+/** Issas Entscheidung: probe (erproben), aktiv (direkt), archiviert, entwurf (zurueck). */
+export async function setzeSkillStatus(id: number, status: SkillStatus): Promise<boolean> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");

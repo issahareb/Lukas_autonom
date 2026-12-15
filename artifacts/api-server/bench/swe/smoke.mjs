@@ -31,10 +31,19 @@ const drehbuch = [
   [ruf("f1", "finish", { summary: "empty list returns 0.0; verified" })],
 ];
 const anfragen = [];
+let ueberlastet = false;
 const server = createServer((req, res) => {
   let body = ""; req.on("data", (c) => (body += c));
   req.on("end", () => {
-    const j = JSON.parse(body); anfragen.push(j);
+    const j = JSON.parse(body);
+    // Einmal Ueberlastung vor Runde 3: der Lauf muss das aushalten (Wiederholung).
+    if (anfragen.length === 2 && !ueberlastet) {
+      ueberlastet = true;
+      res.statusCode = 503; res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ error: { message: "upstream overloaded", code: 503 } }));
+      return;
+    }
+    anfragen.push(j);
     const schritt = drehbuch[anfragen.length - 1] ?? [];
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify({ id: `r${anfragen.length}`, model: j.model, choices: [{ finish_reason: schritt.length ? "tool_calls" : "stop", message: { role: "assistant", content: schritt.length ? "" : "done", tool_calls: schritt.length ? schritt : undefined } }], usage: { prompt_tokens: 1000, completion_tokens: 50, prompt_tokens_details: { cached_tokens: 600 } } }));
@@ -61,7 +70,7 @@ git init -q && git -c user.email=t@t -c user.name=t add -A && git -c user.email=
   // Asynchron: der Fake-Server laeuft im selben Prozess und muss antworten koennen.
   const r = await new Promise((resolve) => {
     const p = spawn("node", [join(hier, "dist/lukas-coder.mjs"), "--container", name, "--prompt-file", prompt, "--out", out, "--timeout", "120"], {
-      env: { ...process.env, LUKAS_MODEL_CODE: "local:fake-coder", LUKAS_LOCAL_BASE_URL: `http://127.0.0.1:${port}/v1`, OPENAI_API_KEY: "", AI_INTEGRATIONS_OPENAI_API_KEY: "" },
+      env: { ...process.env, LUKAS_MODEL_CODE: "local:fake-coder", LUKAS_LOCAL_BASE_URL: `http://127.0.0.1:${port}/v1`, OPENAI_API_KEY: "", AI_INTEGRATIONS_OPENAI_API_KEY: "", LUKAS_SWE_WIEDERHOL_MS: "100" },
     });
     let stdout = "", stderr = "";
     p.stdout.on("data", (d) => (stdout += d)); p.stderr.on("data", (d) => (stderr += d));
@@ -75,6 +84,7 @@ git init -q && git -c user.email=t@t -c user.name=t add -A && git -c user.email=
   const tool = (n) => protokoll.filter((e) => e.tool === n);
 
   assert.equal(ergebnis.finish, "stop", "Lauf endet mit finish");
+  assert.ok(ueberlastet && protokoll.some((e) => e.versuch === 1 && /503|overloaded/i.test(e.fehler)), "Modellfehler protokolliert und wiederholt");
   assert.equal(ergebnis.turns, 6);
   assert.match(tool("search")[0].ergebnis, /mathutil\.py:1:def mean/, "search läuft im Container");
   assert.match(tool("read_file")[0].ergebnis, /1\tdef mean\(xs\):/, "read_file mit Zeilennummern");
@@ -92,7 +102,7 @@ git init -q && git -c user.email=t@t -c user.name=t add -A && git -c user.email=
   assert.equal(ergebnis.usage.cacheRead, 600 * 6);
   const res = JSON.parse(readFileSync(join(out, "result.json"), "utf8"));
   assert.equal(res.finish, "stop");
-  console.log(`OK — Lukas-Coder Ende-zu-Ende: ${ergebnis.turns} Runden, Werkzeuge im Container (ohne Netz), Testsperre, finish-Tor, Patch korrekt, Verbrauch gezählt (${JSON.stringify(ergebnis.usage)}).`);
+  console.log(`OK — Lukas-Coder Ende-zu-Ende: ${ergebnis.turns} Runden, Werkzeuge im Container (ohne Netz), Testsperre, finish-Tor, Wiederholung nach Modellfehler, Patch korrekt, Verbrauch gezählt (${JSON.stringify(ergebnis.usage)}).`);
 } finally {
   server.close();
   spawnSync("docker", ["rm", "-f", name]);
