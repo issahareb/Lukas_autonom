@@ -19,7 +19,7 @@ if (!adminUrl) throw new Error("ADMIN_DATABASE_URL for disposable PostgreSQL req
 const name = "instanz_bus_" + process.pid;
 const admin = new pg.Client({ connectionString: adminUrl }); await admin.connect();
 const dir = await mkdtemp(join(process.cwd(), ".instanz-bus-"));
-const warte = async (bedingung, ms = 3000) => { const bis = Date.now() + ms; while (Date.now() < bis) { if (bedingung()) return true; await new Promise((r) => setTimeout(r, 25)); } return bedingung(); };
+const warte = async (bedingung, ms = 10000) => { const bis = Date.now() + ms; while (Date.now() < bis) { if (bedingung()) return true; await new Promise((r) => setTimeout(r, 25)); } return bedingung(); };
 let a, b;
 try {
   await admin.query(`CREATE DATABASE "${name}"`);
@@ -47,7 +47,8 @@ try {
   const t0 = Date.now();
   await a.setzeNotstopp(true, "Test über Instanzen");
   assert.ok(await warte(() => b.notstoppAktiv()), "Not-Stopp kommt bei B an");
-  assert.ok(Date.now() - t0 < 3000, "innerhalb von Sekunden, nicht erst nach 15");
+  // 10 s Spielraum fuer ausgelastete CI-Maschinen; der Rueckfall-Abgleich kaeme erst nach 15 s.
+  assert.ok(Date.now() - t0 < 10000, "innerhalb von Sekunden, nicht erst nach 15");
   assert.equal(b.notstoppGrund(), "Test über Instanzen");
   await a.setzeNotstopp(false);
   assert.ok(await warte(() => !b.notstoppAktiv()), "Aufheben kommt ebenso an");

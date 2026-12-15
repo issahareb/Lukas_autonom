@@ -58,7 +58,13 @@ export function leseUmschlag(roh: string | undefined): Umschlag | null {
 let sender: pg.Pool | null = null;
 function senderPool(): pg.Pool | null {
   if (!process.env.DATABASE_URL) return null;
-  sender ??= new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, idleTimeoutMillis: 30_000 });
+  if (!sender) {
+    // allowExitOnIdle: ein Not-Stopp-Signal darf den Prozess nicht am Leben
+    // halten. Der Fehler-Listener faengt eine im Leerlauf beendete Verbindung
+    // ab (DB-Neustart, Failover); ohne ihn stuerzt der ganze Prozess.
+    sender = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, idleTimeoutMillis: 30_000, allowExitOnIdle: true });
+    sender.on("error", (err) => logger.warn({ err }, "Instanz-Bus: Sendeverbindung im Leerlauf verloren"));
+  }
   return sender;
 }
 
