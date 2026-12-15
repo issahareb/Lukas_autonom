@@ -49,16 +49,18 @@ def versuche(lauf: Path) -> dict[str, list[dict]]:
                 x = json.loads(zeile)
             except json.JSONDecodeError:
                 continue
-            if x.get("state") in ("patch_collected", "failed", "eval_done"):
+            if x.get("state") in ("patch_collected", "failed", "timeout", "eval_done"):
                 alle.setdefault(x["instance_id"], []).append(x)
     return alle
 
 
 def agent_endgueltig(eintraege: list[dict], fix: str | None = None) -> bool:
     for x in eintraege:
-        if x.get("state") != "failed":
+        if x.get("state") not in ("failed", "timeout"):
             return False  # a real patch came first
-        grund = (x.get("error") or "").removeprefix("agent_finish_reason=")
+        # The orchestrator records an agent that ran out of time as its own
+        # state "timeout", not as failed/agent_finish_reason=timeout.
+        grund = "timeout" if x.get("state") == "timeout" else (x.get("error") or "").removeprefix("agent_finish_reason=")
         if fix and (x.get("started_at") or "") < fix:
             continue  # harness defect, documented in wiederholen.txt
         if grund not in INFRASTRUKTUR:
