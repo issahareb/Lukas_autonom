@@ -1,0 +1,951 @@
+{
+  "run_id": "lukas-ds-mini50-1",
+  "teile": [
+    [
+      "lukas-ds-mini50-1",
+      "/home/user/bench/claw-swe-bench/config/verified_mini_50.txt"
+    ]
+  ],
+  "sprachen": {
+    "Python": [
+      38,
+      50
+    ]
+  },
+  "geloest": 38,
+  "instanzen": 50,
+  "quote": 76.0,
+  "tokens": {
+    "input": 3478955,
+    "output": 9844291,
+    "cacheRead": 102518020
+  },
+  "cache_anteil": 96.7,
+  "ergebnisse": [
+    {
+      "instance": "django__django-11790",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 27,
+      "sek": 84,
+      "patchBytes": 829,
+      "usage": {
+        "input": 19731,
+        "output": 10560,
+        "cacheRead": 225536,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-11815",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 94,
+      "sek": 868,
+      "patchBytes": 1834,
+      "usage": {
+        "input": 106643,
+        "output": 195270,
+        "cacheRead": 2686464,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-11848",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 16,
+      "sek": 41,
+      "patchBytes": 905,
+      "usage": {
+        "input": 11670,
+        "output": 8984,
+        "cacheRead": 65280,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-11880",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 19,
+      "sek": 40,
+      "patchBytes": 446,
+      "usage": {
+        "input": 18041,
+        "output": 5307,
+        "cacheRead": 106240,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-11885",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "ungelöst",
+      "finish": "stop",
+      "runden": 109,
+      "sek": 2985,
+      "patchBytes": 3045,
+      "usage": {
+        "input": 81135,
+        "output": 571388,
+        "cacheRead": 3234944,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": [
+        "test_large_delete (delete.tests.DeletionTests)",
+        "test_large_delete_related (delete.tests.DeletionTests)"
+      ]
+    },
+    {
+      "instance": "django__django-11951",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 17,
+      "sek": 24,
+      "patchBytes": 876,
+      "usage": {
+        "input": 13221,
+        "output": 3562,
+        "cacheRead": 101248,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-11964",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 20,
+      "sek": 56,
+      "patchBytes": 632,
+      "usage": {
+        "input": 17994,
+        "output": 9903,
+        "cacheRead": 98304,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-11999",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 18,
+      "sek": 48,
+      "patchBytes": 1190,
+      "usage": {
+        "input": 15600,
+        "output": 7101,
+        "cacheRead": 111360,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12039",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 29,
+      "sek": 97,
+      "patchBytes": 1271,
+      "usage": {
+        "input": 36534,
+        "output": 23878,
+        "cacheRead": 237056,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12050",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 21,
+      "sek": 51,
+      "patchBytes": 500,
+      "usage": {
+        "input": 7631,
+        "output": 7196,
+        "cacheRead": 114048,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12143",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 22,
+      "sek": 79,
+      "patchBytes": 715,
+      "usage": {
+        "input": 18536,
+        "output": 5997,
+        "cacheRead": 124160,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12155",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 12,
+      "sek": 49,
+      "patchBytes": 706,
+      "usage": {
+        "input": 7750,
+        "output": 8880,
+        "cacheRead": 55424,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12193",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 20,
+      "sek": 103,
+      "patchBytes": 558,
+      "usage": {
+        "input": 12020,
+        "output": 22875,
+        "cacheRead": 132736,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12209",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "keine Auswertung",
+      "finish": "timeout",
+      "runden": 93,
+      "sek": 3573,
+      "patchBytes": 0,
+      "usage": {
+        "input": 113428,
+        "output": 713492,
+        "cacheRead": 2850048,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12262",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 18,
+      "sek": 39,
+      "patchBytes": 716,
+      "usage": {
+        "input": 20268,
+        "output": 4779,
+        "cacheRead": 80640,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12273",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "ungelöst",
+      "finish": "stop",
+      "runden": 79,
+      "sek": 1925,
+      "patchBytes": 826,
+      "usage": {
+        "input": 82038,
+        "output": 373498,
+        "cacheRead": 2236672,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [
+        "test_create_new_instance_with_pk_equals_none (model_inheritance_regress.tests.ModelInheritanceTest)",
+        "test_create_new_instance_with_pk_equals_none_multi_inheritance (model_inheritance_regress.tests.ModelInheritanceTest)"
+      ],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12276",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 28,
+      "sek": 48,
+      "patchBytes": 1671,
+      "usage": {
+        "input": 13817,
+        "output": 6650,
+        "cacheRead": 210176,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12304",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 17,
+      "sek": 42,
+      "patchBytes": 529,
+      "usage": {
+        "input": 15232,
+        "output": 7358,
+        "cacheRead": 93824,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12308",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 25,
+      "sek": 200,
+      "patchBytes": 904,
+      "usage": {
+        "input": 20454,
+        "output": 43251,
+        "cacheRead": 256832,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12325",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "ungelöst",
+      "finish": "stop",
+      "runden": 51,
+      "sek": 849,
+      "patchBytes": 1078,
+      "usage": {
+        "input": 38302,
+        "output": 179472,
+        "cacheRead": 952640,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [
+        "test_clash_parent_link (invalid_models_tests.test_relative_fields.ComplexClashTests)",
+        "test_onetoone_with_parent_model (invalid_models_tests.test_models.OtherModelTests)"
+      ],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12406",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 108,
+      "sek": 2665,
+      "patchBytes": 2865,
+      "usage": {
+        "input": 150226,
+        "output": 610442,
+        "cacheRead": 4190464,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12708",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 34,
+      "sek": 202,
+      "patchBytes": 839,
+      "usage": {
+        "input": 63569,
+        "output": 39162,
+        "cacheRead": 530048,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12713",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 22,
+      "sek": 121,
+      "patchBytes": 1811,
+      "usage": {
+        "input": 8609,
+        "output": 4064,
+        "cacheRead": 95360,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-12774",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 21,
+      "sek": 46,
+      "patchBytes": 946,
+      "usage": {
+        "input": 20502,
+        "output": 9368,
+        "cacheRead": 147200,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "django__django-9296",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 16,
+      "sek": 23,
+      "patchBytes": 1028,
+      "usage": {
+        "input": 15260,
+        "output": 2982,
+        "cacheRead": 53504,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-10323",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 66,
+      "sek": 516,
+      "patchBytes": 1244,
+      "usage": {
+        "input": 54141,
+        "output": 148618,
+        "cacheRead": 1264331,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-10435",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 50,
+      "sek": 869,
+      "patchBytes": 1225,
+      "usage": {
+        "input": 48655,
+        "output": 76816,
+        "cacheRead": 916992,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-10466",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 21,
+      "sek": 112,
+      "patchBytes": 774,
+      "usage": {
+        "input": 20187,
+        "output": 17103,
+        "cacheRead": 196608,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-10673",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "keine Auswertung",
+      "finish": "timeout",
+      "runden": 110,
+      "sek": 3569,
+      "patchBytes": 0,
+      "usage": {
+        "input": 172660,
+        "output": 699918,
+        "cacheRead": 5227008,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-11510",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "keine Auswertung",
+      "finish": "timeout",
+      "runden": 85,
+      "sek": 3559,
+      "patchBytes": 0,
+      "usage": {
+        "input": 150815,
+        "output": 703672,
+        "cacheRead": 2915072,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-7590",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "ungelöst",
+      "finish": "stop",
+      "runden": 109,
+      "sek": 2374,
+      "patchBytes": 5676,
+      "usage": {
+        "input": 125511,
+        "output": 625216,
+        "cacheRead": 4959929,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [
+        "tests/test_domain_cpp.py::test_expressions"
+      ],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-7748",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "ungelöst",
+      "finish": "stop",
+      "runden": 118,
+      "sek": 2303,
+      "patchBytes": 6017,
+      "usage": {
+        "input": 151385,
+        "output": 632376,
+        "cacheRead": 5521152,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [
+        "tests/test_ext_autodoc_configs.py::test_autoclass_content_and_docstring_signature_init",
+        "tests/test_ext_autodoc_configs.py::test_autoclass_content_and_docstring_signature_both"
+      ],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-7757",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 20,
+      "sek": 69,
+      "patchBytes": 1891,
+      "usage": {
+        "input": 32494,
+        "output": 7999,
+        "cacheRead": 123136,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-7985",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "ungelöst",
+      "finish": "stop",
+      "runden": 116,
+      "sek": 2836,
+      "patchBytes": 4694,
+      "usage": {
+        "input": 112967,
+        "output": 604372,
+        "cacheRead": 4803456,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [
+        "tests/test_build_linkcheck.py::test_defaults",
+        "tests/test_build_linkcheck.py::test_anchors_ignored"
+      ],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-8035",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 153,
+      "sek": 2062,
+      "patchBytes": 6131,
+      "usage": {
+        "input": 169047,
+        "output": 493933,
+        "cacheRead": 6884864,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-8056",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "ungelöst",
+      "finish": "stop",
+      "runden": 96,
+      "sek": 1266,
+      "patchBytes": 2115,
+      "usage": {
+        "input": 78269,
+        "output": 260681,
+        "cacheRead": 3235328,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [
+        "tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_multiple_parameters"
+      ],
+      "p2p_fehler": [
+        "tests/test_ext_napoleon_docstring.py::NumpyDocstringTest::test_docstrings"
+      ]
+    },
+    {
+      "instance": "sphinx-doc__sphinx-8265",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "model_error",
+      "runden": 115,
+      "sek": 3082,
+      "patchBytes": 2580,
+      "usage": {
+        "input": 175453,
+        "output": 294439,
+        "cacheRead": 3978624,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-8269",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 17,
+      "sek": 24,
+      "patchBytes": 1022,
+      "usage": {
+        "input": 15165,
+        "output": 3034,
+        "cacheRead": 81152,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-8475",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 18,
+      "sek": 31,
+      "patchBytes": 1279,
+      "usage": {
+        "input": 19241,
+        "output": 3853,
+        "cacheRead": 97920,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-8548",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "model_error",
+      "runden": 235,
+      "sek": 3082,
+      "patchBytes": 2021,
+      "usage": {
+        "input": 467312,
+        "output": 501041,
+        "cacheRead": 15160320,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-8551",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 40,
+      "sek": 176,
+      "patchBytes": 1151,
+      "usage": {
+        "input": 52443,
+        "output": 23460,
+        "cacheRead": 700928,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-8638",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 155,
+      "sek": 2542,
+      "patchBytes": 1169,
+      "usage": {
+        "input": 168484,
+        "output": 510606,
+        "cacheRead": 7616512,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-8721",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 21,
+      "sek": 47,
+      "patchBytes": 548,
+      "usage": {
+        "input": 22679,
+        "output": 6915,
+        "cacheRead": 165632,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-9229",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "ungelöst",
+      "finish": "stop",
+      "runden": 191,
+      "sek": 2787,
+      "patchBytes": 1476,
+      "usage": {
+        "input": 208007,
+        "output": 556163,
+        "cacheRead": 10184704,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [
+        "tests/test_ext_autodoc_autoclass.py::test_class_alias_having_doccomment"
+      ],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-9230",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 35,
+      "sek": 288,
+      "patchBytes": 1075,
+      "usage": {
+        "input": 36763,
+        "output": 49876,
+        "cacheRead": 460672,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-9281",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 23,
+      "sek": 110,
+      "patchBytes": 979,
+      "usage": {
+        "input": 16953,
+        "output": 17130,
+        "cacheRead": 207104,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-9320",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 46,
+      "sek": 537,
+      "patchBytes": 1783,
+      "usage": {
+        "input": 66920,
+        "output": 69682,
+        "cacheRead": 800512,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-9367",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 8,
+      "sek": 15,
+      "patchBytes": 785,
+      "usage": {
+        "input": 7672,
+        "output": 1985,
+        "cacheRead": 32960,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-9461",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "ungelöst",
+      "finish": "stop",
+      "runden": 140,
+      "sek": 3213,
+      "patchBytes": 7188,
+      "usage": {
+        "input": 156411,
+        "output": 633275,
+        "cacheRead": 7693056,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [
+        "tests/test_domain_py.py::test_pyproperty"
+      ],
+      "p2p_fehler": []
+    },
+    {
+      "instance": "sphinx-doc__sphinx-9698",
+      "run_id": "lukas-ds-mini50-1",
+      "sprache": "Python",
+      "ergebnis": "gelöst",
+      "finish": "stop",
+      "runden": 32,
+      "sek": 186,
+      "patchBytes": 624,
+      "usage": {
+        "input": 21110,
+        "output": 26709,
+        "cacheRead": 299840,
+        "cacheWrite": 0
+      },
+      "f2p_fehler": [],
+      "p2p_fehler": []
+    }
+  ]
+}
