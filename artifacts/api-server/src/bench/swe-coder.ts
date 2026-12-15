@@ -212,6 +212,9 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
    */
   let ausgabeGrenze = Number(process.env.LUKAS_SWE_MAX_OUTPUT ?? 32768);
   let abgeschnitten = 0;
+  let kostenUsd = 0;
+  // Abschaltbar fuer den Vergleich mit dem alten Verhalten (LUKAS_SWE_DENKWEG=0).
+  const denkwegBehalten = process.env.LUKAS_SWE_DENKWEG !== "0";
   /*
    * Zeitgefuehl: Ein Denkmodell braucht pro Zug oft eine halbe Minute und
    * mehr. Ohne Hinweis erkundet es bis zum harten Abbruch und gibt nie einen
@@ -269,6 +272,7 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
     }
     if (!r) { ende = "model_error"; break; }
     schleife.verbucht(r.usage);
+    kostenUsd += r.kostenUsd ?? 0;
     log({ runde, model: `${r.route.provider}:${r.route.model}`, text: r.content, calls: r.toolCalls, usage: r.usage });
 
     if (r.toolCalls.length === 0 && !r.content && (r.usage?.raus ?? 0) >= ausgabeGrenze && abgeschnitten < 4) {
@@ -278,8 +282,10 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
       convo.push({ role: "user", content: "[system] Your previous reply hit the output limit while still reasoning, so nothing was sent. Keep your reasoning short and make one concrete tool call now." });
       continue;
     }
+    // Denkweg zurueck in den Verlauf: das Modell denkt weiter statt neu.
+    const denkweg = denkwegBehalten && r.reasoningDetails ? { reasoning_details: r.reasoningDetails } : {};
     if (r.toolCalls.length === 0) {
-      convo.push({ role: "assistant", content: r.content || "" });
+      convo.push({ role: "assistant", content: r.content || "", ...denkweg } as Nachricht);
       if (++ohneWerkzeug >= 3) { ende = "no_tool_calls"; break; }
       convo.push({ role: "user", content: "[system] Continue autonomously with the tools. When the fix is applied and verified, call finish." });
       continue;
@@ -289,7 +295,8 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
     convo.push({
       role: "assistant", content: r.content || null,
       tool_calls: r.toolCalls.map((tc) => ({ id: tc.id, type: "function" as const, function: { name: tc.name, arguments: tc.arguments } })),
-    });
+      ...denkweg,
+    } as Nachricht);
     const hinweise = schleife.hinweise(r.toolCalls);
     let alleGescheitert = true;
     let fertig: string | undefined;
@@ -310,10 +317,11 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
   }
 
   const patch = (await exec("git diff")).out;
-  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
   for (const v of verbrauchsUebersicht() as Array<{ rein?: number; raus?: number; ausCache?: number; inCache?: number }>) {
     usage.input += v.rein ?? 0; usage.output += v.raus ?? 0; usage.cacheRead += v.ausCache ?? 0; usage.cacheWrite += v.inCache ?? 0;
   }
+  usage.costUsd = Math.round(kostenUsd * 10000) / 10000;
   const ergebnis = { finish: ende, runden: runde + (ende === "stop" ? 1 : 0), patch, usage, dauerSek: Math.round((Date.now() - start) / 1000) };
   writeFileSync(join(o.out, "result.json"), JSON.stringify({ ...ergebnis, patch: undefined, patchBytes: patch.length }, null, 2));
   return ergebnis;

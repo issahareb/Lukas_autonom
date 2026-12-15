@@ -28,6 +28,16 @@ export type LukasModelResult = {
    * ein Budget PRO ZUG muss die Arbeitsschleife es sehen.
    */
   usage?: { rein: number; raus: number; cacheRead?: number; cacheWrite?: number; measured?: boolean };
+  /*
+   * Der Denkweg eines Reasoning-Modells (OpenRouter: reasoning_details). Wer
+   * ihn mit der Antwort zurueck in den Verlauf legt, laesst das Modell in der
+   * naechsten Runde weiterdenken statt von vorn anzufangen. Ohne ihn erzeugte
+   * DeepSeek im SWE-Bench rund fuenfmal so viele Denk-Tokens wie Agenten, die
+   * ihn behalten.
+   */
+  reasoningDetails?: unknown[];
+  /** Vom Anbieter gemeldete Kosten dieses Aufrufs in USD (OpenRouter usage.cost). */
+  kostenUsd?: number;
 };
 
 type CallInput = {
@@ -748,12 +758,15 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
     });
   }
 
+  const denkweg = choice?.message?.reasoning_details;
   return {
     content: String(choice?.message?.content ?? ""),
     toolCalls,
     finishReason: String(choice?.finish_reason ?? "stop"),
     route: input.route,
     usage: verbraucht,
+    ...(Array.isArray(denkweg) && denkweg.length ? { reasoningDetails: denkweg } : {}),
+    ...(typeof data.usage?.cost === "number" ? { kostenUsd: data.usage.cost } : {}),
   };
 }
 

@@ -57,7 +57,7 @@ const server = createServer((req, res) => {
     anfragen.push(j);
     const schritt = drehbuch[anfragen.length - 1] ?? [];
     res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ id: `r${anfragen.length}`, model: j.model, choices: [{ finish_reason: schritt.length ? "tool_calls" : "stop", message: { role: "assistant", content: schritt.length ? "" : "done", tool_calls: schritt.length ? schritt : undefined } }], usage: { prompt_tokens: 1000, completion_tokens: 50, prompt_tokens_details: { cached_tokens: 600 } } }));
+    res.end(JSON.stringify({ id: `r${anfragen.length}`, model: j.model, choices: [{ finish_reason: schritt.length ? "tool_calls" : "stop", message: { role: "assistant", content: schritt.length ? "" : "done", tool_calls: schritt.length ? schritt : undefined, reasoning_details: [{ type: "reasoning.text", text: `gedanke-${anfragen.length}` }] } }], usage: { prompt_tokens: 1000, completion_tokens: 50, cost: 0.001, prompt_tokens_details: { cached_tokens: 600 } } }));
   });
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -118,6 +118,10 @@ git init -q && git -c user.email=t@t -c user.name=t add -A && git -c user.email=
   assert.ok(!protokoll.some((e) => e.zeitmarke === 0.75), "75-%-Marke nicht vorzeitig");
   assert.equal(anfragen[0].tools.length, 8);
   assert.equal(ergebnis.usage.cacheRead, 600 * 7);
+  // Denkweg geht mit der Antwort zurueck in den Verlauf (weiterdenken statt neu denken).
+  const denkwege = anfragen.at(-1).messages.filter((m) => m.role === "assistant").map((m) => m.reasoning_details?.[0]?.text);
+  assert.deepEqual(denkwege, Array.from({ length: anfragen.length - 1 }, (_, i) => `gedanke-${i + 1}`), "jeder Assistenten-Zug behält seinen Denkweg");
+  assert.equal(ergebnis.usage.costUsd, anfragen.length / 1000, "gemeldete Kosten werden summiert");
   const res = JSON.parse(readFileSync(join(out, "result.json"), "utf8"));
   assert.equal(res.finish, "stop");
   console.log(`OK — Lukas-Coder Ende-zu-Ende: ${ergebnis.turns} Runden, Werkzeuge im Container (ohne Netz), Testsperre, finish-Tor, Wiederholung nach Modellfehler, abgeschnittener Zug, Zeithinweis, Patch korrekt, Verbrauch gezählt (${JSON.stringify(ergebnis.usage)}).`);
