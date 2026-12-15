@@ -550,6 +550,23 @@ function renderSkills() {
     const details = add(section, "details");
     add(details, "summary", "Anweisungen ansehen");
     add(details, "div", s.instructions, "result");
+    const editor = add(section, "details");
+    add(editor, "summary", "Version " + s.revision + " bearbeiten");
+    const draft = add(editor, "textarea");
+    draft.setAttribute("aria-label", "Anweisungen für " + s.name);
+    draft.value = s.instructions;
+    draft.maxLength = 12000;
+    const change = async action => {
+      if (!confirm("Die Änderung deaktiviert den Skill bis zur erneuten Prüfung. Fortfahren?")) return;
+      await api("/api/skill", {
+        action, id: s.id, revision: s.revision,
+        raw: action === "revise" ? draft.value : undefined,
+      });
+      await load();
+      notify("Version gespeichert. Vor dem Aktivieren bitte prüfen.");
+    };
+    button(editor, "Neue Version speichern", () => change("revise"));
+    if (s.reversible) button(editor, "Vorige Version wiederherstellen", () => change("rollback"));
     const row = add(section, "div", undefined, "row");
     for (const [action, label] of [
       [
@@ -569,7 +586,7 @@ function renderSkills() {
             !confirm("Bisherigen Skill für diesen Agenten deaktivieren?")
           )
             return;
-          await api("/api/skill", { action, id: s.id });
+          await api("/api/skill", { action, id: s.id, revision: s.revision });
           await load();
           notify("Skill aktualisiert.");
         },

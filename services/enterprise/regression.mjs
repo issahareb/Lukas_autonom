@@ -493,6 +493,24 @@ try {
   assert.equal(payloads.at(-1).model, "gpt-6.1-terra");
   assert.match(JSON.stringify(payloads.at(-1)), /XKQ/);
   assert.equal((await state()).skills.length, 0);
+  const revision = { action: "revise", id: skill.id, revision: skill.revision, raw: "Prüfe die Quellen." };
+  await post("skill", revision, owner, 400);
+  await post("skill", revision, key);
+  await post("skill", revision, key, 400);
+  const updated = (await state(key)).skills[0];
+  await post("skill", { action: "enable", id: skill.id, revision: 1 }, key, 400);
+  assert.equal(updated.active, false);
+  assert.equal(updated.revision, 2);
+  assert.equal(updated.instructions, revision.raw);
+  const rollback = { action: "rollback", id: skill.id, revision: updated.revision };
+  await post("skill", rollback, owner, 400);
+  await post("skill", rollback, key);
+  await post("skill", rollback, key, 400);
+  const restored = (await state(key)).skills[0];
+  assert.equal(restored.instructions, skill.instructions);
+  assert.equal(restored.active, false);
+  assert.equal(restored.revision, 3);
+  console.log("PASS isolated skill revisions and rollback");
   await post("skill", { action: "remove", id: skill.id }, key);
   await post(
     "plugin",
