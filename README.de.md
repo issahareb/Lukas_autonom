@@ -159,6 +159,7 @@ unklarer Stelle.
 
 | Variable | Wirkung |
 |---|---|
+| `LUKAS_OWNER_NAME` | Name des Betreibers in Lukas' Prompts (Standard `Issa`; ohne Angabe bleibt jeder Prompt byte-gleich) |
 | `LUKAS_AUTONOMY_ENABLED` | autonome Läufe überhaupt erlauben |
 | `LUKAS_AUTONOMY_INTERVAL_MIN` | Takt der Anlassprüfung (Standard 270) |
 | `LUKAS_BACKGROUND_PAUSED` | pausiert alle selbst gestartete Arbeit; Chat und Telefon bleiben |
@@ -269,10 +270,10 @@ eines mit bekannten Lücken.
   `lib/api-spec/openapi.yaml` beschreibt 77 Operationen; 35 Routen sind bewusst
   undokumentiert. `scripts/check-openapi.mjs` erzwingt in CI, dass die Spec
   keine Route verspricht, die der Server nicht hat, und dass die Zahl der
-  undokumentierten Routen nicht wächst. Mehrere Dashboard-Seiten rufen weiter
-  mit `fetch` direkt auf statt über den erzeugten Client, und der erzeugte
-  Client ist hinter der Spec zurück (`npm run codegen` läuft derzeit nicht
-  sauber durch).
+  undokumentierten Routen nicht wächst. `npm run codegen` läuft sauber durch,
+  und die CI schlägt fehl, sobald erzeugter Client oder Zod-Schemas von der
+  Spec abweichen. Mehrere Dashboard-Seiten rufen weiter mit `fetch` direkt auf
+  statt über den erzeugten Client.
 - **Das Dashboard ist an den kritischen Stellen geprüft, nicht überall.** 162
   Tests decken Freigaben, Not-Stopp, Meldungen, Kennzahlen, Startseite, Zugänge, Chat,
   Gehirn, Telefon und Telefonanfragen ab. Studio und Gedächtnis haben keine

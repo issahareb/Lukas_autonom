@@ -5,6 +5,37 @@
  * Lukas AI Agent + Higgsfield API
  * OpenAPI spec version: 0.1.0
  */
+export interface NotstoppStand {
+  aktiv: boolean;
+  grund: string;
+  geaendertAt: string | null;
+  /** Grund */
+  startsperre: string | null;
+}
+
+export type DauerauftragPlan = { [key: string]: unknown };
+
+export interface Dauerauftrag {
+  id: number;
+  titel: string;
+  auftrag: string;
+  plan: DauerauftragPlan;
+  zeitzone: string;
+  aktiv: boolean;
+  naechster_lauf: string;
+  letzter_lauf?: string | null;
+  letzter_status?: string;
+  /** Lesbarer Plan (nur beim Anlegen). */
+  text?: string;
+}
+
+export interface OpenaiGuthaben {
+  id: number;
+  usd: number;
+  organisation: string;
+  bestaetigtAt: string;
+}
+
 export interface HealthStatus {
   status: string;
 }
@@ -487,6 +518,426 @@ export interface ErrorResponse {
   error: string;
 }
 
+export type GetScheduledCallbacks200ItemStatus = typeof GetScheduledCallbacks200ItemStatus[keyof typeof GetScheduledCallbacks200ItemStatus];
+
+
+export const GetScheduledCallbacks200ItemStatus = {
+  geplant: 'geplant',
+  startet: 'startet',
+  gestartet: 'gestartet',
+  storniert: 'storniert',
+  blockiert: 'blockiert',
+  unklar: 'unklar',
+  verpasst: 'verpasst',
+} as const;
+
+export type GetScheduledCallbacks200Item = {
+  id: string;
+  /** @nullable */
+  kontakt_id?: number | null;
+  faellig_am: string;
+  status: GetScheduledCallbacks200ItemStatus;
+  ergebnis: string;
+  /** @nullable */
+  anruf_id?: string | null;
+  /** @nullable */
+  anruf_status?: string | null;
+  updated_at?: string;
+};
+
+export type CancelScheduledCallback200 = {
+  id: string;
+  status: 'storniert';
+};
+
+/**
+ * Version 1 batch, site, session/page UUIDs, path without query, 1-40 validated events. Field values are never accepted.
+ */
+export type IngestWebsiteEventsBody = { [key: string]: unknown };
+
+export type GetWebsiteAnalyticsParams = {
+site?: GetWebsiteAnalyticsSite;
+days?: GetWebsiteAnalyticsDays;
+};
+
+export type GetWebsiteAnalyticsSite = typeof GetWebsiteAnalyticsSite[keyof typeof GetWebsiteAnalyticsSite];
+
+
+export const GetWebsiteAnalyticsSite = {
+  harebdigital: 'hareb.digital',
+  issaharebme: 'issahareb.me',
+} as const;
+
+export type GetWebsiteAnalyticsDays = typeof GetWebsiteAnalyticsDays[keyof typeof GetWebsiteAnalyticsDays];
+
+
+export const GetWebsiteAnalyticsDays = {
+  NUMBER_1: 1,
+  NUMBER_7: 7,
+  NUMBER_30: 30,
+  NUMBER_90: 90,
+} as const;
+
+export type GetTaxiBBAnalyticsParams = {
+days?: GetTaxiBBAnalyticsDays;
+};
+
+export type GetTaxiBBAnalyticsDays = typeof GetTaxiBBAnalyticsDays[keyof typeof GetTaxiBBAnalyticsDays];
+
+
+export const GetTaxiBBAnalyticsDays = {
+  NUMBER_7: 7,
+  NUMBER_30: 30,
+  NUMBER_90: 90,
+  NUMBER_180: 180,
+} as const;
+
+export type GetTelefonAnfragenParams = {
+status?: GetTelefonAnfragenStatus;
+/**
+ * @maxLength 200
+ */
+q?: string;
+/**
+ * @minimum 0
+ * @maximum 100000
+ */
+offset?: number;
+};
+
+export type GetTelefonAnfragenStatus = typeof GetTelefonAnfragenStatus[keyof typeof GetTelefonAnfragenStatus];
+
+
+export const GetTelefonAnfragenStatus = {
+  neu: 'neu',
+  in_bearbeitung: 'in_bearbeitung',
+  erledigt: 'erledigt',
+  archiviert: 'archiviert',
+} as const;
+
+export type GetTelefonAnfragen200RowsItem = { [key: string]: unknown };
+
+export type GetTelefonAnfragen200 = {
+  total: number;
+  rows: GetTelefonAnfragen200RowsItem[];
+};
+
+export type UpdateTelefonAnfrageBodyStatus = typeof UpdateTelefonAnfrageBodyStatus[keyof typeof UpdateTelefonAnfrageBodyStatus];
+
+
+export const UpdateTelefonAnfrageBodyStatus = {
+  neu: 'neu',
+  in_bearbeitung: 'in_bearbeitung',
+  erledigt: 'erledigt',
+  archiviert: 'archiviert',
+} as const;
+
+export type UpdateTelefonAnfrageBody = {
+  status?: UpdateTelefonAnfrageBodyStatus;
+  /** @maxLength 5000 */
+  notiz?: string;
+};
+
+export type UpdateTelefonAnfrage200 = {
+  ok?: boolean;
+};
+
+export type GetVerbrauchParams = {
+/**
+ * Erster UTC-Tag; gemeinsam mit bis. Ohne Grenzen letzte 14 Tage einschließlich heute.
+ */
+von?: string;
+/**
+ * Letzter UTC-Tag einschließlich; maximal 90 Tage je Fenster.
+ */
+bis?: string;
+};
+
+export type GetVerbrauch200Zeitzone = typeof GetVerbrauch200Zeitzone[keyof typeof GetVerbrauch200Zeitzone];
+
+
+export const GetVerbrauch200Zeitzone = {
+  UTC: 'UTC',
+} as const;
+
+export type GetVerbrauch200TageswerteItem = { [key: string]: unknown };
+
+export type GetVerbrauch200ModelleItem = { [key: string]: unknown };
+
+export type GetVerbrauch200LiveModelleItem = { [key: string]: unknown };
+
+export type GetVerbrauch200 = {
+  stand: string;
+  zeitzone: GetVerbrauch200Zeitzone;
+  /** tag, erfasst, aufrufe, eingabe, ausgabe, cacheLesen, cacheSchreiben, gesamt, liveSekunden, liveSitzungen, liveOhneMesswert, liveOffen. */
+  tageswerte: GetVerbrauch200TageswerteItem[];
+  /** provider, model, quelle, aufrufe, eingabe, ausgabe, cacheLesen, cacheSchreiben, gesamt. */
+  modelle: GetVerbrauch200ModelleItem[];
+  /** model, quelle, sekunden, sitzungen, ohneMesswert, offen. */
+  liveModelle: GetVerbrauch200LiveModelleItem[];
+  guthaben: OpenaiGuthaben | null;
+};
+
+export type SetNotstoppBody = {
+  aktiv: boolean;
+  /** @maxLength 500 */
+  grund?: string;
+};
+
+export type CreateDauerauftragBodyPlanArt = typeof CreateDauerauftragBodyPlanArt[keyof typeof CreateDauerauftragBodyPlanArt];
+
+
+export const CreateDauerauftragBodyPlanArt = {
+  taeglich: 'taeglich',
+  werktags: 'werktags',
+  woechentlich: 'woechentlich',
+  intervall: 'intervall',
+} as const;
+
+export type CreateDauerauftragBodyPlan = {
+  art: CreateDauerauftragBodyPlanArt;
+  /** HH:MM in der Zeitzone */
+  zeit?: string;
+  /**
+     * @items.minimum 1
+     * @items.maximum 7
+     */
+  tage?: number[];
+  /** @minimum 15 */
+  minuten?: number;
+};
+
+export type CreateDauerauftragBody = {
+  /** @maxLength 120 */
+  titel: string;
+  /** @maxLength 2000 */
+  auftrag: string;
+  zeitzone?: string;
+  plan: CreateDauerauftragBodyPlan;
+};
+
+export type SetDauerauftragAktivBody = {
+  aktiv: boolean;
+};
+
+export type ListSkills200ItemStatus = typeof ListSkills200ItemStatus[keyof typeof ListSkills200ItemStatus];
+
+
+export const ListSkills200ItemStatus = {
+  entwurf: 'entwurf',
+  aktiv: 'aktiv',
+  archiviert: 'archiviert',
+} as const;
+
+export type ListSkills200Item = {
+  id: number;
+  name: string;
+  beschreibung: string;
+  anleitung: string;
+  status: ListSkills200ItemStatus;
+  version: number;
+  nutzungen: number;
+};
+
+export type SetSkillStatusBodyStatus = typeof SetSkillStatusBodyStatus[keyof typeof SetSkillStatusBodyStatus];
+
+
+export const SetSkillStatusBodyStatus = {
+  aktiv: 'aktiv',
+  archiviert: 'archiviert',
+} as const;
+
+export type SetSkillStatusBody = {
+  status: SetSkillStatusBodyStatus;
+};
+
+export type ListAktionenParams = {
+status?: ListAktionenStatus;
+/**
+ * @minimum 1
+ * @maximum 200
+ */
+limit?: number;
+};
+
+export type ListAktionenStatus = typeof ListAktionenStatus[keyof typeof ListAktionenStatus];
+
+
+export const ListAktionenStatus = {
+  reserviert: 'reserviert',
+  erfolgreich: 'erfolgreich',
+  fehlgeschlagen: 'fehlgeschlagen',
+  unklar: 'unklar',
+  geklaert: 'geklaert',
+} as const;
+
+export type ListAktionen200Item = {
+  id: number;
+  werkzeug: string;
+  fingerabdruck?: string;
+  status: string;
+  ergebnis: string;
+  unterhaltung?: number | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type GetVerbrauchFallstudieParams = {
+/**
+ * Aktueller erster UTC-Tag; gemeinsam mit bis.
+ */
+von?: string;
+/**
+ * Aktueller letzter UTC-Tag; maximal 90 Tage.
+ */
+bis?: string;
+/**
+ * Optionaler erster Basistag; gemeinsam mit vergleichBis.
+ */
+vergleichVon?: string;
+/**
+ * Gleich langes früheres Fenster; Anfang höchstens 180 Tage vor aktuellem Anfang.
+ */
+vergleichBis?: string;
+};
+
+export type GetVerbrauchFallstudie200 = { [key: string]: unknown };
+
+export type GetVerbrauchArchiv200 = { [key: string]: unknown };
+
+export type CreateVerbrauchAbnahmeBodyErgebnis = typeof CreateVerbrauchAbnahmeBodyErgebnis[keyof typeof CreateVerbrauchAbnahmeBodyErgebnis];
+
+
+export const CreateVerbrauchAbnahmeBodyErgebnis = {
+  erfolgreich: 'erfolgreich',
+  fehlgeschlagen: 'fehlgeschlagen',
+} as const;
+
+export type CreateVerbrauchAbnahmeBody = {
+  ergebnis: CreateVerbrauchAbnahmeBodyErgebnis;
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  pruefer: string;
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
+  beleg: string;
+};
+
+export type CreateVerbrauchAbnahme201 = { [key: string]: unknown };
+
+export type ConfirmOpenaiGuthabenBody = {
+  /**
+     * @minimum -1000000
+     * @maximum 10000000
+     */
+  usd: number;
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  organisation: string;
+};
+
+export type MergeMeldungenBody = {
+  /** @minimum 1 */
+  zielId: number;
+};
+
+export type CreatePrivateLiveSessionBody = {
+  /**
+     * @minLength 1
+     * @maxLength 64000
+     * @pattern ^v=0
+     */
+  sdp: string;
+};
+
+export type CreatePrivateLiveSession200 = {
+  sdp: string;
+  sessionId: string;
+  /** Berechtigung ausschließlich zum Beenden dieser Sitzung. */
+  closeToken: string;
+  model: string;
+  voice: string;
+};
+
+export type ClosePrivateLiveSessionBody = {
+  /**
+     * @minLength 32
+     * @maxLength 128
+     */
+  closeToken: string;
+};
+
+export type CreatePublicLiveSessionBody = {
+  /**
+     * @minLength 1
+     * @maxLength 64000
+     * @pattern ^v=0
+     */
+  sdp: string;
+};
+
+export type CreatePublicLiveSession200 = {
+  sdp: string;
+  sessionId: string;
+  /** Berechtigung ausschließlich zum Beenden dieser Sitzung. */
+  closeToken: string;
+  model: string;
+  voice: string;
+};
+
+export type ClosePublicLiveSessionBody = {
+  /**
+     * @minLength 32
+     * @maxLength 128
+     */
+  closeToken: string;
+};
+
+export type CreateTelefonLiveTicket200 = {
+  ticket: string;
+};
+
+export type SendTelefonHinweisBody = {
+  /**
+     * @minLength 1
+     * @maxLength 2000
+     */
+  text: string;
+};
+
+export type SendTelefonSprachhinweisBody = {
+  /** Audioaufnahme bis 4 MiB */
+  audio: Blob | File;
+};
+
+export type GetTelnyxStatus200Anbieter = typeof GetTelnyxStatus200Anbieter[keyof typeof GetTelnyxStatus200Anbieter];
+
+
+export const GetTelnyxStatus200Anbieter = {
+  telnyx: 'telnyx',
+} as const;
+
+export type GetTelnyxStatus200 = {
+  anbieter: GetTelnyxStatus200Anbieter;
+  nummer: string;
+  status: string;
+  verbunden: boolean;
+  konfiguriert: boolean;
+  freigeschaltet: boolean;
+  bereit: boolean;
+  hinweis: string;
+};
+
+export type GetTelnyxStatus502 = {
+  error: string;
+};
+
 export type GetMemoriesParams = {
 /**
  * @nullable
@@ -526,6 +977,11 @@ export type GetClaimsParams = {
  * @nullable
  */
 limit?: number | null;
+};
+
+export type RateAnthropicMessageBody = {
+  gut: boolean;
+  notiz?: string;
 };
 
 export type ListTradesParams = {

@@ -29,7 +29,20 @@ import type {
   Approval,
   BankrollHistoryResponse,
   Bereitschaft,
+  CancelScheduledCallback200,
+  ClosePrivateLiveSessionBody,
+  ClosePublicLiveSessionBody,
   CodeProposal,
+  ConfirmOpenaiGuthabenBody,
+  CreateDauerauftragBody,
+  CreatePrivateLiveSession200,
+  CreatePrivateLiveSessionBody,
+  CreatePublicLiveSession200,
+  CreatePublicLiveSessionBody,
+  CreateTelefonLiveTicket200,
+  CreateVerbrauchAbnahme201,
+  CreateVerbrauchAbnahmeBody,
+  Dauerauftrag,
   DebugLogEintrag,
   DiaryEntry,
   DiaryInput,
@@ -40,13 +53,29 @@ import type {
   GetDiaryEntriesParams,
   GetEmotionsParams,
   GetMemoriesParams,
+  GetScheduledCallbacks200Item,
+  GetTaxiBBAnalyticsParams,
+  GetTelefonAnfragen200,
+  GetTelefonAnfragenParams,
+  GetTelnyxStatus200,
+  GetTelnyxStatus502,
   GetTradesSummaryParams,
+  GetVerbrauch200,
+  GetVerbrauchArchiv200,
+  GetVerbrauchFallstudie200,
+  GetVerbrauchFallstudieParams,
+  GetVerbrauchParams,
+  GetWebsiteAnalyticsParams,
   Goal,
   GoalInput,
   GoalUpdate,
   HealthStatus,
+  IngestWebsiteEventsBody,
   KnowledgeClaim,
+  ListAktionen200Item,
+  ListAktionenParams,
   ListBankrollHistoryParams,
+  ListSkills200Item,
   ListTradesParams,
   LukasDashboard,
   LukasStatus,
@@ -56,9 +85,20 @@ import type {
   MeldungAntwort,
   Memory,
   MemoryInput,
+  MergeMeldungenBody,
+  NotstoppStand,
+  OpenaiGuthaben,
   PromptGenerationInput,
+  RateAnthropicMessageBody,
+  SendTelefonHinweisBody,
+  SendTelefonSprachhinweisBody,
+  SetDauerauftragAktivBody,
+  SetNotstoppBody,
+  SetSkillStatusBody,
   TradesResponse,
   TradesSummary,
+  UpdateTelefonAnfrage200,
+  UpdateTelefonAnfrageBody,
   Wartendes,
   Zugang,
   ZugangEingabe,
@@ -91,6 +131,2827 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getGetScheduledCallbacksUrl = () => {
+
+
+
+
+  return `/api/lukas/telefon/rueckrufe`
+}
+
+/**
+ * @summary Private durable callback plans and separate call outcomes
+ */
+export const getScheduledCallbacks = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetScheduledCallbacks200Item[]> => {
+
+  return customFetch<GetScheduledCallbacks200Item[]>(getGetScheduledCallbacksUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetScheduledCallbacksQueryKey = () => {
+    return [
+    `/api/lukas/telefon/rueckrufe`
+    ] as const;
+    }
+
+
+export const getGetScheduledCallbacksQueryOptions = <TData = Awaited<ReturnType<typeof getScheduledCallbacks>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getScheduledCallbacks>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetScheduledCallbacksQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getScheduledCallbacks>>> = ({ signal }) => getScheduledCallbacks({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getScheduledCallbacks>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetScheduledCallbacksQueryResult = NonNullable<Awaited<ReturnType<typeof getScheduledCallbacks>>>
+export type GetScheduledCallbacksQueryError = ErrorType<void>
+
+
+/**
+ * @summary Private durable callback plans and separate call outcomes
+ */
+
+export function useGetScheduledCallbacks<TData = Awaited<ReturnType<typeof getScheduledCallbacks>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getScheduledCallbacks>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetScheduledCallbacksQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCancelScheduledCallbackUrl = (id: string,) => {
+
+
+
+
+  return `/api/lukas/telefon/rueckrufe/${id}/stornieren`
+}
+
+/**
+ * @summary Cancel a pending callback; never claims to stop an active call
+ */
+export const cancelScheduledCallback = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<CancelScheduledCallback200> => {
+
+  return customFetch<CancelScheduledCallback200>(getCancelScheduledCallbackUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCancelScheduledCallbackMutationKey = () => ['cancelScheduledCallback'] as const;
+
+export const getCancelScheduledCallbackMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelScheduledCallback>>, TError,CancelScheduledCallbackMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelScheduledCallback>>, TError,CancelScheduledCallbackMutationVariables, TContext> => {
+
+const mutationKey = getCancelScheduledCallbackMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelScheduledCallback>>, CancelScheduledCallbackMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  cancelScheduledCallback(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelScheduledCallbackMutationResult = NonNullable<Awaited<ReturnType<typeof cancelScheduledCallback>>>
+
+    export type CancelScheduledCallbackMutationError = ErrorType<void>
+    export type CancelScheduledCallbackMutationVariables = {id: string}
+
+    /**
+ * @summary Cancel a pending callback; never claims to stop an active call
+ */
+export const useCancelScheduledCallback = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelScheduledCallback>>, TError,CancelScheduledCallbackMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cancelScheduledCallback>>,
+        TError,
+        CancelScheduledCallbackMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCancelScheduledCallbackMutationOptions(options));
+    }
+
+export const getIngestWebsiteEventsUrl = () => {
+
+
+
+
+  return `/api/public/website-events`
+}
+
+/**
+ * @summary First-party consented events; per-site server write token required
+ */
+export const ingestWebsiteEvents = async (ingestWebsiteEventsBody: IngestWebsiteEventsBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getIngestWebsiteEventsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(ingestWebsiteEventsBody)
+  }
+);}
+
+
+
+
+
+export const getIngestWebsiteEventsMutationKey = () => ['ingestWebsiteEvents'] as const;
+
+export const getIngestWebsiteEventsMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestWebsiteEvents>>, TError,IngestWebsiteEventsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof ingestWebsiteEvents>>, TError,IngestWebsiteEventsMutationVariables, TContext> => {
+
+const mutationKey = getIngestWebsiteEventsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof ingestWebsiteEvents>>, IngestWebsiteEventsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  ingestWebsiteEvents(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type IngestWebsiteEventsMutationResult = NonNullable<Awaited<ReturnType<typeof ingestWebsiteEvents>>>
+    export type IngestWebsiteEventsMutationBody = BodyType<IngestWebsiteEventsBody>
+    export type IngestWebsiteEventsMutationError = ErrorType<void>
+    export type IngestWebsiteEventsMutationVariables = {data: BodyType<IngestWebsiteEventsBody>}
+
+    /**
+ * @summary First-party consented events; per-site server write token required
+ */
+export const useIngestWebsiteEvents = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestWebsiteEvents>>, TError,IngestWebsiteEventsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof ingestWebsiteEvents>>,
+        TError,
+        IngestWebsiteEventsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getIngestWebsiteEventsMutationOptions(options));
+    }
+
+export const getGetWebsiteAnalyticsUrl = (params?: GetWebsiteAnalyticsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/lukas/websites/analytics?${stringifiedParams}` : `/api/lukas/websites/analytics`
+}
+
+/**
+ * @summary Private website time, scroll, click and form aggregates
+ */
+export const getWebsiteAnalytics = async (params?: GetWebsiteAnalyticsParams, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetWebsiteAnalyticsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetWebsiteAnalyticsQueryKey = (params?: GetWebsiteAnalyticsParams,) => {
+    return [
+    `/api/lukas/websites/analytics`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetWebsiteAnalyticsQueryOptions = <TData = Awaited<ReturnType<typeof getWebsiteAnalytics>>, TError = ErrorType<void>>(params?: GetWebsiteAnalyticsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getWebsiteAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWebsiteAnalyticsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWebsiteAnalytics>>> = ({ signal }) => getWebsiteAnalytics(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWebsiteAnalytics>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetWebsiteAnalyticsQueryResult = NonNullable<Awaited<ReturnType<typeof getWebsiteAnalytics>>>
+export type GetWebsiteAnalyticsQueryError = ErrorType<void>
+
+
+/**
+ * @summary Private website time, scroll, click and form aggregates
+ */
+
+export function useGetWebsiteAnalytics<TData = Awaited<ReturnType<typeof getWebsiteAnalytics>>, TError = ErrorType<void>>(
+ params?: GetWebsiteAnalyticsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getWebsiteAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetWebsiteAnalyticsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getStreamWebsiteAnalyticsUrl = () => {
+
+
+
+
+  return `/api/lukas/websites/stream`
+}
+
+/**
+ * @summary Authenticated server-sent invalidations after committed events
+ */
+export const streamWebsiteAnalytics = async ( options?: Parameters<typeof customFetch>[1]): Promise<string> => {
+
+  return customFetch<string>(getStreamWebsiteAnalyticsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getStreamWebsiteAnalyticsQueryKey = () => {
+    return [
+    `/api/lukas/websites/stream`
+    ] as const;
+    }
+
+
+export const getStreamWebsiteAnalyticsQueryOptions = <TData = Awaited<ReturnType<typeof streamWebsiteAnalytics>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof streamWebsiteAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getStreamWebsiteAnalyticsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof streamWebsiteAnalytics>>> = ({ signal }) => streamWebsiteAnalytics({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof streamWebsiteAnalytics>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type StreamWebsiteAnalyticsQueryResult = NonNullable<Awaited<ReturnType<typeof streamWebsiteAnalytics>>>
+export type StreamWebsiteAnalyticsQueryError = ErrorType<void>
+
+
+/**
+ * @summary Authenticated server-sent invalidations after committed events
+ */
+
+export function useStreamWebsiteAnalytics<TData = Awaited<ReturnType<typeof streamWebsiteAnalytics>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof streamWebsiteAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getStreamWebsiteAnalyticsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetTaxiBBAnalyticsUrl = (params?: GetTaxiBBAnalyticsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/lukas/taxibb/analytics?${stringifiedParams}` : `/api/lukas/taxibb/analytics`
+}
+
+/**
+ * @summary Private aggregierte TaxiBB-Klickauswertung
+ */
+export const getTaxiBBAnalytics = async (params?: GetTaxiBBAnalyticsParams, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetTaxiBBAnalyticsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTaxiBBAnalyticsQueryKey = (params?: GetTaxiBBAnalyticsParams,) => {
+    return [
+    `/api/lukas/taxibb/analytics`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetTaxiBBAnalyticsQueryOptions = <TData = Awaited<ReturnType<typeof getTaxiBBAnalytics>>, TError = ErrorType<void>>(params?: GetTaxiBBAnalyticsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTaxiBBAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTaxiBBAnalyticsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTaxiBBAnalytics>>> = ({ signal }) => getTaxiBBAnalytics(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTaxiBBAnalytics>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetTaxiBBAnalyticsQueryResult = NonNullable<Awaited<ReturnType<typeof getTaxiBBAnalytics>>>
+export type GetTaxiBBAnalyticsQueryError = ErrorType<void>
+
+
+/**
+ * @summary Private aggregierte TaxiBB-Klickauswertung
+ */
+
+export function useGetTaxiBBAnalytics<TData = Awaited<ReturnType<typeof getTaxiBBAnalytics>>, TError = ErrorType<void>>(
+ params?: GetTaxiBBAnalyticsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTaxiBBAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetTaxiBBAnalyticsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetTelefonAnfragenUrl = (params?: GetTelefonAnfragenParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/telefon/anfragen?${stringifiedParams}` : `/api/telefon/anfragen`
+}
+
+/**
+ * @summary Private Telefonanfragen, neueste zuerst, maximal 50 pro Seite
+ */
+export const getTelefonAnfragen = async (params?: GetTelefonAnfragenParams, options?: Parameters<typeof customFetch>[1]): Promise<GetTelefonAnfragen200> => {
+
+  return customFetch<GetTelefonAnfragen200>(getGetTelefonAnfragenUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTelefonAnfragenQueryKey = (params?: GetTelefonAnfragenParams,) => {
+    return [
+    `/api/telefon/anfragen`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetTelefonAnfragenQueryOptions = <TData = Awaited<ReturnType<typeof getTelefonAnfragen>>, TError = ErrorType<void>>(params?: GetTelefonAnfragenParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTelefonAnfragen>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTelefonAnfragenQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTelefonAnfragen>>> = ({ signal }) => getTelefonAnfragen(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTelefonAnfragen>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetTelefonAnfragenQueryResult = NonNullable<Awaited<ReturnType<typeof getTelefonAnfragen>>>
+export type GetTelefonAnfragenQueryError = ErrorType<void>
+
+
+/**
+ * @summary Private Telefonanfragen, neueste zuerst, maximal 50 pro Seite
+ */
+
+export function useGetTelefonAnfragen<TData = Awaited<ReturnType<typeof getTelefonAnfragen>>, TError = ErrorType<void>>(
+ params?: GetTelefonAnfragenParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTelefonAnfragen>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetTelefonAnfragenQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateTelefonAnfrageUrl = (id: number,) => {
+
+
+
+
+  return `/api/telefon/anfragen/${id}`
+}
+
+/**
+ * @summary Bearbeitungsstatus oder interne Notiz ändern
+ */
+export const updateTelefonAnfrage = async (id: number,
+    updateTelefonAnfrageBody: UpdateTelefonAnfrageBody, options?: Parameters<typeof customFetch>[1]): Promise<UpdateTelefonAnfrage200> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<UpdateTelefonAnfrage200>(getUpdateTelefonAnfrageUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateTelefonAnfrageBody)
+  }
+);}
+
+
+
+
+
+export const getUpdateTelefonAnfrageMutationKey = () => ['updateTelefonAnfrage'] as const;
+
+export const getUpdateTelefonAnfrageMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateTelefonAnfrage>>, TError,UpdateTelefonAnfrageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateTelefonAnfrage>>, TError,UpdateTelefonAnfrageMutationVariables, TContext> => {
+
+const mutationKey = getUpdateTelefonAnfrageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateTelefonAnfrage>>, UpdateTelefonAnfrageMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateTelefonAnfrage(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateTelefonAnfrageMutationResult = NonNullable<Awaited<ReturnType<typeof updateTelefonAnfrage>>>
+    export type UpdateTelefonAnfrageMutationBody = BodyType<UpdateTelefonAnfrageBody>
+    export type UpdateTelefonAnfrageMutationError = ErrorType<void>
+    export type UpdateTelefonAnfrageMutationVariables = {id: number;data: BodyType<UpdateTelefonAnfrageBody>}
+
+    /**
+ * @summary Bearbeitungsstatus oder interne Notiz ändern
+ */
+export const useUpdateTelefonAnfrage = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateTelefonAnfrage>>, TError,UpdateTelefonAnfrageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateTelefonAnfrage>>,
+        TError,
+        UpdateTelefonAnfrageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateTelefonAnfrageMutationOptions(options));
+    }
+
+export const getGetVerbrauchUrl = (params?: GetVerbrauchParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/lukas/verbrauch?${stringifiedParams}` : `/api/lukas/verbrauch`
+}
+
+/**
+ * Eingabe enthält frische Tokens. Cache-Lesen, Cache-Schreiben und Ausgabe werden jeweils einmal addiert. Fehlende Messungen belegen keinen Nullverbrauch. Quellen vor Einführung der Zuordnung heißen unzugeordnet. Live-Sekunden sind kumulative Providerwerte pro Sitzung am UTC-Starttag, separat von Modell-Tokens. Das Guthaben ist ein manuell bestätigter USD-Stand, keine Live-Abfrage.
+ * @summary Erfasster Modellverbrauch mit optionalen UTC-Datumsgrenzen
+ */
+export const getVerbrauch = async (params?: GetVerbrauchParams, options?: Parameters<typeof customFetch>[1]): Promise<GetVerbrauch200> => {
+
+  return customFetch<GetVerbrauch200>(getGetVerbrauchUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetVerbrauchQueryKey = (params?: GetVerbrauchParams,) => {
+    return [
+    `/api/lukas/verbrauch`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetVerbrauchQueryOptions = <TData = Awaited<ReturnType<typeof getVerbrauch>>, TError = ErrorType<void>>(params?: GetVerbrauchParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getVerbrauch>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetVerbrauchQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getVerbrauch>>> = ({ signal }) => getVerbrauch(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getVerbrauch>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetVerbrauchQueryResult = NonNullable<Awaited<ReturnType<typeof getVerbrauch>>>
+export type GetVerbrauchQueryError = ErrorType<void>
+
+
+/**
+ * @summary Erfasster Modellverbrauch mit optionalen UTC-Datumsgrenzen
+ */
+
+export function useGetVerbrauch<TData = Awaited<ReturnType<typeof getVerbrauch>>, TError = ErrorType<void>>(
+ params?: GetVerbrauchParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getVerbrauch>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetVerbrauchQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetNotstoppUrl = () => {
+
+
+
+
+  return `/api/lukas/notstopp`
+}
+
+/**
+ * @summary Stand des globalen Not-Stopps und einer eventuellen Startsperre
+ */
+export const getNotstopp = async ( options?: Parameters<typeof customFetch>[1]): Promise<NotstoppStand> => {
+
+  return customFetch<NotstoppStand>(getGetNotstoppUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetNotstoppQueryKey = () => {
+    return [
+    `/api/lukas/notstopp`
+    ] as const;
+    }
+
+
+export const getGetNotstoppQueryOptions = <TData = Awaited<ReturnType<typeof getNotstopp>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getNotstopp>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetNotstoppQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNotstopp>>> = ({ signal }) => getNotstopp({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNotstopp>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetNotstoppQueryResult = NonNullable<Awaited<ReturnType<typeof getNotstopp>>>
+export type GetNotstoppQueryError = ErrorType<void>
+
+
+/**
+ * @summary Stand des globalen Not-Stopps und einer eventuellen Startsperre
+ */
+
+export function useGetNotstopp<TData = Awaited<ReturnType<typeof getNotstopp>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getNotstopp>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetNotstoppQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSetNotstoppUrl = () => {
+
+
+
+
+  return `/api/lukas/notstopp`
+}
+
+/**
+ * Aktiv hält alle Werkzeuge mit Wirkung (alles außer R0) und jede selbst gestartete Arbeit an, auch über Neustarts hinweg. Lesen bleibt möglich.
+ * @summary Not-Stopp setzen oder aufheben
+ */
+export const setNotstopp = async (setNotstoppBody: SetNotstoppBody, options?: Parameters<typeof customFetch>[1]): Promise<NotstoppStand> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<NotstoppStand>(getSetNotstoppUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(setNotstoppBody)
+  }
+);}
+
+
+
+
+
+export const getSetNotstoppMutationKey = () => ['setNotstopp'] as const;
+
+export const getSetNotstoppMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setNotstopp>>, TError,SetNotstoppMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setNotstopp>>, TError,SetNotstoppMutationVariables, TContext> => {
+
+const mutationKey = getSetNotstoppMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setNotstopp>>, SetNotstoppMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  setNotstopp(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetNotstoppMutationResult = NonNullable<Awaited<ReturnType<typeof setNotstopp>>>
+    export type SetNotstoppMutationBody = BodyType<SetNotstoppBody>
+    export type SetNotstoppMutationError = ErrorType<void>
+    export type SetNotstoppMutationVariables = {data: BodyType<SetNotstoppBody>}
+
+    /**
+ * @summary Not-Stopp setzen oder aufheben
+ */
+export const useSetNotstopp = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setNotstopp>>, TError,SetNotstoppMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setNotstopp>>,
+        TError,
+        SetNotstoppMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetNotstoppMutationOptions(options));
+    }
+
+export const getListDauerauftraegeUrl = () => {
+
+
+
+
+  return `/api/lukas/dauerauftraege`
+}
+
+/**
+ * @summary Wiederkehrende Aufträge, die Lukas zur geplanten Zeit selbst erledigt
+ */
+export const listDauerauftraege = async ( options?: Parameters<typeof customFetch>[1]): Promise<Dauerauftrag[]> => {
+
+  return customFetch<Dauerauftrag[]>(getListDauerauftraegeUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDauerauftraegeQueryKey = () => {
+    return [
+    `/api/lukas/dauerauftraege`
+    ] as const;
+    }
+
+
+export const getListDauerauftraegeQueryOptions = <TData = Awaited<ReturnType<typeof listDauerauftraege>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDauerauftraege>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDauerauftraegeQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDauerauftraege>>> = ({ signal }) => listDauerauftraege({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDauerauftraege>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListDauerauftraegeQueryResult = NonNullable<Awaited<ReturnType<typeof listDauerauftraege>>>
+export type ListDauerauftraegeQueryError = ErrorType<void>
+
+
+/**
+ * @summary Wiederkehrende Aufträge, die Lukas zur geplanten Zeit selbst erledigt
+ */
+
+export function useListDauerauftraege<TData = Awaited<ReturnType<typeof listDauerauftraege>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDauerauftraege>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListDauerauftraegeQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateDauerauftragUrl = () => {
+
+
+
+
+  return `/api/lukas/dauerauftraege`
+}
+
+/**
+ * @summary Dauerauftrag anlegen (täglich, werktags, wöchentlich oder Intervall ab 15 Minuten)
+ */
+export const createDauerauftrag = async (createDauerauftragBody: CreateDauerauftragBody, options?: Parameters<typeof customFetch>[1]): Promise<Dauerauftrag> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<Dauerauftrag>(getCreateDauerauftragUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createDauerauftragBody)
+  }
+);}
+
+
+
+
+
+export const getCreateDauerauftragMutationKey = () => ['createDauerauftrag'] as const;
+
+export const getCreateDauerauftragMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDauerauftrag>>, TError,CreateDauerauftragMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createDauerauftrag>>, TError,CreateDauerauftragMutationVariables, TContext> => {
+
+const mutationKey = getCreateDauerauftragMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createDauerauftrag>>, CreateDauerauftragMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createDauerauftrag(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateDauerauftragMutationResult = NonNullable<Awaited<ReturnType<typeof createDauerauftrag>>>
+    export type CreateDauerauftragMutationBody = BodyType<CreateDauerauftragBody>
+    export type CreateDauerauftragMutationError = ErrorType<void>
+    export type CreateDauerauftragMutationVariables = {data: BodyType<CreateDauerauftragBody>}
+
+    /**
+ * @summary Dauerauftrag anlegen (täglich, werktags, wöchentlich oder Intervall ab 15 Minuten)
+ */
+export const useCreateDauerauftrag = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDauerauftrag>>, TError,CreateDauerauftragMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createDauerauftrag>>,
+        TError,
+        CreateDauerauftragMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateDauerauftragMutationOptions(options));
+    }
+
+export const getSetDauerauftragAktivUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/dauerauftraege/${id}/aktiv`
+}
+
+/**
+ * @summary Dauerauftrag pausieren oder fortsetzen
+ */
+export const setDauerauftragAktiv = async (id: number,
+    setDauerauftragAktivBody: SetDauerauftragAktivBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getSetDauerauftragAktivUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(setDauerauftragAktivBody)
+  }
+);}
+
+
+
+
+
+export const getSetDauerauftragAktivMutationKey = () => ['setDauerauftragAktiv'] as const;
+
+export const getSetDauerauftragAktivMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setDauerauftragAktiv>>, TError,SetDauerauftragAktivMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setDauerauftragAktiv>>, TError,SetDauerauftragAktivMutationVariables, TContext> => {
+
+const mutationKey = getSetDauerauftragAktivMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setDauerauftragAktiv>>, SetDauerauftragAktivMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  setDauerauftragAktiv(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetDauerauftragAktivMutationResult = NonNullable<Awaited<ReturnType<typeof setDauerauftragAktiv>>>
+    export type SetDauerauftragAktivMutationBody = BodyType<SetDauerauftragAktivBody>
+    export type SetDauerauftragAktivMutationError = ErrorType<void>
+    export type SetDauerauftragAktivMutationVariables = {id: number;data: BodyType<SetDauerauftragAktivBody>}
+
+    /**
+ * @summary Dauerauftrag pausieren oder fortsetzen
+ */
+export const useSetDauerauftragAktiv = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setDauerauftragAktiv>>, TError,SetDauerauftragAktivMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setDauerauftragAktiv>>,
+        TError,
+        SetDauerauftragAktivMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetDauerauftragAktivMutationOptions(options));
+    }
+
+export const getListSkillsUrl = () => {
+
+
+
+
+  return `/api/lukas/skills`
+}
+
+/**
+ * @summary Wiederverwendbare Arbeitsabläufe (Entwürfe, aktive und archivierte Versionen)
+ */
+export const listSkills = async ( options?: Parameters<typeof customFetch>[1]): Promise<ListSkills200Item[]> => {
+
+  return customFetch<ListSkills200Item[]>(getListSkillsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSkillsQueryKey = () => {
+    return [
+    `/api/lukas/skills`
+    ] as const;
+    }
+
+
+export const getListSkillsQueryOptions = <TData = Awaited<ReturnType<typeof listSkills>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSkills>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSkillsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSkills>>> = ({ signal }) => listSkills({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSkills>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListSkillsQueryResult = NonNullable<Awaited<ReturnType<typeof listSkills>>>
+export type ListSkillsQueryError = ErrorType<void>
+
+
+/**
+ * @summary Wiederverwendbare Arbeitsabläufe (Entwürfe, aktive und archivierte Versionen)
+ */
+
+export function useListSkills<TData = Awaited<ReturnType<typeof listSkills>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSkills>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListSkillsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSetSkillStatusUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/skills/${id}/status`
+}
+
+/**
+ * Eine Freigabe archiviert die bisher aktive Version desselben Namens.
+ * @summary Skill freigeben (aktiv) oder archivieren
+ */
+export const setSkillStatus = async (id: number,
+    setSkillStatusBody: SetSkillStatusBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getSetSkillStatusUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(setSkillStatusBody)
+  }
+);}
+
+
+
+
+
+export const getSetSkillStatusMutationKey = () => ['setSkillStatus'] as const;
+
+export const getSetSkillStatusMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setSkillStatus>>, TError,SetSkillStatusMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setSkillStatus>>, TError,SetSkillStatusMutationVariables, TContext> => {
+
+const mutationKey = getSetSkillStatusMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setSkillStatus>>, SetSkillStatusMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  setSkillStatus(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetSkillStatusMutationResult = NonNullable<Awaited<ReturnType<typeof setSkillStatus>>>
+    export type SetSkillStatusMutationBody = BodyType<SetSkillStatusBody>
+    export type SetSkillStatusMutationError = ErrorType<void>
+    export type SetSkillStatusMutationVariables = {id: number;data: BodyType<SetSkillStatusBody>}
+
+    /**
+ * @summary Skill freigeben (aktiv) oder archivieren
+ */
+export const useSetSkillStatus = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setSkillStatus>>, TError,SetSkillStatusMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setSkillStatus>>,
+        TError,
+        SetSkillStatusMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetSkillStatusMutationOptions(options));
+    }
+
+export const getListAktionenUrl = (params?: ListAktionenParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/lukas/aktionen?${stringifiedParams}` : `/api/lukas/aktionen`
+}
+
+/**
+ * @summary Aktionsbuch der Werkzeuge mit Außenwirkung
+ */
+export const listAktionen = async (params?: ListAktionenParams, options?: Parameters<typeof customFetch>[1]): Promise<ListAktionen200Item[]> => {
+
+  return customFetch<ListAktionen200Item[]>(getListAktionenUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAktionenQueryKey = (params?: ListAktionenParams,) => {
+    return [
+    `/api/lukas/aktionen`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListAktionenQueryOptions = <TData = Awaited<ReturnType<typeof listAktionen>>, TError = ErrorType<void>>(params?: ListAktionenParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAktionen>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAktionenQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAktionen>>> = ({ signal }) => listAktionen(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAktionen>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAktionenQueryResult = NonNullable<Awaited<ReturnType<typeof listAktionen>>>
+export type ListAktionenQueryError = ErrorType<void>
+
+
+/**
+ * @summary Aktionsbuch der Werkzeuge mit Außenwirkung
+ */
+
+export function useListAktionen<TData = Awaited<ReturnType<typeof listAktionen>>, TError = ErrorType<void>>(
+ params?: ListAktionenParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAktionen>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAktionenQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getKlaereAktionUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/aktionen/${id}/geklaert`
+}
+
+/**
+ * Erst danach darf dieselbe Aktion wieder ausgeführt werden.
+ * @summary Unklare Aktion nach Prüfung als geklärt markieren
+ */
+export const klaereAktion = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getKlaereAktionUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getKlaereAktionMutationKey = () => ['klaereAktion'] as const;
+
+export const getKlaereAktionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof klaereAktion>>, TError,KlaereAktionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof klaereAktion>>, TError,KlaereAktionMutationVariables, TContext> => {
+
+const mutationKey = getKlaereAktionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof klaereAktion>>, KlaereAktionMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  klaereAktion(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type KlaereAktionMutationResult = NonNullable<Awaited<ReturnType<typeof klaereAktion>>>
+
+    export type KlaereAktionMutationError = ErrorType<void>
+    export type KlaereAktionMutationVariables = {id: number}
+
+    /**
+ * @summary Unklare Aktion nach Prüfung als geklärt markieren
+ */
+export const useKlaereAktion = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof klaereAktion>>, TError,KlaereAktionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof klaereAktion>>,
+        TError,
+        KlaereAktionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getKlaereAktionMutationOptions(options));
+    }
+
+export const getGetVerbrauchFallstudieUrl = (params?: GetVerbrauchFallstudieParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/lukas/verbrauch/fallstudie?${stringifiedParams}` : `/api/lukas/verbrauch/fallstudie`
+}
+
+/**
+ * Standard sind die letzten sieben abgeschlossenen UTC-Tage gegen die sieben davor. Keine Effizienzbehauptung ohne identische abgenommene Fälle. Maximal 20000 Belege, sonst Fehler statt stiller Kürzung.
+ * @summary Aufgabenbezogene Verbrauchsbelege und Vergleich gleich langer UTC-Fenster
+ */
+export const getVerbrauchFallstudie = async (params?: GetVerbrauchFallstudieParams, options?: Parameters<typeof customFetch>[1]): Promise<GetVerbrauchFallstudie200> => {
+
+  return customFetch<GetVerbrauchFallstudie200>(getGetVerbrauchFallstudieUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetVerbrauchFallstudieQueryKey = (params?: GetVerbrauchFallstudieParams,) => {
+    return [
+    `/api/lukas/verbrauch/fallstudie`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetVerbrauchFallstudieQueryOptions = <TData = Awaited<ReturnType<typeof getVerbrauchFallstudie>>, TError = ErrorType<void>>(params?: GetVerbrauchFallstudieParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getVerbrauchFallstudie>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetVerbrauchFallstudieQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getVerbrauchFallstudie>>> = ({ signal }) => getVerbrauchFallstudie(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getVerbrauchFallstudie>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetVerbrauchFallstudieQueryResult = NonNullable<Awaited<ReturnType<typeof getVerbrauchFallstudie>>>
+export type GetVerbrauchFallstudieQueryError = ErrorType<void>
+
+
+/**
+ * @summary Aufgabenbezogene Verbrauchsbelege und Vergleich gleich langer UTC-Fenster
+ */
+
+export function useGetVerbrauchFallstudie<TData = Awaited<ReturnType<typeof getVerbrauchFallstudie>>, TError = ErrorType<void>>(
+ params?: GetVerbrauchFallstudieParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getVerbrauchFallstudie>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetVerbrauchFallstudieQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetVerbrauchArchivUrl = (id: string,) => {
+
+
+
+
+  return `/api/lukas/verbrauch/archiv/${id}`
+}
+
+/**
+ * @summary Gespeicherten unveränderlichen Tagesbericht lesen
+ */
+export const getVerbrauchArchiv = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<GetVerbrauchArchiv200> => {
+
+  return customFetch<GetVerbrauchArchiv200>(getGetVerbrauchArchivUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetVerbrauchArchivQueryKey = (id: string,) => {
+    return [
+    `/api/lukas/verbrauch/archiv/${id}`
+    ] as const;
+    }
+
+
+export const getGetVerbrauchArchivQueryOptions = <TData = Awaited<ReturnType<typeof getVerbrauchArchiv>>, TError = ErrorType<void>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getVerbrauchArchiv>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetVerbrauchArchivQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getVerbrauchArchiv>>> = ({ signal }) => getVerbrauchArchiv(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getVerbrauchArchiv>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetVerbrauchArchivQueryResult = NonNullable<Awaited<ReturnType<typeof getVerbrauchArchiv>>>
+export type GetVerbrauchArchivQueryError = ErrorType<void>
+
+
+/**
+ * @summary Gespeicherten unveränderlichen Tagesbericht lesen
+ */
+
+export function useGetVerbrauchArchiv<TData = Awaited<ReturnType<typeof getVerbrauchArchiv>>, TError = ErrorType<void>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getVerbrauchArchiv>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetVerbrauchArchivQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateVerbrauchAbnahmeUrl = (id: string,) => {
+
+
+
+
+  return `/api/lukas/verbrauch/auftraege/${id}/abnahme`
+}
+
+/**
+ * Append-only. Eine erzeugte Antwort bestätigt keine fachliche Erledigung. Nur Owner-Zugang; der optionale Bericht-Lesetoken erlaubt keine Abnahme.
+ * @summary Unabhängige Ergebnisabnahme für einen abgeschlossenen Root-Auftrag ergänzen
+ */
+export const createVerbrauchAbnahme = async (id: string,
+    createVerbrauchAbnahmeBody: CreateVerbrauchAbnahmeBody, options?: Parameters<typeof customFetch>[1]): Promise<CreateVerbrauchAbnahme201> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<CreateVerbrauchAbnahme201>(getCreateVerbrauchAbnahmeUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createVerbrauchAbnahmeBody)
+  }
+);}
+
+
+
+
+
+export const getCreateVerbrauchAbnahmeMutationKey = () => ['createVerbrauchAbnahme'] as const;
+
+export const getCreateVerbrauchAbnahmeMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createVerbrauchAbnahme>>, TError,CreateVerbrauchAbnahmeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createVerbrauchAbnahme>>, TError,CreateVerbrauchAbnahmeMutationVariables, TContext> => {
+
+const mutationKey = getCreateVerbrauchAbnahmeMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createVerbrauchAbnahme>>, CreateVerbrauchAbnahmeMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  createVerbrauchAbnahme(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateVerbrauchAbnahmeMutationResult = NonNullable<Awaited<ReturnType<typeof createVerbrauchAbnahme>>>
+    export type CreateVerbrauchAbnahmeMutationBody = BodyType<CreateVerbrauchAbnahmeBody>
+    export type CreateVerbrauchAbnahmeMutationError = ErrorType<void>
+    export type CreateVerbrauchAbnahmeMutationVariables = {id: string;data: BodyType<CreateVerbrauchAbnahmeBody>}
+
+    /**
+ * @summary Unabhängige Ergebnisabnahme für einen abgeschlossenen Root-Auftrag ergänzen
+ */
+export const useCreateVerbrauchAbnahme = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createVerbrauchAbnahme>>, TError,CreateVerbrauchAbnahmeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createVerbrauchAbnahme>>,
+        TError,
+        CreateVerbrauchAbnahmeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateVerbrauchAbnahmeMutationOptions(options));
+    }
+
+export const getConfirmOpenaiGuthabenUrl = () => {
+
+
+
+
+  return `/api/lukas/openai-guthaben`
+}
+
+/**
+ * Keine automatische Verrechnung von Nutzung, Aufladungen oder abgelaufenen Credits.
+ * @summary Manuell abgelesenen OpenAI-Guthabenstand bestätigen
+ */
+export const confirmOpenaiGuthaben = async (confirmOpenaiGuthabenBody: ConfirmOpenaiGuthabenBody, options?: Parameters<typeof customFetch>[1]): Promise<OpenaiGuthaben> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<OpenaiGuthaben>(getConfirmOpenaiGuthabenUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(confirmOpenaiGuthabenBody)
+  }
+);}
+
+
+
+
+
+export const getConfirmOpenaiGuthabenMutationKey = () => ['confirmOpenaiGuthaben'] as const;
+
+export const getConfirmOpenaiGuthabenMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmOpenaiGuthaben>>, TError,ConfirmOpenaiGuthabenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmOpenaiGuthaben>>, TError,ConfirmOpenaiGuthabenMutationVariables, TContext> => {
+
+const mutationKey = getConfirmOpenaiGuthabenMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmOpenaiGuthaben>>, ConfirmOpenaiGuthabenMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  confirmOpenaiGuthaben(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmOpenaiGuthabenMutationResult = NonNullable<Awaited<ReturnType<typeof confirmOpenaiGuthaben>>>
+    export type ConfirmOpenaiGuthabenMutationBody = BodyType<ConfirmOpenaiGuthabenBody>
+    export type ConfirmOpenaiGuthabenMutationError = ErrorType<void>
+    export type ConfirmOpenaiGuthabenMutationVariables = {data: BodyType<ConfirmOpenaiGuthabenBody>}
+
+    /**
+ * @summary Manuell abgelesenen OpenAI-Guthabenstand bestätigen
+ */
+export const useConfirmOpenaiGuthaben = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmOpenaiGuthaben>>, TError,ConfirmOpenaiGuthabenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof confirmOpenaiGuthaben>>,
+        TError,
+        ConfirmOpenaiGuthabenMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConfirmOpenaiGuthabenMutationOptions(options));
+    }
+
+export const getConfirmMeldungAktuellUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/meldungen/${id}/bestaetigen`
+}
+
+/**
+ * @summary Offene Meldung als weiterhin aktuell bestätigen
+ */
+export const confirmMeldungAktuell = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getConfirmMeldungAktuellUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getConfirmMeldungAktuellMutationKey = () => ['confirmMeldungAktuell'] as const;
+
+export const getConfirmMeldungAktuellMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmMeldungAktuell>>, TError,ConfirmMeldungAktuellMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmMeldungAktuell>>, TError,ConfirmMeldungAktuellMutationVariables, TContext> => {
+
+const mutationKey = getConfirmMeldungAktuellMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmMeldungAktuell>>, ConfirmMeldungAktuellMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  confirmMeldungAktuell(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmMeldungAktuellMutationResult = NonNullable<Awaited<ReturnType<typeof confirmMeldungAktuell>>>
+
+    export type ConfirmMeldungAktuellMutationError = ErrorType<void>
+    export type ConfirmMeldungAktuellMutationVariables = {id: number}
+
+    /**
+ * @summary Offene Meldung als weiterhin aktuell bestätigen
+ */
+export const useConfirmMeldungAktuell = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmMeldungAktuell>>, TError,ConfirmMeldungAktuellMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof confirmMeldungAktuell>>,
+        TError,
+        ConfirmMeldungAktuellMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConfirmMeldungAktuellMutationOptions(options));
+    }
+
+export const getMergeMeldungenUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/meldungen/${id}/zusammenfassen`
+}
+
+/**
+ * Texte bleiben erhalten. Das Ziel bleibt offen; die Quelle erhält einen Verweis und wird nicht als neue Besitzerantwort zugestellt.
+ * @summary Zwei ausgewählte offene Meldungen zusammenführen
+ */
+export const mergeMeldungen = async (id: number,
+    mergeMeldungenBody: MergeMeldungenBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getMergeMeldungenUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(mergeMeldungenBody)
+  }
+);}
+
+
+
+
+
+export const getMergeMeldungenMutationKey = () => ['mergeMeldungen'] as const;
+
+export const getMergeMeldungenMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof mergeMeldungen>>, TError,MergeMeldungenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof mergeMeldungen>>, TError,MergeMeldungenMutationVariables, TContext> => {
+
+const mutationKey = getMergeMeldungenMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof mergeMeldungen>>, MergeMeldungenMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  mergeMeldungen(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type MergeMeldungenMutationResult = NonNullable<Awaited<ReturnType<typeof mergeMeldungen>>>
+    export type MergeMeldungenMutationBody = BodyType<MergeMeldungenBody>
+    export type MergeMeldungenMutationError = ErrorType<void>
+    export type MergeMeldungenMutationVariables = {id: number;data: BodyType<MergeMeldungenBody>}
+
+    /**
+ * @summary Zwei ausgewählte offene Meldungen zusammenführen
+ */
+export const useMergeMeldungen = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof mergeMeldungen>>, TError,MergeMeldungenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof mergeMeldungen>>,
+        TError,
+        MergeMeldungenMutationVariables,
+        TContext
+      > => {
+      return useMutation(getMergeMeldungenMutationOptions(options));
+    }
+
+export const getCreatePrivateLiveSessionUrl = () => {
+
+
+
+
+  return `/api/lukas/live-session`
+}
+
+/**
+ * @summary GPT-Live-Sprachkanal über WebRTC einrichten
+ */
+export const createPrivateLiveSession = async (createPrivateLiveSessionBody: CreatePrivateLiveSessionBody, options?: Parameters<typeof customFetch>[1]): Promise<CreatePrivateLiveSession200> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<CreatePrivateLiveSession200>(getCreatePrivateLiveSessionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createPrivateLiveSessionBody)
+  }
+);}
+
+
+
+
+
+export const getCreatePrivateLiveSessionMutationKey = () => ['createPrivateLiveSession'] as const;
+
+export const getCreatePrivateLiveSessionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPrivateLiveSession>>, TError,CreatePrivateLiveSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createPrivateLiveSession>>, TError,CreatePrivateLiveSessionMutationVariables, TContext> => {
+
+const mutationKey = getCreatePrivateLiveSessionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPrivateLiveSession>>, CreatePrivateLiveSessionMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createPrivateLiveSession(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreatePrivateLiveSessionMutationResult = NonNullable<Awaited<ReturnType<typeof createPrivateLiveSession>>>
+    export type CreatePrivateLiveSessionMutationBody = BodyType<CreatePrivateLiveSessionBody>
+    export type CreatePrivateLiveSessionMutationError = ErrorType<void>
+    export type CreatePrivateLiveSessionMutationVariables = {data: BodyType<CreatePrivateLiveSessionBody>}
+
+    /**
+ * @summary GPT-Live-Sprachkanal über WebRTC einrichten
+ */
+export const useCreatePrivateLiveSession = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPrivateLiveSession>>, TError,CreatePrivateLiveSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createPrivateLiveSession>>,
+        TError,
+        CreatePrivateLiveSessionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreatePrivateLiveSessionMutationOptions(options));
+    }
+
+export const getClosePrivateLiveSessionUrl = (sessionId: string,) => {
+
+
+
+
+  return `/api/lukas/live-session/${sessionId}/close`
+}
+
+/**
+ * @summary GPT-Live-Sprachkanal beenden
+ */
+export const closePrivateLiveSession = async (sessionId: string,
+    closePrivateLiveSessionBody: ClosePrivateLiveSessionBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getClosePrivateLiveSessionUrl(sessionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(closePrivateLiveSessionBody)
+  }
+);}
+
+
+
+
+
+export const getClosePrivateLiveSessionMutationKey = () => ['closePrivateLiveSession'] as const;
+
+export const getClosePrivateLiveSessionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof closePrivateLiveSession>>, TError,ClosePrivateLiveSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof closePrivateLiveSession>>, TError,ClosePrivateLiveSessionMutationVariables, TContext> => {
+
+const mutationKey = getClosePrivateLiveSessionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof closePrivateLiveSession>>, ClosePrivateLiveSessionMutationVariables> = (props) => {
+          const {sessionId,data} = props ?? {};
+
+          return  closePrivateLiveSession(sessionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ClosePrivateLiveSessionMutationResult = NonNullable<Awaited<ReturnType<typeof closePrivateLiveSession>>>
+    export type ClosePrivateLiveSessionMutationBody = BodyType<ClosePrivateLiveSessionBody>
+    export type ClosePrivateLiveSessionMutationError = ErrorType<void>
+    export type ClosePrivateLiveSessionMutationVariables = {sessionId: string;data: BodyType<ClosePrivateLiveSessionBody>}
+
+    /**
+ * @summary GPT-Live-Sprachkanal beenden
+ */
+export const useClosePrivateLiveSession = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof closePrivateLiveSession>>, TError,ClosePrivateLiveSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof closePrivateLiveSession>>,
+        TError,
+        ClosePrivateLiveSessionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getClosePrivateLiveSessionMutationOptions(options));
+    }
+
+export const getCreatePublicLiveSessionUrl = () => {
+
+
+
+
+  return `/api/public/live-session`
+}
+
+/**
+ * @summary GPT-Live-Sprachkanal über WebRTC einrichten
+ */
+export const createPublicLiveSession = async (createPublicLiveSessionBody: CreatePublicLiveSessionBody, options?: Parameters<typeof customFetch>[1]): Promise<CreatePublicLiveSession200> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<CreatePublicLiveSession200>(getCreatePublicLiveSessionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createPublicLiveSessionBody)
+  }
+);}
+
+
+
+
+
+export const getCreatePublicLiveSessionMutationKey = () => ['createPublicLiveSession'] as const;
+
+export const getCreatePublicLiveSessionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPublicLiveSession>>, TError,CreatePublicLiveSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createPublicLiveSession>>, TError,CreatePublicLiveSessionMutationVariables, TContext> => {
+
+const mutationKey = getCreatePublicLiveSessionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPublicLiveSession>>, CreatePublicLiveSessionMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createPublicLiveSession(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreatePublicLiveSessionMutationResult = NonNullable<Awaited<ReturnType<typeof createPublicLiveSession>>>
+    export type CreatePublicLiveSessionMutationBody = BodyType<CreatePublicLiveSessionBody>
+    export type CreatePublicLiveSessionMutationError = ErrorType<void>
+    export type CreatePublicLiveSessionMutationVariables = {data: BodyType<CreatePublicLiveSessionBody>}
+
+    /**
+ * @summary GPT-Live-Sprachkanal über WebRTC einrichten
+ */
+export const useCreatePublicLiveSession = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPublicLiveSession>>, TError,CreatePublicLiveSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createPublicLiveSession>>,
+        TError,
+        CreatePublicLiveSessionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreatePublicLiveSessionMutationOptions(options));
+    }
+
+export const getClosePublicLiveSessionUrl = (sessionId: string,) => {
+
+
+
+
+  return `/api/public/live-session/${sessionId}/close`
+}
+
+/**
+ * @summary GPT-Live-Sprachkanal beenden
+ */
+export const closePublicLiveSession = async (sessionId: string,
+    closePublicLiveSessionBody: ClosePublicLiveSessionBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getClosePublicLiveSessionUrl(sessionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(closePublicLiveSessionBody)
+  }
+);}
+
+
+
+
+
+export const getClosePublicLiveSessionMutationKey = () => ['closePublicLiveSession'] as const;
+
+export const getClosePublicLiveSessionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof closePublicLiveSession>>, TError,ClosePublicLiveSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof closePublicLiveSession>>, TError,ClosePublicLiveSessionMutationVariables, TContext> => {
+
+const mutationKey = getClosePublicLiveSessionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof closePublicLiveSession>>, ClosePublicLiveSessionMutationVariables> = (props) => {
+          const {sessionId,data} = props ?? {};
+
+          return  closePublicLiveSession(sessionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ClosePublicLiveSessionMutationResult = NonNullable<Awaited<ReturnType<typeof closePublicLiveSession>>>
+    export type ClosePublicLiveSessionMutationBody = BodyType<ClosePublicLiveSessionBody>
+    export type ClosePublicLiveSessionMutationError = ErrorType<void>
+    export type ClosePublicLiveSessionMutationVariables = {sessionId: string;data: BodyType<ClosePublicLiveSessionBody>}
+
+    /**
+ * @summary GPT-Live-Sprachkanal beenden
+ */
+export const useClosePublicLiveSession = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof closePublicLiveSession>>, TError,ClosePublicLiveSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof closePublicLiveSession>>,
+        TError,
+        ClosePublicLiveSessionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getClosePublicLiveSessionMutationOptions(options));
+    }
+
+export const getCreateTelefonLiveTicketUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/telefon/anrufe/${id}/live-ticket`
+}
+
+/**
+ * Gültig für 30 Sekunden und genau eine Verbindung zu /api/telefon/live-player?ticket=…; Format und Audio als JSON-Ereignisse, nur Empfang. Zustimmung wird beim Ausstellen, beim Verbinden und fortlaufend geprüft.
+ * @summary Einmalzugang zum Live-Audio-WebSocket
+ */
+export const createTelefonLiveTicket = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<CreateTelefonLiveTicket200> => {
+
+  return customFetch<CreateTelefonLiveTicket200>(getCreateTelefonLiveTicketUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCreateTelefonLiveTicketMutationKey = () => ['createTelefonLiveTicket'] as const;
+
+export const getCreateTelefonLiveTicketMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTelefonLiveTicket>>, TError,CreateTelefonLiveTicketMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createTelefonLiveTicket>>, TError,CreateTelefonLiveTicketMutationVariables, TContext> => {
+
+const mutationKey = getCreateTelefonLiveTicketMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createTelefonLiveTicket>>, CreateTelefonLiveTicketMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  createTelefonLiveTicket(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateTelefonLiveTicketMutationResult = NonNullable<Awaited<ReturnType<typeof createTelefonLiveTicket>>>
+
+    export type CreateTelefonLiveTicketMutationError = ErrorType<void>
+    export type CreateTelefonLiveTicketMutationVariables = {id: number}
+
+    /**
+ * @summary Einmalzugang zum Live-Audio-WebSocket
+ */
+export const useCreateTelefonLiveTicket = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTelefonLiveTicket>>, TError,CreateTelefonLiveTicketMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createTelefonLiveTicket>>,
+        TError,
+        CreateTelefonLiveTicketMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateTelefonLiveTicketMutationOptions(options));
+    }
+
+export const getSendTelefonHinweisUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/telefon/anrufe/${id}/hinweis`
+}
+
+/**
+ * @summary Vertraulichen Hinweis an Lukas im laufenden Telefonat senden
+ */
+export const sendTelefonHinweis = async (id: number,
+    sendTelefonHinweisBody: SendTelefonHinweisBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getSendTelefonHinweisUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(sendTelefonHinweisBody)
+  }
+);}
+
+
+
+
+
+export const getSendTelefonHinweisMutationKey = () => ['sendTelefonHinweis'] as const;
+
+export const getSendTelefonHinweisMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTelefonHinweis>>, TError,SendTelefonHinweisMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendTelefonHinweis>>, TError,SendTelefonHinweisMutationVariables, TContext> => {
+
+const mutationKey = getSendTelefonHinweisMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendTelefonHinweis>>, SendTelefonHinweisMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  sendTelefonHinweis(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendTelefonHinweisMutationResult = NonNullable<Awaited<ReturnType<typeof sendTelefonHinweis>>>
+    export type SendTelefonHinweisMutationBody = BodyType<SendTelefonHinweisBody>
+    export type SendTelefonHinweisMutationError = ErrorType<void>
+    export type SendTelefonHinweisMutationVariables = {id: number;data: BodyType<SendTelefonHinweisBody>}
+
+    /**
+ * @summary Vertraulichen Hinweis an Lukas im laufenden Telefonat senden
+ */
+export const useSendTelefonHinweis = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTelefonHinweis>>, TError,SendTelefonHinweisMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof sendTelefonHinweis>>,
+        TError,
+        SendTelefonHinweisMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendTelefonHinweisMutationOptions(options));
+    }
+
+export const getSendTelefonSprachhinweisUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/telefon/anrufe/${id}/einfluestern`
+}
+
+/**
+ * @summary Kurzen Sprachhinweis transkribieren und ausschließlich an Lukas übermitteln
+ */
+export const sendTelefonSprachhinweis = async (id: number,
+    sendTelefonSprachhinweisBody: SendTelefonSprachhinweisBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+    const formData = new FormData();
+formData.append(`audio`, sendTelefonSprachhinweisBody.audio);
+
+  return customFetch<void>(getSendTelefonSprachhinweisUrl(id),
+  {
+    ...options,
+    method: 'POST'
+    ,
+    body: formData
+  }
+);}
+
+
+
+
+
+export const getSendTelefonSprachhinweisMutationKey = () => ['sendTelefonSprachhinweis'] as const;
+
+export const getSendTelefonSprachhinweisMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTelefonSprachhinweis>>, TError,SendTelefonSprachhinweisMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendTelefonSprachhinweis>>, TError,SendTelefonSprachhinweisMutationVariables, TContext> => {
+
+const mutationKey = getSendTelefonSprachhinweisMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendTelefonSprachhinweis>>, SendTelefonSprachhinweisMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  sendTelefonSprachhinweis(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendTelefonSprachhinweisMutationResult = NonNullable<Awaited<ReturnType<typeof sendTelefonSprachhinweis>>>
+    export type SendTelefonSprachhinweisMutationBody = BodyType<SendTelefonSprachhinweisBody>
+    export type SendTelefonSprachhinweisMutationError = ErrorType<void>
+    export type SendTelefonSprachhinweisMutationVariables = {id: number;data: BodyType<SendTelefonSprachhinweisBody>}
+
+    /**
+ * @summary Kurzen Sprachhinweis transkribieren und ausschließlich an Lukas übermitteln
+ */
+export const useSendTelefonSprachhinweis = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTelefonSprachhinweis>>, TError,SendTelefonSprachhinweisMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof sendTelefonSprachhinweis>>,
+        TError,
+        SendTelefonSprachhinweisMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendTelefonSprachhinweisMutationOptions(options));
+    }
+
+export const getGetTelefonLiveAudioUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/telefon/anrufe/${id}/live`
+}
+
+/**
+ * Empfangsmodus als SSE. Benötigt vor dem Anruf gespeicherte und weiterhin gültige schriftliche Zustimmung zum Mithören. Keine Mikrofonübertragung, kein Audioarchiv. Für den Betrieb mit einer API-Instanz.
+ * @summary Beide Seiten eines laufenden Telefonats live hören
+ */
+export const getTelefonLiveAudio = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<string> => {
+
+  return customFetch<string>(getGetTelefonLiveAudioUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTelefonLiveAudioQueryKey = (id: number,) => {
+    return [
+    `/api/lukas/telefon/anrufe/${id}/live`
+    ] as const;
+    }
+
+
+export const getGetTelefonLiveAudioQueryOptions = <TData = Awaited<ReturnType<typeof getTelefonLiveAudio>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTelefonLiveAudio>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTelefonLiveAudioQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTelefonLiveAudio>>> = ({ signal }) => getTelefonLiveAudio(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTelefonLiveAudio>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetTelefonLiveAudioQueryResult = NonNullable<Awaited<ReturnType<typeof getTelefonLiveAudio>>>
+export type GetTelefonLiveAudioQueryError = ErrorType<void>
+
+
+/**
+ * @summary Beide Seiten eines laufenden Telefonats live hören
+ */
+
+export function useGetTelefonLiveAudio<TData = Awaited<ReturnType<typeof getTelefonLiveAudio>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTelefonLiveAudio>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetTelefonLiveAudioQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetTelefonAufnahmeUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/telefon/anrufe/${id}/aufnahme`
+}
+
+/**
+ * Benötigt den privaten Dashboard-Bearer-Token. Erneuert den Telnyx-Medienlink und liefert die Audiodaten ohne öffentliche Anbieter-URL. Nur für Anrufe mit zuvor hinterlegter Aufnahmezustimmung.
+ * @summary Eine bestätigte Gesprächsaufzeichnung abrufen
+ */
+export const getTelefonAufnahme = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getGetTelefonAufnahmeUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTelefonAufnahmeQueryKey = (id: number,) => {
+    return [
+    `/api/lukas/telefon/anrufe/${id}/aufnahme`
+    ] as const;
+    }
+
+
+export const getGetTelefonAufnahmeQueryOptions = <TData = Awaited<ReturnType<typeof getTelefonAufnahme>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTelefonAufnahme>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTelefonAufnahmeQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTelefonAufnahme>>> = ({ signal }) => getTelefonAufnahme(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTelefonAufnahme>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetTelefonAufnahmeQueryResult = NonNullable<Awaited<ReturnType<typeof getTelefonAufnahme>>>
+export type GetTelefonAufnahmeQueryError = ErrorType<void>
+
+
+/**
+ * @summary Eine bestätigte Gesprächsaufzeichnung abrufen
+ */
+
+export function useGetTelefonAufnahme<TData = Awaited<ReturnType<typeof getTelefonAufnahme>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTelefonAufnahme>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetTelefonAufnahmeQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetTelnyxStatusUrl = () => {
+
+
+
+
+  return `/api/lukas/telefon/telnyx`
+}
+
+/**
+ * @summary Telnyx-Konfiguration und Rufnummerfreigabe prüfen
+ */
+export const getTelnyxStatus = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetTelnyxStatus200> => {
+
+  return customFetch<GetTelnyxStatus200>(getGetTelnyxStatusUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTelnyxStatusQueryKey = () => {
+    return [
+    `/api/lukas/telefon/telnyx`
+    ] as const;
+    }
+
+
+export const getGetTelnyxStatusQueryOptions = <TData = Awaited<ReturnType<typeof getTelnyxStatus>>, TError = ErrorType<void | GetTelnyxStatus502>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTelnyxStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTelnyxStatusQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTelnyxStatus>>> = ({ signal }) => getTelnyxStatus({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTelnyxStatus>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetTelnyxStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getTelnyxStatus>>>
+export type GetTelnyxStatusQueryError = ErrorType<void | GetTelnyxStatus502>
+
+
+/**
+ * @summary Telnyx-Konfiguration und Rufnummerfreigabe prüfen
+ */
+
+export function useGetTelnyxStatus<TData = Awaited<ReturnType<typeof getTelnyxStatus>>, TError = ErrorType<void | GetTelnyxStatus502>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTelnyxStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetTelnyxStatusQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getHealthCheckUrl = () => {
 
@@ -1299,6 +4160,83 @@ export function useGetLukasDashboard<TData = Awaited<ReturnType<typeof getLukasD
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetLukasDashboardQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getExportBrainEntryPdfUrl = (id: string,) => {
+
+
+
+
+  return `/api/lukas/gehirn/export/${id}`
+}
+
+/**
+ * @summary Export one brain topic with its connected context as PDF
+ */
+export const exportBrainEntryPdf = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getExportBrainEntryPdfUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportBrainEntryPdfQueryKey = (id: string,) => {
+    return [
+    `/api/lukas/gehirn/export/${id}`
+    ] as const;
+    }
+
+
+export const getExportBrainEntryPdfQueryOptions = <TData = Awaited<ReturnType<typeof exportBrainEntryPdf>>, TError = ErrorType<void>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportBrainEntryPdf>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportBrainEntryPdfQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportBrainEntryPdf>>> = ({ signal }) => exportBrainEntryPdf(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportBrainEntryPdf>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ExportBrainEntryPdfQueryResult = NonNullable<Awaited<ReturnType<typeof exportBrainEntryPdf>>>
+export type ExportBrainEntryPdfQueryError = ErrorType<void>
+
+
+/**
+ * @summary Export one brain topic with its connected context as PDF
+ */
+
+export function useExportBrainEntryPdf<TData = Awaited<ReturnType<typeof exportBrainEntryPdf>>, TError = ErrorType<void>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportBrainEntryPdf>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getExportBrainEntryPdfQueryOptions(id,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -3139,6 +6077,97 @@ export const useSendAnthropicMessage = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getSendAnthropicMessageMutationOptions(options));
+    }
+
+export const getRateAnthropicMessageUrl = (id: number,
+    messageId: number,) => {
+
+
+
+
+  return `/api/anthropic/conversations/${id}/messages/${messageId}/feedback`
+}
+
+/**
+ * @summary Rate one of Lukas' answers (thumbs up/down with optional note)
+ */
+export const rateAnthropicMessage = async (id: number,
+    messageId: number,
+    rateAnthropicMessageBody: RateAnthropicMessageBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getRateAnthropicMessageUrl(id,messageId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(rateAnthropicMessageBody)
+  }
+);}
+
+
+
+
+
+export const getRateAnthropicMessageMutationKey = () => ['rateAnthropicMessage'] as const;
+
+export const getRateAnthropicMessageMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rateAnthropicMessage>>, TError,RateAnthropicMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof rateAnthropicMessage>>, TError,RateAnthropicMessageMutationVariables, TContext> => {
+
+const mutationKey = getRateAnthropicMessageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof rateAnthropicMessage>>, RateAnthropicMessageMutationVariables> = (props) => {
+          const {id,messageId,data} = props ?? {};
+
+          return  rateAnthropicMessage(id,messageId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RateAnthropicMessageMutationResult = NonNullable<Awaited<ReturnType<typeof rateAnthropicMessage>>>
+    export type RateAnthropicMessageMutationBody = BodyType<RateAnthropicMessageBody>
+    export type RateAnthropicMessageMutationError = ErrorType<void>
+    export type RateAnthropicMessageMutationVariables = {id: number;messageId: number;data: BodyType<RateAnthropicMessageBody>}
+
+    /**
+ * @summary Rate one of Lukas' answers (thumbs up/down with optional note)
+ */
+export const useRateAnthropicMessage = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rateAnthropicMessage>>, TError,RateAnthropicMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof rateAnthropicMessage>>,
+        TError,
+        RateAnthropicMessageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRateAnthropicMessageMutationOptions(options));
     }
 
 export const getListTradesUrl = (params?: ListTradesParams,) => {

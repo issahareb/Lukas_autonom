@@ -10,7 +10,13 @@ Environment:
   LUKAS_NODE_BIN     node binary (default: node)
   LUKAS_MODEL_CODE   model spec, e.g. openai:gpt-6.1-sol or local:deepseek/deepseek-v4.1-flash
                      (local: = any OpenAI-compatible endpoint via LUKAS_LOCAL_BASE_URL / LUKAS_LOCAL_API_KEY)
+  LUKAS_CONTAINER_NETZ  "1" gives the task container network access (default: none)
 The --model argument of run_infer.py, if it contains ':', overrides LUKAS_MODEL_CODE.
+
+Network: the model is called from the host, so the task container needs no
+network at all. With the bench's netlock off (SWE_NETWORK_WHITELIST=off) the
+container is started with --network none - stricter than the leaderboard
+runs, whose agents could reach exactly one host (openrouter.ai).
 """
 import json
 import logging
@@ -38,6 +44,12 @@ class LukasAdapter(BaseClawAdapter):
         if not self.coder.exists():
             raise FileNotFoundError(f"lukas-coder.mjs not found: {self.coder} (set LUKAS_CODER)")
         self.node = os.environ.get("LUKAS_NODE_BIN", "node")
+
+    def container_run_args(self, instance_id: str) -> list[str]:
+        whitelist = os.environ.get("SWE_NETWORK_WHITELIST", "openrouter.ai").strip().lower()
+        if whitelist in ("", "off") and os.environ.get("LUKAS_CONTAINER_NETZ") != "1":
+            return ["--network", "none"]
+        return []
 
     def send_task(
         self,

@@ -51,7 +51,8 @@ export default defineConfig({
       workspace: apiZodSrc,
       client: "zod",
       target: "generated",
-      schemas: { path: "generated/types", type: "typescript" },
+      // Only zod schemas here: TypeScript types under the same names collided
+      // with them in the barrel export. Frontend types come from api-client-react.
       mode: "split",
       clean: true,
       prettier: true,
