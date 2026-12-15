@@ -103,3 +103,13 @@ Instanz) und der Bericht des offiziellen Harness im Arbeitsverzeichnis.
 - `pipeline-probe.mjs` auf `django__django-11790` über `lauf.sh`: Patch
   eingesammelt, offizielle Auswertung **resolved (1/1)**. Das beweist nur die
   Verkabelung, nicht Lukas' Lösungsfähigkeit.
+
+## Ergebnisse
+
+| Lauf | Gelöst | Tokens (frisch / Cache / Ausgabe) | Details |
+|---|---|---|---|
+| Eigene Aufgaben | **7 / 7** | 32.876 / 78.663 / 7.532 | `eigene/ergebnis.md` |
+| Claw-SWE-Bench `lukas-mini10-1` (Verified, 5 Django + 5 Sphinx) | **7 / 10** | 181.245 / 537.512 / 16.037 | `claw/ergebnisse/lukas-mini10-1.md` |
+
+Beide mit Lukas' Standard-Code-Route, ausgewertet mit versteckten Tests bzw. dem
+offiziellen SWE-bench-Harness. Zehn Instanzen sind eine kleine Stichprobe.

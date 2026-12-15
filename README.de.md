@@ -282,8 +282,10 @@ eines mit bekannten Lücken.
   pro *erfolgreich erledigter* Aufgabe messen. Autonome Läufe und Telefon
   werden noch nicht abgenommen. Fürs Programmieren gibt es jetzt einen festen
   Katalog: 7 eigene Aufgaben mit versteckten Tests und einen Adapter für
-  Claw-SWE-Bench (`artifacts/api-server/bench/swe/`). Die Kette ist geprüft
-  (Gold-Patch → resolved); ein gewerteter Lauf mit echtem Modell steht aus.
+  Claw-SWE-Bench (`artifacts/api-server/bench/swe/`). Erste gewertete Läufe
+  (Standard-Code-Route): eigene Aufgaben 7/7, Claw-SWE-Bench-Stichprobe aus
+  `verified_mini_50` 7/10 laut offiziellem Harness. Zehn Instanzen sind wenig;
+  der Lauf über 50 Instanzen ist der nächste Schritt.
 
 **Fachlich**
 

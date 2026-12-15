@@ -278,8 +278,9 @@ one with known gaps.
   completed* task become measurable. Autonomous runs and phone calls are not
   accepted yet. For coding there is now a fixed catalogue: 7 own tasks with
   hidden tests and a Claw-SWE-Bench adapter (`artifacts/api-server/bench/swe/`).
-  The pipeline is verified (gold patch → resolved); a scored run with a real
-  model is still outstanding.
+  First scored runs (default code route): own tasks 7/7, Claw-SWE-Bench
+  10-instance sample from `verified_mini_50` 7/10 resolved by the official
+  harness. Ten instances are a small sample; the 50-instance run is next.
 
 **Functional**
 
