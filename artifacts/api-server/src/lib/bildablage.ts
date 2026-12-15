@@ -54,7 +54,8 @@ export function merkeBild(conversationId: number | undefined, quelle: string, ba
  * beim Klicken erzeugt hat und was Issa angehaengt hat — und Issas Foto beim
  * dritten Klick stillschweigend wegzuwerfen waere schlicht ein Fehler.
  */
-export const BILD_MARKE = "\u2009[Werkzeugbild]";
+import { BILD_MARKE } from "../../../../lib/lukas-core/src/modell/bild-marke";
+export { BILD_MARKE };
 
 /*
  * Alte Bildschirmfotos entwerten, bevor ein neues dazukommt.

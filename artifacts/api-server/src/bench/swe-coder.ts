@@ -203,6 +203,15 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
   let fehlrunden = 0;
   let ende = "max_turns";
   let ohneWerkzeug = 0;
+  /*
+   * Ausgabegrenze: Denkmodelle verbrauchen sie mitunter komplett mit
+   * Nachdenken und liefern dann weder Text noch Werkzeugaufruf. Das ist kein
+   * Aufgeben, sondern ein abgeschnittener Zug. Er zaehlt deshalb nicht als
+   * "ohne Werkzeug"; die Grenze wird verdoppelt (bis 65536) und das Modell
+   * aufgefordert, knapp zu denken und zu handeln.
+   */
+  let ausgabeGrenze = Number(process.env.LUKAS_SWE_MAX_OUTPUT ?? 32768);
+  let abgeschnitten = 0;
 
   for (runde = 0; runde < maxRunden; runde++) {
     if (Date.now() > deadline) { ende = "timeout"; break; }
@@ -223,7 +232,8 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
       try {
         r = await modell({
           quelle: "sonstige", cacheKey: `lukas-swe-${o.container}`, route, tools: WERKZEUGE, allowFallback: false,
-          messages: verdichteWerkzeugErgebnisse(convo), ...(fehlrunden >= 2 ? { effort: "high" as const } : {}),
+          messages: verdichteWerkzeugErgebnisse(convo), maxTokens: ausgabeGrenze,
+          ...(fehlrunden >= 2 && abgeschnitten === 0 ? { effort: "high" as const } : {}),
         });
         break;
       } catch (err) {
@@ -238,6 +248,13 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
     schleife.verbucht(r.usage);
     log({ runde, model: `${r.route.provider}:${r.route.model}`, text: r.content, calls: r.toolCalls, usage: r.usage });
 
+    if (r.toolCalls.length === 0 && !r.content && (r.usage?.raus ?? 0) >= ausgabeGrenze && abgeschnitten < 4) {
+      abgeschnitten++;
+      ausgabeGrenze = Math.min(65536, ausgabeGrenze * 2);
+      log({ runde, abgeschnitten, neueGrenze: ausgabeGrenze });
+      convo.push({ role: "user", content: "[system] Your previous reply hit the output limit while still reasoning, so nothing was sent. Keep your reasoning short and make one concrete tool call now." });
+      continue;
+    }
     if (r.toolCalls.length === 0) {
       convo.push({ role: "assistant", content: r.content || "" });
       if (++ohneWerkzeug >= 3) { ende = "no_tool_calls"; break; }
@@ -245,6 +262,7 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
       continue;
     }
     ohneWerkzeug = 0;
+    abgeschnitten = 0;
     convo.push({
       role: "assistant", content: r.content || null,
       tool_calls: r.toolCalls.map((tc) => ({ id: tc.id, type: "function" as const, function: { name: tc.name, arguments: tc.arguments } })),

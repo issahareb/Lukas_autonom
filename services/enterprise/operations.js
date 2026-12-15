@@ -1,0 +1,227 @@
+async function openOperations() {
+  const box = $("maintenance");
+  box.replaceChildren();
+  const { latest, flows, system: s } = await api("/api/operations");
+  const grid = add(box, "div", undefined, "grid");
+  entry(grid, "Agent Runtime", s.runtime + " · " + s.release);
+  entry(grid, "PostgreSQL", s.postgres);
+  entry(grid, "Microsoft Teams", s.teams);
+  entry(
+    grid,
+    "KI-Modelle",
+    s.models.map((m) => m.split(":").pop()).join(" · "),
+  );
+  add(box, "h3", "Systemassistent");
+  add(
+    box,
+    "p",
+    "Nur lesend · Eigene Messwerte der letzten 24 Stunden · Eine Anfrage pro Diagnose",
+    "small",
+  );
+  const question = add(box, "textarea");
+  question.placeholder = "Wie hoch war mein Tokenverbrauch?";
+  question.maxLength = 1200;
+  const row = add(box, "div", undefined, "row");
+  for (const [name, q] of [
+    ["Verbrauch", "Welche Agenten verbrauchen die meisten Tokens?"],
+    ["Verbindungen", "Warum funktioniert meine Teams-Anbindung nicht?"],
+    ["Modelle", "Wie wechsle ich das Modell?"],
+  ])
+    button(
+      row,
+      name,
+      () => {
+        question.value = q;
+      },
+      true,
+    );
+  const answer = add(box, "p");
+  answer.setAttribute("role", "status");
+  button(box, "System prüfen", async () => {
+    answer.textContent = "Analysiere …";
+    try {
+      const r = await api("/api/diagnose", { query: question.value });
+      answer.textContent = r.model + " · " + r.answer;
+    } catch (e) {
+      answer.textContent = e.message;
+    }
+  });
+  if (s.restart)
+    button(
+      box,
+      "Runtime neu starten",
+      async () => {
+        const { nonce } = await api("/api/restart", { preview: true });
+        if (
+          !confirm(
+            "Runtime jetzt neu starten? Die Demo ist kurz nicht erreichbar. Laufende Aufträge verhindern den Neustart.",
+          )
+        )
+          return;
+        await api("/api/restart", { nonce });
+        answer.textContent = "Neustart freigegeben …";
+        for (let i = 0; i < 30; i++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          if (
+            await api("/api/operations").then(
+              () => true,
+              () => false,
+            )
+          ) {
+            answer.textContent = "Runtime wieder erreichbar.";
+            return;
+          }
+        }
+        answer.textContent = "Neustart noch nicht bestätigt.";
+      },
+      true,
+    );
+  const builder = $("flowBuilder");
+  empty(builder);
+  add(builder, "h3", "Workflow-Builder");
+  add(
+    builder,
+    "p",
+    "Wähle zwei bis vier Agenten. Jeder erhält die vorherigen Ergebnisse. Jeder Schritt und die unabhängige Prüfung zählen je als Auftrag. Die ausgewählten Modelle erhalten die bisherigen Beiträge. Ein anderes enthaltenes OpenAI-Modell erhält für die Prüfung Auftrag, Antworten und Quellenbelege.",
+    "small",
+  );
+  const name = add(builder, "input");
+  name.maxLength = 60;
+  name.placeholder = "Name des Ablaufs";
+  const choices = add(builder, "div", undefined, "row");
+  const sequence = add(builder, "div", undefined, "list");
+  let members = [];
+  const draw = () => {
+    empty(sequence);
+    empty(choices);
+    for (const a of state.agents.filter(
+      (a) => connected(a.id) && !members.includes(a.id),
+    )) {
+      button(
+        choices,
+        "+ " + a.title,
+        () => {
+          members.push(a.id);
+          draw();
+        },
+        true,
+      ).disabled = members.length >= 4;
+    }
+    members.forEach((k, i) => {
+      const item = add(sequence, "div", undefined, "entry row");
+      add(item, "strong", i + 1 + " · " + title(k));
+      if (i)
+        button(
+          item,
+          "Nach oben",
+          () => {
+            [members[i - 1], members[i]] = [k, members[i - 1]];
+            draw();
+          },
+          true,
+        );
+      button(
+        item,
+        "Entfernen",
+        () => {
+          members.splice(i, 1);
+          draw();
+        },
+        true,
+      );
+    });
+  };
+  draw();
+  const query = add(builder, "textarea");
+  query.placeholder = "Auftrag für diesen Durchlauf";
+  query.maxLength = 2000;
+  const actions = add(builder, "div", undefined, "row");
+  const output = add(builder, "div", undefined, "entry");
+  output.setAttribute("role", "status");
+  output.hidden = true;
+  async function watch(r) {
+    output.hidden = false;
+    for (let i = 0; i < 240 && ["pending", "busy"].includes(r.state); i++) {
+      output.textContent =
+        "Abgeschlossen · " +
+        (r.step || 0) +
+        " Schritte. " +
+        (r.total === r.step ? "Ergebnis wird geprüft …" : "Agenten arbeiten …");
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      if (!output.isConnected || !token) return;
+      r = await api("/api/flows", { action: "status", id: r.id });
+    }
+    output.textContent = r.answer
+      ? "Geprüft mit " + r.reviewer + "\n\n" + r.answer
+      : r.error || "Noch in Bearbeitung. Öffne den Bereich später erneut.";
+  }
+  if (latest)
+    void watch(latest).catch((e) => {
+      output.textContent = e.message;
+    });
+  const saved = add(builder, "div", undefined, "list");
+  const save = async () => {
+    const n = name.value.trim();
+    const old = flows.find((f) => f.name === n);
+    if (
+      old &&
+      old.members.join() !== members.join() &&
+      !confirm("Gespeicherten Ablauf überschreiben?")
+    )
+      return;
+    const selection = members.slice();
+    await api("/api/flows", { action: "save", name: n, members: selection });
+    if (old) old.members = selection;
+    else flows.push({ name: n, members: selection });
+    list();
+    return n;
+  };
+  button(actions, "Speichern", save, true);
+  button(actions, "Speichern & starten", async () => {
+    if (!query.value.trim()) throw Error("Bitte Auftrag eingeben.");
+    const n = await save();
+    if (!n) return;
+    output.hidden = false;
+    output.textContent = "Agenten arbeiten …";
+    try {
+      const r = await api("/api/flows", {
+        action: "run",
+        name: n,
+        query: query.value,
+      });
+      await watch(r);
+      await load();
+    } catch (e) {
+      output.textContent = e.message;
+    }
+  });
+  function list() {
+    empty(saved);
+    for (const f of flows) {
+      const d = entry(saved, f.name, f.members.map(title).join(" → "));
+      button(
+        d,
+        "Laden",
+        () => {
+          name.value = f.name;
+          members = f.members.slice();
+          draw();
+        },
+        true,
+      );
+      button(
+        d,
+        "Löschen",
+        async () => {
+          if (confirm("Ablauf löschen?")) {
+            await api("/api/flows", { action: "delete", name: f.name });
+            flows.splice(flows.indexOf(f), 1);
+            list();
+          }
+        },
+        true,
+      );
+    }
+  }
+  list();
+}

@@ -29,7 +29,7 @@ import { build } from "esbuild";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-const quelle = readFileSync("src/lib/ai/model-client.ts", "utf8");
+const quelle = readFileSync("../../lib/lukas-core/src/modell/model-client.ts", "utf8");
 
 let fehler = 0;
 const pruefe = (bedingung, text) => {
