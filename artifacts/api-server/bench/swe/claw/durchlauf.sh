@@ -12,7 +12,7 @@
 #
 # Environment (defaults in brackets):
 #   LAUF50 [lukas-ds-mini50-1]   LAUF300 [lukas-ds-ml300-1]   NAME [lukas-ds-350-1]
-#   STAPEL50 [10]  STAPEL300 [6]  CLAW_WORKERS [2]  DURCHGAENGE [3]
+#   STAPEL50 [10]  STAPEL300 [6]  CLAW_WORKERS [2]  EVAL_WORKERS [=CLAW_WORKERS]  DURCHGAENGE [3]
 #   MODELL [local:deepseek/deepseek-v4.1-flash]  MAX_TURNS [300]
 #   MIN_FREI_GB [12]
 set -uo pipefail
@@ -25,6 +25,7 @@ NAME="${NAME:-lukas-ds-350-1}"
 MODELL="${MODELL:-local:deepseek/deepseek-v4.1-flash}"
 DURCHGAENGE="${DURCHGAENGE:-3}"
 export CLAW_WORKERS="${CLAW_WORKERS:-2}"
+export EVAL_WORKERS="${EVAL_WORKERS:-$CLAW_WORKERS}"
 export LUKAS_LOCAL_BASE_URL="${LUKAS_LOCAL_BASE_URL:-https://openrouter.ai/api/v1}"
 export LUKAS_LOCAL_API_KEY="${LUKAS_LOCAL_API_KEY:-proxy-injected}"
 L50="$CLAW_BENCH/config/verified_mini_50.txt"
