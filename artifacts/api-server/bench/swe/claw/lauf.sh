@@ -26,6 +26,11 @@
 set -euo pipefail
 RUN_ID="${1:?run_id}"
 HIER="$(cd "$(dirname "$0")" && pwd)"
+# A run that is computed on another machine is skipped here when
+# $CLAW_BENCH/../anderswo/<run_id> exists (e.g. the 300 split across servers).
+if [ -e "${CLAW_BENCH:-/home/user/bench/claw-swe-bench}/../anderswo/$RUN_ID" ]; then
+  echo "=== $RUN_ID laeuft auf einem anderen Rechner, hier uebersprungen"; exit 0
+fi
 INSTANZEN="${2:-$HIER/mini10.txt}"
 shift $(( $# >= 2 ? 2 : 1 ))
 CLAW_BENCH="${CLAW_BENCH:-/home/user/bench/claw-swe-bench}"
