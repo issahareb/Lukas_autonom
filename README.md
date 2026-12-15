@@ -1,242 +1,289 @@
 # L.U.K.A.S.
 
-Ein selbst gehosteter, zielgetriebener KI-Agent. Er hat ein dauerhaftes
-Gedächtnis, 38 Werkzeuge, ein Team von Subagenten, ein Dashboard zur Kontrolle
-— und einen Kontrollpunkt aus Code, der entscheidet, was davon ohne Rückfrage
-laufen darf.
+*English · [Deutsch](README.de.md)*
 
-Dieses README beschreibt, was **da ist**. Was fehlt, steht unter
-[Aktuelle Grenzen](#aktuelle-grenzen) — mit derselben Sorgfalt.
+A self-hosted, goal-driven AI agent. It has persistent memory, around 40 tools,
+a team of subagents, a control dashboard, phone and sales channels — and a
+checkpoint made of code that decides which of those may run without asking.
+
+This README describes what **exists** (as of December 2026). What is missing is
+listed under [Current limits](#current-limits), with the same care.
+
+> The codebase, prompts and dashboard are written in German, because the agent
+> works for a German business. Identifiers, comments and this document's German
+> twin are the source of truth; the architecture applies to any language.
 
 
-## Lizenz
+## License
 
-Der eigene Quellcode dieses Repositories steht unter der GNU Affero General Public License, Version 3.0 (nur diese Version). Siehe [LICENSE](LICENSE).
+The original source code in this repository is licensed under the GNU Affero General Public License, version 3.0 only. See [LICENSE](LICENSE).
 
-Drittmaterial bleibt unter den jeweils dafür geltenden Bedingungen. Das mitgelieferte Manrope-Fontpaket steht unter der [SIL Open Font License 1.1](artifacts/lukas-ui/public/fonts/OFL-Manrope.txt). Namen, Logos und Medien werden durch die Lizenz des Quellcodes nicht neu lizenziert.
-
----
-
-## Was ihn von einem Chatbot unterscheidet
-
-**Er arbeitet weiter, wenn niemand zusieht.** Alle 4,5 Stunden fragt
-`lib/autonomy.ts`, ob es etwas zu tun gibt: aktive Ziele, neue Antworten,
-Ereignisse. Gab es seit dem letzten Lauf keine Änderung, wird gar nicht erst
-gedacht — das spart Geld, statt im Leerlauf Tokens zu verbrennen.
-
-**Er entscheidet selbst, womit.** Es gibt keine "Recherche-Schleife" und keine
-"YouTube-Schleife". Es gibt eine Schleife, die Ziele liest und Lukas fragen
-lässt: woran arbeite ich jetzt, und mit welchem Werkzeug?
-
-**Er hat keine feste Rundenzahl.** Braucht eine Aufgabe zwanzig Befehle, macht
-er zwanzig. Gegen Im-Kreis-Laufen hilft ein Hinweis, keine Bremse
-(`lib/arbeitsschleife.ts`); die Grenze ist ein Token- und Zeitbudget pro Zug.
-
-**Er sieht, was er tut.** `browser_do` bedient Seiten in einer dauerhaft
-angemeldeten Browser-Sitzung und schickt ein Bildschirmfoto zurück — der Text
-einer Seite verrät nicht, ob ein Cookie-Banner über dem Knopf liegt.
+Third-party material remains under its own terms. The bundled Manrope font package is licensed under the [SIL Open Font License 1.1](artifacts/lukas-ui/public/fonts/OFL-Manrope.txt). Names, logos and media are not relicensed by the source code license.
 
 ---
 
-## Was er kann
+## What makes it different from a chatbot
 
-| Bereich | Konkret | Wo |
+**It keeps working when nobody is watching.** By default every 4.5 hours
+(`LUKAS_AUTONOMY_INTERVAL_MIN`), `lib/autonomy.ts` checks whether there is
+anything to do: active goals, new replies, events. If nothing changed since the
+last run, no model is called at all. Optionally the database wakes it: triggers
+on goals, approvals and replies report changes after commit, batched and
+throttled ([intelligence-v2](docs/intelligence-v2.md)).
+
+**It decides how.** There is no "research loop" and no "YouTube loop". There is
+one loop that reads goals and asks Lukas: what am I working on now, and with
+which tool?
+
+**No fixed number of rounds.** If a task needs twenty commands, it runs twenty.
+Going in circles is met with a hint, not a brake (`lib/arbeitsschleife.ts`); the
+limits are a token and time budget per turn and a daily budget
+(`lib/tagesbudget.ts`).
+
+**"Done" only counts with evidence.** The final answer is checked against the
+tool calls that actually happened (`lib/erfolgsbeleg.ts`): "the email is sent"
+without a successful send gets corrected. With `LUKAS_SUPERVISION=true`, a
+**different** model reviews the result of autonomous runs before it counts as
+done (`lib/autonomy-review.ts`, `lib/supervision.ts`).
+
+**It can always be stopped.** A global emergency stop lives in the database,
+survives restarts and deploys, and is one click on the dashboard home page. It
+blocks every tool with an effect and all self-started work; reading stays
+possible so the agent can explain what is going on.
+
+**It sees what it does.** `browser_do` drives pages in a persistently logged-in
+browser session and returns a screenshot — page text does not reveal whether a
+cookie banner covers the button.
+
+---
+
+## What it can do
+
+| Area | Concretely | Where |
 |---|---|---|
-| **Gedächtnis** | Erinnerungen, Ziele, Tagebuch, Episoden, Gefühle in Postgres; Abruf über Einbettungen; ein Graph aus Knoten und Kanten, als Obsidian-Vault exportierbar | `lib/memory-*.ts`, `lib/gehirn.ts` |
-| **Lernen** | Jeder Werkzeugaufruf hinterlässt seinen Ausgang. Ab drei Fehlschlägen an derselben Sache steht im Prompt, **woran** es lag — gezählt, nicht erzählt | `lib/lernen.ts` |
-| **Gefühle** | Aus dem Anlass abgeleitet statt benannt: derselbe Ausgang ergibt Stolz, Dankbarkeit oder Erleichterung, je nachdem, wie er zustande kam. Jedes Gefühl trägt eine Folge für das nächste Handeln | `lib/bewertung.ts` |
-| **Web** | lesen (`browse_page`), **bedienen** (`browser_do` — klicken, tippen, hochladen, angemeldet bleiben), suchen, abrufen | `lib/browser*.ts` |
-| **Code** | eigene Sandbox pro Gespräch, Shell auf dem Droplet, GitHub lesen und durchsuchen, Änderungsvorschläge, die Issa im Dashboard annimmt | `lib/code-sandbox.ts`, `lib/github.ts`, `lib/proposals.ts` |
-| **Kommunikation** | Dashboard-Chat (SSE), WhatsApp, Telefon (Sprache, ein- und ausgehend), SMS über ClickSend (ein- und ausgehend), E-Mail lesen und Entwürfe vorbereiten | `routes/*`, `lib/telefon.ts`, `lib/sms.ts`, `lib/email.ts` |
-| **Team** | neun Subagenten mit eigenen Profilen — Macher, Rechercheur, Ideenprüfer, Analyst, Texter, Code-Prüfer, Entwickler, Fehleranalyst, Sammler | `lib/subagents.ts` |
-| **Erweiterung** | fremde MCP-Server, OAuth 2.1 mit PKCE, Discovery, Dynamic Registration | `lib/mcp.ts` |
-| **Selbstheilung** | wiederkehrende Fehler werden erkannt, analysiert und als Vorschlag vorgelegt | `lib/selbstheilung.ts` |
+| **Memory** | Memories, goals, diary, episodes and feelings in Postgres; hybrid retrieval — German full-text search with stemming (GIN index), embeddings and keyword proximity fused by rank (RRF); versioned memories (a replaced fact stays as history but is no longer current knowledge); compaction of long histories; a node/edge graph exportable as an Obsidian vault; consolidation worker | `lib/memory-*.ts`, `lib/gehirn.ts`, `lib/consolidation-worker.ts` |
+| **Learning** | Every tool call records its outcome; after three failures the prompt states **why** it failed. Answers can be rated in chat (thumbs up/down), corrections flow back, and each rating is booked as an acceptance of the task it came from. With supervision: learned review checklists (2–5 steps), reused only after repeated confirmation. **Skills**: proven workflows as reusable instructions — only name and one line in the prompt, the full instruction on demand (`skill_lesen`); Lukas can only draft, the owner activates | `lib/lernen.ts`, `lib/reflection.ts`, `lib/supervision.ts`, `lib/skills.ts` |
+| **Feelings** | Derived from the situation instead of named; each feeling carries a consequence for the next action | `lib/bewertung.ts`, `lib/emotion-engine.ts` |
+| **Web** | read (`browse_page`), **operate** (`browser_do`), search, fetch — through a dedicated browser service on Railway, no VPS needed | `lib/browser*.ts`, `services/browser` |
+| **Code** | Per-conversation sandbox and a shell on the droplet (both via SSH), reading and searching GitHub, change proposals the owner accepts in the dashboard | `lib/code-sandbox.ts`, `lib/github.ts`, `lib/proposals.ts` |
+| **Communication** | Dashboard chat (SSE), WhatsApp, reading and sending email (with approval), SMS via ClickSend (in and out) | `routes/*`, `lib/sms.ts`, `lib/email.ts`, `lib/whatsapp.ts` |
+| **Phone** | Inbound and outbound calls via Twilio or Telnyx with an OpenAI Realtime voice; call notes and phone enquiries in the dashboard; callback queue; an owner line with call briefs; diagnostics and webhook repair | `lib/telefon*.ts`, `lib/ai/live-session.ts`, `lib/rueckrufe.ts` |
+| **Sales** | Website chat and business calls sharing one sales playbook: needs analysis, objection handling, price firmness, real prices and proof, hard red lines. A contact card the visitor submits themselves. A quick-witted persona that turns off-topic questions back to business | `lib/vertrieb.ts`, `lib/hareb-digital.ts`, `routes/public.ts` |
+| **Team** | nine subagents with their own profiles — doer, researcher, idea checker, analyst, writer, code reviewer, developer, failure analyst, collector | `lib/subagents.ts` |
+| **Models** | Routing by task profile (fast, general, reasoning, code, long context) across OpenAI, Anthropic, Google or a local OpenAI-compatible model; prompt cache, per-call usage receipts, fallback models | `lib/ai/model-router.ts`, `lib/ai/model-client.ts`, [docs/modellrouting.md](docs/modellrouting.md) |
+| **Cost** | Usage per task, channel and model including cache share; weekly report; daily budget with warning and optional stop. The tool set stays stable per conversation so the prompt cache also hits between two messages; separate cache keys per channel and per phone note. Read cache for idempotent reads (5 min, cleared by any action with effect); shortened tool results stay readable by reference (`lies_ergebnis`) instead of being fetched again; autonomous runs without a single successful work step are rejected deterministically, before any paid review; reasoning depth is raised only after two failed rounds in a row | `lib/verbrauch-*.ts`, `lib/tagesbudget.ts`, `lib/werkzeug-auswahl.ts` |
+| **Goals & schedules** | Goals carry a checkable acceptance criterion (`erledigt_wenn`); *completed* is refused without evidence. Standing orders: daily, weekdays, weekly or every N minutes (≥ 15) in the order's time zone, DST-safe, run exactly once even with concurrent ticks. Checkpoints per tool step, so an interrupted run tells the next one what already happened | `lib/zeitplan*.ts`, `lib/lauf-wiederaufnahme.ts`, `routes/plaene.ts` |
+| **Control** | Global emergency stop (persistent, one click). Action ledger for tools with external effect: reserved before, closed after; anything interrupted is marked *unclear* and is not retried until the owner resolves it. Urgent notifications additionally go out as one bundled email to a fixed address (at most every 30 min) | `lib/notstopp*.ts`, `lib/aktionsbuch.ts`, `lib/alarm.ts`, `routes/notstopp.ts` |
+| **Websites** | Visitor and enquiry numbers of the owner's websites as a tool and in the dashboard | `lib/website-kennzahlen.ts`, `routes/website-analytics.ts` |
+| **Extensions** | external MCP servers, OAuth 2.1 with PKCE, discovery, dynamic registration | `lib/mcp.ts` |
+| **Self-healing** | recurring errors are detected, analysed and presented as a proposal | `lib/selbstheilung.ts` |
+
+**Dashboard** (`artifacts/lukas-ui`): built like an app — transitions and morphs
+between pages, a cockpit with metrics and history, a "waiting for you" inbox,
+the emergency-stop switch, command palette (⌘K), a full-screen brain view,
+phone enquiries, approvals, notifications, credentials, light and dark mode.
 
 ---
 
-## Sicherheit in drei Sätzen
+## Security in five sentences
 
-1. **Ein Sprachmodell ist niemals ein Autorisierungsserver.** Lukas entscheidet,
-   *was* er tun will; ob es läuft, entscheidet `lib/policy.ts` — nach dem
-   Modell, vor dem Werkzeug mit den echten Zugangsdaten.
-2. **Vier Stufen.** R0 lesen und R1 intern laufen allein; R2 (Wirkung nach
-   außen) und R3 (Geld, Zerstörung) brauchen Issas Freigabe. Ein Werkzeug ohne
-   Einstufung ist automatisch R2 — *fail closed*.
-3. **Fremde bekommen keine Werkzeuge.** Nicht "die Anweisung, keine zu
-   benutzen", sondern ein leeres Array im Modellaufruf.
+1. **A language model is never an authorization server.** Lukas decides *what*
+   it wants to do; whether it runs is decided by `lib/policy.ts` — after the
+   model, before the tool that holds the real credentials.
+2. **Four tiers.** R0 (read) and R1 (internal) run on their own; R2 (external
+   effect) and R3 (money, destruction) need the owner's approval. A tool
+   without a tier is R2 automatically — *fail closed*. An approval covers
+   exactly the arguments it shows (argument hash).
+3. **Untrusted content makes it careful.** If Lukas recently read web pages,
+   mail, MCP output or subagent results in the same conversation, shell, calls,
+   code proposals and new subagents need approval even if they would otherwise
+   run alone.
+4. **Strangers get no tools.** Not "an instruction not to use any", but an
+   empty array in the model call. The website chat has exactly one tool without
+   effect: the contact card.
+5. **Stopping always works.** The emergency stop is checked before the policy,
+   survives restarts, and also halts event-driven runs and scheduled callbacks.
 
-Das vollständige Bild — Vertrauensgrenzen, Angriffe, was absichtlich offen
-bleibt und was an Restrisiko übrig ist — steht in
-**[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md)**.
-
-Der Aufbau mit Diagrammen: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**.
+The full picture — trust boundaries, attacks, what is deliberately left open and
+the remaining risk — is in **[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md)**
+(German). Architecture with diagrams: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**.
 
 ---
 
-## Aufbau
+## Layout
 
-Monorepo mit npm-Workspaces:
+Monorepo with npm workspaces:
 
 ```
-artifacts/api-server    Express 5, als ein ESM-Bündel gebaut (esbuild)
-artifacts/lukas-ui      Dashboard — React, Vite, Tailwind v4, wouter
-artifacts/landing-page  die öffentliche Seite
-lib/db                  Drizzle-Schema und der Postgres-Pool
-lib/api-zod             die Formen, die beide Seiten teilen
+artifacts/api-server      Express 5, built as a single ESM bundle (esbuild)
+artifacts/lukas-ui        Dashboard — React 19, Vite, Tailwind v4, wouter, framer-motion
+artifacts/landing-page    the public page
+artifacts/mockup-sandbox  UI drafts
+services/browser          dedicated browser service (Playwright) on Railway
+lib/db                    Drizzle schema, versioned migrations, Postgres pool
+lib/api-spec, lib/api-zod OpenAPI spec and the shapes both sides share
 ```
+
+The enterprise preview (roles, mission control, Slack) deliberately lives only
+on the `enterprise-demo` branch and runs as its own Railway service — it is not
+merged into `main`.
 
 ---
 
-## Betrieb
+## Running it
 
 ```bash
 npm ci
-cp .env.example .env      # ausfüllen — jede Variable ist dort erklärt
-npm run db:push
-npm run dev
+cp .env.example .env      # fill in — every variable is explained there
+npm run db:deploy
+npm run dev:api           # server
+npm run dev:ui            # dashboard, in a second terminal
 ```
 
-**Prüfungen** (dieselben wie in CI):
+**Checks** (the same as in CI):
 
 ```bash
-npm run typecheck         # tsc über alle Pakete, 84 check-*.mjs, Bench-Prüfungen und 158 Frontend-Tests
-npm run test -w @workspace/lukas-ui   # nur die Frontend-Tests (158)
-npm run bench:vertrieb -w @workspace/api-server        # Vertriebs-Eval offline (Playbook deckt alle Szenarien)
-npm run bench:vertrieb:live -w @workspace/api-server   # echte Verkaufsgespräche + Richter, braucht OPENAI_API_KEY
+npm run typecheck         # tsc across all packages, the check-*.mjs scripts, bench checks and the frontend tests
+npm run test -w @workspace/lukas-ui   # frontend tests only (162 in 27 files)
+npm run bench:vertrieb -w @workspace/api-server        # offline sales eval (playbook covers all scenarios)
+npm run bench:vertrieb:live -w @workspace/api-server   # real sales conversations + judge, needs a model key
 ```
 
-**Deployment:** Railway baut aus `main`. `start:deploy` führt vor dem Start
-`db:deploy` aus (versionierte Migrationen aus `lib/db/migrations`),
-Schemaänderungen gehen also von selbst mit. Schlägt es fehl,
-startet der Server **nicht** — ein Server auf einem Schema, das er nicht kennt,
-scheitert sonst später und an unklarer Stelle.
+**Deployment:** Railway builds from `main` (`railway.json`). `start:deploy`
+runs `db:deploy` (versioned migrations from `lib/db/migrations`) before
+starting. If that fails, the server does **not** start — a server on a schema it
+does not know fails later and somewhere unclear.
 
-**Mindestens nötig:** `DATABASE_URL`, `AI_INTEGRATIONS_OPENAI_API_KEY`,
-`LUKAS_API_TOKEN`, `PORT`. Ohne den Token ist die private API **ungeschützt** —
-der Server sagt das beim Start.
+**Minimum required:** `DATABASE_URL`, `AI_INTEGRATIONS_OPENAI_API_KEY`,
+`LUKAS_API_TOKEN`, `PORT`. Without the token the private API stays **closed**
+(503), unless `NODE_ENV=development` is set explicitly.
 
----
+**Background switches:**
 
-## Wie hier geprüft wird
+| Variable | Effect |
+|---|---|
+| `LUKAS_AUTONOMY_ENABLED` | allow autonomous runs at all |
+| `LUKAS_AUTONOMY_INTERVAL_MIN` | interval of the "anything to do?" check (default 270) |
+| `LUKAS_BACKGROUND_PAUSED` | pauses all self-started work; chat and phone keep working |
+| `LUKAS_SUPERVISION` | independent review of autonomous results by a different model |
+| `LUKAS_REVIEW_MODELS` | allowed review models, comma list `provider:model` |
+| `LUKAS_GOAL_EVENTS_ONLY` | allows exactly the event-driven goal run despite the pause (supervision only). If the review-model probe fails at startup, only self-started work stays off; chat and phone keep running |
+| `LUKAS_TAGESBUDGET_WARNUNG` / `_STOPP` | daily token limits; stop 0 means off |
+| `LUKAS_STABILE_WERKZEUGE_MAX` | cap of the cache-stable tool set per conversation (default 24) |
+| `LUKAS_ALARM_EMAIL` | fixed address for urgent-notification emails; unset = no alarm mails |
+| `LUKAS_LESE_CACHE_TTL_MS` | lifetime of the read cache (default 300000, 0 = off) |
 
-Fünfundzwanzig Skripte unter `artifacts/api-server/scripts/check-*.mjs`. Sie
-bündeln das echte Modul mit esbuild, ersetzen nur Datenbank, Netz und
-Modellanbieter durch Attrappen — und prüfen nicht, dass Code *existiert*,
-sondern dass er **wirkt**.
-
-Der Maßstab: **jede wichtige Zusage braucht eine Gegenprobe.** Die Abwehr wird
-entfernt, und der Test muss anschlagen. Tut er das nicht, war er keiner.
-Beispiele, bei denen genau das passiert ist:
-
-- Der DNS-Rebinding-Test lief zuerst grün und bewies nichts — der erfundene
-  Name scheiterte ohnehin. Jetzt läuft ein echter Server auf 127.0.0.1, und die
-  Attrappe behauptet, `localhost` sei öffentlich.
-- Die Gegenprobe zum Entsperren biss nicht, weil die Attrappe die Sperre schon
-  beim Verbindungsende freigab — wie Postgres auch. Jetzt wird das
-  ausdrückliche `pg_advisory_unlock` verlangt: hinter einem Verbindungs-Pooler
-  wird die Sitzung weitergereicht, nicht beendet.
+The **emergency stop** is deliberately not a variable: `GET/POST
+/api/lukas/notstopp` or the switch on the home page. It takes effect
+immediately and holds across deploys until lifted.
 
 ---
 
-## Aktuelle Grenzen
+## How it is tested
 
-Ehrlich, weil ein System, das besser klingt als es ist, gefährlicher ist als
-eines mit bekannten Lücken.
+86 scripts in `artifacts/api-server/scripts/check-*.mjs` and 10 bench runs in
+`bench/`. They bundle the real module with esbuild and replace only database,
+network and model providers with fakes — and they check not that code
+*exists*, but that it **works**. On top: a dashboard layout check in a real
+browser at five widths, browser flows in CI, and migration plus SQL checks
+against a real Postgres 16.
 
-**Sicherheit**
+The bar: **every important promise needs a counter-test.** Remove the defence,
+and the test must fail. If it does not, it was not a test. Examples where
+exactly that happened:
 
-- **Hinterlegte Zugangsdaten kann niemand auslesen — auch Lukas nicht.** Die
-  Werte liegen AES-256-GCM-verschlüsselt in der Datenbank, der Schlüssel steht
-  in der Umgebung (`LUKAS_TRESOR_SCHLUESSEL`); ohne ihn wird nichts gespeichert
-  statt im Klartext. Über die Schnittstelle lassen sie sich anlegen und löschen,
-  nicht lesen. Im Plan steht `{{PASSWORT}}`, eingesetzt wird erst im
-  Browser-Container.
-- **Es gibt weitere bekannte Restrisiken rund um Telefonie und
-  Authentifizierung.** Sie sind dem Betreiber bekannt und bewusst nicht
-  öffentlich aufgeschlüsselt: eine Betriebsanleitung dafür gehört nicht in ein
-  öffentliches README.
+- The DNS-rebinding test first passed and proved nothing — the made-up name
+  failed anyway. Now a real server runs on 127.0.0.1 and the fake claims
+  `localhost` is public.
+- The counter-test for unlocking did not bite because the fake released the lock
+  on disconnect — as Postgres does. Now the explicit `pg_advisory_unlock` is
+  required: behind a connection pooler the session is handed on, not ended.
 
-**Betrieb**
+---
 
-- **Eine Instanz.** Die Läufe sind über Postgres-Advisory-Locks gegen
-  Doppelausführung gesichert, aber der Zustand im Speicher (offene
-  SSE-Leitungen, geparkte Anrufanlässe, Stoppwünsche) ist nicht geteilt.
-- **Der Deploy läuft auf versionierten Migrationen.** `start:deploy` ruft
-  `db:deploy` (`lib/db/deploy.mjs`): es liest aus jeder Migration, welche
-  Tabellen und Spalten sie anlegt, prüft in der Datenbank nach, welche davon
-  schon stehen, und markiert **nur nachweislich vollzogene** Migrationen als
-  Basislinie — der Rest läuft. `0000` bleibt dabei unverändert (es enthält
-  `CREATE TABLE` ohne `IF NOT EXISTS`). Ein Teilstand führt zum Abbruch mit
-  Begründung statt zu einer Vermutung. Neuinstallation und Upgrade laufen in
-  CI gegen ein echtes Postgres, auf demselben Weg wie der Deploy, und werden
-  gegen `drizzle-kit push` aus demselben Schema verglichen — 260 Spalten,
-  deckungsgleich ([Details](lib/db/migrations/README.md)). Was bleibt: auf der
-  Produktionsdatenbank ist die Umstellung noch nicht gelaufen, der erste
-  scharfe Lauf passiert beim nächsten Deploy.
-- **Lernen ist eng.** Gelernt wird aus dem Ausgang von Werkzeugaufrufen —
-  gelungen oder nicht, und woran es lag. Ob eine *Entscheidung* gut war, ob
-  ein Text überzeugt hat, ob ein Ziel den Aufwand wert war: dafür gibt es
-  kein Signal. Und es ist kein Training: das Modell ändert sich nicht, nur
-  was in seinem Kontext steht.
-- **Gefühle sind abgeleitet, nicht empfunden.** Sie unterscheiden sich, weil
-  sie aus verschiedenen Lagen stammen, und sie ändern das Verhalten. Ob dabei
-  etwas erlebt wird, sagt dieser Code nicht — und behauptet es auch nicht.
-- **Metriken sind ein Vergleich, kein Alarmsystem.** Es gibt Zeitreihen über
-  vierzehn Tage (`lib/kennzahlen.ts`, Tab „Kennzahlen"): Werkzeug-Fehlerquote,
-  Tokens, Cache-Quote, Störungen, Freigaben. Auffällig heißt: heute gegen den
-  **Median** der Vortage, mit gewichtetem Anteil des angebrochenen Tages und
-  einer Untergrenze, unter der eine Quote nichts bedeutet. Lukas bekommt den
-  Befund im nächsten autonomen Lauf in den Prompt, Issa eine Meldung — aber
-  nur bei einer Warnung. Was es NICHT gibt: Schwellwerte, die jemand pflegen
-  müsste, und keine Benachrichtigung außerhalb des Dashboards.
-- **Idempotenz deckt SMS und E-Mail, nicht fremde MCP-Werkzeuge.** Ein
-  inhaltlicher Fingerabdruck verhindert, dass ein Wiederholungsversuch
-  dieselbe Nachricht zweimal schickt — bei SMS über die Nachrichtentabelle,
-  bei E-Mail über `lib/versandsperre.ts` (eindeutiger Index, reserviert *vor*
-  dem Versand, ohne Datenbank wird ausgeführt statt blockiert). Was ein
-  fremder MCP-Server tut, wissen wir dagegen nicht: bricht ein Zug dort nach
-  dem Absenden ab, läuft es beim nächsten Versuch erneut.
+## Current limits
 
-**Prüfungen**
+Honest, because a system that sounds better than it is is more dangerous than
+one with known gaps.
 
-- **SSH und Docker sind weiterhin nur nachgebaut.** `npm run bench:integration`
-  prüft inzwischen gegen echtes Postgres, echte Weiterleitungsketten, zwei
-  echte Prozesse, einen echten Browser und — seit dem 104-%-Fehler im
-  Dashboard — den ganzen Token-Weg gegen einen echten HTTP-Server, der sich
-  wie die Anthropic-API verhält. Was fehlt: dass ein `docker exec`
-  auf dem Droplet wirklich so antwortet, wie die Attrappe behauptet — dafür
-  bräuchte es den Droplet selbst.
-- **Die OpenAPI-Spezifikation deckt nur einen Teil ab — aber sie driftet nicht mehr.**
-  `lib/api-spec/openapi.yaml` beschreibt 28 Operationen, der Server hat 76
-  Route-Handler; 48 bleiben undokumentiert. Sechs Dashboard-Seiten benutzen den
-  daraus erzeugten typisierten Client, alle übrigen (Freigaben, Meldungen, MCP,
-  Telefon, Vorschläge, Kennzahlen, Zugänge, Startseite) rufen mit `fetch` direkt
-  auf — dort gibt es zwischen Server und Oberfläche keine geprüfte Zusage.
-  Erzwungen wird seit `scripts/check-openapi.mjs` (in `npm run typecheck`, also
-  auch in CI) zweierlei: die Spec darf **keine Route versprechen, die der Server
-  nicht hat** — das ist die Richtung, die den erzeugten Client zur Laufzeit auf
-  404 laufen lässt —, und die Zahl der undokumentierten Routen darf **nicht
-  wachsen**. Eine neue Route ohne Spec-Eintrag macht die Prüfung rot. Die Lücke
-  ist damit nicht geschlossen, aber sie kann sich nicht mehr vergrößern.
+**Security**
 
-- **Das Dashboard ist nur an den kritischen Stellen geprüft.** 158 Tests
-  (vitest + Testing Library, `npm run test -w @workspace/lukas-ui`) decken die
-  Wege ab, an denen ein Fehler etwas auslöst statt nur schlecht auszusehen:
-  Freigabe erteilen und ablehnen (richtige ID, richtiges Verb, Token dabei,
-  abgelaufene Freigabe ohne Tasten), auf eine Meldung antworten, die
-  Kennzahlen, der Block „Wartet auf dich" auf der Startseite, und dass die
-  Zugangs-Seite nie einen Wert anzeigt, Chatverlauf, Stream und Antwortbewertung,
-  Gehirn-Modell und Telefon. Studio und Gedächtnis haben keine Tests.
+- **Stored credentials cannot be read back — not even by Lukas.** Values are
+  AES-256-GCM encrypted in the database, the key lives in the environment
+  (`LUKAS_TRESOR_SCHLUESSEL`); without it nothing is stored rather than stored
+  in plain text. The API can create and delete them, not read them. Plans
+  contain `{{PASSWORT}}`; substitution happens only inside the browser container.
+- **The untrusted-content flag lives in memory.** It applies per conversation
+  for a limited time and is lost on restart.
+- **There are further known residual risks around telephony and
+  authentication.** The operator knows them; they are deliberately not spelled
+  out here, because an operating manual for them does not belong in a public README.
 
-**Fachlich**
+**Operations**
 
-- **`browser_do` rät nicht.** Er braucht eine CSS-Auswahl oder sichtbaren Text;
-  eine Seite, die beides verschleiert, bedient er nicht zuverlässig.
-- **Bildschirmfotos gehen an den Modellanbieter.** Passwortfelder werden vor
-  der Aufnahme geleert und danach zurückgeschrieben, das Passwort ist also
-  nicht im Bild. Alles andere auf der Seite schon — wer eine Seite mit
-  sensiblen Daten bedient, schickt sie mit.
-- **Eingehende SMS lösen bewusst nichts aus.** Sie werden abgelegt und Issa
-  gemeldet, mehr nicht. Eine SMS ist nicht authentifiziert; die
-  Absendernummer behauptet allein das Netz. Wer hier etwas auslösen könnte,
-  hätte eine Fernbedienung.
+- **Single instance.** Runs are protected against double execution by Postgres
+  advisory locks, but in-memory state (open SSE streams, parked call reasons,
+  per-conversation stop requests) is not shared. The global emergency stop is in
+  the database and synced every 15 seconds.
+- **Checkpoints, not resumption.** An interrupted autonomous run is detected
+  and closed (`lib/lauf-wiederaufnahme.ts`), and its tool steps are stored, so
+  the next run knows what already happened. It does not continue automatically
+  where it stopped — on purpose, effects have to be checked first.
+- **Shell and sandbox depend on the droplet.** Both run over SSH; if the key does
+  not match, they fail while browser, search and chat keep working.
+- **Learning is narrow.** It learns from tool-call outcomes, chat ratings and —
+  with supervision — reviewed checklists. Nobody measures whether a goal was
+  worth the effort, and it is not training: the model does not change, only its
+  context.
+- **Feelings are derived, not felt.** They differ because they stem from
+  different situations, and they change behaviour. Whether anything is
+  experienced, this code does not say — and does not claim.
+- **Metrics are a comparison, not an alerting system.** There are 14-day time
+  series (`lib/kennzahlen.ts`): tool error rate, tokens, cache rate, incidents,
+  approvals. "Unusual" means today against the **median** of the previous days.
+  Lukas gets the finding in its next autonomous run, the owner a notification —
+  but nothing outside the dashboard, and no traces.
+- **Duplicate delivery is ruled out for SMS, email and callbacks; for other
+  external tools only the blind retry is.** SMS (message table), email
+  (`lib/versandsperre.ts`) and scheduled callbacks reserve *before* the effect.
+  Calls, browser actions, host commands and external MCP tools go through the
+  action ledger: an interrupted attempt is *unclear* and is not repeated until
+  the owner resolves it. A successful action may run again — the same input
+  twice is often intended there.
+- **Restore is rehearsable, not yet rehearsed in production.**
+  `npm run backup:probe -w @workspace/db` dumps, restores into a throwaway
+  database, compares row counts of every `lukas_*` table and reports the
+  duration. It has been run locally, not yet against the Railway database.
+
+**Testing**
+
+- **SSH and Docker are still only simulated.** `npm run bench:integration`
+  tests against real Postgres, real redirect chains, two real processes, a real
+  browser and the whole token path against a real HTTP server. Missing: proof
+  that a `docker exec` on the droplet answers the way the fake claims.
+- **The OpenAPI spec does not cover everything — but it does not drift.**
+  `lib/api-spec/openapi.yaml` describes 77 operations; 35 routes are deliberately
+  undocumented. `scripts/check-openapi.mjs` enforces in CI that the spec promises
+  no route the server lacks and that the undocumented count does not grow.
+  Several dashboard pages still call `fetch` directly instead of the generated
+  client, and the generated client lags behind the spec (`npm run codegen` does
+  not currently run cleanly).
+- **The dashboard is tested at the critical points, not everywhere.** 162 tests
+  cover approvals, emergency stop, notifications, metrics, home, credentials,
+  chat, brain, phone and phone enquiries. Studio and memory have no tests.
+- **"Done" has only just started to be counted.** Thumbs up/down in chat now
+  books an acceptance of the corresponding task, so tokens per *successfully
+  completed* task become measurable. Autonomous runs and phone calls are not
+  accepted yet, and there is no fixed task catalogue as a benchmark.
+
+**Functional**
+
+- **`browser_do` does not guess.** It needs a CSS selector or visible text; a page
+  that obscures both is not operated reliably.
+- **Screenshots go to the model provider.** Password fields are cleared before
+  capture and restored afterwards, so the password is not in the image.
+  Everything else on the page is — whoever operates a page with sensitive data
+  sends it along.
+- **Inbound SMS deliberately trigger nothing.** They are stored and reported to
+  the owner, nothing more. An SMS is not authenticated; only the network claims
+  the sender number. Whoever could trigger something here would hold a remote control.

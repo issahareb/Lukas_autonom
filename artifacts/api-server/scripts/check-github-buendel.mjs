@@ -27,6 +27,12 @@ writeFileSync(
 export const db = new Proxy({}, { get: () => () => ({}) });
 export const memoriesTable = {}; export const goalsTable = {}; export const diaryTable = {};
 export const eq = () => ({});
+export const and = () => ({});
+export const isNull = () => ({});
+export const istCachebar = () => false;
+export const leseCacheHole = () => undefined;
+export const leseCacheMerke = () => {};
+export const leseCacheLeeren = () => {};
 export const logger = { warn() {}, info() {}, error() {} };
 
 // Das Policy-Gate laesst hier alles durch; geprueft wird das Lesen, nicht die Freigabe.
@@ -35,6 +41,12 @@ export const checkPolicy = async (name, input, conversationId, rawUserMessage) =
 // Belang, muss es aber geben, sonst laesst sich lukas-tools nicht buendeln.
 export const policyHinweis = () => "";
 export const markiereFremdinhalt = () => {};
+// Not-Stopp aus, Aktionsbuch durchgereicht: geprueft wird hier das Lesen.
+export const riskFor = () => "R0";
+export const notstoppAktiv = () => false;
+export const notstoppMeldung = (name) => "stopp " + name;
+export const brauchtAktionsbuch = () => false;
+export const mitAktionsbuch = (_n, _i, _c, arbeit) => arbeit();
 // Der Netzschutz prueft Ziele gegen interne Adressen — hier ohne Belang, aber
 // lukas-tools importiert ihn.
 export const sicherFetch = (url, init) => fetch(url, init);

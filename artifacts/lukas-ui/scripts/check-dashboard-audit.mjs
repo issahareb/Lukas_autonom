@@ -41,6 +41,8 @@ async function fixture(viewport,fail=[]){
     }else if(/^\/api\/lukas\/goals\/\d+$/.test(path)){const i=goals.findIndex(g=>g.id===Number(path.split('/').at(-1)));if(method==='DELETE'){goals.splice(i,1);return route.fulfill({status:204});}data=Object.assign(goals[i],req.postDataJSON());}
     else if(path==='/api/lukas/diary')data=[{id:1,content:'Synthetic diary entry',mood:'focused',energy:'normal',createdAt:stamp}];
     else if(['/api/lukas/approvals','/api/lukas/proposals','/api/lukas/meldungen','/api/lukas/debug-log','/api/higgsfield/jobs','/api/anthropic/conversations'].includes(path))data=[];
+    else if(path==='/api/lukas/notstopp')data={aktiv:false,grund:'',geaendertAt:null,startsperre:null};
+    else if(path==='/api/lukas/aktionen')data=[];
     else if(path==='/api/lukas/wartet')data={meldungen:[],freigaben:[],gesamt:{meldungen:0,freigaben:0}};
     else if(path==='/api/lukas/mcp')data={servers:[],callbackUrl:''};
     else if(path==='/api/lukas/zugaenge')data={bereit:true,zugaenge:[]};

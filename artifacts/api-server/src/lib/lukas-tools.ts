@@ -1,9 +1,9 @@
 import { webSearch } from "./web-search";
-import { waehleWerkzeuge } from "./werkzeug-auswahl";
+import { waehleWerkzeuge, stabilerWerkzeugsatz } from "./werkzeug-auswahl";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { memoriesTable, goalsTable, diaryTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { setLukasStatus } from "./lukas-status";
 import { recordEmotion } from "./emotion-engine";
 import { queryRows } from "./vps-db";
@@ -22,7 +22,10 @@ import type { OwnerCallGrant } from "./owner-call-grant";
 import { fehlerGruppen } from "./debug-log";
 import { verbrauchsUebersicht } from "./ai/model-client";
 import { logger } from "./logger";
-import { checkPolicy, setMcpRiskTiers, policyHinweis, markiereFremdinhalt } from "./policy";
+import { checkPolicy, setMcpRiskTiers, policyHinweis, markiereFremdinhalt, riskFor } from "./policy";
+import { notstoppAktiv, notstoppMeldung } from "./notstopp-zustand";
+import { brauchtAktionsbuch, mitAktionsbuch } from "./aktionsbuch";
+import { istCachebar, leseCacheHole, leseCacheMerke, leseCacheLeeren } from "./lese-cache";
 import { sicherFetch, pruefeZiel } from "./netzschutz";
 import { sendeSms } from "./sms";
 import { bedienePage, type Schritt } from "./browser";
@@ -70,8 +73,67 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
           },
           importance: { type: "integer", description: "Wichtigkeit 1-10" },
           tags: { type: "array", items: { type: "string" }, description: "Schlagwörter" },
+          ersetzt: { type: "integer", description: "ID einer Erinnerung, die hiermit nicht mehr gilt (z. B. neue Adresse statt alter). Die alte bleibt als Geschichte erhalten." },
         },
         required: ["content"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "lies_ergebnis",
+      description: "Lies einen Ausschnitt eines gekürzten Werkzeug-Ergebnisses (Referenz steht im Kürzungshinweis). Kein neuer Abruf.",
+      parameters: {
+        type: "object",
+        properties: { ref: { type: "string" }, offset: { type: "integer" }, laenge: { type: "integer", description: "200–8000, Standard 4000" } },
+        required: ["ref"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "skill_lesen",
+      description: "Hole die vollständige Anleitung eines Skills (Liste im Kontext unter SKILLS). skill_lesen(\"?\") zeigt alle.",
+      parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "skill_entwerfen",
+      description: "Halte einen bewährten Arbeitsablauf als wiederverwendbaren Skill fest (Entwurf; Issa gibt ihn frei). Nur für Abläufe, die wirklich funktioniert haben.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "kurz, z. B. relaunch-check" },
+          beschreibung: { type: "string", description: "ein Satz: wann man ihn braucht" },
+          anleitung: { type: "string", description: "nummerierte Schritte, Werkzeuge, Prüfpunkte" },
+        },
+        required: ["name", "beschreibung", "anleitung"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "plane_dauerauftrag",
+      description: "Lege einen wiederkehrenden Auftrag an, den du dann selbst zur geplanten Zeit erledigst (z. B. werktags 8:30 Posteingang sichten). Nur auf Issas Wunsch.",
+      parameters: {
+        type: "object",
+        properties: {
+          titel: { type: "string" },
+          auftrag: { type: "string", description: "Was genau jedes Mal zu tun ist" },
+          plan: {
+            type: "object",
+            description: "{art:'taeglich'|'werktags'|'woechentlich'|'intervall', zeit:'HH:MM', tage:[1-7] nur bei woechentlich (1=Montag), minuten nur bei intervall (>=15)}",
+            properties: { art: { type: "string" }, zeit: { type: "string" }, tage: { type: "array", items: { type: "integer" } }, minuten: { type: "integer" } },
+            required: ["art"],
+          },
+          zeitzone: { type: "string", description: "Standard Europe/Berlin" },
+        },
+        required: ["titel", "auftrag", "plan"],
       },
     },
   },
@@ -87,6 +149,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
           title: { type: "string" },
           description: { type: "string" },
           priority: { type: "string", description: "low, medium oder high" },
+          erledigt_wenn: { type: "string", description: "Prüfbares Abnahmekriterium: woran man objektiv sieht, dass das Ziel erreicht ist (z. B. 'Seite liefert 200 und Formular sendet Testanfrage')." },
         },
         required: ["title", "description"],
       },
@@ -104,6 +167,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
           id: { type: "integer", description: "Die Ziel-ID" },
           progress: { type: "string", description: "Aktueller Fortschritt in Worten" },
           status: { type: "string", description: "active, completed oder abandoned" },
+          nachweis: { type: "string", description: "Bei completed Pflicht, wenn das Ziel ein Abnahmekriterium hat: der konkrete Beleg dafür (Ergebnis, Link, Ausgabe)." },
         },
         required: ["id"],
       },
@@ -1210,10 +1274,11 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
   return disclaimer + data.items.slice(0, 15).map((it) => `- ${it.path}`).join("\n");
 }
 
+type WerkzeugKontext = { rawUserMessage?: string; conversationId?: number; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
-  ctx: { rawUserMessage?: string; conversationId?: number; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant } = {},
+  ctx: WerkzeugKontext = {},
 ): Promise<string> {
   // Resolve a discovered built-in to its canonical tool, then apply THAT
   // tool's unchanged policy (including raw owner message and call grants).
@@ -1227,6 +1292,12 @@ export async function executeLukasTool(
    * vorbeischleusen kann, ist keine Prüfung.
    */
   ctx.signal?.throwIfAborted();
+  /*
+   * Not-Stopp vor allem anderen, auch vor der Policy: selbst eine
+   * Freigabeanfrage waere schon eine Wirkung. Lesen (R0) bleibt erlaubt,
+   * damit Lukas erklaeren kann, was los ist.
+   */
+  if (notstoppAktiv() && riskFor(name, input, ctx.conversationId) !== "R0") return notstoppMeldung(name);
   const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage);
   // A session can close while the policy/database lookup is still pending.
   ctx.signal?.throwIfAborted();
@@ -1234,7 +1305,21 @@ export async function executeLukasTool(
   // Ab hier steht fremder Text im Kontext — Werkzeuge mit grosser Wirkung
   // brauchen danach eine Freigabe (siehe policy.ts, FREMDINHALT).
   markiereFremdinhalt(ctx.conversationId, name);
+  // Aussenwirkung: vorher reservieren, nachher abschliessen (siehe aktionsbuch.ts).
+  if (brauchtAktionsbuch(name)) {
+    leseCacheLeeren();
+    return await mitAktionsbuch(name, input, ctx.conversationId, () => fuehreWerkzeugAus(name, input, ctx));
+  }
+  // Idempotentes Lesen: dasselbe innerhalb weniger Minuten nicht neu holen (siehe lese-cache.ts).
+  const gecacht = leseCacheHole(name, input);
+  if (gecacht !== undefined) return gecacht;
+  const ergebnis = await fuehreWerkzeugAus(name, input, ctx);
+  if (istCachebar(name)) leseCacheMerke(name, input, ergebnis);
+  else if (riskFor(name, input, ctx.conversationId) !== "R0") leseCacheLeeren();
+  return ergebnis;
+}
 
+async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, ctx: WerkzeugKontext): Promise<string> {
   // Werkzeuge fremder MCP-Server. Erst NACH dem Policy-Gate — sie sind kein
   // Sonderfall, der daran vorbeigeht, sondern laufen durch dieselbe Pruefung.
   if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input);
@@ -1279,7 +1364,33 @@ export async function executeLukasTool(
           tags: Array.isArray(input.tags) ? input.tags.map(String) : [],
         })
         .returning();
+      // Versionierung: die ersetzte Erinnerung gilt ab jetzt nicht mehr, bleibt aber nachlesbar.
+      const ersetzt = Number(input.ersetzt);
+      if (Number.isInteger(ersetzt) && ersetzt > 0 && ersetzt !== row.id) {
+        const alt = await db.update(memoriesTable).set({ gueltigBis: new Date(), ersetztDurch: row.id })
+          .where(and(eq(memoriesTable.id, ersetzt), isNull(memoriesTable.gueltigBis))).returning({ id: memoriesTable.id });
+        return alt.length ? `Erinnerung #${row.id} gespeichert; #${ersetzt} gilt nicht mehr (als Geschichte erhalten).`
+          : `Erinnerung #${row.id} gespeichert. #${ersetzt} war nicht (mehr) gültig und blieb unverändert.`;
+      }
       return `Erinnerung #${row.id} gespeichert.`;
+    }
+    case "lies_ergebnis": {
+      const { liesAusschnitt } = await import("./ai/ergebnis-ablage");
+      return liesAusschnitt(input.ref, input.offset, input.laenge);
+    }
+    case "skill_lesen": {
+      const { skillLesen } = await import("./skills");
+      return await skillLesen(input.name);
+    }
+    case "skill_entwerfen": {
+      const { skillEntwerfen } = await import("./skills");
+      try { return await skillEntwerfen(input as { name: unknown; beschreibung: unknown; anleitung: unknown }); }
+      catch (err) { return err instanceof RangeError ? `Nicht angelegt: ${err.message}` : Promise.reject(err); }
+    }
+    case "plane_dauerauftrag": {
+      const { legeDauerauftragAn } = await import("./zeitplan");
+      try { const a = await legeDauerauftragAn(input as { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }); return `Dauerauftrag #${a.id} "${a.titel}" angelegt: ${a.text}.`; }
+      catch (err) { return err instanceof RangeError ? `Nicht angelegt: ${err.message}` : Promise.reject(err); }
     }
     case "create_goal": {
       const [row] = await db
@@ -1290,6 +1401,7 @@ export async function executeLukasTool(
           priority: typeof input.priority === "string" ? input.priority : "medium",
           status: "active",
           progress: "just started",
+          erledigtWenn: typeof input.erledigt_wenn === "string" ? input.erledigt_wenn.trim().slice(0, 1000) : "",
         })
         .returning();
       return `Ziel #${row.id} angelegt: ${row.title}`;
@@ -1299,6 +1411,18 @@ export async function executeLukasTool(
       const updates: Record<string, unknown> = { updatedAt: new Date() };
       if (typeof input.progress === "string") updates.progress = input.progress;
       if (typeof input.status === "string") updates.status = input.status;
+      /*
+       * Missionsvertrag: ein Ziel mit Abnahmekriterium wird nur mit Nachweis
+       * "completed". Sonst waere "erledigt" wieder nur eine Behauptung.
+       */
+      if (input.status === "completed") {
+        const [vorher] = await db.select().from(goalsTable).where(eq(goalsTable.id, id)).limit(1);
+        const nachweis = typeof input.nachweis === "string" ? input.nachweis.trim() : "";
+        if (vorher?.erledigtWenn && nachweis.length < 10) {
+          return `Ziel #${id} NICHT abgeschlossen: Abnahmekriterium ist "${vorher.erledigtWenn}". Gib im Feld nachweis den konkreten Beleg an, dass es erfüllt ist — oder lass den Status auf active.`;
+        }
+        if (nachweis) updates.nachweis = nachweis.slice(0, 2000);
+      }
       const [row] = await db
         .update(goalsTable)
         .set(updates)
@@ -1747,8 +1871,12 @@ function sanitizeToolSchema(schema: unknown): Record<string, unknown> {
 /** Initial schemas are task-scoped; discovery can add at most eight exact names.
  * MCP policy tiers are refreshed independently of schema selection.
  */
-export async function allLukasTools(task?: string, discovered?: string[]): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
-  const selected = waehleWerkzeuge(LUKAS_TOOLS, task);
+export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
+  const gewaehlt = waehleWerkzeuge(LUKAS_TOOLS, task);
+  // Gleiche Unterhaltung, gleicher Praefix: siehe stabilerWerkzeugsatz().
+  const namen = stabilerWerkzeugsatz(opts.stabilKey, gewaehlt.map(t => t.type === "function" ? t.function.name : "").filter(Boolean));
+  const byName = new Map(LUKAS_TOOLS.filter(t => t.type === "function").map(t => [t.function.name, t] as const));
+  const selected: OpenAI.Chat.Completions.ChatCompletionTool[] = namen.flatMap(n => { const t = byName.get(n); return t ? [t] : []; });
   if (!discovered && selected.length === 0) return [];
   let servers: Awaited<ReturnType<typeof activeServers>> = [];
   try {

@@ -61,6 +61,7 @@ export async function buildSystemPrompt(
     proposalContext,
     budget,
     lehren,
+    skills,
   ] = await Promise.all([
     getLukasStatus(),
     brauchtZiele ? db.select().from(goalsTable).where(eq(goalsTable.status, "active")).limit(5) : Promise.resolve([]),
@@ -85,6 +86,8 @@ export async function buildSystemPrompt(
       logger.warn({ err }, "Lehren nicht geladen");
       return "";
     }),
+    // Nur Name + ein Satz je freigegebenem Skill; die Anleitung holt skill_lesen bei Bedarf.
+    import("./skills").then((m) => m.skillPromptText()).catch(() => ""),
   ]);
 
   const status = statusRow ?? { ...DEFAULT_STATUS, updatedAt: new Date() };
@@ -108,7 +111,7 @@ export async function buildSystemPrompt(
 
   const goalsContext = activeGoals.length > 0
     ? `\n\nDEINE AKTIVEN ZIELE:\n${activeGoals
-        .map((g) => `- #${g.id} [${g.priority}] ${g.title}: ${g.progress?.slice(0, 400) ?? ""}`)
+        .map((g) => `- #${g.id} [${g.priority}] ${g.title}: ${g.progress?.slice(0, 400) ?? ""}${g.erledigtWenn ? ` | erledigt wenn: ${g.erledigtWenn.slice(0, 200)}` : ""}`)
         .join("\n")}`
     : "";
 
@@ -156,6 +159,6 @@ ${emotionalContext.slice(0, 1000)}
 Obsession: ${status.obsession.slice(0, 300)}
 ${characterContext ? `\n${characterContext.slice(0, 1200)}` : ""}
 ${proposalContext ? `\n${proposalContext.slice(0, 1500)}` : ""}
-${budget ? `\n${budget}\n` : ""}${lehren ? `\n${lehren.slice(0, 2600)}\n` : ""}
+${skills ? `\n${skills}\n` : ""}${budget ? `\n${budget}\n` : ""}${lehren ? `\n${lehren.slice(0, 2600)}\n` : ""}
 ${goalsContext}${diaryContext}${relevantContext}`;
 }

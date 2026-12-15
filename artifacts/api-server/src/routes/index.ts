@@ -14,6 +14,8 @@ import mcpRouter from "./mcp";
 import rueckrufRouter from "./rueckrufe";
 import telefonRouter from "./telefon";
 import telefonAnfragenRouter from "./telefon-anfragen";
+import notstoppRouter from "./notstopp";
+import plaeneRouter from "./plaene";
 
 import taxiAnalyticsRouter from "./taxibb-analytics";
 import websiteAnalyticsRouter from "./website-analytics";
@@ -35,6 +37,8 @@ router.use(approvalsRouter);
 router.use(proposalsRouter);
 router.use(mcpRouter);
 router.use(telefonAnfragenRouter);
+router.use(notstoppRouter);
+router.use(plaeneRouter);
 router.use(rueckrufRouter);
 router.use(telefonRouter);
 

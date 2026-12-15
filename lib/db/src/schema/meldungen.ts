@@ -21,6 +21,8 @@ export const meldungen = pgTable("lukas_meldungen", {
   /** Was er braucht und warum, ausformuliert. */
   text: text("text").notNull(),
   dringend: boolean("dringend").notNull().default(false),
+  /** Wann eine dringende Meldung ausserhalb des Dashboards gemeldet wurde (Alarm). */
+  alarmiertAt: timestamp("alarmiert_at"),
   /** offen | erledigt */
   status: text("status").notNull().default("offen"),
   /*

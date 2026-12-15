@@ -22,6 +22,10 @@ const GRUPPEN: Array<[RegExp, string[]]> = [
   [/fl[uü]ster|whisper|(?:sag|hinweis).*?(?:telefon|gespr[aä]ch|anruf)/i, ["telefon_hinweis"]],
   [/\bziele?\b|\bplan\b|\bplane\b|aufgab|fortschritt/i, ["create_goal", "update_goal"]],
   [/merk|speicher/i, ["save_memory", "query_memory"]],
+  [/lies_ergebnis|gekürzt|gekuerzt/i, ["lies_ergebnis"]],
+  [/skill|anleitung|ablauf|checkliste|wie immer|wie letztes mal|vorgehen/i, ["skill_lesen"]],
+  [/(?:skill|ablauf|vorgehen).*(?:fest|speicher|merk|anleg)|(?:fest|speicher|merk|anleg).*(?:skill|ablauf|vorgehen)/i, ["skill_entwerfen"]],
+  [/dauerauftrag|jeden (?:tag|morgen|abend|montag|dienstag|mittwoch|donnerstag|freitag)|werktags|täglich|taeglich|wöchentlich|woechentlich|regelmäßig|regelmaessig|alle \d+ (?:minuten|stunden)/i, ["plane_dauerauftrag"]],
   [/erinner|gedächtnis|gedaechtnis|wei[ßs]t.*(?:noch|mich)|wei[ßs].*über mich|vorliebe|damals|vorhin|wer bin ich|mein name/i, ["query_memory"]],
   [/tagebuch|rückblick|recap/i, ["write_diary"]],
   [/diagnos|störung|fehler/i, ["read_diagnostics"]],
@@ -59,6 +63,31 @@ export function waehleWerkzeuge(tools: OpenAI.Chat.Completions.ChatCompletionToo
       !/web|internet|recherch|quelle|öffnungszeit|wetter/i.test(text.replace(/websites?/gi, ""))) names.delete("web_search");
   if (/anfrag|postfach|posteingang/i.test(text) && !/https?:|\burl\b|verlink|webseite.*(?:les|prüf|pruef)/i.test(text)) names.delete("fetch_url");
   return tools.filter(t => t.type === "function" && names.has(t.function.name));
+}
+
+/*
+ * Cache-stabiler Werkzeugsatz pro Unterhaltung.
+ *
+ * Werkzeugdefinitionen stehen beim Provider VOR dem Systemprompt im Praefix.
+ * Wechselt der Satz von Nachricht zu Nachricht, ist jeder Zug ein Cache-Fehlschuss,
+ * auch fuer den stabilen Teil des Systemprompts dahinter. Deshalb waechst der
+ * Satz einer Unterhaltung nur monoton (alte Werkzeuge bleiben in ihrer Reihenfolge,
+ * neue kommen hinten dran). Cache-Lesen kostet etwa ein Zehntel frischer Eingabe,
+ * ein paar zusaetzliche Definitionen sind also billiger als ein neuer Praefix.
+ * Ueber der Obergrenze beginnt der Satz neu, damit die Auswahl scharf bleibt.
+ */
+const STABILE_SAETZE = new Map<string, string[]>();
+const MAX_SAETZE = 500;
+export function stabilerWerkzeugsatz(key: string | undefined, gewaehlt: string[], max = Number(process.env.LUKAS_STABILE_WERKZEUGE_MAX ?? 24)): string[] {
+  if (!key || gewaehlt.length === 0) return gewaehlt;
+  const vorher = STABILE_SAETZE.get(key) ?? [];
+  const neu = gewaehlt.filter(n => !vorher.includes(n));
+  let satz = [...vorher, ...neu];
+  if (satz.length > max) satz = gewaehlt;
+  STABILE_SAETZE.delete(key);
+  STABILE_SAETZE.set(key, satz);
+  if (STABILE_SAETZE.size > MAX_SAETZE) STABILE_SAETZE.delete(STABILE_SAETZE.keys().next().value!);
+  return satz;
 }
 
 /** Names come only from the controlled discovery tool's output. */

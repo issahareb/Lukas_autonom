@@ -46,6 +46,7 @@ export const SPERREN = {
   moltbook: 815_002,
   konsolidierung: 815_003,
   selbstheilung: 815_004,
+  dauerauftrag: 815_005,
 } as const;
 
 export type SperrName = keyof typeof SPERREN;

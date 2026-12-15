@@ -31,6 +31,8 @@ export type RiskTier = "R0" | "R1" | "R2" | "R3";
 export const TOOL_RISK: Record<string, RiskTier> = {
   // R0 — lesend
   query_memory: "R0",
+  skill_lesen: "R0",
+  lies_ergebnis: "R0",
   frage_issa: 'R0',
   telefon_status: "R0",
   telefon_kontakte: "R0",
@@ -57,6 +59,9 @@ export const TOOL_RISK: Record<string, RiskTier> = {
 
   // R1 — interner Schreibzugriff, umkehrbar
   save_memory: "R1",
+  skill_entwerfen: "R1",
+  // Ein Dauerauftrag startet spaeter selbststaendig Laeufe: nach Fremdinhalt nur mit Freigabe (siehe FREMDINHALT_ZIELE).
+  plane_dauerauftrag: "R1",
   create_goal: "R1",
   update_goal: "R1",
   write_diary: "R1",
@@ -217,6 +222,7 @@ export const FREMDINHALT_QUELLEN = new Set([
 ]);
 export const FREMDINHALT_ZIELE = new Set([
   "execute_on_host", "execute_command", "ruf_an", "plane_rueckruf", "propose_code_change", "create_subagent",
+  "plane_dauerauftrag", "skill_entwerfen",
 ]);
 const fremdinhaltSeit = new Map<string, number>();
 const zugSchluessel = (conversationId?: number | null) => conversationId === undefined || conversationId === null ? "ohne-unterhaltung" : String(conversationId);

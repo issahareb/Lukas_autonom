@@ -1,0 +1,53 @@
+import { Router } from "express";
+import { z } from "zod";
+import { legeDauerauftragAn, listeDauerauftraege, setzeDauerauftragAktiv } from "../lib/zeitplan";
+import { listeSkills, setzeSkillStatus } from "../lib/skills";
+import { logger } from "../lib/logger";
+
+// Hinter lukasAuth gemountet: Daueraufträge und Skills verwaltet nur Issa.
+const router = Router();
+
+router.get("/lukas/dauerauftraege", async (_req, res) => {
+  try { res.json(await listeDauerauftraege()); }
+  catch (err) { logger.warn({ err }, "Daueraufträge nicht lesbar"); res.status(503).json({ error: "Daueraufträge nicht lesbar." }); }
+});
+
+router.post("/lukas/dauerauftraege", async (req, res) => {
+  const body = z.object({
+    titel: z.string().min(1).max(120),
+    auftrag: z.string().min(1).max(2000),
+    plan: z.object({ art: z.string(), zeit: z.string().optional(), tage: z.array(z.number().int()).optional(), minuten: z.number().int().optional() }),
+    zeitzone: z.string().max(64).optional(),
+  }).safeParse(req.body);
+  if (!body.success) { res.status(400).json({ error: "titel, auftrag und plan erforderlich." }); return; }
+  try { res.status(201).json(await legeDauerauftragAn(body.data)); }
+  catch (err) {
+    if (err instanceof RangeError) { res.status(400).json({ error: err.message }); return; }
+    logger.warn({ err }, "Dauerauftrag nicht angelegt"); res.status(503).json({ error: "Dauerauftrag nicht angelegt." });
+  }
+});
+
+router.post("/lukas/dauerauftraege/:id/aktiv", async (req, res) => {
+  const id = Number(req.params.id);
+  const body = z.object({ aktiv: z.boolean() }).safeParse(req.body);
+  if (!Number.isInteger(id) || id <= 0 || !body.success) { res.status(400).json({ error: "id und aktiv (boolean) erforderlich." }); return; }
+  const ok = await setzeDauerauftragAktiv(id, body.data.aktiv);
+  if (!ok) { res.status(404).json({ error: "Dauerauftrag nicht gefunden." }); return; }
+  res.json({ id, aktiv: body.data.aktiv });
+});
+
+router.get("/lukas/skills", async (_req, res) => {
+  try { res.json(await listeSkills()); }
+  catch (err) { logger.warn({ err }, "Skills nicht lesbar"); res.status(503).json({ error: "Skills nicht lesbar." }); }
+});
+
+router.post("/lukas/skills/:id/status", async (req, res) => {
+  const id = Number(req.params.id);
+  const body = z.object({ status: z.enum(["aktiv", "archiviert"]) }).safeParse(req.body);
+  if (!Number.isInteger(id) || id <= 0 || !body.success) { res.status(400).json({ error: "id und status (aktiv|archiviert) erforderlich." }); return; }
+  const ok = await setzeSkillStatus(id, body.data.status);
+  if (!ok) { res.status(404).json({ error: "Skill nicht gefunden." }); return; }
+  res.json({ id, status: body.data.status });
+});
+
+export default router;

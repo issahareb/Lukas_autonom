@@ -13,6 +13,7 @@ import { allLukasTools, executeLukasTool } from "../lib/lukas-tools";
 import { ownerCallGrantFromMessage } from "../lib/owner-call-grant";
 import { nimmBilder, entwerteAlteBilder, BILD_MARKE } from "../lib/bildablage";
 import { merkeErfahrung, merkeBewertung } from "../lib/lernen";
+import { abnahmeAusChatBewertung } from "../lib/verbrauch-fallstudie";
 import { fuehleWerkzeug } from "../lib/emotion-engine";
 import { maybeReflect } from "../lib/reflection";
 import { buildSystemPrompt } from "../lib/system-prompt";
@@ -180,6 +181,9 @@ router.post("/anthropic/conversations/:id/messages/:messageId/feedback", async (
       return void res.status(404).json({ error: "Antwort nicht gefunden" });
     }
     await merkeBewertung({ conversationId: id, messageId, gut, notiz });
+    // Zusaetzlich als Abnahme des Auftrags zaehlen; scheitert das, bleibt die Bewertung trotzdem gespeichert.
+    await abnahmeAusChatBewertung(id, messageId, msg.createdAt, gut, notiz)
+      .catch(err => logger.warn({ err: err instanceof Error ? err.message : "unbekannt" }, "Abnahme aus Bewertung nicht gebucht"));
     res.status(204).end();
   } catch (err) {
     logger.warn({ err }, "Bewertung nicht gespeichert");
@@ -430,7 +434,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     // angehaengt hat.
     let bilderGesehen = false;
     const schleife = new Arbeitsschleife();
-    let angeboteneTools = await allLukasTools(routingTask);
+    let angeboteneTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}` });
     while (schleife.darfWeiter() && !gestoppt()) {
       const iteration = schleife.naechsteRunde();
       const route = routeLukasModel({

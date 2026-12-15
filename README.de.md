@@ -1,0 +1,295 @@
+# L.U.K.A.S.
+
+*[English](README.md) · Deutsch*
+
+Ein selbst gehosteter, zielgetriebener KI-Agent. Er hat ein dauerhaftes
+Gedächtnis, rund 40 Werkzeuge, ein Team von Subagenten, ein Dashboard zur
+Kontrolle, Telefon- und Vertriebskanäle — und einen Kontrollpunkt aus Code, der
+entscheidet, was davon ohne Rückfrage laufen darf.
+
+Dieses README beschreibt, was **da ist** (Stand: Dezember 2026). Was fehlt,
+steht unter [Aktuelle Grenzen](#aktuelle-grenzen) — mit derselben Sorgfalt.
+
+
+## Lizenz
+
+Der eigene Quellcode dieses Repositories steht unter der GNU Affero General Public License, Version 3.0 (nur diese Version). Siehe [LICENSE](LICENSE).
+
+Drittmaterial bleibt unter den jeweils dafür geltenden Bedingungen. Das mitgelieferte Manrope-Fontpaket steht unter der [SIL Open Font License 1.1](artifacts/lukas-ui/public/fonts/OFL-Manrope.txt). Namen, Logos und Medien werden durch die Lizenz des Quellcodes nicht neu lizenziert.
+
+---
+
+## Was ihn von einem Chatbot unterscheidet
+
+**Er arbeitet weiter, wenn niemand zusieht.** Standardmäßig alle 4,5 Stunden
+(`LUKAS_AUTONOMY_INTERVAL_MIN`) fragt `lib/autonomy.ts`, ob es etwas zu tun
+gibt: aktive Ziele, neue Antworten, Ereignisse. Gab es seit dem letzten Lauf
+keine Änderung, wird gar nicht erst gedacht. Optional weckt ihn die Datenbank
+selbst: Trigger auf Zielen, Freigaben und Antworten melden Änderungen nach dem
+Commit, gebündelt und gedrosselt ([intelligence-v2](docs/intelligence-v2.md)).
+
+**Er entscheidet selbst, womit.** Es gibt keine "Recherche-Schleife" und keine
+"YouTube-Schleife". Es gibt eine Schleife, die Ziele liest und Lukas fragen
+lässt: woran arbeite ich jetzt, und mit welchem Werkzeug?
+
+**Er hat keine feste Rundenzahl.** Braucht eine Aufgabe zwanzig Befehle, macht
+er zwanzig. Gegen Im-Kreis-Laufen hilft ein Hinweis, keine Bremse
+(`lib/arbeitsschleife.ts`); die Grenzen sind ein Token- und Zeitbudget pro Zug
+und ein Tagesbudget (`lib/tagesbudget.ts`).
+
+**"Erledigt" sagt nur, wer es belegen kann.** Die fertige Antwort wird gegen
+die tatsächlichen Werkzeugaufrufe geprüft (`lib/erfolgsbeleg.ts`): "Mail ist
+raus" ohne erfolgreichen Versand wird korrigiert. Mit `LUKAS_SUPERVISION=true`
+prüft zusätzlich ein **anderes** Modell das Ergebnis autonomer Läufe, bevor es
+als erledigt gilt (`lib/autonomy-review.ts`, `lib/supervision.ts`).
+
+**Er sieht, was er tut.** `browser_do` bedient Seiten in einer dauerhaft
+angemeldeten Browser-Sitzung und schickt ein Bildschirmfoto zurück — der Text
+einer Seite verrät nicht, ob ein Cookie-Banner über dem Knopf liegt.
+
+---
+
+## Was er kann
+
+| Bereich | Konkret | Wo |
+|---|---|---|
+| **Gedächtnis** | Erinnerungen, Ziele, Tagebuch, Episoden, Gefühle in Postgres; hybrider Abruf — deutsche Volltextsuche mit Wortstamm (GIN-Index), Einbettungen und Stichwortnähe, per Rangfusion (RRF) vereint; versionierte Erinnerungen (eine ersetzte Angabe bleibt als Geschichte, gilt aber nicht mehr); Verdichtung langer Verläufe; ein Graph aus Knoten und Kanten, als Obsidian-Vault exportierbar; Konsolidierungs-Worker | `lib/memory-*.ts`, `lib/gehirn.ts`, `lib/consolidation-worker.ts` |
+| **Lernen** | Jeder Werkzeugaufruf hinterlässt seinen Ausgang; ab drei Fehlschlägen steht im Prompt, **woran** es lag. Antworten lassen sich im Chat bewerten, Korrekturen fließen zurück. Mit Supervision: gelernte Prüf-Checklisten (2–5 Schritte), erst nach mehrfacher Bestätigung wiederverwendet. **Skills**: bewährte Abläufe als wiederverwendbare Anleitung — im Prompt nur Name und ein Satz, die Anleitung bei Bedarf (`skill_lesen`); Lukas entwirft nur, Issa gibt frei | `lib/lernen.ts`, `lib/reflection.ts`, `lib/supervision.ts`, `lib/skills.ts` |
+| **Gefühle** | Aus dem Anlass abgeleitet statt benannt; jedes Gefühl trägt eine Folge für das nächste Handeln | `lib/bewertung.ts`, `lib/emotion-engine.ts` |
+| **Web** | lesen (`browse_page`), **bedienen** (`browser_do`), suchen, abrufen — über einen eigenen Browser-Dienst auf Railway, ohne VPS | `lib/browser*.ts`, `services/browser` |
+| **Code** | Sandbox pro Gespräch und Shell auf dem Droplet (beides über SSH), GitHub lesen und durchsuchen, Änderungsvorschläge, die Issa im Dashboard annimmt | `lib/code-sandbox.ts`, `lib/github.ts`, `lib/proposals.ts` |
+| **Kommunikation** | Dashboard-Chat (SSE), WhatsApp, E-Mail lesen und senden (mit Freigabe), SMS über ClickSend (ein- und ausgehend) | `routes/*`, `lib/sms.ts`, `lib/email.ts`, `lib/whatsapp.ts` |
+| **Telefon** | Ein- und ausgehende Anrufe über Twilio oder Telnyx mit OpenAI-Realtime-Stimme; Gesprächsnotizen und Telefonanfragen im Dashboard; Rückrufliste; eigener Owner-Zugang mit Gesprächsauftrag; Diagnose und Webhook-Reparatur | `lib/telefon*.ts`, `lib/ai/live-session.ts`, `lib/rueckrufe.ts` |
+| **Vertrieb** | Website-Chat auf hareb.digital und Geschäftsanrufe mit einem gemeinsamen Vertriebs-Playbook: Bedarfsanalyse, Einwandbehandlung, Preisfestigkeit, echte Preise und Belege, rote Linien. Eine Kontaktkarte, die der Besucher selbst abschickt. Schlagfertige Persona, die themenfremde Fragen mit einem Konter zurück zum Geschäft lenkt | `lib/vertrieb.ts`, `lib/hareb-digital.ts`, `routes/public.ts` |
+| **Team** | neun Subagenten mit eigenen Profilen — Macher, Rechercheur, Ideenprüfer, Analyst, Texter, Code-Prüfer, Entwickler, Fehleranalyst, Sammler | `lib/subagents.ts` |
+| **Modelle** | Routing nach Aufgabenprofil (schnell, allgemein, Begründung, Code, langer Kontext) über OpenAI, Anthropic, Google oder ein lokales OpenAI-kompatibles Modell; Prompt-Cache, Verbrauchsbeleg pro Aufruf, Ausweichmodelle | `lib/ai/model-router.ts`, `lib/ai/model-client.ts`, [docs/modellrouting.md](docs/modellrouting.md) |
+| **Kosten** | Verbrauch pro Auftrag, Kanal und Modell mit Cache-Anteil; Wochenbericht; Tagesbudget mit Warnung und optionalem Stopp. Werkzeugsatz bleibt pro Unterhaltung stabil, damit der Prompt-Cache auch zwischen zwei Nachrichten trifft; eigener Cache-Schlüssel je Kanal und je Telefonnotiz. Lese-Cache für idempotentes Lesen (5 Min., jede Aktion mit Wirkung leert ihn); gekürzte Werkzeugergebnisse bleiben per Referenz lesbar (`lies_ergebnis`) statt neu geholt zu werden; autonome Läufe ohne einen erfolgreichen Arbeitsschritt werden deterministisch abgelehnt, vor jeder bezahlten Prüfung; die Denktiefe steigt nur nach zwei gescheiterten Runden in Folge | `lib/verbrauch-*.ts`, `lib/tagesbudget.ts`, `lib/werkzeug-auswahl.ts` |
+| **Ziele & Zeitpläne** | Ziele tragen ein prüfbares Abnahmekriterium (`erledigt_wenn`); *erledigt* ohne Nachweis wird abgelehnt. Daueraufträge: täglich, werktags, wöchentlich oder alle N Minuten (≥ 15) in der Zeitzone des Auftrags, sommerzeitfest, genau einmal auch bei gleichzeitigen Takten. Checkpoints je Werkzeugschritt: ein abgerissener Lauf sagt dem nächsten, was schon passiert ist | `lib/zeitplan*.ts`, `lib/lauf-wiederaufnahme.ts`, `routes/plaene.ts` |
+| **Kontrolle** | Globaler Not-Stopp (dauerhaft in der Datenbank, ein Klick im Dashboard): hält alle Werkzeuge mit Wirkung und jede selbst gestartete Arbeit an, Lesen bleibt. Aktionsbuch für Werkzeuge mit Außenwirkung: vorher reserviert, nachher abgeschlossen; was unterbrochen wurde, gilt als *unklar* und wird erst nach Issas Klärung wiederholt. Dringende Meldungen gehen zusätzlich als gebündelte Mail an eine feste Adresse (höchstens alle 30 Min.) | `lib/notstopp*.ts`, `lib/aktionsbuch.ts`, `lib/alarm.ts`, `routes/notstopp.ts` |
+| **Websites** | Besucher- und Anfragezahlen eigener Websites (z. B. TaxiBB, hareb.digital) als Werkzeug und im Dashboard | `lib/website-kennzahlen.ts`, `routes/website-analytics.ts` |
+| **Erweiterung** | fremde MCP-Server, OAuth 2.1 mit PKCE, Discovery, Dynamic Registration | `lib/mcp.ts` |
+| **Selbstheilung** | wiederkehrende Fehler werden erkannt, analysiert und als Vorschlag vorgelegt | `lib/selbstheilung.ts` |
+
+**Dashboard** (`artifacts/lukas-ui`): wie eine App gebaut — Übergänge und
+Morphs zwischen den Seiten, Cockpit mit Kennzahlen und Verlauf, Posteingang
+"Wartet auf dich", Not-Stopp-Schalter, Befehlspalette (⌘K), Gehirn-Ansicht im Vollbild,
+Telefonanfragen, Freigaben, Meldungen, Zugänge, Hell- und Dunkelmodus.
+
+---
+
+## Sicherheit in fünf Sätzen
+
+1. **Ein Sprachmodell ist niemals ein Autorisierungsserver.** Lukas entscheidet,
+   *was* er tun will; ob es läuft, entscheidet `lib/policy.ts` — nach dem
+   Modell, vor dem Werkzeug mit den echten Zugangsdaten.
+2. **Vier Stufen.** R0 lesen und R1 intern laufen allein; R2 (Wirkung nach
+   außen) und R3 (Geld, Zerstörung) brauchen Issas Freigabe. Ein Werkzeug ohne
+   Einstufung ist automatisch R2 — *fail closed*. Eine Freigabe gilt für genau
+   die Argumente, die sie zeigt (Argument-Hash).
+3. **Fremder Inhalt macht vorsichtig.** Hat Lukas im selben Gespräch kürzlich
+   Web, Mail, MCP oder Subagenten gelesen, brauchen Shell, Anrufe,
+   Code-Vorschläge und neue Subagenten eine Freigabe, auch wenn sie sonst
+   allein liefen.
+4. **Fremde bekommen keine Werkzeuge.** Nicht "die Anweisung, keine zu
+   benutzen", sondern ein leeres Array im Modellaufruf. Der Website-Chat hat
+   genau ein Werkzeug ohne Wirkung: die Kontaktkarte.
+5. **Anhalten geht immer.** Der Not-Stopp greift vor der Policy, überlebt
+   Neustarts und hält auch ereignisgesteuerte Läufe und geplante Rückrufe an.
+
+Das vollständige Bild — Vertrauensgrenzen, Angriffe, was absichtlich offen
+bleibt und was an Restrisiko übrig ist — steht in
+**[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md)**.
+
+Der Aufbau mit Diagrammen: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**.
+
+---
+
+## Aufbau
+
+Monorepo mit npm-Workspaces:
+
+```
+artifacts/api-server      Express 5, als ein ESM-Bündel gebaut (esbuild)
+artifacts/lukas-ui        Dashboard — React 19, Vite, Tailwind v4, wouter, framer-motion
+artifacts/landing-page    die öffentliche Seite
+artifacts/mockup-sandbox  Entwürfe für Oberflächen
+services/browser          eigener Browser-Dienst (Playwright) auf Railway
+lib/db                    Drizzle-Schema, versionierte Migrationen, Postgres-Pool
+lib/api-spec, lib/api-zod OpenAPI-Spezifikation und die Formen, die beide Seiten teilen
+```
+
+Die Enterprise-Vorschau (Rollen, Mission Control, Slack) lebt bewusst nur im
+Branch `enterprise-demo` und läuft als eigener Railway-Dienst — sie wird nicht
+nach `main` gemergt.
+
+---
+
+## Betrieb
+
+```bash
+npm ci
+cp .env.example .env      # ausfüllen — jede Variable ist dort erklärt
+npm run db:deploy
+npm run dev:api           # Server
+npm run dev:ui            # Dashboard, in einem zweiten Terminal
+```
+
+**Prüfungen** (dieselben wie in CI):
+
+```bash
+npm run typecheck         # tsc über alle Pakete, die check-*.mjs, Bench-Prüfungen und die Frontend-Tests
+npm run test -w @workspace/lukas-ui   # nur die Frontend-Tests (162 in 27 Dateien)
+npm run bench:vertrieb -w @workspace/api-server        # Vertriebs-Eval offline (Playbook deckt alle Szenarien)
+npm run bench:vertrieb:live -w @workspace/api-server   # echte Verkaufsgespräche + Richter, braucht einen Modellschlüssel
+```
+
+**Deployment:** Railway baut aus `main` (Konfiguration in `railway.json`).
+`start:deploy` führt vor dem Start `db:deploy` aus (versionierte Migrationen
+aus `lib/db/migrations`). Schlägt es fehl, startet der Server **nicht** — ein
+Server auf einem Schema, das er nicht kennt, scheitert sonst später und an
+unklarer Stelle.
+
+**Mindestens nötig:** `DATABASE_URL`, `AI_INTEGRATIONS_OPENAI_API_KEY`,
+`LUKAS_API_TOKEN`, `PORT`. Ohne den Token bleibt die private API **geschlossen**
+(503), außer bei ausdrücklichem `NODE_ENV=development`.
+
+**Schalter für den Hintergrundbetrieb:**
+
+| Variable | Wirkung |
+|---|---|
+| `LUKAS_AUTONOMY_ENABLED` | autonome Läufe überhaupt erlauben |
+| `LUKAS_AUTONOMY_INTERVAL_MIN` | Takt der Anlassprüfung (Standard 270) |
+| `LUKAS_BACKGROUND_PAUSED` | pausiert alle selbst gestartete Arbeit; Chat und Telefon bleiben |
+| `LUKAS_SUPERVISION` | unabhängige Prüfung autonomer Ergebnisse durch ein anderes Modell |
+| `LUKAS_REVIEW_MODELS` | erlaubte Prüfmodelle, Komma-Liste `anbieter:modell` |
+| `LUKAS_GOAL_EVENTS_ONLY` | erlaubt trotz Pause genau den ereignisgesteuerten Ziel-Lauf (nur mit Supervision). Scheitert die Startprüfung der Prüfmodelle, bleibt nur die selbst gestartete Arbeit aus; Chat und Telefon laufen weiter |
+| `LUKAS_TAGESBUDGET_WARNUNG` / `_STOPP` | Token-Tagesgrenzen; Stopp 0 heißt aus |
+| `LUKAS_STABILE_WERKZEUGE_MAX` | Obergrenze des cache-stabilen Werkzeugsatzes pro Unterhaltung (Standard 24) |
+| `LUKAS_ALARM_EMAIL` | feste Adresse für Alarm-Mails bei dringenden Meldungen; leer = keine |
+| `LUKAS_LESE_CACHE_TTL_MS` | Lebensdauer des Lese-Caches (Standard 300000, 0 = aus) |
+
+Der **Not-Stopp** ist bewusst keine Variable: `GET/POST /api/lukas/notstopp`
+oder der Schalter auf der Startseite. Er wirkt sofort und gilt über Deploys
+hinweg, bis er aufgehoben wird.
+
+---
+
+## Wie hier geprüft wird
+
+86 Skripte unter `artifacts/api-server/scripts/check-*.mjs` und 10 Bench-Läufe
+unter `bench/`. Sie bündeln das echte Modul mit esbuild, ersetzen nur
+Datenbank, Netz und Modellanbieter durch Attrappen — und prüfen nicht, dass
+Code *existiert*, sondern dass er **wirkt**. Dazu kommen ein Layout-Check des
+Dashboards im echten Browser auf fünf Breiten und Browser-Abläufe in CI.
+
+Der Maßstab: **jede wichtige Zusage braucht eine Gegenprobe.** Die Abwehr wird
+entfernt, und der Test muss anschlagen. Tut er das nicht, war er keiner.
+Beispiele, bei denen genau das passiert ist:
+
+- Der DNS-Rebinding-Test lief zuerst grün und bewies nichts — der erfundene
+  Name scheiterte ohnehin. Jetzt läuft ein echter Server auf 127.0.0.1, und die
+  Attrappe behauptet, `localhost` sei öffentlich.
+- Die Gegenprobe zum Entsperren biss nicht, weil die Attrappe die Sperre schon
+  beim Verbindungsende freigab — wie Postgres auch. Jetzt wird das
+  ausdrückliche `pg_advisory_unlock` verlangt: hinter einem Verbindungs-Pooler
+  wird die Sitzung weitergereicht, nicht beendet.
+
+---
+
+## Aktuelle Grenzen
+
+Ehrlich, weil ein System, das besser klingt als es ist, gefährlicher ist als
+eines mit bekannten Lücken.
+
+**Sicherheit**
+
+- **Hinterlegte Zugangsdaten kann niemand auslesen — auch Lukas nicht.** Die
+  Werte liegen AES-256-GCM-verschlüsselt in der Datenbank, der Schlüssel steht
+  in der Umgebung (`LUKAS_TRESOR_SCHLUESSEL`); ohne ihn wird nichts gespeichert
+  statt im Klartext. Über die Schnittstelle lassen sie sich anlegen und löschen,
+  nicht lesen. Im Plan steht `{{PASSWORT}}`, eingesetzt wird erst im
+  Browser-Container.
+- **Die Fremdinhalt-Markierung lebt im Speicher.** Sie gilt pro Gespräch für
+  eine begrenzte Zeit und geht bei einem Neustart verloren.
+- **Es gibt weitere bekannte Restrisiken rund um Telefonie und
+  Authentifizierung.** Sie sind dem Betreiber bekannt und bewusst nicht
+  öffentlich aufgeschlüsselt: eine Betriebsanleitung dafür gehört nicht in ein
+  öffentliches README.
+
+**Betrieb**
+
+- **Eine Instanz.** Die Läufe sind über Postgres-Advisory-Locks gegen
+  Doppelausführung gesichert, aber der Zustand im Speicher (offene
+  SSE-Leitungen, geparkte Anrufanlässe, Stoppwünsche einzelner Gespräche) ist
+  nicht geteilt. Der globale Not-Stopp liegt in der Datenbank und wird alle
+  15 Sekunden abgeglichen.
+- **Checkpoints, keine Fortsetzung.** Ein abgebrochener autonomer Lauf wird
+  erkannt und geschlossen (`lib/lauf-wiederaufnahme.ts`), seine Werkzeugschritte
+  sind gespeichert, der nächste Lauf weiß also, was schon passiert ist. Er macht
+  aber nicht automatisch an der Stelle weiter — mit Absicht, Wirkungen müssen
+  erst geprüft werden.
+- **Shell und Sandbox hängen am Droplet.** Beide laufen per SSH; passt der
+  Schlüssel nicht, fallen sie aus, während Browser, Suche und Chat weiterlaufen.
+- **Lernen ist eng.** Gelernt wird aus dem Ausgang von Werkzeugaufrufen, aus
+  Bewertungen im Chat und — mit Supervision — aus geprüften Checklisten. Ob ein
+  Ziel den Aufwand wert war, misst niemand; und es ist kein Training: das
+  Modell ändert sich nicht, nur was in seinem Kontext steht.
+- **Gefühle sind abgeleitet, nicht empfunden.** Sie unterscheiden sich, weil
+  sie aus verschiedenen Lagen stammen, und sie ändern das Verhalten. Ob dabei
+  etwas erlebt wird, sagt dieser Code nicht — und behauptet es auch nicht.
+- **Metriken sind ein Vergleich, kein Alarmsystem.** Es gibt Zeitreihen über
+  vierzehn Tage (`lib/kennzahlen.ts`): Werkzeug-Fehlerquote, Tokens,
+  Cache-Quote, Störungen, Freigaben. Auffällig heißt: heute gegen den
+  **Median** der Vortage. Lukas bekommt den Befund im nächsten autonomen Lauf,
+  Issa eine Meldung — aber keine Benachrichtigung außerhalb des Dashboards und
+  keine Traces.
+- **Doppelte Zustellung ist bei SMS, E-Mail und Rückrufen ausgeschlossen,
+  bei den übrigen Werkzeugen mit Außenwirkung nur der blinde Wiederholversuch.**
+  SMS (Nachrichtentabelle), E-Mail (`lib/versandsperre.ts`) und geplante
+  Rückrufe reservieren *vor* der Wirkung. Anrufe, Browser-Bedienung,
+  Host-Befehle und fremde MCP-Werkzeuge laufen über das Aktionsbuch: ein
+  unterbrochener Versuch gilt als *unklar* und wird nicht wiederholt, bis Issa
+  ihn klärt. Eine erfolgreiche Aktion darf dagegen erneut laufen — dieselbe
+  Eingabe zweimal ist dort oft gewollt.
+- **Restore ist übbar, in Produktion noch nicht geübt.**
+  `npm run backup:probe -w @workspace/db` sichert, spielt in eine
+  Wegwerf-Datenbank zurück, vergleicht die Zeilen aller `lukas_*`-Tabellen und
+  misst die Dauer. Lokal gelaufen, gegen die Railway-Datenbank noch nicht.
+
+**Prüfungen**
+
+- **SSH und Docker sind weiterhin nur nachgebaut.** `npm run bench:integration`
+  prüft gegen echtes Postgres, echte Weiterleitungsketten, zwei echte Prozesse,
+  einen echten Browser und den ganzen Token-Weg gegen einen echten HTTP-Server.
+  Was fehlt: dass ein `docker exec` auf dem Droplet wirklich so antwortet, wie
+  die Attrappe behauptet.
+- **Die OpenAPI-Spezifikation deckt nicht alles ab — aber sie driftet nicht.**
+  `lib/api-spec/openapi.yaml` beschreibt 77 Operationen; 35 Routen sind bewusst
+  undokumentiert. `scripts/check-openapi.mjs` erzwingt in CI, dass die Spec
+  keine Route verspricht, die der Server nicht hat, und dass die Zahl der
+  undokumentierten Routen nicht wächst. Mehrere Dashboard-Seiten rufen weiter
+  mit `fetch` direkt auf statt über den erzeugten Client, und der erzeugte
+  Client ist hinter der Spec zurück (`npm run codegen` läuft derzeit nicht
+  sauber durch).
+- **Das Dashboard ist an den kritischen Stellen geprüft, nicht überall.** 162
+  Tests decken Freigaben, Not-Stopp, Meldungen, Kennzahlen, Startseite, Zugänge, Chat,
+  Gehirn, Telefon und Telefonanfragen ab. Studio und Gedächtnis haben keine
+  Tests.
+- **Erledigt wird erst seit Kurzem gezählt.** Daumen hoch/runter im Chat
+  bucht jetzt eine Abnahme des zugehörigen Auftrags; damit lassen sich Tokens
+  pro *erfolgreich erledigter* Aufgabe messen. Autonome Läufe und Telefon
+  werden noch nicht abgenommen, und einen festen Aufgabenkatalog als
+  Benchmark gibt es nicht.
+
+**Fachlich**
+
+- **`browser_do` rät nicht.** Er braucht eine CSS-Auswahl oder sichtbaren Text;
+  eine Seite, die beides verschleiert, bedient er nicht zuverlässig.
+- **Bildschirmfotos gehen an den Modellanbieter.** Passwortfelder werden vor
+  der Aufnahme geleert und danach zurückgeschrieben, das Passwort ist also
+  nicht im Bild. Alles andere auf der Seite schon — wer eine Seite mit
+  sensiblen Daten bedient, schickt sie mit.
+- **Eingehende SMS lösen bewusst nichts aus.** Sie werden abgelegt und Issa
+  gemeldet, mehr nicht. Eine SMS ist nicht authentifiziert; die
+  Absendernummer behauptet allein das Netz. Wer hier etwas auslösen könnte,
+  hätte eine Fernbedienung.

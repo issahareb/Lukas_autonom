@@ -113,6 +113,20 @@
       "when": 1794055878397,
       "tag": "0015_volltext_trigramm",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797284320157,
+      "tag": "0016_notstopp_aktionen",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797285655372,
+      "tag": "0017_skills_zeitplan_checkpoints",
+      "breakpoints": true
     }
   ]
 }

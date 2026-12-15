@@ -184,6 +184,38 @@ pruefe(
   "Ein fehlendes Unterobjekt darf nicht zu NaN führen",
 );
 
+// ── 4. Werkzeugsatz bleibt pro Unterhaltung stabil ─────────────────────────
+/*
+ * Werkzeuge stehen VOR dem Systemprompt. Wechselt der Satz zwischen zwei
+ * Nachrichten, trifft der Cache auch den stabilen Prompt nicht mehr. Der Satz
+ * darf deshalb nur hinten wachsen; alte Namen behalten ihre Position.
+ */
+{
+  const dir4 = mkdtempSync(join(process.cwd(), ".cache-werkzeuge-"));
+  const out4 = join(dir4, "auswahl.mjs");
+  await build({ entryPoints: ["src/lib/werkzeug-auswahl.ts"], bundle: true, format: "esm", platform: "node", outfile: out4, logLevel: "silent" });
+  const { stabilerWerkzeugsatz } = await import(`file://${out4}`);
+  rmSync(dir4, { recursive: true, force: true });
+  const erst = stabilerWerkzeugsatz("chat-1", ["mcp_find_tool", "mcp_call", "web_search"]);
+  const dann = stabilerWerkzeugsatz("chat-1", ["mcp_find_tool", "mcp_call", "email_search"]);
+  pruefe(JSON.stringify(dann.slice(0, erst.length)) === JSON.stringify(erst), "Zweiter Zug muss den Werkzeugsatz des ersten als Praefix behalten");
+  pruefe(dann.includes("email_search") && dann.at(-1) === "email_search", "Neue Werkzeuge kommen hinten dran");
+  pruefe(JSON.stringify(stabilerWerkzeugsatz("chat-2", ["a"])) === '["a"]', "Andere Unterhaltung startet frisch");
+  pruefe(JSON.stringify(stabilerWerkzeugsatz(undefined, ["b"])) === '["b"]', "Ohne Schluessel keine Erinnerung");
+  pruefe(stabilerWerkzeugsatz("chat-3", ["x", "y"], 3).length === 2 && JSON.stringify(stabilerWerkzeugsatz("chat-3", ["z", "w"], 3)) === '["z","w"]',
+    "Ueber der Obergrenze beginnt der Satz neu");
+  pruefe(stabilerWerkzeugsatz("chat-1", []).length === 0, "Werkzeugfreie Nachricht bleibt werkzeugfrei");
+}
+
+// ── 5. Telefonnotiz: eigener Schluessel, wachsendes Transkript am Ende ───────
+{
+  const telefon = readFileSync("src/lib/telefon-anfragen.ts", "utf8");
+  pruefe(/cacheKey: `lukas-telefon-notiz-\$\{sessionId\}`/.test(telefon), "Telefonnotiz braucht einen Schluessel pro Anruf");
+  const memory = readFileSync("src/lib/ai/telefon-memory.ts", "utf8");
+  pruefe(/JSON\.stringify\(\{ fragments: this\.parts, truncated/.test(memory), "Transkript-Snapshot muss mit den Fragmenten beginnen, damit Revisionen einen Praefix teilen");
+  pruefe(/prompt_cache_key = input\.cacheKey \?\? `lukas-\$\{input\.quelle/.test(quelle), "Ohne eigenen Schluessel wird nach Kanal getrennt");
+}
+
 if (fehler > 0) {
   console.error(`\n${fehler} Fehler beim Caching.`);
   process.exit(1);

@@ -6,7 +6,8 @@ import { projektGedachtnis } from "./projekt-kontext";
  * rohen Chat-Archivbestand. Damit ist "nicht im aktuellen Modellkontext" nicht
  * gleichbedeutend mit "vergessen": alte Originalnachrichten bleiben suchbar.
  */
-import { db } from "@workspace/db";
+import { db, pool } from "@workspace/db";
+import { rrfNormiert } from "./rrf";
 import {
   memoriesTable,
   claimsTable,
@@ -14,7 +15,7 @@ import {
   messages,
   type Claim,
 } from "@workspace/db";
-import { desc, eq, isNull, ilike, or } from "drizzle-orm";
+import { desc, eq, isNull, ilike, or, inArray } from "drizzle-orm";
 import { formatClaim } from "./memory-writer";
 import { graphTreffer, erinnerungenZuKnoten, episodenZuIds } from "./memory-graph";
 import { logger } from "./logger";
@@ -171,6 +172,38 @@ async function memoryCandidates(query: string) {
 }
 
 /*
+ * VOLLTEXT MIT WORTSTAMM (Teil der hybriden Suche).
+ *
+ * ILIKE findet "Hund" nicht in "Hunden", und ein Satz mit drei Fragewoertern
+ * zaehlt dort nicht mehr als einer mit einem. Postgres' deutscher Volltext
+ * bildet Wortstaemme und gewichtet nach Dichte (ts_rank_cd, BM25-artig). Der
+ * GIN-Index aus Migration 0017 macht es schnell; ohne Index oder bei einem
+ * Fehler liefert die Funktion einfach nichts — die uebrige Suche bleibt.
+ */
+export async function volltextKandidaten(query: string, grenze = 40): Promise<{ memories: number[]; claims: number[] }> {
+  if (!queryWords(query).length) return { memories: [], claims: [] };
+  try {
+    const [m, c] = await Promise.all([
+      pool.query<{ id: number }>(`SELECT id FROM lukas_memories
+        WHERE gueltig_bis IS NULL AND to_tsvector('german', content) @@ websearch_to_tsquery('german', $1)
+        ORDER BY ts_rank_cd(to_tsvector('german', content), websearch_to_tsquery('german', $1)) DESC LIMIT $2`, [oderAnfrage(query), grenze]),
+      pool.query<{ id: number }>(`SELECT id FROM lukas_claims
+        WHERE to_tsvector('german', subject || ' ' || predicate || ' ' || value) @@ websearch_to_tsquery('german', $1)
+        ORDER BY ts_rank_cd(to_tsvector('german', subject || ' ' || predicate || ' ' || value), websearch_to_tsquery('german', $1)) DESC LIMIT $2`, [oderAnfrage(query), grenze]),
+    ]);
+    return { memories: m.rows.map(r => r.id), claims: c.rows.map(r => r.id) };
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : "unbekannt" }, "Volltextsuche nicht verfuegbar; Suche laeuft ohne");
+    return { memories: [], claims: [] };
+  }
+}
+
+/** websearch_to_tsquery verknuepft mit UND; eine Frage soll schon mit einem Treffer zaehlen. */
+export function oderAnfrage(query: string): string {
+  return queryWords(query).slice(0, 12).join(" OR ");
+}
+
+/*
  * Wie viele Zeilen die bewertete Suche durchgeht.
  *
  * "breit" ist der alte Weg: alles laden, in JavaScript bewerten. Er bleibt
@@ -197,7 +230,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   const gezielt = graph.einstieg.length > 0;
   const budget = gezielt ? ENG : BREIT;
 
-  const [neuesteMemories, claims, episodes, archive, graphMemories, graphEpisoden, stichwortMemories] = await Promise.all([
+  const [neuesteMemories, neuesteClaims, episodes, archive, graphMemories, graphEpisoden, stichwortMemories, volltext] = await Promise.all([
     db.select().from(memoriesTable).orderBy(desc(memoriesTable.createdAt)).limit(budget.memories),
     db.select().from(claimsTable).orderBy(desc(claimsTable.observedAt)).limit(budget.claims),
     db.select().from(episodesTable).orderBy(desc(episodesTable.startedAt)).limit(budget.episodes),
@@ -205,10 +238,22 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     gezielt ? erinnerungenZuKnoten(graph.einstieg, 8) : Promise.resolve([]),
     gezielt ? episodenZuIds(graph.episodenIds, 3) : Promise.resolve([]),
     memoryCandidates(q),
+    volltextKandidaten(q),
   ]);
   // Neueste plus alle Stichworttreffer, ohne Doppelte — siehe memoryCandidates.
   const gesehen = new Set(neuesteMemories.map((m) => m.id));
-  const memories = [...neuesteMemories, ...stichwortMemories.filter((m) => !gesehen.has(m.id))];
+  let memories = [...neuesteMemories, ...stichwortMemories.filter((m) => !gesehen.has(m.id))];
+  for (const m of memories) gesehen.add(m.id);
+  // Volltexttreffer, die weder neu noch per Stichwort dabei sind (z. B. andere Wortform).
+  const fehlendeMemories = volltext.memories.filter((id) => !gesehen.has(id));
+  if (fehlendeMemories.length) memories.push(...await db.select().from(memoriesTable).where(inArray(memoriesTable.id, fehlendeMemories)));
+  // Ersetzte Erinnerungen (gueltig_bis gesetzt) sind Geschichte, kein aktuelles Wissen.
+  memories = memories.filter((m) => !m.gueltigBis);
+  const claimIds = new Set(neuesteClaims.map((c) => c.id));
+  const fehlendeClaims = volltext.claims.filter((id) => !claimIds.has(id));
+  const claims = fehlendeClaims.length
+    ? [...neuesteClaims, ...await db.select().from(claimsTable).where(inArray(claimsTable.id, fehlendeClaims))]
+    : neuesteClaims;
 
   const queryVec = (await embed([q]))?.[0] ?? null;
 
@@ -238,7 +283,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
 
   // Erinnerungen und Episoden am Einstieg: auch sie müssen zur Frage passen.
   for (const m of graphMemories) {
-    if (!relevantEnough(q, m.content)) continue;
+    if ((m as { gueltigBis?: Date | null }).gueltigBis || !relevantEnough(q, m.content)) continue;
     hits.push({
       kind: "memory",
       id: m.id,
@@ -256,9 +301,24 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     });
   }
 
+  /*
+   * Hybride Rangfusion: Volltextrang, Bedeutungsrang und Stichwortrang werden
+   * per RRF vereint und heben den Basiswert an (bis +60 %). Ein Volltexttreffer
+   * ist ein echter Wortstamm-Treffer und kommt deshalb mindestens auf 0.25.
+   */
+  const imVolltext = new Set(volltext.memories);
+  const semantisch = queryVec ? memories.filter((m) => m.embedding).map((m) => [m.id, cosine(queryVec, m.embedding!)] as const)
+    .sort((a, b) => b[1] - a[1]).slice(0, 40).map(([id]) => id) : [];
+  const lexikalisch = memories.map((m) => [m.id, lexicalRelevance(q, m.content)] as const).filter(([, r]) => r > 0)
+    .sort((a, b) => b[1] - a[1]).slice(0, 40).map(([id]) => id);
+  const fusion = rrfNormiert([volltext.memories, semantisch, lexikalisch]);
+  const imClaimVolltext = new Set(volltext.claims);
+
   for (const m of memories) {
-    const rel = relevance(m.content, m.embedding);
+    let rel = relevance(m.content, m.embedding);
+    if (imVolltext.has(m.id)) rel = Math.max(rel, 0.25);
     if (rel < 0.18) continue;
+    rel *= 1 + 0.6 * (fusion.get(m.id) ?? 0);
     hits.push({
       kind: "memory",
       id: m.id,
@@ -268,7 +328,8 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   }
 
   for (const c of claims) {
-    const rel = relevance(`${c.subject} ${c.predicate} ${c.value}`, c.embedding);
+    let rel = relevance(`${c.subject} ${c.predicate} ${c.value}`, c.embedding);
+    if (imClaimVolltext.has(c.id)) rel = Math.max(rel, 0.25);
     if (rel < 0.18) continue;
     hits.push({
       kind: "claim",

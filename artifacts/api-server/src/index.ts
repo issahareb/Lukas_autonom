@@ -1,5 +1,8 @@
 import {reviewProbe} from "./lib/review-probe";
 import {initReviews} from "./lib/autonomy-review";
+import { sperreSelbststart } from "./lib/notstopp-zustand";
+import { ladeNotstopp, starteNotstoppAbgleich } from "./lib/notstopp";
+import { markiereVerwaisteAktionen } from "./lib/aktionsbuch";
 import { startVerbrauchsArchiv, stopVerbrauchsArchiv } from "./lib/verbrauch-archiv";
 import { startRueckrufe, stopRueckrufe } from "./lib/rueckrufe";
 import { inspectTelefonOwnerContact } from "./lib/telefon-owner";
@@ -15,6 +18,8 @@ import app from "./app";
 import { starteTelefonMithoeren } from "./lib/telefon-mithoeren";
 import { startMoltbookWorker, stopMoltbookWorker } from "./lib/moltbook-worker";
 import { startAutonomy, stopAutonomy } from "./lib/autonomy";
+import { starteZeitplan, stopZeitplan } from "./lib/zeitplan";
+import { starteAlarme, stopAlarme } from "./lib/alarm";
 import { startSelbstheilung, stopSelbstheilung } from "./lib/selbstheilung";
 import { startSandboxCleanup, stopSandboxCleanup } from "./lib/code-sandbox";
 import { startConsolidationWorker, stopConsolidationWorker } from "./lib/consolidation-worker";
@@ -38,15 +43,31 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
+/*
+ * Startpruefung der Ziel-Ereignisse. Frueher beendete ein Fehlschlag hier den
+ * ganzen Prozess — damit waren auch Chat, Telefon und Dashboard weg, nur weil
+ * ein Pruefmodell nicht antwortete. Jetzt bleibt nur die selbst gestartete
+ * Arbeit aus (fail-closed fuer Autonomie), alles von Issa Angestossene laeuft
+ * weiter, und die Sperre steht sichtbar unter /lukas/notstopp.
+ */
 if(process.env.LUKAS_SUPERVISION==="true" && process.env.LUKAS_GOAL_EVENTS_ONLY==="true"){
   try{
     await reviewProbe();
     await initReviews();
   } catch(e){
-    console.error("Goal release gate failed",e instanceof Error?e.name:"unknown");
-    process.exit(1);
+    const grund = `Startpruefung der Ziel-Ereignisse fehlgeschlagen (${e instanceof Error ? e.name : "unbekannt"})`;
+    sperreSelbststart(grund);
+    logger.error({ grund }, "Selbst gestartete Arbeit gesperrt; Chat und Telefon laufen weiter");
   }
 }
+// Vor den Arbeitern: ein gesetzter Not-Stopp gilt ab der ersten Sekunde.
+await Promise.race([
+  ladeNotstopp().catch(() => logger.warn("Not-Stopp beim Start nicht lesbar; Abgleich laeuft weiter")),
+  new Promise(resolve => setTimeout(resolve, 5000).unref()),
+]);
+starteNotstoppAbgleich();
+void markiereVerwaisteAktionen().then(n => { if (n) logger.warn({ anzahl: n }, "Unterbrochene Aktionen als unklar markiert"); })
+  .catch(() => logger.warn("Aktionsbuch beim Start nicht pruefbar"));
 const server = app.listen(port, (err) => {
   if (err) {
     logger.error({ err }, "Error listening on port");
@@ -76,7 +97,9 @@ const server = app.listen(port, (err) => {
     );
   }
   if (!process.env.LUKAS_API_TOKEN) {
-    logger.warn("LUKAS_API_TOKEN fehlt — die private API ist UNGESCHÜTZT. Vor echtem Betrieb setzen!");
+    logger.warn(process.env.NODE_ENV === "development"
+      ? "LUKAS_API_TOKEN fehlt — Entwicklungsmodus: die private API ist offen."
+      : "LUKAS_API_TOKEN fehlt — die private API bleibt GESCHLOSSEN (503), bis der Token gesetzt ist.");
   }
 
   if (process.env.LUKAS_BROWSER_URL && process.env.LUKAS_BROWSER_STARTUP_CHECK === "true") {
@@ -139,6 +162,8 @@ const server = app.listen(port, (err) => {
   startSelbstheilung();
   startConsolidationWorker();
   startSandboxCleanup();
+  starteZeitplan();
+  starteAlarme();
   seedPublicFactsOnce();
 
   /*
@@ -155,6 +180,8 @@ const server = app.listen(port, (err) => {
     stopSelbstheilung();
     stopConsolidationWorker();
     stopSandboxCleanup();
+    stopZeitplan();
+    stopAlarme();
     return Promise.all([stopRueckrufe(), shutdownLiveSessions()]).then(() => {});
   });
 });

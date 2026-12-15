@@ -24,7 +24,9 @@ export async function preparePhoneEnquiry(sessionId: string, nummer: string, kon
           zusammenfassung: "Keine Äußerung des Gesprächspartners erfasst. Das Anliegen ist unbekannt.",
           name: "", unternehmen: "", leistungen: "", wuensche: "", website: "", zeitrahmen: "", budget: "", rueckruf: "", email: "", offeneFragen: "Anliegen unbekannt." });
       }
-      const result = await callLukasModel({ quelle: "telefon", route: directRoute("fast"),
+      // Eigener Schluessel pro Anruf: Revisionen desselben Gespraechs teilen den Praefix
+      // (Anweisung + bisheriges Transkript) und sollen beim Provider im Cache treffen.
+      const result = await callLukasModel({ quelle: "telefon", route: directRoute("fast"), cacheKey: `lukas-telefon-notiz-${sessionId}`,
         messages: [{ role: "system", content: EXTRACTION }, { role: "user", content: transcript }],
         tools: [], maxTokens: 2200, signal: AbortSignal.timeout(25000) });
       return enquirySummarySchema.parse(JSON.parse(result.content.replace(/^\s*```(?:json)?\s*/, "").replace(/\s*```\s*$/, "")));

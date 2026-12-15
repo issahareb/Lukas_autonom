@@ -1,6 +1,6 @@
 import { db } from "@workspace/db";
-import { episodesTable } from "@workspace/db";
-import { and, eq, isNull, lt } from "drizzle-orm";
+import { episodesTable, laufSchritteTable } from "@workspace/db";
+import { and, asc, eq, inArray, isNull, lt } from "drizzle-orm";
 import { logger } from "./logger";
 
 /*
@@ -53,7 +53,22 @@ export type AbgebrochenerLauf = {
   begonnen: Date;
   /** Wie lange er lief, bevor er abriss — in ganzen Minuten. */
   minuten: number;
+  /** Checkpoints: welche Werkzeuge vor dem Abriss liefen (aelteste zuerst). */
+  schritte?: { werkzeug: string; ok: boolean; kurz: string }[];
 };
+
+/**
+ * Checkpoint eines Werkzeugschritts. Scheitert leise: ein fehlender
+ * Checkpoint darf den Lauf nie aufhalten.
+ */
+export async function notiereSchritt(episode: number, schritt: number, werkzeug: string, ok: boolean, ergebnis: unknown): Promise<void> {
+  try {
+    const kurz = (typeof ergebnis === "string" ? ergebnis : JSON.stringify(ergebnis ?? "")).replace(/\s+/g, " ").slice(0, 200);
+    await db.insert(laufSchritteTable).values({ episode, schritt, werkzeug, ok, kurz });
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : "unbekannt" }, "Checkpoint nicht gespeichert");
+  }
+}
 
 /**
  * Schliesst abgerissene Laeufe ab und gibt zurueck, welche es waren.
@@ -100,6 +115,13 @@ export async function abgerisseneLaeufeAbschliessen(): Promise<AbgebrochenerLauf
       abgebrochen.push({ id: e.id, begonnen: e.startedAt, minuten });
     }
 
+    try {
+      const schritte = await db.select().from(laufSchritteTable)
+        .where(inArray(laufSchritteTable.episode, abgebrochen.map((a) => a.id)))
+        .orderBy(asc(laufSchritteTable.schritt)).limit(400);
+      for (const a of abgebrochen) a.schritte = schritte.filter((s) => s.episode === a.id).slice(-15);
+    } catch { /* ohne Checkpoints bleibt der allgemeine Hinweis */ }
+
     logger.warn(
       { anzahl: abgebrochen.length, ids: abgebrochen.map((a) => a.id) },
       "Abgerissene autonome Läufe gefunden und abgeschlossen",
@@ -137,6 +159,16 @@ export function unterbrechungsHinweis(abgebrochen: AbgebrochenerLauf[]): string 
     `  2. Wiederhole NICHTS mit Außenwirkung blind. Eine Mail, ein Befehl, ein Kauf zweimal ` +
     `ist schlimmer als einmal zu spät.\n` +
     `  3. Steht der Fortschritt nicht im Ziel, trag ihn nach — damit der nächste Abriss ` +
-    `weniger kostet.`
+    `weniger kostet.` +
+    schritteText(abgebrochen)
   );
+}
+
+/** Checkpoints der abgerissenen Laeufe als kurze Liste (leer, wenn keine da sind). */
+export function schritteText(abgebrochen: AbgebrochenerLauf[]): string {
+  const zeilen = abgebrochen.flatMap((a) => (a.schritte ?? []).map((s, i) =>
+    `  - Lauf #${a.id}, Schritt ${i + 1}: ${s.werkzeug} ${s.ok ? "ok" : "FEHLER"}${s.kurz ? ` — ${s.kurz}` : ""}`));
+  return zeilen.length
+    ? `\nBekannte Schritte vor dem Abriss (Checkpoints; Wirkung trotzdem an der Sache prüfen):\n${zeilen.join("\n")}`
+    : "";
 }

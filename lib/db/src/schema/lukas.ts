@@ -44,6 +44,9 @@ export const memoriesTable = pgTable("lukas_memories", {
   tags: jsonb("tags").$type<string[]>().notNull().default([]),
   embedding: jsonb("embedding").$type<number[] | null>().default(null),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  /** Versionierung: eine ersetzte Erinnerung bleibt als Geschichte erhalten, gilt aber nicht mehr. */
+  gueltigBis: timestamp("gueltig_bis"),
+  ersetztDurch: integer("ersetzt_durch"),
 }, (t) => [
   // Erinnerungen zu einem Graph-Knoten werden ueber tags @> '["schluessel"]'
   // gesucht. Auf jsonb ist das ohne GIN ein voller Durchlauf.
@@ -58,6 +61,9 @@ export const goalsTable = pgTable("lukas_goals", {
   priority: text("priority").notNull().default("medium"),
   status: text("status").notNull().default("active"),
   progress: text("progress").notNull().default("just started"),
+  /** Missionsvertrag: woran "erledigt" pruefbar erkannt wird. Ohne Nachweis dagegen kein completed. */
+  erledigtWenn: text("erledigt_wenn").notNull().default(""),
+  nachweis: text("nachweis").notNull().default(""),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
