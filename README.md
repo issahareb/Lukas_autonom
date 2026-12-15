@@ -147,6 +147,8 @@ npm run typecheck         # tsc across all packages, the check-*.mjs scripts, be
 npm run test -w @workspace/lukas-ui   # frontend tests only (162 in 27 files)
 npm run bench:vertrieb -w @workspace/api-server        # offline sales eval (playbook covers all scenarios)
 npm run bench:vertrieb:live -w @workspace/api-server   # real sales conversations + judge, needs a model key
+npm run bench:swe:smoke -w @workspace/api-server       # SWE coding agent end to end, scripted model + real container
+npm run bench:swe:eigene -w @workspace/api-server      # Lukas solves 7 own coding tasks (hidden tests), needs a model key
 ```
 
 **Deployment:** Railway builds from `main` (`railway.json`). `start:deploy`
@@ -274,7 +276,11 @@ one with known gaps.
 - **"Done" has only just started to be counted.** Thumbs up/down in chat now
   books an acceptance of the corresponding task, so tokens per *successfully
   completed* task become measurable. Autonomous runs and phone calls are not
-  accepted yet, and there is no fixed task catalogue as a benchmark.
+  accepted yet. For coding there is now a fixed catalogue: 7 own tasks with
+  hidden tests and a Claw-SWE-Bench adapter (`artifacts/api-server/bench/swe/`).
+  First scored runs (default code route): own tasks 7/7, Claw-SWE-Bench
+  10-instance sample from `verified_mini_50` 7/10 resolved by the official
+  harness. Ten instances are a small sample; the 50-instance run is next.
 
 **Functional**
 

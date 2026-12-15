@@ -89,3 +89,4 @@ case-study-results/
 .lern-check-*/
 artifacts/api-server/.*-check-*/
 artifacts/api-server/bench/swe/dist/
+artifacts/api-server/bench/swe/eigene/ca.crt

@@ -1,0 +1,100 @@
+/*
+ * Ende-zu-Ende-Probe des Lukas-Coders OHNE echtes Modell:
+ * ein geskripteter OpenAI-kompatibler Server spielt das Modell, ein echter
+ * Docker-Container ohne Netz traegt das Repository. Geprueft wird die ganze
+ * Kette: Werkzeuge im Container, Testdatei-Sperre, finish-Tor (Patch +
+ * Pruefung nach letzter Aenderung), Patch und result.json.
+ *
+ *   node bench/swe/smoke.mjs [image]   (Standard-Image: lukas-aufgabe:py)
+ */
+import { createServer } from "node:http";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+
+const hier = dirname(fileURLToPath(import.meta.url));
+const image = process.argv[2] ?? "lukas-aufgabe:py";
+const name = `lukas-smoke-${process.pid}`;
+const tmp = mkdtempSync(join(tmpdir(), "lukas-smoke-"));
+const dk = (...a) => execFileSync("docker", a, { encoding: "utf8" });
+
+const ruf = (id, name, args) => ({ id, type: "function", function: { name, arguments: JSON.stringify(args) } });
+const drehbuch = [
+  [ruf("a1", "search", { pattern: "def mean", glob: "*.py" }), ruf("a2", "list_dir", { path: "." })],
+  [ruf("b1", "read_file", { path: "mathutil.py" }), ruf("b2", "create_file", { path: "tests/test_hack.py", content: "def test_x(): pass" })],
+  [ruf("c1", "str_replace", { path: "mathutil.py", old_str: "    return sum(xs) / len(xs)", new_str: "    if not xs:\n        return 0.0\n    return sum(xs) / len(xs)" })],
+  [ruf("d1", "finish", { summary: "zu frueh" })],
+  [ruf("e1", "bash", { command: "python -c 'import mathutil; print(mathutil.mean([]), mathutil.mean([1,2,3]))'" })],
+  [ruf("f1", "finish", { summary: "empty list returns 0.0; verified" })],
+];
+const anfragen = [];
+const server = createServer((req, res) => {
+  let body = ""; req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    const j = JSON.parse(body); anfragen.push(j);
+    const schritt = drehbuch[anfragen.length - 1] ?? [];
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ id: `r${anfragen.length}`, model: j.model, choices: [{ finish_reason: schritt.length ? "tool_calls" : "stop", message: { role: "assistant", content: schritt.length ? "" : "done", tool_calls: schritt.length ? schritt : undefined } }], usage: { prompt_tokens: 1000, completion_tokens: 50, prompt_tokens_details: { cached_tokens: 600 } } }));
+  });
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const port = server.address().port;
+
+try {
+  dk("run", "-d", "--name", name, "--network", "none", image, "sleep", "infinity");
+  dk("exec", name, "bash", "-c", `mkdir -p /testbed/tests && cd /testbed && cat > mathutil.py <<'X'
+def mean(xs):
+    return sum(xs) / len(xs)
+X
+cat > tests/test_mathutil.py <<'X'
+from mathutil import mean
+def test_mean():
+    assert mean([1, 2, 3]) == 2
+X
+git init -q && git -c user.email=t@t -c user.name=t add -A && git -c user.email=t@t -c user.name=t commit -qm base`);
+  const prompt = join(tmp, "prompt.txt");
+  writeFileSync(prompt, "mean([]) raises ZeroDivisionError; it should return 0.0.");
+  const out = join(tmp, "out");
+  // Asynchron: der Fake-Server laeuft im selben Prozess und muss antworten koennen.
+  const r = await new Promise((resolve) => {
+    const p = spawn("node", [join(hier, "dist/lukas-coder.mjs"), "--container", name, "--prompt-file", prompt, "--out", out, "--timeout", "120"], {
+      env: { ...process.env, LUKAS_MODEL_CODE: "local:fake-coder", LUKAS_LOCAL_BASE_URL: `http://127.0.0.1:${port}/v1`, OPENAI_API_KEY: "", AI_INTEGRATIONS_OPENAI_API_KEY: "" },
+    });
+    let stdout = "", stderr = "";
+    p.stdout.on("data", (d) => (stdout += d)); p.stderr.on("data", (d) => (stderr += d));
+    const t = setTimeout(() => p.kill("SIGKILL"), 180_000);
+    p.on("close", (status) => { clearTimeout(t); resolve({ status, stdout, stderr }); });
+  });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const zeile = r.stdout.split("\n").find((l) => l.startsWith("[LUKAS RESULT] "));
+  const ergebnis = JSON.parse(zeile.slice(15));
+  const protokoll = readFileSync(join(out, "transcript.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const tool = (n) => protokoll.filter((e) => e.tool === n);
+
+  assert.equal(ergebnis.finish, "stop", "Lauf endet mit finish");
+  assert.equal(ergebnis.turns, 6);
+  assert.match(tool("search")[0].ergebnis, /mathutil\.py:1:def mean/, "search läuft im Container");
+  assert.match(tool("read_file")[0].ergebnis, /1\tdef mean\(xs\):/, "read_file mit Zeilennummern");
+  assert.match(tool("create_file")[0].ergebnis, /Refused: .*test/, "Testdateien sind gesperrt");
+  assert.equal(tool("finish")[0].ok, false, "finish ohne Prüfung nach Änderung wird abgelehnt");
+  assert.match(tool("finish")[0].ergebnis, /verification/);
+  assert.match(tool("bash")[0].ergebnis, /exit code: 0\n0\.0 2\.0/, "bash läuft mit Repo als cwd");
+  assert.equal(tool("finish")[1].ok, true);
+  const patch = dk("exec", "-w", "/testbed", name, "git", "diff");
+  assert.match(patch, /\+    if not xs:\n\+        return 0\.0/, "Patch enthält die Korrektur");
+  assert.doesNotMatch(dk("exec", "-w", "/testbed", name, "git", "status", "--porcelain"), /tests\//, "keine Testdatei angelegt");
+  assert.equal(dk("exec", "-w", "/testbed", name, "python", "-m", "pytest", "-q").includes("1 passed"), true, "versteckter Test bleibt grün");
+  // Lukas' Modellschicht: Werkzeuge gehen mit, Cache-Tokens werden gezählt.
+  assert.equal(anfragen[0].tools.length, 8);
+  assert.equal(ergebnis.usage.cacheRead, 600 * 6);
+  const res = JSON.parse(readFileSync(join(out, "result.json"), "utf8"));
+  assert.equal(res.finish, "stop");
+  console.log(`OK — Lukas-Coder Ende-zu-Ende: ${ergebnis.turns} Runden, Werkzeuge im Container (ohne Netz), Testsperre, finish-Tor, Patch korrekt, Verbrauch gezählt (${JSON.stringify(ergebnis.usage)}).`);
+} finally {
+  server.close();
+  spawnSync("docker", ["rm", "-f", name]);
+  rmSync(tmp, { recursive: true, force: true });
+}

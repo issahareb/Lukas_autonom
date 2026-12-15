@@ -1,0 +1,115 @@
+# Lukas auf SWE-Aufgaben (Claw-SWE-Bench + eigene Aufgaben)
+
+Lukas löst echte Software-Issues: Repository verstehen, Fehler reproduzieren,
+beheben, prüfen. Dafür gibt es einen eigenen Coding-Lauf, der Lukas'
+Modellschicht nutzt (Routing, Prompt-Cache, Ergebnis-Verdichtung mit
+`lies_ergebnis`, Schleifenerkennung, adaptive Denktiefe), aber keine Datenbank
+und keinen Server braucht.
+
+```
+Host                                         Aufgaben-Container (ohne Netz)
+┌──────────────────────────────┐  docker exec ┌───────────────────────────┐
+│ lukas-coder.mjs              │ ───────────► │ /testbed (Repository)     │
+│  Modell-Aufruf (OpenAI/…)    │              │ bash, read_file, search,  │
+│  Verdichtung, finish-Tor     │ ◄─────────── │ str_replace, create_file  │
+└──────────────────────────────┘   Ausgabe    └───────────────────────────┘
+```
+
+Der Container braucht kein Internet: Das Modell wird vom Host aus gerufen, die
+Werkzeuge laufen per `docker exec` im Container.
+
+## Bausteine
+
+| Datei | Zweck |
+|---|---|
+| `src/bench/swe-coder.ts` | Der Coding-Agent (Werkzeuge, System-Prompt, finish-Tor, Protokoll) |
+| `build-coder.mjs` | Baut `dist/lukas-coder.mjs` (ein Node-Bundle, DB/Logger gestubbt) |
+| `smoke.mjs` | Ende-zu-Ende-Probe ohne echtes Modell (geskripteter Server + echter Container) |
+| `claw/lukas.py` | Adapter für Claw-SWE-Bench (`--claw lukas`) |
+| `claw/install.sh` | Registriert den Adapter in einem Claw-SWE-Bench-Checkout |
+| `claw/bilder.sh` | Lädt SWE-bench-Images (Standard: `mirror.gcr.io`) und taggt sie passend |
+| `claw/lauf.sh` | Inferenz + offizielle Auswertung in einem Schritt |
+| `claw/pipeline-probe.mjs` | Prüft die Kette mit dem Gold-Patch (muss „resolved“ ergeben) |
+| `claw/mini10.txt` | 10 Instanzen aus dem offiziellen `verified_mini_50` (5 Django, 5 Sphinx) |
+| `eigene/` | 7 eigene Aufgaben mit versteckten Tests und Referenzlösungen |
+
+## Werkzeuge und Schutz
+
+- `bash`, `read_file` (mit Zeilennummern), `search`, `list_dir`,
+  `str_replace`, `create_file`, `lies_ergebnis`, `finish`
+- Testdateien sind gesperrt: Lukas darf keine Tests anlegen oder ändern, die
+  später bewertet werden.
+- finish-Tor: kein `finish` ohne Änderung und ohne Prüflauf nach der letzten
+  Änderung.
+- Lange Ausgaben werden verdichtet; der Rest bleibt über `lies_ergebnis`
+  abrufbar.
+- Nach zwei komplett gescheiterten Runden steigt die Denktiefe auf `high`.
+
+## Einrichten (einmalig)
+
+```bash
+# 1. Claw-SWE-Bench und zwei Python-Umgebungen
+git clone https://github.com/opensquilla/claw-swe-bench /home/user/bench/claw-swe-bench
+uv venv /home/user/bench/runner-env && uv pip install --python /home/user/bench/runner-env/bin/python -r /home/user/bench/claw-swe-bench/requirements.txt
+uv venv /home/user/bench/swe-bench-env && uv pip install --python /home/user/bench/swe-bench-env/bin/python "swebench==4.1.0"
+#    swebench 4.x: Version 5 kennt --namespace nicht mehr, das der Bench übergibt.
+
+# 2. Adapter registrieren (baut den Coder, kopiert lukas.py, trägt "lukas" ein)
+bash bench/swe/claw/install.sh /home/user/bench/claw-swe-bench
+
+# 3. Images für die Teilmenge laden (~1,5 GB je Instanz, geteilte Schichten)
+bash bench/swe/claw/bilder.sh bench/swe/claw/mini10.txt
+
+# 4. Image für die eigenen Aufgaben
+docker build -t lukas-aufgabe:py bench/swe/eigene
+```
+
+## Modell
+
+Der Coder nutzt Lukas' Code-Route. Ohne Angabe ist das die Standard-Code-Route
+aus `model-router.ts`; mit `LUKAS_MODEL_CODE` wählt man gezielt:
+
+```bash
+export LUKAS_MODEL_CODE=openai:<modell>            # braucht AI_INTEGRATIONS_OPENAI_API_KEY
+export LUKAS_MODEL_CODE=anthropic:<modell>         # braucht ANTHROPIC_API_KEY
+export LUKAS_MODEL_CODE=local:<modell>             # jeder OpenAI-kompatible Endpunkt
+export LUKAS_LOCAL_BASE_URL=https://openrouter.ai/api/v1 LUKAS_LOCAL_API_KEY=...
+```
+
+Hinter einem HTTPS-Proxy, der den Schlüssel selbst einsetzt (Cloud-Umgebung):
+`NODE_USE_ENV_PROXY=1` setzen (Nodes `fetch` liest `HTTPS_PROXY` sonst nicht)
+und als Schlüssel einen Platzhalter wie `proxy-injected` eintragen.
+`lauf.sh` setzt `NODE_USE_ENV_PROXY=1` von selbst, wenn `HTTPS_PROXY` gesetzt ist.
+
+## Laufen lassen
+
+```bash
+npm run bench:swe:smoke      # Kette ohne Modell prüfen
+npm run bench:swe:pruefen    # eigene Aufgaben validieren (Original scheitert, Referenz besteht)
+npm run bench:swe:eigene     # Lukas löst die eigenen Aufgaben → bench/swe/eigene/ergebnis.md
+bash bench/swe/claw/lauf.sh lukas-mini10-1                       # Claw-SWE-Bench, 10 Instanzen
+bash bench/swe/claw/lauf.sh lukas-mini50-1 /home/user/bench/claw-swe-bench/config/verified_mini_50.txt
+```
+
+`lauf.sh` setzt `SWEBENCH_NAMESPACE=swebench`: Ausgewertet wird mit den
+veröffentlichten, vorgebauten SWE-bench-Images statt sie neu zu bauen. Ergebnis:
+`<claw-swe-bench>/artifacts/<run_id>/` (Patches, Protokolle, `result.json` je
+Instanz) und der Bericht des offiziellen Harness im Arbeitsverzeichnis.
+
+## Kette geprüft
+
+- `smoke.mjs`: 6 Runden, Werkzeuge im Container ohne Netz, Testsperre,
+  finish-Tor, Patch korrekt, Cache-Tokens gezählt.
+- `pipeline-probe.mjs` auf `django__django-11790` über `lauf.sh`: Patch
+  eingesammelt, offizielle Auswertung **resolved (1/1)**. Das beweist nur die
+  Verkabelung, nicht Lukas' Lösungsfähigkeit.
+
+## Ergebnisse
+
+| Lauf | Gelöst | Tokens (frisch / Cache / Ausgabe) | Details |
+|---|---|---|---|
+| Eigene Aufgaben | **7 / 7** | 32.876 / 78.663 / 7.532 | `eigene/ergebnis.md` |
+| Claw-SWE-Bench `lukas-mini10-1` (Verified, 5 Django + 5 Sphinx) | **7 / 10** | 181.245 / 537.512 / 16.037 | `claw/ergebnisse/lukas-mini10-1.md` |
+
+Beide mit Lukas' Standard-Code-Route, ausgewertet mit versteckten Tests bzw. dem
+offiziellen SWE-bench-Harness. Zehn Instanzen sind eine kleine Stichprobe.
