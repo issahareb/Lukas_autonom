@@ -29,6 +29,7 @@ import type { ToolStep } from "@workspace/db";
 import type { Response } from "express";
 import { Arbeitsschleife } from "../lib/arbeitsschleife";
 import { stoppWuensche, laufendeZuege, stopConversationWork } from "../lib/chat-work-state";
+import { sendeEreignis } from "../lib/instanz-bus";
 import { toolStep } from "../lib/tool-step";
 
 import { mitRueckfrageKontext, rueckfrageRoutingText } from "../lib/frage-issa";
@@ -68,6 +69,8 @@ router.post("/anthropic/conversations/:id/stop", (req, res) => {
   const id = parseInt(req.params.id);
   if (!Number.isFinite(id)) return void res.status(400).json({ error: "id ungültig" });
   stopConversationWork(id);
+  // Laeuft der Zug auf einer anderen Instanz, muss der Stopp auch dort ankommen.
+  void sendeEreignis({ art: "stopp", conversationId: id });
   logger.info({ conversationId: id }, "Stopp von Issa");
   res.json({ ok: true });
 });

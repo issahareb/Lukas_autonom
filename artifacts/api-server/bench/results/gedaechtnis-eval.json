@@ -1,0 +1,19 @@
+{
+  "datum": "2026-12-15",
+  "modus": "ohne Embeddings (Untergrenze)",
+  "fragen": 18,
+  "trefferquoteAt5": 0.722,
+  "mrr": 0.644,
+  "zurueckgehaltenAt5": 1,
+  "zurueckgehaltenNichtGefunden": [],
+  "veraltetGeleakt": 0,
+  "neueVersionGefunden": "4/4",
+  "enthaltung": "1/4",
+  "nichtGefunden": [
+    "Wie teuer sind Onlineshops?",
+    "Bis wann muss die Umsatzsteuer abgegeben werden?",
+    "Wer ist unser Konkurrent?",
+    "Was ist das Quartalsziel?",
+    "Wer fotografiert für unsere Projekte?"
+  ]
+}

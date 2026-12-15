@@ -18,6 +18,7 @@ import { db, notstoppTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { logger } from "./logger";
 import { setzeNotstoppZustand, notstoppAktiv, notstoppGrund } from "./notstopp-zustand";
+import { sendeEreignis } from "./instanz-bus";
 
 export type NotstoppStand = { aktiv: boolean; grund: string; geaendertAt: string | null };
 
@@ -33,6 +34,8 @@ export async function setzeNotstopp(aktiv: boolean, grund = ""): Promise<Notstop
   await db.insert(notstoppTable).values({ id: 1, aktiv, grund: text, geaendertAt: jetzt })
     .onConflictDoUpdate({ target: notstoppTable.id, set: { aktiv, grund: text, geaendertAt: jetzt } });
   setzeNotstoppZustand(aktiv, text);
+  // Alle anderen Instanzen sofort, nicht erst beim naechsten 15-Sekunden-Abgleich.
+  void sendeEreignis({ art: "notstopp" });
   logger.warn({ aktiv }, aktiv ? "NOT-STOPP gesetzt" : "Not-Stopp aufgehoben");
   return { aktiv, grund: text, geaendertAt: jetzt.toISOString() };
 }

@@ -20,6 +20,7 @@ import { Router, type IRouter } from "express";
 import { HealthCheckResponse } from "@workspace/api-zod";
 import { pool } from "@workspace/db";
 import { istImAbschied } from "../lib/abschied";
+import { lukasRolle, instanzBusVerbunden } from "../lib/instanz-bus";
 
 const router: IRouter = Router();
 
@@ -48,7 +49,7 @@ router.get("/readyz", async (_req, res) => {
       pool.query("SELECT 1"),
       new Promise((_, ab) => setTimeout(() => ab(new Error("Zeitüberschreitung")), 3000)),
     ]);
-    res.json({ status: "ok", datenbankMs: Date.now() - begonnen });
+    res.json({ status: "ok", datenbankMs: Date.now() - begonnen, rolle: lukasRolle(), instanzBus: instanzBusVerbunden() });
   } catch (err) {
     res.status(503).json({
       status: "degraded",
