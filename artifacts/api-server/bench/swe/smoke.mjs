@@ -34,10 +34,13 @@ const anfragen = [];
 let ueberlastet = false;
 // Ein Zug, der die Ausgabegrenze komplett mit Nachdenken verbraucht (leer, ohne Werkzeug).
 let abgeschnittenBei = null;
+let verzoegert = false;
 const server = createServer((req, res) => {
   let body = ""; req.on("data", (c) => (body += c));
-  req.on("end", () => {
+  req.on("end", async () => {
     const j = JSON.parse(body);
+    // Der erste Zug dauert gut die Hälfte des Zeitbudgets: danach muss der Zeithinweis kommen.
+    if (anfragen.length === 0 && !verzoegert) { verzoegert = true; await new Promise((ok) => setTimeout(ok, 10_500)); }
     // Einmal Ueberlastung vor Runde 3: der Lauf muss das aushalten (Wiederholung).
     if (anfragen.length === 2 && !ueberlastet) {
       ueberlastet = true;
@@ -77,7 +80,7 @@ git init -q && git -c user.email=t@t -c user.name=t add -A && git -c user.email=
   const out = join(tmp, "out");
   // Asynchron: der Fake-Server laeuft im selben Prozess und muss antworten koennen.
   const r = await new Promise((resolve) => {
-    const p = spawn("node", [join(hier, "dist/lukas-coder.mjs"), "--container", name, "--prompt-file", prompt, "--out", out, "--timeout", "120"], {
+    const p = spawn("node", [join(hier, "dist/lukas-coder.mjs"), "--container", name, "--prompt-file", prompt, "--out", out, "--timeout", "20"], {
       env: { ...process.env, LUKAS_MODEL_CODE: "local:fake-coder", LUKAS_LOCAL_BASE_URL: `http://127.0.0.1:${port}/v1`, OPENAI_API_KEY: "", AI_INTEGRATIONS_OPENAI_API_KEY: "", LUKAS_SWE_WIEDERHOL_MS: "100" },
     });
     let stdout = "", stderr = "";
@@ -108,11 +111,16 @@ git init -q && git -c user.email=t@t -c user.name=t add -A && git -c user.email=
   assert.doesNotMatch(dk("exec", "-w", "/testbed", name, "git", "status", "--porcelain"), /tests\//, "keine Testdatei angelegt");
   assert.equal(dk("exec", "-w", "/testbed", name, "python", "-m", "pytest", "-q").includes("1 passed"), true, "versteckter Test bleibt grün");
   // Lukas' Modellschicht: Werkzeuge gehen mit, Cache-Tokens werden gezählt.
+  const texte = (a) => a.messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n");
+  assert.match(texte(anfragen[0]), /Time budget: about 0 minutes|Time budget: about \d+ minutes/, "Zeitbudget steht von Anfang an im Gespräch");
+  assert.ok(protokoll.some((e) => e.zeitmarke === 0.5), "Zeitmarke 50 % ausgelöst");
+  assert.match(texte(anfragen.at(-1)), /Half of your time is used .*no change is applied yet/, "Zeithinweis erreicht das Modell");
+  assert.ok(!protokoll.some((e) => e.zeitmarke === 0.75), "75-%-Marke nicht vorzeitig");
   assert.equal(anfragen[0].tools.length, 8);
   assert.equal(ergebnis.usage.cacheRead, 600 * 7);
   const res = JSON.parse(readFileSync(join(out, "result.json"), "utf8"));
   assert.equal(res.finish, "stop");
-  console.log(`OK — Lukas-Coder Ende-zu-Ende: ${ergebnis.turns} Runden, Werkzeuge im Container (ohne Netz), Testsperre, finish-Tor, Wiederholung nach Modellfehler, abgeschnittener Zug, Patch korrekt, Verbrauch gezählt (${JSON.stringify(ergebnis.usage)}).`);
+  console.log(`OK — Lukas-Coder Ende-zu-Ende: ${ergebnis.turns} Runden, Werkzeuge im Container (ohne Netz), Testsperre, finish-Tor, Wiederholung nach Modellfehler, abgeschnittener Zug, Zeithinweis, Patch korrekt, Verbrauch gezählt (${JSON.stringify(ergebnis.usage)}).`);
 } finally {
   server.close();
   spawnSync("docker", ["rm", "-f", name]);

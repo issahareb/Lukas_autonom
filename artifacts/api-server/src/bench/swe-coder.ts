@@ -212,10 +212,33 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
    */
   let ausgabeGrenze = Number(process.env.LUKAS_SWE_MAX_OUTPUT ?? 32768);
   let abgeschnitten = 0;
+  /*
+   * Zeitgefuehl: Ein Denkmodell braucht pro Zug oft eine halbe Minute und
+   * mehr. Ohne Hinweis erkundet es bis zum harten Abbruch und gibt nie einen
+   * Patch ab. Deshalb kennt es sein Budget von Anfang an, und an festen
+   * Marken (50 %, 75 %, 90 % der Zeit) kommt ein Hinweis. Die ersten beiden
+   * nur, solange noch keine Aenderung an der Codebasis anliegt.
+   */
+  const budgetMs = Math.max(1, deadline - start);
+  const zeitMarken = [
+    { anteil: 0.5, nurOhneAenderung: true, text: (m: number) => `[system] Half of your time is used (~${m} min left) and no change is applied yet. Stop exploring: decide on the most likely root cause now and implement the fix within the next few turns, then verify it.` },
+    { anteil: 0.75, nurOhneAenderung: true, text: (m: number) => `[system] Only ~${m} min left and still no change applied. Apply your best fix now, even if not fully verified: an unapplied fix counts as no solution.` },
+    { anteil: 0.9, nurOhneAenderung: false, text: (m: number) => `[system] ~${m} min left. Make sure your fix is applied, run the most relevant test once, then call finish.` },
+  ];
+  let naechsteMarke = 0;
+  convo.push({ role: "user", content: `[system] Time budget: about ${Math.round(budgetMs / 60000)} minutes wall clock in total; each turn takes time. Aim to have a fix applied by the halfway point.` });
 
   for (runde = 0; runde < maxRunden; runde++) {
     if (Date.now() > deadline) { ende = "timeout"; break; }
     const restMin = Math.round((deadline - Date.now()) / 60000);
+    while (naechsteMarke < zeitMarken.length && (Date.now() - start) / budgetMs >= zeitMarken[naechsteMarke].anteil) {
+      const marke = zeitMarken[naechsteMarke++];
+      const geaendert = marke.nurOhneAenderung ? (await exec("git diff --stat")).out.trim().length > 0 : false;
+      if (!geaendert) {
+        convo.push({ role: "user", content: marke.text(restMin) });
+        log({ runde, zeitmarke: marke.anteil, restMin });
+      }
+    }
     if (runde === maxRunden - 5 || (restMin <= 5 && restMin > 0 && runde % 5 === 0)) {
       convo.push({ role: "user", content: `[system] Little budget left (${maxRunden - runde} turns, ~${restMin} min). Converge: make sure your fix is applied and verified, then call finish.` });
     }
