@@ -1,6 +1,8 @@
 """Summarises a Lukas Claw-SWE-Bench run from the official harness reports.
 
     python3 auswertung.py <run_id> <instance_file> [--bench DIR] [--work DIR] [--out DIR]
+    python3 auswertung.py <name> --teil <run_id> <file> --teil <run_id> <file> ...
+        (one summary over several runs, e.g. 50 Verified-Mini + 300 Multilingual = 350)
 
 Reads per instance:
   <work>/logs/run_evaluation/<run_id>/*/<instance>/report.json   (official verdict)
@@ -28,23 +30,52 @@ RANGLISTE_DEEPSEEK = [
 ]
 
 
+# Language of each benchmark repository (SWE-bench Verified-Mini is all Python).
+SPRACHE = {
+    "apache": "Java", "google": "Java", "projectlombok": "Java", "javaparser": "Java", "reactivex": "Java",
+    "fasterxml": "Java", "mockito": "Java",
+    "preactjs": "JS/TS", "axios": "JS/TS", "vuejs": "JS/TS", "babel": "JS/TS", "mrdoob": "JS/TS",
+    "immutable-js": "JS/TS", "facebook": "JS/TS",
+    "tokio-rs": "Rust", "sharkdp": "Rust", "astral-sh": "Rust", "uutils": "Rust", "nushell": "Rust",
+    "burntsushi": "Rust",
+    "caddyserver": "Go", "prometheus": "Go", "gin-gonic": "Go", "gohugoio": "Go", "hashicorp": "Go",
+    "rubocop": "Ruby", "fastlane": "Ruby", "jekyll": "Ruby", "faker-ruby": "Ruby", "fluent": "Ruby",
+    "jordansissel": "Ruby",
+    "laravel": "PHP", "phpoffice": "PHP", "php-cs-fixer": "PHP", "briannesbitt": "PHP",
+    "redis": "C/C++", "fmtlib": "C/C++", "jqlang": "C/C++", "micropython": "C/C++", "valkey-io": "C/C++",
+    "nlohmann": "C/C++",
+}
+PYTHON_REPOS = {"django", "sympy", "sphinx-doc", "matplotlib", "scikit-learn", "astropy", "pydata",
+                "pytest-dev", "pylint-dev", "psf", "mwaskom", "pallets"}
+
+
+def sprache(iid: str) -> str:
+    owner = iid.split("__", 1)[0]
+    return "Python" if owner in PYTHON_REPOS else SPRACHE.get(owner, "andere")
+
+
 def fmt(n: int) -> str:
     return f"{n:,}".replace(",", ".")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("run_id")
-    ap.add_argument("instance_file")
+    ap.add_argument("run_id", help="run_id, or the summary name with --teil")
+    ap.add_argument("instance_file", nargs="?")
+    ap.add_argument("--teil", nargs=2, action="append", metavar=("RUN_ID", "FILE"), default=[])
     ap.add_argument("--bench", default="/home/user/bench/claw-swe-bench")
     ap.add_argument("--work", default="/home/user/bench/work")
     ap.add_argument("--out", default=str(Path(__file__).resolve().parent / "ergebnisse"))
     a = ap.parse_args()
 
-    ids = [l.strip() for l in open(a.instance_file) if l.strip()]
+    teile = a.teil or [(a.run_id, a.instance_file)]
+    if any(f is None for _, f in teile):
+        ap.error("instance_file or --teil is required")
+    paare = [(rid, l.strip()) for rid, f in teile for l in open(f) if l.strip()]
+    quellen = " + ".join(f"`{os.path.basename(f)}`" for _, f in teile)
     rows, tot = [], {"input": 0, "output": 0, "cacheRead": 0}
-    for iid in ids:
-        rep_files = glob.glob(os.path.join(a.work, "logs/run_evaluation", a.run_id, "*", iid, "report.json"))
+    for rid, iid in paare:
+        rep_files = glob.glob(os.path.join(a.work, "logs/run_evaluation", rid, "*", iid, "report.json"))
         verdict, f2p_fail, p2p_fail = "keine Auswertung", [], []
         if rep_files:
             r = json.load(open(rep_files[0]))[iid]
@@ -54,13 +85,13 @@ def main() -> None:
             p2p_fail = (st.get("PASS_TO_PASS") or {}).get("failure", [])
             if not r.get("patch_successfully_applied", True):
                 verdict = "Patch nicht anwendbar"
-        res_file = os.path.join(a.bench, "artifacts", a.run_id, iid, "lukas", "result.json")
+        res_file = os.path.join(a.bench, "artifacts", rid, iid, "lukas", "result.json")
         res = json.load(open(res_file)) if os.path.exists(res_file) else {}
         u = res.get("usage") or {}
         for k in tot:
             tot[k] += int(u.get(k, 0) or 0)
         rows.append({
-            "instance": iid, "ergebnis": verdict, "finish": res.get("finish"),
+            "instance": iid, "run_id": rid, "sprache": sprache(iid), "ergebnis": verdict, "finish": res.get("finish"),
             "runden": res.get("runden"), "sek": res.get("dauerSek"), "patchBytes": res.get("patchBytes"),
             "usage": u, "f2p_fehler": f2p_fail, "p2p_fehler": p2p_fail,
         })
@@ -76,7 +107,7 @@ def main() -> None:
     md = [
         f"# Claw-SWE-Bench — Lukas (Lauf `{a.run_id}`)",
         "",
-        f"Instanzen: {n} aus `{os.path.basename(a.instance_file)}` · offizielles SWE-bench-Harness · "
+        f"Instanzen: {n} aus {quellen} · offizielles SWE-bench-Harness · "
         "Lukas' Arbeitscontainer ohne Netz, Auswertungs-Container mit Internet",
         "",
         f"**Gelöst: {geloest} / {n} ({quote:.1f} %)** · ausgewertet: {ausgewertet}",
@@ -85,6 +116,16 @@ def main() -> None:
         f"({cache:.1f} % Cache-Anteil), {fmt(tot['output'])} Ausgabe"
         + (f" · Ø {sum(sek) / len(sek):.0f} s pro Instanz" if sek else ""),
         "",
+    ]
+    spr = {}
+    for r in rows:
+        g, t = spr.get(r["sprache"], (0, 0))
+        spr[r["sprache"]] = (g + (r["ergebnis"] == "gelöst"), t + 1)
+    if len(spr) > 1:
+        md += ["| Sprache | gelöst | Quote |", "|---|--:|--:|"]
+        md += [f"| {k} | {g} / {t} | {100 * g / t:.1f} % |" for k, (g, t) in sorted(spr.items(), key=lambda x: -x[1][1])]
+        md.append("")
+    md += [
         "| Instanz | Ergebnis | Runden | Zeit | Patch | Eingang frisch | Cache | Ausgabe |",
         "|---|---|--:|--:|--:|--:|--:|--:|",
     ]
@@ -112,7 +153,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{a.run_id}.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     (out / f"{a.run_id}.json").write_text(json.dumps(
-        {"run_id": a.run_id, "geloest": geloest, "instanzen": n, "quote": round(quote, 1),
+        {"run_id": a.run_id, "teile": [list(t) for t in teile], "sprachen": spr, "geloest": geloest, "instanzen": n, "quote": round(quote, 1),
          "tokens": tot, "cache_anteil": round(cache, 1), "ergebnisse": rows}, ensure_ascii=False, indent=2), encoding="utf-8")
     print("\n".join(md))
 
