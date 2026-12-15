@@ -18,11 +18,12 @@ if "LukasAdapter" not in s:
                   "from claw_swebench.claws.zeroclaw import ZeroClawAdapter\nfrom claw_swebench.claws.lukas import LukasAdapter")
     s = s.replace('    "dsh": DSHAdapter,\n}', '    "dsh": DSHAdapter,\n    "lukas": LukasAdapter,\n}')
     init.write_text(s)
+# Same budget as the leaderboard claws: 3600 s and 300 turns per instance.
 cfg = root / "claw_swebench/config.py"
 c = cfg.read_text()
-if '"lukas"' not in c:
-    c = c.replace('    "dsh":      {', '    "lukas":    {"model": "lukas-code", "timeout": 3600, "max_turns": 150},\n    "dsh":      {', 1)
-    cfg.write_text(c)
+c = re.sub(r'    "lukas":\s*\{[^}]*\},\n', '', c)
+c = c.replace('    "dsh":      {', '    "lukas":    {"model": "lukas-code", "timeout": 3600, "max_turns": 300},\n    "dsh":      {', 1)
+cfg.write_text(c)
 # Opt-in: SWEBENCH_NAMESPACE=swebench evaluates with the published prebuilt
 # images instead of rebuilding base/env images (which needs internet in builds).
 # Unset, the upstream behaviour (--namespace "") is unchanged.

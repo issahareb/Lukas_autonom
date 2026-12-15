@@ -28,7 +28,9 @@ Werkzeuge laufen per `docker exec` im Container.
 | `claw/lukas.py` | Adapter für Claw-SWE-Bench (`--claw lukas`) |
 | `claw/install.sh` | Registriert den Adapter in einem Claw-SWE-Bench-Checkout |
 | `claw/bilder.sh` | Lädt SWE-bench-Images (Standard: `mirror.gcr.io`) und taggt sie passend |
-| `claw/lauf.sh` | Inferenz + offizielle Auswertung in einem Schritt |
+| `claw/lauf.sh` | Inferenz + offizielle Auswertung, auf Wunsch in Stapeln (`STAPEL=10`) |
+| `claw/netz-ca.sh` | Gibt den Auswertungs-Images das Zertifikat eines TLS-Proxys (sonst scheitern Tests, die das Internet brauchen) |
+| `claw/auswertung.py` | Fasst einen Lauf aus den offiziellen Berichten zusammen, mit Ranglistenvergleich |
 | `claw/pipeline-probe.mjs` | Prüft die Kette mit dem Gold-Patch (muss „resolved“ ergeben) |
 | `claw/mini10.txt` | 10 Instanzen aus dem offiziellen `verified_mini_50` (5 Django, 5 Sphinx) |
 | `eigene/` | 7 eigene Aufgaben mit versteckten Tests und Referenzlösungen |
@@ -90,6 +92,26 @@ npm run bench:swe:eigene     # Lukas löst die eigenen Aufgaben → bench/swe/ei
 bash bench/swe/claw/lauf.sh lukas-mini10-1                       # Claw-SWE-Bench, 10 Instanzen
 bash bench/swe/claw/lauf.sh lukas-mini50-1 /home/user/bench/claw-swe-bench/config/verified_mini_50.txt
 ```
+
+### Vergleichbar zur Rangliste
+
+Die Rangliste rechnet alle Agenten mit `deepseek/deepseek-v4.1-flash` über
+OpenRouter, 3600 s und 300 Runden je Aufgabe. Derselbe Aufbau für Lukas, in
+Stapeln zu 10 (Images werden nach jedem Stapel wieder gelöscht):
+
+```bash
+LUKAS_LOCAL_BASE_URL=https://openrouter.ai/api/v1 LUKAS_LOCAL_API_KEY=<schlüssel> \
+STAPEL=10 CLAW_WORKERS=2 bash bench/swe/claw/lauf.sh lukas-ds-mini50-1 \
+  /home/user/bench/claw-swe-bench/config/verified_mini_50.txt \
+  --model local:deepseek/deepseek-v4.1-flash --max_turns 300
+```
+
+Netz: Lukas' Arbeitscontainer läuft mit `--network none` (das Modell wird vom
+Host gerufen). Das ist strenger als bei der Rangliste, deren Agenten genau
+openrouter.ai erreichen durften. Die Auswertungs-Container haben Internet wie
+beim offiziellen Harness; hinter einem TLS-Proxy ergänzt `netz-ca.sh` dessen
+Zertifikat (Gegenprobe: die Gold-Patches der netzabhängigen Sphinx-Fälle
+lösen damit 3/3, ohne Zertifikat 0/3).
 
 `lauf.sh` setzt `SWEBENCH_NAMESPACE=swebench`: Ausgewertet wird mit den
 veröffentlichten, vorgebauten SWE-bench-Images statt sie neu zu bauen. Ergebnis:
