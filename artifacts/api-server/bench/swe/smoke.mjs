@@ -32,6 +32,8 @@ const drehbuch = [
 ];
 const anfragen = [];
 let ueberlastet = false;
+// Ein Zug, der die Ausgabegrenze komplett mit Nachdenken verbraucht (leer, ohne Werkzeug).
+let abgeschnittenBei = null;
 const server = createServer((req, res) => {
   let body = ""; req.on("data", (c) => (body += c));
   req.on("end", () => {
@@ -41,6 +43,12 @@ const server = createServer((req, res) => {
       ueberlastet = true;
       res.statusCode = 503; res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ error: { message: "upstream overloaded", code: 503 } }));
+      return;
+    }
+    if (anfragen.length === 1 && abgeschnittenBei === null) {
+      abgeschnittenBei = j.max_tokens;
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ id: "cut", model: j.model, choices: [{ finish_reason: "length", message: { role: "assistant", content: "" } }], usage: { prompt_tokens: 1000, completion_tokens: j.max_tokens, prompt_tokens_details: { cached_tokens: 600 } } }));
       return;
     }
     anfragen.push(j);
@@ -85,7 +93,9 @@ git init -q && git -c user.email=t@t -c user.name=t add -A && git -c user.email=
 
   assert.equal(ergebnis.finish, "stop", "Lauf endet mit finish");
   assert.ok(ueberlastet && protokoll.some((e) => e.versuch === 1 && /503|overloaded/i.test(e.fehler)), "Modellfehler protokolliert und wiederholt");
-  assert.equal(ergebnis.turns, 6);
+  assert.equal(ergebnis.turns, 7);
+  assert.ok(abgeschnittenBei > 0 && anfragen[1].max_tokens === Math.min(65536, abgeschnittenBei * 2), "abgeschnittener Zug: Grenze verdoppelt");
+  assert.ok(protokoll.some((e) => e.abgeschnitten === 1), "abgeschnittener Zug protokolliert, nicht als 'ohne Werkzeug' gezählt");
   assert.match(tool("search")[0].ergebnis, /mathutil\.py:1:def mean/, "search läuft im Container");
   assert.match(tool("read_file")[0].ergebnis, /1\tdef mean\(xs\):/, "read_file mit Zeilennummern");
   assert.match(tool("create_file")[0].ergebnis, /Refused: .*test/, "Testdateien sind gesperrt");
@@ -99,10 +109,10 @@ git init -q && git -c user.email=t@t -c user.name=t add -A && git -c user.email=
   assert.equal(dk("exec", "-w", "/testbed", name, "python", "-m", "pytest", "-q").includes("1 passed"), true, "versteckter Test bleibt grün");
   // Lukas' Modellschicht: Werkzeuge gehen mit, Cache-Tokens werden gezählt.
   assert.equal(anfragen[0].tools.length, 8);
-  assert.equal(ergebnis.usage.cacheRead, 600 * 6);
+  assert.equal(ergebnis.usage.cacheRead, 600 * 7);
   const res = JSON.parse(readFileSync(join(out, "result.json"), "utf8"));
   assert.equal(res.finish, "stop");
-  console.log(`OK — Lukas-Coder Ende-zu-Ende: ${ergebnis.turns} Runden, Werkzeuge im Container (ohne Netz), Testsperre, finish-Tor, Wiederholung nach Modellfehler, Patch korrekt, Verbrauch gezählt (${JSON.stringify(ergebnis.usage)}).`);
+  console.log(`OK — Lukas-Coder Ende-zu-Ende: ${ergebnis.turns} Runden, Werkzeuge im Container (ohne Netz), Testsperre, finish-Tor, Wiederholung nach Modellfehler, abgeschnittener Zug, Patch korrekt, Verbrauch gezählt (${JSON.stringify(ergebnis.usage)}).`);
 } finally {
   server.close();
   spawnSync("docker", ["rm", "-f", name]);
