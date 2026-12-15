@@ -23,6 +23,23 @@ from pathlib import Path
 INFRASTRUKTUR = {"error", "model_error"}
 
 
+def harness_fehler(lauf: Path) -> dict[str, str]:
+    """wiederholen.txt: "<instance_id> <ISO-Zeit>" je Zeile.
+
+    Fuer Instanzen, die nachweislich an einem Fehler des Harness scheiterten
+    (nicht an Lukas), zaehlen Fehlschlaege, die VOR dem Fix begannen, als
+    Infrastruktur. Ein Fehlschlag nach dem Fix ist endgueltig.
+    """
+    datei = lauf / "wiederholen.txt"
+    eintraege: dict[str, str] = {}
+    if datei.exists():
+        for zeile in datei.read_text().splitlines():
+            teile = zeile.split("#")[0].split()
+            if len(teile) == 2:
+                eintraege[teile[0]] = teile[1]
+    return eintraege
+
+
 def versuche(lauf: Path) -> dict[str, list[dict]]:
     alle: dict[str, list[dict]] = {}
     datei = lauf / "state.jsonl"
@@ -37,11 +54,13 @@ def versuche(lauf: Path) -> dict[str, list[dict]]:
     return alle
 
 
-def agent_endgueltig(eintraege: list[dict]) -> bool:
+def agent_endgueltig(eintraege: list[dict], fix: str | None = None) -> bool:
     for x in eintraege:
         if x.get("state") != "failed":
             return False  # a real patch came first
         grund = (x.get("error") or "").removeprefix("agent_finish_reason=")
+        if fix and (x.get("started_at") or "") < fix:
+            continue  # harness defect, documented in wiederholen.txt
         if grund not in INFRASTRUKTUR:
             return True
     return False
@@ -50,7 +69,8 @@ def agent_endgueltig(eintraege: list[dict]) -> bool:
 def main() -> None:
     lauf, befehl = Path(sys.argv[1]), sys.argv[2]
     v = versuche(lauf)
-    endgueltig = {i for i, e in v.items() if agent_endgueltig(e)}
+    fixe = harness_fehler(lauf)
+    endgueltig = {i for i, e in v.items() if agent_endgueltig(e, fixe.get(i))}
     if befehl == "offen":
         for i in Path(sys.argv[3]).read_text().split():
             if i not in endgueltig:
