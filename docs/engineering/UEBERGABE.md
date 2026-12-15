@@ -1,0 +1,45 @@
+# L.U.K.A.S. – technische Übergabe vom 15.12.2026
+
+**Stand für die nächste Sitzung** · Nur auf `claude/youthful-feynman-1wpewc` arbeiten. Vor Änderungen `git status -sb` und `git log -8 --oneline` prüfen. Start war der saubere, mit origin identische Commit `76a70b793edc8ee000bdee467a5a5bdd1013f88b`. Keine bezahlten Modellaufrufe, Deployments, Änderungen an Zugängen, Merges oder destruktiven Aktionen ohne separate Freigabe. SWE bleibt zurückgestellt.
+
+## Befund und Entscheidungen
+
+Die Ausgangsbasis umfasst 1180 versionierte Dateien. Auf dem Hetzner-Host wurden Ubuntu 24.04.5, 16 logische CPUs, 30 GiB RAM, 572 GiB frei und Node 22.24.0 gemessen. npm-Abhängigkeiten sind benutzbar. Eine frühere Ausführung von npm ci lässt sich daraus allein nicht beweisen. Docker-Client vorhanden, Socket für den Arbeitsbenutzer gesperrt. Kein autorisierter isolierter Runner für fremde Aufgaben nachgewiesen.
+
+Der Startcommit lag 47 Commits vor main (41ff627). Die zum Prüfzeitpunkt erfolgreiche Railway-Enterprise-Demo war laut Deploymentmetadaten 1c893b8ab auf enterprise-demo. Ihr Controller in artifacts/api-server/src/enterprise-runtime.ts nutzt zwei Suchrunden und eine Abschlussrunde. Der Vergleich der beiden Dienstverzeichnisse ergibt elf geänderte Dateien, inklusive der in den Dienst verlagerten Runtime. Mit `git diff --stat 1c893b8ab:services/enterprise-demo 76a70b7:services/enterprise` nachvollziehbar. Die Demo wurde ausschließlich anhand von Metadaten und Git geprüft.
+
+| Bereich | Ausführung und Grenzen |
+| --- | --- |
+| Personal | artifacts/api-server/src/lib/lukas-brain.ts baut Prompt und Verlauf auf, wählt Werkzeuge, verdichtet ältere Ergebnisse und verarbeitet Werkzeugbatches, Bilder und Fortschritt. work-progress.ts schützt überlappende Aufträge mit PostgreSQL-Advisory-Locks. Externe Nebenwirkungen benötigen nach Absturz weiterhin eine eigene Bestätigung. |
+| Kern | lib/lukas-core/src/agent/runden.ts führt die Modellrunden aus. arbeitsschleife.ts warnt ab dem nominalen Zeit- bzw. Tokenbudget und stoppt ab 150 Prozent vor der nächsten Runde. Fehlende Usage, ein einzelner großer Aufruf und die separate Abschlussrunde verhindern eine garantierte Kostengrenze. |
+| Modelle | modell/model-router.ts wählt Profile und Routen. model-client.ts serialisiert u. a. Responses, Anthropic, Google und lokale Requests. fortsetzung.ts kapselt die Fortsetzungsdaten. verbrauch/auftrag.ts schreibt Aufträge und Einzelbelege asynchron. Keine Live-Verifikation von Preisen, Ausfällen, Streaming oder Anbieterkompatibilität. |
+| Enterprise | services/enterprise/server.mjs, workspace.mjs und sources.mjs prüfen Identität, Rollen, Quellzugang und Änderungen der Rechte. Dedizierte Datenbank pro Instanz einplanen. Keine nachgewiesene Mandantentrennung in einer gemeinsam genutzten Datenbank. Die Wissenssuche begrenzt auf die neuesten 500 autorisierten Chunks vor dem Ranking. Älteres Wissen kann fehlen. |
+| Workflows und Skills | flow-worker.mjs orchestriert Teilaufträge, runtime/supervision.ts prüft strukturierte Urteile und begrenzt gelernte Schritte auf eine feste Liste. Personal hat zusätzlich skill-lernen.ts, skills.ts und autonomy.ts. Kein kausaler Nachweis eines Qualitätsgewinns durch Lernen. |
+| Memory | Personal kombiniert in memory-retrieval.ts Volltext, Embeddings und Lexik per RRF mit Alter und Quellengewicht. Enterprise nutzt gemeinsame lexikalische Suche, eigene Connector-Rankings und SQL-Berechtigungen. Kein Nachweis gleichwertiger semantischer Suche. |
+| Oberfläche und Betrieb | Personal unter artifacts/lukas-ui, Enterprise mit index.html, workspace.js und operations.js. Browserdienst unter services/browser. Supervisor, Healthcheck, Verbrauch und Ereignisse sind vorhanden. Keine Last- oder Ausfallfreigabe. |
+| Benchmark | bench/paw/turn.ts ruft den Personal-Controller mit eigenem Prompt und nur write_file auf. Gemeinsame Schleife, eingeschränkte Fähigkeiten. Details in [PawBench](PAWBENCH.md). |
+
+84e8a76 trennt Modellfortsetzungen, 484e7a4 korrigiert die Behandlung von SWE-Teilberichten, 4303447 verschiebt Schleife, Suche und Skill-Prüfungen in den Kern. Der gemeinsame Generator allein garantiert keine Gleichheit der Fähigkeiten.
+
+## Änderungen und QA
+
+- 59e4a98 und 132281e. Vorher bestanden die Enterprise-Tests trotz 53 fehlgeschlagener Inserts wegen fehlender Messtabellen. Die Fixture führt die Migrationen 0007 und 0013 im temporären Schema aus und fordert mindestens einen Beleg mit abgeschlossenem Auftrag. Warnungen in auftrag.ts enthalten keine rohen DB-Fehlerparameter mehr. Im letzten Browserlauf 28 verknüpfte Belege mit Eingabetokens, keine Warnung über fehlende Tabellen. Die Zahl ist laufabhängig, keine Vollständigkeitsgarantie.
+- 05ea1c6. Feste Profilroute vor dem ersten Aufruf, kein Modellfallback, keine zusätzliche Sprachpolitur und keine Erfahrungs- oder Emotionsschreibvorgänge für scopedExecutor. Ungültiges JSON, null und Arrays erreichen die Ausführung nicht. check-augen.mjs benutzt den echten Controller mit Test-Doubles für Modell und Werkzeuge.
+- 5804407. NFC-Normalisierung der Anfrage und Kandidaten. Top-1 stieg von 4/6 auf 6/6 für sechs kontrollierte Ortsnamen mit zerlegten Unicode-Zeichen gegen zusammengesetzte Schreibweisen. Test in check-kern.mjs. check-roadmap.mjs prüft, dass doppelte IDs keinen Folgerang verschlechtern. Diese kleine Regression misst nur Zeichenvarianten.
+- d0dfc3e. Der Responses-Adapter verlor in der werkzeuglosen Abschlussrunde Quellen. Der neue Test scheiterte zuerst an der fehlenden Rückmeldung über die doppelte Suche. Nun bleiben Ergebnisse als JSON-gekennzeichnete Daten erhalten. Im Test vier Modellrunden, zwei ausgeführte Suchen, ein unterdrücktes Duplikat. Agentenqualität mit realem Modell bleibt offen.
+- ENTERPRISE_MAX_MODEL_ROUNDS erlaubt 2 bis 6, Standard 3. Zusätzliche Runden nur bei komplexer Anfrage, neuen nichtleeren Quellen, gemessenem Verbrauch und Zeitreserve. 60-Sekunden-Signal und Tagesgrenzen bleiben maßgeblich. Das Ausgabelimit wird über die erlaubten Runden verteilt. Mehr Eingabetokens können Zusatzkosten erzeugen. Das Signal unterbricht einen bereits laufenden Connector nicht zwingend.
+
+## Reproduktion
+
+`npm run typecheck` vor und nach den Änderungen erfolgreich, darunter 28 UI-Testdateien mit 166 Tests und zuletzt 79 Kernprüfungen. Der Abhängigkeitscheck meldete 32 moderate und keine hohen oder kritischen Befunde. Klassifikation und Erreichbarkeit der moderaten Befunde bleiben offen.
+
+Für Enterprise zuerst `node services/enterprise/build.mjs`, dann `ENTERPRISE_BROWSER_TEST=1 node services/enterprise/regression.mjs` mit DATABASE_URL ausschließlich auf einer leeren, wegwerfbaren Loopback-Datenbank. Port 18087 freihalten. Verwendet wurden ein temporärer PostgreSQL-17-Cluster aus @embedded-postgres/linux-x64 17.0.0-beta.14 und Playwright Chromium Headless Shell 1243. Die lokale Testhilfe /tmp/lukas-qa/test.sh ist flüchtig. Auf diesem Host liegen die temporär entpackten Browserbibliotheken unter /tmp/lukas-qa/libs/usr/lib/x86_64-linux-gnu.
+
+Echte HTTP-, SQL- und Chromium-Interaktionen mit kontrollierten Testkonten. Anmeldung, Designwechsel, Abmeldung und Überbreite bei 390×844 und 1440×844. Mobil zusätzlich drei Anbieteranleitungen, Leeren des Eingabefeldes, Workflow und Diagnose. Serverprüfungen umfassen u. a. parallele Erstaktivierung, Ablauf, Rollen, Dokumentzugriff, Widerruf, Signaturen, Skill-Installation und einmalige Neustartfreigabe. Modellanbieter und externe Dienste sind Test-Doubles. Kein Test sämtlicher Schaltflächen, kein echtes iOS/Safari.
+
+## Freigabestatus und nächste Arbeit
+
+1. **Keine Produktionsfreigabe.** Kundengrenzen für Datenbank und Retrieval, Rechtewechsel während laufender Arbeit, Löschung einschließlich Logs und Sicherungen sowie Prompt-Injection über Quellen umfassend testen. Die Kennzeichnung als Daten allein bietet keinen vollständigen Schutz.
+2. Fehler bei der Belegspeicherung als Betriebsmetrik erfassen. Volle Kostenreserve einschließlich Abschlüssen, Reviews, Wiederholungen und fehlender Usage vor einer kostenpflichtigen Freigabe umsetzen.
+3. Enterprise-Wissenssuche mit Altbestand über 500 Chunks und getrennten Konten messen. Korrektur, Verfall, Quellenvertrauen und Skill-Rollback testen. Die UI-Abdeckung auf alle Rollen und Fehlersituationen ausbauen.
+4. Isolierten Benchmark-Runner und Wiederanlauf nach [PawBench](PAWBENCH.md) fertigstellen. Erst danach Pilotbudget einholen. Ein belastbarer Vergleich von Autonomie, Zuverlässigkeit und Kosten pro Erfolg steht aus.
