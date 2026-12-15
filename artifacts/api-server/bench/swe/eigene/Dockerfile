@@ -5,10 +5,10 @@
 # and put the proxy CA next to this file as ca.crt (otherwise an empty ca.crt is fine).
 ARG BASIS=python:3.12-slim
 FROM ${BASIS}
-COPY ca.crt /usr/local/share/ca-certificates/proxy.crt
 ARG HTTP_PROXY
 ARG HTTPS_PROXY
-RUN if [ -s /usr/local/share/ca-certificates/proxy.crt ]; then \
+RUN --mount=type=bind,source=.,target=/build if [ -s /build/ca.crt ]; then \
+      cp /build/ca.crt /usr/local/share/ca-certificates/proxy.crt; \
       update-ca-certificates >/dev/null 2>&1; \
       export PIP_CERT=/usr/local/share/ca-certificates/proxy.crt; \
       sed -i 's#http://deb.debian.org#https://deb.debian.org#g' /etc/apt/sources.list.d/*.sources; \

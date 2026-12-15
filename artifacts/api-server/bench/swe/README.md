@@ -135,3 +135,32 @@ Instanz) und der Bericht des offiziellen Harness im Arbeitsverzeichnis.
 
 Beide mit Lukas' Standard-Code-Route, ausgewertet mit versteckten Tests bzw. dem
 offiziellen SWE-bench-Harness. Zehn Instanzen sind eine kleine Stichprobe.
+
+### Lite-80 auswerten
+
+Für den kombinierten Bericht beide **originalen** Aufgabenlisten aus dem
+offiziellen Checkout verwenden. Das Beispiel läuft im Verzeichnis
+`artifacts/api-server/bench/swe`. Die vier Pfade über die Umgebung setzen.
+
+```sh
+python3 claw/test_auswertung.py
+python3 claw/auswertung.py lukas-v2-lite80 --lite80 \
+  --teil lukas-v2-lite80-multi "${MULTI_LIST:?}" \
+  --teil lukas-v2-lite80-verified "${VERIFIED_LIST:?}" \
+  --bench "${CLAW_BENCH:?}" --work "${SWEBENCH_WORK_DIR:?}"
+```
+
+Der Schalter prüft acht Sprachen mit je zehn eindeutigen Aufgaben, eindeutige
+offizielle Urteile und vorhandene Agentenergebnisse. Die exakten IDs und
+Schwierigkeitsstufen ergeben sich aus den Originaldateien. Ein fehlender
+Bericht rechtfertigt keinen neuen Versuch. Zuerst klären, ob nur die
+Auswertung fehlt. Änderungen, Abbrüche und Wiederholungen getrennt belegen.
+Die Kostensumme umfasst nur die in den Aufgaben gemeldeten Beträge. Für
+die Abrechnung mit dem Anbieter abgleichen, einschließlich Fehlversuchen.
+
+Die normale Agentenschleife, Enterprise und der Coder verwenden dieselbe
+Fortsetzungslogik. Sie gilt nur innerhalb eines laufenden Zugs bei gleichem
+Modell und Endpunkt. Die Anbieterblöcke werden beim Serialisieren ausgelassen.
+Explizites effort wird bei lokal konfiguriertem OpenRouter als reasoning.effort
+übergeben. Für den Coder deaktiviert LUKAS_SWE_DENKWEG=0 die Fortsetzung.
+Für Versionsvergleiche vor Laufbeginn Commit und Bundle-Prüfsumme sichern.
