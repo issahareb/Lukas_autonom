@@ -115,14 +115,6 @@ try {
   assert.equal(deploy.status, 0, deploy.stdout + deploy.stderr);
   client = new pg.Client({ connectionString: url.toString() }); await client.connect();
 
-  const id = {};
-  for (const [k, inhalt, kat, w] of ERINNERUNGEN)
-    id[k] = (await client.query("INSERT INTO lukas_memories(content,category,importance) VALUES ($1,$2,$3) RETURNING id", [inhalt, kat, w])).rows[0].id;
-  const veraltetIds = [];
-  for (const [inhalt, neu] of VERALTET)
-    veraltetIds.push((await client.query("INSERT INTO lukas_memories(content,category,importance,gueltig_bis,ersetzt_durch,created_at) VALUES ($1,'business',8,now(),$2,now()-interval '30 days') RETURNING id", [inhalt, id[neu]])).rows[0].id);
-  for (const [inhalt, kat, w] of STOERER) await client.query("INSERT INTO lukas_memories(content,category,importance) VALUES ($1,$2,$3)", [inhalt, kat, w]);
-
   const out = join(dir, "m.mjs");
   await build({
     stdin: { contents: "export {searchMemory} from './artifacts/api-server/src/lib/memory-retrieval';export {pool} from '@workspace/db';", resolveDir: process.cwd() },
@@ -135,6 +127,27 @@ try {
   });
   m = await import(out);
   m.pool.on("error", () => {});
+
+  if (process.env.MEMORY_SPLIT) {
+    const { evaluateCases } = await import("./memory-cases.mjs");
+    await evaluateCases(client, m.searchMemory, process.env.MEMORY_SPLIT);
+  } else await evaluateOriginal(client, m);
+} catch (e) {
+  console.error("TESTFEHLER:", e?.message); process.exitCode = 1;
+} finally {
+  if (m) await m.pool.end().catch(() => {});
+  if (client) await client.end();
+  await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`); await admin.end(); await rm(dir, { recursive: true, force: true });
+}
+
+async function evaluateOriginal(client, m) {
+  const id = {};
+  const veraltetIds = [];
+  for (const [k, inhalt, kat, w] of ERINNERUNGEN)
+    id[k] = (await client.query("INSERT INTO lukas_memories(content,category,importance) VALUES ($1,$2,$3) RETURNING id", [inhalt, kat, w])).rows[0].id;
+  for (const [inhalt, neu] of VERALTET)
+    veraltetIds.push((await client.query("INSERT INTO lukas_memories(content,category,importance,gueltig_bis,ersetzt_durch,created_at) VALUES ($1,'business',8,now(),$2,now()-interval '30 days') RETURNING id", [inhalt, id[neu]])).rows[0].id);
+  for (const [inhalt, kat, w] of STOERER) await client.query("INSERT INTO lukas_memories(content,category,importance) VALUES ($1,$2,$3)", [inhalt, kat, w]);
 
   const K = 5;
   let treffer = 0, rr = 0, leck = 0, neueVersion = 0;
@@ -192,10 +205,4 @@ try {
   assert.ok(zTreffer / ZURUECKGEHALTEN.length >= Number(process.env.GEDAECHTNIS_MIN_ZURUECK ?? 0.6), `zurueckgehaltene Fragen zu schwach: ${zFehlend.join(" | ")}`);
   assert.ok(enthalten >= OHNE_WISSEN.length - 1, "zu viele Treffer auf Fragen ohne Wissen");
   console.log(`PASS Gedächtnis-Eval: Trefferquote@5 ${(100 * ergebnis.trefferquoteAt5).toFixed(0)} %, MRR ${ergebnis.mrr}, 0 veraltete Fakten, zurückgehalten ${(100 * ergebnis.zurueckgehaltenAt5).toFixed(0)} %, Enthaltung ${ergebnis.enthaltung}`);
-} catch (e) {
-  console.error("TESTFEHLER:", e?.message); process.exitCode = 1;
-} finally {
-  if (m) await m.pool.end().catch(() => {});
-  if (client) await client.end();
-  await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`); await admin.end(); await rm(dir, { recursive: true, force: true });
 }

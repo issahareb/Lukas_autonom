@@ -48,7 +48,15 @@ export function lexicalRelevance(query: string, text: string, projekteImText: Id
   const treffer = new Map(words.map(w => [w, wortTreffer(w, tokens, formen)] as const));
   const gewicht = (w: string) => (GENERISCH.has(w) ? 0.5 : 1);
   const inhalt = words.filter(w => !GENERISCH.has(w));
-  const nurGenerisch = inhalt.length > 0 && !inhalt.some(w => (treffer.get(w) ?? 0) > 0);
+  // Short keyword searches often pair an entity with a requested property.
+  // A single shared term is insufficient evidence in such a conjunction.
+  const matched = inhalt.filter(w => (treffer.get(w) ?? 0) > 0);
+  const keywords = query.trim().split(/\s+/u).length === inhalt.length;
+  // A possessive identifies the owner, not the related person or object.
+  const owner = /\b(\p{Lu}\p{L}+)[’'](?:s)?\s/iu.exec(query)?.[1]?.toLocaleLowerCase("de");
+  const ownerOnly = owner && matched.length === 1 && matched[0] === owner;
+  if (inhalt.length >= 2 && ((keywords && matched.length < 2) || ownerOnly)) return 0;
+  const nurGenerisch = inhalt.length > 0 && !matched.length;
   const summe = words.reduce((s, w) => s + gewicht(w), 0);
   const lex = summe && !nurGenerisch ? words.reduce((s, w) => s + gewicht(w) * (treffer.get(w) ?? 0), 0) / summe : 0;
   const projects = projekteImText(query);
