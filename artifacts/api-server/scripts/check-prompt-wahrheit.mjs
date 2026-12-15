@@ -19,7 +19,7 @@ const pruefe = (was, ok) => { if (!ok) { console.error('FEHLER: ' + was); fehler
 const seele = await readFile('src/lib/lukas-soul.ts', 'utf8');
 const quellen = await Promise.all([
   'src/lib/lukas-soul.ts', 'src/lib/system-prompt.ts', 'src/lib/public-prompt.ts', 'src/lib/hareb-digital.ts',
-  'src/lib/ai/live-session.ts', 'src/lib/ai/telefon-sprachprofil.ts', 'src/lib/lukas-tools.ts',
+  'src/lib/ai/live-session.ts', 'src/lib/ai/telefon-sprachprofil.ts', 'src/lib/lukas-tools.ts', 'src/lib/lukas-tools-katalog.ts',
 ].map(async p => [p, await readFile(p, 'utf8')]));
 
 // ── E-Mail: genau eine Regel ────────────────────────────────────────────

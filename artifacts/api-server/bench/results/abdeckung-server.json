@@ -3,13 +3,13 @@
   "pruefungen": 94,
   "fehlgeschlagen": [],
   "gesamt": {
-    "lines": 70.73,
-    "statements": 70.73,
-    "functions": 77.74,
-    "branches": 80.09
+    "lines": 70.61,
+    "statements": 70.61,
+    "functions": 78.16,
+    "branches": 80.08
   },
-  "dateien": 169,
-  "ohneAbdeckung": 30,
+  "dateien": 171,
+  "ohneAbdeckung": 31,
   "groessteLuecken": [
     {
       "datei": "index.ts",
@@ -40,6 +40,11 @@
       "datei": "lib/video-frames.ts",
       "zeilen": 0,
       "gesamt": 160
+    },
+    {
+      "datei": "lib/web-lesen.ts",
+      "zeilen": 0,
+      "gesamt": 220
     },
     {
       "datei": "routes/approvals.ts",
@@ -77,14 +82,9 @@
       "gesamt": 682
     },
     {
-      "datei": "lib/autonomy.ts",
-      "zeilen": 34.8,
-      "gesamt": 362
-    },
-    {
-      "datei": "lib/moltbook-worker.ts",
-      "zeilen": 35.84,
-      "gesamt": 505
+      "datei": "lib/lukas-tools.ts",
+      "zeilen": 33.73,
+      "gesamt": 919
     }
   ]
 }

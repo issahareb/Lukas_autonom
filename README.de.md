@@ -179,11 +179,25 @@ hinweg, bis er aufgehoben wird.
 
 ## Wie hier geprüft wird
 
-86 Skripte unter `artifacts/api-server/scripts/check-*.mjs` und 10 Bench-Läufe
+92 Skripte unter `artifacts/api-server/scripts/check-*.mjs` und 10 Bench-Läufe
 unter `bench/`. Sie bündeln das echte Modul mit esbuild, ersetzen nur
 Datenbank, Netz und Modellanbieter durch Attrappen — und prüfen nicht, dass
 Code *existiert*, sondern dass er **wirkt**. Dazu kommen ein Layout-Check des
 Dashboards im echten Browser auf fünf Breiten und Browser-Abläufe in CI.
+
+**Gemessen, nicht geschätzt** (beides sind Untergrenzen in CI, ein Rückgang macht sie rot):
+
+| Was | Ergebnis | Wie |
+|---|---|---|
+| Testabdeckung Server | 70,6 % Zeilen, 78,2 % Funktionen; 31 von 171 Dateien noch ohne Prüfung | `npm run abdeckung -w @workspace/api-server`: die ganze Prüfkette unter V8-Abdeckung, über Sourcemaps auf `src/` zurückgerechnet; unberührte Dateien zählen mit 0 % |
+| Testabdeckung Dashboard | 50,7 % Zeilen (166 Tests) | `npm run test:abdeckung -w @workspace/lukas-ui` |
+| Gedächtnisabruf | Trefferquote@5 100 %, MRR 0,96, 0 veraltete Fakten, enthält sich bei 3 von 4 Fragen ohne Wissen | `bench/gedaechtnis-eval-sql.mjs` gegen echtes Postgres, ohne Embeddings (Untergrenze); vor der Grundform-Verbesserung: 72 %, MRR 0,64, 1 von 4 |
+| API-Doku | 114 Operationen, 0 undokumentierte Routen | `scripts/check-openapi.mjs`, Ratsche auf 0 |
+
+Der Gedächtnis-Satz ist klein (23 Erinnerungen, 18 Fragen plus 10 nach dem
+Abstimmen geschriebene, zurückgehaltene). Die zurückgehaltenen Fragen schaffte
+auch der alte Abruf; sie zeigen also, dass nichts auswendig gelernt wurde, nicht
+dass die Verbesserung weiter verallgemeinert.
 
 Der Maßstab: **jede wichtige Zusage braucht eine Gegenprobe.** Die Abwehr wird
 entfernt, und der Test muss anschlagen. Tut er das nicht, war er keiner.
@@ -221,11 +235,14 @@ eines mit bekannten Lücken.
 
 **Betrieb**
 
-- **Eine Instanz.** Die Läufe sind über Postgres-Advisory-Locks gegen
-  Doppelausführung gesichert, aber der Zustand im Speicher (offene
-  SSE-Leitungen, geparkte Anrufanlässe, Stoppwünsche einzelner Gespräche) ist
-  nicht geteilt. Der globale Not-Stopp liegt in der Datenbank und wird alle
-  15 Sekunden abgeglichen.
+- **Mehrere Instanzen, ein Worker.** Not-Stopp und Gesprächsstopp erreichen
+  jede Instanz sofort über Postgres `LISTEN/NOTIFY` (`lib/instanz-bus.ts`; der
+  15-Sekunden-Abgleich bleibt als Rückfall). Instanzen mit `LUKAS_ROLLE=web`
+  bedienen Anfragen ohne Hintergrundarbeit, `LUKAS_ROLLE=worker` übernimmt
+  Autonomie, Konsolidierung und Rückrufe; Läufe sind zusätzlich über
+  Advisory-Locks gesichert. Weiter pro Instanz: offene SSE-Leitungen und
+  geparkte Anrufanlässe, ein Chat-Stream muss also auf seiner Instanz bleiben
+  (Sticky Sessions).
 - **Checkpoints, keine Fortsetzung.** Ein abgebrochener autonomer Lauf wird
   erkannt und geschlossen (`lib/lauf-wiederaufnahme.ts`), seine Werkzeugschritte
   sind gespeichert, der nächste Lauf weiß also, was schon passiert ist. Er macht
@@ -266,15 +283,15 @@ eines mit bekannten Lücken.
   einen echten Browser und den ganzen Token-Weg gegen einen echten HTTP-Server.
   Was fehlt: dass ein `docker exec` auf dem Droplet wirklich so antwortet, wie
   die Attrappe behauptet.
-- **Die OpenAPI-Spezifikation deckt nicht alles ab — aber sie driftet nicht.**
-  `lib/api-spec/openapi.yaml` beschreibt 77 Operationen; 35 Routen sind bewusst
-  undokumentiert. `scripts/check-openapi.mjs` erzwingt in CI, dass die Spec
-  keine Route verspricht, die der Server nicht hat, und dass die Zahl der
-  undokumentierten Routen nicht wächst. `npm run codegen` läuft sauber durch,
+- **Die OpenAPI-Spezifikation deckt jede Route ab und driftet nicht.**
+  `lib/api-spec/openapi.yaml` beschreibt alle 114 Operationen (Webhooks
+  eingeschlossen, aber nicht im erzeugten Client). `scripts/check-openapi.mjs`
+  erzwingt in CI, dass die Spec keine Route verspricht, die der Server nicht
+  hat, und dass keine Route undokumentiert bleibt. `npm run codegen` läuft sauber durch,
   und die CI schlägt fehl, sobald erzeugter Client oder Zod-Schemas von der
   Spec abweichen. Mehrere Dashboard-Seiten rufen weiter mit `fetch` direkt auf
   statt über den erzeugten Client.
-- **Das Dashboard ist an den kritischen Stellen geprüft, nicht überall.** 162
+- **Das Dashboard ist an den kritischen Stellen geprüft, nicht überall.** 166
   Tests decken Freigaben, Not-Stopp, Meldungen, Kennzahlen, Startseite, Zugänge, Chat,
   Gehirn, Telefon und Telefonanfragen ab. Studio und Gedächtnis haben keine
   Tests.

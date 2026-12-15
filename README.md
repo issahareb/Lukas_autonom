@@ -184,12 +184,25 @@ immediately and holds across deploys until lifted.
 
 ## How it is tested
 
-86 scripts in `artifacts/api-server/scripts/check-*.mjs` and 10 bench runs in
+92 scripts in `artifacts/api-server/scripts/check-*.mjs` and 10 bench runs in
 `bench/`. They bundle the real module with esbuild and replace only database,
 network and model providers with fakes — and they check not that code
 *exists*, but that it **works**. On top: a dashboard layout check in a real
 browser at five widths, browser flows in CI, and migration plus SQL checks
 against a real Postgres 16.
+
+**Measured, not estimated** (both are CI floors, so a drop turns CI red):
+
+| What | Result | How |
+|---|---|---|
+| Server test coverage | 70.6 % lines, 78.2 % functions; 31 of 171 files still untested | `npm run abdeckung -w @workspace/api-server`: the whole check chain under V8 coverage, mapped back to `src/` via sourcemaps; untouched files count as 0 % |
+| Dashboard test coverage | 50.7 % lines (166 tests) | `npm run test:abdeckung -w @workspace/lukas-ui` |
+| Memory retrieval | recall@5 100 %, MRR 0.96, 0 superseded facts leaked, abstains on 3 of 4 questions it has no knowledge for | `bench/gedaechtnis-eval-sql.mjs` against real Postgres, without embeddings (lower bound); before the stemming fix: 72 %, MRR 0.64, 1 of 4 |
+| API documentation | 114 operations, 0 undocumented routes | `scripts/check-openapi.mjs`, ratchet at 0 |
+
+The memory set is small (23 memories, 18 questions plus 10 held-out ones written
+after tuning). The held-out questions were also answered by the old retrieval, so
+they show the fix did not overfit, not that it generalises further.
 
 The bar: **every important promise needs a counter-test.** Remove the defence,
 and the test must fail. If it does not, it was not a test. Examples where
@@ -224,10 +237,14 @@ one with known gaps.
 
 **Operations**
 
-- **Single instance.** Runs are protected against double execution by Postgres
-  advisory locks, but in-memory state (open SSE streams, parked call reasons,
-  per-conversation stop requests) is not shared. The global emergency stop is in
-  the database and synced every 15 seconds.
+- **Several instances, one worker.** Emergency stop and per-conversation stop
+  reach every instance at once over Postgres `LISTEN/NOTIFY`
+  (`lib/instanz-bus.ts`; the 15-second database sync stays as a fallback).
+  `LUKAS_ROLLE=web` instances serve requests without background work,
+  `LUKAS_ROLLE=worker` runs autonomy, consolidation and callbacks; runs are
+  additionally guarded by advisory locks. Still per instance: open SSE streams
+  and parked call reasons, so a chat stream must stay on the instance it
+  started on (sticky sessions).
 - **Checkpoints, not resumption.** An interrupted autonomous run is detected
   and closed (`lib/lauf-wiederaufnahme.ts`), and its tool steps are stored, so
   the next run knows what already happened. It does not continue automatically
@@ -264,14 +281,15 @@ one with known gaps.
   tests against real Postgres, real redirect chains, two real processes, a real
   browser and the whole token path against a real HTTP server. Missing: proof
   that a `docker exec` on the droplet answers the way the fake claims.
-- **The OpenAPI spec does not cover everything — but it does not drift.**
-  `lib/api-spec/openapi.yaml` describes 77 operations; 35 routes are deliberately
-  undocumented. `scripts/check-openapi.mjs` enforces in CI that the spec promises
-  no route the server lacks and that the undocumented count does not grow.
+- **The OpenAPI spec covers every route and does not drift.**
+  `lib/api-spec/openapi.yaml` describes all 114 operations (webhooks included,
+  but left out of the generated client). `scripts/check-openapi.mjs` enforces in
+  CI that the spec promises no route the server lacks and that no route goes
+  undocumented.
   `npm run codegen` runs cleanly and CI fails if the generated client or zod
   schemas drift from the spec. Several dashboard pages still call `fetch`
   directly instead of the generated client.
-- **The dashboard is tested at the critical points, not everywhere.** 162 tests
+- **The dashboard is tested at the critical points, not everywhere.** 166 tests
   cover approvals, emergency stop, notifications, metrics, home, credentials,
   chat, brain, phone and phone enquiries. Studio and memory have no tests.
 - **"Done" has only just started to be counted.** Thumbs up/down in chat now
