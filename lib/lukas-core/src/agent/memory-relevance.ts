@@ -5,7 +5,7 @@ type Identitaeten = (text: string) => { id: string; titel: string; aliases: stri
 const STOP = new Set(`aber alle alles als also auch auf aus bei bitte das dass dem dann warum wieso weshalb wem wen welchem welchen man ihr ihre hatte hatten dein deine deinen deinem deiner den denn der des die dies diese diesen diesem dieser doch dort durch ein eine einem einen einer eines er es etwas für fuer gebe gibt habe haben hast hat hier ich ihm ihn im in ist ja kann keine kein mach mein meine meinem meinen meiner mit nach nicht noch nur oder ohne schon sein seine sich sie sind so soll suche suchen gespeicherten gedächtnis gedaechtnis über ueber und uns unser unsere unseren unserem unserer vom von vor war was welche welcher welches wenn wer wie wir wissen wo zu zum zur zusammen projekt projekte information informationen belege belegten nenne originalauszüge fakten bekannte website webseite domain repository`.split(/\s+/));
 
 export function queryWords(query: string): string[] {
-  return [...new Set(query.toLocaleLowerCase("de").split(/[^\p{L}\p{N}]+/u)
+  return [...new Set(query.normalize("NFC").toLocaleLowerCase("de").split(/[^\p{L}\p{N}]+/u)
     .filter(w => w.length > 2 && !STOP.has(w)))].slice(0, 24);
 }
 
@@ -43,7 +43,7 @@ function wortTreffer(w: string, tokens: Set<string>, formen: Set<string>): numbe
 
 export function lexicalRelevance(query: string, text: string, projekteImText: Identitaeten = () => []): number {
   const words = queryWords(query);
-  const tokens = new Set(text.toLocaleLowerCase("de").split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  const tokens = new Set(text.normalize("NFC").toLocaleLowerCase("de").split(/[^\p{L}\p{N}]+/u).filter(Boolean));
   const formen = new Set([...tokens].map(grundform));
   const treffer = new Map(words.map(w => [w, wortTreffer(w, tokens, formen)] as const));
   const gewicht = (w: string) => (GENERISCH.has(w) ? 0.5 : 1);

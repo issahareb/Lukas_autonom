@@ -12,10 +12,8 @@
 export function rrf<T extends string | number>(listen: T[][], k = 60): Map<T, number> {
   const punkte = new Map<T, number>();
   for (const liste of listen) {
-    const gesehen = new Set<T>();
-    liste.forEach((id, i) => {
-      if (gesehen.has(id)) return;
-      gesehen.add(id);
+    // Ein Duplikat darf auch den Rang der nachfolgenden Treffer nicht verschlechtern.
+    [...new Set(liste)].forEach((id, i) => {
       punkte.set(id, (punkte.get(id) ?? 0) + 1 / (k + i + 1));
     });
   }

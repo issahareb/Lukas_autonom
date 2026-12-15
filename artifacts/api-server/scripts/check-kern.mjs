@@ -72,6 +72,17 @@ try {
   ok("Wissenssuche verwendet nur freigegebene Kandidaten", allowed.join() === "Quartalsziele");
   await assert.rejects(m.sucheFreigegeben(async () => { throw Error("denied"); }, () => 1, 1), /denied/);
 
+  // Kontrollkorpus mit genau einem Solltreffer pro Anfrage.
+  const corpus = ["München", "Köln", "Zürich", "Düsseldorf", "Wien", "Berlin"];
+  let top1 = 0;
+  for (const target of corpus) {
+    const hits = await m.sucheFreigegeben(async () => corpus,
+      text => m.lexicalRelevance(target.normalize("NFD"), text), 1);
+    if (hits[0] === target) top1++;
+  }
+  console.log("Memory NFC/NFD Top-1:", top1, "/", corpus.length);
+  ok("Unicode-Varianten finden denselben Ort", top1 === corpus.length);
+  ok("keine generische Preisübereinstimmung", m.lexicalRelevance("Was kostet Tokio?", "Berlin kostet mehr") === 0);
   const anfragen = [];
   let antwort = () => new Response(JSON.stringify({ id: "msg_1", model: "claude-x", content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 12, output_tokens: 3 } }), { status: 200 });
   globalThis.fetch = async (url, init) => { anfragen.push({ url: String(url), init }); return antwort(); };

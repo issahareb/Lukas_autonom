@@ -119,6 +119,7 @@ const B = "Europe/Berlin";
   pruefe("Treffer, den alle drei Verfahren sehen, gewinnt", [...f.entries()].sort((a, b) => b[1] - a[1])[0][0] === 2);
   pruefe("Platz 1 in allen Listen ergibt 1.0", Math.abs(m.rrfNormiert([[7], [7]]).get(7) - 1) < 1e-9);
   pruefe("leere Listen zählen nicht gegen den Treffer", Math.abs(m.rrfNormiert([[7], []]).get(7) - 1) < 1e-9);
+  pruefe("Duplikate verschieben keinen Folgerang", m.rrf([[1, 1, 2]]).get(2) === 1 / 62);
   pruefe("Doppelte in einer Liste zählen einmal", m.rrf([[1, 1, 1]]).get(1) === 1 / 61);
 }
 
