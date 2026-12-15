@@ -54,6 +54,14 @@ jobs:
       # npm ci statt install: baut exakt das, was in package-lock.json steht.
       - run: npm ci
 
+      # Generierter API-Client und Zod-Schemas muessen zur openapi.yaml passen:
+      # codegen neu ausfuehren, jede Abweichung im generierten Code ist ein Fehler.
+      - name: API-Client aktuell (codegen ohne Abweichung)
+        run: |
+          npm run codegen
+          git diff --exit-code -- lib/api-client-react/src/generated lib/api-zod/src/generated
+          test -z "$(git status --porcelain -- lib/api-client-react/src/generated lib/api-zod/src/generated)"
+
       # Enthaelt tsc über alle Pakete UND alle check-*.mjs — die Prüfungen
       # hängen bewusst am typecheck-Skript, damit sie lokal und hier
       # dieselben sind.

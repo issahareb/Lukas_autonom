@@ -269,10 +269,10 @@ eines mit bekannten Lücken.
   `lib/api-spec/openapi.yaml` beschreibt 77 Operationen; 35 Routen sind bewusst
   undokumentiert. `scripts/check-openapi.mjs` erzwingt in CI, dass die Spec
   keine Route verspricht, die der Server nicht hat, und dass die Zahl der
-  undokumentierten Routen nicht wächst. Mehrere Dashboard-Seiten rufen weiter
-  mit `fetch` direkt auf statt über den erzeugten Client, und der erzeugte
-  Client ist hinter der Spec zurück (`npm run codegen` läuft derzeit nicht
-  sauber durch).
+  undokumentierten Routen nicht wächst. `npm run codegen` läuft sauber durch,
+  und die CI schlägt fehl, sobald erzeugter Client oder Zod-Schemas von der
+  Spec abweichen. Mehrere Dashboard-Seiten rufen weiter mit `fetch` direkt auf
+  statt über den erzeugten Client.
 - **Das Dashboard ist an den kritischen Stellen geprüft, nicht überall.** 162
   Tests decken Freigaben, Not-Stopp, Meldungen, Kennzahlen, Startseite, Zugänge, Chat,
   Gehirn, Telefon und Telefonanfragen ab. Studio und Gedächtnis haben keine

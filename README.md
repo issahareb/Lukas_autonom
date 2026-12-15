@@ -267,9 +267,9 @@ one with known gaps.
   `lib/api-spec/openapi.yaml` describes 77 operations; 35 routes are deliberately
   undocumented. `scripts/check-openapi.mjs` enforces in CI that the spec promises
   no route the server lacks and that the undocumented count does not grow.
-  Several dashboard pages still call `fetch` directly instead of the generated
-  client, and the generated client lags behind the spec (`npm run codegen` does
-  not currently run cleanly).
+  `npm run codegen` runs cleanly and CI fails if the generated client or zod
+  schemas drift from the spec. Several dashboard pages still call `fetch`
+  directly instead of the generated client.
 - **The dashboard is tested at the critical points, not everywhere.** 162 tests
   cover approvals, emergency stop, notifications, metrics, home, credentials,
   chat, brain, phone and phone enquiries. Studio and memory have no tests.

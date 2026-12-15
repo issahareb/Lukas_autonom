@@ -9,6 +9,606 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Private durable callback plans and separate call outcomes
+ */
+export const GetScheduledCallbacksResponseItem = zod.object({
+  "id": zod.string(),
+  "kontakt_id": zod.int().nullish(),
+  "faellig_am": zod.coerce.date(),
+  "status": zod.enum(['geplant', 'startet', 'gestartet', 'storniert', 'blockiert', 'unklar', 'verpasst']),
+  "ergebnis": zod.string(),
+  "anruf_id": zod.string().nullish(),
+  "anruf_status": zod.string().nullish(),
+  "updated_at": zod.coerce.date().optional()
+})
+export const GetScheduledCallbacksResponse = zod.array(GetScheduledCallbacksResponseItem)
+
+
+/**
+ * @summary Cancel a pending callback; never claims to stop an active call
+ */
+export const CancelScheduledCallbackParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const CancelScheduledCallbackResponse = zod.object({
+  "id": zod.string(),
+  "status": zod.literal("storniert")
+})
+
+
+/**
+ * @summary First-party consented events; per-site server write token required
+ */
+export const IngestWebsiteEventsHeader = zod.object({
+  "x-activity-token": zod.string()
+})
+
+export const IngestWebsiteEventsBody = zod.looseObject({
+
+}).describe('Version 1 batch, site, session/page UUIDs, path without query, 1-40 validated events. Field values are never accepted.')
+
+export const IngestWebsiteEventsResponse = zod.void()
+
+
+/**
+ * @summary Private website time, scroll, click and form aggregates
+ */
+export const getWebsiteAnalyticsQueryDaysDefault = 7;
+
+export const GetWebsiteAnalyticsQueryParams = zod.object({
+  "site": zod.enum(['hareb.digital', 'issahareb.me']).optional(),
+  "days": zod.union([zod.literal(1),zod.literal(7),zod.literal(30),zod.literal(90)]).default(getWebsiteAnalyticsQueryDaysDefault)
+})
+
+export const GetWebsiteAnalyticsResponse = zod.unknown()
+
+
+/**
+ * @summary Authenticated server-sent invalidations after committed events
+ */
+export const StreamWebsiteAnalyticsResponse = zod.unknown()
+
+
+/**
+ * @summary Private aggregierte TaxiBB-Klickauswertung
+ */
+export const getTaxiBBAnalyticsQueryDaysDefault = 30;
+
+export const GetTaxiBBAnalyticsQueryParams = zod.object({
+  "days": zod.union([zod.literal(7),zod.literal(30),zod.literal(90),zod.literal(180)]).default(getTaxiBBAnalyticsQueryDaysDefault)
+})
+
+export const GetTaxiBBAnalyticsResponse = zod.unknown()
+
+
+/**
+ * @summary Private Telefonanfragen, neueste zuerst, maximal 50 pro Seite
+ */
+export const getTelefonAnfragenQueryQMax = 200;
+
+export const getTelefonAnfragenQueryOffsetDefault = 0;
+export const getTelefonAnfragenQueryOffsetMin = 0;
+export const getTelefonAnfragenQueryOffsetMax = 100000;
+
+
+
+export const GetTelefonAnfragenQueryParams = zod.object({
+  "status": zod.enum(['neu', 'in_bearbeitung', 'erledigt', 'archiviert']).optional(),
+  "q": zod.coerce.string().max(getTelefonAnfragenQueryQMax).optional(),
+  "offset": zod.coerce.number().int().min(getTelefonAnfragenQueryOffsetMin).max(getTelefonAnfragenQueryOffsetMax).default(getTelefonAnfragenQueryOffsetDefault)
+})
+
+export const GetTelefonAnfragenResponse = zod.object({
+  "total": zod.int(),
+  "rows": zod.array(zod.record(zod.string(), zod.unknown()))
+})
+
+
+/**
+ * @summary Bearbeitungsstatus oder interne Notiz ändern
+ */
+
+
+
+export const UpdateTelefonAnfrageParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const updateTelefonAnfrageBodyNotizMax = 5000;
+
+
+
+export const UpdateTelefonAnfrageBody = zod.object({
+  "status": zod.enum(['neu', 'in_bearbeitung', 'erledigt', 'archiviert']).optional(),
+  "notiz": zod.string().max(updateTelefonAnfrageBodyNotizMax).optional()
+})
+
+export const UpdateTelefonAnfrageResponse = zod.object({
+  "ok": zod.boolean().optional()
+})
+
+
+/**
+ * Eingabe enthält frische Tokens. Cache-Lesen, Cache-Schreiben und Ausgabe werden jeweils einmal addiert. Fehlende Messungen belegen keinen Nullverbrauch. Quellen vor Einführung der Zuordnung heißen unzugeordnet. Live-Sekunden sind kumulative Providerwerte pro Sitzung am UTC-Starttag, separat von Modell-Tokens. Das Guthaben ist ein manuell bestätigter USD-Stand, keine Live-Abfrage.
+ * @summary Erfasster Modellverbrauch mit optionalen UTC-Datumsgrenzen
+ */
+export const GetVerbrauchQueryParams = zod.object({
+  "von": zod.date().optional().describe('Erster UTC-Tag; gemeinsam mit bis. Ohne Grenzen letzte 14 Tage einschließlich heute.'),
+  "bis": zod.date().optional().describe('Letzter UTC-Tag einschließlich; maximal 90 Tage je Fenster.')
+})
+
+export const GetVerbrauchResponse = zod.object({
+  "stand": zod.coerce.date(),
+  "zeitzone": zod.enum(['UTC']),
+  "tageswerte": zod.array(zod.record(zod.string(), zod.unknown())).describe('tag, erfasst, aufrufe, eingabe, ausgabe, cacheLesen, cacheSchreiben, gesamt, liveSekunden, liveSitzungen, liveOhneMesswert, liveOffen.'),
+  "modelle": zod.array(zod.record(zod.string(), zod.unknown())).describe('provider, model, quelle, aufrufe, eingabe, ausgabe, cacheLesen, cacheSchreiben, gesamt.'),
+  "liveModelle": zod.array(zod.record(zod.string(), zod.unknown())).describe('model, quelle, sekunden, sitzungen, ohneMesswert, offen.'),
+  "guthaben": zod.union([zod.object({
+  "id": zod.int(),
+  "usd": zod.number(),
+  "organisation": zod.string(),
+  "bestaetigtAt": zod.coerce.date()
+}),zod.null()])
+})
+
+
+/**
+ * @summary Stand des globalen Not-Stopps und einer eventuellen Startsperre
+ */
+export const GetNotstoppResponse = zod.object({
+  "aktiv": zod.boolean(),
+  "grund": zod.string(),
+  "geaendertAt": zod.coerce.date().nullable(),
+  "startsperre": zod.string().nullable().describe('Grund')
+})
+
+
+/**
+ * Aktiv hält alle Werkzeuge mit Wirkung (alles außer R0) und jede selbst gestartete Arbeit an, auch über Neustarts hinweg. Lesen bleibt möglich.
+ * @summary Not-Stopp setzen oder aufheben
+ */
+export const setNotstoppBodyGrundMax = 500;
+
+
+
+export const SetNotstoppBody = zod.object({
+  "aktiv": zod.boolean(),
+  "grund": zod.string().max(setNotstoppBodyGrundMax).optional()
+})
+
+export const SetNotstoppResponse = zod.object({
+  "aktiv": zod.boolean(),
+  "grund": zod.string(),
+  "geaendertAt": zod.coerce.date().nullable(),
+  "startsperre": zod.string().nullable().describe('Grund')
+})
+
+
+/**
+ * @summary Wiederkehrende Aufträge, die Lukas zur geplanten Zeit selbst erledigt
+ */
+export const ListDauerauftraegeResponseItem = zod.object({
+  "id": zod.int(),
+  "titel": zod.string(),
+  "auftrag": zod.string(),
+  "plan": zod.record(zod.string(), zod.unknown()),
+  "zeitzone": zod.string(),
+  "aktiv": zod.boolean(),
+  "naechster_lauf": zod.coerce.date(),
+  "letzter_lauf": zod.coerce.date().nullish(),
+  "letzter_status": zod.string().optional(),
+  "text": zod.string().optional().describe('Lesbarer Plan (nur beim Anlegen).')
+})
+export const ListDauerauftraegeResponse = zod.array(ListDauerauftraegeResponseItem)
+
+
+/**
+ * @summary Dauerauftrag anlegen (täglich, werktags, wöchentlich oder Intervall ab 15 Minuten)
+ */
+export const createDauerauftragBodyTitelMax = 120;
+
+export const createDauerauftragBodyAuftragMax = 2000;
+
+export const createDauerauftragBodyZeitzoneDefault = `Europe/Berlin`;
+export const createDauerauftragBodyPlanTageItemMax = 7;
+
+export const createDauerauftragBodyPlanMinutenMin = 15;
+
+
+
+export const CreateDauerauftragBody = zod.object({
+  "titel": zod.string().max(createDauerauftragBodyTitelMax),
+  "auftrag": zod.string().max(createDauerauftragBodyAuftragMax),
+  "zeitzone": zod.string().default(createDauerauftragBodyZeitzoneDefault),
+  "plan": zod.object({
+  "art": zod.enum(['taeglich', 'werktags', 'woechentlich', 'intervall']),
+  "zeit": zod.string().optional().describe('HH:MM in der Zeitzone'),
+  "tage": zod.array(zod.int().min(1).max(createDauerauftragBodyPlanTageItemMax)).optional(),
+  "minuten": zod.int().min(createDauerauftragBodyPlanMinutenMin).optional()
+})
+})
+
+export const CreateDauerauftragResponse = zod.object({
+  "id": zod.int(),
+  "titel": zod.string(),
+  "auftrag": zod.string(),
+  "plan": zod.record(zod.string(), zod.unknown()),
+  "zeitzone": zod.string(),
+  "aktiv": zod.boolean(),
+  "naechster_lauf": zod.coerce.date(),
+  "letzter_lauf": zod.coerce.date().nullish(),
+  "letzter_status": zod.string().optional(),
+  "text": zod.string().optional().describe('Lesbarer Plan (nur beim Anlegen).')
+})
+
+
+/**
+ * @summary Dauerauftrag pausieren oder fortsetzen
+ */
+export const SetDauerauftragAktivParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const SetDauerauftragAktivBody = zod.object({
+  "aktiv": zod.boolean()
+})
+
+export const SetDauerauftragAktivResponse = zod.unknown()
+
+
+/**
+ * @summary Wiederverwendbare Arbeitsabläufe (Entwürfe, aktive und archivierte Versionen)
+ */
+export const ListSkillsResponseItem = zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "beschreibung": zod.string(),
+  "anleitung": zod.string(),
+  "status": zod.enum(['entwurf', 'aktiv', 'archiviert']),
+  "version": zod.int(),
+  "nutzungen": zod.int()
+})
+export const ListSkillsResponse = zod.array(ListSkillsResponseItem)
+
+
+/**
+ * Eine Freigabe archiviert die bisher aktive Version desselben Namens.
+ * @summary Skill freigeben (aktiv) oder archivieren
+ */
+export const SetSkillStatusParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const SetSkillStatusBody = zod.object({
+  "status": zod.enum(['aktiv', 'archiviert'])
+})
+
+export const SetSkillStatusResponse = zod.unknown()
+
+
+/**
+ * @summary Aktionsbuch der Werkzeuge mit Außenwirkung
+ */
+export const listAktionenQueryLimitDefault = 50;
+export const listAktionenQueryLimitMax = 200;
+
+
+
+export const ListAktionenQueryParams = zod.object({
+  "status": zod.enum(['reserviert', 'erfolgreich', 'fehlgeschlagen', 'unklar', 'geklaert']).optional(),
+  "limit": zod.coerce.number().int().min(1).max(listAktionenQueryLimitMax).default(listAktionenQueryLimitDefault)
+})
+
+export const ListAktionenResponseItem = zod.object({
+  "id": zod.int(),
+  "werkzeug": zod.string(),
+  "fingerabdruck": zod.string().optional(),
+  "status": zod.string(),
+  "ergebnis": zod.string(),
+  "unterhaltung": zod.int().nullish(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+export const ListAktionenResponse = zod.array(ListAktionenResponseItem)
+
+
+/**
+ * Erst danach darf dieselbe Aktion wieder ausgeführt werden.
+ * @summary Unklare Aktion nach Prüfung als geklärt markieren
+ */
+export const KlaereAktionParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const KlaereAktionResponse = zod.unknown()
+
+
+/**
+ * Standard sind die letzten sieben abgeschlossenen UTC-Tage gegen die sieben davor. Keine Effizienzbehauptung ohne identische abgenommene Fälle. Maximal 20000 Belege, sonst Fehler statt stiller Kürzung.
+ * @summary Aufgabenbezogene Verbrauchsbelege und Vergleich gleich langer UTC-Fenster
+ */
+export const GetVerbrauchFallstudieQueryParams = zod.object({
+  "von": zod.date().optional().describe('Aktueller erster UTC-Tag; gemeinsam mit bis.'),
+  "bis": zod.date().optional().describe('Aktueller letzter UTC-Tag; maximal 90 Tage.'),
+  "vergleichVon": zod.date().optional().describe('Optionaler erster Basistag; gemeinsam mit vergleichBis.'),
+  "vergleichBis": zod.date().optional().describe('Gleich langes früheres Fenster; Anfang höchstens 180 Tage vor aktuellem Anfang.')
+})
+
+export const GetVerbrauchFallstudieResponse = zod.record(zod.string(), zod.unknown())
+
+
+/**
+ * @summary Gespeicherten unveränderlichen Tagesbericht lesen
+ */
+export const GetVerbrauchArchivParams = zod.object({
+  "id": zod.coerce.string().describe('ID des gespeicherten Tagesberichts.')
+})
+
+export const GetVerbrauchArchivResponse = zod.record(zod.string(), zod.unknown())
+
+
+/**
+ * Append-only. Eine erzeugte Antwort bestätigt keine fachliche Erledigung. Nur Owner-Zugang; der optionale Bericht-Lesetoken erlaubt keine Abnahme.
+ * @summary Unabhängige Ergebnisabnahme für einen abgeschlossenen Root-Auftrag ergänzen
+ */
+export const CreateVerbrauchAbnahmeParams = zod.object({
+  "id": zod.coerce.string().describe('ID des abgeschlossenen Root-Auftrags.')
+})
+
+export const createVerbrauchAbnahmeBodyPrueferMax = 120;
+
+export const createVerbrauchAbnahmeBodyBelegMax = 4000;
+
+
+
+export const CreateVerbrauchAbnahmeBody = zod.object({
+  "ergebnis": zod.enum(['erfolgreich', 'fehlgeschlagen']),
+  "pruefer": zod.string().min(1).max(createVerbrauchAbnahmeBodyPrueferMax),
+  "beleg": zod.string().min(1).max(createVerbrauchAbnahmeBodyBelegMax)
+})
+
+export const CreateVerbrauchAbnahmeResponse = zod.record(zod.string(), zod.unknown())
+
+
+/**
+ * Keine automatische Verrechnung von Nutzung, Aufladungen oder abgelaufenen Credits.
+ * @summary Manuell abgelesenen OpenAI-Guthabenstand bestätigen
+ */
+export const confirmOpenaiGuthabenBodyUsdMin = -1000000;
+export const confirmOpenaiGuthabenBodyUsdMax = 10000000;
+
+export const confirmOpenaiGuthabenBodyOrganisationMax = 120;
+
+
+
+export const ConfirmOpenaiGuthabenBody = zod.object({
+  "usd": zod.number().min(confirmOpenaiGuthabenBodyUsdMin).max(confirmOpenaiGuthabenBodyUsdMax),
+  "organisation": zod.string().min(1).max(confirmOpenaiGuthabenBodyOrganisationMax)
+})
+
+export const ConfirmOpenaiGuthabenResponse = zod.object({
+  "id": zod.int(),
+  "usd": zod.number(),
+  "organisation": zod.string(),
+  "bestaetigtAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Offene Meldung als weiterhin aktuell bestätigen
+ */
+
+
+
+export const ConfirmMeldungAktuellParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const ConfirmMeldungAktuellResponse = zod.unknown()
+
+
+/**
+ * Texte bleiben erhalten. Das Ziel bleibt offen; die Quelle erhält einen Verweis und wird nicht als neue Besitzerantwort zugestellt.
+ * @summary Zwei ausgewählte offene Meldungen zusammenführen
+ */
+
+
+
+export const MergeMeldungenParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+
+
+
+export const MergeMeldungenBody = zod.object({
+  "zielId": zod.int().min(1)
+})
+
+export const MergeMeldungenResponse = zod.unknown()
+
+
+/**
+ * @summary GPT-Live-Sprachkanal über WebRTC einrichten
+ */
+export const createPrivateLiveSessionBodySdpMax = 64000;
+
+
+export const createPrivateLiveSessionBodySdpRegExp = new RegExp('^v=0');
+
+
+export const CreatePrivateLiveSessionBody = zod.object({
+  "sdp": zod.string().min(1).max(createPrivateLiveSessionBodySdpMax).regex(createPrivateLiveSessionBodySdpRegExp)
+})
+
+export const CreatePrivateLiveSessionResponse = zod.object({
+  "sdp": zod.string(),
+  "sessionId": zod.string(),
+  "closeToken": zod.string().describe('Berechtigung ausschließlich zum Beenden dieser Sitzung.'),
+  "model": zod.string(),
+  "voice": zod.string()
+})
+
+
+/**
+ * @summary GPT-Live-Sprachkanal beenden
+ */
+export const ClosePrivateLiveSessionParams = zod.object({
+  "sessionId": zod.coerce.string()
+})
+
+export const closePrivateLiveSessionBodyCloseTokenMin = 32;
+export const closePrivateLiveSessionBodyCloseTokenMax = 128;
+
+
+
+export const ClosePrivateLiveSessionBody = zod.object({
+  "closeToken": zod.string().min(closePrivateLiveSessionBodyCloseTokenMin).max(closePrivateLiveSessionBodyCloseTokenMax)
+})
+
+export const ClosePrivateLiveSessionResponse = zod.void()
+
+
+/**
+ * @summary GPT-Live-Sprachkanal über WebRTC einrichten
+ */
+export const createPublicLiveSessionBodySdpMax = 64000;
+
+
+export const createPublicLiveSessionBodySdpRegExp = new RegExp('^v=0');
+
+
+export const CreatePublicLiveSessionBody = zod.object({
+  "sdp": zod.string().min(1).max(createPublicLiveSessionBodySdpMax).regex(createPublicLiveSessionBodySdpRegExp)
+})
+
+export const CreatePublicLiveSessionResponse = zod.object({
+  "sdp": zod.string(),
+  "sessionId": zod.string(),
+  "closeToken": zod.string().describe('Berechtigung ausschließlich zum Beenden dieser Sitzung.'),
+  "model": zod.string(),
+  "voice": zod.string()
+})
+
+
+/**
+ * @summary GPT-Live-Sprachkanal beenden
+ */
+export const ClosePublicLiveSessionParams = zod.object({
+  "sessionId": zod.coerce.string()
+})
+
+export const closePublicLiveSessionBodyCloseTokenMin = 32;
+export const closePublicLiveSessionBodyCloseTokenMax = 128;
+
+
+
+export const ClosePublicLiveSessionBody = zod.object({
+  "closeToken": zod.string().min(closePublicLiveSessionBodyCloseTokenMin).max(closePublicLiveSessionBodyCloseTokenMax)
+})
+
+export const ClosePublicLiveSessionResponse = zod.void()
+
+
+/**
+ * Gültig für 30 Sekunden und genau eine Verbindung zu /api/telefon/live-player?ticket=…; Format und Audio als JSON-Ereignisse, nur Empfang. Zustimmung wird beim Ausstellen, beim Verbinden und fortlaufend geprüft.
+ * @summary Einmalzugang zum Live-Audio-WebSocket
+ */
+
+
+
+export const CreateTelefonLiveTicketParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const CreateTelefonLiveTicketResponse = zod.object({
+  "ticket": zod.string()
+})
+
+
+/**
+ * @summary Vertraulichen Hinweis an Lukas im laufenden Telefonat senden
+ */
+
+
+
+export const SendTelefonHinweisParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const sendTelefonHinweisBodyTextMax = 2000;
+
+
+
+export const SendTelefonHinweisBody = zod.object({
+  "text": zod.string().min(1).max(sendTelefonHinweisBodyTextMax)
+})
+
+export const SendTelefonHinweisResponse = zod.unknown()
+
+
+/**
+ * @summary Kurzen Sprachhinweis transkribieren und ausschließlich an Lukas übermitteln
+ */
+
+
+
+export const SendTelefonSprachhinweisParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const SendTelefonSprachhinweisBody = zod.object({
+  "audio": zod.instanceof(Blob).describe('Audioaufnahme bis 4 MiB')
+})
+
+export const SendTelefonSprachhinweisResponse = zod.unknown()
+
+
+/**
+ * Empfangsmodus als SSE. Benötigt vor dem Anruf gespeicherte und weiterhin gültige schriftliche Zustimmung zum Mithören. Keine Mikrofonübertragung, kein Audioarchiv. Für den Betrieb mit einer API-Instanz.
+ * @summary Beide Seiten eines laufenden Telefonats live hören
+ */
+
+
+
+export const GetTelefonLiveAudioParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const GetTelefonLiveAudioResponse = zod.unknown()
+
+
+/**
+ * Benötigt den privaten Dashboard-Bearer-Token. Erneuert den Telnyx-Medienlink und liefert die Audiodaten ohne öffentliche Anbieter-URL. Nur für Anrufe mit zuvor hinterlegter Aufnahmezustimmung.
+ * @summary Eine bestätigte Gesprächsaufzeichnung abrufen
+ */
+
+
+
+export const GetTelefonAufnahmeParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const GetTelefonAufnahmeResponse = zod.unknown()
+
+
+/**
+ * @summary Telnyx-Konfiguration und Rufnummerfreigabe prüfen
+ */
+export const GetTelnyxStatusResponse = zod.object({
+  "anbieter": zod.enum(['telnyx']),
+  "nummer": zod.string(),
+  "status": zod.string(),
+  "verbunden": zod.boolean(),
+  "konfiguriert": zod.boolean(),
+  "freigeschaltet": zod.boolean(),
+  "bereit": zod.boolean(),
+  "hinweis": zod.string()
+})
+
+
+/**
  * @summary Health check
  */
 export const HealthCheckResponse = zod.object({
@@ -312,6 +912,16 @@ export const GetLukasDashboardResponse = zod.object({
   "updatedAt": zod.coerce.date()
 }),zod.null()]).optional()
 })
+
+
+/**
+ * @summary Export one brain topic with its connected context as PDF
+ */
+export const ExportBrainEntryPdfParams = zod.object({
+  "id": zod.coerce.string().describe('Brain node ID, for example thema/higgsfield')
+})
+
+export const ExportBrainEntryPdfResponse = zod.unknown()
 
 
 /**
@@ -743,6 +1353,22 @@ export const SendAnthropicMessageBody = zod.object({
 })
 
 export const SendAnthropicMessageResponse = zod.unknown()
+
+
+/**
+ * @summary Rate one of Lukas' answers (thumbs up/down with optional note)
+ */
+export const RateAnthropicMessageParams = zod.object({
+  "id": zod.coerce.number().int(),
+  "messageId": zod.coerce.number().int()
+})
+
+export const RateAnthropicMessageBody = zod.object({
+  "gut": zod.boolean(),
+  "notiz": zod.string().optional()
+})
+
+export const RateAnthropicMessageResponse = zod.void()
 
 
 /**
