@@ -2,6 +2,8 @@ import {reviewProbe} from "./lib/review-probe";
 import {initReviews} from "./lib/autonomy-review";
 import { sperreSelbststart } from "./lib/notstopp-zustand";
 import { ladeNotstopp, starteNotstoppAbgleich } from "./lib/notstopp";
+import { starteInstanzBus, stoppeInstanzBus, hintergrundHier, lukasRolle } from "./lib/instanz-bus";
+import { stopConversationWork } from "./lib/chat-work-state";
 import { markiereVerwaisteAktionen } from "./lib/aktionsbuch";
 import { startVerbrauchsArchiv, stopVerbrauchsArchiv } from "./lib/verbrauch-archiv";
 import { startRueckrufe, stopRueckrufe } from "./lib/rueckrufe";
@@ -66,6 +68,8 @@ await Promise.race([
   new Promise(resolve => setTimeout(resolve, 5000).unref()),
 ]);
 starteNotstoppAbgleich();
+// Andere Instanzen: Not-Stopp sofort neu laden, Stopp einer Unterhaltung hier anwenden.
+starteInstanzBus({ notstopp: () => ladeNotstopp(), stopp: (id) => stopConversationWork(id) });
 void markiereVerwaisteAktionen().then(n => { if (n) logger.warn({ anzahl: n }, "Unterbrochene Aktionen als unklar markiert"); })
   .catch(() => logger.warn("Aktionsbuch beim Start nicht pruefbar"));
 const server = app.listen(port, (err) => {
@@ -155,15 +159,24 @@ const server = app.listen(port, (err) => {
       });
   }
 
-  startVerbrauchsArchiv();
-  startRueckrufe();
-  startMoltbookWorker();
-  startAutonomy();
-  startSelbstheilung();
-  startConsolidationWorker();
-  startSandboxCleanup();
-  starteZeitplan();
-  starteAlarme();
+  /*
+   * LUKAS_ROLLE=web: diese Instanz bedient nur Anfragen (Chat, Telefon,
+   * Dashboard); die Hintergrundarbeit laeuft in einer Instanz mit
+   * LUKAS_ROLLE=worker. Ohne Angabe macht jede Instanz beides.
+   */
+  if (hintergrundHier()) {
+    startVerbrauchsArchiv();
+    startRueckrufe();
+    startMoltbookWorker();
+    startAutonomy();
+    startSelbstheilung();
+    startConsolidationWorker();
+    startSandboxCleanup();
+    starteZeitplan();
+    starteAlarme();
+  } else {
+    logger.info({ rolle: lukasRolle() }, "Rolle web: keine Hintergrundarbeit in dieser Instanz");
+  }
   seedPublicFactsOnce();
 
   /*
@@ -182,6 +195,6 @@ const server = app.listen(port, (err) => {
     stopSandboxCleanup();
     stopZeitplan();
     stopAlarme();
-    return Promise.all([stopRueckrufe(), shutdownLiveSessions()]).then(() => {});
+    return Promise.all([stopRueckrufe(), shutdownLiveSessions(), stoppeInstanzBus()]).then(() => {});
   });
 });

@@ -20,6 +20,9 @@ export default defineConfig({
       override: {
         transformer: titleTransformer,
       },
+      // Anbieter-Aufrufe (WhatsApp, OAuth-Rueckleitung) sind dokumentiert,
+      // aber kein Dashboard ruft sie: kein Client-Code dafuer.
+      filters: { mode: "exclude", tags: ["webhooks"], includeUnreferencedSchemas: true },
     },
     output: {
       workspace: apiClientReactSrc,
@@ -46,6 +49,9 @@ export default defineConfig({
       override: {
         transformer: titleTransformer,
       },
+      // Anbieter-Aufrufe (WhatsApp, OAuth-Rueckleitung) sind dokumentiert,
+      // aber kein Dashboard ruft sie: kein Client-Code dafuer.
+      filters: { mode: "exclude", tags: ["webhooks"], includeUnreferencedSchemas: true },
     },
     output: {
       workspace: apiZodSrc,

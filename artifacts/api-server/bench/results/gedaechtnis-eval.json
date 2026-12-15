@@ -1,0 +1,13 @@
+{
+  "datum": "2026-12-15",
+  "modus": "ohne Embeddings (Untergrenze)",
+  "fragen": 18,
+  "trefferquoteAt5": 1,
+  "mrr": 0.963,
+  "zurueckgehaltenAt5": 1,
+  "zurueckgehaltenNichtGefunden": [],
+  "veraltetGeleakt": 0,
+  "neueVersionGefunden": "4/4",
+  "enthaltung": "3/4",
+  "nichtGefunden": []
+}

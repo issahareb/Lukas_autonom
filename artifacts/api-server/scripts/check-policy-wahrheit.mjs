@@ -75,7 +75,7 @@ const pruefe = (was, bedingung) => {
 };
 
 // ── Die Beschreibungen aus dem Quelltext ──────────────────────────────────
-const quelle = readFileSync(join(process.cwd(), "src/lib/lukas-tools.ts"), "utf-8");
+const quelle = readFileSync(join(process.cwd(), "src/lib/lukas-tools-katalog.ts"), "utf-8");
 const werkzeuge = [];
 for (const m of quelle.matchAll(/name:\s*"([a-z0-9_]+)",\s*\n\s*description:\s*\n?\s*("(?:[^"\\]|\\.)*")/g)) {
   werkzeuge.push({ name: m[1], beschreibung: JSON.parse(m[2]) });

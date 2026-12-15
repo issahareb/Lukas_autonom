@@ -1,4 +1,4 @@
-import { queryWords, lexicalRelevance, relevantEnough } from "./memory-relevance";
+import { queryWords, lexicalRelevance, relevantEnough, grundform } from "./memory-relevance";
 import { projekteImText } from "./projekt-aliasse";
 import { projektGedachtnis } from "./projekt-kontext";
 /*
@@ -162,7 +162,8 @@ async function archiveCandidates(query: string) {
 async function memoryCandidates(query: string) {
   const words = queryWords(query);
   if (words.length === 0) return [];
-  const terms = [...new Set([...projekteImText(query).flatMap(p => p.aliases), ...words])].slice(0, 12);
+  // Grundformen statt voller Woerter: %onlineshop% findet auch "Onlineshops".
+  const terms = [...new Set([...projekteImText(query).flatMap(p => p.aliases), ...words.map(grundform)])].slice(0, 12);
   return db
     .select()
     .from(memoriesTable)
@@ -316,7 +317,8 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
 
   for (const m of memories) {
     let rel = relevance(m.content, m.embedding);
-    if (imVolltext.has(m.id)) rel = Math.max(rel, 0.25);
+    // Volltext hebt nur, was auch ein Wort der Frage traegt (sonst Stammzufall).
+    if (imVolltext.has(m.id) && rel > 0) rel = Math.max(rel, 0.25);
     if (rel < 0.18) continue;
     rel *= 1 + 0.6 * (fusion.get(m.id) ?? 0);
     hits.push({
@@ -329,7 +331,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
 
   for (const c of claims) {
     let rel = relevance(`${c.subject} ${c.predicate} ${c.value}`, c.embedding);
-    if (imClaimVolltext.has(c.id)) rel = Math.max(rel, 0.25);
+    if (imClaimVolltext.has(c.id) && rel > 0) rel = Math.max(rel, 0.25);
     if (rel < 0.18) continue;
     hits.push({
       kind: "claim",

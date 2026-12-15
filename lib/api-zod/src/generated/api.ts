@@ -1507,3 +1507,566 @@ export const ListBankrollHistoryResponse = zod.object({
 })
 
 
+/**
+ * @summary Laufenden Arbeitszug eines Gesprächs stoppen (auf allen Instanzen)
+ */
+export const StopConversationParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const StopConversationResponse = zod.object({
+  "ok": zod.boolean()
+})
+
+
+/**
+ * @summary Anhänge eines Gesprächs
+ */
+export const ListAttachmentsParams = zod.object({
+  "conversationId": zod.coerce.number().int()
+})
+
+export const ListAttachmentsResponseItem = zod.object({
+  "id": zod.int(),
+  "messageId": zod.int().nullish(),
+  "filename": zod.string(),
+  "mimeType": zod.string(),
+  "sizeBytes": zod.int(),
+  "kind": zod.string(),
+  "url": zod.string(),
+  "createdAt": zod.coerce.date()
+})
+export const ListAttachmentsResponse = zod.array(ListAttachmentsResponseItem)
+
+
+/**
+ * @summary Bis zu fünf Dateien vor dem Absenden hochladen
+ */
+export const UploadAttachmentsParams = zod.object({
+  "conversationId": zod.coerce.number().int()
+})
+
+export const uploadAttachmentsBodyFilesMax = 5;
+
+
+
+export const UploadAttachmentsBody = zod.object({
+  "files": zod.array(zod.instanceof(Blob)).max(uploadAttachmentsBodyFilesMax)
+})
+
+export const UploadAttachmentsResponseItem = zod.object({
+  "id": zod.int(),
+  "messageId": zod.int().nullish(),
+  "filename": zod.string(),
+  "mimeType": zod.string(),
+  "sizeBytes": zod.int(),
+  "kind": zod.string(),
+  "url": zod.string(),
+  "createdAt": zod.coerce.date()
+})
+export const UploadAttachmentsResponse = zod.array(UploadAttachmentsResponseItem)
+
+
+/**
+ * @summary Datei eines Anhangs ausliefern (inline, unveränderlich gecacht)
+ */
+export const GetAttachmentFileParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const GetAttachmentFileResponse = zod.unknown()
+
+
+/**
+ * @summary Noch nicht abgeschickten Anhang entfernen
+ */
+export const DeleteAttachmentParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const DeleteAttachmentResponse = zod.void()
+
+
+/**
+ * @summary Modellkatalog für das Studio (eine Quelle für Prompt und Oberfläche)
+ */
+export const GetHiggsfieldModelsResponse = zod.object({
+  "image": zod.array(zod.object({
+  "id": zod.string(),
+  "wofuer": zod.string()
+})),
+  "video": zod.array(zod.object({
+  "id": zod.string(),
+  "wofuer": zod.string()
+}))
+})
+
+
+/**
+ * @summary Gehirn-Momentaufnahme als Graph (Knoten, Kanten, Zahlen)
+ */
+export const GetBrainResponse = zod.object({
+  "stand": zod.coerce.date(),
+  "knoten": zod.array(zod.record(zod.string(), zod.unknown())),
+  "kanten": zod.array(zod.record(zod.string(), zod.unknown())),
+  "zahlen": zod.record(zod.string(), zod.number())
+})
+
+
+/**
+ * @summary Gehirn als Obsidian-Vault zum Herunterladen
+ */
+export const GetBrainVaultZipResponse = zod.unknown()
+
+
+/**
+ * @summary Kennzahlen der letzten 14 Tage mit Auffälligkeiten
+ */
+export const GetKennzahlenResponse = zod.object({
+  "reihe": zod.array(zod.record(zod.string(), zod.unknown())),
+  "auffaelligkeiten": zod.array(zod.record(zod.string(), zod.unknown())),
+  "jetzt": zod.object({
+  "freigabenOffen": zod.int(),
+  "meldungenOffen": zod.int()
+}),
+  "schlechtesteWerkzeuge": zod.array(zod.object({
+  "schluessel": zod.string(),
+  "fehler": zod.int(),
+  "grund": zod.string()
+}))
+})
+
+
+/**
+ * @deprecated
+ * @summary Abgelöst durch /lukas/live-session; antwortet alten Clients mit 410
+ */
+export const CreateLegacyRealtimeSessionResponse = zod.void()
+
+
+/**
+ * @summary Verbundene MCP-Server mit Status und Werkzeugen (nie Tokens)
+ */
+export const ListMcpServersResponse = zod.object({
+  "callbackUrl": zod.string(),
+  "servers": zod.array(zod.object({
+  "id": zod.int(),
+  "slug": zod.string(),
+  "name": zod.string(),
+  "url": zod.string(),
+  "status": zod.string(),
+  "lastError": zod.string().nullish(),
+  "tools": zod.array(zod.object({
+  "name": zod.string(),
+  "description": zod.string().nullish()
+})),
+  "selectedTools": zod.array(zod.string()),
+  "toolsUpdatedAt": zod.coerce.date().nullish(),
+  "riskTier": zod.enum(['R1', 'R2', 'R3']),
+  "enabled": zod.boolean(),
+  "authorized": zod.boolean(),
+  "createdAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary MCP-Server anlegen (nur https, außer localhost)
+ */
+export const createMcpServerBodyNameMax = 80;
+
+export const createMcpServerBodyUrlMax = 500;
+
+
+
+export const CreateMcpServerBody = zod.object({
+  "name": zod.string().min(1).max(createMcpServerBodyNameMax),
+  "url": zod.url().max(createMcpServerBodyUrlMax)
+})
+
+export const CreateMcpServerResponse = zod.object({
+  "id": zod.int(),
+  "slug": zod.string(),
+  "name": zod.string(),
+  "url": zod.string(),
+  "status": zod.string(),
+  "lastError": zod.string().nullish(),
+  "tools": zod.array(zod.object({
+  "name": zod.string(),
+  "description": zod.string().nullish()
+})),
+  "selectedTools": zod.array(zod.string()),
+  "toolsUpdatedAt": zod.coerce.date().nullish(),
+  "riskTier": zod.enum(['R1', 'R2', 'R3']),
+  "enabled": zod.boolean(),
+  "authorized": zod.boolean(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Risikostufe, Aktivierung oder Werkzeugauswahl ändern
+ */
+export const UpdateMcpServerParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const updateMcpServerBodySelectedToolsItemMax = 120;
+
+export const updateMcpServerBodySelectedToolsMax = 60;
+
+
+
+export const UpdateMcpServerBody = zod.object({
+  "riskTier": zod.enum(['R1', 'R2', 'R3']).optional(),
+  "enabled": zod.boolean().optional(),
+  "selectedTools": zod.array(zod.string().max(updateMcpServerBodySelectedToolsItemMax)).max(updateMcpServerBodySelectedToolsMax).optional()
+})
+
+export const UpdateMcpServerResponse = zod.object({
+  "id": zod.int(),
+  "slug": zod.string(),
+  "name": zod.string(),
+  "url": zod.string(),
+  "status": zod.string(),
+  "lastError": zod.string().nullish(),
+  "tools": zod.array(zod.object({
+  "name": zod.string(),
+  "description": zod.string().nullish()
+})),
+  "selectedTools": zod.array(zod.string()),
+  "toolsUpdatedAt": zod.coerce.date().nullish(),
+  "riskTier": zod.enum(['R1', 'R2', 'R3']),
+  "enabled": zod.boolean(),
+  "authorized": zod.boolean(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary MCP-Server entfernen
+ */
+export const DeleteMcpServerParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const DeleteMcpServerResponse = zod.void()
+
+
+/**
+ * @summary Verbinden und Werkzeuge lesen, oder Anmelde-URL zurückgeben
+ */
+export const ConnectMcpServerParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const ConnectMcpServerResponse = zod.object({
+  "status": zod.enum(['connected', 'authorize']),
+  "tools": zod.int().optional(),
+  "authorizationUrl": zod.string().optional()
+})
+
+
+/**
+ * @summary Telefonbuch, letzte Anrufe, Anbieter und Bereitschaft
+ */
+export const GetTelefonOverviewResponse = zod.object({
+  "nummern": zod.array(zod.object({
+  "id": zod.int(),
+  "nummer": zod.string(),
+  "name": zod.string(),
+  "stufe": zod.enum(['privat', 'oeffentlich', 'gesperrt']),
+  "darfAngerufenWerden": zod.boolean(),
+  "mithoerenZustimmung": zod.boolean().optional(),
+  "mithoerenQuelle": zod.string().optional(),
+  "mithoerenBestaetigtAm": zod.coerce.date().nullish(),
+  "aufnahmeZustimmung": zod.boolean().optional(),
+  "aufnahmeQuelle": zod.string().optional(),
+  "aufnahmeBestaetigtAm": zod.coerce.date().nullish(),
+  "notiz": zod.string(),
+  "zuletztGesehen": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+})),
+  "anrufe": zod.array(zod.record(zod.string(), zod.unknown())),
+  "anbieter": zod.enum(['telnyx', 'twilio']),
+  "bereit": zod.object({
+  "webhook": zod.boolean(),
+  "anrufen": zod.boolean()
+})
+})
+
+
+/**
+ * @summary Nummer ins Telefonbuch aufnehmen
+ */
+export const createTelefonNummerBodyNummerMin = 4;
+export const createTelefonNummerBodyNummerMax = 32;
+
+export const createTelefonNummerBodyNameMax = 80;
+
+export const createTelefonNummerBodyNotizMax = 300;
+
+
+
+export const CreateTelefonNummerBody = zod.object({
+  "nummer": zod.string().min(createTelefonNummerBodyNummerMin).max(createTelefonNummerBodyNummerMax).optional(),
+  "name": zod.string().max(createTelefonNummerBodyNameMax).optional(),
+  "stufe": zod.enum(['privat', 'oeffentlich', 'gesperrt']).optional(),
+  "darfAngerufenWerden": zod.boolean().optional(),
+  "mithoerenZustimmung": zod.boolean().optional(),
+  "mithoerenQuelle": zod.enum(['', 'email', 'homepage', 'schriftlich']).optional(),
+  "aufnahmeZustimmung": zod.boolean().optional(),
+  "aufnahmeQuelle": zod.enum(['', 'email', 'homepage', 'bestaetigt']).optional(),
+  "notiz": zod.string().max(createTelefonNummerBodyNotizMax).optional()
+})
+
+export const CreateTelefonNummerResponse = zod.object({
+  "id": zod.int(),
+  "nummer": zod.string(),
+  "name": zod.string(),
+  "stufe": zod.enum(['privat', 'oeffentlich', 'gesperrt']),
+  "darfAngerufenWerden": zod.boolean(),
+  "mithoerenZustimmung": zod.boolean().optional(),
+  "mithoerenQuelle": zod.string().optional(),
+  "mithoerenBestaetigtAm": zod.coerce.date().nullish(),
+  "aufnahmeZustimmung": zod.boolean().optional(),
+  "aufnahmeQuelle": zod.string().optional(),
+  "aufnahmeBestaetigtAm": zod.coerce.date().nullish(),
+  "notiz": zod.string(),
+  "zuletztGesehen": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Eintrag ändern; eine neue Nummer setzt Zustimmungen zurück
+ */
+export const UpdateTelefonNummerParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const updateTelefonNummerBodyNummerMin = 4;
+export const updateTelefonNummerBodyNummerMax = 32;
+
+export const updateTelefonNummerBodyNameMax = 80;
+
+export const updateTelefonNummerBodyNotizMax = 300;
+
+
+
+export const UpdateTelefonNummerBody = zod.object({
+  "nummer": zod.string().min(updateTelefonNummerBodyNummerMin).max(updateTelefonNummerBodyNummerMax).optional(),
+  "name": zod.string().max(updateTelefonNummerBodyNameMax).optional(),
+  "stufe": zod.enum(['privat', 'oeffentlich', 'gesperrt']).optional(),
+  "darfAngerufenWerden": zod.boolean().optional(),
+  "mithoerenZustimmung": zod.boolean().optional(),
+  "mithoerenQuelle": zod.enum(['', 'email', 'homepage', 'schriftlich']).optional(),
+  "aufnahmeZustimmung": zod.boolean().optional(),
+  "aufnahmeQuelle": zod.enum(['', 'email', 'homepage', 'bestaetigt']).optional(),
+  "notiz": zod.string().max(updateTelefonNummerBodyNotizMax).optional()
+})
+
+export const UpdateTelefonNummerResponse = zod.object({
+  "id": zod.int(),
+  "nummer": zod.string(),
+  "name": zod.string(),
+  "stufe": zod.enum(['privat', 'oeffentlich', 'gesperrt']),
+  "darfAngerufenWerden": zod.boolean(),
+  "mithoerenZustimmung": zod.boolean().optional(),
+  "mithoerenQuelle": zod.string().optional(),
+  "mithoerenBestaetigtAm": zod.coerce.date().nullish(),
+  "aufnahmeZustimmung": zod.boolean().optional(),
+  "aufnahmeQuelle": zod.string().optional(),
+  "aufnahmeBestaetigtAm": zod.coerce.date().nullish(),
+  "notiz": zod.string(),
+  "zuletztGesehen": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Eintrag löschen
+ */
+export const DeleteTelefonNummerParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const DeleteTelefonNummerResponse = zod.void()
+
+
+/**
+ * @summary Twilio-Konfiguration prüfen
+ */
+export const GetTwilioStatusResponse = zod.record(zod.string(), zod.unknown())
+
+
+/**
+ * @summary Twilio-Nummer mit Lukas verbinden
+ */
+export const setupTwilioBodyNummerRegExp = new RegExp('^\\+');
+
+
+export const SetupTwilioBody = zod.object({
+  "nummer": zod.string().regex(setupTwilioBodyNummerRegExp)
+})
+
+export const SetupTwilioResponse = zod.object({
+  "schritte": zod.array(zod.unknown())
+})
+
+
+/**
+ * @summary Testanruf aus dem Dashboard starten
+ */
+export const StartTestCallBody = zod.object({
+  "nummer": zod.string()
+})
+
+export const StartTestCallResponse = zod.object({
+  "meldung": zod.string()
+})
+
+
+/**
+ * @summary Letzte 50 SMS (ein- und ausgehend)
+ */
+export const ListSmsResponse = zod.object({
+  "bereit": zod.boolean(),
+  "nachrichten": zod.array(zod.record(zod.string(), zod.unknown()))
+})
+
+
+/**
+ * @summary SMS aus dem Dashboard senden (gleiche Sperren wie Lukas' Werkzeug)
+ */
+export const SendSmsBody = zod.object({
+  "an": zod.string(),
+  "text": zod.string()
+})
+
+export const SendSmsResponse = zod.object({
+  "ok": zod.boolean()
+})
+
+
+/**
+ * @summary Öffentlicher Website-Chat als Server-Sent Events (zustandslos)
+ */
+export const publicChatBodyMessagesItemContentMax = 2000;
+
+
+
+export const PublicChatBody = zod.object({
+  "messages": zod.array(zod.object({
+  "role": zod.enum(['user', 'assistant']),
+  "content": zod.string().max(publicChatBodyMessagesItemContentMax)
+})).describe('Bisheriger Verlauf; die letzten 20 zählen, die letzte Nachricht kommt vom Besucher.')
+})
+
+export const PublicChatResponse = zod.unknown()
+
+
+/**
+ * @summary Text vorlesen (Audio-Stream, höchstens 1000 Zeichen)
+ */
+export const publicTtsBodyTextMax = 1000;
+
+
+
+export const PublicTtsBody = zod.object({
+  "text": zod.string().max(publicTtsBodyTextMax)
+})
+
+export const PublicTtsResponse = zod.unknown()
+
+
+/**
+ * @summary Text vorlesen per Query (für das audio-Element)
+ */
+export const publicTtsGetQueryTextMax = 1000;
+
+
+
+export const PublicTtsGetQueryParams = zod.object({
+  "text": zod.coerce.string().max(publicTtsGetQueryTextMax)
+})
+
+export const PublicTtsGetResponse = zod.unknown()
+
+
+/**
+ * @deprecated
+ * @summary Signierte URL für einen ElevenLabs-Agenten (Altweg, Schlüssel bleibt serverseitig)
+ */
+export const GetPublicVoiceSessionQueryParams = zod.object({
+  "agent_id": zod.coerce.string().optional()
+})
+
+export const GetPublicVoiceSessionResponse = zod.object({
+  "signedUrl": zod.string().nullable(),
+  "agentId": zod.string()
+})
+
+
+/**
+ * @deprecated
+ * @summary Abgelöst durch /public/live-session; antwortet alten Widgets mit 410
+ */
+export const CreateLegacyPublicRealtimeSessionResponse = zod.void()
+
+
+/**
+ * @summary Fingerabdruck der Tokens zur Fehlersuche (nie der Wert)
+ */
+export const CheckPublicTokensResponse = zod.record(zod.string(), zod.object({
+  "set": zod.boolean(),
+  "length": zod.int().optional(),
+  "hasLeadingWhitespace": zod.boolean().optional(),
+  "hasTrailingWhitespace": zod.boolean().optional(),
+  "hasSurroundingQuotes": zod.boolean().optional()
+}))
+
+
+/**
+ * @summary Kontaktformular der Website als offene Meldung speichern (Server-zu-Server)
+ */
+export const createPublicAnfrageBodyNameMax = 120;
+
+export const createPublicAnfrageBodyEmailMax = 200;
+
+export const createPublicAnfrageBodyNachrichtMax = 5000;
+
+export const createPublicAnfrageBodyFirmaMax = 160;
+
+export const createPublicAnfrageBodyQuelleMax = 200;
+
+export const createPublicAnfrageBodyProjektartMax = 120;
+
+
+
+export const CreatePublicAnfrageBody = zod.object({
+  "name": zod.string().max(createPublicAnfrageBodyNameMax),
+  "email": zod.email().max(createPublicAnfrageBodyEmailMax),
+  "nachricht": zod.string().max(createPublicAnfrageBodyNachrichtMax),
+  "firma": zod.string().max(createPublicAnfrageBodyFirmaMax).optional(),
+  "quelle": zod.string().max(createPublicAnfrageBodyQuelleMax).optional(),
+  "projektart": zod.string().max(createPublicAnfrageBodyProjektartMax).optional()
+})
+
+export const CreatePublicAnfrageResponse = zod.object({
+  "ok": zod.boolean(),
+  "id": zod.int()
+})
+
+
+/**
+ * @summary OpenAI-kompatibler Endpunkt als Gehirn eines ElevenLabs-Sprachagenten
+ */
+export const PublicLlmChatCompletionsBody = zod.object({
+  "messages": zod.array(zod.record(zod.string(), zod.unknown())),
+  "stream": zod.boolean().optional()
+})
+
+export const PublicLlmChatCompletionsResponse = zod.record(zod.string(), zod.unknown())
+
+

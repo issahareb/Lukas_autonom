@@ -55,6 +55,9 @@ export const sendeSms = async () => ({ ok: true, status: "SUCCESS", nummer: "+49
 export const bedienePage = async () => ({ ok: true, url: "", titel: "", schritte: [], felder: [], text: "" });
 export const merkeBild = () => {};
 export const setMcpRiskTiers = () => {};
+// Webseitenlesen liegt in web-lesen; fuer das Buendel genuegen Stellvertreter.
+export const fetchUrl = async () => "";
+export const browsePage = async () => "";
 
 // Die eine Stelle, die der Test steuert: was GitHub antwortet.
 export const githubRequest = async (pfad) => globalThis.__gh(pfad);
@@ -107,7 +110,8 @@ await build({
       setup(b) {
         // Alles Lokale ausser der Einstiegsdatei durch die Attrappe ersetzen.
         b.onResolve({ filter: /^\.\// }, (args) =>
-          args.importer.endsWith("lukas-tools.ts") && args.path !== "./werkzeug-auswahl" ? { path: attrappe } : undefined,
+          // Werkzeugauswahl und Katalog (reine Daten) bleiben echt.
+          args.importer.endsWith("lukas-tools.ts") && !["./werkzeug-auswahl", "./lukas-tools-katalog"].includes(args.path) ? { path: attrappe } : undefined,
         );
       },
     },

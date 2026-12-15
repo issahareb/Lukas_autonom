@@ -24,7 +24,7 @@ export async function toolHarness({baselineRef,live=false}={}) {
   // Compare selection algorithms using one current schema catalogue. Prompt
   // edits must not invalidate the historical selector or skew byte savings.
   // Keep the pinned source intact for the baseline selection/loading logic.
-  const schemaSource=readFileSync('src/lib/lukas-tools.ts','utf8');
+  const schemaSource=readFileSync('src/lib/lukas-tools-katalog.ts','utf8');
   writeFileSync(join(dir,'selection.ts'),fromRepo('src/lib/werkzeug-auswahl.ts'));
   writeFileSync(join(dir,'aufgaben-bedarf.ts'),readFileSync('src/lib/aufgaben-bedarf.ts','utf8'));
   const external=join(dir,'external.mjs');

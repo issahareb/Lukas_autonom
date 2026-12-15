@@ -15,12 +15,12 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const toolsSrc = readFileSync(path.join(here, "../src/lib/lukas-tools.ts"), "utf8");
+const toolsSrc = readFileSync(path.join(here, "../src/lib/lukas-tools-katalog.ts"), "utf8");
 const soulSrc = readFileSync(path.join(here, "../src/lib/lukas-soul.ts"), "utf8");
 
 const toolNames = [...toolsSrc.matchAll(/^\s{6}name: "([a-z_]+)"/gm)].map((m) => m[1]);
 if (toolNames.length === 0) {
-  console.error("Keine Tools gefunden — hat sich das Format in lukas-tools.ts geaendert?");
+  console.error("Keine Tools gefunden — hat sich das Format in lukas-tools-katalog.ts geaendert?");
   process.exit(1);
 }
 
