@@ -1,0 +1,111 @@
+"""Claw-SWE-Bench adapter for L.U.K.A.S.
+
+Lukas' agent loop (model routing, prompt cache, result compaction, loop
+detection, adaptive reasoning depth, finish gate) runs on the host as a single
+Node bundle. Its tools run inside the SWE-bench container via `docker exec`,
+so the task container itself never needs network access.
+
+Environment:
+  LUKAS_CODER        path to lukas-coder.mjs (built by bench/swe/build-coder.mjs)
+  LUKAS_NODE_BIN     node binary (default: node)
+  LUKAS_MODEL_CODE   model spec, e.g. openai:gpt-6.1-sol or local:deepseek/deepseek-v4.1-flash
+                     (local: = any OpenAI-compatible endpoint via LUKAS_LOCAL_BASE_URL / LUKAS_LOCAL_API_KEY)
+The --model argument of run_infer.py, if it contains ':', overrides LUKAS_MODEL_CODE.
+"""
+import json
+import logging
+import os
+import subprocess
+import time
+from pathlib import Path
+
+from claw_swebench.claws.base import BaseClawAdapter, decode_output
+from claw_swebench.types import AgentResult
+
+logger = logging.getLogger(__name__)
+
+RESULT_PREFIX = "[LUKAS RESULT] "
+DEFAULT_CODER = Path(__file__).resolve().parents[2] / "lukas" / "lukas-coder.mjs"
+
+
+class LukasAdapter(BaseClawAdapter):
+
+    name = "lukas"
+
+    def __init__(self, model: str, timeout: int, max_turns: int | None = None):
+        super().__init__(model, timeout, max_turns)
+        self.coder = Path(os.environ.get("LUKAS_CODER", str(DEFAULT_CODER)))
+        if not self.coder.exists():
+            raise FileNotFoundError(f"lukas-coder.mjs not found: {self.coder} (set LUKAS_CODER)")
+        self.node = os.environ.get("LUKAS_NODE_BIN", "node")
+
+    def send_task(
+        self,
+        prompt: str,
+        agent_id: str,
+        container_name: str,
+        artifact_dir: Path | None = None,
+        instance_id: str | None = None,
+    ) -> AgentResult:
+        work = (artifact_dir or Path("/tmp") / agent_id) / "lukas"
+        work.mkdir(parents=True, exist_ok=True)
+        prompt_file = work / "prompt.txt"
+        prompt_file.write_text(prompt, encoding="utf-8")
+        stdout_path = artifact_dir / "agent_stdout.log" if artifact_dir else None
+        stderr_path = artifact_dir / "agent_stderr.log" if artifact_dir else None
+
+        env = dict(os.environ)
+        if self.model and ":" in self.model:
+            env["LUKAS_MODEL_CODE"] = self.model
+        # Leave the agent a minute to converge before the hard kill.
+        agent_timeout = max(60, int(self.timeout) - 60)
+        cmd = [
+            self.node, str(self.coder),
+            "--container", container_name,
+            "--prompt-file", str(prompt_file),
+            "--out", str(work),
+            "--workdir", "/testbed",
+            "--timeout", str(agent_timeout),
+        ]
+        if self.max_turns:
+            cmd += ["--max-turns", str(self.max_turns)]
+
+        start = time.time()
+        timed_out = False
+        try:
+            proc = subprocess.run(cmd, capture_output=True, env=env, timeout=self.timeout + 120)
+            stdout, stderr, code = decode_output(proc.stdout), decode_output(proc.stderr), proc.returncode
+        except subprocess.TimeoutExpired as e:
+            timed_out = True
+            stdout, stderr, code = decode_output(e.stdout), decode_output(e.stderr), -1
+        duration = time.time() - start
+        if stdout_path:
+            stdout_path.write_text(stdout or "")
+        if stderr_path:
+            stderr_path.write_text(stderr or "")
+
+        result = {}
+        for line in (stdout or "").splitlines():
+            if line.startswith(RESULT_PREFIX):
+                try:
+                    result = json.loads(line[len(RESULT_PREFIX):])
+                except json.JSONDecodeError:
+                    pass
+        finish = result.get("finish") or ("timeout" if timed_out else "error")
+        if finish == "timeout":
+            timed_out = True
+        return AgentResult(
+            success=finish == "stop",
+            timeout=timed_out,
+            exit_code=code,
+            finish_reason="stop" if finish == "stop" else finish,
+            stdout_path=stdout_path,
+            stderr_path=stderr_path,
+            session_id=None,
+            duration_seconds=round(duration, 1),
+            usage=result.get("usage") or {},
+        )
+
+    def backup_session(self, agent_id: str, dest: Path) -> None:
+        # transcript.jsonl and result.json are already written into the artifact dir.
+        return None

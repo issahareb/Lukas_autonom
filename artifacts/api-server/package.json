@@ -16,7 +16,11 @@
     "bench:tools": "node bench/tool-routing.mjs",
     "bench:vertrieb": "node bench/vertrieb-eval.mjs",
     "bench:vertrieb:live": "node bench/vertrieb-eval.mjs --live",
-    "bench:tools:live": "node bench/tool-live.mjs"
+    "bench:tools:live": "node bench/tool-live.mjs",
+    "bench:swe:build": "node bench/swe/build-coder.mjs",
+    "bench:swe:smoke": "node bench/swe/build-coder.mjs && node bench/swe/smoke.mjs",
+    "bench:swe:pruefen": "node bench/swe/eigene/lauf.mjs --pruefen",
+    "bench:swe:eigene": "node bench/swe/build-coder.mjs && node bench/swe/eigene/lauf.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",

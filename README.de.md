@@ -141,6 +141,8 @@ npm run typecheck         # tsc über alle Pakete, die check-*.mjs, Bench-Prüfu
 npm run test -w @workspace/lukas-ui   # nur die Frontend-Tests (162 in 27 Dateien)
 npm run bench:vertrieb -w @workspace/api-server        # Vertriebs-Eval offline (Playbook deckt alle Szenarien)
 npm run bench:vertrieb:live -w @workspace/api-server   # echte Verkaufsgespräche + Richter, braucht einen Modellschlüssel
+npm run bench:swe:smoke -w @workspace/api-server       # SWE-Coding-Agent Ende zu Ende, geskriptetes Modell + echter Container
+npm run bench:swe:eigene -w @workspace/api-server      # Lukas löst 7 eigene Coding-Aufgaben (versteckte Tests), braucht einen Modellschlüssel
 ```
 
 **Deployment:** Railway baut aus `main` (Konfiguration in `railway.json`).
@@ -278,8 +280,10 @@ eines mit bekannten Lücken.
 - **Erledigt wird erst seit Kurzem gezählt.** Daumen hoch/runter im Chat
   bucht jetzt eine Abnahme des zugehörigen Auftrags; damit lassen sich Tokens
   pro *erfolgreich erledigter* Aufgabe messen. Autonome Läufe und Telefon
-  werden noch nicht abgenommen, und einen festen Aufgabenkatalog als
-  Benchmark gibt es nicht.
+  werden noch nicht abgenommen. Fürs Programmieren gibt es jetzt einen festen
+  Katalog: 7 eigene Aufgaben mit versteckten Tests und einen Adapter für
+  Claw-SWE-Bench (`artifacts/api-server/bench/swe/`). Die Kette ist geprüft
+  (Gold-Patch → resolved); ein gewerteter Lauf mit echtem Modell steht aus.
 
 **Fachlich**
 
