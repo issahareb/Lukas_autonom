@@ -60,8 +60,13 @@ for teil in "$LISTE".stapel.*; do
   echo "=== Stapel $(basename "$teil" | sed 's/.*\.//'): $(wc -l < "$teil") Instanzen"
   bash "$HIER/bilder.sh" "$teil"
   if [ -n "${NETZ_CA:-}" ] && [ "$NETZ_CA" != "off" ]; then bash "$HIER/netz-ca.sh" "$teil" "$NETZ_CA"; fi
-  (cd "$CLAW_BENCH" && "$CLAW_PYTHON" run_infer.py --claw lukas --dataset "$DATENSATZ" --run_id "$RUN_ID" \
-    --instance_file "$teil" --timeout "${CLAW_TIMEOUT:-3600}" --workers "${CLAW_WORKERS:-1}" "$@")
+  # Nur Infrastruktur-Abbrueche duerfen wiederholt werden (bereinige.py).
+  python3 "$HIER/bereinige.py" "$CLAW_BENCH/artifacts/$RUN_ID" offen "$teil" > "$teil.lauf"
+  if [ -s "$teil.lauf" ]; then
+    (cd "$CLAW_BENCH" && "$CLAW_PYTHON" run_infer.py --claw lukas --dataset "$DATENSATZ" --run_id "$RUN_ID" \
+      --instance_file "$teil.lauf" --timeout "${CLAW_TIMEOUT:-3600}" --workers "${CLAW_WORKERS:-1}" "$@")
+  fi
+  python3 "$HIER/bereinige.py" "$CLAW_BENCH/artifacts/$RUN_ID" praediktionen
   # shellcheck disable=SC2086
   (cd "$CLAW_BENCH" && "$CLAW_PYTHON" run_eval.py --run_id "$RUN_ID" --dataset "$DATENSATZ" --instance_ids $ids) || echo "Auswertung des Stapels meldete einen Fehler"
   if [ "${BILDER_BEHALTEN:-0}" != 1 ]; then
