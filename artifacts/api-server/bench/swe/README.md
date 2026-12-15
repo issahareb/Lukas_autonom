@@ -70,11 +70,16 @@ Der Coder nutzt Lukas' Code-Route. Ohne Angabe ist das die Standard-Code-Route
 aus `model-router.ts`; mit `LUKAS_MODEL_CODE` wählt man gezielt:
 
 ```bash
-export LUKAS_MODEL_CODE=openai:<modell>            # braucht OPENAI_API_KEY
+export LUKAS_MODEL_CODE=openai:<modell>            # braucht AI_INTEGRATIONS_OPENAI_API_KEY
 export LUKAS_MODEL_CODE=anthropic:<modell>         # braucht ANTHROPIC_API_KEY
 export LUKAS_MODEL_CODE=local:<modell>             # jeder OpenAI-kompatible Endpunkt
 export LUKAS_LOCAL_BASE_URL=https://openrouter.ai/api/v1 LUKAS_LOCAL_API_KEY=...
 ```
+
+Hinter einem HTTPS-Proxy, der den Schlüssel selbst einsetzt (Cloud-Umgebung):
+`NODE_USE_ENV_PROXY=1` setzen (Nodes `fetch` liest `HTTPS_PROXY` sonst nicht)
+und als Schlüssel einen Platzhalter wie `proxy-injected` eintragen.
+`lauf.sh` setzt `NODE_USE_ENV_PROXY=1` von selbst, wenn `HTTPS_PROXY` gesetzt ist.
 
 ## Laufen lassen
 

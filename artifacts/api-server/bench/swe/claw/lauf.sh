@@ -27,6 +27,8 @@ export SWE_NETWORK_WHITELIST="${SWE_NETWORK_WHITELIST:-off}"
 # Evaluate with the published prebuilt images (pulled by bilder.sh).
 export SWEBENCH_NAMESPACE="${SWEBENCH_NAMESPACE:-swebench}"
 export LUKAS_CODER="${LUKAS_CODER:-$CLAW_BENCH/lukas/lukas-coder.mjs}"
+# Node's fetch ignores HTTPS_PROXY unless told otherwise (Node >= 22.21).
+if [ -n "${HTTPS_PROXY:-}" ]; then export NODE_USE_ENV_PROXY="${NODE_USE_ENV_PROXY:-1}"; fi
 mkdir -p "$SWEBENCH_WORK_DIR"
 INSTANZEN="$(cd "$(dirname "$INSTANZEN")" && pwd)/$(basename "$INSTANZEN")"
 
