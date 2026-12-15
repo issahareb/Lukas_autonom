@@ -1,0 +1,90 @@
+{
+  "datum": "2026-12-15",
+  "pruefungen": 94,
+  "fehlgeschlagen": [],
+  "gesamt": {
+    "lines": 70.73,
+    "statements": 70.73,
+    "functions": 77.74,
+    "branches": 80.09
+  },
+  "dateien": 169,
+  "ohneAbdeckung": 30,
+  "groessteLuecken": [
+    {
+      "datei": "index.ts",
+      "zeilen": 0,
+      "gesamt": 200
+    },
+    {
+      "datei": "bench/swe-coder.ts",
+      "zeilen": 0,
+      "gesamt": 306
+    },
+    {
+      "datei": "lib/mcp.ts",
+      "zeilen": 0,
+      "gesamt": 430
+    },
+    {
+      "datei": "lib/subagents.ts",
+      "zeilen": 0,
+      "gesamt": 508
+    },
+    {
+      "datei": "lib/system-prompt.ts",
+      "zeilen": 0,
+      "gesamt": 169
+    },
+    {
+      "datei": "lib/video-frames.ts",
+      "zeilen": 0,
+      "gesamt": 160
+    },
+    {
+      "datei": "routes/approvals.ts",
+      "zeilen": 0,
+      "gesamt": 153
+    },
+    {
+      "datei": "routes/attachments.ts",
+      "zeilen": 0,
+      "gesamt": 168
+    },
+    {
+      "datei": "routes/higgsfield.ts",
+      "zeilen": 0,
+      "gesamt": 472
+    },
+    {
+      "datei": "routes/mcp.ts",
+      "zeilen": 0,
+      "gesamt": 206
+    },
+    {
+      "datei": "routes/trades.ts",
+      "zeilen": 0,
+      "gesamt": 233
+    },
+    {
+      "datei": "routes/whatsapp.ts",
+      "zeilen": 0,
+      "gesamt": 222
+    },
+    {
+      "datei": "routes/lukas.ts",
+      "zeilen": 30.64,
+      "gesamt": 682
+    },
+    {
+      "datei": "lib/autonomy.ts",
+      "zeilen": 34.8,
+      "gesamt": 362
+    },
+    {
+      "datei": "lib/moltbook-worker.ts",
+      "zeilen": 35.84,
+      "gesamt": 505
+    }
+  ]
+}

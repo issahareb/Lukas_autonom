@@ -8,7 +8,8 @@
     "build": "vite build --config vite.config.ts",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "typecheck": "tsc -p tsconfig.json --noEmit && node scripts/check-sse.mjs && node scripts/check-geduld.mjs && vitest run",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:abdeckung": "vitest run --coverage"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",
@@ -55,6 +56,7 @@
     "@types/react-dom": "^19.2.0",
     "@types/three": "^0.185.4",
     "@vitejs/plugin-react": "^5.0.4",
+    "@vitest/coverage-v8": "^4.1.11",
     "@workspace/api-client-react": "*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

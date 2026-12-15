@@ -17,6 +17,10 @@ tags:
     description: Anthropic AI chat operations
   - name: trades
     description: LUKAS trade history and bankroll data (VPS trading system)
+  - name: public
+    description: Öffentliche Website-Endpunkte (Herkunftsprüfung, Drosselung) und Server-zu-Server-Eingänge
+  - name: webhooks
+    description: Aufrufe von Anbietern (WhatsApp, OAuth-Rückleitung); nicht Teil des erzeugten Clients
 paths:
   /lukas/telefon/rueckrufe:
     get:
@@ -1915,12 +1919,841 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+
+  # ── BISHER UNDOKUMENTIERT (vollständige Abdeckung, Ratsche 0) ─────────────
+  /anthropic/conversations/{id}/stop:
+    post:
+      operationId: stopConversation
+      tags: [anthropic]
+      summary: Laufenden Arbeitszug eines Gesprächs stoppen (auf allen Instanzen)
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Stopp ausgelöst; andere Instanzen erhalten ihn über PostgreSQL NOTIFY.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OkAntwort" }
+        "400": { description: Ungültige ID }
+  /attachments/{conversationId}:
+    get:
+      operationId: listAttachments
+      tags: [anthropic]
+      summary: Anhänge eines Gesprächs
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: conversationId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Anhänge mit Abruf-URL
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Anhang" }
+        "500": { description: Abruf fehlgeschlagen }
+    post:
+      operationId: uploadAttachments
+      tags: [anthropic]
+      summary: Bis zu fünf Dateien vor dem Absenden hochladen
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: conversationId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  maxItems: 5
+                  items: { type: string, format: binary }
+      responses:
+        "201":
+          description: Gespeicherte Anhänge, noch ohne Nachricht
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Anhang" }
+        "400": { description: Ungültige ID oder keine Datei }
+        "404": { description: Gespräch nicht gefunden }
+  /attachments/file/{id}:
+    get:
+      operationId: getAttachmentFile
+      tags: [anthropic]
+      summary: Datei eines Anhangs ausliefern (inline, unveränderlich gecacht)
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Dateiinhalt mit dem gespeicherten MIME-Typ
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { description: Anhang nicht gefunden }
+    delete:
+      operationId: deleteAttachment
+      tags: [anthropic]
+      summary: Noch nicht abgeschickten Anhang entfernen
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Entfernt }
+        "404": { description: Nicht gefunden oder bereits gesendet }
+  /higgsfield/models:
+    get:
+      operationId: getHiggsfieldModels
+      tags: [higgsfield]
+      summary: Modellkatalog für das Studio (eine Quelle für Prompt und Oberfläche)
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: Modelle je Medientyp
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [image, video]
+                properties:
+                  image:
+                    type: array
+                    items: { $ref: "#/components/schemas/HiggsfieldModell" }
+                  video:
+                    type: array
+                    items: { $ref: "#/components/schemas/HiggsfieldModell" }
+  /lukas/gehirn:
+    get:
+      operationId: getBrain
+      tags: [lukas]
+      summary: Gehirn-Momentaufnahme als Graph (Knoten, Kanten, Zahlen)
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: Graph für die Gehirn-Ansicht
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stand, knoten, kanten, zahlen]
+                properties:
+                  stand: { type: string, format: date-time }
+                  knoten:
+                    type: array
+                    items: { type: object, additionalProperties: true }
+                  kanten:
+                    type: array
+                    items: { type: object, additionalProperties: true }
+                  zahlen:
+                    type: object
+                    additionalProperties: { type: number }
+        "500": { description: Graph konnte nicht gebaut werden }
+  /lukas/gehirn/vault.zip:
+    get:
+      operationId: getBrainVaultZip
+      tags: [lukas]
+      summary: Gehirn als Obsidian-Vault zum Herunterladen
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: ZIP-Archiv mit Markdown-Notizen und Verweisen
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "500": { description: Vault konnte nicht gepackt werden }
+  /lukas/kennzahlen:
+    get:
+      operationId: getKennzahlen
+      tags: [lukas]
+      summary: Kennzahlen der letzten 14 Tage mit Auffälligkeiten
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: Tagesreihe, Auffälligkeiten, offener Zustand und schwächste Werkzeuge
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reihe, auffaelligkeiten, jetzt, schlechtesteWerkzeuge]
+                properties:
+                  reihe:
+                    type: array
+                    items: { type: object, additionalProperties: true }
+                  auffaelligkeiten:
+                    type: array
+                    items: { type: object, additionalProperties: true }
+                  jetzt:
+                    type: object
+                    required: [freigabenOffen, meldungenOffen]
+                    properties:
+                      freigabenOffen: { type: integer }
+                      meldungenOffen: { type: integer }
+                  schlechtesteWerkzeuge:
+                    type: array
+                    items:
+                      type: object
+                      required: [schluessel, fehler, grund]
+                      properties:
+                        schluessel: { type: string }
+                        fehler: { type: integer }
+                        grund: { type: string }
+        "500": { description: Berechnung fehlgeschlagen }
+  /lukas/realtime-session:
+    post:
+      operationId: createLegacyRealtimeSession
+      tags: [lukas]
+      summary: Abgelöst durch /lukas/live-session; antwortet alten Clients mit 410
+      deprecated: true
+      security:
+        - LukasBearer: []
+      responses:
+        "410": { description: "Seite neu laden, der Sprachkanal verwendet GPT Live" }
+  /lukas/mcp:
+    get:
+      operationId: listMcpServers
+      tags: [lukas]
+      summary: Verbundene MCP-Server mit Status und Werkzeugen (nie Tokens)
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: Rückleitungs-URL für OAuth und die Serverliste
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [callbackUrl, servers]
+                properties:
+                  callbackUrl: { type: string }
+                  servers:
+                    type: array
+                    items: { $ref: "#/components/schemas/McpServer" }
+    post:
+      operationId: createMcpServer
+      tags: [lukas]
+      summary: MCP-Server anlegen (nur https, außer localhost)
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, url]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+                url: { type: string, format: uri, maxLength: 500 }
+      responses:
+        "201":
+          description: Angelegt, noch nicht verbunden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpServer" }
+        "400": { description: Name oder URL ungültig }
+  /lukas/mcp/{id}:
+    patch:
+      operationId: updateMcpServer
+      tags: [lukas]
+      summary: Risikostufe, Aktivierung oder Werkzeugauswahl ändern
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                riskTier: { type: string, enum: [R1, R2, R3] }
+                enabled: { type: boolean }
+                selectedTools:
+                  type: array
+                  maxItems: 60
+                  items: { type: string, maxLength: 120 }
+      responses:
+        "200":
+          description: Geänderter Server
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpServer" }
+        "400": { description: Ungültige Eingabe }
+        "404": { description: Nicht gefunden }
+    delete:
+      operationId: deleteMcpServer
+      tags: [lukas]
+      summary: MCP-Server entfernen
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Entfernt }
+  /lukas/mcp/{id}/connect:
+    post:
+      operationId: connectMcpServer
+      tags: [lukas]
+      summary: Verbinden und Werkzeuge lesen, oder Anmelde-URL zurückgeben
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Verbunden (mit Werkzeuganzahl) oder Anmeldung beim Anbieter nötig
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [connected, authorize] }
+                  tools: { type: integer }
+                  authorizationUrl: { type: string }
+        "400": { description: Verbindung fehlgeschlagen }
+  /lukas/mcp/callback:
+    get:
+      operationId: mcpOAuthCallback
+      tags: [webhooks]
+      summary: OAuth-Rückleitung des Anbieters (abgesichert über einmaligen state, kein Bearer)
+      security: []
+      parameters:
+        - { name: code, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: HTML-Bestätigung
+          content:
+            text/html:
+              schema: { type: string }
+        "400": { description: "Abgebrochen, unvollständig, unbekannter state oder Verbindung fehlgeschlagen" }
+  /lukas/telefon:
+    get:
+      operationId: getTelefonOverview
+      tags: [lukas]
+      summary: Telefonbuch, letzte Anrufe, Anbieter und Bereitschaft
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: Übersicht für die Telefonseite
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [nummern, anrufe, anbieter, bereit]
+                properties:
+                  nummern:
+                    type: array
+                    items: { $ref: "#/components/schemas/TelefonNummer" }
+                  anrufe:
+                    type: array
+                    items: { type: object, additionalProperties: true }
+                  anbieter: { type: string, enum: [telnyx, twilio] }
+                  bereit:
+                    type: object
+                    required: [webhook, anrufen]
+                    properties:
+                      webhook: { type: boolean }
+                      anrufen: { type: boolean }
+    post:
+      operationId: createTelefonNummer
+      tags: [lukas]
+      summary: Nummer ins Telefonbuch aufnehmen
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TelefonNummerEingabe" }
+      responses:
+        "201":
+          description: Angelegt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TelefonNummer" }
+        "400": { description: Keine gültige Nummer }
+        "409": { description: Nummer steht schon in der Liste }
+  /lukas/telefon/{id}:
+    patch:
+      operationId: updateTelefonNummer
+      tags: [lukas]
+      summary: Eintrag ändern; eine neue Nummer setzt Zustimmungen zurück
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TelefonNummerEingabe" }
+      responses:
+        "200":
+          description: Geändert
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TelefonNummer" }
+        "400": { description: Ungültige Eingabe }
+        "404": { description: Nicht gefunden }
+        "409": { description: Nummer steht schon in der Liste }
+    delete:
+      operationId: deleteTelefonNummer
+      tags: [lukas]
+      summary: Eintrag löschen
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Gelöscht }
+  /lukas/telefon/twilio:
+    get:
+      operationId: getTwilioStatus
+      tags: [lukas]
+      summary: Twilio-Konfiguration prüfen
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: Technischer Stand bei Twilio
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "400": { description: Twilio nicht erreichbar oder nicht eingerichtet }
+  /lukas/telefon/einrichten:
+    post:
+      operationId: setupTwilio
+      tags: [lukas]
+      summary: Twilio-Nummer mit Lukas verbinden
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nummer]
+              properties:
+                nummer: { type: string, pattern: '^\+' }
+      responses:
+        "200":
+          description: Ausgeführte Einrichtungsschritte
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [schritte]
+                properties:
+                  schritte: { type: array, items: {} }
+        "400": { description: Nummer ungültig oder Einrichtung fehlgeschlagen }
+  /lukas/telefon/testanruf:
+    post:
+      operationId: startTestCall
+      tags: [lukas]
+      summary: Testanruf aus dem Dashboard starten
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nummer]
+              properties:
+                nummer: { type: string }
+      responses:
+        "200":
+          description: Rückmeldung des Anrufstarts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [meldung]
+                properties:
+                  meldung: { type: string }
+        "400": { description: Nummer fehlt oder Anruf fehlgeschlagen }
+  /lukas/sms:
+    get:
+      operationId: listSms
+      tags: [lukas]
+      summary: Letzte 50 SMS (ein- und ausgehend)
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: Bereitschaft und Nachrichten
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bereit, nachrichten]
+                properties:
+                  bereit: { type: boolean }
+                  nachrichten:
+                    type: array
+                    items: { type: object, additionalProperties: true }
+    post:
+      operationId: sendSms
+      tags: [lukas]
+      summary: SMS aus dem Dashboard senden (gleiche Sperren wie Lukas' Werkzeug)
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [an, text]
+              properties:
+                an: { type: string }
+                text: { type: string }
+      responses:
+        "200":
+          description: Gesendet
+          content:
+            application/json:
+              schema: { type: object, required: [ok], properties: { ok: { type: boolean } }, additionalProperties: true }
+        "400": { description: Eingabe abgelehnt }
+        "502": { description: Anbieter hat nicht zugestellt }
+  /public/chat:
+    post:
+      operationId: publicChat
+      tags: [public]
+      summary: Öffentlicher Website-Chat als Server-Sent Events (zustandslos)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                messages:
+                  type: array
+                  description: Bisheriger Verlauf; die letzten 20 zählen, die letzte Nachricht kommt vom Besucher.
+                  items:
+                    type: object
+                    required: [role, content]
+                    properties:
+                      role: { type: string, enum: [user, assistant] }
+                      content: { type: string, maxLength: 2000 }
+      responses:
+        "200":
+          description: Antwort-Stream (Text-Häppchen, optional eine Folgefrage, dann Ende)
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "400": { description: Keine oder ungültige Nachrichten }
+        "403": { description: Herkunft nicht erlaubt }
+        "429": { description: Zu viele Anfragen }
+  /public/tts:
+    post:
+      operationId: publicTts
+      tags: [public]
+      summary: Text vorlesen (Audio-Stream, höchstens 1000 Zeichen)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, maxLength: 1000 }
+      responses:
+        "200":
+          description: Audio
+          content:
+            audio/mpeg:
+              schema: { type: string, format: binary }
+        "403": { description: Herkunft nicht erlaubt }
+        "429": { description: Zu viele Anfragen }
+    get:
+      operationId: publicTtsGet
+      tags: [public]
+      summary: Text vorlesen per Query (für das audio-Element)
+      security: []
+      parameters:
+        - { name: text, in: query, required: true, schema: { type: string, maxLength: 1000 } }
+      responses:
+        "200":
+          description: Audio
+          content:
+            audio/mpeg:
+              schema: { type: string, format: binary }
+        "403": { description: Herkunft nicht erlaubt }
+        "429": { description: Zu viele Anfragen }
+  /public/voice-session:
+    get:
+      operationId: getPublicVoiceSession
+      tags: [public]
+      summary: Signierte URL für einen ElevenLabs-Agenten (Altweg, Schlüssel bleibt serverseitig)
+      deprecated: true
+      security: []
+      parameters:
+        - { name: agent_id, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Signierte URL
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [signedUrl, agentId]
+                properties:
+                  signedUrl: { type: [string, "null"] }
+                  agentId: { type: string }
+        "404": { description: Nicht konfiguriert }
+        "502": { description: Anbieter lieferte keine URL }
+  /public/realtime-session:
+    post:
+      operationId: createLegacyPublicRealtimeSession
+      tags: [public]
+      summary: Abgelöst durch /public/live-session; antwortet alten Widgets mit 410
+      deprecated: true
+      security: []
+      responses:
+        "410": { description: Seite neu laden }
+  /public/token-check:
+    get:
+      operationId: checkPublicTokens
+      tags: [public]
+      summary: Fingerabdruck der Tokens zur Fehlersuche (nie der Wert)
+      security: []
+      responses:
+        "200":
+          description: Gesetzt, Länge und Hinweise auf Leerzeichen oder Anführungszeichen
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: { $ref: "#/components/schemas/TokenFingerabdruck" }
+  /public/anfrage:
+    post:
+      operationId: createPublicAnfrage
+      tags: [public]
+      summary: Kontaktformular der Website als offene Meldung speichern (Server-zu-Server)
+      security:
+        - AnfrageBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, nachricht]
+              properties:
+                name: { type: string, maxLength: 120 }
+                email: { type: string, format: email, maxLength: 200 }
+                nachricht: { type: string, maxLength: 5000 }
+                firma: { type: string, maxLength: 160 }
+                quelle: { type: string, maxLength: 200 }
+                projektart: { type: string, maxLength: 120 }
+      responses:
+        "201":
+          description: Gespeichert
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, id]
+                properties:
+                  ok: { type: boolean }
+                  id: { type: integer }
+        "401": { description: Token fehlt oder falsch }
+        "422": { description: Pflichtfeld fehlt oder E-Mail ungültig }
+        "429": { description: Zu viele Anfragen }
+        "503": { description: Eingang nicht konfiguriert }
+  /public/llm/v1/chat/completions:
+    post:
+      operationId: publicLlmChatCompletions
+      tags: [public]
+      summary: OpenAI-kompatibler Endpunkt als Gehirn eines ElevenLabs-Sprachagenten
+      security:
+        - ElevenLabsLlmBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messages]
+              properties:
+                messages:
+                  type: array
+                  items: { type: object, additionalProperties: true }
+                stream: { type: boolean }
+              additionalProperties: true
+      responses:
+        "200":
+          description: Chat-Completion (JSON oder Stream, wie angefragt)
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+            text/event-stream:
+              schema: { type: string }
+        "401": { description: Token fehlt oder falsch }
+        "429": { description: Zu viele Anfragen }
+        "503": { description: Nicht konfiguriert }
+  /whatsapp/webhook:
+    get:
+      operationId: verifyWhatsappWebhook
+      tags: [webhooks]
+      summary: Meta-Webhook-Verifizierung (hub.challenge)
+      security: []
+      parameters:
+        - { name: hub.mode, in: query, schema: { type: string } }
+        - { name: hub.verify_token, in: query, schema: { type: string } }
+        - { name: hub.challenge, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Challenge unverändert zurück
+          content:
+            text/plain:
+              schema: { type: string }
+        "403": { description: Falscher Verifizierungs-Token }
+        "503": { description: Nicht konfiguriert }
+    post:
+      operationId: receiveWhatsappWebhook
+      tags: [webhooks]
+      summary: Eingehende WhatsApp-Nachrichten (signiert mit X-Hub-Signature-256)
+      security: []
+      parameters:
+        - { name: X-Hub-Signature-256, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { description: Angenommen; Verarbeitung danach }
+        "401": { description: Signatur fehlt oder ungültig }
+
 components:
   securitySchemes:
     LukasBearer:
       type: http
       scheme: bearer
+    AnfrageBearer:
+      type: http
+      scheme: bearer
+      description: ANFRAGE_TOKEN, nur Server-zu-Server (Portfolio-Formular)
+    ElevenLabsLlmBearer:
+      type: http
+      scheme: bearer
+      description: ELEVENLABS_LLM_TOKEN, als API-Key des Custom LLM hinterlegt
   schemas:
+    OkAntwort:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+    Anhang:
+      type: object
+      required: [id, filename, mimeType, sizeBytes, kind, url, createdAt]
+      properties:
+        id: { type: integer }
+        messageId: { type: [integer, "null"] }
+        filename: { type: string }
+        mimeType: { type: string }
+        sizeBytes: { type: integer }
+        kind: { type: string }
+        url: { type: string }
+        createdAt: { type: string, format: date-time }
+    HiggsfieldModell:
+      type: object
+      required: [id, wofuer]
+      properties:
+        id: { type: string }
+        wofuer: { type: string }
+    McpServer:
+      type: object
+      required: [id, slug, name, url, status, tools, selectedTools, riskTier, enabled, authorized, createdAt]
+      properties:
+        id: { type: integer }
+        slug: { type: string }
+        name: { type: string }
+        url: { type: string }
+        status: { type: string }
+        lastError: { type: [string, "null"] }
+        tools:
+          type: array
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string }
+              description: { type: [string, "null"] }
+        selectedTools: { type: array, items: { type: string } }
+        toolsUpdatedAt: { type: [string, "null"], format: date-time }
+        riskTier: { type: string, enum: [R1, R2, R3] }
+        enabled: { type: boolean }
+        authorized: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    TelefonNummer:
+      type: object
+      required: [id, nummer, name, stufe, darfAngerufenWerden, notiz, createdAt]
+      properties:
+        id: { type: integer }
+        nummer: { type: string }
+        name: { type: string }
+        stufe: { type: string, enum: [privat, oeffentlich, gesperrt] }
+        darfAngerufenWerden: { type: boolean }
+        mithoerenZustimmung: { type: boolean }
+        mithoerenQuelle: { type: string }
+        mithoerenBestaetigtAm: { type: [string, "null"], format: date-time }
+        aufnahmeZustimmung: { type: boolean }
+        aufnahmeQuelle: { type: string }
+        aufnahmeBestaetigtAm: { type: [string, "null"], format: date-time }
+        notiz: { type: string }
+        zuletztGesehen: { type: [string, "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+    TelefonNummerEingabe:
+      type: object
+      properties:
+        nummer: { type: string, minLength: 4, maxLength: 32 }
+        name: { type: string, maxLength: 80 }
+        stufe: { type: string, enum: [privat, oeffentlich, gesperrt] }
+        darfAngerufenWerden: { type: boolean }
+        mithoerenZustimmung: { type: boolean }
+        mithoerenQuelle: { type: string, enum: ["", email, homepage, schriftlich] }
+        aufnahmeZustimmung: { type: boolean }
+        aufnahmeQuelle: { type: string, enum: ["", email, homepage, bestaetigt] }
+        notiz: { type: string, maxLength: 300 }
+    TokenFingerabdruck:
+      type: object
+      required: [set]
+      properties:
+        set: { type: boolean }
+        length: { type: integer }
+        hasLeadingWhitespace: { type: boolean }
+        hasTrailingWhitespace: { type: boolean }
+        hasSurroundingQuotes: { type: boolean }
     NotstoppStand:
       type: object
       required: [aktiv, grund, geaendertAt, startsperre]

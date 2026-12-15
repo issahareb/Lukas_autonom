@@ -30,6 +30,8 @@ jobs:
       - run: npm run typecheck:libs
       - name: Frontend-Typprüfung und bestehende Tests
         run: npm run typecheck -w @workspace/lukas-ui
+      - name: Testabdeckung der Oberfläche (Untergrenze)
+        run: npm run test:abdeckung -w @workspace/lukas-ui
       - name: Produktionsbuild der Oberfläche
         run: npm run build:ui
       - name: Browser installieren

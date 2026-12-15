@@ -5,6 +5,144 @@
  * Lukas AI Agent + Higgsfield API
  * OpenAPI spec version: 0.1.0
  */
+export interface OkAntwort {
+  ok: boolean;
+}
+
+export interface Anhang {
+  id: number;
+  /** @nullable */
+  messageId?: number | null;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  kind: string;
+  url: string;
+  createdAt: string;
+}
+
+export interface HiggsfieldModell {
+  id: string;
+  wofuer: string;
+}
+
+export type McpServerToolsItem = {
+  name: string;
+  /** @nullable */
+  description?: string | null;
+};
+
+export type McpServerRiskTier = typeof McpServerRiskTier[keyof typeof McpServerRiskTier];
+
+
+export const McpServerRiskTier = {
+  R1: 'R1',
+  R2: 'R2',
+  R3: 'R3',
+} as const;
+
+export interface McpServer {
+  id: number;
+  slug: string;
+  name: string;
+  url: string;
+  status: string;
+  /** @nullable */
+  lastError?: string | null;
+  tools: McpServerToolsItem[];
+  selectedTools: string[];
+  /** @nullable */
+  toolsUpdatedAt?: string | null;
+  riskTier: McpServerRiskTier;
+  enabled: boolean;
+  authorized: boolean;
+  createdAt: string;
+}
+
+export type TelefonNummerStufe = typeof TelefonNummerStufe[keyof typeof TelefonNummerStufe];
+
+
+export const TelefonNummerStufe = {
+  privat: 'privat',
+  oeffentlich: 'oeffentlich',
+  gesperrt: 'gesperrt',
+} as const;
+
+export interface TelefonNummer {
+  id: number;
+  nummer: string;
+  name: string;
+  stufe: TelefonNummerStufe;
+  darfAngerufenWerden: boolean;
+  mithoerenZustimmung?: boolean;
+  mithoerenQuelle?: string;
+  /** @nullable */
+  mithoerenBestaetigtAm?: string | null;
+  aufnahmeZustimmung?: boolean;
+  aufnahmeQuelle?: string;
+  /** @nullable */
+  aufnahmeBestaetigtAm?: string | null;
+  notiz: string;
+  /** @nullable */
+  zuletztGesehen?: string | null;
+  createdAt: string;
+}
+
+export type TelefonNummerEingabeStufe = typeof TelefonNummerEingabeStufe[keyof typeof TelefonNummerEingabeStufe];
+
+
+export const TelefonNummerEingabeStufe = {
+  privat: 'privat',
+  oeffentlich: 'oeffentlich',
+  gesperrt: 'gesperrt',
+} as const;
+
+export type TelefonNummerEingabeMithoerenQuelle = typeof TelefonNummerEingabeMithoerenQuelle[keyof typeof TelefonNummerEingabeMithoerenQuelle];
+
+
+export const TelefonNummerEingabeMithoerenQuelle = {
+  '': '',
+  email: 'email',
+  homepage: 'homepage',
+  schriftlich: 'schriftlich',
+} as const;
+
+export type TelefonNummerEingabeAufnahmeQuelle = typeof TelefonNummerEingabeAufnahmeQuelle[keyof typeof TelefonNummerEingabeAufnahmeQuelle];
+
+
+export const TelefonNummerEingabeAufnahmeQuelle = {
+  '': '',
+  email: 'email',
+  homepage: 'homepage',
+  bestaetigt: 'bestaetigt',
+} as const;
+
+export interface TelefonNummerEingabe {
+  /**
+     * @minLength 4
+     * @maxLength 32
+     */
+  nummer?: string;
+  /** @maxLength 80 */
+  name?: string;
+  stufe?: TelefonNummerEingabeStufe;
+  darfAngerufenWerden?: boolean;
+  mithoerenZustimmung?: boolean;
+  mithoerenQuelle?: TelefonNummerEingabeMithoerenQuelle;
+  aufnahmeZustimmung?: boolean;
+  aufnahmeQuelle?: TelefonNummerEingabeAufnahmeQuelle;
+  /** @maxLength 300 */
+  notiz?: string;
+}
+
+export interface TokenFingerabdruck {
+  set: boolean;
+  length?: number;
+  hasLeadingWhitespace?: boolean;
+  hasTrailingWhitespace?: boolean;
+  hasSurroundingQuotes?: boolean;
+}
+
 export interface NotstoppStand {
   aktiv: boolean;
   grund: string;
@@ -1059,4 +1197,228 @@ bot?: string;
  */
 limit?: number;
 };
+
+export type UploadAttachmentsBody = {
+  /** @maxItems 5 */
+  files: (Blob | File)[];
+};
+
+export type GetHiggsfieldModels200 = {
+  image: HiggsfieldModell[];
+  video: HiggsfieldModell[];
+};
+
+export type GetBrain200KnotenItem = { [key: string]: unknown };
+
+export type GetBrain200KantenItem = { [key: string]: unknown };
+
+export type GetBrain200Zahlen = {[key: string]: number};
+
+export type GetBrain200 = {
+  stand: string;
+  knoten: GetBrain200KnotenItem[];
+  kanten: GetBrain200KantenItem[];
+  zahlen: GetBrain200Zahlen;
+};
+
+export type GetKennzahlen200ReiheItem = { [key: string]: unknown };
+
+export type GetKennzahlen200AuffaelligkeitenItem = { [key: string]: unknown };
+
+export type GetKennzahlen200Jetzt = {
+  freigabenOffen: number;
+  meldungenOffen: number;
+};
+
+export type GetKennzahlen200SchlechtesteWerkzeugeItem = {
+  schluessel: string;
+  fehler: number;
+  grund: string;
+};
+
+export type GetKennzahlen200 = {
+  reihe: GetKennzahlen200ReiheItem[];
+  auffaelligkeiten: GetKennzahlen200AuffaelligkeitenItem[];
+  jetzt: GetKennzahlen200Jetzt;
+  schlechtesteWerkzeuge: GetKennzahlen200SchlechtesteWerkzeugeItem[];
+};
+
+export type ListMcpServers200 = {
+  callbackUrl: string;
+  servers: McpServer[];
+};
+
+export type CreateMcpServerBody = {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name: string;
+  /** @maxLength 500 */
+  url: string;
+};
+
+export type UpdateMcpServerBodyRiskTier = typeof UpdateMcpServerBodyRiskTier[keyof typeof UpdateMcpServerBodyRiskTier];
+
+
+export const UpdateMcpServerBodyRiskTier = {
+  R1: 'R1',
+  R2: 'R2',
+  R3: 'R3',
+} as const;
+
+export type UpdateMcpServerBody = {
+  riskTier?: UpdateMcpServerBodyRiskTier;
+  enabled?: boolean;
+  /**
+     * @maxItems 60
+     * @items.maxLength 120
+     */
+  selectedTools?: string[];
+};
+
+export type ConnectMcpServer200Status = typeof ConnectMcpServer200Status[keyof typeof ConnectMcpServer200Status];
+
+
+export const ConnectMcpServer200Status = {
+  connected: 'connected',
+  authorize: 'authorize',
+} as const;
+
+export type ConnectMcpServer200 = {
+  status: ConnectMcpServer200Status;
+  tools?: number;
+  authorizationUrl?: string;
+};
+
+export type GetTelefonOverview200AnrufeItem = { [key: string]: unknown };
+
+export type GetTelefonOverview200Anbieter = typeof GetTelefonOverview200Anbieter[keyof typeof GetTelefonOverview200Anbieter];
+
+
+export const GetTelefonOverview200Anbieter = {
+  telnyx: 'telnyx',
+  twilio: 'twilio',
+} as const;
+
+export type GetTelefonOverview200Bereit = {
+  webhook: boolean;
+  anrufen: boolean;
+};
+
+export type GetTelefonOverview200 = {
+  nummern: TelefonNummer[];
+  anrufe: GetTelefonOverview200AnrufeItem[];
+  anbieter: GetTelefonOverview200Anbieter;
+  bereit: GetTelefonOverview200Bereit;
+};
+
+export type GetTwilioStatus200 = { [key: string]: unknown };
+
+export type SetupTwilioBody = {
+  /** @pattern ^\+ */
+  nummer: string;
+};
+
+export type SetupTwilio200 = {
+  schritte: unknown[];
+};
+
+export type StartTestCallBody = {
+  nummer: string;
+};
+
+export type StartTestCall200 = {
+  meldung: string;
+};
+
+export type ListSms200NachrichtenItem = { [key: string]: unknown };
+
+export type ListSms200 = {
+  bereit: boolean;
+  nachrichten: ListSms200NachrichtenItem[];
+};
+
+export type SendSmsBody = {
+  an: string;
+  text: string;
+};
+
+export type SendSms200 = {
+  ok: boolean;
+  [key: string]: unknown;
+ };
+
+export type PublicChatBodyMessagesItemRole = typeof PublicChatBodyMessagesItemRole[keyof typeof PublicChatBodyMessagesItemRole];
+
+
+export const PublicChatBodyMessagesItemRole = {
+  user: 'user',
+  assistant: 'assistant',
+} as const;
+
+export type PublicChatBodyMessagesItem = {
+  role: PublicChatBodyMessagesItemRole;
+  /** @maxLength 2000 */
+  content: string;
+};
+
+export type PublicChatBody = {
+  /** Bisheriger Verlauf; die letzten 20 zählen, die letzte Nachricht kommt vom Besucher. */
+  messages: PublicChatBodyMessagesItem[];
+};
+
+export type PublicTtsBody = {
+  /** @maxLength 1000 */
+  text: string;
+};
+
+export type PublicTtsGetParams = {
+/**
+ * @maxLength 1000
+ */
+text: string;
+};
+
+export type GetPublicVoiceSessionParams = {
+agent_id?: string;
+};
+
+export type GetPublicVoiceSession200 = {
+  /** @nullable */
+  signedUrl: string | null;
+  agentId: string;
+};
+
+export type CheckPublicTokens200 = {[key: string]: TokenFingerabdruck};
+
+export type CreatePublicAnfrageBody = {
+  /** @maxLength 120 */
+  name: string;
+  /** @maxLength 200 */
+  email: string;
+  /** @maxLength 5000 */
+  nachricht: string;
+  /** @maxLength 160 */
+  firma?: string;
+  /** @maxLength 200 */
+  quelle?: string;
+  /** @maxLength 120 */
+  projektart?: string;
+};
+
+export type CreatePublicAnfrage201 = {
+  ok: boolean;
+  id: number;
+};
+
+export type PublicLlmChatCompletionsBodyMessagesItem = { [key: string]: unknown };
+
+export type PublicLlmChatCompletionsBody = {
+  messages: PublicLlmChatCompletionsBodyMessagesItem[];
+  stream?: boolean;
+  [key: string]: unknown;
+ };
+
+export type PublicLlmChatCompletions200One = { [key: string]: unknown };
 

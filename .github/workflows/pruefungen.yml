@@ -115,6 +115,11 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node artifacts/api-server/bench/gedaechtnis-eval-sql.mjs
 
+      - name: Testabdeckung des Servers (gemessen, Untergrenze 70 % Zeilen)
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: node artifacts/api-server/scripts/abdeckung-server.mjs
+
       - name: Telefon-Gedächtnis (echte PostgreSQL-Persistenz)
         env:
           PHONE_MEMORY_SQL_URL: postgresql://postgres:postgres@localhost:5432/postgres
