@@ -528,18 +528,21 @@ try {
   assert.equal(el("plugins").hidden, false);
   console.log("PASS rendered group picker, plugins and navigation");
   w.close();
-  if (process.env.BROWSER_EXECUTABLE_PATH) {
+  if (process.env.BROWSER_EXECUTABLE_PATH || process.env.ENTERPRISE_BROWSER_TEST === "1") {
     const { chromium } = await import("playwright");
     const browser = await chromium.launch({
       executablePath: process.env.BROWSER_EXECUTABLE_PATH,
-      args: ["--no-sandbox", "--disable-dev-shm-usage"],
+
     });
     try {
       const page = await browser.newPage({
         viewport: { width: 390, height: 844 },
       });
       page.setDefaultTimeout(5500);
-      page.on("pageerror", (e) => console.log(e.message));
+      const errors = [];
+      page.on("pageerror", error => errors.push(error.name));
+      await page.route("**/*", route => new URL(route.request().url()).origin === base
+        ? route.continue() : route.abort());
       await page.goto(base);
       await page.fill("#key", owner);
       await page.click("#signin");
@@ -592,6 +595,7 @@ try {
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       );
+      assert.deepEqual(errors, []);
       console.log("PASS mobile Chromium workflow and diagnosis");
     } finally {
       await browser.close();
