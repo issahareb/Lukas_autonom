@@ -109,7 +109,8 @@ export async function abgerisseneLaeufeAbschliessen(): Promise<AbgebrochenerLauf
           endedAt: new Date(),
           summary:
             `Abgebrochen: der Server wurde nach ${minuten} Minuten neu gestartet. ` +
-            `Was dieser Lauf bereits getan hat, steht nirgends — es muss nachgesehen werden.`,
+            `Was dieser Lauf bereits getan hat, steht nur in seinen Checkpoints (falls vorhanden); ` +
+            `ob es gewirkt hat, muss an der Sache nachgesehen werden.`,
         })
         .where(eq(episodesTable.id, e.id));
       abgebrochen.push({ id: e.id, begonnen: e.startedAt, minuten });
@@ -135,6 +136,35 @@ export async function abgerisseneLaeufeAbschliessen(): Promise<AbgebrochenerLauf
 }
 
 /**
+ * Wann ein offener, noch junger Lauf als abgerissen erkennbar wird.
+ *
+ * Die Altersgrenze schuetzt einen Lauf, den der alte Prozess waehrend eines
+ * Deploys noch beendet. Sie hatte aber eine Folge: riss ein Lauf zehn Minuten
+ * nach seinem Start ab, war er bei der Pruefung drei Minuten nach dem Neustart
+ * erst dreizehn Minuten alt, also "laeuft noch". Erkannt wurde er erst im
+ * naechsten regulaeren Takt, standardmaessig Stunden spaeter.
+ *
+ * Diese Funktion sagt, wie lange bis der juengste offene Lauf die Grenze
+ * erreicht (plus eine Minute Puffer). Beim Start aufgerufen, BEVOR der neue
+ * Prozess selbst einen Lauf beginnt: offene Laeufe gehoeren dann sicher einem
+ * frueheren Prozess. null heisst: nichts offen, keine Nachpruefung noetig.
+ */
+export async function wartezeitBisAbrissPruefbar(jetzt = Date.now()): Promise<number | null> {
+  try {
+    const offen = await db
+      .select()
+      .from(episodesTable)
+      .where(and(eq(episodesTable.kind, "autonomer_lauf"), isNull(episodesTable.endedAt)));
+    if (offen.length === 0) return null;
+    const juengster = Math.max(...offen.map((e) => new Date(e.startedAt).getTime()));
+    return Math.max(0, juengster + HOECHSTDAUER_MS + 60_000 - jetzt);
+  } catch (err) {
+    logger.warn({ err }, "Offene Läufe nicht prüfbar — keine Nachprüfung geplant");
+    return null;
+  }
+}
+
+/**
  * Der Satz, der in den naechsten Auftrag geht.
  *
  * Bewusst als Warnung formuliert und nicht als Aufgabe: Lukas soll NACHSEHEN,
@@ -153,7 +183,9 @@ export function unterbrechungsHinweis(abgebrochen: AbgebrochenerLauf[]): string 
     `ACHTUNG — unterbrochene Arbeit.\n` +
     `${abgebrochen.length === 1 ? "Ein früherer Lauf wurde" : `${abgebrochen.length} frühere Läufe wurden`} ` +
     `durch einen Neustart abgeschnitten: ${wann}.\n` +
-    `Was dabei schon passiert ist, steht nirgends. Bevor du etwas davon wiederholst:\n` +
+    (abgebrochen.some((a) => a.schritte?.length)
+      ? `Welche Schritte schon liefen, steht unten; ob sie gewirkt haben, steht nur an der Sache selbst. Bevor du etwas davon wiederholst:\n`
+      : `Was dabei schon passiert ist, steht nirgends. Bevor du etwas davon wiederholst:\n`) +
     `  1. Sieh nach, was tatsächlich schon getan wurde — im Ziel-Fortschritt, im Tagebuch, ` +
     `an der Sache selbst (Datei, Repository, Postfach).\n` +
     `  2. Wiederhole NICHTS mit Außenwirkung blind. Eine Mail, ein Befehl, ein Kauf zweimal ` +

@@ -290,7 +290,7 @@ one with known gaps.
 
 | Point | Status |
 |---|---|
-| Resuming interrupted tasks | Partial **by design**: checkpoints per tool step, the next run knows what happened; no blind automatic continuation, because effects must be checked first |
+| Resuming interrupted tasks | **Automatic, with a check first**: after a restart the interrupted run is detected (also a young one, at the moment it can be told apart from a run still finishing in the old process, at most ~30 min), closed, and a new run continues with the checkpoints of every tool step. It checks the actual state before repeating anything; actions with external effect that were cut off stay *unclear* until the owner resolves them |
 | Fully autonomous code improvement | Limited **by design**: Lukas proposes changes, the owner merges them |
 | Judging the value of its own goals | **Added**: goal balance — measured effort per goal next to the stated benefit, visible in the autonomous briefing |
 | Screenshots sent to the model provider | **Switchable**: `LUKAS_BROWSER_BILDER=aus` or a domain block list |
@@ -325,10 +325,13 @@ one with known gaps.
   additionally guarded by advisory locks. Still per instance: open SSE streams
   and parked call reasons, so a chat stream must stay on the instance it
   started on (sticky sessions).
-- **Checkpoints, not resumption.** An interrupted autonomous run is detected
-  and closed (`lib/lauf-wiederaufnahme.ts`), and its tool steps are stored, so
-  the next run knows what already happened. It does not continue automatically
-  where it stopped — on purpose, effects have to be checked first.
+- **Resumption continues the work, not the exact step.** An interrupted
+  autonomous run is detected and closed (`lib/lauf-wiederaufnahme.ts`), and a
+  new run starts automatically with its checkpoints, within about 30 minutes of
+  the restart. It does not replay the old run step by step: an agent turn is a
+  conversation with a model, not a numbered script, and effects have to be
+  checked first. A cut-off email, SMS or command is not repeated until the
+  owner clears it.
 - **Shell and sandbox depend on the droplet.** Both run over SSH; if the key does
   not match, they fail while browser, search and chat keep working.
 - **Learning is narrow.** It learns from tool-call outcomes, chat ratings and —

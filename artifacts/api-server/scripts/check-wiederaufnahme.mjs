@@ -80,7 +80,7 @@ await build({
   logLevel: "silent",
 });
 
-const { abgerisseneLaeufeAbschliessen, unterbrechungsHinweis, notiereSchritt } = await import(`file://${out}`);
+const { abgerisseneLaeufeAbschliessen, unterbrechungsHinweis, notiereSchritt, wartezeitBisAbrissPruefbar } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
 let fehler = 0;
@@ -207,6 +207,43 @@ await notiereSchritt(99, 1, "web_search", true, "fremder Lauf");
   pruefe("der Hinweis nennt die Schritte in Reihenfolge", /Schritt 1: github_read_path ok[\s\S]*Schritt 2: email_send FEHLER/.test(text));
   pruefe("und mahnt trotzdem, die Wirkung an der Sache zu prüfen", /an der Sache prüfen/.test(text));
 }
+{
+  // Mit Checkpoints kein "steht nirgends" direkt ueber der Liste der Schritte.
+  const mit = unterbrechungsHinweis([{ id: 1, begonnen: new Date(), minuten: 5, schritte: [{ werkzeug: "bash", ok: true, kurz: "" }] }]) ?? "";
+  const ohne = unterbrechungsHinweis([{ id: 1, begonnen: new Date(), minuten: 5 }]) ?? "";
+  pruefe("mit Checkpoints widerspricht sich der Hinweis nicht", !/steht nirgends/.test(mit) && /steht unten/.test(mit));
+  pruefe("ohne Checkpoints sagt er ehrlich, dass nichts bekannt ist", /steht nirgends/.test(ohne));
+}
+
+// ── Nachpruefung nach dem Neustart: junge offene Laeufe ────────────────────
+{
+  const jetzt = Date.now();
+  globalThis.__episoden = [];
+  pruefe("nichts offen: keine Nachprüfung", (await wartezeitBisAbrissPruefbar(jetzt)) === null);
+  globalThis.__episoden = [
+    { id: 31, kind: "autonomer_lauf", startedAt: new Date(jetzt - 10 * 60_000), endedAt: null, summary: "" },
+    { id: 32, kind: "autonomer_lauf", startedAt: new Date(jetzt - 25 * 60_000), endedAt: null, summary: "" },
+    { id: 33, kind: "chat", startedAt: new Date(jetzt - 1 * 60_000), endedAt: null, summary: "" },
+  ];
+  const ms = await wartezeitBisAbrissPruefbar(jetzt);
+  pruefe("ein Lauf, der 10 Min. vor dem Abriss begann, wird nach ~21 Min. geprüft, nicht erst im nächsten Takt",
+    ms === (30 - 10 + 1) * 60_000);
+  globalThis.__episoden = [{ id: 34, kind: "autonomer_lauf", startedAt: new Date(jetzt - 90 * 60_000), endedAt: null, summary: "" }];
+  pruefe("ein schon alter Lauf: sofort prüfbar (0)", (await wartezeitBisAbrissPruefbar(jetzt)) === 0);
+  globalThis.__dbKaputt = true;
+  pruefe("kaputte Datenbank: keine Nachprüfung, kein Absturz", (await wartezeitBisAbrissPruefbar(jetzt)) === null);
+  globalThis.__dbKaputt = false;
+}
+
+// ── Verdrahtung in autonomy.ts ─────────────────────────────────────────────
+{
+  const { readFileSync } = await import("node:fs");
+  const a = readFileSync("src/lib/autonomy.ts", "utf8");
+  pruefe("die Nachprüfung startet nur bei Unterbrechung einen Lauf", /if \(nurBeiUnterbrechung && !unterbrechung\)/.test(a));
+  pruefe("sie wird beim Start geplant, vor dem ersten eigenen Lauf", /wartezeitBisAbrissPruefbar\(\)\.then[\s\S]*\.finally\(safeRun\)/.test(a));
+  pruefe("unter derselben Sperre wie jeder Lauf", /mitSperre\("autonomie", \(\) => runAutonomyCycle\(false, true\)\)/.test(a));
+  pruefe("stopAutonomy räumt auch die Nachprüfung ab", /clearTimeout\(nachpruefTimer\)/.test(a));
+}
 globalThis.__dbKaputt = true;
 {
   let geworfen = false;
@@ -218,5 +255,6 @@ globalThis.__dbKaputt = false;
 if (fehler > 0) process.exit(1);
 console.log(
   "OK — Wiederaufnahme: abgerissene Läufe werden gefunden und ehrlich vermerkt, " +
-    "laufende nicht angefasst, Checkpoints zeigen die Schritte, und der Hinweis warnt vor dem Wiederholen.",
+    "laufende nicht angefasst, Checkpoints zeigen die Schritte, der Hinweis warnt vor dem Wiederholen, " +
+    "und junge offene Läufe werden nach dem Neustart rechtzeitig nachgeprüft.",
 );

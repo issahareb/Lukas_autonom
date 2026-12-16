@@ -295,7 +295,7 @@ eines mit bekannten Lücken.
 
 | Punkt | Stand |
 |---|---|
-| Wiederaufnahme unterbrochener Aufgaben | Teilweise, **mit Absicht**: Checkpoints je Werkzeugschritt, der nächste Lauf weiß, was passiert ist; kein blindes automatisches Weitermachen, weil Wirkungen erst geprüft werden müssen |
+| Wiederaufnahme unterbrochener Aufgaben | **Automatisch, mit Prüfung zuerst**: nach einem Neustart wird der abgerissene Lauf erkannt (auch ein junger, sobald er sich von einem noch zu Ende laufenden Lauf des alten Prozesses unterscheiden lässt, spätestens nach etwa 30 Min.), abgeschlossen, und ein neuer Lauf setzt mit den Checkpoints jedes Werkzeugschritts fort. Vor jeder Wiederholung prüft er den tatsächlichen Stand; abgerissene Aktionen mit Außenwirkung bleiben *unklar*, bis der Betreiber sie klärt |
 | Vollständig autonome Codeverbesserung | Eingeschränkt, **mit Absicht**: Lukas schlägt Änderungen vor, der Betreiber übernimmt sie |
 | Bewertung des Nutzens eigener Ziele | **Ergänzt**: Zielbilanz — gemessener Aufwand je Ziel neben dem angegebenen Nutzen, sichtbar im Autonomie-Briefing |
 | Bildschirmfotos an den Modellanbieter | **Abschaltbar**: `LUKAS_BROWSER_BILDER=aus` oder Sperrliste für Domains |
@@ -331,11 +331,14 @@ eines mit bekannten Lücken.
   Advisory-Locks gesichert. Weiter pro Instanz: offene SSE-Leitungen und
   geparkte Anrufanlässe, ein Chat-Stream muss also auf seiner Instanz bleiben
   (Sticky Sessions).
-- **Checkpoints, keine Fortsetzung.** Ein abgebrochener autonomer Lauf wird
-  erkannt und geschlossen (`lib/lauf-wiederaufnahme.ts`), seine Werkzeugschritte
-  sind gespeichert, der nächste Lauf weiß also, was schon passiert ist. Er macht
-  aber nicht automatisch an der Stelle weiter — mit Absicht, Wirkungen müssen
-  erst geprüft werden.
+- **Die Wiederaufnahme setzt die Arbeit fort, nicht den genauen Schritt.** Ein
+  abgebrochener autonomer Lauf wird erkannt und geschlossen
+  (`lib/lauf-wiederaufnahme.ts`), und ein neuer Lauf startet automatisch mit
+  seinen Checkpoints, spätestens etwa 30 Minuten nach dem Neustart. Er spielt
+  den alten Lauf nicht Schritt für Schritt nach: ein Agentenzug ist ein
+  Gespräch mit einem Modell, kein nummeriertes Skript, und Wirkungen müssen erst
+  geprüft werden. Eine abgerissene Mail, SMS oder ein Befehl wird erst nach
+  Klärung durch den Betreiber wiederholt.
 - **Shell und Sandbox hängen am Droplet.** Beide laufen per SSH; passt der
   Schlüssel nicht, fallen sie aus, während Browser, Suche und Chat weiterlaufen.
 - **Lernen ist eng.** Gelernt wird aus dem Ausgang von Werkzeugaufrufen, aus
