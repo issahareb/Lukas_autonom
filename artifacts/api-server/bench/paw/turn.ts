@@ -1,3 +1,4 @@
+import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
 // One closed PawBench task per process, on a fresh benchmark-only database.
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -22,6 +23,7 @@ try {
     signal: AbortSignal.timeout(Number(process.env.PAW_TIMEOUT_MS ?? 290000)),
     systemPromptOverride: "You are L.U.K.A.S. Today is " + new Date().toISOString().slice(0, 10) +
       ". Use workspace tools for files. Only claim confirmed actions. Return a concise final answer.",
+    systemPromptExtra: calendarContext(prompt),
     tools: workspaceTools(prompt),
     onModelUsed: model => models.push(model),
     scopedExecutor: broker.execute,

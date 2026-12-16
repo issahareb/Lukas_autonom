@@ -1,3 +1,4 @@
+import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
 import { agentenRunden } from "../../../../lib/lukas-core/src/agent/runden";
 import { FailedAttempts, runToolBatch, validateToolCall } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
@@ -133,7 +134,7 @@ export async function runLukasTurn(opts: {
     (await buildSystemPrompt(routingTask.slice(0, 1000), {
       ohneZieleUndTagebuch: opts.ohneZieleUndTagebuch,
       routingTask,
-    })) + workProgressContext()) + (opts.systemPromptExtra ? "\n\n" + opts.systemPromptExtra : "");
+    })) + workProgressContext() + calendarContext(opts.userText)) + (opts.systemPromptExtra ? "\n\n" + opts.systemPromptExtra : "");
   opts.signal?.throwIfAborted();
   let tools = opts.tools ?? (await allLukasTools(routingTask, undefined, { stabilKey: opts.conversationId ? `${opts.quelle ?? "chat"}-${opts.conversationId}` : undefined }));
   opts.signal?.throwIfAborted();
