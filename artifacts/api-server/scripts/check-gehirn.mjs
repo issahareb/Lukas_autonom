@@ -21,7 +21,8 @@ import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import express from "express";
 import { once } from "node:events";
-process.env.LUKAS_PROJEKTE ??= JSON.stringify([{ id: "marktbb", titel: "MarktBB Köln", domain: "marktbbkoeln.de", repository: "beispiel/Marktbbkoeln", aliases: ["marktbb", "markt bb", "marktbb köln", "markt bb köln", "marktbbkoeln", "marktbbkoeln.de", "www.marktbbkoeln.de", "beispiel/Marktbbkoeln", "github.com/beispiel/Marktbbkoeln"] }]);
+// Fest setzen, nicht nur als Vorgabe: auf dem Server steht hier das echte Projekt des Betreibers.
+process.env.LUKAS_PROJEKTE = JSON.stringify([{ id: "marktbb", titel: "MarktBB Köln", domain: "marktbbkoeln.de", repository: "beispiel/Marktbbkoeln", aliases: ["marktbb", "markt bb", "marktbb köln", "markt bb köln", "marktbbkoeln", "marktbbkoeln.de", "www.marktbbkoeln.de", "beispiel/Marktbbkoeln", "github.com/beispiel/Marktbbkoeln"] }]);
 
 const dir = mkdtempSync(join(process.cwd(), ".gehirn-check-"));
 const out = join(dir, "gehirn.mjs");
