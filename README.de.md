@@ -225,7 +225,7 @@ Dashboards im echten Browser auf fünf Breiten und Browser-Abläufe in CI.
 | Was | Ergebnis | Wie |
 |---|---|---|
 | Testabdeckung Server | 71,4 % Zeilen, 79,0 % Funktionen; 42 von 203 Dateien noch ohne Prüfung | `npm run abdeckung -w @workspace/api-server`: die ganze Prüfkette unter V8-Abdeckung, über Sourcemaps auf `src/` zurückgerechnet; unberührte Dateien zählen mit 0 % |
-| Testabdeckung Dashboard | 50,7 % Zeilen (166 Tests) | `npm run test:abdeckung -w @workspace/lukas-ui` |
+| Testabdeckung Dashboard | 54,0 % Zeilen (195 Tests) | `npm run test:abdeckung -w @workspace/lukas-ui` |
 | Gedächtnisabruf | Trefferquote@5 100 %, MRR 0,96, 0 veraltete Fakten, enthält sich bei 3 von 4 Fragen ohne Wissen | `bench/gedaechtnis-eval-sql.mjs` gegen echtes Postgres, ohne Embeddings (Untergrenze); vor der Grundform-Verbesserung: 72 %, MRR 0,64, 1 von 4 |
 | API-Doku | 114 Operationen, 0 undokumentierte Routen | `scripts/check-openapi.mjs`, Ratsche auf 0 |
 
@@ -235,15 +235,18 @@ auch der alte Abruf; sie zeigen also, dass nichts auswendig gelernt wurde, nicht
 dass die Verbesserung weiter verallgemeinert.
 
 **Programmier-Benchmark (Claw-SWE-Bench, offizielles Harness, DeepSeek-V4.1-Flash
-über OpenRouter wie in der Rangliste).** Version 3 der Code-Route löste **43 von
-50** Aufgaben aus `verified_mini_50` (86 %), im mehrsprachigen Satz **221 der
-ersten 270** bewerteten (81,9 %; der Lauf war beim Schreiben noch nicht
-abgeschlossen). Nach der Kostenformel der Rangliste selbst (fester
-DeepSeek-Listenpreis, nicht die Rechnung) ergeben alle 350 Aufgaben hochgerechnet
-**etwa 21,50 $, also 0,061 $ pro Aufgabe** (Hermes 36 $, OpenClaw 50 $,
-Meta-Harness 13 $). Kein offizieller Eintrag: die Agenten der Rangliste liefen
-mit festem `reasoning_effort: xhigh`, Lukas mit der Voreinstellung des Modells
-und einer Anhebung nach Fehlschlägen. Methode, Tokensummen und Vorbehalte:
+über OpenRouter wie in der Rangliste).** Version 3 der Code-Route löste **289 von
+allen 350 Aufgaben (82,6 %)**: 43 von 50 aus `verified_mini_50` (86 %) und 246
+von 300 mehrsprachigen (82,0 %). Zum Vergleich führt die Rangliste mit demselben
+Modell Hermes bei 81,7 % und OpenClaw bei 79,8 %, dort allerdings als Mittel aus
+3 Läufen; hier war es ein Lauf. Nach der Kostenformel der Rangliste selbst
+(fester DeepSeek-Listenpreis, nicht die Rechnung) kosteten die 350 Aufgaben
+**21,77 $, also 0,062 $ pro Aufgabe** (Hermes 36 $, OpenClaw 50 $,
+Meta-Harness 13 $); tatsächlich über OpenRouter bezahlt: 14,38 $. Kein
+offizieller Eintrag: die Agenten der Rangliste liefen mit festem
+`reasoning_effort: xhigh`, Lukas mit der Voreinstellung des Modells und einer
+Anhebung nach Fehlschlägen. 16 Aufgaben trafen mitten im Lauf auf ein leeres
+OpenRouter-Konto und wurden einmal wiederholt, in den Berichten vermerkt. Methode, Tokensummen und Vorbehalte:
 **[docs/benchmark-kosten.md](docs/benchmark-kosten.md)**.
 
 Der Maßstab: **jede wichtige Zusage braucht eine Gegenprobe.** Die Abwehr wird

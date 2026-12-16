@@ -1,6 +1,6 @@
 # Claw-SWE-Bench: Kosten nach der Formel der Rangliste
 
-Stand: 16. Dezember 2026, 300er-Lauf noch nicht abgeschlossen (270 von 300 bewertet).
+Stand: 16. Dezember 2026, alle 350 Aufgaben gelaufen und bewertet.
 
 ## Wie die Rangliste Kosten rechnet
 
@@ -34,13 +34,28 @@ abzüglich Cache 2.226.176, ergibt genau den gemeldeten `input` von 100.694.
 | v1, `verified_mini_50` | 50 | 38 | 3,48 Mio. | 102,5 Mio. | 9,84 Mio. | 13,47 $ | — |
 | v2, `verified_mini_50` | 50 | 38 | 3,41 Mio. | 127,6 Mio. | 1,63 Mio. | 3,75 $ | 2,81 $ |
 | v3, `verified_mini_50` | 50 | **43** | 3,56 Mio. | 88,6 Mio. | 1,48 Mio. | **3,38 $** | 2,28 $ |
-| v3, Multilingual (bisher) | 282 | 221 von 270 bewertet | 18,75 Mio. | 422,8 Mio. | 7,40 Mio. | 17,04 $ | 11,18 $ |
-| **v3 zusammen (bisher)** | **332** | **264 von 320** | 22,31 Mio. | 511,5 Mio. | 8,88 Mio. | **20,42 $** | 13,46 $ |
+| v3, Multilingual | 300 | **246** | 20,07 Mio. | 464,9 Mio. | 7,99 Mio. | 18,40 $ | 12,10 $ |
+| **v3, alle 350** | **350** | **289 (82,6 %)** | 23,63 Mio. | 553,6 Mio. | 9,47 Mio. | **21,77 $** | **14,38 $** |
 
-Hochgerechnet auf alle 350 Aufgaben: **etwa 21,50 $** nach der Formel der
-Rangliste (Nebenzeittarif: etwa 10,80 $; tatsächlich über OpenRouter: etwa 14,20 $).
-Pro Aufgabe sind das 0,061 $, davon rund 52 % Ausgabe, 33 % frischer Eingang
-und 15 % Cache-Lesen. Der Cache-Anteil am Eingang liegt bei 95,8 %.
+Alle 350 Aufgaben kosten nach der Formel der Rangliste **21,77 $**
+(Nebenzeittarif: etwa 10,90 $; tatsächlich über OpenRouter: 14,38 $). Pro
+Aufgabe sind das 0,062 $, davon 52 % Ausgabe, 33 % frischer Eingang und 15 %
+Cache-Lesen. Der Cache-Anteil am Eingang liegt bei 95,9 %.
+
+Zur Lösungsquote: Die Rangliste nennt mit demselben Modell Hermes 81,7 % und
+OpenClaw 79,8 %, jeweils als Mittel aus 3 Läufen über alle 350 Aufgaben. Lukas'
+82,6 % stammen aus einem Lauf und sind daher ein starker Hinweis, kein
+Ranglistenplatz.
+
+**Wiederholte Aufgaben:** Ab etwa 14:03 UTC war das OpenRouter-Konto leer
+(402 „Insufficient credits“), 18 Aufgaben brachen ab. 16 davon wurden nach dem
+Aufladen einmal wiederholt (12 ohne Bericht, 4 mitten im Lauf abgebrochene, die
+das Framework fälschlich als abgeschlossen eingetragen hatte). 2 abgebrochene,
+aber trotzdem gelöste Aufgaben behielten ihr erstes Ergebnis. Für die
+wiederholten Aufgaben zählen Kosten und Ergebnis des zweiten Versuchs. Vor dem
+Nachholen standen 278 von 350. Insgesamt hat der Schlüssel an diesem Tag
+17,48 $ verbraucht (inklusive v2-Lauf, verworfener erster Versuche und
+Kurztests).
 
 ## Einordnung gegen die Rangliste
 
@@ -54,13 +69,13 @@ Kosten für alle 350 Aufgaben, wie in der Rangliste veröffentlicht (dort
 | OpenClaw | 50 $ | 0,143 $ |
 | DeepSeek Harness | 41 $ | 0,117 $ |
 | Hermes | 36 $ | 0,103 $ |
-| **Lukas v3 (hochgerechnet)** | **≈ 21,50 $** | **0,061 $** |
+| **Lukas v3** | **21,77 $** | **0,062 $** |
 | Meta-Harness | 13 $ | 0,037 $ |
 | GenericAgent | 12 $ | 0,034 $ |
 
 Nach derselben Formel ist Lukas günstiger als Hermes, OpenClaw und die anderen
 großen Agenten. Meta-Harness und GenericAgent sind günstiger als Lukas. Der
-niedrige tatsächliche Betrag (13,46 $ bisher) kommt zum Teil vom günstigeren
+niedrige tatsächliche Betrag (14,38 $) kommt zum Teil vom günstigeren
 OpenRouter-Anbieter, nicht nur von Lukas.
 
 ## Was die Zahlen erklären — und was nicht

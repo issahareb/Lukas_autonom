@@ -224,7 +224,7 @@ against a real Postgres 16.
 | What | Result | How |
 |---|---|---|
 | Server test coverage | 71.4 % lines, 79.0 % functions; 42 of 203 files still untested | `npm run abdeckung -w @workspace/api-server`: the whole check chain under V8 coverage, mapped back to `src/` via sourcemaps; untouched files count as 0 % |
-| Dashboard test coverage | 50.7 % lines (166 tests) | `npm run test:abdeckung -w @workspace/lukas-ui` |
+| Dashboard test coverage | 54.0 % lines (195 tests) | `npm run test:abdeckung -w @workspace/lukas-ui` |
 | Memory retrieval | recall@5 100 %, MRR 0.96, 0 superseded facts leaked, abstains on 3 of 4 questions it has no knowledge for | `bench/gedaechtnis-eval-sql.mjs` against real Postgres, without embeddings (lower bound); before the stemming fix: 72 %, MRR 0.64, 1 of 4 |
 | API documentation | 114 operations, 0 undocumented routes | `scripts/check-openapi.mjs`, ratchet at 0 |
 
@@ -233,14 +233,17 @@ after tuning). The held-out questions were also answered by the old retrieval, s
 they show the fix did not overfit, not that it generalises further.
 
 **Coding benchmark (Claw-SWE-Bench, official harness, DeepSeek-V4.1-Flash via
-OpenRouter like the leaderboard).** Version 3 of the coding route solved **43 of
-50** `verified_mini_50` tasks (86 %); on the multilingual set **221 of the first
-270** graded tasks (81.9 %; the run was not finished at the time of writing).
-By the leaderboard's own cost formula (fixed DeepSeek list price, not the
-invoice) all 350 tasks extrapolate to **about \$21.50, \$0.061 per task**
-(Hermes \$36, OpenClaw \$50, Meta-Harness \$13). Not an official entry: the
-leaderboard agents ran with fixed `reasoning_effort: xhigh`, Lukas with the
-model's default and an adaptive raise after failures. Method, token totals and
+OpenRouter like the leaderboard).** Version 3 of the coding route solved **289 of
+all 350 tasks (82.6 %)**: 43 of 50 `verified_mini_50` (86 %) and 246 of 300
+multilingual (82.0 %). For comparison, the leaderboard lists Hermes at 81.7 %
+and OpenClaw at 79.8 % with the same model, but as the mean of 3 runs; this is a
+single run. By the leaderboard's own cost formula (fixed DeepSeek list price,
+not the invoice) the 350 tasks cost **\$21.77, \$0.062 per task** (Hermes
+\$36, OpenClaw \$50, Meta-Harness \$13); actually paid via OpenRouter:
+\$14.38. Not an official entry: the leaderboard agents ran with fixed
+`reasoning_effort: xhigh`, Lukas with the model's default and an adaptive raise
+after failures. 16 tasks hit an empty OpenRouter account mid-run and were
+retried once, documented in the reports. Method, token totals and
 caveats: **[docs/benchmark-kosten.md](docs/benchmark-kosten.md)** (German).
 
 The bar: **every important promise needs a counter-test.** Remove the defence,
