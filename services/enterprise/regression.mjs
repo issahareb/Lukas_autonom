@@ -440,14 +440,20 @@ try {
     201,
   );
   assert.equal((await state(key)).docs.length, 0);
+  await q("INSERT INTO " + ns + ".enterprise_chunks(doc_id,body) SELECT $1,'irrelevant' FROM generate_series(1,501)", [doc.id]);
+  const beforeSearch = payloads.length;
   const adaptive = await post("run", { agent: "knowledge", query: "mehrstufig_fixture" });
+  assert.ok(JSON.stringify(payloads.slice(beforeSearch)).includes("polarlicht private fixture"), "older authorised hit");
   assert.equal(adaptive.rounds, 4);
   assert.equal(adaptive.toolCalls, 2);
   assert.ok(JSON.stringify(payloads.at(-1)).includes("Identische Suche"));
   console.log("PASS adaptive search, duplicate suppression and final answer");
   await post("run", { agent: "knowledge", query: "lookup_fixture" });
   await post("run", { agent: "writer", query: "separate" });
-  await post("run", { agent: "knowledge", query: "employee-only" }, key);
+  const beforeEmployee = payloads.length;
+  await post("run", { agent: "knowledge", query: "employee-only lookup_fixture" }, key);
+  assert.ok(!JSON.stringify(payloads.slice(beforeEmployee)).includes("polarlicht private fixture"));
+  console.log("PASS older authorised hit and employee exclusion");
   const n = (await state()).history.length;
   await post(
     "docs",
