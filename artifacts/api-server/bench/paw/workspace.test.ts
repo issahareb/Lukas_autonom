@@ -2,7 +2,16 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileBroker } from "./workspace";
+import { fileBroker, workspaceTools } from "./workspace";
+
+const available = (prompt: string) => workspaceTools(prompt)
+  .flatMap(tool => tool.type === "function" ? [tool.function.name] : []);
+const base = ["list_dir", "read_file", "write_file"];
+assert.deepEqual(available("Create a calendar.ics"), base);
+assert.deepEqual(available("Save report.CSV"), [...base, "write_data"]);
+assert.deepEqual(available("Kopiere x.txt"), [...base, "copy_file"]);
+assert.deepEqual(available("Copy a.jsonl"), [...base, "write_data", "copy_file"]);
+assert.deepEqual(available("copyright.jsonx"), base);
 
 const root = await mkdtemp(join(tmpdir(), "paw-files-"));
 try {

@@ -10,7 +10,7 @@ const limit = 64 * 1024;
 export const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   ["list_dir", "List a workspace directory. Use . for the root."],
   ["read_file", "Read a UTF-8 workspace file up to 64 KiB."],
-  ["write_file", "Write plain UTF-8 text up to 64 KiB. For structured files prefer write_data."],
+  ["write_file", "Save and verify a UTF-8 workspace file up to 64 KiB."],
 ].map(([name, description]) => ({
   type: "function",
   function: {
@@ -41,6 +41,19 @@ tools.push(
     }, required: ["source", "path"], additionalProperties: false },
   } },
 );
+
+// Keep the base tools available even when the requested format is implicit.
+// Extra schemas consume context and can misdirect small models to unsupported formats.
+export function workspaceTools(request: string) {
+  const structured = /\b(?:jsonl?|ndjson|csv|tsv)\b/i.test(request);
+  const copy = /\b(?:copy|duplicate|clone|duplizier\w*|kopie\w*|kopier\w*)\b/i.test(request);
+  return tools.filter(tool => {
+    if (tool.type !== "function") return false;
+    if (tool.function.name === "write_data") return structured;
+    if (tool.function.name === "copy_file") return copy;
+    return true;
+  });
+}
 
 // Requires a fresh private directory and exclusive access. No shell, external
 // writers or untrusted processes may share this file broker's workspace.
