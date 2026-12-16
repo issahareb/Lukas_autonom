@@ -7,7 +7,7 @@ import { fileBroker, workspaceTools } from "./workspace";
 const available = (prompt: string) => workspaceTools(prompt)
   .flatMap(tool => tool.type === "function" ? [tool.function.name] : []);
 const base = ["list_dir", "read_file", "write_file"];
-assert.deepEqual(available("Create a calendar.ics"), base);
+assert.deepEqual(available("Create a calendar.ics"), [...base, "write_calendar"]);
 assert.deepEqual(available("Save report.CSV"), [...base, "write_data"]);
 assert.deepEqual(available("Kopiere x.txt"), [...base, "copy_file"]);
 assert.deepEqual(available("Copy a.jsonl"), [...base, "write_data", "copy_file"]);
@@ -17,6 +17,7 @@ assert.deepEqual(available("write config.json"), base);
 const root = await mkdtemp(join(tmpdir(), "paw-files-"));
 try {
   const { execute, files } = fileBroker(root);
+  assert.equal(JSON.parse(await execute("list_dir", {path: "."})).total, 0);
   await writeFile(join(root, "fixture.txt"), "Prüfung");
   assert.equal(await execute("read_file", { path: "fixture.txt" }), "Prüfung");
   const path = "output/nested/a.txt";
@@ -82,6 +83,20 @@ try {
   const syntax = await execute("write_file", { path: "invalid.json", content: "{'hidden': 1}" });
   assert.match(syntax, /double quotes/);
   assert.ok(!syntax.includes("hidden"));
+  const meeting = { path: "calendar/slot.ics", title: "Test", start: "2028-02-29T01:15+02:00",
+    end: "2028-02-29T02:15+02:00", attendees: ["qa@example.org"], description: "A\r\nLOCATION:untrusted" };
+  assert.match(await execute("write_calendar", meeting), /^File saved/);
+  const artifact = await readFile(join(root, meeting.path), "utf8");
+  assert.match(artifact, /DTSTART:20280228T231500Z/);
+  assert.match(artifact, /DTEND:20280229T001500Z/);
+  assert.match(artifact, /ATTENDEE:mailto:qa@example.org/);
+  assert.doesNotMatch(artifact, /^LOCATION:/m);
+  for (const change of [{start:"2027-02-29T15:00Z"}, {start:"2028-01-01T10:00"},
+    {end:meeting.start}, {path:"../outside.ics"}, {attendees:["qa@example.org\nX"]},
+    {title:""}, {extra:true}, {path:"wrong.txt"}]) {
+    assert.match(await execute("write_calendar", {...meeting, ...change}), /^Error/);
+    assert.equal(await readFile(join(root, meeting.path), "utf8"), artifact);
+  }
   const marker = "PRIVATE_FIXTURE";
   const issue = await execute("write_file", { path: "private.json", content: marker });
   assert.match(issue, /^Error:/);

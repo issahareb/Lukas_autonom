@@ -1,3 +1,4 @@
+import { calendarFile } from "@workspace/lukas-core/agent/calendar-file";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
@@ -27,6 +28,16 @@ export const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [
 
 tools.push(
   { type: "function", function: {
+    name: "write_calendar",
+    description: "Save a single event as an iCalendar .ics file. No invitations are sent. Use ISO 8601 times with Z or numeric offset. Include only supplied details.",
+    parameters: { type: "object", properties: {
+      path: { type: "string" }, title: { type: "string" },
+      start: { type: "string" }, end: { type: "string" },
+      attendees: { type: "array", items: { type: "string", format: "email" } },
+      location: { type: "string" }, description: { type: "string" },
+    }, required: ["path", "title", "start"], additionalProperties: false },
+  } },
+  { type: "function", function: {
     name: "write_data",
     description: "Write JSON, JSONL, CSV or TSV. Pass native values, preserving numbers and booleans. JSON object = unwrapped object, JSON array = list, JSONL = list of objects, table = list of rows of cells including header.",
     parameters: { type: "object", properties: {
@@ -47,10 +58,12 @@ tools.push(
 export function workspaceTools(request: string) {
   // Plain JSON is already supported by write_file. Extra schema options
   // caused changes in the top-level type during local evaluation.
+  const calendar = /\b(?:ics|ical|icalendar|calendar|kalender)\b/i.test(request);
   const structured = /\b(?:jsonl|ndjson|csv|tsv)\b/i.test(request);
   const copy = /\b(?:copy|duplicate|clone|duplizier\w*|kopie\w*|kopier\w*)\b/i.test(request);
   return tools.filter(tool => {
     if (tool.type !== "function") return false;
+    if (tool.function.name === "write_calendar") return calendar;
     if (tool.function.name === "write_data") return structured;
     if (tool.function.name === "copy_file") return copy;
     return true;
@@ -79,6 +92,15 @@ export function fileBroker(root: string) {
 
   async function operate(name: string, args: Record<string, unknown>): Promise<string> {
     const { path } = args;
+    if (name === "write_calendar") {
+      const { path: destination, ...event } = args;
+      if (typeof destination !== "string" || !/\.ics$/i.test(destination))
+        return "Error: expected an .ics destination. File unchanged.";
+      let content: string;
+      try { content = calendarFile(event); }
+      catch { return "Error: invalid event. Check title, dates, offsets, end after start and attendee email addresses. File unchanged."; }
+      return operate("write_file", { path, content });
+    }
     if (name === "write_data" || name === "copy_file") {
       if (typeof path !== "string" || Object.keys(args).length !== 2) throw Error();
       let content: string;
@@ -128,6 +150,10 @@ export function fileBroker(root: string) {
     if (name === "list_dir") {
       if (!(await lstat(target)).isDirectory()) throw Error();
       const names = (await readdir(target)).sort();
+      if (path === "." && !names.length) return JSON.stringify({
+        entries: [], total: 0,
+        note: "Empty workspace. There are no input files. Create requested outputs with a write tool using relative paths. Do not invent missing source data.",
+      });
       return JSON.stringify({ entries: names.slice(0, 250), total: names.length });
     }
     if (name === "read_file") return await read(target);
