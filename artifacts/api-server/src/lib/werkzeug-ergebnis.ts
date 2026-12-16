@@ -3,6 +3,8 @@ export function istMisserfolg(ergebnis: string): boolean {
   const text = ergebnis.trim();
   try {
     const data = JSON.parse(text);
+    // A scheduled callback explicitly says no call has started yet.
+    if (data?.status === "geplant" && data.id && data.faellig_am) return false;
     if (data && typeof data === "object" && !Array.isArray(data) &&
       ["blocked", "failed", "error", "uncertain", "blockiert", "fehlgeschlagen", "unklar", "verpasst"].includes(data.status)) return true;
   } catch { /* Most legacy tools still return text. */ }

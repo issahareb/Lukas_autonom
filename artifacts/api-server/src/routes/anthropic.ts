@@ -1,5 +1,5 @@
 import { runToolBatch } from "../lib/tool-batch";
-import { unbelegteErfolge, korrekturHinweis, waehleEndantwort, type WerkzeugAusgang } from "../lib/erfolgsbeleg";
+import { unbelegteErfolge, pruefeEndantwort, korrekturHinweis, waehleEndantwort, type WerkzeugAusgang } from "../lib/erfolgsbeleg";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { istMisserfolg } from "../lib/werkzeug-ergebnis";
 import { aktuellerAuftragId, markiereAuftrag, mitVerbrauchsAuftrag, auftragsStatus } from "../lib/verbrauch-auftrag";
@@ -463,8 +463,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       if (result.toolCalls.length === 0) {
         const unbelegt = belegGeprueft ? [] : unbelegteErfolge(result.content, ausgaenge);
         if (unbelegt.length && schleife.darfWeiter() && !gestoppt()) {
-          // Eine Korrekturrunde, nicht mehr: danach geht die Antwort raus,
-          // wie sie ist — lieber eine zweite Pruefung zu wenig als ein Kreis.
+          // One correction round. Validate the final wording again before sending.
           belegGeprueft = true;
           logger.warn({ conversationId: convId, unbelegt, usedTools }, "Erfolgsmeldung ohne Werkzeugbeleg — Korrekturrunde");
           recordDebugEvent("erfolgsbeleg", `Unbelegt: ${unbelegt.join(", ")}`);
@@ -718,6 +717,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         recordDebugEvent("chat", err);
       }
       if (!fullResponse.trim()) fullResponse = abschluss;
+      fullResponse = pruefeEndantwort(fullResponse, ausgaenge, abschluss);
     }
 
     /*

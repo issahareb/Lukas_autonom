@@ -1,6 +1,7 @@
 import { agentenRunden } from "../../../../lib/lukas-core/src/agent/runden";
 import { runToolBatch } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
+import { pruefeEndantwort, type WerkzeugAusgang } from "./erfolgsbeleg";
 import { istMisserfolg } from "./werkzeug-ergebnis";
 import { markiereAuftrag, mitVerbrauchsAuftrag, auftragsStatus } from "./verbrauch-auftrag";
 import { zugangsFehler, werkzeugeNachFehler, gesperrteWerkzeugNamen, discoveredToolNames, mergeDiscoveredTools } from "./werkzeug-auswahl";
@@ -142,6 +143,7 @@ export async function runLukasTurn(opts: {
   ];
 
   const textPieces: string[] = [];
+  const receipts: WerkzeugAusgang[] = [];
   const usedTools: string[] = [];
   const blockedTools = new Set<string>();
   const discoveredNames = new Set<string>();
@@ -334,6 +336,10 @@ export async function runLukasTurn(opts: {
       }
       return message;
     }, { signal: opts.signal });
+    for (const [index, call] of result.toolCalls.entries()) {
+      if (["email_send", "send_sms", "ruf_an", "plane_rueckruf"].includes(call.name))
+        receipts.push({ name: call.name, ergebnis: String(toolMessages[index]?.content ?? "") });
+    }
     observe(result, toolMessages.map(message => String(message.content ?? "")));
     convo.push(...toolMessages);
     /*
@@ -514,6 +520,7 @@ export async function runLukasTurn(opts: {
 
   opts.signal?.throwIfAborted();
   if (fixedRoute) return draft;
-  return renderLukasVoice({ systemPrompt, conversation: convo, draft, signal: opts.signal });
+  const rendered = await renderLukasVoice({ systemPrompt, conversation: convo, draft, signal: opts.signal });
+  return pruefeEndantwort(rendered, receipts, draft);
   }));
 }
