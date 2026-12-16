@@ -43,6 +43,8 @@ try {
   for (const [file, content] of [
     ["blank-line.jsonl", '1\n\n'],
     ["blank-tail.ndjson", '1\n  '],
+    ["duplicate.json", '{"a":1,"\\u0061":2}'],
+    ["overflow.jsonl", '{"cost":1e9999}'],
     ["data.jsonl", '1\nfalse\n['],
     ["report.XML", "<report><item></report>"],
     ["figure.svg", "<document/>"],

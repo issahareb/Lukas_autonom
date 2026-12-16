@@ -1,3 +1,4 @@
+import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
 import { agentenRunden } from "@workspace/lukas-core/agent/runden";
 import { Arbeitsschleife } from "@workspace/lukas-core/agent/arbeitsschleife";
 import { callLukasModel } from "@workspace/lukas-core/modell/model-client";
@@ -174,9 +175,9 @@ export async function enterpriseTurn(input: {
         let content = "Zugriff verweigert oder Werkzeugbudget erreicht.";
         if (t.name === input.tool && index === 0) {
           try {
-            const p = JSON.parse(t.arguments);
+            const p = toolArguments(t.arguments);
             const query = typeof p?.query === "string" ? p.query.trim() : "";
-            if (!query || query.length > 500 || Object.keys(p).length !== 1) {
+            if (!p || !query || query.length > 500 || Object.keys(p).length !== 1) {
               content = "Ungültige Suchanfrage. Nur query mit 1 bis 500 Zeichen ist erlaubt.";
             } else if (queries.has(query)) {
               content = "Identische Suche bereits ausgeführt. Nutze das vorhandene Ergebnis.";

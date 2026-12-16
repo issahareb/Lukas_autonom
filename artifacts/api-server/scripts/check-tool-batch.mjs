@@ -7,7 +7,15 @@ const dir=mkdtempSync(resolve('.tool-batch-check-'));
 try{
   const outfile=join(dir,'batch.mjs');
   await build({entryPoints:['src/lib/tool-batch.ts'],outfile,bundle:true,format:'esm',platform:'node',logLevel:'silent'});
-  const {runToolBatch,isParallelRead,FailedAttempts}=await import(pathToFileURL(outfile));
+  const {runToolBatch,isParallelRead,FailedAttempts,validateToolCall}=await import(pathToFileURL(outfile));
+  const validate = args => validateToolCall({name:"search",arguments:args},[{type:"function",function:{name:"search"}}]);
+  for (const raw of ['{"key":1,"key":2}', '{"items":[{"x":0,"\\u0078":1}]}',
+      '{"private":1e9999}', '[]', 'null', '{"private":']) {
+    assert.ok(validate(raw).error);
+    assert.ok(!validate(raw).error.includes("private"));
+  }
+  const valid = {items:[{x:1},{x:2}], note:'"}: { "key": "key":', nested:{note:"ok"}};
+  assert.deepEqual(validate(JSON.stringify(valid)).input,valid);
   const attempts = new FailedAttempts();
   const first = {name:"search",arguments:'{"q":"example"}'};
   const other = {name:"search",arguments:'{"q":"changed"}'};

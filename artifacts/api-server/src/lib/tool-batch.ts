@@ -1,3 +1,4 @@
+import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
 import type OpenAI from "openai";
 
 type Attempt = { name: string; arguments: string };
@@ -47,12 +48,9 @@ export function validateToolCall(
     return { error: "Fehler: Werkzeug in dieser Runde nicht freigegeben." };
   if (attempts?.blocked(call))
     return { error: "Fehler: identischer Aufruf nach zwei Fehlrunden nicht erneut ausgeführt." };
-  try {
-    const parsed: unknown = JSON.parse(call.arguments);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
-      return { input: parsed as Record<string, unknown> };
-  } catch { /* Do not reflect raw input or parsing errors. */ }
-  return { error: "Fehler: Werkzeugargumente müssen ein gültiges JSON-Objekt sein." };
+  const input = toolArguments(call.arguments);
+  if (input) return { input };
+  return { error: "Fehler: Werkzeugargumente müssen ein gültiges JSON-Objekt mit eindeutigen Schlüsseln und endlichen Zahlen sein." };
 }
 
 /** Only audited, stateless reads may overlap. Unknown tools are write barriers. */

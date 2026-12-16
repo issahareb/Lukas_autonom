@@ -45,7 +45,9 @@ const provider = http.createServer(async (req, res) => {
         {
           type: "function_call",
           name: p.tools[0].name,
-          arguments: '{"query":"polarlicht"}',
+          arguments: JSON.stringify(p.input.findLast(item => item.role === "user")).includes("ambiguous_lookup_fixture")
+            ? '{"query":"first","query":"polarlicht"}'
+            : '{"query":"polarlicht"}',
           call_id: "fixture",
         },
       ]
@@ -675,6 +677,10 @@ try {
     assert.equal((await state(local)).settings.writer, "auto");
     console.log("PASS isolated provider fixture", provider);
   }
+  const ambiguous = await post("run", { agent: "knowledge", query: "ambiguous_lookup_fixture" });
+  assert.equal(ambiguous.toolCalls, 0);
+  assert.ok(JSON.stringify(payloads.at(-1)).includes("Ungültige Suchanfrage"));
+  console.log("PASS ambiguous tool arguments rejected before retrieval");
   const receipts = await q(`SELECT count(*)::int AS total FROM ${ns}.lukas_verbrauch_aufrufe c
     JOIN ${ns}.lukas_verbrauch_auftraege a ON a.id=c.auftrag_id
     WHERE a.beendet_at IS NOT NULL AND c.status='ok' AND c.eingabe IS NOT NULL`);
