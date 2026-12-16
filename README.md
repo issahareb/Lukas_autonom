@@ -9,6 +9,12 @@ checkpoint made of code that decides which of those may run without asking.
 This README describes what **exists** (as of December 2026). What is missing is
 listed under [Current limits](#current-limits), with the same care.
 
+**Coding benchmark:** on the full [Claw-SWE-Bench](https://github.com/TokenRhythm/claw-swe-bench)
+(350 tasks, 8 languages, official harness, same model and budget as the
+leaderboard) Lukas solved **289 of 350 (82.6 %) for \$21.77**. One run on our own
+hardware, not yet confirmed by the maintainers; details in
+[lukas-v3-350-1.md](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md) and under [How it is tested](#how-it-is-tested).
+
 Created by **Issa Hareb** ([issahareb.me](https://issahareb.me)). Every installation starts fresh: no memories, no company, no phone number of anyone else. A setup wizard asks the new operator who they are on first start.
 
 > **Language.** Lukas answers in the language you write in — owner chat, website
@@ -212,7 +218,7 @@ immediately and holds across deploys until lifted.
 
 ## How it is tested
 
-94 scripts in `artifacts/api-server/scripts/check-*.mjs` and 12 bench runs in
+96 scripts in `artifacts/api-server/scripts/check-*.mjs` and 12 bench runs in
 `bench/`. They bundle the real module with esbuild and replace only database,
 network and model providers with fakes — and they check not that code
 *exists*, but that it **works**. On top: a dashboard layout check in a real

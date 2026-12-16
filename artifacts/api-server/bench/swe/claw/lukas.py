@@ -6,12 +6,21 @@ Node bundle. Its tools run inside the SWE-bench container via `docker exec`,
 so the task container itself never needs network access.
 
 Environment:
-  LUKAS_CODER        path to lukas-coder.mjs (built by bench/swe/build-coder.mjs)
+  LUKAS_CODER        path to lukas-coder.mjs (built by lukas/setup.sh, or by
+                     bench/swe/build-coder.mjs in the Lukas repository)
   LUKAS_NODE_BIN     node binary (default: node)
   LUKAS_MODEL_CODE   model spec, e.g. openai:gpt-6.1-sol or local:deepseek/deepseek-v4.1-flash
                      (local: = any OpenAI-compatible endpoint via LUKAS_LOCAL_BASE_URL / LUKAS_LOCAL_API_KEY)
   LUKAS_CONTAINER_NETZ  "1" gives the task container network access (default: none)
-The --model argument of run_infer.py, if it contains ':', overrides LUKAS_MODEL_CODE.
+
+Reasoning effort: by default Lukas sends none and raises it to "high" only after
+failed rounds. Pass --reasoning_effort xhigh to run_infer.py (as the leaderboard
+claws were configured) and every model call uses that fixed effort instead.
+Model: --model with a provider prefix (openai:..., local:...) is used as is. A
+plain OpenRouter slug such as deepseek/deepseek-v4.1-flash - the form the other
+claws take - becomes local:<slug> unless LUKAS_MODEL_CODE is set. The shared
+OPENROUTER_BASE_URL / OPENROUTER_API_KEY serve as LUKAS_LOCAL_BASE_URL /
+LUKAS_LOCAL_API_KEY when those are not set.
 
 Network: the model is called from the host, so the task container needs no
 network at all. With the bench's netlock off (SWE_NETWORK_WHITELIST=off) the
@@ -38,11 +47,14 @@ class LukasAdapter(BaseClawAdapter):
 
     name = "lukas"
 
-    def __init__(self, model: str, timeout: int, max_turns: int | None = None):
+    def __init__(self, model: str, timeout: int, max_turns: int | None = None,
+                 reasoning_effort: str | None = None):
         super().__init__(model, timeout, max_turns)
+        self.reasoning_effort = reasoning_effort
         self.coder = Path(os.environ.get("LUKAS_CODER", str(DEFAULT_CODER)))
         if not self.coder.exists():
-            raise FileNotFoundError(f"lukas-coder.mjs not found: {self.coder} (set LUKAS_CODER)")
+            raise FileNotFoundError(
+                f"lukas-coder.mjs not found: {self.coder} (run: bash lukas/setup.sh, or set LUKAS_CODER)")
         self.node = os.environ.get("LUKAS_NODE_BIN", "node")
 
     def container_run_args(self, instance_id: str) -> list[str]:
@@ -69,6 +81,14 @@ class LukasAdapter(BaseClawAdapter):
         env = dict(os.environ)
         if self.model and ":" in self.model:
             env["LUKAS_MODEL_CODE"] = self.model
+        elif self.model and self.model != "lukas-code" and not env.get("LUKAS_MODEL_CODE"):
+            env["LUKAS_MODEL_CODE"] = f"local:{self.model}"
+        for ziel, quelle in (("LUKAS_LOCAL_BASE_URL", "OPENROUTER_BASE_URL"),
+                             ("LUKAS_LOCAL_API_KEY", "OPENROUTER_API_KEY")):
+            if not env.get(ziel) and env.get(quelle):
+                env[ziel] = env[quelle]
+        if self.reasoning_effort:
+            env["LUKAS_SWE_REASONING_EFFORT"] = self.reasoning_effort
         # Leave the agent a minute to converge before the hard kill.
         agent_timeout = max(60, int(self.timeout) - 60)
         cmd = [

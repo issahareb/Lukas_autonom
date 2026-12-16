@@ -64,8 +64,12 @@ type CallInput = {
   cacheKey?: string;
   /** Cancels a disconnected voice session or an expired delegation. */
   signal?: AbortSignal;
-  /** Hebt die Denktiefe an (nie ab) — z. B. nach wiederholt gescheiterten Runden. */
-  effort?: "low" | "medium" | "high";
+  /**
+   * Hebt die Denktiefe an (nie ab) — z. B. nach wiederholt gescheiterten Runden.
+   * "xhigh" kennt nur OpenRouter (Benchmark-Protokoll); der OpenAI-Weg bleibt
+   * dabei bei seiner hoechsten Stufe "high".
+   */
+  effort?: "low" | "medium" | "high" | "xhigh";
 };
 
 function modelRequestSignal(input: CallInput, timeoutMs: number): AbortSignal {
@@ -504,7 +508,8 @@ export function reasoningEffort(route: ModelRoute, anheben?: string): string | u
   const configured = process.env["LUKAS_REASONING_EFFORT_" + route.profile.toUpperCase()]?.trim();
   const basis = configured && STUFEN.includes(configured) ? configured
     : ["fast", "general", "vision"].includes(route.profile) ? "low" : "medium";
-  return anheben && STUFEN.indexOf(anheben) > STUFEN.indexOf(basis) ? anheben : basis;
+  const ziel = anheben === "xhigh" ? "high" : anheben;
+  return ziel && STUFEN.indexOf(ziel) > STUFEN.indexOf(basis) ? ziel : basis;
 }
 async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   /*

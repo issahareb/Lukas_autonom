@@ -7,6 +7,8 @@ import { mitFortsetzung } from "@workspace/lukas-core/modell/fortsetzung";
  *   - Kuerzen alter Ergebnisse mit Referenz:  verdichteWerkzeugErgebnisse + lies_ergebnis
  *   - Wiederholungs- und Kreiserkennung:      Arbeitsschleife.hinweise
  *   - Denktiefe erst nach Fehlrunden anheben: effort "high" nach zwei Fehlrunden
+ *     (oder fest, mit LUKAS_SWE_REASONING_EFFORT, z. B. "xhigh" wie im
+ *     Protokoll der Claw-SWE-Bench-Rangliste)
  *   - Erfolgsbeleg vor "fertig":              finish nur mit Patch und Pruefung nach der letzten Aenderung
  *
  * Neu sind nur die Werkzeuge fuer ein Repository. Sie laufen per `docker exec`
@@ -26,6 +28,7 @@ import { directRoute } from "../lib/ai/model-router";
 import { verdichteWerkzeugErgebnisse } from "../lib/ai/verdichten";
 import { liesAusschnitt, mitErgebnisAblage } from "../lib/ai/ergebnis-ablage";
 import { Arbeitsschleife } from "../lib/arbeitsschleife";
+import { denktiefeFuerRunde, festeDenktiefeAusUmgebung } from "./denktiefe";
 
 type Nachricht = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 type Werkzeug = OpenAI.Chat.Completions.ChatCompletionTool;
@@ -232,6 +235,9 @@ async function loeseIsoliert(o: CoderOptionen) {
   let kostenUsd = 0;
   // Abschaltbar fuer den Vergleich mit dem alten Verhalten (LUKAS_SWE_DENKWEG=0).
   const denkwegBehalten = process.env.LUKAS_SWE_DENKWEG !== "0";
+  // Feste Denktiefe fuer jede Runde statt der Anhebung nach Fehlrunden. Fuer
+  // Laeufe nach dem Protokoll der Rangliste, deren Agenten mit "xhigh" liefen.
+  const festeDenktiefe = festeDenktiefeAusUmgebung(process.env.LUKAS_SWE_REASONING_EFFORT);
   /*
    * Zeitgefuehl: Ein Denkmodell braucht pro Zug oft eine halbe Minute und
    * mehr. Ohne Hinweis erkundet es bis zum harten Abbruch und gibt nie einen
@@ -280,13 +286,14 @@ async function loeseIsoliert(o: CoderOptionen) {
      * Wechsel auf einen nicht eingerichteten Ersatz). Jeder Fehler steht im
      * Protokoll.
      */
+    const effort = denktiefeFuerRunde(festeDenktiefe, fehlrunden, abgeschnitten);
     let r;
     for (let versuch = 1; ; versuch++) {
       try {
         r = await modell({
           quelle: "sonstige", cacheKey: `lukas-swe-${o.container}`, route, tools: WERKZEUGE, allowFallback: false,
           messages: verdichteWerkzeugErgebnisse(convo), maxTokens: ausgabeGrenze,
-          ...(fehlrunden >= 2 && abgeschnitten === 0 ? { effort: "high" as const } : {}),
+          ...(effort ? { effort } : {}),
         });
         break;
       } catch (err) {

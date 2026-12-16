@@ -10,6 +10,12 @@ entscheidet, was davon ohne Rückfrage laufen darf.
 Dieses README beschreibt, was **da ist** (Stand: Dezember 2026). Was fehlt,
 steht unter [Aktuelle Grenzen](#aktuelle-grenzen) — mit derselben Sorgfalt.
 
+**Coding-Benchmark:** Auf dem vollständigen [Claw-SWE-Bench](https://github.com/TokenRhythm/claw-swe-bench)
+(350 Aufgaben, 8 Sprachen, offizielle Auswertung, gleiches Modell und Budget wie
+die Rangliste) löste Lukas **289 von 350 (82,6 %) für 21,77 $**. Ein Lauf auf
+eigener Hardware, von den Betreibern noch nicht bestätigt; Details in
+[lukas-v3-350-1.md](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md) und unter [Wie hier geprüft wird](#wie-hier-geprüft-wird).
+
 Entwickelt von **Issa Hareb** ([issahareb.me](https://issahareb.me)). Jede Installation beginnt frisch: keine Erinnerungen, keine Firma, keine fremde Telefonnummer. Beim ersten Start fragt ein Einrichtungsassistent, wer ihn betreibt.
 
 > **Sprache.** Lukas antwortet in der Sprache, in der man ihm schreibt — im
@@ -214,7 +220,7 @@ hinweg, bis er aufgehoben wird.
 
 ## Wie hier geprüft wird
 
-94 Skripte unter `artifacts/api-server/scripts/check-*.mjs` und 12 Bench-Läufe
+96 Skripte unter `artifacts/api-server/scripts/check-*.mjs` und 12 Bench-Läufe
 unter `bench/`. Sie bündeln das echte Modul mit esbuild, ersetzen nur
 Datenbank, Netz und Modellanbieter durch Attrappen — und prüfen nicht, dass
 Code *existiert*, sondern dass er **wirkt**. Dazu kommen ein Layout-Check des

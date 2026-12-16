@@ -131,6 +131,8 @@ try {
   await weiter(local);
   ok("Fortsetzung unveraendert", JSON.stringify(sent().messages[1].reasoning_details) === JSON.stringify(details));
   ok("Denktiefe fuer OpenRouter", sent().reasoning?.effort === "high");
+  await m.callLukasModel({ route: local, messages, effort: "xhigh", allowFallback: false });
+  ok("xhigh geht unveraendert an OpenRouter (Protokoll der Rangliste)", sent().reasoning?.effort === "xhigh");
   await weiter({ ...local, model: "test/b" });
   ok("Modellwechsel ohne Bloecke", !anfragen.at(-1).init.body.includes("test-block"));
   process.env.LUKAS_LOCAL_BASE_URL = "https://openrouter.ai.example.org/v1";
