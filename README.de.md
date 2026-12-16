@@ -118,9 +118,24 @@ lib/db                    Drizzle-Schema, versionierte Migrationen, Postgres-Poo
 lib/api-spec, lib/api-zod OpenAPI-Spezifikation und die Formen, die beide Seiten teilen
 ```
 
-Die Enterprise-Vorschau (Rollen, Mission Control, Slack) lebt bewusst nur im
-Branch `enterprise-demo` und läuft als eigener Railway-Dienst — sie wird nicht
-nach `main` gemergt.
+**Enterprise (Evaluation, kein fertiges Produkt).** `services/enterprise` liegt
+in `main`, baut auf dem gemeinsamen Kern auf und läuft als eigener Railway-Dienst
+mit eigener, leerer Datenbank. Die CI prüft die Regression bei jeder Änderung.
+Stand heute:
+
+| | Stand in `main` |
+|---|---|
+| Mandanten | eine Organisation pro Installation (eine Instanz pro Kunde) |
+| Konten | höchstens 11 aktive Konten |
+| Anmeldung | persönliche Zugangsschlüssel, Testschlüssel für 48 Stunden oder 14 Tage; **kein SSO** (ein Entra-Login liegt auf der nicht gemergten Linie `feature/enterprise-maintenance`) |
+| Rollen | Geschäftsführung: alles · Admin: legt Mitarbeiterkonten an und bearbeitet sie, nur mit Agenten, die er selbst hat · Mitarbeiter: die freigegebenen Agenten |
+| Anschlüsse | Datenquellen nur lesend (IMAP, ClickUp, Fathom, Markdown/Obsidian); Slack und Teams als Chat-Kanäle |
+| Grenzen | 40 Aufträge pro Tag und Installation, 10 pro Person, 3 gleichzeitig |
+| Backups | Aufgabe des Betreibers (Datenbanksicherung); kontrollierte Backups gibt es nur auf der nicht gemergten Wartungslinie |
+
+Einsatz als geführte Demo: eine Instanz pro Interessent, nur Testdokumente,
+zeitlich begrenzte Schlüssel für Geschäftsführung und Mitarbeiter. Details:
+[services/enterprise/README.md](services/enterprise/README.md).
 
 ---
 

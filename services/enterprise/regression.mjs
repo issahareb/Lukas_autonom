@@ -301,6 +301,24 @@ try {
     201,
   );
   assert.equal((await state(guest2.token)).user.trial, true);
+  // Admins verwalten Mitarbeiterkonten, aber nur innerhalb ihrer eigenen Rechte.
+  const adminUser = await post("users", { name: "QA Admin", role: "admin", agents: ["knowledge", "writer"] }, owner, 201);
+  const adminState = await state(adminUser.token);
+  assert.ok(adminState.users.some((u) => u.id === "owner"), "Admin sieht das Team");
+  assert.deepEqual(adminState.catalog.map((a) => a.id).sort(), ["knowledge", "writer"], "Admin vergibt nur eigene Agenten");
+  const staff = await post("users", { name: "QA Mitarbeiter", role: "employee", agents: ["writer"] }, adminUser.token, 201);
+  await post("users", { name: "QA zweiter Admin", role: "admin", agents: ["writer"] }, adminUser.token, 403);
+  await post("users", { name: "QA fremdes Recht", role: "employee", agents: ["analyst"] }, adminUser.token, 403);
+  await post("users", { name: "QA durch Mitarbeiter", role: "employee", agents: ["writer"] }, staff.token, 403);
+  await post("users/update", { id: staff.id, role: "employee", active: true, agents: ["writer", "knowledge"], slackId: "" }, adminUser.token, 200);
+  await post("users/update", { id: staff.id, role: "admin", active: true, agents: ["writer"], slackId: "" }, adminUser.token, 403);
+  await post("users/update", { id: staff.id, role: "employee", active: true, agents: ["writer", "knowledge", "analyst"], slackId: "" }, adminUser.token, 403);
+  await post("users/update", { id: "owner", role: "owner", active: true, agents: [], slackId: "" }, adminUser.token, 403);
+  await post("users/update", { id: adminUser.id, role: "admin", active: true, agents: ["knowledge", "writer", "analyst"], slackId: "" }, adminUser.token, 403);
+  await post("users/update", { id: staff.id, role: "employee", active: false, agents: ["writer"], slackId: "" }, adminUser.token, 200);
+  await request("/api/state", null, staff.token, 401);
+  await post("users/update", { id: adminUser.id, role: "admin", active: false, agents: ["knowledge", "writer"], slackId: "" }, owner, 200);
+  console.log("PASS admin manages employee accounts within own grants; no escalation to admin or owner");
   console.log(
     "PASS pending trial, concurrent first login, fixed 48h, no renewal, expiration and role boundaries",
   );

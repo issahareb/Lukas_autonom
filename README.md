@@ -125,9 +125,23 @@ lib/db                    Drizzle schema, versioned migrations, Postgres pool
 lib/api-spec, lib/api-zod OpenAPI spec and the shapes both sides share
 ```
 
-The enterprise preview (roles, mission control, Slack) deliberately lives only
-on the `enterprise-demo` branch and runs as its own Railway service — it is not
-merged into `main`.
+**Enterprise (evaluation, not a finished product).** `services/enterprise` is in
+`main`, builds on the shared core and runs as its own Railway service with its
+own empty database. CI runs its regression on every change. What it is today:
+
+| | Status in `main` |
+|---|---|
+| Tenancy | one organisation per installation (one instance per customer) |
+| Accounts | at most 11 active accounts |
+| Login | personal access keys, 48-hour or 14-day trial keys; **no SSO** (an Entra login exists on the unmerged `feature/enterprise-maintenance` line) |
+| Roles | management: everything · admin: creates and edits employee accounts, only with agents the admin holds · employee: the agents granted to them |
+| Integrations | data sources read-only (IMAP, ClickUp, Fathom, Markdown/Obsidian); Slack and Teams as chat channels |
+| Limits | 40 jobs per day per installation, 10 per person, 3 at a time |
+| Backups | operator's job (database backups); controlled backups exist only on the unmerged maintenance line |
+
+Use it as a guided demo: one instance per prospect, test documents only,
+time-limited keys for management and employees. Details:
+[services/enterprise/README.md](services/enterprise/README.md).
 
 ---
 

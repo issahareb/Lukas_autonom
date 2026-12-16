@@ -64,6 +64,8 @@ function formatUsage(u) {
 }
 function render() {
   const owner = state.user.role === "owner";
+  // Admins verwalten Mitarbeiterkonten im Rahmen ihrer eigenen Rechte.
+  const manager = owner || state.user.role === "admin";
   $("identity").textContent =
     state.user.name +
     " · " +
@@ -72,7 +74,10 @@ function render() {
       ? " · Testzugang bis " +
         new Date(state.user.expiresAt).toLocaleString("de-DE")
       : "");
-  $("teamNav").hidden = !owner;
+  $("teamNav").hidden = !manager;
+  const adminOption = $("personRole").querySelector('option[value="admin"]');
+  if (adminOption) adminOption.hidden = adminOption.disabled = !owner;
+  if (!owner) $("personRole").value = "employee";
   $("upload").hidden = !owner;
   empty($("stats"));
   for (const [title, value, detail] of [
@@ -154,7 +159,7 @@ function render() {
   empty($("people"));
   empty($("newGrants"));
   empty($("docUsers"));
-  if (owner) {
+  if (manager) {
     for (const a of state.catalog)
       check(
         $("newGrants"),
@@ -163,8 +168,10 @@ function render() {
         ["knowledge", "analyst", "writer"].includes(a.id),
       );
     for (const u of state.users) {
-      if (u.role !== "owner" && u.active && Date.parse(u.expires_at) > Date.now())
+      if (owner && u.role !== "owner" && u.active && Date.parse(u.expires_at) > Date.now())
         check($("docUsers"), u.id, u.name, false);
+      // Admins sehen Admins und Geschäftsführung, ändern aber nur Mitarbeiter.
+      const editable = owner ? true : u.role === "employee";
       const row = entry($("people"), u.name, u.id + " · " + u.role);
       if (u.trial_48h)
         add(
@@ -176,14 +183,14 @@ function render() {
           "small",
         );
       const roles = el("select");
-      for (const v of u.id === "owner" ? ["owner"] : ["admin", "employee"]) {
+      for (const v of u.id === "owner" ? ["owner"] : owner ? ["admin", "employee"] : editable ? ["employee"] : [u.role]) {
         const o = add(roles, "option", v);
         o.value = v;
         o.selected = v === u.role;
       }
       row.append(roles);
       const g = add(row, "div");
-      for (const a of state.catalog)
+      for (const a of owner ? state.catalog : state.catalog.concat(u.agents.filter((x) => !state.catalog.some((c) => c.id === x)).map((x) => ({ id: x, title: x }))))
         check(g, a.id, a.title, u.agents.includes(a.id));
       const active = check(row, "active", "Aktiv", u.active);
       const slack = el("input");
@@ -204,10 +211,18 @@ function render() {
           await load();
           notify("Rechte gespeichert.");
         });
-      if (u.id === "owner") {
+      if (u.id === "owner" || !editable) {
         roles.disabled = true;
         active.disabled = true;
         for (const x of g.querySelectorAll("input")) x.disabled = true;
+      }
+      if (!editable) {
+        slack.disabled = true;
+        b.hidden = true;
+      } else if (!owner) {
+        // Agenten außerhalb der eigenen Rechte kann ein Admin nicht ändern.
+        for (const x of g.querySelectorAll("input"))
+          if (!state.user.agents.includes(x.value)) x.disabled = true;
       }
     }
   }

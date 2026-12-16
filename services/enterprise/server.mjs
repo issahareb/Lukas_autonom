@@ -518,6 +518,20 @@ async function dispatch(user, members, query, model, channel) {
   }
 }
 const ownerOnly = (user) => user?.role === "owner";
+/*
+ * Personalverwaltung: Die Geschäftsführung verwaltet alle Konten. Ein Admin
+ * verwaltet Mitarbeiterkonten, aber nur innerhalb seiner eigenen Rechte:
+ * keine Admins oder Geschäftsführung anlegen oder ändern, niemanden zum Admin
+ * machen und nur Agenten vergeben oder entziehen, die er selbst hat.
+ */
+const managesPeople = (user) => user?.role === "owner" || user?.role === "admin";
+function mayManage(actor, target) {
+  if (actor?.role === "owner") return true;
+  return actor?.role === "admin" && target?.role === "employee";
+}
+function withinOwnGrants(actor, agents) {
+  return actor?.role === "owner" || agents.every((a) => actor.agents.includes(a));
+}
 function grants(a) {
   if (!Array.isArray(a) || a.some((x) => !AGENT_IDS.includes(x)))
     throw Error("Invalid agents");
@@ -533,6 +547,7 @@ const slackText = (s) =>
     .replaceAll(">", "&gt;")
     .slice(0, 3000);
 class DocumentConflict extends Error {}
+class Forbidden extends Error {}
 async function putDoc(c, p) {
   if (
     typeof p.title !== "string" ||
@@ -858,7 +873,7 @@ const server = http.createServer(async (req, res) => {
           [user.role, user.id],
         )
       ).rows;
-      const users = own
+      const users = managesPeople(user)
         ? (
             await q(
               "SELECT id,name,role,agents,active,slack_id,expires_at,trial_48h,activated_at FROM enterprise_users ORDER BY name",
@@ -884,8 +899,8 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         user,
         agents: user.agents.map((x) => ({ id: x, ...AGENTS[x] })),
-        catalog: own
-          ? AGENT_IDS.map((x) => ({ id: x, title: AGENTS[x].title }))
+        catalog: managesPeople(user)
+          ? AGENT_IDS.filter((x) => own || user.agents.includes(x)).map((x) => ({ id: x, title: AGENTS[x].title }))
           : [],
         docs,
         users,
@@ -916,9 +931,13 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
     if (path === "/api/users" && req.method === "POST") {
-      if (!ownerOnly(user))
-        return json(res, 403, { error: "Nur Geschäftsführung" });
+      if (!managesPeople(user))
+        return json(res, 403, { error: "Nur Geschäftsführung oder Admin" });
       const p = JSON.parse(await body(req, 16000));
+      if (!mayManage(user, { role: p.role }))
+        return json(res, 403, { error: "Admins legen nur Mitarbeiterkonten an" });
+      if (!withinOwnGrants(user, grants(p.agents)))
+        return json(res, 403, { error: "Nur eigene Agentenrechte vergeben" });
       if (
         !validRole(p.role) ||
         typeof p.name !== "string" ||
@@ -953,8 +972,8 @@ const server = http.createServer(async (req, res) => {
       return json(res, 201, { id: uid, token });
     }
     if (path === "/api/users/update" && req.method === "POST") {
-      if (!ownerOnly(user))
-        return json(res, 403, { error: "Nur Geschäftsführung" });
+      if (!managesPeople(user))
+        return json(res, 403, { error: "Nur Geschäftsführung oder Admin" });
       const p = JSON.parse(await body(req, 16000));
       if (typeof p.id !== "string") throw Error("Invalid profile");
       const slackId = p.slackId || null;
@@ -968,6 +987,16 @@ const server = http.createServer(async (req, res) => {
           )
         ).rows[0];
         if (!prior) throw Error("Unknown person");
+        if (!mayManage(user, prior) || !mayManage(user, { role: p.role }))
+          throw new Forbidden("Admins verwalten nur Mitarbeiterkonten");
+        if (user.role !== "owner") {
+          // Agenten außerhalb der eigenen Rechte bleiben, wie sie sind.
+          const wanted = grants(p.agents);
+          const gained = wanted.filter((a) => !prior.agents.includes(a));
+          const lost = prior.agents.filter((a) => !wanted.includes(a));
+          if (!withinOwnGrants(user, gained) || !withinOwnGrants(user, lost))
+            throw new Forbidden("Nur eigene Agentenrechte vergeben oder entziehen");
+        }
         if (p.id === "owner") {
           await c.query(
             "UPDATE enterprise_users SET slack_id=$1 WHERE id='owner'",
@@ -1042,6 +1071,8 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, 404, { error: "Nicht gefunden" });
   } catch (e) {
+    if (!res.headersSent && e instanceof Forbidden)
+      return json(res, 403, { error: e.message });
     if (!res.headersSent && e instanceof DocumentConflict)
       return json(res, 409, {error: "Dokumentbestand geändert. Bitte Liste aktualisieren und Freigaben prüfen."});
     if (!res.headersSent)
