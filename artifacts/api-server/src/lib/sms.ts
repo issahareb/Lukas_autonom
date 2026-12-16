@@ -7,7 +7,7 @@ import { logger } from "./logger";
 /*
  * SMS über ClickSend.
  *
- * Warum nicht über Twilio, wo doch das Telefon dort haengt: Issa hat sich fuer
+ * Warum nicht über Twilio, wo doch das Telefon dort haengt: Betreiber hat sich fuer
  * ClickSend entschieden. Fuer den Code ist es ohnehin nur ein anderer
  * Endpunkt — die Regeln drumherum sind dieselben und stehen hier, nicht beim
  * Anbieter.
@@ -20,7 +20,7 @@ import { logger } from "./logger";
  *  2. Wer in der Telefonliste als GESPERRT steht, bekommt auch keine SMS. Es
  *     waere absurd, eine Nummer am Telefon abzuweisen und ihr dann zu
  *     schreiben.
- *  3. Jede Nachricht wird protokolliert — mit dem Unterschied, ob Issa sie
+ *  3. Jede Nachricht wird protokolliert — mit dem Unterschied, ob Betreiber sie
  *     getippt oder Lukas sie formuliert hat.
  */
 
@@ -282,7 +282,7 @@ export async function letzteSms(grenze = 50) {
  * nach Einstellung unterschiedlich benannt (from/originalsenderid,
  * body/message), deshalb wird tolerant gelesen statt auf ein Feld bestanden.
  *
- * WER SCHREIBT, ENTSCHEIDET NICHTS. Die Nachricht wird abgelegt und Issa
+ * WER SCHREIBT, ENTSCHEIDET NICHTS. Die Nachricht wird abgelegt und Betreiber
  * gemeldet — sie loest keine Werkzeuge aus und gibt nichts frei. Eine SMS ist
  * nicht authentifiziert; die Absendernummer behauptet das Netz. Alles andere
  * waere ein Weg, Lukas von aussen zu steuern.
@@ -293,7 +293,7 @@ export type SmsEingang = {
    *
    * Bewusst getrennt von `gespeichert`: ob wir sie ablegen konnten, ist eine
    * Frage an unsere Datenbank, nicht an den Absender. Wer beides in ein Feld
-   * legt, meldet Issa bei einer Stoerung nichts mehr — und die Nachricht ist
+   * legt, meldet Betreiber bei einer Stoerung nichts mehr — und die Nachricht ist
    * dann spurlos weg, obwohl sie angekommen war.
    */
   angenommen: boolean;
@@ -346,7 +346,7 @@ export async function nimmSmsEntgegen(roh: Record<string, unknown>): Promise<Sms
   /*
    * Faellt das Ablegen aus, ist die Nachricht trotzdem angekommen.
    *
-   * Deshalb wird der Fehler hier nur festgehalten und nicht geworfen: Issa
+   * Deshalb wird der Fehler hier nur festgehalten und nicht geworfen: Betreiber
    * soll sie sehen, gerade dann. Eine Stoerung in unserer Datenbank darf nicht
    * dazu fuehren, dass die Nachricht eines Kunden lautlos verschwindet — das
    * waere der teuerste aller stillen Fehler.

@@ -1,5 +1,7 @@
 # Architektur-Entscheidungen
 
+> Beispielname: „Anna“ steht in diesem Dokument für die Person, die Lukas betreibt.
+
 Bezug: `LUKAS_Final_Technical_Architecture_20260809.md` (Zielarchitektur-Entwurf).
 Dieses Dokument hält fest, was davon umgesetzt wurde, was bewusst anders
 entschieden wurde und warum.
@@ -44,7 +46,7 @@ Risikostufen:
 | R2 | Wirkung nach außen | `email_send`\*, unbekannte Tools (fail closed) |
 | R3 | Geld, Credentials, unumkehrbar, Host-Ebene | `execute_on_host` bei `LUKAS_HOST_APPROVAL=true`; `execute_command`, sobald die Container-Isolation aus ist |
 
-\* **Stand heute, und das ist eine Entscheidung von Issa, keine Nachlässigkeit.**
+\* **Stand heute, und das ist eine Entscheidung von Anna, keine Nachlässigkeit.**
 `execute_on_host` stand ursprünglich auf R3. Sein Einwand: der Droplet gehört
 ihm, Lukas hat dort ohnehin root, und ein Assistent, der für jedes `apt install`
 fragt, ist keiner. Dieselbe Linie gilt für `email_send`, das über
@@ -67,11 +69,11 @@ Zwei Entscheidungen, die Erklärung verdienen:
 Freigaben sind an einen SHA-256-Hash der normalisierten Argumente gebunden und
 gelten **einmal**. Ändert Lukas ein Argument, passt der Hash nicht mehr.
 
-**Bestätigung im Chat ersetzt die Dashboard-Freigabe (nur R2).** Sagt Issa
+**Bestätigung im Chat ersetzt die Dashboard-Freigabe (nur R2).** Sagt Anna
 „schick das ab", ist das dieselbe bewusste Entscheidung wie ein Klick — nur ohne
 Umweg. Geprüft wird sein eigener, unveränderter Nachrichtentext dieses Zuges;
 eine Prompt-Injection aus einer gelesenen Mail kann darin nichts unterbringen,
-weil sie in Tool-Ausgaben steht und nicht in dem, was Issa getippt hat.
+weil sie in Tool-Ausgaben steht und nicht in dem, was Anna getippt hat.
 Ohne Nutzerzug (Cron, Hintergrund-Task) greift die Abkürzung nicht.
 **R3 bleibt immer bei der Dashboard-Freigabe** — dort will man den exakten
 Befehl vor Augen haben.
@@ -86,7 +88,7 @@ Textänderung.
 
 ### 2. Ausführung isoliert (`lib/code-sandbox.ts`)
 
-E2B abgelöst durch Docker auf Issas eigenem Droplet. Der Container bekommt:
+E2B abgelöst durch Docker auf Annas eigenem Droplet. Der Container bekommt:
 
 - root, volles Internet, keinen Befehlsfilter (wie gewünscht)
 - **kein** Host-Dateisystem, **keine** Host-Variablen, **keinen** Docker-Socket
@@ -141,7 +143,7 @@ Entschieden wurde: **absichern statt abschalten.**
 - `patcher.py` pusht nicht mehr mit `--force` auf einen festen Branch, sondern
   auf einen eigenen Branch pro Lauf (`lukas/self-patch-<zeitstempel>`) und meldet
   ihn per Telegram. Nichts wird überschrieben, jeder Diff bleibt nachvollziehbar,
-  Issa merged. Die Selbstverbesserung bleibt vollständig erhalten.
+  Anna merged. Die Selbstverbesserung bleibt vollständig erhalten.
   Das war dringlicher als es klingt: Am Anfang dieser Kette stehen Eingaben, die
   Fremde beeinflussen können (Reddit-Posts im Watcher, Logs im Bug-Reasoner) —
   ein manipulierter Input konnte bis in den Code durchschlagen und die Spur

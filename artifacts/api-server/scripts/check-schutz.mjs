@@ -5,7 +5,7 @@
  *
  *  1. CORS. Vorher stand dort `app.use(cors())` — jede fremde Seite durfte im
  *     Browser eines Angemeldeten Anfragen stellen UND die Antwort lesen. Die
- *     Gegenrichtung ist genauso wichtig: das Widget auf Issas Portfolio MUSS
+ *     Gegenrichtung ist genauso wichtig: das Widget auf Annas Portfolio MUSS
  *     weiter von aussen drankommen, sonst schaltet man mit der Absicherung den
  *     oeffentlichen Chat ab.
  *  2. Das Limit. Es soll eine durchdrehende Schleife bremsen — aber niemals
@@ -50,7 +50,7 @@ const pruefe = (was, bedingung) => {
   }
 };
 
-const anfrage = (pfad, { origin, ip, proto, host = "lukas.issahareb.me" } = {}) => ({
+const anfrage = (pfad, { origin, ip, proto, host = "lukas.beispiel.de" } = {}) => ({
   path: pfad,
   ip: ip ?? "203.0.113.7",
   secure: false,
@@ -92,19 +92,19 @@ const durch = (mw, req) => {
 };
 
 // ── 1. Herkunft ───────────────────────────────────────────────────────────
-process.env.LUKAS_ALLOWED_ORIGINS = "https://issahareb.me, www.issahareb.me";
+process.env.LUKAS_ALLOWED_ORIGINS = "https://beispiel.de, www.beispiel.de";
 
 pruefe(
   "der eigene Host darf",
-  herkunftErlaubt(anfrage("/api/lukas/memories"), "https://lukas.issahareb.me"),
+  herkunftErlaubt(anfrage("/api/lukas/memories"), "https://lukas.beispiel.de"),
 );
 pruefe(
   "ein eingetragener Ursprung darf",
-  herkunftErlaubt(anfrage("/api/lukas/memories"), "https://issahareb.me"),
+  herkunftErlaubt(anfrage("/api/lukas/memories"), "https://beispiel.de"),
 );
 pruefe(
   "auch ohne Schema eingetragen",
-  herkunftErlaubt(anfrage("/api/lukas/memories"), "https://www.issahareb.me"),
+  herkunftErlaubt(anfrage("/api/lukas/memories"), "https://www.beispiel.de"),
 );
 pruefe(
   "eine fremde Seite darf NICHT",
@@ -112,7 +112,7 @@ pruefe(
 );
 pruefe(
   "ein Ursprung, der wie der eigene AUSSIEHT, darf auch nicht",
-  !herkunftErlaubt(anfrage("/api/lukas/memories"), "https://lukas.issahareb.me.boese.example"),
+  !herkunftErlaubt(anfrage("/api/lukas/memories"), "https://lukas.beispiel.de.boese.example"),
 );
 pruefe(
   "Unsinn im Origin-Kopf darf nicht",
@@ -141,11 +141,11 @@ pruefe(
 delete process.env.LUKAS_ALLOWED_ORIGINS;
 pruefe(
   "ohne LUKAS_ALLOWED_ORIGINS gilt weiter der eigene Host",
-  herkunftErlaubt(anfrage("/api/lukas/memories"), "https://lukas.issahareb.me"),
+  herkunftErlaubt(anfrage("/api/lukas/memories"), "https://lukas.beispiel.de"),
 );
 pruefe(
   "und sonst niemand",
-  !herkunftErlaubt(anfrage("/api/lukas/memories"), "https://issahareb.me"),
+  !herkunftErlaubt(anfrage("/api/lukas/memories"), "https://beispiel.de"),
 );
 
 // Das Regelwerk fuer das cors-Paket reicht die Entscheidung durch.

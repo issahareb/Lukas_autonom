@@ -18,7 +18,7 @@
  *   WARNUNG (Standard 2 Mio. Tokens): ab hier steht ein Hinweis im Protokoll
  *   und Lukas bekommt ihn im naechsten Zug zu lesen. Er arbeitet weiter.
  *
- *   STOPP (Standard: keiner): erst wenn Issa eine Zahl setzt. Ein Agent, der
+ *   STOPP (Standard: keiner): erst wenn Betreiber eine Zahl setzt. Ein Agent, der
  *   mittags aufhoert zu arbeiten, weil eine Voreinstellung griff, die niemand
  *   gewaehlt hat, waere schlimmer als eine hohe Rechnung — er wuerde
  *   stillschweigend nichts mehr tun.
@@ -151,18 +151,18 @@ export async function tagesstand(): Promise<Tagesstand> {
 /**
  * Darf jetzt noch ein kostenpflichtiger Modellaufruf passieren?
  *
- * `istIssa` ist die Ausnahme, die es braucht: wenn Issa im Chat sitzt und
+ * `istBetreiber` ist die Ausnahme, die es braucht: wenn Betreiber im Chat sitzt und
  * etwas fragt, ist ein "heute nicht mehr" die falsche Antwort — er entscheidet
  * dann selbst, ob es ihm das wert ist. Gebremst werden autonome Laeufe, also
  * genau das, was ohne Aufsicht Geld ausgibt.
  */
-export async function budgetTor(opts: { istIssa?: boolean } = {}): Promise<{ weiter: boolean; grund?: string; stand: Tagesstand }> {
+export async function budgetTor(opts: { istBetreiber?: boolean } = {}): Promise<{ weiter: boolean; grund?: string; stand: Tagesstand }> {
   const stand = await tagesstand();
-  if (stand.ueberStopp && !opts.istIssa) {
+  if (stand.ueberStopp && !opts.istBetreiber) {
     const grund =
       `Tagesbudget aufgebraucht: ${stand.tokens.toLocaleString("de-DE")} von ` +
       `${stand.stopp.toLocaleString("de-DE")} Tokens. Autonome Läufe pausieren bis morgen; ` +
-      `Issas eigene Anfragen laufen weiter.`;
+      `{{BETREIBERS}} eigene Anfragen laufen weiter.`;
     logger.warn({ tokens: stand.tokens, stopp: stand.stopp }, "Tagesbudget erreicht — autonome Läufe pausieren");
     return { weiter: false, grund, stand };
   }
@@ -177,6 +177,6 @@ export async function budgetHinweis(): Promise<string> {
     `HEUTIGER VERBRAUCH: ${stand.tokens.toLocaleString("de-DE")} Tokens in ${stand.aufrufe} Modellaufrufen — ` +
     `über der Warnschwelle von ${stand.warnung.toLocaleString("de-DE")}. Arbeite sparsamer: ` +
     `weniger Runden, kürzere Kontexte, kein Modellaufruf für etwas, das du schon weißt. ` +
-    `Wenn eine Aufgabe teuer wird, sag es Issa, statt sie stillschweigend durchzuziehen.`
+    `Wenn eine Aufgabe teuer wird, sag es {{BETREIBER}}, statt sie stillschweigend durchzuziehen.`
   );
 }

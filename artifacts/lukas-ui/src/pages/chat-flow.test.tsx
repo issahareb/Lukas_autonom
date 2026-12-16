@@ -55,7 +55,7 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     expect(await screen.findByRole('textbox',{name:'Nachricht an Lukas'})).toHaveValue('Text zur Datei');
     expect(sent).toHaveLength(0);
   });
-  it('schickt Issas Daumen runter samt Notiz an genau diese Antwort',async()=>{
+  it('schickt Annas Daumen runter samt Notiz an genau diese Antwort',async()=>{
     state.messages=[{id:7,role:'user',content:'Was kostet ein Shop?',createdAt:new Date().toISOString()},{id:8,role:'assistant',content:'Ab 990 Euro.',createdAt:new Date().toISOString()}];
     const posts:{url:string;body:string}[]=[];
     vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{if(String(url).endsWith('/feedback')){posts.push({url:String(url),body:String(init?.body)});return new Response(null,{status:204});}return Response.json([]);}));
@@ -93,7 +93,7 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
   it('sendet die strukturierte Rückfrage an das richtige Gespräch',async()=>{
     sessionStorage.setItem('lukas_active_chat','51');
     const result={surface:'lukas-rueckfrage',id:'frage-a',conversationId:51,fragen:[{frage:'Welche Variante möchtest du?',optionen:['Kurz','Ausführlich']}]};
-    state.messages=[{id:1,role:'assistant',content:'Welche Variante?',createdAt:new Date().toISOString(),steps:[{tool:'frage_issa',input:'{}',ok:true,result:JSON.stringify(result),ms:1}]}];
+    state.messages=[{id:1,role:'assistant',content:'Welche Variante?',createdAt:new Date().toISOString(),steps:[{tool:'frage_betreiber',input:'{}',ok:true,result:JSON.stringify(result),ms:1}]}];
     const user=userEvent.setup();render(<Chat/>);
     await screen.findByRole('dialog',{name:'Lukas hat eine Rückfrage'});
     await user.click(screen.getByRole('radio',{name:'Kurz'}));await user.click(screen.getByRole('button',{name:'Antwort senden'}));
@@ -113,7 +113,7 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
   it('überschreibt bei einer abgewiesenen Rückfrage keinen bestehenden Chatentwurf',async()=>{
     sessionStorage.setItem('lukas_active_chat','51');sessionStorage.setItem('lukas_draft_51','Mein anderer Entwurf');
     const result={surface:'lukas-rueckfrage',id:'frage-fehler',conversationId:51,fragen:[{frage:'Welche Variante möchtest du?',optionen:['Kurz','Ausführlich']}]};
-    state.messages=[{id:1,role:'assistant',content:'Bitte wählen',createdAt:new Date().toISOString(),steps:[{tool:'frage_issa',input:'{}',ok:true,result:JSON.stringify(result),ms:1}]}];
+    state.messages=[{id:1,role:'assistant',content:'Bitte wählen',createdAt:new Date().toISOString(),steps:[{tool:'frage_betreiber',input:'{}',ok:true,result:JSON.stringify(result),ms:1}]}];
     vi.stubGlobal('fetch',vi.fn(async(url:string)=>String(url).endsWith('/messages')?Response.json({error:'Testfehler'},{status:503}):Response.json([])));
     const user=userEvent.setup();render(<Chat/>);
     await user.click(await screen.findByRole('radio',{name:'Kurz'}));await user.click(screen.getByRole('button',{name:'Antwort senden'}));

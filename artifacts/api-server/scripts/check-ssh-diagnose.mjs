@@ -3,7 +3,7 @@
  *
  * ANLASS: im Dashboard stand "Fehler: Timed out while waiting for handshake".
  * Das ist die Meldung der ssh2-Bibliothek, unveraendert durchgereicht. Sie
- * sagt weder Lukas noch Issa, was los ist — und vor allem sagt sie nicht, dass
+ * sagt weder Lukas noch Anna, was los ist — und vor allem sagt sie nicht, dass
  * es nichts mit dem Browser zu tun hatte, sondern damit, dass der Droplet
  * nicht antwortete.
  *
@@ -99,8 +99,8 @@ for (const [msg, code] of faelle) {
     /nicht die anderen Werkzeuge durch/.test(text),
   );
   pruefe(
-    `"${msg.slice(0, 24)}…": und dass Issa ran muss`,
-    /melde_dich_bei_issa/.test(text),
+    `"${msg.slice(0, 24)}…": und dass Anna ran muss`,
+    /melde_dich_beim_betreiber/.test(text),
   );
 }
 

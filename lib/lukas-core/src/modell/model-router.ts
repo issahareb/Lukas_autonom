@@ -121,7 +121,7 @@ export function routeLukasModel(input: RouteInput): ModelRoute {
   /*
    * AUSSENWIRKUNG NIE AUF DAS KLEINSTE MODELL. "Schreib Herrn K., dass es
    * Donnerstag wird" ist kurz und ohne Fragezeichen — und landete damit auf
-   * "fast". Eine Mail, ein Anruf, ein Angebot geht aber in Issas Namen raus;
+   * "fast". Eine Mail, ein Anruf, ein Angebot geht aber in Betreibers Namen raus;
    * dort kostet ein Fehler mehr als das groessere Modell.
    */
   const aufgabe = activeRoutingTask(text, input.previousUserText);

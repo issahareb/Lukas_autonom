@@ -4,7 +4,7 @@
  * Steht auf der Startseite, nicht in den Einstellungen: wer ihn braucht, hat
  * keine Zeit zum Suchen. Aktiv ist er nicht zu uebersehen und mit einem Klick
  * aufzuheben. Daneben stehen Aktionen, deren Ausgang unklar ist — die darf
- * Lukas erst wiederholen, wenn Issa sie hier als geklaert markiert.
+ * Lukas erst wiederholen, wenn der Betreiber sie hier als geklaert markiert.
  */
 import { useCallback, useEffect, useState } from "react";
 import { OctagonX, Play, CircleHelp } from "lucide-react";

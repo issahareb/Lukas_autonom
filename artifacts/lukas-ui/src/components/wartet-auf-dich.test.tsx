@@ -1,7 +1,7 @@
 /*
  * Der Block ganz oben auf der Startseite.
  *
- * Er hat einen einzigen Zweck: dass Issa etwas SIEHT, ohne es zu suchen, und
+ * Er hat einen einzigen Zweck: dass Anna etwas SIEHT, ohne es zu suchen, und
  * es an Ort und Stelle erledigen kann. Eine Übersicht, die nur zählt und zum
  * Weiterklicken auffordert, wird zum Zähler, der wochenlang auf 3 steht.
  *
@@ -96,7 +96,7 @@ describe("Wartet auf dich", () => {
   });
 
   /*
-   * "Für die Aufgabe" ist die Entscheidung, die Issa meistens meint: er hat
+   * "Für die Aufgabe" ist die Entscheidung, die Anna meistens meint: er hat
    * einen Auftrag erteilt, nicht einen einzelnen Aufruf erlaubt. Sie führt
    * auf eine ANDERE Route — geht die verloren, klickt er weiter sechsmal, ohne
    * dass irgendwo ein Fehler erschiene.

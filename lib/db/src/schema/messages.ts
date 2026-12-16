@@ -9,7 +9,7 @@ import { conversations } from "./conversations";
  * zurueck.
  *
  * Im Chat lief das bisher nur als "[⚙ execute_command]" durch und war nach dem
- * Neuladen weg. Issa will sehen, was Lukas tatsaechlich getan hat — welchen
+ * Neuladen weg. Betreiber will sehen, was Lukas tatsaechlich getan hat — welchen
  * Befehl er abgesetzt hat, was er einen Subagenten gefragt hat und was der
  * geantwortet hat. Dafuer muss es die Seite ueberleben, also steht es an der
  * Nachricht.

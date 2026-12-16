@@ -12,7 +12,7 @@ import { isIP } from "node:net";
  * Verlaesslich ist nur, was die Infrastruktur selbst setzt:
  *   - Railways Edge setzt X-Real-IP auf die Adresse, die sich mit IHR
  *     verbunden hat (docs.railway.com, Public Networking / Specs).
- *   - Steht Cloudflare davor (lukas.issahareb.me), ist das eine
+ *   - Steht Cloudflare davor (z. B. lukas.beispiel.de), ist das eine
  *     Cloudflare-Adresse. Nur DANN zaehlt CF-Connecting-IP — und nur dann,
  *     weil ein direkter Aufruf der Railway-Domain diesen Kopf selbst
  *     erfinden koennte.

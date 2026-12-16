@@ -34,10 +34,10 @@ try {
     } }], logLevel: "silent" });
   const m = await import(join(dir, "test.mjs"));
 
-  assert.equal(m.relevantEnough("Nenne belegte Informationen zu TaxiBB Essen", "Issa betreibt ein Robotikprojekt und Cully Hill Boys."), false);
-  assert.equal(m.relevantEnough("Nenne belegte Informationen zu TaxiBB Essen", "Domain: taxibbessen.de"), true);
-  assert.equal(m.relevantEnough("TaxiBB Essen", "Robotik und Cully Hill Boys sind Projekte in Essen"), false);
-  assert.equal(m.relevantEnough("TaxiBB Essen", "TaxiBot ist ein anderes Projekt", 0.31), false);
+  assert.equal(m.relevantEnough("Nenne belegte Informationen zu MarktBB Köln", "Anna betreibt ein Robotikprojekt und Nordwind Crew."), false);
+  assert.equal(m.relevantEnough("Nenne belegte Informationen zu MarktBB Köln", "Domain: marktbbkoeln.de"), true);
+  assert.equal(m.relevantEnough("MarktBB Köln", "Robotik und Nordwind Crew sind Projekte in Essen"), false);
+  assert.equal(m.relevantEnough("MarktBB Köln", "MarktBot ist ein anderes Projekt", 0.31), false);
   assert.ok(m.boundedMemory(Array.from({ length: 20 }, () => ({ text: "a".repeat(5000) }))).length <= 6000);
   assert.match(m.boundedMemory([{ text: "a".repeat(5000) }]), /Auszug/);
 

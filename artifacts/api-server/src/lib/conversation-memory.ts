@@ -1,6 +1,7 @@
 import { db } from "@workspace/db";
 import { memoriesTable } from "@workspace/db";
 import { logger } from "./logger";
+import { betreiberName } from "./betreiber";
 
 /*
  * Der kanonische Chat-Verlauf liegt in der messages-Tabelle. Zusaetzlich wird
@@ -19,7 +20,7 @@ export type ConversationRole = "user" | "assistant";
  * Nachrichten, die nichts zu erinnern geben.
  *
  * Ein "?" oder ein "ok" ist Gespraechsfuehrung, kein Inhalt. Im Gedaechtnis
- * steht danach "Issa: ?" — das hilft bei keiner spaeteren Suche und schiebt
+ * steht danach "Betreiber: ?" — das hilft bei keiner spaeteren Suche und schiebt
  * echte Erinnerungen aus der Liste. Genau das war im Dashboard zu sehen.
  *
  * Bewusst eng gehalten: kurz ALLEIN reicht nicht als Grund. "Nein.", "Merge"
@@ -59,7 +60,7 @@ export async function rememberConversationMessage(
   // Lukas' eigene Antworten bleiben drin — die tragen immer Inhalt.
   if (role === "user" && !istErinnerungswert(text)) return;
   try {
-    const prefix = role === "user" ? "Issa" : "Lukas";
+    const prefix = role === "user" ? betreiberName() : "Lukas";
     await db.insert(memoriesTable).values({
       content: `${prefix}: ${text}`.slice(0, 4000),
       category: CONVERSATION_CATEGORY,

@@ -8,16 +8,17 @@
  * weitergehen.
  *
  * Zwei Dinge muessen dafuer stimmen, und beide sind hier geprueft:
- *   1. Aus der Frage wird der RICHTIGE Einstieg gebildet — "Hareb Digital"
+ *   1. Aus der Frage wird der RICHTIGE Einstieg gebildet — "Beispiel Studio"
  *      als ein Knoten, nicht "mein" oder "was".
- *   2. Der Lauf folgt Kanten in BEIDE Richtungen. "issa gruendete Hareb
- *      Digital" verbindet dieselben zwei Knoten wie "hareb_digital
- *      gegruendet_von issa" — wer nur ueber das Subjekt sucht, findet die
+ *   2. Der Lauf folgt Kanten in BEIDE Richtungen. "anna gruendete Beispiel
+ *      Studio" verbindet dieselben zwei Knoten wie "beispiel_studio
+ *      gegruendet_von anna" — wer nur ueber das Subjekt sucht, findet die
  *      halbe Nachbarschaft nicht.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+process.env.LUKAS_PROJEKTE ??= JSON.stringify([{ id: "marktbb", titel: "MarktBB Köln", domain: "marktbbkoeln.de", repository: "beispiel/Marktbbkoeln", aliases: ["marktbb", "markt bb", "marktbb köln", "markt bb köln", "marktbbkoeln", "marktbbkoeln.de", "www.marktbbkoeln.de", "beispiel/Marktbbkoeln", "github.com/beispiel/Marktbbkoeln"] }]);
 
 const dir = mkdtempSync(join(process.cwd(), ".graph-check-"));
 const out = join(dir, "graph.mjs");
@@ -64,15 +65,15 @@ const pruefe = (bedingung, text) => {
 };
 
 // ── 1. Einstieg aus der Frage ──────────────────────────────────────────────
-const frage = "Was weißt du über mein Unternehmen Hareb Digital?";
+const frage = "Was weißt du über mein Unternehmen Beispiel Studio?";
 const kandidaten = entitaetskandidaten(frage);
 
 pruefe(
-  kandidaten.includes("hareb_digital"),
-  'Die Wortfolge "Hareb Digital" muss als ein Knoten entstehen, nicht als zwei',
+  kandidaten.includes("beispiel_studio"),
+  'Die Wortfolge "Beispiel Studio" muss als ein Knoten entstehen, nicht als zwei',
 );
 pruefe(
-  kandidaten.indexOf("hareb_digital") < kandidaten.indexOf("hareb"),
+  kandidaten.indexOf("beispiel_studio") < kandidaten.indexOf("beispiel"),
   "Die laengere Wortfolge muss vor der kuerzeren stehen — sonst landet der Einstieg auf dem allgemeineren Knoten",
 );
 for (const wort of ["was", "mein", "über", "du"]) {
@@ -93,18 +94,18 @@ const claim = (id, subject, predicate, value, extra = {}) => ({
 });
 
 const claims = [
-  claim(1, "hareb_digital", "branche", "Marketing"),
+  claim(1, "beispiel_studio", "branche", "Marketing"),
   // Umgekehrte Richtung: der gesuchte Knoten steht hier im WERT.
-  claim(2, "issa", "gruendete", "Hareb Digital", { episodeId: 7 }),
-  // Zweiter Schritt: haengt an issa, nicht am Einstieg.
-  claim(3, "issa", "arbeitet_an", "StudyForge"),
+  claim(2, "anna", "gruendete", "Beispiel Studio", { episodeId: 7 }),
+  // Zweiter Schritt: haengt an anna, nicht am Einstieg.
+  claim(3, "anna", "arbeitet_an", "StudyForge"),
   // Nachbar des Nachbarn — darf bei Tiefe 2 NICHT mehr auftauchen.
   claim(4, "studyforge", "nutzt", "React"),
   // Voellig unbeteiligt.
   claim(5, "moltbook", "ist", "Plattform"),
 ];
 
-const tiefe1 = laufeGraph(["hareb_digital"], claims, 1, 24);
+const tiefe1 = laufeGraph(["beispiel_studio"], claims, 1, 24);
 const ids1 = tiefe1.kanten.map((k) => k.claim.id).sort();
 pruefe(
   JSON.stringify(ids1) === JSON.stringify([1, 2]),
@@ -112,21 +113,21 @@ pruefe(
 );
 pruefe(tiefe1.episodenIds.includes(7), "Die Episode der gefundenen Aussage muss mitkommen");
 
-const tiefe2 = laufeGraph(["hareb_digital"], claims, 2, 24);
+const tiefe2 = laufeGraph(["beispiel_studio"], claims, 2, 24);
 const ids2 = tiefe2.kanten.map((k) => k.claim.id).sort();
 pruefe(graphKontext(tiefe2.kanten.find(k => k.claim.id === 3), tiefe2) === undefined,
   "Andere Projekte desselben Eigentümers bekommen keinen künstlichen Projektbezug");
-const beschreibung = laufeGraph(["taxibb"], [
-  claim(301, "taxibb", "gehoert", "kunde_essen"),
-  claim(302, "kunde_essen", "ist", "taxiunternehmen"),
+const beschreibung = laufeGraph(["marktbb"], [
+  claim(301, "marktbb", "gehoert", "kunde_essen"),
+  claim(302, "kunde_essen", "ist", "marktbetreiber"),
 ]);
-pruefe(graphKontext(beschreibung.kanten.find(k => k.claim.id === 302), beschreibung)?.includes('taxibb → gehoert: "kunde_essen"'),
+pruefe(graphKontext(beschreibung.kanten.find(k => k.claim.id === 302), beschreibung)?.includes('marktbb → gehoert: "kunde_essen"'),
   "Klassifikation des Nachbarn behält die echte Verbindung zum Projekt");
 pruefe(graphKontext(beschreibung.kanten[0], beschreibung) === undefined,
   "Direkte Treffer brauchen keinen indirekten Kontext");
 pruefe(
   JSON.stringify(ids2) === JSON.stringify([1, 2, 3]),
-  `Schritt 2 muss ueber issa auch dessen Aussage holen, aber nicht weiter, war: ${JSON.stringify(ids2)}`,
+  `Schritt 2 muss ueber anna auch dessen Aussage holen, aber nicht weiter, war: ${JSON.stringify(ids2)}`,
 );
 pruefe(
   !ids2.includes(5),
@@ -146,22 +147,22 @@ pruefe(
 );
 
 // Existing subject/value variants must form one neighbourhood, without rewriting history.
-const taxi = laufeGraph(["taxibb"], [
-  claim(200, "taxi_bb", "domain", "taxibbessen.de"),
-  claim(201, "issa", "arbeitet_an", "Taxi BB Essen"),
-  claim(202, "issahareb/Taxibbessen", "branch", "main"),
-  claim(203, "taxibot", "nutzt", "React"),
+const taxi = laufeGraph(["marktbb"], [
+  claim(200, "markt_bb", "domain", "marktbbkoeln.de"),
+  claim(201, "anna", "arbeitet_an", "Markt BB Köln"),
+  claim(202, "beispiel/Marktbbkoeln", "branch", "main"),
+  claim(203, "marktbot", "nutzt", "React"),
 ], 1, 24);
-pruefe(JSON.stringify(taxi.kanten.map(k => k.claim.id)) === "[200,201,202]", "Projektaliase treffen beide Kantenrichtungen, TaxiBot bleibt getrennt");
-pruefe(entitaetskandidaten("Was ist bei https://taxibbessen.de los?")[0] === "taxibb", "Domain steigt am kanonischen Projekt ein");
+pruefe(JSON.stringify(taxi.kanten.map(k => k.claim.id)) === "[200,201,202]", "Projektaliase treffen beide Kantenrichtungen, MarktBot bleibt getrennt");
+pruefe(entitaetskandidaten("Was ist bei https://marktbbkoeln.de los?")[0] === "marktbb", "Domain steigt am kanonischen Projekt ein");
 
 // ── 3. Deckel ──────────────────────────────────────────────────────────────
-const viele = Array.from({ length: 100 }, (_, i) => claim(100 + i, "hareb_digital", "hat", "Ding" + i));
-const gedeckelt = laufeGraph(["hareb_digital"], viele, 2, 10);
+const viele = Array.from({ length: 100 }, (_, i) => claim(100 + i, "beispiel_studio", "hat", "Ding" + i));
+const gedeckelt = laufeGraph(["beispiel_studio"], viele, 2, 10);
 pruefe(gedeckelt.kanten.length === 10, "Der Deckel muss halten — sonst kippt der Kontext wieder um");
 
 // ── 4. Normalisierung passt zu memory-writer ───────────────────────────────
-pruefe(normEntitaet("  Hareb   Digital ") === "hareb_digital", "Normalisierung muss zu upsertClaim passen");
+pruefe(normEntitaet("  Beispiel   Studio ") === "beispiel_studio", "Normalisierung muss zu upsertClaim passen");
 
 rmSync(dir, { recursive: true, force: true });
 
@@ -170,5 +171,5 @@ if (fehler > 0) {
   process.exit(1);
 }
 console.log(
-  `OK — Graph-Gedächtnis: Einstieg trifft "hareb_digital", Lauf folgt beiden Richtungen, Fremdes bleibt draußen.`,
+  `OK — Graph-Gedächtnis: Einstieg trifft "beispiel_studio", Lauf folgt beiden Richtungen, Fremdes bleibt draußen.`,
 );

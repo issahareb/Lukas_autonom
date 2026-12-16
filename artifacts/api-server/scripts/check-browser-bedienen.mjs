@@ -55,7 +55,7 @@ export async function sshExec(befehl, _timeout, eingabe) {
           { nummer: 3, art: 'klicke', ok: true, info: 'geklickt: Anmelden' },
         ],
         felder: ['button Neues Projekt', 'input:text Suche'],
-        text: 'Willkommen zurück, Issa',
+        text: 'Willkommen zurück, Anna',
         bild: 'BILDSCHIRMFOTO-BASE64',
       }),
       stderr: '',
@@ -107,7 +107,7 @@ const ergebnis = await bedienePage(
     { art: "tippe", wahl: "input[type=password]", text: "{{PASSWORT}}" },
     { art: "klicke", wahl: "Anmelden" },
   ],
-  { BENUTZER: "issa@example.com", PASSWORT: GEHEIM },
+  { BENUTZER: "anna@example.com", PASSWORT: GEHEIM },
 );
 
 // ── 1. Es kommt etwas Brauchbares zurück ─────────────────────────────────

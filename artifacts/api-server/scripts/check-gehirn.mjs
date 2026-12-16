@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import express from "express";
 import { once } from "node:events";
+process.env.LUKAS_PROJEKTE ??= JSON.stringify([{ id: "marktbb", titel: "MarktBB Köln", domain: "marktbbkoeln.de", repository: "beispiel/Marktbbkoeln", aliases: ["marktbb", "markt bb", "marktbb köln", "markt bb köln", "marktbbkoeln", "marktbbkoeln.de", "www.marktbbkoeln.de", "beispiel/Marktbbkoeln", "github.com/beispiel/Marktbbkoeln"] }]);
 
 const dir = mkdtempSync(join(process.cwd(), ".gehirn-check-"));
 const out = join(dir, "gehirn.mjs");
@@ -48,7 +49,7 @@ const D = (s) => new Date(s);
 globalThis.__daten = {
   character: [{ traits: { confidence: 0.6, warmth: 0.4 }, selfImage: "Ich bin Lukas." }],
   memories: [
-    { id: 1, content: "Issa arbeitet mit Higgsfield an einem Video-Workflow.", category: "arbeit", importance: 9, tags: ["Higgsfield", "video"], createdAt: D("2026-08-01") },
+    { id: 1, content: "Anna arbeitet mit Higgsfield an einem Video-Workflow.", category: "arbeit", importance: 9, tags: ["Higgsfield", "video"], createdAt: D("2026-08-01") },
     { id: 2, content: "Nummer +49152... hat Adminrechte.", category: "regeln", importance: 10, tags: [], createdAt: D("2026-07-01") },
     { id: 3, content: "Der Video-Workflow nutzt feste Character-Referenzen.", category: "arbeit", importance: 8, tags: ["video", "character"], createdAt: D("2026-08-02") },
     { id: 4, content: "Character-Konsistenz wird über wiederkehrende Referenzansichten gehalten.", category: "arbeit", importance: 8, tags: ["character", "continuity"], createdAt: D("2026-08-03") },
@@ -122,11 +123,11 @@ const pruefe = (was, bedingung) => {
   }
 };
 
-globalThis.__daten.memories.push({ id: 90, content: "Taxi BB hat ein Kontaktformular.", category: "arbeit", importance: 8, tags: ["taxibbessen.de"], createdAt: new Date() });
-globalThis.__daten.claims.push({ ...globalThis.__daten.claims[0], id: 91, subject: "TaxiBB", value: "issahareb/Taxibbessen", episodeId: null });
+globalThis.__daten.memories.push({ id: 90, content: "Markt BB hat ein Kontaktformular.", category: "arbeit", importance: 8, tags: ["marktbbkoeln.de"], createdAt: new Date() });
+globalThis.__daten.claims.push({ ...globalThis.__daten.claims[0], id: 91, subject: "MarktBB", value: "beispiel/Marktbbkoeln", episodeId: null });
 const g = await baueGehirn();
-pruefe("TaxiBB hat einen gemeinsamen Projektknoten", g.knoten.filter(k => k.daten.projekt === "taxibb").length === 1);
-pruefe("Erinnerung hängt am TaxiBB-Projekt", g.kanten.some(k => k.von === "erinnerung/90" && k.nach === "subjekt/taxibb"));
+pruefe("MarktBB hat einen gemeinsamen Projektknoten", g.knoten.filter(k => k.daten.projekt === "marktbb").length === 1);
+pruefe("Erinnerung hängt am MarktBB-Projekt", g.kanten.some(k => k.von === "erinnerung/90" && k.nach === "subjekt/marktbb"));
 const nach = new Map(g.knoten.map((k) => [k.id, k]));
 
 // Der echte HTTP-Handler muss auch den Teil nach Zeichen 600 ausliefern.
@@ -137,7 +138,7 @@ const exports = [...new Set([...routeSource.matchAll(/import\s*\{([^}]+)\}\s*fro
   .filter((m) => !["express", "zod"].includes(m[2]))
   .flatMap((m) => m[1].split(",").map((name) => name.trim()).filter(Boolean)))];
 const fake = exports.map((name) => `export const ${name} = ${name === "baueGehirn" ? "async () => globalThis.__brainHttpFixture" : name === "logger" ? "{ error() {} }" : "() => {}"};`).join("\n");
-const langerText = "Cully Hill Boys: feste Referenzen und räumliche Anker. ".repeat(40) + "VOLLSTÄNDIGES ENDE";
+const langerText = "Nordwind Crew: feste Referenzen und räumliche Anker. ".repeat(40) + "VOLLSTÄNDIGES ENDE";
 globalThis.__brainHttpFixture = { ...g, knoten: [{ ...g.knoten[0], text: langerText }] };
 let server;
 try {
@@ -170,8 +171,8 @@ pruefe("Themen-PDF beginnt mit einer gültigen PDF-Signatur", pdfExport.pdf.suba
 pruefe("Themen-PDF ist nicht leer", pdfExport.pdf.length > 1000);
 pruefe("Themen-PDF enthält verbundene Einträge", pdfExport.knoten >= 3 && pdfExport.kanten >= 2);
 const pdfText = pdfExport.pdf.toString("latin1");
-pruefe("Themen-PDF enthält den vollständigen Erinnerungstext", pdfText.includes("Issa arbeitet mit Higgsfield an einem Video-Workflow."));
-pruefe("Themen-PDF enthält alle direkt am Thema gespeicherten Inhalte", pdfText.includes("Issa arbeitet mit Higgsfield an einem Video-Workflow."));
+pruefe("Themen-PDF enthält den vollständigen Erinnerungstext", pdfText.includes("Anna arbeitet mit Higgsfield an einem Video-Workflow."));
+pruefe("Themen-PDF enthält alle direkt am Thema gespeicherten Inhalte", pdfText.includes("Anna arbeitet mit Higgsfield an einem Video-Workflow."));
 pruefe("Themen-PDF springt nicht über generische Tags in fremde Erinnerungen", !pdfText.includes("Continuity-Notiz liegt mehr als zwei Kanten vom Higgsfield-Thema entfernt."));
 pruefe("Themen-PDF springt nicht über Kategorien in fremde Erinnerungen", !pdfText.includes("Nummer +49152... hat Adminrechte."));
 pruefe("Themen-PDF listet die direkten Verbindungen eines enthaltenen Eintrags als Kontext", pdfText.includes("Direkte Verbindungen dieses Eintrags:"));

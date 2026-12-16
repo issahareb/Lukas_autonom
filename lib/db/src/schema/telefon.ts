@@ -6,11 +6,11 @@ import { z } from "zod";
  * Wer mit Lukas telefonieren darf.
  *
  * Ein Telefonanschluss ist offen: jede Nummer der Welt kann waehlen. Ohne
- * Liste bekaeme also jeder Fehlanrufer Issas privaten Agenten samt Gedaechtnis
+ * Liste bekaeme also jeder Fehlanrufer Betreibers privaten Agenten samt Gedaechtnis
  * ans Ohr. Deshalb entscheidet die Nummer des Anrufers, WELCHEN Lukas er
  * bekommt — nicht ob ueberhaupt jemand rangeht.
  *
- * In der Datenbank und nicht in einer Umgebungsvariablen, weil Issa Nummern im
+ * In der Datenbank und nicht in einer Umgebungsvariablen, weil Betreiber Nummern im
  * Dashboard pflegen koennen soll, ohne neu zu deployen.
  */
 export const telefonNummern = pgTable(

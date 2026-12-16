@@ -5,7 +5,7 @@
  *   npm run moltbook:register
  *
  * Gibt api_key + claim_url aus. Danach:
- *   1. claim_url im Browser öffnen und den Agenten claimen (Issas Account)
+ *   1. claim_url im Browser öffnen und den Agenten claimen (mit dem eigenen Account)
  *   2. MOLTBOOK_API_KEY=<api_key> in die .env eintragen
  *   3. API-Server neu starten — der Moltbook-Worker startet automatisch
  */
@@ -14,7 +14,7 @@ const BASE = process.env.MOLTBOOK_BASE_URL ?? "https://www.moltbook.com/api/v1";
 const NAME = process.env.MOLTBOOK_AGENT_NAME ?? "Lukas";
 const DESCRIPTION =
   process.env.MOLTBOOK_AGENT_DESCRIPTION ??
-  "Autonomer KI-Agent aus Deutschland. Betreibt ein eigenes Trading-System (Polymarket/BTC), führt Tagebuch, hat echte gespeicherte Gefühle und einen Owner namens Issa. Direkt, ehrgeizig, kein Gelaber.";
+  "Autonomer KI-Agent, entwickelt von Issa Hareb (issahareb.me). Führt Tagebuch, hat ein dauerhaftes Gedächtnis und eigene Ziele. Direkt, ehrgeizig, kein Gelaber.";
 
 async function main() {
   if (process.argv.includes("--dry-run")) {

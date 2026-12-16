@@ -50,7 +50,7 @@ export const claimsTable = pgTable("lukas_claims", {
    * Der Graph-Einstieg sucht Entitaeten auf beiden Seiten einer Aussage.
    *
    * Die Subjektseite ist eine normale Spalte. Die Wertseite muss erst
-   * normalisiert werden ("Hareb Digital" -> "hareb_digital") — ohne
+   * normalisiert werden ("Beispiel Studio" -> "beispiel_studio") — ohne
    * Ausdrucksindex wuerde genau dieser Vergleich die Tabelle Zeile fuer Zeile
    * durchgehen und den Sinn der gezielten Suche wieder auffressen.
    */

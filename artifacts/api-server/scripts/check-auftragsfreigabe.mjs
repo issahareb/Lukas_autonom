@@ -1,7 +1,7 @@
 /*
  * Prueft die Auftragsfreigabe — und vor allem ihre Grenzen.
  *
- * DER ANLASS: Issa beauftragt einen Film aus sechs Clips. Jeder einzelne
+ * DER ANLASS: Anna beauftragt einen Film aus sechs Clips. Jeder einzelne
  * Werkzeugaufruf legte eine eigene Anfrage im Dashboard an. Sechs Klicks fuer
  * eine Entscheidung, die er einmal getroffen hat — und nach dem dritten klickt
  * niemand mehr sorgfaeltig, sondern nur noch schnell. Eine Freigabe, die man
@@ -157,7 +157,7 @@ delete process.env.LUKAS_HOST_APPROVAL;
 
 // ── 3. Ohne Unterhaltung greift sie nie ───────────────────────────────────
 /*
- * Der autonome Lauf hat keine conversationId. Eine Freigabe, die Issa im Chat
+ * Der autonome Lauf hat keine conversationId. Eine Freigabe, die Anna im Chat
  * erteilt hat, darf dort nichts decken — sonst arbeitet nachts um drei etwas
  * mit einer Erlaubnis, die für ein Gespräch am Nachmittag gedacht war.
  */
@@ -218,7 +218,7 @@ globalThis.__zeilen = [auftrag({ geltung: "einmal", argumentsHash: "passt-nicht"
 /*
  * Vorher war email_send das einzige Werkzeug, bei dem "ja, mach" im Chat die
  * Dashboard-Freigabe ersetzt. Für einen Auftrag wie "generier sechs Clips"
- * ist genau das die passende Form: Issas eigener, unveränderter Text.
+ * ist genau das die passende Form: Annas eigener, unveränderter Text.
  */
 globalThis.__zeilen = [
   auftrag({ status: "pending", geltung: "einmal", verbleibend: 0, argumentsHash: null }),
@@ -230,7 +230,7 @@ globalThis.__zeilen = [
   pruefe("beim ersten Mal wird gefragt", erst.allow === false && erst.approvalId);
 
   const dann = await checkPolicy(WZ, { prompt: "Clip 1" }, 7, "Ja, mach");
-  pruefe("Issas 'Ja, mach' im Chat gibt frei", dann.allow === true);
+  pruefe("Annas 'Ja, mach' im Chat gibt frei", dann.allow === true);
 
   const zeile = globalThis.__zeilen[0];
   pruefe("und daraus wird eine AUFTRAGSfreigabe", zeile.geltung === "auftrag");
@@ -252,7 +252,7 @@ globalThis.__zeilen = [];
 // ── 10. Bei E-Mail bleibt "ja, schick ab" eine EINZELfreigabe ───────────
 /*
  * Der Unterschied, den check-consent.mjs beim ersten Anlauf gefangen hat:
- * "Ja, schick ab" meint DEN Entwurf, den Issa gerade gelesen hat — nicht jede
+ * "Ja, schick ab" meint DEN Entwurf, den Anna gerade gelesen hat — nicht jede
  * Mail der nächsten halben Stunde. Eine Mail ist weg, sobald sie weg ist, und
  * sie landet bei einem Dritten; ein Clip kostet Credits und liegt danach in
  * seinem eigenen Konto.
@@ -268,7 +268,7 @@ globalThis.__zeilen = [];
     7,
     "Ja, schick ab",
   );
-  pruefe("Issas 'Ja, schick ab' gibt sie frei", dann.allow === true);
+  pruefe("Annas 'Ja, schick ab' gibt sie frei", dann.allow === true);
   pruefe(
     "aber daraus wird KEINE Auftragsfreigabe",
     globalThis.__zeilen[0].geltung === "einmal",

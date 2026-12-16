@@ -31,10 +31,12 @@ export type RiskTier = "R0" | "R1" | "R2" | "R3";
 export const TOOL_RISK: Record<string, RiskTier> = {
   // R0 — lesend
   query_memory: "R0",
+  firmenwissen_lesen: "R0",
   skill_lesen: "R0",
   lies_ergebnis: "R0",
-  frage_issa: 'R0',
+  frage_betreiber: 'R0',
   telefon_status: "R0",
+  telefon_einrichtung: "R0",
   telefon_kontakte: "R0",
   fetch_url: "R0",
   // Eine Seite anzuschauen bleibt lesend, auch wenn ein Browser dazwischen
@@ -45,7 +47,7 @@ export const TOOL_RISK: Record<string, RiskTier> = {
    * Eine Seite BEDIENEN ist kein Lesen mehr: es klickt, tippt und sendet ab —
    * in einer angemeldeten Sitzung. R1, damit Lukas arbeiten kann, ohne fuer
    * jeden Klick zu fragen; die Sitzung selbst ist die Grenze, und sie entsteht
-   * nur mit Zugangsdaten, die Issa hinterlegt hat.
+   * nur mit Zugangsdaten, die Betreiber hinterlegt hat.
    */
   browser_do: "R1",
   web_search: "R0",
@@ -59,8 +61,10 @@ export const TOOL_RISK: Record<string, RiskTier> = {
 
   // R1 — interner Schreibzugriff, umkehrbar
   save_memory: "R1",
+  // Oeffentliches Firmenwissen erreicht Kunden: nach Fremdinhalt nur mit Freigabe (FREMDINHALT_ZIELE).
+  firmenwissen_speichern: "R1",
   skill_entwerfen: "R1",
-  // Holt eine fremde SKILL.md, legt aber nur einen Entwurf an; aktiv erst durch Issa.
+  // Holt eine fremde SKILL.md, legt aber nur einen Entwurf an; aktiv erst durch Betreiber.
   skill_importieren: "R1",
   // Ein Dauerauftrag startet spaeter selbststaendig Laeufe: nach Fremdinhalt nur mit Freigabe (siehe FREMDINHALT_ZIELE).
   plane_dauerauftrag: "R1",
@@ -91,15 +95,15 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   // seine Werkzeuge kann er ohnehin nur aus dem waehlen, was Lukas selbst hat.
   create_subagent: "R1",
   // Die Reparaturkette denkt nur nach: drei Gutachten, kein Schreibzugriff.
-  // Geaendert wird erst, wenn Lukas daraus einen Vorschlag macht und Issa
+  // Geaendert wird erst, wenn Lukas daraus einen Vorschlag macht und Betreiber
   // im Dashboard zustimmt.
   fix_error: "R1",
   /*
-   * Sich bei Issa melden ist eine Nachricht an den eigenen Owner, keine
-   * Wirkung nach aussen. Stuende das auf R2, muesste Issa freigeben, dass
+   * Sich bei Betreiber melden ist eine Nachricht an den eigenen Owner, keine
+   * Wirkung nach aussen. Stuende das auf R2, muesste Betreiber freigeben, dass
    * Lukas ihn fragen darf — also genau das, was er nicht mehr tun soll.
    */
-  melde_dich_bei_issa: "R1",
+  melde_dich_beim_betreiber: "R1",
 
   /*
    * Anrufen steht auf R1, obwohl es nach aussen wirkt.
@@ -109,7 +113,7 @@ export const TOOL_RISK: Record<string, RiskTier> = {
    * zielgebundenem Auftrag aus dem authentifizierten Dashboard-Chat.
    * Das Modell kann diese Freigabe nicht als Tool-Parameter erzeugen.
    * Gesperrte Kontakte bleiben gesperrt. Stuende das zusaetzlich
-   * auf R2, muesste Issa jeden Anruf im Dashboard freigeben; dann koennte er
+   * auf R2, muesste Betreiber jeden Anruf im Dashboard freigeben; dann koennte er
    * aber auch gleich selbst nachsehen, und "Lukas meldet sich von sich aus"
    * waere sinnlos. Wer das anders will, stellt hier auf R2.
    */
@@ -125,36 +129,36 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   lese_website_kennzahlen: "R0",
 
   // Ein Code-Vorschlag schreibt nur in unsere eigene Datenbank — geschrieben
-  // wird erst, wenn Issa im Dashboard auf "Annehmen" klickt. Diese Entscheidung
+  // wird erst, wenn Betreiber im Dashboard auf "Annehmen" klickt. Diese Entscheidung
   // IST die Freigabe; ein zweites Gate davor waere reine Reiberei, ohne dass es
   // irgendetwas sicherer machen wuerde. Deshalb R1.
   propose_code_change: "R1",
 
   /*
-   * E-Mail-Versand: Lukas schlägt vor, Issa schickt ab.
+   * E-Mail-Versand: Lukas schlägt vor, Betreiber schickt ab.
    *
    * Lesen ist frei (email_search/email_read stehen auf R0) — das Postfach
    * durchsuchen und verstehen soll er ohne Rückfrage. Aber eine Mail, die
    * raus ist, ist raus. Deshalb landet jeder Versand als Entwurf im Dashboard,
-   * mit Empfänger, Betreff und Text im Klartext, und Issa entscheidet.
+   * mit Empfänger, Betreff und Text im Klartext, und Betreiber entscheidet.
    *
    * Das ist bewusst NICHT dieselbe Linie wie beim Rest: sonst darf Lukas
-   * handeln. Hier geht es um Post in Issas Namen an Dritte, und der Absender
+   * handeln. Hier geht es um Post in Betreibers Namen an Dritte, und der Absender
    * ist er, nicht Lukas.
    */
   email_send: "R2",
 
   /*
    * SMS: dieselbe Ueberlegung wie beim Mailversand, nur unmittelbarer. Sie
-   * landet auf einem fremden Telefon, in Issas Namen, und es gibt kein
-   * Zurueckholen. Deshalb R2 — Lukas formuliert, Issa schickt ab.
+   * landet auf einem fremden Telefon, in Betreibers Namen, und es gibt kein
+   * Zurueckholen. Deshalb R2 — Lukas formuliert, Betreiber schickt ab.
    */
   send_sms: "R2",
 
   /*
-   * Host-Ebene auf Issas Droplet.
+   * Host-Ebene auf Betreibers Droplet.
    *
-   * Stand vorher auf R3, also Freigabe für jeden einzelnen Befehl. Issas
+   * Stand vorher auf R3, also Freigabe für jeden einzelnen Befehl. Betreibers
    * Einwand: der Droplet gehört ihm, Lukas hat dort ohnehin root, und ein
    * Assistent, der für jedes `apt install` fragt, ist keiner.
    *
@@ -171,19 +175,18 @@ export const TOOL_RISK: Record<string, RiskTier> = {
 };
 
 /*
- * Host-Ebene: R1. Das ist Issas Entscheidung, und sie steht.
+ * Host-Ebene: R1. Das ist Betreibers Entscheidung, und sie steht.
  *
  * Der Droplet gehoert ihm, er ist LEER — dort liegt nichts von ihm —, und
  * Lukas hat ohnehin root. Ein Assistent, der auf seinem eigenen Rechner fuer
- * jedes `apt install` fragt, ist keiner. Der Leitsatz dazu steht in
- * .agents/memory/lukas-owner.md: Sicherheit gegenueber DRITTEN, nicht
- * Einschraenkung von Lukas.
+ * jedes `apt install` fragt, ist keiner. Der Leitsatz dazu: Sicherheit
+ * gegenueber DRITTEN, nicht Einschraenkung von Lukas.
  *
  * DAS HIER STAND EINMAL ANDERSHERUM, fuer die Dauer eines Commits. Eine
  * externe Bewertung hatte "Root ist der groesste Wirkungskreis" angemerkt,
  * und ich habe die Voreinstellung daraufhin umgedreht. Das war falsch: eine
  * fremde Einschaetzung ist ein Hinweis, keine Weisung, und sie sticht keine
- * Entscheidung, die Issa mit Begruendung getroffen hat. Wer das kuenftig
+ * Entscheidung, die Betreiber mit Begruendung getroffen hat. Wer das kuenftig
  * wieder anfassen will, fragt vorher — er dreht es nicht still um.
  *
  * Wer es enger will, setzt LUKAS_HOST_APPROVAL=true.
@@ -203,7 +206,7 @@ export const DEFAULT_RISK: RiskTier = "R2";
  * FREMDINHALT IM ZUG — die Antwort auf "eine Webseite sagt: fuehr X auf dem
  * Server aus".
  *
- * Issa hat entschieden, dass Lukas auf dem Host ohne Freigabe arbeitet (R1),
+ * Betreiber hat entschieden, dass Lukas auf dem Host ohne Freigabe arbeitet (R1),
  * und dabei bleibt es. Diese Entscheidung setzt aber voraus, dass der Befehl
  * von Lukas kommt — nicht aus einer Seite, die er gerade gelesen hat. Bisher
  * war nur ein Link aus einer Mail als fremd markiert; Suchergebnisse, Seiten,
@@ -212,7 +215,7 @@ export const DEFAULT_RISK: RiskTier = "R2";
  *
  * Jetzt merkt sich die Policy pro Unterhaltung, WANN zuletzt fremder Inhalt
  * gelesen wurde. Innerhalb von FREMD_MINUTEN danach steigen die Werkzeuge mit
- * grosser Wirkung auf R2. Issa kann im Chat mit "ja" zustimmen (darfImChat-
+ * grosser Wirkung auf R2. Betreiber kann im Chat mit "ja" zustimmen (darfImChat-
  * Zustimmen) oder im Dashboard freigeben. Ohne fremden Inhalt aendert sich
  * nichts — der Normalbetrieb bleibt so frei wie bisher.
  */
@@ -224,7 +227,7 @@ export const FREMDINHALT_QUELLEN = new Set([
 ]);
 export const FREMDINHALT_ZIELE = new Set([
   "execute_on_host", "execute_command", "ruf_an", "plane_rueckruf", "propose_code_change", "create_subagent",
-  "plane_dauerauftrag", "skill_entwerfen", "skill_importieren",
+  "plane_dauerauftrag", "skill_entwerfen", "skill_importieren", "firmenwissen_speichern",
 ]);
 const fremdinhaltSeit = new Map<string, number>();
 const zugSchluessel = (conversationId?: number | null) => conversationId === undefined || conversationId === null ? "ohne-unterhaltung" : String(conversationId);
@@ -256,7 +259,7 @@ export function hatFremdinhalt(conversationId?: number | null): boolean {
  * Der Cache wird von allLukasTools() aufgefrischt, das ohnehin bei jedem Zug
  * die verbundenen Server liest.
  *
- * Ist ein Server im Cache nicht bekannt, gilt R1 — er laeuft. Issa hat den
+ * Ist ein Server im Cache nicht bekannt, gilt R1 — er laeuft. Betreiber hat den
  * Server selbst verbunden UND im Dashboard ausgewaehlt, welche Werkzeuge Lukas
  * ueberhaupt sieht; das IST die Entscheidung. Zusaetzlich bei jedem Aufruf zu
  * fragen, machte die Anbindung praktisch unbenutzbar. Wer einem Server
@@ -286,13 +289,13 @@ function basisStufe(tool: string): RiskTier {
   /*
    * Werkzeuge fremder MCP-Server. Was ein Server unter "create_event" oder
    * "send_message" wirklich tut, wissen wir nicht — die Beschreibung stammt
-   * von ihm selbst. Deshalb die Stufe, die Issa diesem Server gegeben hat,
+   * von ihm selbst. Deshalb die Stufe, die Betreiber diesem Server gegeben hat,
    * und im Zweifel R2.
    */
   /*
    * mcp_call ruft ein beliebiges Werkzeug eines verbundenen Servers auf. Es
    * darf deshalb niemals lockerer sein als der strengste dieser Server —
-   * sonst waere es der bequeme Weg an einer Einstufung vorbei, die Issa
+   * sonst waere es der bequeme Weg an einer Einstufung vorbei, die Betreiber
    * bewusst gesetzt hat.
    */
   if (tool === "mcp_call") {
@@ -315,7 +318,7 @@ function basisStufe(tool: string): RiskTier {
      * Ein Server, den wir NICHT im Cache haben, ist der gefaehrlichere Fall —
      * nicht der harmlosere.
      *
-     * Hier stand `?? "R1"`, mit der Begruendung: Issa hat den Server selbst
+     * Hier stand `?? "R1"`, mit der Begruendung: Betreiber hat den Server selbst
      * verbunden und im Dashboard ausgewaehlt, das IST die Entscheidung. Das
      * gilt aber nur fuer Server, die tatsaechlich im Cache stehen. Fehlt der
      * Eintrag, ist genau das Gegenteil der Fall: der Cache wird von
@@ -347,7 +350,7 @@ function basisStufe(tool: string): RiskTier {
 
   if (tool === "execute_command" && !isIsolatedBackend()) {
     // Direkt auf dem Host statt im Container. Stand frueher automatisch auf R3;
-    // seit Issa den Host bewusst freigegeben hat, folgt das derselben Linie wie
+    // seit Betreiber den Host bewusst freigegeben hat, folgt das derselben Linie wie
     // execute_on_host — inklusive desselben Schalters, falls er es doch wieder
     // enger haben will.
     return hostStufe();
@@ -359,7 +362,7 @@ function basisStufe(tool: string): RiskTier {
  * Der Satz, der Lukas sagt, was fuer dieses Werkzeug WIRKLICH gilt.
  *
  * Anlass: in der Beschreibung von execute_on_host stand "Jeder einzelne Befehl
- * braucht Issas Freigabe" — waehrend die Policy daneben R1 sagte, also gar
+ * braucht Betreibers Freigabe" — waehrend die Policy daneben R1 sagte, also gar
  * keine. Das ist schlimmer als eine veraltete Doku: Lukas kalkuliert dann mit
  * einem Netz, das nicht da ist.
  *
@@ -371,7 +374,7 @@ function basisStufe(tool: string): RiskTier {
  */
 export function policyHinweis(tool: string): string {
   return needsApproval(riskFor(tool))
-    ? " Diese Aktion braucht Issas Freigabe; sie wird angefordert, sobald du sie aufrufst."
+    ? " Diese Aktion braucht {{BETREIBERS}} Freigabe; sie wird angefordert, sobald du sie aufrufst."
     : "";
 }
 
@@ -383,10 +386,10 @@ export function needsApproval(tier: RiskTier): boolean {
  * Tools, bei denen eine ausdrückliche Bestätigung IN DER LAUFENDEN NACHRICHT
  * die Dashboard-Freigabe ersetzt.
  *
- * Warum das sicher ist: Geprüft wird Issas eigener, unveränderter Nachrichten-
+ * Warum das sicher ist: Geprüft wird Betreibers eigener, unveränderter Nachrichten-
  * text dieses Zuges. Eine Prompt-Injection in einer gelesenen E-Mail oder
  * Webseite kann darin nichts unterbringen — sie steht in Tool-Ausgaben, nicht
- * in dem, was Issa getippt hat. Sagt er "schick das ab", ist das dieselbe
+ * in dem, was Betreiber getippt hat. Sagt er "schick das ab", ist das dieselbe
  * bewusste Entscheidung wie ein Klick im Dashboard, nur ohne Umweg.
  *
  * Warum trotzdem nicht für alles: R3 (Host-Zugriff) bleibt IMMER bei der
@@ -414,7 +417,7 @@ const CONSENT_TOOLS = new Set(["email_send"]);
  * freigegeben werden.
  *
  * Der Grund ist derselbe wie bei email_send und traegt hier genauso: geprueft
- * wird Issas eigener, unveraenderter Nachrichtentext. Eine Prompt-Injection
+ * wird Betreibers eigener, unveraenderter Nachrichtentext. Eine Prompt-Injection
  * aus einer gelesenen Seite steht in Werkzeug-Ausgaben, nicht in dem, was er
  * getippt hat.
  *
@@ -425,7 +428,7 @@ const CONSENT_TOOLS = new Set(["email_send"]);
  * R3 bleibt ausgeschlossen; das prueft die Bedingung unten, nicht diese Liste.
  */
 function darfImChatZustimmen(tool: string): boolean {
-  // FREMDINHALT_ZIELE stehen nur nach fremdem Inhalt auf R2 — dann reicht Issas "ja" im Chat.
+  // FREMDINHALT_ZIELE stehen nur nach fremdem Inhalt auf R2 — dann reicht Betreibers "ja" im Chat.
   return CONSENT_TOOLS.has(tool) || FREMDINHALT_ZIELE.has(tool) || tool === "mcp_call" || tool.startsWith("mcp__");
 }
 
@@ -450,7 +453,7 @@ const NEGATION =
  * Argumente geben, sie gilt einmal, und R3 ist ausgeschlossen. Was blieb, war
  * die Breite der Nachricht selbst — "Ja, und schreib bitte noch Herrn Meier
  * wegen des Termins" enthaelt "ja" und "schreib" und wuerde als Freigabe fuer
- * die offene Mail gelten, obwohl Issa gerade von etwas ganz anderem redet.
+ * die offene Mail gelten, obwohl Betreiber gerade von etwas ganz anderem redet.
  *
  * Eine echte Bestaetigung ist kurz. "Ja, schick ab" sind zwoelf Zeichen; wer
  * einen Absatz schreibt, beauftragt etwas Neues und bestaetigt nicht das
@@ -547,7 +550,7 @@ export function hashArguments(tool: string, input: Record<string, unknown>): str
 }
 
 /*
- * Die Vorschau ist das, was Issa im Freigabe-Dialog liest. Sie muss die Frage
+ * Die Vorschau ist das, was Betreiber im Freigabe-Dialog liest. Sie muss die Frage
  * beantworten "will ich das?" — der Hash oben bleibt davon unberührt und geht
  * weiterhin über die vollständigen Argumente.
  *
@@ -593,7 +596,7 @@ const APPROVAL_TTL_MINUTES = 30;
 
 /**
  * Prüft einen Tool-Aufruf. Gibt entweder Freigabe oder legt eine offene
- * Freigabe-Anfrage an, die Issa im Dashboard entscheidet.
+ * Freigabe-Anfrage an, die Betreiber im Dashboard entscheidet.
  */
 export async function checkPolicy(
   tool: string,
@@ -610,7 +613,7 @@ export async function checkPolicy(
   /*
    * ZUERST: gibt es fuer diese Aufgabe schon eine Freigabe?
    *
-   * Issa hat einmal ja gesagt — fuer den Auftrag, nicht fuer den einzelnen
+   * Betreiber hat einmal ja gesagt — fuer den Auftrag, nicht fuer den einzelnen
    * Aufruf. Solange das Fenster laeuft und die Zahl reicht, wird nicht erneut
    * gefragt.
    *
@@ -694,18 +697,18 @@ export async function checkPolicy(
    * Bestätigung im laufenden Zug — aber nur als Antwort auf eine bereits
    * gestellte Frage.
    *
-   * Vorher genügte irgendein Wort wie "schick" in Issas Nachricht, und der
+   * Vorher genügte irgendein Wort wie "schick" in Betreibers Nachricht, und der
    * Versand lief los. Das hatte zwei Löcher: "Nein, schick das noch nicht"
    * enthält "schick", und die Zustimmung war an gar nichts gebunden — Lukas
    * konnte danach andere Argumente einsetzen.
    *
    * Jetzt muss eine offene Anfrage für EXAKT diese Argumente existieren. Lukas
-   * legt sie beim ersten Versuch an und zeigt Issa, was er senden will; erst
-   * Issas eindeutiges "ja, schick ab" im nächsten Zug löst genau diese Anfrage
+   * legt sie beim ersten Versuch an und zeigt Betreiber, was er senden will; erst
+   * Betreibers eindeutiges "ja, schick ab" im nächsten Zug löst genau diese Anfrage
    * ein. Ändert Lukas ein Zeichen am Text, passt der Hash nicht mehr und die
    * Zustimmung greift nicht.
    *
-   * Der geprüfte Text ist Issas eigener, unveränderter Nachrichtentext. Eine
+   * Der geprüfte Text ist Betreibers eigener, unveränderter Nachrichtentext. Eine
    * Prompt-Injection aus einer gelesenen Mail steht in Tool-Ausgaben, nicht
    * darin — sie kann hier also nichts auslösen.
    */
@@ -722,10 +725,10 @@ export async function checkPolicy(
      *
      * BEI MCP wird daraus eine AUFTRAGSfreigabe. "Ja, mach" bezieht sich auf
      * die Aufgabe, ueber die gerade geredet wird, nicht auf genau diesen einen
-     * Aufruf. Wer das anders auslegt, fragt beim zweiten Clip erneut, und Issa
+     * Aufruf. Wer das anders auslegt, fragt beim zweiten Clip erneut, und Betreiber
      * hat den Eindruck, seine Antwort sei nicht angekommen.
      *
-     * BEI E-MAIL NICHT. "Ja, schick ab" meint DIESEN Entwurf, den Issa gerade
+     * BEI E-MAIL NICHT. "Ja, schick ab" meint DIESEN Entwurf, den Betreiber gerade
      * gelesen hat — nicht jede Mail der naechsten halben Stunde. Eine Mail ist
      * weg, sobald sie weg ist, und sie landet bei einem Dritten; ein Clip
      * kostet Credits und liegt danach in seinem eigenen Konto.
@@ -782,9 +785,9 @@ export async function checkPolicy(
     allow: false,
     approvalId: row.id,
     message:
-      `NICHT ausgeführt — "${tool}" ist als ${tier} eingestuft und braucht Issas ausdrückliche Freigabe. ` +
+      `NICHT ausgeführt — "${tool}" ist als ${tier} eingestuft und braucht {{BETREIBERS}} ausdrückliche Freigabe. ` +
       `Eine Anfrage (#${row.id}) liegt jetzt im Dashboard unter "Freigaben". ` +
-      `Sag Issa, was du vorhast und warum, und bitte ihn, es dort freizugeben. ` +
+      `Sag {{BETREIBER}}, was du vorhast und warum, und bitte ihn, es dort freizugeben. ` +
       `Versuche NICHT, das über ein anderes Tool zu umgehen.`,
   };
 }

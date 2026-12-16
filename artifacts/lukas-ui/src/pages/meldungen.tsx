@@ -28,10 +28,10 @@ function authHeaders(): Record<string, string> {
 }
 
 /*
- * Was Lukas von Issa braucht.
+ * Was Lukas vom Betreiber braucht.
  *
  * Bewusst eine eigene Seite und kein Chat-Verlauf: eine Meldung hat einen
- * Zustand. Sie ist OFFEN, bis Issa geantwortet hat — und genau das soll man
+ * Zustand. Sie ist OFFEN, bis der Betreiber geantwortet hat — und genau das soll man
  * sehen, ohne zu suchen. Im Chat ginge sie zwischen den Nachrichten unter.
  *
  * Die Antwort ist Pflicht und nicht Zierde: sie geht an Lukas zurueck und ist
@@ -63,7 +63,7 @@ export default function Meldungen() {
   }, [laden]);
 
   const antworten = async (id: number, erledigen = false) => {
-    const antwort = erledigen ? "Von Issa als erledigt bestätigt." : (entwuerfe[id] ?? "").trim();
+    const antwort = erledigen ? "Als erledigt bestätigt." : (entwuerfe[id] ?? "").trim();
     if (!antwort) return;
     setSendet(id);
     try {

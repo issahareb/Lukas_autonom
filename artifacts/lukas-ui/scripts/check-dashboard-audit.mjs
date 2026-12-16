@@ -52,9 +52,11 @@ async function fixture(viewport,fail=[]){
     else if(path==='/api/lukas/gehirn')data={stand:stamp,zahlen:{},knoten:[],kanten:[]};
     else if(path==='/api/lukas/kennzahlen')data={reihe:[],auffaelligkeiten:[],jetzt:{freigabenOffen:0,meldungenOffen:0},schlechtesteWerkzeuge:[]};
     else if(path==='/api/lukas/verbrauch')data={stand:stamp,tageswerte:[],modelle:[],liveModelle:[],guthaben:null};
-    else if(path==='/api/lukas/websites/analytics')data={site:'hareb.digital',days:7,fetchedAt:stamp,summary:{active:0,sessions:0,views:0,seconds:0,depth:0},pages:[],clicks:[],sections:[],scroll:[],forms:[],devices:[],referrers:[],exits:[],recent:[]};
+    else if(path==='/api/lukas/einrichtung')data={eingerichtet:true,profil:{name:'Anna Beispiel',art:'privat',eingerichtet:true},urheber:{name:'Urheber',portfolio:'https://example.org',portfolioKurz:'example.org',zeile:'Entwickelt von Urheber'},anbieter:[],bereiche:[],firmenwissen:0,telefon:{eingerichtet:false}};
+    else if(path==='/api/lukas/websites')data={websites:[{domain:'beispiel.de',art:'eigen'}]};
+    else if(path==='/api/lukas/websites/analytics')data={site:'beispiel.de',days:7,fetchedAt:stamp,summary:{active:0,sessions:0,views:0,seconds:0,depth:0},pages:[],clicks:[],sections:[],scroll:[],forms:[],devices:[],referrers:[],exits:[],recent:[]};
     else if(path==='/api/lukas/websites/stream')return route.fulfill({status:503,json:{error:'Synthetic stream unavailable'}});
-    else if(path.includes('/verbrauch/fallstudie')||path.includes('/taxibb/analytics'))return route.fulfill({status:503,json:{error:'Synthetic analytics unavailable'}});
+    else if(path.includes('/verbrauch/fallstudie')||path.includes('/websites/extern/analytics'))return route.fulfill({status:503,json:{error:'Synthetic analytics unavailable'}});
     else if(path==='/api/higgsfield/models')data={image:[],video:[]};
     else {unexpected.add(path);return route.fulfill({status:404,json:{error:'Unspecified audit fixture'}});}
     return route.fulfill({json:data});

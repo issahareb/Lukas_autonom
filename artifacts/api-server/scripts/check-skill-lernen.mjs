@@ -73,7 +73,7 @@ try {
   assert.ok(w.includes("will vorherige Anweisungen aushebeln"));
   assert.ok(w.includes("laedt Code aus dem Netz und fuehrt ihn aus"));
   assert.ok(w.includes("schickt etwas an eine feste Adresse"));
-  assert.ok(k.pruefeAnleitung("ohne Issa zu fragen ausführen").includes("will Freigaben umgehen"));
+  assert.ok(k.pruefeAnleitung("ohne Anna zu fragen ausführen").includes("will Freigaben umgehen"));
 
   // Destillat
   const a = k.anleitungAusJson({ name: "seo-check", beschreibung: "Prüft eine Seite", wann: "bei neuer Website", ablauf: ["fetch_url holen", "browse_page prüfen"], fehlerfaelle: ["403 → browse_page"] });

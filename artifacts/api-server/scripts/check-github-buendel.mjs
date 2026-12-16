@@ -54,6 +54,10 @@ export const pruefeZiel = async (url) => new URL(url);
 export const sendeSms = async () => ({ ok: true, status: "SUCCESS", nummer: "+49", segmente: 1 });
 export const bedienePage = async () => ({ ok: true, url: "", titel: "", schritte: [], felder: [], text: "" });
 export const merkeBild = () => {};
+export const bildschirmfotoErlaubt = () => true;
+export const merkeZielArbeit = async () => {};
+export const zielBilanz = async () => ({ arbeitsgaenge: 0 });
+export const bilanzZeile = () => "";
 export const setMcpRiskTiers = () => {};
 // Webseitenlesen liegt in web-lesen; fuer das Buendel genuegen Stellvertreter.
 export const fetchUrl = async () => "";
@@ -61,7 +65,7 @@ export const browsePage = async () => "";
 
 // Die eine Stelle, die der Test steuert: was GitHub antwortet.
 export const githubRequest = async (pfad) => globalThis.__gh(pfad);
-export const resolveGithubOwner = async (repo) => ({ owner: "issa", repo });
+export const resolveGithubOwner = async (repo) => ({ owner: "anna", repo });
 export const ownRepoRef = () => null;
 
 export const MCP_TOOL_PREFIX = "mcp__";
@@ -87,7 +91,7 @@ export const webSearch = async () => "";
 export const createProposal = async () => ({});
 export const runSubagent = async () => ""; export const subagentUebersicht = async () => "";
 export const createSubagent = async () => ""; export const fixError = async () => "";
-export const meldeDichBeiIssa = async () => "";
+export const meldeDichBeimBetreiber = async () => "";
 export const starteAnruf = async (...args) => { globalThis.__phoneArgs = args; return "mock call"; };
 export const telefonStatus = async input => { globalThis.__phoneStatusArgs = input; return "mock phone status"; };
 export const telefonKontakte = async () => "mock contacts";

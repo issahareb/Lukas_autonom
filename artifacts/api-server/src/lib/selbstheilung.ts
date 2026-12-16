@@ -16,7 +16,7 @@ import { mitSperre } from "./lauf-sperre";
  * Das hier ist der Ausloeser davor: alle paar Stunden nachsehen, was sich
  * haeuft, den haeufigsten wiederkehrenden Fehler durch die Kette schicken und
  * das Ergebnis Lukas vorlegen. Er entscheidet, ob daraus ein Vorschlag fuer
- * Issa wird.
+ * Betreiber wird.
  *
  * Warum "wiederkehrend" und nicht "jeder": ein einzelner Fehler kann ein
  * Ausrutscher sein — ein Netzwerkhaenger, eine Seite, die gerade nicht da war.
@@ -38,7 +38,7 @@ const ZYKLUS_MS = Number(process.env.LUKAS_HEILUNG_INTERVALL_MIN ?? 120) * 60 * 
  * Woran schon gearbeitet wurde.
  *
  * Ohne das Gedaechtnis liefe alle zwei Stunden dieselbe Kette fuer denselben
- * Fehler — drei Modellaufrufe pro Runde, fuer ein Ergebnis, das Issa bereits
+ * Fehler — drei Modellaufrufe pro Runde, fuer ein Ergebnis, das Betreiber bereits
  * als Vorschlag vorliegt. Im Speicher und mit Ablauf: nach einem Neustart oder
  * einem Tag darf er es erneut versuchen, denn vielleicht wurde der Vorschlag
  * abgelehnt und der Fehler besteht weiter.
@@ -104,7 +104,7 @@ export async function runSelbstheilung(): Promise<void> {
 
     /*
      * Und jetzt Lukas. Nicht die Kette entscheidet, was mit dem Ergebnis
-     * passiert, sondern er — genau wie bei einem Fehler, den Issa meldet.
+     * passiert, sondern er — genau wie bei einem Fehler, den Betreiber meldet.
      */
     await runLukasTurn({
       userText: `Wiederkehrender Fehler: ${gruppe.beispiel.slice(0, 200)}`,
@@ -119,12 +119,12 @@ export async function runSelbstheilung(): Promise<void> {
             `${gutachten}\n\n` +
             `Entscheide jetzt:\n` +
             `- Überzeugt dich die Änderung? Dann mach einen propose_code_change daraus, ` +
-            `damit Issa sie annehmen kann. Schreib in die Begründung, dass DU den Fehler ` +
+            `damit {{BETREIBER}} sie annehmen kann. Schreib in die Begründung, dass DU den Fehler ` +
             `bemerkt hast, nicht er.\n` +
             `- Widersprechen sich die drei? Dann liegt dort das eigentliche Problem — ` +
             `schick die Kette mit dem Widerspruch als Kontext noch einmal los.\n` +
-            `- Brauchst du dafür etwas von Issa, das du nicht selbst herausfinden kannst: ` +
-            `melde_dich_bei_issa.\n` +
+            `- Brauchst du dafür etwas von {{BETREIBER}}, das du nicht selbst herausfinden kannst: ` +
+            `melde_dich_beim_betreiber.\n` +
             `- Ist es kein echter Fehler, sondern erwartetes Verhalten? Dann sag das in ` +
             `einem Satz und lass es gut sein. Nicht jede Meldung ist ein Defekt.`,
         },

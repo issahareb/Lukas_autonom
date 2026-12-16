@@ -1,5 +1,7 @@
 # Lukas Higgsfield Production System
 
+> Beispielname: „Anna“ steht in diesem Dokument für die Person, die Lukas betreibt.
+
 > Operative Vorlage für konsistente KI-Videos. Erst ausfüllen, dann generieren. Kreative Planung und technisch ausführbarer Export bleiben getrennt.
 
 ## 0. Projektstatus
@@ -8,7 +10,7 @@
 |---|---|
 | Projekt-ID | `HF-YYYYMMDD-001` |
 | Arbeitstitel | |
-| Owner | Issa |
+| Owner | Anna |
 | Producer | Lukas |
 | Version | `v0.1` |
 | Zielplattform | TikTok / Reels / Shorts / YouTube / andere |

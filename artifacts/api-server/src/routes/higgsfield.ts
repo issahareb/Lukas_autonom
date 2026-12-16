@@ -71,7 +71,7 @@ Antworte NUR mit dem JSON-Objekt.`;
     /*
      * Was das Modell vorschlaegt, wird hier auf etwas Gueltiges gezogen.
      *
-     * Zwei Dinge, die Issa aufgefallen sind: erstens stand bei einem BILD eine
+     * Zwei Dinge, die Betreiber aufgefallen sind: erstens stand bei einem BILD eine
      * Dauer — sinnlos, ein Bild hat keine. Sie kam schlicht daher, dass der
      * Wert des Modells ungeprueft durchgereicht wurde. Zweitens muss der
      * Modellname im MCP-Katalog existieren; ein frei erfundener Name faellt

@@ -54,10 +54,12 @@ export const IngestWebsiteEventsResponse = zod.void()
 /**
  * @summary Private website time, scroll, click and form aggregates
  */
+export const getWebsiteAnalyticsQuerySiteMax = 253;
+
 export const getWebsiteAnalyticsQueryDaysDefault = 7;
 
 export const GetWebsiteAnalyticsQueryParams = zod.object({
-  "site": zod.enum(['hareb.digital', 'issahareb.me']).optional(),
+  "site": zod.coerce.string().max(getWebsiteAnalyticsQuerySiteMax).optional(),
   "days": zod.union([zod.literal(1),zod.literal(7),zod.literal(30),zod.literal(90)]).default(getWebsiteAnalyticsQueryDaysDefault)
 })
 
@@ -71,15 +73,190 @@ export const StreamWebsiteAnalyticsResponse = zod.unknown()
 
 
 /**
- * @summary Private aggregierte TaxiBB-Klickauswertung
+ * @summary Eingerichtete Websites aus LUKAS_WEBSITES und LUKAS_WEBSITES_EXTERN (nur Domains, keine Token)
  */
-export const getTaxiBBAnalyticsQueryDaysDefault = 30;
+export const GetLukasWebsitesResponse = zod.unknown()
 
-export const GetTaxiBBAnalyticsQueryParams = zod.object({
-  "days": zod.union([zod.literal(7),zod.literal(30),zod.literal(90),zod.literal(180)]).default(getTaxiBBAnalyticsQueryDaysDefault)
+
+/**
+ * @summary Aggregierte Auswertung einer extern eingerichteten Website (Token bleibt auf dem Server)
+ */
+export const getExterneWebsiteAnalyticsQuerySiteMax = 253;
+
+export const getExterneWebsiteAnalyticsQueryDaysDefault = 30;
+
+export const GetExterneWebsiteAnalyticsQueryParams = zod.object({
+  "site": zod.coerce.string().max(getExterneWebsiteAnalyticsQuerySiteMax),
+  "days": zod.union([zod.literal(7),zod.literal(30),zod.literal(90),zod.literal(180)]).default(getExterneWebsiteAnalyticsQueryDaysDefault)
 })
 
-export const GetTaxiBBAnalyticsResponse = zod.unknown()
+export const GetExterneWebsiteAnalyticsResponse = zod.unknown()
+
+
+/**
+ * @summary Einrichtungsstand, Profil, Urheber, Anbieter-Liste und Telefonstatus (nur gesetzt/fehlt)
+ */
+export const GetLukasEinrichtungResponse = zod.unknown()
+
+
+/**
+ * @summary Einrichtung abschliessen (verlangt einen Namen im Profil)
+ */
+export const FinishLukasEinrichtungResponse = zod.unknown()
+
+
+/**
+ * @summary Einrichtungsassistent erneut zeigen
+ */
+export const RestartLukasEinrichtungResponse = zod.unknown()
+
+
+/**
+ * @summary Profil des Betreibers speichern (Name, Art, Firma, Kontakt)
+ */
+export const UpdateLukasProfilBody = zod.looseObject({
+
+}).describe('name, art (selbststaendig|privat), firma, branche, website, ort, kontaktEmail, telefonOeffentlich, ueber')
+
+export const UpdateLukasProfilResponse = zod.unknown()
+
+
+/**
+ * @summary Firmenwissen-Einträge, optional nach Bereich gefiltert
+ */
+export const listFirmenwissenQueryBereichMax = 40;
+
+
+
+export const ListFirmenwissenQueryParams = zod.object({
+  "bereich": zod.coerce.string().max(listFirmenwissenQueryBereichMax).optional()
+})
+
+export const ListFirmenwissenResponse = zod.unknown()
+
+
+/**
+ * @summary Firmenwissen-Eintrag anlegen
+ */
+export const CreateFirmenwissenBody = zod.looseObject({
+
+}).describe('titel, inhalt, bereich, oeffentlich')
+
+export const CreateFirmenwissenResponse = zod.void()
+
+
+/**
+ * @summary Firmenwissen-Eintrag ändern
+ */
+
+
+
+export const UpdateFirmenwissenParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const UpdateFirmenwissenBody = zod.looseObject({
+
+}).describe('titel, inhalt, bereich, oeffentlich (alle optional)')
+
+export const UpdateFirmenwissenResponse = zod.unknown()
+
+
+/**
+ * @summary Firmenwissen-Eintrag löschen
+ */
+
+
+
+export const DeleteFirmenwissenParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const DeleteFirmenwissenResponse = zod.unknown()
+
+
+/**
+ * @summary Webseite, Datei oder Text in Firmenwissen-Vorschläge gliedern (speichert nichts)
+ */
+export const PreviewFirmenwissenImportBody = zod.looseObject({
+
+}).describe('art (url|datei|text), text, dateiname, url, gliedern')
+
+export const PreviewFirmenwissenImportResponse = zod.unknown()
+
+
+/**
+ * @summary Ausgewählte Firmenwissen-Vorschläge speichern
+ */
+export const ImportFirmenwissenBody = zod.looseObject({
+
+}).describe('eintraege, quelle, quelleDetail')
+
+export const ImportFirmenwissenResponse = zod.unknown()
+
+
+/**
+ * @summary Export einer anderen KI in Erinnerungs-Vorschläge zerlegen (speichert nichts)
+ */
+export const PreviewErinnerungsImportBody = zod.looseObject({
+
+}).describe('anbieter, text')
+
+export const PreviewErinnerungsImportResponse = zod.unknown()
+
+
+/**
+ * @summary Ausgewählte Erinnerungen ins Gedächtnis übernehmen
+ */
+export const ImportErinnerungenBody = zod.looseObject({
+
+}).describe('anbieter, erinnerungen')
+
+export const ImportErinnerungenResponse = zod.unknown()
+
+
+/**
+ * @summary Anzahl der Einträge je Bereich (für Export und Zurücksetzen)
+ */
+export const GetSicherungUebersichtResponse = zod.unknown()
+
+
+/**
+ * @summary Vollständiger Export des persönlichen Lukas als JSON-Download (ohne Zugangsdaten)
+ */
+export const ExportSicherungResponse = zod.looseObject({
+
+})
+
+
+/**
+ * @summary Lukas-Export prüfen und Teile zur Auswahl zählen (speichert nichts)
+ */
+export const PreviewSicherungImportBody = zod.looseObject({
+
+}).describe('daten')
+
+export const PreviewSicherungImportResponse = zod.unknown()
+
+
+/**
+ * @summary Ausgewählte Teile eines Lukas-Exports übernehmen
+ */
+export const ImportSicherungBody = zod.looseObject({
+
+}).describe('daten, auswahl')
+
+export const ImportSicherungResponse = zod.unknown()
+
+
+/**
+ * @summary Persönliches löschen (Erinnerungen, Gespräche, Ziele, Tagebuch, Gelerntes, Skills); Kontakte, Belege, Einstellungen und Zugänge bleiben
+ */
+export const ResetLukasPersoenlichBody = zod.object({
+  "bestaetigung": zod.enum(['ZURUECKSETZEN'])
+})
+
+export const ResetLukasPersoenlichResponse = zod.unknown()
 
 
 /**
@@ -989,7 +1166,7 @@ export const GetApprovalsResponseItem = zod.object({
   "createdAt": zod.coerce.date(),
   "decidedAt": zod.coerce.date().nullish(),
   "expiresAt": zod.coerce.date()
-}).describe('Eine Aktion, die Lukas nur mit Issas Zustimmung ausfuehren darf. `argumentsHash` steht bewusst NICHT drin: die Oberflaeche braucht ihn nicht, und was nicht hinausgeht, kann auch nicht missbraucht werden.\n')
+}).describe('Eine Aktion, die Lukas nur mit Zustimmung des Betreibers ausfuehren darf. `argumentsHash` steht bewusst NICHT drin: die Oberflaeche braucht ihn nicht, und was nicht hinausgeht, kann auch nicht missbraucht werden.\n')
 export const GetApprovalsResponse = zod.array(GetApprovalsResponseItem)
 
 
@@ -1015,7 +1192,7 @@ export const AllowApprovalResponse = zod.object({
   "createdAt": zod.coerce.date(),
   "decidedAt": zod.coerce.date().nullish(),
   "expiresAt": zod.coerce.date()
-}).describe('Eine Aktion, die Lukas nur mit Issas Zustimmung ausfuehren darf. `argumentsHash` steht bewusst NICHT drin: die Oberflaeche braucht ihn nicht, und was nicht hinausgeht, kann auch nicht missbraucht werden.\n')
+}).describe('Eine Aktion, die Lukas nur mit Zustimmung des Betreibers ausfuehren darf. `argumentsHash` steht bewusst NICHT drin: die Oberflaeche braucht ihn nicht, und was nicht hinausgeht, kann auch nicht missbraucht werden.\n')
 
 
 /**
@@ -1040,7 +1217,7 @@ export const AllowApprovalForTaskResponse = zod.object({
   "createdAt": zod.coerce.date(),
   "decidedAt": zod.coerce.date().nullish(),
   "expiresAt": zod.coerce.date()
-}).describe('Eine Aktion, die Lukas nur mit Issas Zustimmung ausfuehren darf. `argumentsHash` steht bewusst NICHT drin: die Oberflaeche braucht ihn nicht, und was nicht hinausgeht, kann auch nicht missbraucht werden.\n')
+}).describe('Eine Aktion, die Lukas nur mit Zustimmung des Betreibers ausfuehren darf. `argumentsHash` steht bewusst NICHT drin: die Oberflaeche braucht ihn nicht, und was nicht hinausgeht, kann auch nicht missbraucht werden.\n')
 
 
 /**
@@ -1064,11 +1241,11 @@ export const DenyApprovalResponse = zod.object({
   "createdAt": zod.coerce.date(),
   "decidedAt": zod.coerce.date().nullish(),
   "expiresAt": zod.coerce.date()
-}).describe('Eine Aktion, die Lukas nur mit Issas Zustimmung ausfuehren darf. `argumentsHash` steht bewusst NICHT drin: die Oberflaeche braucht ihn nicht, und was nicht hinausgeht, kann auch nicht missbraucht werden.\n')
+}).describe('Eine Aktion, die Lukas nur mit Zustimmung des Betreibers ausfuehren darf. `argumentsHash` steht bewusst NICHT drin: die Oberflaeche braucht ihn nicht, und was nicht hinausgeht, kann auch nicht missbraucht werden.\n')
 
 
 /**
- * @summary Was Lukas von Issa braucht
+ * @summary Was Lukas vom Betreiber braucht
  */
 export const GetMeldungenResponseItem = zod.object({
   "id": zod.int(),
@@ -1080,7 +1257,7 @@ export const GetMeldungenResponseItem = zod.object({
   "gelesen": zod.boolean().describe('Ob Lukas die Antwort schon vorgelegt bekommen hat'),
   "createdAt": zod.coerce.date(),
   "erledigtAt": zod.coerce.date().nullish()
-}).describe('Was Lukas von Issa braucht, um weiterzuarbeiten.')
+}).describe('Was Lukas vom Betreiber braucht, um weiterzuarbeiten.')
 export const GetMeldungenResponse = zod.array(GetMeldungenResponseItem)
 
 
@@ -1106,11 +1283,11 @@ export const AnswerMeldungResponse = zod.object({
   "gelesen": zod.boolean().describe('Ob Lukas die Antwort schon vorgelegt bekommen hat'),
   "createdAt": zod.coerce.date(),
   "erledigtAt": zod.coerce.date().nullish()
-}).describe('Was Lukas von Issa braucht, um weiterzuarbeiten.')
+}).describe('Was Lukas vom Betreiber braucht, um weiterzuarbeiten.')
 
 
 /**
- * @summary Alles, was gerade auf eine Entscheidung von Issa wartet
+ * @summary Alles, was gerade auf eine Entscheidung des Betreibers wartet
  */
 export const GetWartendesResponse = zod.object({
   "meldungen": zod.array(zod.object({

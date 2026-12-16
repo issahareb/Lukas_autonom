@@ -3,6 +3,7 @@ import { build } from "esbuild";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+process.env.LUKAS_PROJEKTE ??= JSON.stringify([{ id: "marktbb", titel: "MarktBB Köln", domain: "marktbbkoeln.de", repository: "beispiel/Marktbbkoeln", aliases: ["marktbb", "markt bb", "marktbb köln", "markt bb köln", "marktbbkoeln", "marktbbkoeln.de", "www.marktbbkoeln.de", "beispiel/Marktbbkoeln", "github.com/beispiel/Marktbbkoeln"] }]);
 
 const dir = await mkdtemp(join(tmpdir(), "lukas-verbrauch-"));
 const stub = join(dir, "db.mjs");
@@ -53,47 +54,47 @@ export * from '@workspace/db';
   assert.equal(r.liveModelle[0].sitzungen, 2);
   assert.equal(r.liveModelle[0].sekunden, 90);
 
-  for (const alias of ["TaxiBB", "Taxi BB", "Taxi-BB Essen", "taxibbessen.de", "https://www.taxibbessen.de/", "issahareb/Taxibbessen", "https://github.com/issahareb/Taxibbessen"]) {
-    assert.equal(m.projektSchluessel(alias), "taxibb", alias);
-    assert.equal(m.projekteImText(`Was weißt du über ${alias}?`)[0]?.id, "taxibb", alias);
+  for (const alias of ["MarktBB", "Markt BB", "Markt-BB Köln", "marktbbkoeln.de", "https://www.marktbbkoeln.de/", "beispiel/Marktbbkoeln", "https://github.com/beispiel/Marktbbkoeln"]) {
+    assert.equal(m.projektSchluessel(alias), "marktbb", alias);
+    assert.equal(m.projekteImText(`Was weißt du über ${alias}?`)[0]?.id, "marktbb", alias);
   }
-  assert.equal(m.projekteImText("Prüfe TaxiBB.").length, 1);
-  assert.equal(m.projekteImText("https://taxibbessen.de/kontakt").length, 1);
-  for (const unrelated of ["TaxiBot", "TaxibbExtra", "https://taxibbessen.de.evil.example/", "https://github.com/other/Taxibbessen", "https://github.com/issahareb/Taxibbessen-other"]) {
+  assert.equal(m.projekteImText("Prüfe MarktBB.").length, 1);
+  assert.equal(m.projekteImText("https://marktbbkoeln.de/kontakt").length, 1);
+  for (const unrelated of ["MarktBot", "MarktbbExtra", "https://marktbbkoeln.de.evil.example/", "https://github.com/other/Marktbbkoeln", "https://github.com/beispiel/Marktbbkoeln-other"]) {
     assert.equal(m.projektFuerAlias(unrelated), undefined);
     assert.equal(m.projekteImText(unrelated).length, 0, unrelated);
   }
-  assert.ok(m.aliasSchluessel(["taxibb"]).includes("taxi_bb"));
-  assert.match(m.projektKontext("Taxi BB"), /issahareb\/Taxibbessen/);
-  assert.equal(m.projektKontext("TaxiBot"), "");
-  for (const alias of ["project:taxibb", "https://taxibbessen.de/kontakt?test=1", "https://github.com/issahareb/Taxibbessen.git"]) {
-    assert.equal(m.projektSchluessel(alias), "taxibb", alias);
-    assert.equal(m.projekteImText(`Prüfe ${alias}`)[0]?.id, "taxibb", alias);
+  assert.ok(m.aliasSchluessel(["marktbb"]).includes("markt_bb"));
+  assert.match(m.projektKontext("Markt BB"), /beispiel\/Marktbbkoeln/);
+  assert.equal(m.projektKontext("MarktBot"), "");
+  for (const alias of ["project:marktbb", "https://marktbbkoeln.de/kontakt?test=1", "https://github.com/beispiel/Marktbbkoeln.git"]) {
+    assert.equal(m.projektSchluessel(alias), "marktbb", alias);
+    assert.equal(m.projekteImText(`Prüfe ${alias}`)[0]?.id, "marktbb", alias);
   }
-  for (const spoof of ["https://taxibbessen.de@evil.example/", "https://evil.example/TaxiBB", "https://taxibbessen.de:8443/", "other@taxibbessen.de"]) {
+  for (const spoof of ["https://marktbbkoeln.de@evil.example/", "https://evil.example/MarktBB", "https://marktbbkoeln.de:8443/", "other@marktbbkoeln.de"]) {
     assert.equal(m.projekteImText(spoof).length, 0, spoof);
   }
   const sources = [
-    {kind:"graph",id:51,text:'[Graph] taxi_bb → has_task: "Formular prüfen" (unbelegt)',observedAt:new Date("2026-11-07T12:00:00Z")},
-    {kind:"claim",id:52,text:'[Wissen] TaxiBB → repository: "issahareb/Taxibbessen" (verifiziert)'},
-    {kind:"claim",id:53,text:'[Wissen] TaxiBB → has_decision: "Keine neue Datenbank" (unbelegt)'},
-    {kind:"memory",id:54,text:'TaxiBot verwendet eine andere Datenbank'},
+    {kind:"graph",id:51,text:'[Graph] markt_bb → has_task: "Formular prüfen" (unbelegt)',observedAt:new Date("2026-11-07T12:00:00Z")},
+    {kind:"claim",id:52,text:'[Wissen] MarktBB → repository: "beispiel/Marktbbkoeln" (verifiziert)'},
+    {kind:"claim",id:53,text:'[Wissen] MarktBB → has_decision: "Keine neue Datenbank" (unbelegt)'},
+    {kind:"memory",id:54,text:'MarktBot verwendet eine andere Datenbank'},
   ];
-  const pack=m.projektGedachtnis("Was ist bei TaxiBB noch offen?",sources);
+  const pack=m.projektGedachtnis("Was ist bei MarktBB noch offen?",sources);
   assert.match(pack,/gespeicherte Quellen, kein geprüfter Live-Status/);
   assert.ok(pack.indexOf("Aufgaben und Blocker:")<pack.indexOf("Technik und Artefakte:"));
   assert.match(pack,/graph #51; Stand 2026-11-07T12:00:00.000Z/);
   assert.equal(pack.match(/Formular prüfen/g)?.length,1,"source appears once, never in both pack and rest");
-  assert.ok(!pack.includes("TaxiBot"),"unrelated project is excluded");
-  assert.match(m.projektGedachtnis("Wie ist taxibbessen.de technisch aufgebaut?",sources),/Technik und Artefakte:[\s\S]*Aufgaben und Blocker:/);
-  assert.match(m.projektGedachtnis("Taxi BB",[]),/Kein belegter Zustand oder Fortschritt/);
-  assert.ok(m.projektGedachtnis("TaxiBB",Array.from({length:50},(_,id)=>({kind:"memory",id,text:"TaxiBB "+"x".repeat(2000)}))).length<=6000);
+  assert.ok(!pack.includes("MarktBot"),"unrelated project is excluded");
+  assert.match(m.projektGedachtnis("Wie ist marktbbkoeln.de technisch aufgebaut?",sources),/Technik und Artefakte:[\s\S]*Aufgaben und Blocker:/);
+  assert.match(m.projektGedachtnis("Markt BB",[]),/Kein belegter Zustand oder Fortschritt/);
+  assert.ok(m.projektGedachtnis("MarktBB",Array.from({length:50},(_,id)=>({kind:"memory",id,text:"MarktBB "+"x".repeat(2000)}))).length<=6000);
   assert.ok(!m.projektGedachtnis("Allgemeine Frage",sources).includes("[Projektkontext:"));
 
   const old = { createdAt: new Date("2026-09-01"), geprueftAt: null };
   assert.equal(m.meldungIstVeraltet(old, jetzt.getTime()), true);
   assert.equal(m.meldungIstVeraltet({ ...old, geprueftAt: jetzt }, jetzt.getTime()), false);
-  assert.equal(m.normalisiereBetreff("  TAXIBB — Zugang fehlt! "), m.normalisiereBetreff("TaxiBB: Zugang fehlt"));
+  assert.equal(m.normalisiereBetreff("  MARKTBB — Zugang fehlt! "), m.normalisiereBetreff("MarktBB: Zugang fehlt"));
 
   let rows = [
     { id: 1, betreff: "Doppel", text: "Quelle vollständig", dringend: true, status: "offen", createdAt: jetzt },

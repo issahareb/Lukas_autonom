@@ -10,7 +10,7 @@
  * teuer sind:
  *
  *  - FREMDKONTAMINATION: eine Behauptung von Moltbook steht oben, als waere
- *    sie ein Fakt von Issa.
+ *    sie ein Fakt von Anna.
  *  - WIDERRUFENES: ein zurueckgezogener oder widersprochener Claim verdraengt
  *    einen bestaetigten.
  *  - FALSCH-POSITIV: ein lexikalisch aehnlicher Ablenker gewinnt gegen die

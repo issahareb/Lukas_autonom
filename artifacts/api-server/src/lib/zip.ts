@@ -3,7 +3,7 @@
  *
  * Ein Obsidian-Vault ist ein ORDNER — viele kleine Dateien, die zusammen erst
  * einen Sinn ergeben. Auf Railway liegt dieser Ordner in einem Container, der
- * beim naechsten Deploy weg ist; Issa kommt da nie ran. Der Snapshot muss also
+ * beim naechsten Deploy weg ist; Betreiber kommt da nie ran. Der Snapshot muss also
  * als eine einzige Datei ueber die Leitung, und das einzige Format, das jedes
  * Betriebssystem ohne Zusatzprogramm oeffnet, ist ZIP.
  *

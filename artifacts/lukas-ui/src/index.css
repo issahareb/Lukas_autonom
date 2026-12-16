@@ -61,7 +61,7 @@
 
 :root {
   color-scheme: light;
-  /* Hareb-Digital-Palette: Papier, Tinte, Lime. Alles andere leitet sich ab. */
+  /* Palette: Papier, Tinte, Lime. Alles andere leitet sich ab. */
   --hd-paper: #f3f1eb;
   --hd-card: #fbfaf6;
   --hd-raised: #ffffff;

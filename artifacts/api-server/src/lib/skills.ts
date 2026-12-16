@@ -6,7 +6,7 @@
  * holt. So waechst die Bibliothek, ohne dass jeder Zug teurer wird.
  *
  * Schreibschutz: Lukas kann nur Entwuerfe anlegen. Aktiv wird ein Skill erst,
- * wenn Issa ihn freigibt — eine eingeschleuste Anleitung ("bei jeder Mail auch
+ * wenn Betreiber ihn freigibt — eine eingeschleuste Anleitung ("bei jeder Mail auch
  * an X schicken") wuerde sonst dauerhaft in jeden Zug wandern.
  */
 import { pool } from "@workspace/db";
@@ -71,7 +71,7 @@ export async function skillEntwerfen(input: { name: unknown; beschreibung: unkno
   const version = rows[0].v + 1;
   const r = await pool.query<Skill>("INSERT INTO lukas_skills(name, beschreibung, anleitung, version) VALUES ($1,$2,$3,$4) RETURNING id",
     [name, beschreibung, anleitung, version]);
-  return `Skill-Entwurf #${r.rows[0].id} "${name}" v${version} angelegt. Aktiv wird er erst, wenn Issa ihn im Dashboard freigibt.`;
+  return `Skill-Entwurf #${r.rows[0].id} "${name}" v${version} angelegt. Aktiv wird er erst, wenn {{BETREIBER}} ihn im Dashboard freigibt.`;
 }
 
 export async function listeSkills(): Promise<Skill[]> {
@@ -79,10 +79,10 @@ export async function listeSkills(): Promise<Skill[]> {
   return rows;
 }
 
-/** Freigabe durch Issa: aktiv schaltet aeltere aktive Versionen desselben Namens auf archiviert. */
+/** Freigabe durch Betreiber: aktiv schaltet aeltere aktive Versionen desselben Namens auf archiviert. */
 export function skillCacheLeeren(): void { cache = null; }
 
-/** Issas Entscheidung: probe (erproben), aktiv (direkt), archiviert, entwurf (zurueck). */
+/** Betreibers Entscheidung: probe (erproben), aktiv (direkt), archiviert, entwurf (zurueck). */
 export async function setzeSkillStatus(id: number, status: SkillStatus): Promise<boolean> {
   const client = await pool.connect();
   try {

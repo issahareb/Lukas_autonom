@@ -227,7 +227,7 @@ export class Arbeitsschleife {
           `Dein Budget für diesen Zug ist aufgebraucht: ${this.tokens.toLocaleString("de-DE")} ` +
           `Tokens, ${minuten} Minuten, ${this.runde} Runden. Komm jetzt zum Ende — sag, was du ` +
           `herausgefunden hast, was fehlt und was der nächste Schritt wäre. Wenn die Sache ` +
-          `größer ist als ein Zug, leg sie als Ziel an oder melde dich bei Issa, statt hier ` +
+          `größer ist als ein Zug, leg sie als Ziel an oder melde dich bei {{BETREIBER}}, statt hier ` +
           `weiterzulaufen.`,
       });
     }

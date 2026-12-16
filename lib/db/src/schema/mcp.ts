@@ -3,15 +3,15 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
 /*
- * MCP-Server, die Issa im Dashboard eintraegt.
+ * MCP-Server, die Betreiber im Dashboard eintraegt.
  *
  * Ein MCP-Server bringt Lukas fremde Werkzeuge bei — Kalender, Notion, was
- * auch immer. Der Zugang laeuft ueber OAuth: Issa meldet sich beim jeweiligen
+ * auch immer. Der Zugang laeuft ueber OAuth: Betreiber meldet sich beim jeweiligen
  * Anbieter an, und der Anbieter gibt uns ein Token fuer genau seinen Account.
  *
  * Warum das hier in der Datenbank liegt und nicht im Speicher: Railway startet
  * Container neu, wann es will. Laege der OAuth-Zustand im Prozess, waere nach
- * jedem Neustart jede Verbindung weg und Issa muesste sich neu anmelden.
+ * jedem Neustart jede Verbindung weg und Betreiber muesste sich neu anmelden.
  */
 export type McpToolSpec = {
   name: string;
@@ -58,7 +58,7 @@ export const mcpServers = pgTable("lukas_mcp_servers", {
    * Der Grund ist handfest: Higgsfield meldet 81 Werkzeuge. Alle davon werden
    * bei JEDEM Modellaufruf mitgeschickt — rund 20.000 Token, bevor auch nur
    * ein Wort Gespraech dazukommt. Bei einem Minutenlimit von 30.000 Token ist
-   * damit jede Anfrage tot. Deshalb waehlt Issa aus, was er wirklich braucht.
+   * damit jede Anfrage tot. Deshalb waehlt Betreiber aus, was er wirklich braucht.
    */
   selectedTools: jsonb("selected_tools").$type<string[]>().notNull().default([]),
 
@@ -68,7 +68,7 @@ export const mcpServers = pgTable("lukas_mcp_servers", {
    * Standard R2, also Freigabe vor jedem Aufruf. Das ist bewusst streng: was
    * ein fremder Server unter "create_event" oder "send_message" tatsaechlich
    * tut, wissen wir nicht, und die Beschreibung kommt vom Server selbst.
-   * Issa kann einen Server, dem er vertraut, im Dashboard auf R1 stellen.
+   * Betreiber kann einen Server, dem er vertraut, im Dashboard auf R1 stellen.
    */
   riskTier: text("risk_tier").notNull().default("R2"),
   enabled: boolean("enabled").notNull().default(true),

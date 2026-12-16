@@ -1,5 +1,5 @@
 /*
- * Dauerauftraege: Issa sagt einmal "werktags um 8:30 den Posteingang sichten",
+ * Dauerauftraege: Betreiber sagt einmal "werktags um 8:30 den Posteingang sichten",
  * Lukas tut es dann von selbst. Gespeichert in lukas_dauerauftraege.
  *
  * Wie Rueckrufe sind das ausdrueckliche Auftraege des Besitzers, keine
@@ -80,10 +80,10 @@ export function starteZeitplan(): void {
     laeuft = true;
     void (async () => {
       const [{ runLukasTurn }, { mitSperre }, { budgetTor }] = await Promise.all([import("./lukas-brain"), import("./lauf-sperre"), import("./tagesbudget")]);
-      if (!(await budgetTor({ istIssa: false })).weiter) return;
+      if (!(await budgetTor({ istBetreiber: false })).weiter) return;
       await mitSperre("dauerauftrag", () => fuehreDauerauftraegeAus(a => runLukasTurn({
         quelle: "autonomie", progressKey: "dauerauftrag",
-        history: [{ role: "user", content: `DAUERAUFTRAG von Issa (${planText(a.plan, a.zeitzone)}): ${a.titel}\n\n${a.auftrag}\n\nErledige ihn jetzt und berichte knapp und ehrlich, was du getan hast.` }],
+        history: [{ role: "user", content: `DAUERAUFTRAG von {{BETREIBER}} (${planText(a.plan, a.zeitzone)}): ${a.titel}\n\n${a.auftrag}\n\nErledige ihn jetzt und berichte knapp und ehrlich, was du getan hast.` }],
         userText: a.auftrag, ohneZieleUndTagebuch: true,
       })));
     })().catch(err => logger.warn({ err: err instanceof Error ? err.message : "unbekannt" }, "Dauerauftrag fehlgeschlagen"))

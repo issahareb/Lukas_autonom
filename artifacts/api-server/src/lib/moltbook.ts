@@ -5,7 +5,7 @@
  * zentral, Responses werden tolerant geparst, 404/429 werfen saubere Fehler.
  *
  * Auth: Bearer MOLTBOOK_API_KEY (Registrierung: scripts/src/moltbook-register.ts,
- * danach claimt Issa den Agenten über die claim_url).
+ * danach claimt Betreiber den Agenten über die claim_url).
  */
 import { logger } from "./logger";
 
@@ -254,7 +254,7 @@ export async function getFeed(sort: "new" | "top" | "hot" = "hot", limit = 25): 
 
 // Moltbook hat keinen dokumentierten Such-/Autor-Filter-Endpunkt — die
 // "hot"-Liste (die get_moltbook_activity normalerweise zeigt) enthält nur die
-// meist-upvoteten Posts und lässt frische, noch unpopuläre Posts (z.B. Issas
+// meist-upvoteten Posts und lässt frische, noch unpopuläre Posts (z.B. Betreibers
 // eigenen Beitrag kurz nach dem Posten) komplett aus. Deshalb hier "new" mit
 // hohem Limit holen und clientseitig nach Autor/Stichwort filtern.
 export async function searchFeed(query: string, limit = 100): Promise<MoltbookPost[]> {

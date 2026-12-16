@@ -140,7 +140,7 @@ export async function readEmail(uid: string): Promise<string> {
       const anhaenge = (parsed.attachments ?? []).filter((a) => a.filename);
       const anhangHinweis = anhaenge.length
         ? `\n\nANHÄNGE (${anhaenge.length}): ${anhaenge.map((a) => a.filename).join(", ")}\n` +
-          `Die öffnest du NICHT von dir aus. Sag Issa, dass sie da sind, und frag, ob er sie sehen will.`
+          `Die öffnest du NICHT von dir aus. Sag {{BETREIBER}}, dass sie da sind, und frag, ob er sie sehen will.`
         : "";
 
       return (
@@ -155,7 +155,7 @@ export async function readEmail(uid: string): Promise<string> {
   });
 }
 
-// Issa will: Lukas darf E-Mails nur verschicken, wenn er im AKTUELLEN Chat-Turn
+// Betreiber will: Lukas darf E-Mails nur verschicken, wenn er im AKTUELLEN Chat-Turn
 // ausdrücklich "senden"/"schicken" sagt. Das Prompt weist das Modell entsprechend
 // an, aber zusätzlich prüfen wir hart serverseitig die rohe Nutzernachricht dieses
 // Turns gegen — reines Modellverhalten allein wäre keine echte Absicherung gegen

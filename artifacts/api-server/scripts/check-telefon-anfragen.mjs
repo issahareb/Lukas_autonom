@@ -28,6 +28,7 @@ globalThis.__enquiry = {
     return {rows:[],rowCount:1};
   }
 };
+process.env.LUKAS_ANFRAGEN_EMAIL='anfragen@beispiel.de';
 try {
   const outfile=join(directory,'enquiry.mjs');
   await build({entryPoints:['src/lib/telefon-anfragen.ts'],outfile,bundle:true,platform:'node',format:'esm',logLevel:'silent',plugins:[{name:'isolated-business-adapters',setup(b){
@@ -46,7 +47,7 @@ try {
   a.observe({...fragment,text:'Mein Budget ist 2000 Euro.',startMs:1001,endMs:2000});
   await Promise.all([a.close(),a.close()]);
   assert.equal(mails.length,1,'duplicate close cannot send twice');
-  assert.equal(mails[0][0],'info@hareb.digital','fixed owner recipient');
+  assert.equal(mails[0][0],'anfragen@beispiel.de','fixed owner recipient from LUKAS_ANFRAGEN_EMAIL, never from the model or caller');
   assert.equal(JSON.parse(rows.get('call-a').details).budget,'2000 Euro');
   assert.equal(rows.get('call-a').nummer,'4915100000001');
   assert.equal(rows.get('call-a').auswertung,'fertig');

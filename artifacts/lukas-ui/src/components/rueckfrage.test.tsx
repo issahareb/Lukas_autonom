@@ -14,7 +14,7 @@ it('behält Antworten nach Schließen und nach einem Sendeproblem',async()=>{
   expect(send.mock.calls[0][0]).not.toContain('Welcher Termin?');
 });
 it('akzeptiert nur erfolgreiche strukturierte Fragen des aktiven Gesprächs',()=>{
-  const step={tool:'frage_issa',input:'{}',ok:true,result:JSON.stringify(frage),ms:1};
+  const step={tool:'frage_betreiber',input:'{}',ok:true,result:JSON.stringify(frage),ms:1};
   expect(rueckfrageAus([step],9)?.id).toBe('q');expect(rueckfrageAus([step],10)).toBeNull();
   expect(rueckfrageAus([{...step,ok:false}],9)).toBeNull();
   expect(rueckfrageAus([{...step,tool:'fetch_url'}],9)).toBeNull();

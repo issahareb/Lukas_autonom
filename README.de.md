@@ -10,12 +10,24 @@ entscheidet, was davon ohne Rückfrage laufen darf.
 Dieses README beschreibt, was **da ist** (Stand: Dezember 2026). Was fehlt,
 steht unter [Aktuelle Grenzen](#aktuelle-grenzen) — mit derselben Sorgfalt.
 
+Entwickelt von **Issa Hareb** ([issahareb.me](https://issahareb.me)). Jede Installation beginnt frisch: keine Erinnerungen, keine Firma, keine fremde Telefonnummer. Beim ersten Start fragt ein Einrichtungsassistent, wer ihn betreibt.
+
+> **Sprache.** Lukas antwortet in der Sprache, in der man ihm schreibt — im
+> Betreiber-Chat, im Website-Chat und am Telefon. Code, Prompts und
+> Dashboard-Beschriftungen sind deutsch, weil er in Deutschland für deutsche
+> Betriebe entstanden ist. Eine komplette Umbenennung würde auch
+> Datenbanktabellen, API-Routen und gespeicherte Datensätze umbenennen und
+> wird bewusst nicht in einem Rutsch gemacht; stattdessen ordnet
+> **[docs/GLOSSARY.md](docs/GLOSSARY.md)** jedem deutschen Begriff (Tabellen,
+> Routen, Funktionsverben, Prüfungen) den englischen zu. Neue Module dürfen
+> englisch geschrieben werden.
+
 
 ## Lizenz
 
 Der eigene Quellcode dieses Repositories steht unter der GNU Affero General Public License, Version 3.0 (nur diese Version). Siehe [LICENSE](LICENSE).
 
-Drittmaterial bleibt unter den jeweils dafür geltenden Bedingungen. Das mitgelieferte Manrope-Fontpaket steht unter der [SIL Open Font License 1.1](artifacts/lukas-ui/public/fonts/OFL-Manrope.txt). Namen, Logos und Medien werden durch die Lizenz des Quellcodes nicht neu lizenziert.
+Drittmaterial bleibt unter den jeweils dafür geltenden Bedingungen. Das mitgelieferte Manrope-Fontpaket steht unter der [SIL Open Font License 1.1](artifacts/lukas-ui/public/fonts/OFL-Manrope.txt). Namen, Logos und Medien werden durch die Lizenz des Quellcodes nicht neu lizenziert. Nach Abschnitt 7(b) muss die Urhebernennung erhalten bleiben; siehe [NOTICE](NOTICE).
 
 ---
 
@@ -54,19 +66,20 @@ einer Seite verrät nicht, ob ein Cookie-Banner über dem Knopf liegt.
 | Bereich | Konkret | Wo |
 |---|---|---|
 | **Gedächtnis** | Erinnerungen, Ziele, Tagebuch, Episoden, Gefühle in Postgres; hybrider Abruf — deutsche Volltextsuche mit Wortstamm (GIN-Index), Einbettungen und Stichwortnähe, per Rangfusion (RRF) vereint; versionierte Erinnerungen (eine ersetzte Angabe bleibt als Geschichte, gilt aber nicht mehr); Verdichtung langer Verläufe; ein Graph aus Knoten und Kanten, als Obsidian-Vault exportierbar; Konsolidierungs-Worker | `lib/memory-*.ts`, `lib/gehirn.ts`, `lib/consolidation-worker.ts` |
-| **Lernen** | Jeder Werkzeugaufruf hinterlässt seinen Ausgang; ab drei Fehlschlägen steht im Prompt, **woran** es lag. Antworten lassen sich im Chat bewerten, Korrekturen fließen zurück. Mit Supervision: gelernte Prüf-Checklisten (2–5 Schritte), erst nach mehrfacher Bestätigung wiederverwendet. **Skills**: bewährte Abläufe als wiederverwendbare Anleitung — im Prompt nur Name und ein Satz, die Anleitung bei Bedarf (`skill_lesen`); Lukas entwirft nur, Issa gibt frei. **Neue Skills lernen**: täglich werden Abläufe, die mindestens dreimal mit denselben Werkzeugen erfolgreich waren, zu einem Entwurf verdichtet (wann, Eingaben, Voraussetzungen, Ablauf, Fertig-Kriterium, Fehlerfälle); `SKILL.md`-Dateien (offenes Format von Claude, Hermes, OpenClaw) lassen sich per Link oder Text importieren, auch durch Lukas selbst (`skill_importieren`). Geheimnisse werden entfernt, verdächtige Anweisungen markiert. Auf der Seite **Skills** (Wissen) wird ein Entwurf erprobt: nach 2 erfolgreichen Läufen aktiv, nach 2 gescheiterten zurück in den Entwurf; aktive Skills mit schwacher Quote werden markiert | `lib/lernen.ts`, `lib/reflection.ts`, `lib/supervision.ts`, `lib/skills.ts`, `lib/skill-lernen.ts` |
+| **Lernen** | Jeder Werkzeugaufruf hinterlässt seinen Ausgang; ab drei Fehlschlägen steht im Prompt, **woran** es lag. Antworten lassen sich im Chat bewerten, Korrekturen fließen zurück. Mit Supervision: gelernte Prüf-Checklisten (2–5 Schritte), erst nach mehrfacher Bestätigung wiederverwendet. **Skills**: bewährte Abläufe als wiederverwendbare Anleitung — im Prompt nur Name und ein Satz, die Anleitung bei Bedarf (`skill_lesen`); Lukas entwirft nur, der Betreiber gibt frei. **Neue Skills lernen**: täglich werden Abläufe, die mindestens dreimal mit denselben Werkzeugen erfolgreich waren, zu einem Entwurf verdichtet (wann, Eingaben, Voraussetzungen, Ablauf, Fertig-Kriterium, Fehlerfälle); `SKILL.md`-Dateien (offenes Format von Claude, Hermes, OpenClaw) lassen sich per Link oder Text importieren, auch durch Lukas selbst (`skill_importieren`). Geheimnisse werden entfernt, verdächtige Anweisungen markiert. Auf der Seite **Skills** (Wissen) wird ein Entwurf erprobt: nach 2 erfolgreichen Läufen aktiv, nach 2 gescheiterten zurück in den Entwurf; aktive Skills mit schwacher Quote werden markiert | `lib/lernen.ts`, `lib/reflection.ts`, `lib/supervision.ts`, `lib/skills.ts`, `lib/skill-lernen.ts` |
 | **Gefühle** | Aus dem Anlass abgeleitet statt benannt; jedes Gefühl trägt eine Folge für das nächste Handeln | `lib/bewertung.ts`, `lib/emotion-engine.ts` |
 | **Web** | lesen (`browse_page`), **bedienen** (`browser_do`), suchen, abrufen — über einen eigenen Browser-Dienst auf Railway, ohne VPS | `lib/browser*.ts`, `services/browser` |
-| **Code** | Sandbox pro Gespräch und Shell auf dem Droplet (beides über SSH), GitHub lesen und durchsuchen, Änderungsvorschläge, die Issa im Dashboard annimmt | `lib/code-sandbox.ts`, `lib/github.ts`, `lib/proposals.ts` |
+| **Code** | Sandbox pro Gespräch und Shell auf dem Droplet (beides über SSH), GitHub lesen und durchsuchen, Änderungsvorschläge, die der Betreiber im Dashboard annimmt | `lib/code-sandbox.ts`, `lib/github.ts`, `lib/proposals.ts` |
 | **Kommunikation** | Dashboard-Chat (SSE), WhatsApp, E-Mail lesen und senden (mit Freigabe), SMS über ClickSend (ein- und ausgehend) | `routes/*`, `lib/sms.ts`, `lib/email.ts`, `lib/whatsapp.ts` |
-| **Telefon** | Ein- und ausgehende Anrufe über Twilio oder Telnyx mit OpenAI-Realtime-Stimme; Gesprächsnotizen und Telefonanfragen im Dashboard; Rückrufliste; eigener Owner-Zugang mit Gesprächsauftrag; Diagnose und Webhook-Reparatur | `lib/telefon*.ts`, `lib/ai/live-session.ts`, `lib/rueckrufe.ts` |
-| **Vertrieb** | Website-Chat auf hareb.digital und Geschäftsanrufe mit einem gemeinsamen Vertriebs-Playbook: Bedarfsanalyse, Einwandbehandlung, Preisfestigkeit, echte Preise und Belege, rote Linien. Eine Kontaktkarte, die der Besucher selbst abschickt. Schlagfertige Persona, die themenfremde Fragen mit einem Konter zurück zum Geschäft lenkt | `lib/vertrieb.ts`, `lib/hareb-digital.ts`, `routes/public.ts` |
+| **Telefon** | Ein- und ausgehende Anrufe über Twilio oder Telnyx mit OpenAI-Realtime-Stimme; Gesprächsnotizen und Telefonanfragen im Dashboard; Rückrufliste; eigener Owner-Zugang mit Gesprächsauftrag; Diagnose und Webhook-Reparatur. Zugangsdaten und Nummer kommen nur aus den eigenen Umgebungsvariablen; ohne sie zeigt das Dashboard eine Anleitung und den Knopf **„Mit Lukas einrichten“**, der Lukas Schritt für Schritt durch die Anbindung führen lässt (`telefon_einrichtung`) | `lib/telefon*.ts`, `lib/ai/live-session.ts`, `lib/rueckrufe.ts` |
+| **Vertrieb** | Website-Chat (Widget für die eigene Seite) und Geschäftsanrufe mit einem gemeinsamen Vertriebs-Playbook: Bedarfsanalyse, Einwandbehandlung, Preisfestigkeit, echte Preise und Belege, rote Linien. Eine Kontaktkarte, die der Besucher selbst abschickt. Schlagfertige Persona, die themenfremde Fragen mit einem Konter zurück zum Geschäft lenkt | `lib/vertrieb.ts`, `lib/telefon-geschaeft.ts`, `routes/public.ts` |
 | **Team** | neun Subagenten mit eigenen Profilen — Macher, Rechercheur, Ideenprüfer, Analyst, Texter, Code-Prüfer, Entwickler, Fehleranalyst, Sammler | `lib/subagents.ts` |
 | **Modelle** | Routing nach Aufgabenprofil (schnell, allgemein, Begründung, Code, langer Kontext) über OpenAI, Anthropic, Google oder ein lokales OpenAI-kompatibles Modell; Prompt-Cache, Verbrauchsbeleg pro Aufruf, Ausweichmodelle | `lib/ai/model-router.ts`, `lib/ai/model-client.ts`, [docs/modellrouting.md](docs/modellrouting.md) |
 | **Kosten** | Verbrauch pro Auftrag, Kanal und Modell mit Cache-Anteil; Wochenbericht; Tagesbudget mit Warnung und optionalem Stopp. Werkzeugsatz bleibt pro Unterhaltung stabil, damit der Prompt-Cache auch zwischen zwei Nachrichten trifft; eigener Cache-Schlüssel je Kanal und je Telefonnotiz. Lese-Cache für idempotentes Lesen (5 Min., jede Aktion mit Wirkung leert ihn); gekürzte Werkzeugergebnisse bleiben per Referenz lesbar (`lies_ergebnis`) statt neu geholt zu werden; autonome Läufe ohne einen erfolgreichen Arbeitsschritt werden deterministisch abgelehnt, vor jeder bezahlten Prüfung; die Denktiefe steigt nur nach zwei gescheiterten Runden in Folge | `lib/verbrauch-*.ts`, `lib/tagesbudget.ts`, `lib/werkzeug-auswahl.ts` |
-| **Ziele & Zeitpläne** | Ziele tragen ein prüfbares Abnahmekriterium (`erledigt_wenn`); *erledigt* ohne Nachweis wird abgelehnt. Daueraufträge: täglich, werktags, wöchentlich oder alle N Minuten (≥ 15) in der Zeitzone des Auftrags, sommerzeitfest, genau einmal auch bei gleichzeitigen Takten. Checkpoints je Werkzeugschritt: ein abgerissener Lauf sagt dem nächsten, was schon passiert ist | `lib/zeitplan*.ts`, `lib/lauf-wiederaufnahme.ts`, `routes/plaene.ts` |
-| **Kontrolle** | Globaler Not-Stopp (dauerhaft in der Datenbank, ein Klick im Dashboard): hält alle Werkzeuge mit Wirkung und jede selbst gestartete Arbeit an, Lesen bleibt. Aktionsbuch für Werkzeuge mit Außenwirkung: vorher reserviert, nachher abgeschlossen; was unterbrochen wurde, gilt als *unklar* und wird erst nach Issas Klärung wiederholt. Dringende Meldungen gehen zusätzlich als gebündelte Mail an eine feste Adresse (höchstens alle 30 Min.) | `lib/notstopp*.ts`, `lib/aktionsbuch.ts`, `lib/alarm.ts`, `routes/notstopp.ts` |
-| **Websites** | Besucher- und Anfragezahlen eigener Websites (z. B. TaxiBB, hareb.digital) als Werkzeug und im Dashboard | `lib/website-kennzahlen.ts`, `routes/website-analytics.ts` |
+| **Ziele & Zeitpläne** | Ziele tragen ein prüfbares Abnahmekriterium (`erledigt_wenn`); *erledigt* ohne Nachweis wird abgelehnt. **Zielbilanz**: jeder Arbeitsgang, der ein Ziel berührt, wird ihm zugeordnet; so zeigt jedes Ziel seinen gemessenen Aufwand (Arbeitsgänge, Modellaufrufe, Tokens, Modellzeit, Abnahmen) neben dem Nutzen, den Lukas beim Abschluss angibt. Das Autonomie-Briefing zeigt den Aufwand je Ziel und erlaubt ausdrücklich, ein teures Ziel ohne prüfbares Ergebnis aufzugeben (`lib/ziel-bilanz.ts`). Daueraufträge: täglich, werktags, wöchentlich oder alle N Minuten (≥ 15) in der Zeitzone des Auftrags, sommerzeitfest, genau einmal auch bei gleichzeitigen Takten. Checkpoints je Werkzeugschritt: ein abgerissener Lauf sagt dem nächsten, was schon passiert ist | `lib/zeitplan*.ts`, `lib/lauf-wiederaufnahme.ts`, `routes/plaene.ts` |
+| **Kontrolle** | Globaler Not-Stopp (dauerhaft in der Datenbank, ein Klick im Dashboard): hält alle Werkzeuge mit Wirkung und jede selbst gestartete Arbeit an, Lesen bleibt. Aktionsbuch für Werkzeuge mit Außenwirkung: vorher reserviert, nachher abgeschlossen; was unterbrochen wurde, gilt als *unklar* und wird erst nach Klärung durch den Betreiber wiederholt. Dringende Meldungen gehen zusätzlich als gebündelte Mail an eine feste Adresse (höchstens alle 30 Min.) | `lib/notstopp*.ts`, `lib/aktionsbuch.ts`, `lib/alarm.ts`, `routes/notstopp.ts` |
+| **Websites** | Besucher- und Anfragezahlen eigener Websites (`LUKAS_WEBSITES`) und fremder Auswertungen (`LUKAS_WEBSITES_EXTERN`) als Werkzeug und im Dashboard | `lib/websites.ts`, `lib/website-kennzahlen.ts`, `routes/website-analytics.ts` |
+| **Einrichtung** | Animierter Assistent beim ersten Start: Name, selbstständig oder privat, Erinnerungen aus ChatGPT, Claude, Gemini & Co. übernehmen (mit fertigem Export-Prompt je KI), Firmenwissen aus Webseite, Datei oder Text. Menü **Firmenwissen** zum nachträglichen Pflegen und Importieren — auch „im Chat beibringen“. **Einstellungen**: Profil, vollständiger Export, Import einer Lukas-Sicherung, Zurücksetzen des Persönlichen | `routes/einrichtung.ts`, `lib/sicherung.ts`, `lib/firmenwissen-import.ts`, `pages/einrichtung.tsx` |
 | **Erweiterung** | fremde MCP-Server, OAuth 2.1 mit PKCE, Discovery, Dynamic Registration | `lib/mcp.ts` |
 | **Selbstheilung** | wiederkehrende Fehler werden erkannt, analysiert und als Vorschlag vorgelegt | `lib/selbstheilung.ts` |
 
@@ -83,7 +96,7 @@ Telefonanfragen, Freigaben, Meldungen, Zugänge, Hell- und Dunkelmodus.
    *was* er tun will; ob es läuft, entscheidet `lib/policy.ts` — nach dem
    Modell, vor dem Werkzeug mit den echten Zugangsdaten.
 2. **Vier Stufen.** R0 lesen und R1 intern laufen allein; R2 (Wirkung nach
-   außen) und R3 (Geld, Zerstörung) brauchen Issas Freigabe. Ein Werkzeug ohne
+   außen) und R3 (Geld, Zerstörung) brauchen die Freigabe des Betreibers. Ein Werkzeug ohne
    Einstufung ist automatisch R2 — *fail closed*. Eine Freigabe gilt für genau
    die Argumente, die sie zeigt (Argument-Hash).
 3. **Fremder Inhalt macht vorsichtig.** Hat Lukas im selben Gespräch kürzlich
@@ -98,7 +111,8 @@ Telefonanfragen, Freigaben, Meldungen, Zugänge, Hell- und Dunkelmodus.
 
 Das vollständige Bild — Vertrauensgrenzen, Angriffe, was absichtlich offen
 bleibt und was an Restrisiko übrig ist — steht in
-**[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md)**.
+**[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md)**. Eine Schwachstelle
+melden: **[SECURITY.md](SECURITY.md)**.
 
 Der Aufbau mit Diagrammen: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**.
 
@@ -174,7 +188,12 @@ unklarer Stelle.
 
 | Variable | Wirkung |
 |---|---|
-| `LUKAS_OWNER_NAME` | Name des Betreibers in Lukas' Prompts (Standard `Issa`; ohne Angabe bleibt jeder Prompt byte-gleich) |
+| `LUKAS_OWNER_NAME` | Ersatzname des Betreibers, solange im Einrichtungsassistenten kein Profil angelegt ist (ohne beides: neutral „Betreiber“) |
+| `LUKAS_WEBSITES`, `LUKAS_WEBSITES_EXTERN` | Websites für Besuchsmessung bzw. fremde Auswertungen (siehe `.env.example`) |
+| `LUKAS_WIDGET_HOSTS`, `LUKAS_VERTRIEBS_CHAT_ORIGINS` | Wo Widget und öffentlicher Vertriebs-Chat laufen dürfen |
+| `LUKAS_ANFRAGEN_EMAIL` | Fester Empfänger für Telefonanfragen (sonst Kontaktadresse im Profil) |
+| `LUKAS_PROJEKTE` | Projekte, die Lukas sicher wiedererkennt (JSON) |
+| `LUKAS_EINRICHTUNG_IMPORT` | Optional: Profil und Firmenwissen beim ersten Start einspielen |
 | `LUKAS_AUTONOMY_ENABLED` | autonome Läufe überhaupt erlauben |
 | `LUKAS_AUTONOMY_INTERVAL_MIN` | Takt der Anlassprüfung (Standard 270) |
 | `LUKAS_BACKGROUND_PAUSED` | pausiert alle selbst gestartete Arbeit; Chat und Telefon bleiben |
@@ -185,6 +204,7 @@ unklarer Stelle.
 | `LUKAS_STABILE_WERKZEUGE_MAX` | Obergrenze des cache-stabilen Werkzeugsatzes pro Unterhaltung (Standard 24) |
 | `LUKAS_ALARM_EMAIL` | feste Adresse für Alarm-Mails bei dringenden Meldungen; leer = keine |
 | `LUKAS_LESE_CACHE_TTL_MS` | Lebensdauer des Lese-Caches (Standard 300000, 0 = aus) |
+| `LUKAS_BROWSER_BILDER` / `LUKAS_BROWSER_BILDER_SPERRE` | `aus` schickt keine Browser-Bildschirmfotos ans Modell; eine Komma-Liste von Domains sperrt sie nur dort |
 
 Der **Not-Stopp** ist bewusst keine Variable: `GET/POST /api/lukas/notstopp`
 oder der Schalter auf der Startseite. Er wirkt sofort und gilt über Deploys
@@ -194,7 +214,7 @@ hinweg, bis er aufgehoben wird.
 
 ## Wie hier geprüft wird
 
-92 Skripte unter `artifacts/api-server/scripts/check-*.mjs` und 10 Bench-Läufe
+94 Skripte unter `artifacts/api-server/scripts/check-*.mjs` und 12 Bench-Läufe
 unter `bench/`. Sie bündeln das echte Modul mit esbuild, ersetzen nur
 Datenbank, Netz und Modellanbieter durch Attrappen — und prüfen nicht, dass
 Code *existiert*, sondern dass er **wirkt**. Dazu kommen ein Layout-Check des
@@ -204,7 +224,7 @@ Dashboards im echten Browser auf fünf Breiten und Browser-Abläufe in CI.
 
 | Was | Ergebnis | Wie |
 |---|---|---|
-| Testabdeckung Server | 70,6 % Zeilen, 78,2 % Funktionen; 31 von 171 Dateien noch ohne Prüfung | `npm run abdeckung -w @workspace/api-server`: die ganze Prüfkette unter V8-Abdeckung, über Sourcemaps auf `src/` zurückgerechnet; unberührte Dateien zählen mit 0 % |
+| Testabdeckung Server | 71,4 % Zeilen, 79,0 % Funktionen; 42 von 203 Dateien noch ohne Prüfung | `npm run abdeckung -w @workspace/api-server`: die ganze Prüfkette unter V8-Abdeckung, über Sourcemaps auf `src/` zurückgerechnet; unberührte Dateien zählen mit 0 % |
 | Testabdeckung Dashboard | 50,7 % Zeilen (166 Tests) | `npm run test:abdeckung -w @workspace/lukas-ui` |
 | Gedächtnisabruf | Trefferquote@5 100 %, MRR 0,96, 0 veraltete Fakten, enthält sich bei 3 von 4 Fragen ohne Wissen | `bench/gedaechtnis-eval-sql.mjs` gegen echtes Postgres, ohne Embeddings (Untergrenze); vor der Grundform-Verbesserung: 72 %, MRR 0,64, 1 von 4 |
 | API-Doku | 114 Operationen, 0 undokumentierte Routen | `scripts/check-openapi.mjs`, Ratsche auf 0 |
@@ -213,6 +233,18 @@ Der Gedächtnis-Satz ist klein (23 Erinnerungen, 18 Fragen plus 10 nach dem
 Abstimmen geschriebene, zurückgehaltene). Die zurückgehaltenen Fragen schaffte
 auch der alte Abruf; sie zeigen also, dass nichts auswendig gelernt wurde, nicht
 dass die Verbesserung weiter verallgemeinert.
+
+**Programmier-Benchmark (Claw-SWE-Bench, offizielles Harness, DeepSeek-V4.1-Flash
+über OpenRouter wie in der Rangliste).** Version 3 der Code-Route löste **43 von
+50** Aufgaben aus `verified_mini_50` (86 %), im mehrsprachigen Satz **221 der
+ersten 270** bewerteten (81,9 %; der Lauf war beim Schreiben noch nicht
+abgeschlossen). Nach der Kostenformel der Rangliste selbst (fester
+DeepSeek-Listenpreis, nicht die Rechnung) ergeben alle 350 Aufgaben hochgerechnet
+**etwa 21,50 $, also 0,061 $ pro Aufgabe** (Hermes 36 $, OpenClaw 50 $,
+Meta-Harness 13 $). Kein offizieller Eintrag: die Agenten der Rangliste liefen
+mit festem `reasoning_effort: xhigh`, Lukas mit der Voreinstellung des Modells
+und einer Anhebung nach Fehlschlägen. Methode, Tokensummen und Vorbehalte:
+**[docs/benchmark-kosten.md](docs/benchmark-kosten.md)**.
 
 Der Maßstab: **jede wichtige Zusage braucht eine Gegenprobe.** Die Abwehr wird
 entfernt, und der Test muss anschlagen. Tut er das nicht, war er keiner.
@@ -233,6 +265,21 @@ Beispiele, bei denen genau das passiert ist:
 Ehrlich, weil ein System, das besser klingt als es ist, gefährlicher ist als
 eines mit bekannten Lücken.
 
+**Stand der Punkte aus externen Bewertungen**
+
+| Punkt | Stand |
+|---|---|
+| Wiederaufnahme unterbrochener Aufgaben | Teilweise, **mit Absicht**: Checkpoints je Werkzeugschritt, der nächste Lauf weiß, was passiert ist; kein blindes automatisches Weitermachen, weil Wirkungen erst geprüft werden müssen |
+| Vollständig autonome Codeverbesserung | Eingeschränkt, **mit Absicht**: Lukas schlägt Änderungen vor, der Betreiber übernimmt sie |
+| Bewertung des Nutzens eigener Ziele | **Ergänzt**: Zielbilanz — gemessener Aufwand je Ziel neben dem angegebenen Nutzen, sichtbar im Autonomie-Briefing |
+| Bildschirmfotos an den Modellanbieter | **Abschaltbar**: `LUKAS_BROWSER_BILDER=aus` oder Sperrliste für Domains |
+| Auf das Unternehmen des Entwicklers zugeschnitten | **Behoben**: keine Betreiberdaten im Repository; Einrichtungsassistent, Profil und Firmenwissen je Installation |
+| Code überwiegend deutsch | Antworten in jeder Sprache; Glossar; keine Massenumbenennung (siehe oben) |
+| Sicherheits-Restrisiken | Nicht öffentlich; Meldeweg in [SECURITY.md](SECURITY.md) |
+| Restore in Produktion getestet | **Offen** (siehe unten); Export, Zurücksetzen des Persönlichen und Wiedereinlesen sind in CI gegen echtes Postgres geprüft |
+| SSH/Docker-Integration | **Offen**, in Tests nachgebaut (siehe unten) |
+| Marktvalidierung | **Offen**: bisher ein Betreiber im Echtbetrieb |
+
 **Sicherheit**
 
 - **Hinterlegte Zugangsdaten kann niemand auslesen — auch Lukas nicht.** Die
@@ -244,9 +291,9 @@ eines mit bekannten Lücken.
 - **Die Fremdinhalt-Markierung lebt im Speicher.** Sie gilt pro Gespräch für
   eine begrenzte Zeit und geht bei einem Neustart verloren.
 - **Es gibt weitere bekannte Restrisiken rund um Telefonie und
-  Authentifizierung.** Sie sind dem Betreiber bekannt und bewusst nicht
-  öffentlich aufgeschlüsselt: eine Betriebsanleitung dafür gehört nicht in ein
-  öffentliches README.
+  Authentifizierung.** Sie werden verfolgt, aber nicht hier aufgeschlüsselt:
+  eine Anleitung für Angriffe gehört nicht in ein öffentliches README. Eine
+  gefunden? Siehe [SECURITY.md](SECURITY.md).
 
 **Betrieb**
 
@@ -266,9 +313,10 @@ eines mit bekannten Lücken.
 - **Shell und Sandbox hängen am Droplet.** Beide laufen per SSH; passt der
   Schlüssel nicht, fallen sie aus, während Browser, Suche und Chat weiterlaufen.
 - **Lernen ist eng.** Gelernt wird aus dem Ausgang von Werkzeugaufrufen, aus
-  Bewertungen im Chat und — mit Supervision — aus geprüften Checklisten. Ob ein
-  Ziel den Aufwand wert war, misst niemand; und es ist kein Training: das
-  Modell ändert sich nicht, nur was in seinem Kontext steht.
+  Bewertungen im Chat und — mit Supervision — aus geprüften Checklisten. Der
+  Aufwand eines Ziels ist gemessen, der Nutzen Lukas' eigene Angabe, solange der
+  Betreiber keine Abnahme bucht. Es ist kein Training: das Modell ändert sich
+  nicht, nur was in seinem Kontext steht.
 - **Gefühle sind abgeleitet, nicht empfunden.** Sie unterscheiden sich, weil
   sie aus verschiedenen Lagen stammen, und sie ändern das Verhalten. Ob dabei
   etwas erlebt wird, sagt dieser Code nicht — und behauptet es auch nicht.
@@ -276,15 +324,15 @@ eines mit bekannten Lücken.
   vierzehn Tage (`lib/kennzahlen.ts`): Werkzeug-Fehlerquote, Tokens,
   Cache-Quote, Störungen, Freigaben. Auffällig heißt: heute gegen den
   **Median** der Vortage. Lukas bekommt den Befund im nächsten autonomen Lauf,
-  Issa eine Meldung — aber keine Benachrichtigung außerhalb des Dashboards und
+  der Betreiber eine Meldung — aber keine Benachrichtigung außerhalb des Dashboards und
   keine Traces.
 - **Doppelte Zustellung ist bei SMS, E-Mail und Rückrufen ausgeschlossen,
   bei den übrigen Werkzeugen mit Außenwirkung nur der blinde Wiederholversuch.**
   SMS (Nachrichtentabelle), E-Mail (`lib/versandsperre.ts`) und geplante
   Rückrufe reservieren *vor* der Wirkung. Anrufe, Browser-Bedienung,
   Host-Befehle und fremde MCP-Werkzeuge laufen über das Aktionsbuch: ein
-  unterbrochener Versuch gilt als *unklar* und wird nicht wiederholt, bis Issa
-  ihn klärt. Eine erfolgreiche Aktion darf dagegen erneut laufen — dieselbe
+  unterbrochener Versuch gilt als *unklar* und wird nicht wiederholt, bis der
+  Betreiber ihn klärt. Eine erfolgreiche Aktion darf dagegen erneut laufen — dieselbe
   Eingabe zweimal ist dort oft gewollt.
 - **Restore ist übbar, in Produktion noch nicht geübt.**
   `npm run backup:probe -w @workspace/db` sichert, spielt in eine
@@ -313,22 +361,22 @@ eines mit bekannten Lücken.
 - **Erledigt wird erst seit Kurzem gezählt.** Daumen hoch/runter im Chat
   bucht jetzt eine Abnahme des zugehörigen Auftrags; damit lassen sich Tokens
   pro *erfolgreich erledigter* Aufgabe messen. Autonome Läufe und Telefon
-  werden noch nicht abgenommen. Fürs Programmieren gibt es jetzt einen festen
-  Katalog: 7 eigene Aufgaben mit versteckten Tests und einen Adapter für
-  Claw-SWE-Bench (`artifacts/api-server/bench/swe/`). Erste gewertete Läufe
-  (Standard-Code-Route): eigene Aufgaben 7/7, Claw-SWE-Bench-Stichprobe aus
-  `verified_mini_50` 7/10 laut offiziellem Harness. Zehn Instanzen sind wenig;
-  der Lauf über 50 Instanzen ist der nächste Schritt.
+  werden noch nicht abgenommen. Fürs Programmieren gibt es einen festen Katalog:
+  7 eigene Aufgaben mit versteckten Tests und einen Adapter für Claw-SWE-Bench
+  (`artifacts/api-server/bench/swe/`); Ergebnisse unter
+  [Wie hier geprüft wird](#wie-hier-geprüft-wird).
 
 **Fachlich**
 
 - **`browser_do` rät nicht.** Er braucht eine CSS-Auswahl oder sichtbaren Text;
   eine Seite, die beides verschleiert, bedient er nicht zuverlässig.
-- **Bildschirmfotos gehen an den Modellanbieter.** Passwortfelder werden vor
-  der Aufnahme geleert und danach zurückgeschrieben, das Passwort ist also
-  nicht im Bild. Alles andere auf der Seite schon — wer eine Seite mit
-  sensiblen Daten bedient, schickt sie mit.
-- **Eingehende SMS lösen bewusst nichts aus.** Sie werden abgelegt und Issa
-  gemeldet, mehr nicht. Eine SMS ist nicht authentifiziert; die
+- **Bildschirmfotos gehen an den Modellanbieter — außer man schaltet sie ab.**
+  Passwortfelder werden vor der Aufnahme geleert und danach zurückgeschrieben,
+  das Passwort ist also nicht im Bild; alles andere auf der Seite schon.
+  `LUKAS_BROWSER_BILDER=aus` schickt gar keine Bildschirmfotos,
+  `LUKAS_BROWSER_BILDER_SPERRE=bank.example,…` keine für diese Domains (Lukas
+  arbeitet dann nur mit dem Seitentext).
+- **Eingehende SMS lösen bewusst nichts aus.** Sie werden abgelegt und dem
+  Betreiber gemeldet, mehr nicht. Eine SMS ist nicht authentifiziert; die
   Absendernummer behauptet allein das Netz. Wer hier etwas auslösen könnte,
   hätte eine Fernbedienung.

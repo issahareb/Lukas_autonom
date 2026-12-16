@@ -11,7 +11,7 @@ import { gleicherToken } from "./schutz";
  *   /whatsapp/webhook   Meta kann keinen Bearer-Token mitschicken; abgesichert
  *                       ist der Endpunkt durch die HMAC-Signaturpruefung
  *                       (X-Hub-Signature-256) und die Absender-Allowlist.
- *   /lukas/mcp/callback OAuth-Rueckleitung aus dem Browser, nachdem Issa sich
+ *   /lukas/mcp/callback OAuth-Rueckleitung aus dem Browser, nachdem Betreiber sich
  *                       bei einem MCP-Anbieter angemeldet hat. Traegt aus
  *                       demselben Grund keinen Token; abgesichert ueber den
  *                       einmaligen state-Parameter, den wir beim Start des
@@ -47,7 +47,7 @@ export function lukasAuth(req: Request, res: Response, next: NextFunction): void
   if (!token) {
     /*
      * Ohne Token war hier frueher alles offen — die Auth hat sich bei fehlender
-     * Konfiguration selbst abgeschaltet. Hinter diesen Routen liegen Issas
+     * Konfiguration selbst abgeschaltet. Hinter diesen Routen liegen Betreibers
      * Erinnerungen, Ziele, Tagebuch, Anhaenge und Lukas' Tools inklusive Shell
      * und Mailversand. Ein vergessenes oder beim Umzug verlorenes Secret haette
      * das alles offen ins Netz gestellt, ohne dass irgendetwas kaputt aussieht.

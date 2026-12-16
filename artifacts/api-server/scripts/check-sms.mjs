@@ -2,7 +2,7 @@
  * Prueft den SMS-Versand.
  *
  * Eine SMS ist weg, sobald sie weg ist — kein Zurueckholen, kein Papierkorb,
- * und sie landet auf einem fremden Telefon in Issas Namen. Deshalb sind hier
+ * und sie landet auf einem fremden Telefon in Annas Namen. Deshalb sind hier
  * genau die Faelle festgehalten, in denen ein Fehler nicht auffaellt, sondern
  * beim Empfaenger ankommt:
  *
@@ -148,7 +148,7 @@ pruefe("Umlaute bleiben günstig", segmente("ä".repeat(160)) === 1);
 pruefe("ein Emoji macht die ganze Nachricht teuer", segmente("Hallo 👋" + "a".repeat(80)) === 2);
 
 // ── 3. Der Versand ────────────────────────────────────────────────────────
-process.env.CLICKSEND_USERNAME = "issa";
+process.env.CLICKSEND_USERNAME = "anna";
 process.env.CLICKSEND_API_KEY = "GEHEIMER-SCHLUESSEL";
 pruefe("mit Zugangsdaten ist er bereit", zugangVorhanden());
 
@@ -184,7 +184,7 @@ globalThis.fetch = async (url, init) => {
   pruefe(
     "und Basic-Auth im Kopf",
     letzterAufruf.init.headers.Authorization ===
-      `Basic ${Buffer.from("issa:GEHEIMER-SCHLUESSEL").toString("base64")}`,
+      `Basic ${Buffer.from("anna:GEHEIMER-SCHLUESSEL").toString("base64")}`,
   );
 
   const zeile = globalThis.__sms.at(-1);

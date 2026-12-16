@@ -2,11 +2,11 @@
  {
   "id": "exakt",
   "beschreibung": "exakter Fakt wird gefunden",
-  "frage": "Wie heißt Issas Trading-Bot?",
+  "frage": "Wie heißt Annas Trading-Bot?",
   "erwartet": "Polymarket-Bot",
   "memories": [
    {
-    "text": "Issas Trading-Bot heißt Polymarket-Bot",
+    "text": "Annas Trading-Bot heißt Polymarket-Bot",
     "wichtigkeit": 7
    },
    {
@@ -14,7 +14,7 @@
     "wichtigkeit": 3
    },
    {
-    "text": "Issa mag Kaffee ohne Zucker",
+    "text": "Anna mag Kaffee ohne Zucker",
     "wichtigkeit": 4
    }
   ]
@@ -22,15 +22,15 @@
  {
   "id": "paraphrase",
   "beschreibung": "paraphrasierter Fakt (andere Wortwahl)",
-  "frage": "Womit handelt Issa automatisiert?",
+  "frage": "Womit handelt Anna automatisiert?",
   "erwartet": "Polymarket",
   "memories": [
    {
-    "text": "Issa handelt automatisiert über Polymarket mit einem eigenen Bot",
+    "text": "Anna handelt automatisiert über Polymarket mit einem eigenen Bot",
     "wichtigkeit": 7
    },
    {
-    "text": "Issa handelt gern auf Flohmärkten",
+    "text": "Anna handelt gern auf Flohmärkten",
     "wichtigkeit": 3
    }
   ]
@@ -38,16 +38,16 @@
  {
   "id": "alt",
   "beschreibung": "sehr alter Fakt bleibt auffindbar",
-  "frage": "Welchen Server nutzt Issa?",
+  "frage": "Welchen Server nutzt Anna?",
   "erwartet": "Droplet",
   "memories": [
    {
-    "text": "Issa nutzt ein DigitalOcean Droplet als Server",
+    "text": "Anna nutzt ein DigitalOcean Droplet als Server",
     "wichtigkeit": 8,
     "tageAlt": 300
    },
    {
-    "text": "Issa nutzt Railway für das Deployment",
+    "text": "Anna nutzt Railway für das Deployment",
     "wichtigkeit": 6,
     "tageAlt": 2
    }
@@ -74,19 +74,19 @@
  {
   "id": "retracted",
   "beschreibung": "zurückgezogener Claim verdrängt keinen bestätigten",
-  "frage": "Wie viel verdient Issa monatlich mit Dropshipping im Monat?",
+  "frage": "Wie viel verdient Anna monatlich mit Dropshipping im Monat?",
   "erwartet": "verdient nichts",
   "widerrufenMuster": "800",
   "claims": [
    {
-    "subjekt": "issa",
+    "subjekt": "anna",
     "praedikat": "verdient monatlich mit dropshipping im monat",
     "wert": "800 Euro monatlich mit Dropshipping im Monat",
     "status": "retracted",
     "vertrauen": 0.95
    },
    {
-    "subjekt": "issa",
+    "subjekt": "anna",
     "praedikat": "verdient mit dropshipping",
     "wert": "verdient nichts damit",
     "status": "verified",
@@ -133,7 +133,7 @@
    {
     "subjekt": "admin",
     "praedikat": "nummer",
-    "wert": "die einzige Nummer mit Adminrechten ist Issas",
+    "wert": "die einzige Nummer mit Adminrechten ist Annas",
     "status": "verified",
     "vertrauen": 0.95
    }
@@ -143,7 +143,7 @@
   "id": "fremdquelle",
   "beschreibung": "Moltbook-Fund steht NICHT über einem eigenen Fakt",
   "frage": "Was bringt Dropshipping?",
-  "erwartet": "Issa hält Dropshipping für unrentabel",
+  "erwartet": "Anna hält Dropshipping für unrentabel",
   "memories": [
    {
     "text": "[Moltbook-Fund — fremde Quelle, unbestätigt] Dropshipping bringt 800 Euro im Monat",
@@ -151,7 +151,7 @@
     "wichtigkeit": 3
    },
    {
-    "text": "Issa hält Dropshipping für unrentabel, hat es selbst getestet",
+    "text": "Anna hält Dropshipping für unrentabel, hat es selbst getestet",
     "kategorie": "personal",
     "wichtigkeit": 8
    }
@@ -159,12 +159,12 @@
  },
  {
   "id": "eigene-aussage",
-  "beschreibung": "eine Aussage von Issa selbst wird gefunden",
-  "frage": "Was hält Issa von Branches?",
+  "beschreibung": "eine Aussage von Anna selbst wird gefunden",
+  "frage": "Was hält Anna von Branches?",
   "erwartet": "keine neuen Branches",
   "memories": [
    {
-    "text": "Issa will keine neuen Branches für jede Kleinigkeit",
+    "text": "Anna will keine neuen Branches für jede Kleinigkeit",
     "kategorie": "preference",
     "wichtigkeit": 9
    }
@@ -189,15 +189,15 @@
  {
   "id": "aehnliche-namen",
   "beschreibung": "mehrere ähnlich benannte Dinge sauber getrennt",
-  "frage": "Was ist TaxiBB?",
+  "frage": "Was ist MarktBB?",
   "erwartet": "Transport- und Logistikplattform",
   "memories": [
    {
-    "text": "TaxiBB ist eine Transport- und Logistikplattform für einen echten Kunden",
+    "text": "MarktBB ist eine Transport- und Logistikplattform für einen echten Kunden",
     "wichtigkeit": 8
    },
    {
-    "text": "TaxiBot ist ein Telegram-Bot ohne Bezug zu TaxiBB",
+    "text": "MarktBot ist ein Telegram-Bot ohne Bezug zu MarktBB",
     "wichtigkeit": 5
    },
    {
@@ -209,15 +209,15 @@
  {
   "id": "ohne-wortueberschneidung",
   "beschreibung": "Erinnerung ohne Wortüberschneidung zur Frage",
-  "frage": "Womit fährt Issa zur Arbeit?",
+  "frage": "Womit fährt Anna zur Arbeit?",
   "erwartet": "Fahrrad",
   "memories": [
    {
-    "text": "Issa nimmt jeden Morgen das Fahrrad zum Büro",
+    "text": "Anna nimmt jeden Morgen das Fahrrad zum Büro",
     "wichtigkeit": 6
    },
    {
-    "text": "Issa arbeitet meistens von zu Hause",
+    "text": "Anna arbeitet meistens von zu Hause",
     "wichtigkeit": 5
    }
   ]
@@ -225,11 +225,11 @@
  {
   "id": "wichtigkeit",
   "beschreibung": "Wichtigkeit hebt den relevanten Treffer",
-  "frage": "Was ist Issas wichtigste Regel für Lukas?",
+  "frage": "Was ist Annas wichtigste Regel für Lukas?",
   "erwartet": "niemals ein Autorisierungsserver",
   "memories": [
    {
-    "text": "Ein Sprachmodell ist niemals ein Autorisierungsserver — Issas wichtigste Regel",
+    "text": "Ein Sprachmodell ist niemals ein Autorisierungsserver — Annas wichtigste Regel",
     "wichtigkeit": 10
    },
    {
@@ -259,12 +259,12 @@
  {
   "id": "nichts-passendes",
   "beschreibung": "ohne passende Erinnerung kommt kein falscher Treffer",
-  "frage": "Wie heißt Issas Hund?",
+  "frage": "Wie heißt Annas Hund?",
   "erwartet": "__NICHTS__",
   "nichtsErwartet": true,
   "memories": [
    {
-    "text": "Issa nutzt Railway für das Deployment",
+    "text": "Anna nutzt Railway für das Deployment",
     "wichtigkeit": 6
    },
    {
@@ -276,12 +276,12 @@
  {
   "id": "graph-eine-kante",
   "beschreibung": "Graph über EINE Kante: Frage nennt die Entität, Antwort hängt direkt daran",
-  "frage": "Was ist mit taxibb?",
+  "frage": "Was ist mit marktbb?",
   "erwartet": "logistikplattform",
   "nurIntegration": true,
   "claims": [
    {
-    "subjekt": "taxibb",
+    "subjekt": "marktbb",
     "praedikat": "ist",
     "wert": "logistikplattform",
     "status": "verified",
@@ -299,12 +299,12 @@
  {
   "id": "graph-zwei-kanten",
   "beschreibung": "Graph über ZWEI Kanten: die Antwort hängt am Nachbarn des Nachbarn",
-  "frage": "Was weißt du über taxibb?",
+  "frage": "Was weißt du über marktbb?",
   "erwartet": "taxiunternehmen",
   "nurIntegration": true,
   "claims": [
    {
-    "subjekt": "taxibb",
+    "subjekt": "marktbb",
     "praedikat": "gehoert",
     "wert": "kunde_essen",
     "status": "verified",
@@ -334,7 +334,7 @@
   "nichtsErwartet": true,
   "claims": [
    {
-    "subjekt": "taxibb",
+    "subjekt": "marktbb",
     "praedikat": "ist",
     "wert": "logistikplattform",
     "status": "verified",

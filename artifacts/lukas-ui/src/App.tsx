@@ -8,6 +8,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Layout } from "@/components/layout";
 import { AuthGate } from "@/components/auth-gate";
+import { EinrichtungsGate } from "@/components/einrichtungs-gate";
 import NotFound from "@/pages/not-found";
 
 import Dashboard from "@/pages/dashboard";
@@ -23,6 +24,8 @@ import Meldungen from "@/pages/meldungen";
 import Kennzahlen from "@/pages/kennzahlen";
 import Zugaenge from "@/pages/zugaenge";
 import Skills from "@/pages/skills";
+import Firmenwissen from "@/pages/firmenwissen";
+import Einstellungen from "@/pages/einstellungen";
 /*
  * Die 3D-Ansicht bringt three.js mit — eine halbe Megabyte, die niemand
  * laden soll, der nur in den Chat will. Deshalb erst beim Öffnen des Tabs.
@@ -80,6 +83,8 @@ function Router() {
         <Route path="/kennzahlen" component={Kennzahlen} />
         <Route path="/zugaenge" component={Zugaenge} />
         <Route path="/skills" component={Skills} />
+        <Route path="/firmenwissen" component={Firmenwissen} />
+        <Route path="/einstellungen" component={Einstellungen} />
         <Route path="/diagnostics" component={Diagnostics} />
         <Route component={NotFound} />
       </Switch>
@@ -95,9 +100,11 @@ function App() {
     <AuthGate>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <WouterRouter hook={useUebergangsOrt} base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-            <Router />
-          </WouterRouter>
+          <EinrichtungsGate>
+            <WouterRouter hook={useUebergangsOrt} base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+              <Router />
+            </WouterRouter>
+          </EinrichtungsGate>
           <Toaster />
         </TooltipProvider>
       </QueryClientProvider>

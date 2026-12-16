@@ -4,7 +4,7 @@
  * Von allen Oberflaechen hier ist das die, bei der ein Fehler nicht nur haesslich
  * ist. Wer "Erlauben" drueckt, autorisiert eine Aktion, die Lukas sonst nicht
  * ausfuehren darf — eine Mail an einen Kunden, ein Befehl auf dem Droplet. Geht
- * dabei die falsche ID raus oder das falsche Verb, hat Issa etwas freigegeben,
+ * dabei die falsche ID raus oder das falsche Verb, hat Anna etwas freigegeben,
  * das er nie gesehen hat, und haelt gleichzeitig etwas fuer erledigt, das noch
  * offen ist.
  *
@@ -125,7 +125,7 @@ describe("Freigaben", () => {
    * Eine abgelaufene Freigabe darf keine Tasten mehr haben.
    *
    * Der Server lehnt sie ohnehin ab. Der Schaden waere nicht technisch,
-   * sondern menschlich: Issa klickt "Erlauben", sieht keinen Fehler und geht
+   * sondern menschlich: Anna klickt "Erlauben", sieht keinen Fehler und geht
    * davon aus, Lukas koenne jetzt weiterarbeiten. Tatsaechlich wartet der
    * weiter — und niemand weiss, worauf.
    */

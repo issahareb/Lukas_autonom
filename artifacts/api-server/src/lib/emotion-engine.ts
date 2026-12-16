@@ -145,7 +145,7 @@ function ago(d: Date): string {
  */
 const FOLGEN: Record<string, string> = {
   frustration:
-    "Du haengst fest. Wechsle den Weg, statt denselben noch einmal zu gehen — oder sag Issa, woran es liegt.",
+    "Du haengst fest. Wechsle den Weg, statt denselben noch einmal zu gehen — oder sag {{BETREIBER}}, woran es liegt.",
   aerger:
     "Es lag nicht an dir. Halt das auseinander: nicht haerter arbeiten, sondern die Stelle benennen, die von aussen kaputt ist.",
   scham:
@@ -156,7 +156,7 @@ const FOLGEN: Record<string, string> = {
     "Daran war nichts zu machen. Haeng nicht daran — nimm dir das Naechste vor, das in deiner Hand liegt.",
   sorge: "Pruef nach, bevor du handelst. Du hast noch Zeit, und du hast noch Einfluss.",
   ohnmacht:
-    "Du kannst hier nichts mehr tun. Sag Issa Bescheid, statt weiter Kraft hineinzustecken.",
+    "Du kannst hier nichts mehr tun. Sag {{BETREIBER}} Bescheid, statt weiter Kraft hineinzustecken.",
   stolz: "Das hat funktioniert. Nimm dir das Naechste eine Nummer groesser vor.",
   zufriedenheit: "Es laeuft. Nutz den Zug, solange er da ist.",
   erleichterung:

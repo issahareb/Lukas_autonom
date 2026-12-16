@@ -21,7 +21,7 @@ const goals = [
   { id: 2, title: "Die nächste Woche planen", description: "Raum für die wichtigen Dinge schaffen.", progress: "Drei Prioritäten stehen im Fokus.", priority: "medium", status: "active", createdAt: now, updatedAt: now },
   { id: 3, title: "Eine neue Idee ausarbeiten", description: "Vom ersten Gedanken zum konkreten Vorhaben.", progress: "", priority: "medium", status: "active", createdAt: now, updatedAt: now },
 ];
-const dashboard = { status, activeGoals: goals, recentDiary: [{ id: 1, content: "Heute haben wir die nächsten Schritte geordnet. Weniger offene Enden, mehr Raum für das Wesentliche.", createdAt: now }], recentMemories: [{ id: 1, content: "Gute Entscheidungen brauchen einen klaren Überblick. Issa möchte direkt sehen, was als Nächstes ansteht.", createdAt: now }], mediaJobs: [], recentEmotions: [], character: null };
+const dashboard = { status, activeGoals: goals, recentDiary: [{ id: 1, content: "Heute haben wir die nächsten Schritte geordnet. Weniger offene Enden, mehr Raum für das Wesentliche.", createdAt: now }], recentMemories: [{ id: 1, content: "Gute Entscheidungen brauchen einen klaren Überblick. Anna möchte direkt sehen, was als Nächstes ansteht.", createdAt: now }], mediaJobs: [], recentEmotions: [], character: null };
 const conversations = [
   { id: 1, title: "Plan für diese Woche", createdAt: now, updatedAt: now },
   { id: 2, title: "Ideen für das Studio", createdAt: now, updatedAt: now },
@@ -77,7 +77,9 @@ try {
       else if (path === "/api/lukas/dashboard") body = dashboard;
       // Cockpit-Kacheln der Übersicht: feste, leere Beispielstände.
       else if (path === "/api/telefon/anfragen") body = { rows: [], total: 0, limit: 1, offset: 0 };
-      else if (path === "/api/lukas/websites/analytics") body = { site: "hareb.digital", days: 7, fetchedAt: now, summary: { active: 0, sessions: 0, views: 0, seconds: 0, depth: 0 }, pages: [], clicks: [], sections: [], scroll: [], forms: [], exits: [], devices: [], referrers: [], visits: [] };
+      else if (path === "/api/lukas/einrichtung") body = { eingerichtet: true, profil: { name: "Anna Beispiel", art: "privat", eingerichtet: true }, urheber: { name: "Urheber", portfolio: "https://example.org", portfolioKurz: "example.org", zeile: "Entwickelt von Urheber" }, anbieter: [], bereiche: [], firmenwissen: 0, telefon: { eingerichtet: false } };
+      else if (path === "/api/lukas/websites") body = { websites: [{ domain: "beispiel.de", art: "eigen" }] };
+      else if (path === "/api/lukas/websites/analytics") body = { site: "beispiel.de", days: 7, fetchedAt: now, summary: { active: 0, sessions: 0, views: 0, seconds: 0, depth: 0 }, pages: [], clicks: [], sections: [], scroll: [], forms: [], exits: [], devices: [], referrers: [], visits: [] };
       else if (path === "/api/lukas/verbrauch") body = { stand: now, tageswerte: [], modelle: [], liveModelle: [], guthaben: null };
       else if (path === "/api/lukas/telefon" && method === "POST") { neuerKontakt = route.request().postDataJSON(); body = { id: 2, ...neuerKontakt }; }
       else if (path === "/api/lukas/telefon") body = { anbieter: "telnyx", bereit: { webhook: true, anrufen: true },
@@ -149,7 +151,7 @@ try {
     assert.equal(await page.getByRole("textbox", { name: "Nachricht an Lukas" }).inputValue(), "Ein Gedanke vom Dashboard", "Attachment-entry draft survives the route change");
     if (width < 768) await page.getByRole("button", { name: "Zurück zur Liste" }).click();
     await page.getByRole("searchbox", { name: "Gespräche suchen" }).waitFor();
-    assert.equal(await page.locator(".chat-new-button").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(29, 30, 27)", "New chat uses the Hareb ink button, not legacy mint");
+    assert.equal(await page.locator(".chat-new-button").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(29, 30, 27)", "New chat uses the ink button, not legacy mint");
     await page.getByRole("searchbox", { name: "Gespräche suchen" }).fill("STUDIO");
     assert.equal(await page.locator(".chat-conversation-select").count(), 1, "Search should narrow the conversation list");
     const select = page.locator(".chat-conversation-select").filter({ hasText: "Ideen für das Studio" });

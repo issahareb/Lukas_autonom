@@ -9,9 +9,9 @@
  */
 
 export const brand = {
-  name: "Issa Studio",
+  name: "Beispiel Studio",
   claim: "Digital Studio",
-  email: "hallo@issa.studio",
+  email: "hallo@beispiel.studio",
   phone: "+49 (0) 000 000 000",
   location: "Deutschland — remote für Kunden weltweit",
   socials: [
@@ -60,7 +60,7 @@ export const marquee = [
 
 export const why = {
   label: "Warum wir",
-  title: "Warum Issa Studio die richtige Wahl für deine Website ist",
+  title: "Warum Beispiel Studio die richtige Wahl für deine Website ist",
   body: "Tempo, Individualität und Betreuung in einem. Deine Seite sieht nicht nur gut aus — sie läuft auch dann noch sauber, wenn der erste Launch-Hype vorbei ist.",
   cards: [
     {
@@ -85,7 +85,7 @@ export const about = {
   label: "Über uns",
   title: "Ein Studio, kein Baukasten",
   body: [
-    "Issa Studio gestaltet und entwickelt performante Websites für Marken, die wachsen wollen. Wir verbinden Design, Technik und Reichweite — statt drei Dienstleister zu koordinieren, hast du einen Ansprechpartner.",
+    "Beispiel Studio gestaltet und entwickelt performante Websites für Marken, die wachsen wollen. Wir verbinden Design, Technik und Reichweite — statt drei Dienstleister zu koordinieren, hast du einen Ansprechpartner.",
     "Wir arbeiten in kurzen, schnellen Schleifen: Du siehst früh etwas Echtes, wir korrigieren gemeinsam, und am Ende steht eine Seite, die du selbst betreiben kannst.",
   ],
   stats: [

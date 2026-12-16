@@ -85,7 +85,7 @@ router.post("/lukas/mcp", async (req, res) => {
  *   - Der Server braucht keine Anmeldung (oder wir haben schon ein Token):
  *     Werkzeuge werden gelesen, fertig.
  *   - Anmeldung noetig: wir geben die Autorisierungs-URL zurueck, das
- *     Dashboard schickt Issa dorthin.
+ *     Dashboard schickt Betreiber dorthin.
  */
 router.post("/lukas/mcp/:id/connect", async (req, res) => {
   const id = Number.parseInt(String(req.params.id), 10);
@@ -113,7 +113,7 @@ router.post("/lukas/mcp/:id/connect", async (req, res) => {
  * OAuth-Rueckleitung aus dem Browser.
  *
  * Diese Route traegt KEINEN Bearer-Token — sie wird vom Anbieter aufgerufen,
- * nachdem Issa sich dort angemeldet hat. Abgesichert ist sie stattdessen ueber
+ * nachdem Betreiber sich dort angemeldet hat. Abgesichert ist sie stattdessen ueber
  * den state-Parameter: ein Zufallswert, den wir beim Start der Anmeldung
  * erzeugt und in genau dieser Serverzeile hinterlegt haben. Nur wer ihn
  * vorweist, gehoert zu einem Vorgang, den wir selbst begonnen haben. Nach dem

@@ -17,14 +17,14 @@ import telefonAnfragenRouter from "./telefon-anfragen";
 import notstoppRouter from "./notstopp";
 import plaeneRouter from "./plaene";
 
-import taxiAnalyticsRouter from "./taxibb-analytics";
 import websiteAnalyticsRouter from "./website-analytics";
+import einrichtungRouter from "./einrichtung";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
-router.use(taxiAnalyticsRouter);
 router.use(websiteAnalyticsRouter);
+router.use(einrichtungRouter);
 router.use(lukasRouter);
 router.use(higgsfieldRouter);
 router.use(anthropicRouter);

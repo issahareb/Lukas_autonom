@@ -4,8 +4,8 @@ import { ausgefallen, merkeAusfall, merkeErfolg } from "./ausfall";
 import { logger } from "./logger";
 
 /*
- * Lukas' Ausführungsumgebung läuft auf Issas eigenem DigitalOcean-Droplet.
- * E2B ist bewusst raus — Issa hat das Droplet, ein Fremdanbieter mit eigenen
+ * Lukas' Ausführungsumgebung läuft auf Betreibers eigenem DigitalOcean-Droplet.
+ * E2B ist bewusst raus — Betreiber hat das Droplet, ein Fremdanbieter mit eigenen
  * Kosten und eigenem Vertrauensbereich bringt hier nichts.
  *
  * Es gibt drei Wege, gesteuert über LUKAS_EXECUTION_BACKEND:
@@ -27,7 +27,7 @@ import { logger } from "./logger";
  * ihm dieselben Fähigkeiten ohne dieses Risiko, und zwar ohne Rückfrage (R1).
  *
  * 'ssh' und 'host' bleiben möglich, sind aber Host-Ebene: sie werden von
- * lib/policy.ts automatisch als R3 eingestuft und brauchen dann Issas Freigabe
+ * lib/policy.ts automatisch als R3 eingestuft und brauchen dann Betreibers Freigabe
  * pro Befehl. Nicht um Lukas zu bremsen, sondern damit ein untergeschobener
  * Befehl nicht unbemerkt an den Trading-Credentials landet.
  *
@@ -68,7 +68,7 @@ export function executionBackend(): ExecutionBackend {
   if (value === "e2b") {
     throw new Error(
       "LUKAS_EXECUTION_BACKEND=e2b wird nicht mehr unterstützt — Lukas führt jetzt auf " +
-        "Issas DigitalOcean-Droplet aus. Setze 'docker' (empfohlen), 'ssh' oder 'host'.",
+        "{{BETREIBERS}} DigitalOcean-Droplet aus. Setze 'docker' (empfohlen), 'ssh' oder 'host'.",
     );
   }
   throw new Error(`Unbekanntes LUKAS_EXECUTION_BACKEND: ${value}`);
@@ -116,7 +116,7 @@ function requireSshConfig(): { host: string; user: string; key: string; port: nu
  *
  * ANLASS: im Dashboard stand "Fehler: Timed out while waiting for handshake".
  * Das ist die Meldung der ssh2-Bibliothek, unveraendert durchgereicht — und
- * sie sagt weder Lukas noch Issa irgendetwas. Lukas konnte daraus nicht
+ * sie sagt weder Lukas noch Betreiber irgendetwas. Lukas konnte daraus nicht
  * schliessen, ob der Droplet aus ist, der Schluessel nicht passt oder der
  * Browser kaputt ist. Er haette es mit demselben Werkzeug erneut versucht,
  * dann mit einem anderen, das ueber denselben Weg laeuft — und jedes Mal
@@ -142,11 +142,11 @@ export function sshDiagnose(err: unknown): string {
   const nachsatz = process.env.LUKAS_BROWSER_URL?.trim()
     ? ` Betroffen sind die VPS-Shell und die VPS-Sandbox. Der separate Railway-Browser ` +
       `ist davon unabhängig: browse_page, browser_do und web_search bleiben verfügbar. ` +
-      `Wiederhole keine SSH-Versuche; melde das Zugangsproblem über melde_dich_bei_issa.`
+      `Wiederhole keine SSH-Versuche; melde das Zugangsproblem über melde_dich_beim_betreiber.`
     : ` Betroffen ist damit ALLES, was auf dem Droplet läuft — Sandbox, Browser, ` +
     `Seiten bedienen. Probier nicht die anderen Werkzeuge durch, die scheitern ` +
-    `am selben Punkt. Das kannst du nicht selbst reparieren: sag es Issa über ` +
-    `melde_dich_bei_issa.`;
+    `am selben Punkt. Das kannst du nicht selbst reparieren: sag es {{BETREIBER}} über ` +
+    `melde_dich_beim_betreiber.`;
 
   if (/waiting for handshake/i.test(roh)) {
     return (
@@ -299,7 +299,7 @@ async function ensureContainer(conversationId: number): Promise<string> {
 
   /*
    * Die Isolationsentscheidungen, jede mit Grund:
-   *  --network lukas-sandbox   eigenes Netz: Internet ja (Issas Wunsch), aber
+   *  --network lukas-sandbox   eigenes Netz: Internet ja (Betreibers Wunsch), aber
    *                            NICHT die Default-Bridge. Auf der koennen alle
    *                            Container miteinander reden; Docker rät für
    *                            Produktion ausdrücklich zu einem eigenen Netz.
@@ -317,7 +317,7 @@ async function ensureContainer(conversationId: number): Promise<string> {
    *  --label                   damit der Cleanup sie wiederfindet
    *  sleep infinity            Container bleibt für docker exec am Leben
    *
-   * Root INNERHALB des Containers bleibt bewusst: Issa will eine Umgebung mit
+   * Root INNERHALB des Containers bleibt bewusst: Betreiber will eine Umgebung mit
    * vollen Rechten, und root im Container ist etwas anderes als root auf dem
    * Host, solange die Capabilities weg sind.
    */
@@ -451,7 +451,7 @@ export async function executeCommand(
  *
  * Wie streng das gehandhabt wird, entscheidet NICHT diese Datei, sondern
  * lib/policy.ts. Stand dort früher fest auf R3 (Freigabe für jeden einzelnen
- * Befehl); heute ist es R1 — Issas Entscheidung: der Droplet gehört ihm, Lukas
+ * Befehl); heute ist es R1 — Betreibers Entscheidung: der Droplet gehört ihm, Lukas
  * hat dort ohnehin root, und ein Assistent, der für jedes `apt install` fragt,
  * ist keiner. Mit LUKAS_HOST_APPROVAL=true kommt die Freigabepflicht zurück.
  *

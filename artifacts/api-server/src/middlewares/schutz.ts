@@ -62,7 +62,7 @@ const istSchleife = (ip: string) =>
 
 /*
  * Der oeffentliche Teil bleibt fuer jede Herkunft offen: das Widget sitzt auf
- * Issas Portfolio, und dort ist es genau richtig. Geschuetzt ist es an anderer
+ * Betreibers Portfolio, und dort ist es genau richtig. Geschuetzt ist es an anderer
  * Stelle — eigene Host-Liste und ein eigenes, engeres Limit in public.ts.
  */
 const istOeffentlich = (pfad: string) =>

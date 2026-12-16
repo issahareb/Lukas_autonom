@@ -12,13 +12,14 @@ import { mitSperre } from "./lauf-sperre";
 import { budgetTor } from "./tagesbudget";
 import { kennzahlenHinweis, meldeAuffaelligkeiten } from "./kennzahlen";
 import { abgerisseneLaeufeAbschliessen, unterbrechungsHinweis, notiereSchritt } from "./lauf-wiederaufnahme";
+import { zielBilanzen, bilanzZeile } from "./ziel-bilanz";
 
 /*
- * Lukas arbeitet an Issas Zielen.
+ * Lukas arbeitet an Betreibers Zielen.
  *
  * Bis hierher gab es genau EINEN autonomen Ablauf: alle 45 Minuten Moltbook.
  * Damit war Moltbook nicht das, was Lukas am liebsten tut, sondern das
- * Einzige, was er von sich aus tun KONNTE. Issas berechtigter Einwand: er hat
+ * Einzige, was er von sich aus tun KONNTE. Betreibers berechtigter Einwand: er hat
  * Ziele, ein VPS, Websuche, eine Shell und zwanzig Werkzeuge — es kann nicht
  * sein, dass fuer jede Taetigkeit erst eine eigene Schleife programmiert wird.
  *
@@ -32,7 +33,7 @@ import { abgerisseneLaeufeAbschliessen, unterbrechungsHinweis, notiereSchritt } 
  *    andere. Ohne laufenden Nutzerzug greift die Bestaetigung-im-Chat nicht,
  *    also landen R2/R3-Aktionen als Freigabe im Dashboard und warten. Ein
  *    Agent, der nachts allein arbeitet, darf nicht mehr duerfen als einer, dem
- *    Issa zusieht — eher weniger.
+ *    Betreiber zusieht — eher weniger.
  *  - Das Gedaechtnis. Jeder Lauf ist eine Episode; was er findet, legt er
  *    selbst ab.
  */
@@ -54,6 +55,9 @@ async function briefing(): Promise<{text:string; reviewTask:string} | null> {
 
   if (goals.length === 0) return null;
 
+  // Zielbilanz: Aufwand je Ziel, damit Lukas Nutzen und Kosten abwaegt.
+  const bilanzen = await zielBilanzen(goals.map((g) => g.id)).catch(() => new Map());
+
   const list = goals
     .map(
       (g) =>
@@ -61,6 +65,7 @@ async function briefing(): Promise<{text:string; reviewTask:string} | null> {
         `    Worum es geht: ${g.description}\n` +
         `    Stand: ${g.progress}\n` +
         (g.erledigtWenn ? `    Erledigt wenn: ${g.erledigtWenn} (abschließen nur mit nachweis)\n` : "") +
+        `    ${bilanzZeile(bilanzen.get(g.id) ?? { arbeitsgaenge: 0 } as any, g.createdAt)}\n` +
         `    Zuletzt bewegt: ${g.updatedAt.toLocaleDateString("de-DE")}`,
     )
     .join("\n\n");
@@ -70,13 +75,13 @@ async function briefing(): Promise<{text:string; reviewTask:string} | null> {
    *
    * Zwei Faelle, die Lukas beide kennen muss:
    *
-   *  wartend  Eine Aktion liegt bei Issa und kommt frueher oder spaeter. Ohne
+   *  wartend  Eine Aktion liegt bei Betreiber und kommt frueher oder spaeter. Ohne
    *           diesen Hinweis fordert Lukas dieselbe Freigabe im naechsten Lauf
    *           erneut an — oder er bleibt daran haengen, statt weiterzuarbeiten.
    *
    *  erteilt  Und das war eine echte Luecke: eine erteilte Freigabe wurde von
    *           NIEMANDEM aufgegriffen. Sie lag als "allowed" in der Tabelle, bis
-   *           Lukas zufaellig denselben Aufruf wiederholte. Issa klickt also
+   *           Lukas zufaellig denselben Aufruf wiederholte. Betreiber klickt also
    *           "Erlauben" und nichts passiert. Weil die Freigabe am Hash der
    *           exakten Argumente haengt, genuegt eine identische Wiederholung —
    *           er muss nur wissen, dass sie bereitliegt.
@@ -94,7 +99,7 @@ async function briefing(): Promise<{text:string; reviewTask:string} | null> {
 
   const freigaben = [
     erteilt.length
-      ? `\n\nISSA HAT FREIGEGEBEN — du kannst das jetzt ausführen:\n` +
+      ? `\n\n{{BETREIBER_GROSS}} HAT FREIGEGEBEN — du kannst das jetzt ausführen:\n` +
         erteilt
           .map((a) => `- ${a.tool}\n  ${a.argumentsPreview.slice(0, 400)}`)
           .join("\n") +
@@ -102,19 +107,19 @@ async function briefing(): Promise<{text:string; reviewTask:string} | null> {
         `ein Zeichen, passt die Freigabe nicht mehr und du musst neu fragen.`
       : "",
     wartend.length
-      ? `\n\nWARTET NOCH BEI ISSA (nicht erneut anfordern, nichts davon ausführen):\n` +
+      ? `\n\nWARTET NOCH BEI {{BETREIBER_GROSS}} (nicht erneut anfordern, nichts davon ausführen):\n` +
         wartend.map((a) => `- ${a.tool}`).join("\n")
       : "",
   ].join("");
 
-  // Hat Issa auf eine Meldung geantwortet? Das ist der Grund, warum Lukas
+  // Hat Betreiber auf eine Meldung geantwortet? Das ist der Grund, warum Lukas
   // gewartet hat — es gehoert an den Anfang seines Laufs, nicht ans Ende.
   const antworten = await neueAntworten();
 
   /*
    * Was heute anders laeuft als sonst.
    *
-   * Hier und nicht im allgemeinen Systemprompt: im Chat sitzt Issa davor und
+   * Hier und nicht im allgemeinen Systemprompt: im Chat sitzt Betreiber davor und
    * sieht das Dashboard. Allein arbeitet Lukas gegen Werkzeuge, die schon den
    * ganzen Tag scheitern koennen, ohne dass es ihm jemand sagt — er wuerde es
    * jedes Mal aufs Neue herausfinden.
@@ -150,12 +155,12 @@ dir konkret etwas eingefallen ist. Nimm nicht jedes Mal dasselbe.
 Und dann arbeite wirklich daran. Nicht darüber schreiben, sondern es tun:
 - Wissen fehlt? web_search und fetch_url. Lies die Quellen, nicht nur die
   Überschriften — bei langen Seiten mit offset weiterblättern.
-- Etwas ausprobieren? Du hast eine Shell auf Issas Droplet (execute_command),
+- Etwas ausprobieren? Du hast eine Shell auf {{BETREIBERS}} Droplet (execute_command),
   mit Internet und root im Container. Bau es, statt es zu beschreiben.
 - Etwas gelernt? save_memory. Nur was du festhältst, hast du beim nächsten Mal
   noch.
 - Etwas an deinem eigenen Code entdeckt, das besser sein müsste?
-  propose_code_change — Issa entscheidet, du schlägst vor.
+  propose_code_change — {{BETREIBER}} entscheidet, du schlägst vor.
 - Am Ende update_goal mit dem echten neuen Stand, und write_diary, wenn der
   Lauf etwas wert war.
 
@@ -164,13 +169,16 @@ Wichtig, damit das hier nicht zur Beschäftigungstherapie wird:
   fünf angefangene.
 - Wenn dir zu einem Ziel gerade nichts Sinnvolles einfällt, sag das und mach
   nichts. Leerlauf ist besser als Aktionismus.
-- Braucht eine Aktion Issas Freigabe, wird sie automatisch angefordert. Das ist
+- Jedes Ziel zeigt seinen gemessenen Aufwand. Hat eines schon viel gekostet und
+  nichts Prüfbares gebracht, frag dich ehrlich, ob es den nächsten Lauf wert ist —
+  aufgeben (abandoned, mit nutzen: warum) ist dann eine gute Entscheidung.
+- Braucht eine Aktion {{BETREIBERS}} Freigabe, wird sie automatisch angefordert. Das ist
   KEIN Grund aufzuhören: hör nicht auf zu arbeiten, während du wartest. Recherchier
   weiter, bereite den nächsten Schritt vor, oder nimm dir ein anderes Ziel vor.
   Ein Lauf, der nur aus "ich warte auf Freigabe" besteht, ist ein verlorener Lauf.
   Versuch aber nicht, die Freigabe zu umgehen.
-- Brauchst du etwas VON ISSA — eine Entscheidung, einen Zugang, ein Passwort,
-  eine Antwort, die nur er geben kann — dann sag es ihm: melde_dich_bei_issa.
+- Brauchst du etwas VON {{BETREIBER_GROSS}} — eine Entscheidung, einen Zugang, ein Passwort,
+  eine Antwort, die nur er geben kann — dann sag es ihm: melde_dich_beim_betreiber.
   Deine Meldung landet im Dashboard unter "Meldungen" und bleibt dort OFFEN,
   bis er geantwortet hat. Er sitzt nicht daneben und
   sieht nicht, dass du feststeckst; wenn du es ihm nicht sagst, erfährt er es
@@ -211,10 +219,10 @@ export async function runAutonomyCycle(event = false): Promise<void> {
    * Datenbank holen. Und die Reihenfolge sagt etwas — die Kostengrenze ist
    * kein Sonderfall am Ende, sondern die erste Frage.
    *
-   * Issas eigene Anfragen laufen weiter; gebremst wird genau das, was ohne
+   * Betreibers eigene Anfragen laufen weiter; gebremst wird genau das, was ohne
    * Aufsicht Geld ausgibt.
    */
-  const tor = await budgetTor({ istIssa: false });
+  const tor = await budgetTor({ istBetreiber: false });
   if (!tor.weiter) {
     logger.warn({ grund: tor.grund }, "Autonomie: Tagesbudget erreicht");
     return;

@@ -21,7 +21,7 @@ try {
   const { unbelegteErfolge, korrekturHinweis, waehleEndantwort, pruefeEndantwort } = await import(pathToFileURL(out).href);
 
   const mailOk = [{ name: "email_send", ergebnis: "E-Mail an k@example.de gesendet (Message-ID abc)." }];
-  const mailWartet = [{ name: "email_send", ergebnis: 'NICHT ausgeführt — "email_send" ist als R2 eingestuft und braucht Issas ausdrückliche Freigabe.' }];
+  const mailWartet = [{ name: "email_send", ergebnis: 'NICHT ausgeführt — "email_send" ist als R2 eingestuft und braucht Annas ausdrückliche Freigabe.' }];
   const mailFehler = [{ name: "email_send", ergebnis: "Fehler: SMTP-Verbindung abgelehnt" }];
 
   pruefe("Mail ohne Werkzeug wird erkannt", unbelegteErfolge("Die Mail an Herrn K. ist raus.", []).length === 1);

@@ -35,6 +35,23 @@ const bildAblage = new Map<number, GemerktesBild[]>();
 const BILD_HALTBARKEIT_MS = 5 * 60 * 1000;
 const BILDER_PRO_RUNDE = 2;
 
+/**
+ * Datenschutz: Ein Bildschirmfoto geht an den Modellanbieter. Der Betreiber
+ * kann das ganz abschalten (LUKAS_BROWSER_BILDER=aus) oder fuer einzelne
+ * Domains sperren (LUKAS_BROWSER_BILDER_SPERRE="bank.example,intern.example";
+ * Unterdomains eingeschlossen). Ohne Angabe bleibt es beim Bild, weil Lukas
+ * eine Seite sonst nur blind bedienen kann.
+ */
+export function bildschirmfotoErlaubt(url: string | undefined): boolean {
+  if ((process.env.LUKAS_BROWSER_BILDER ?? "").trim().toLowerCase() === "aus") return false;
+  const sperre = (process.env.LUKAS_BROWSER_BILDER_SPERRE ?? "")
+    .split(",").map((d) => d.trim().toLowerCase().replace(/^\*?\./, "")).filter(Boolean);
+  if (!sperre.length) return true;
+  let host = "";
+  try { host = new URL(url ?? "").hostname.toLowerCase(); } catch { return false; }
+  return !sperre.some((d) => host === d || host.endsWith("." + d));
+}
+
 export function merkeBild(conversationId: number | undefined, quelle: string, base64: string): void {
   if (conversationId === undefined || !base64) return;
   const jetzt = Date.now();
@@ -51,7 +68,7 @@ export function merkeBild(conversationId: number | undefined, quelle: string, ba
 /*
  * Die Marke, an der eine Bildnachricht als "von einem Werkzeug" erkennbar ist.
  * Ohne sie liesse sich beim Aufraeumen nicht unterscheiden, was Lukas selbst
- * beim Klicken erzeugt hat und was Issa angehaengt hat — und Issas Foto beim
+ * beim Klicken erzeugt hat und was Betreiber angehaengt hat — und Betreibers Foto beim
  * dritten Klick stillschweigend wegzuwerfen waere schlicht ein Fehler.
  */
 import { BILD_MARKE } from "../../../../lib/lukas-core/src/modell/bild-marke";

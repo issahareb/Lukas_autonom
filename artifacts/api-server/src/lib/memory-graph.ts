@@ -10,7 +10,7 @@ import { projektSchluessel, projekteImText, aliasSchluessel } from "./projekt-al
  *
  * Die Struktur fuer den gezielten Weg liegt laengst da: `claims` bilden
  * Subjekt -> Praedikat -> Wert, und `upsertClaim` normalisiert das Subjekt
- * ("Hareb Digital" -> "hareb_digital"). Das ist ein stabiler Entitaetsschluessel.
+ * ("Beispiel Studio" -> "beispiel_studio"). Das ist ein stabiler Entitaetsschluessel.
  * gehirn.ts baut daraus bereits einen Knoten-Kanten-Graphen — aber nur als
  * Momentaufnahme zum Ansehen, nicht als etwas, das man abfragen kann.
  *
@@ -19,7 +19,7 @@ import { projektSchluessel, projekteImText, aliasSchluessel } from "./projekt-al
  * statt eines Tabellendurchlaufs.
  *
  * Wichtig fuer die Richtung: eine Kante kann auf beiden Seiten stehen.
- * "hareb_digital gegruendet_von issa" und "issa gruendete hareb_digital" sind
+ * "beispiel_studio gegruendet_von anna" und "anna gruendete beispiel_studio" sind
  * derselbe Zusammenhang. Deshalb wird nicht nur ueber `subject` gesucht,
  * sondern auch ueber `value` — sonst findet Lukas die halbe Nachbarschaft nicht.
  */
@@ -35,7 +35,7 @@ export function normEntitaet(s: string): string {
 
 /*
  * Woerter, die als Einstiegsknoten nichts taugen. Ohne diese Liste wird bei
- * "mein Unternehmen Hareb Digital" auch "mein" und "unternehmen" zum
+ * "mein Unternehmen Beispiel Studio" auch "mein" und "unternehmen" zum
  * Einstieg — und dann haengt an einem Allerweltswort die halbe Datenbank.
  */
 const STOPP = new Set([
@@ -51,8 +51,8 @@ const STOPP = new Set([
 /**
  * Kandidaten fuer Einstiegsknoten aus einer Frage.
  *
- * Es werden Wortfolgen bis Laenge 3 gebildet, laengste zuerst: "Hareb Digital"
- * soll VOR "hareb" treffen, sonst landet man auf einem allgemeineren Knoten
+ * Es werden Wortfolgen bis Laenge 3 gebildet, laengste zuerst: "Beispiel Studio"
+ * soll VOR "beispiel" treffen, sonst landet man auf einem allgemeineren Knoten
  * als noetig und schleppt dessen ganze Nachbarschaft mit.
  */
 export function entitaetskandidaten(frage: string, maximal = 12): string[] {
@@ -175,7 +175,7 @@ async function claimsUm(schluessel: string[], grenze: number): Promise<Claim[]> 
  * Welche der Kandidaten sind ueberhaupt Knoten im Graphen?
  *
  * Bewusst nur exakte Treffer auf dem normalisierten Schluessel. Ein ILIKE
- * "%hareb%" wuerde auch "harebrained" fangen und den Einstieg verwaessern —
+ * "%bei%" wuerde auch "beispiel" und "beim" fangen und den Einstieg verwaessern —
  * und der ganze Sinn der Uebung ist, GENAU zu treffen.
  */
 export async function einstiegsknoten(frage: string): Promise<string[]> {

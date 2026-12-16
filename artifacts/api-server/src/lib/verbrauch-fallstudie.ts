@@ -6,6 +6,7 @@ import { verbrauchsZeitraum, type ZeitraumInput } from './verbrauch-zeitraum';
 import { werteVerbrauchAus, vergleicheVerbrauch, belegHash } from './verbrauch-auswertung';
 import { fasseVerbrauchZusammen } from './verbrauchsbericht';
 import { METHODIK, messRevision } from './verbrauch-methodik';
+import { betreiberName } from "./betreiber";
 const LIMIT = 20_000;
 function nichtGekuerzt<T>(rows: T[]): T[] { if (rows.length>LIMIT) throw new RangeError('Zu viele Belege. Kleineren Zeitraum wählen; es wird nichts still gekürzt.'); return rows; }
 export async function fallstudienBericht(input: ZeitraumInput = {}) {
@@ -55,7 +56,7 @@ export async function nehmeAuftragAb(rootId: string, input: unknown) {
   return row;
 }
 /*
- * Daumen hoch/runter im Chat ist Issas Urteil ueber genau einen Auftrag. Bis
+ * Daumen hoch/runter im Chat ist Betreibers Urteil ueber genau einen Auftrag. Bis
  * hierher landete es nur im Lernspeicher; die Abnahmen-Tabelle blieb leer
  * (0 von 30 Auftraegen abgenommen), und "erfolgreich erledigt" liess sich nie
  * zaehlen. Jetzt wird die Bewertung zusaetzlich als Abnahme des Auftrags
@@ -68,9 +69,9 @@ export async function abnahmeAusChatBewertung(conversationId: number, messageId:
     .orderBy(desc(verbrauchAuftraege.gestartetAt)).limit(1);
   if (!a) return null;
   const vorhanden = await db.select({ id: verbrauchAbnahmen.id }).from(verbrauchAbnahmen)
-    .where(and(eq(verbrauchAbnahmen.rootId, a.id), like(verbrauchAbnahmen.pruefer, 'Issa (Chat%'))).limit(1);
+    .where(and(eq(verbrauchAbnahmen.rootId, a.id), like(verbrauchAbnahmen.pruefer, '% (Chat-Bewertung)'))).limit(1);
   if (vorhanden.length) return null;
-  return nehmeAuftragAb(a.id, { ergebnis: gut ? 'erfolgreich' : 'fehlgeschlagen', pruefer: 'Issa (Chat-Bewertung)',
+  return nehmeAuftragAb(a.id, { ergebnis: gut ? 'erfolgreich' : 'fehlgeschlagen', pruefer: `${betreiberName()} (Chat-Bewertung)`,
     beleg: `Chat-Bewertung der Antwort #${messageId}${notiz.trim() ? ': ' + notiz.trim().slice(0, 1000) : ''}` });
 }
 export function formatiereFallstudie(b: Awaited<ReturnType<typeof fallstudienBericht>>) {

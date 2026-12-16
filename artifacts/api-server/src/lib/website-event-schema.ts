@@ -3,7 +3,7 @@ const key=z.string().max(160).regex(/^[a-zA-Z0-9_-]*$/);
 const number=z.number().finite().min(0).max(10000000);
 const percent=z.number().min(0).max(100);
 export const websiteBatch=z.object({
-  version:z.literal(1),site:z.enum(['hareb.digital','issahareb.me']),session:z.uuid(),page:z.uuid(),
+  version:z.literal(1),site:z.string().min(1).max(253).regex(/^[a-z0-9.-]+$/),session:z.uuid(),page:z.uuid(),
   path:z.string().max(200).regex(/^\/[a-zA-Z0-9_/-]*$/),
   events:z.array(z.object({id:z.uuid(),at:z.number().int().positive(),
     event:z.enum(['page_view','engagement','page_exit','section_view','section_time','scroll_depth','scroll_stop','click','form_start','form_field','form_invalid','form_attempt','form_success','form_error','video_play','video_pause','video_ended']),

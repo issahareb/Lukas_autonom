@@ -57,7 +57,7 @@ const dashboardStand = {
       lastActive: new Date().toISOString(),
     },
     recentDiary: [{ id: 1, content: "Heute lief der Umstieg.", createdAt: new Date().toISOString() }],
-    recentMemories: [{ id: 1, content: "Issa mag kurze Antworten.", createdAt: new Date().toISOString() }],
+    recentMemories: [{ id: 1, content: "Anna mag kurze Antworten.", createdAt: new Date().toISOString() }],
     activeGoals: [],
     mediaJobs: [],
     recentEmotions: [],

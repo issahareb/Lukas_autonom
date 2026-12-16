@@ -3,7 +3,7 @@
  *
  * VORHER. Lukas konnte mit skill_entwerfen einen Entwurf anlegen, wenn ihm
  * selbst einfiel, dass sich etwas lohnt. Das passierte fast nie, und einen
- * Entwurf freigeben konnte Issa nur ueber die API. Gelernt wurde nichts.
+ * Entwurf freigeben konnte Betreiber nur ueber die API. Gelernt wurde nichts.
  *
  * JETZT drei Wege, alle enden im ENTWURF (eingeschleuste Anleitungen duerfen
  * nie von selbst in jeden Zug wandern):
@@ -19,7 +19,7 @@
  *  3. Wie bisher: skill_entwerfen.
  *
  * PROBE STATT BLINDER FREIGABE (Abnahme LRN-03: "zwei neue Varianten
- * bestehen vor Promotion"). Issa schaltet einen Entwurf auf "probe": Lukas
+ * bestehen vor Promotion"). Betreiber schaltet einen Entwurf auf "probe": Lukas
  * sieht ihn dann, als Probe markiert. Nach zwei erfolgreichen Laeufen mit dem
  * Skill wird er von selbst aktiv, nach zwei gescheiterten faellt er in den
  * Entwurf zurueck. Aktive Skills mit schlechter Quote werden markiert
@@ -73,8 +73,8 @@ export async function skillImportieren(input: { text?: unknown; url?: unknown })
   const md = parseSkillMd(roh);
   const s = await legeEntwurfAn({ ...md, herkunft: "import", quelle: url ? { url } : { text: true } });
   return `Skill "${s.name}" v${s.version} als Entwurf #${s.id} importiert.` +
-    (s.warnungen.length ? ` Warnungen für Issa: ${s.warnungen.join("; ")}.` : "") +
-    " Aktiv wird er erst nach Issas Freigabe (Probe oder direkt).";
+    (s.warnungen.length ? ` Warnungen für {{BETREIBER}}: ${s.warnungen.join("; ")}.` : "") +
+    " Aktiv wird er erst nach {{BETREIBERS}} Freigabe (Probe oder direkt).";
 }
 
 /** Chat-Laeufe der letzten Tage: Antworten mit Werkzeugschritten + die Bitte davor. */

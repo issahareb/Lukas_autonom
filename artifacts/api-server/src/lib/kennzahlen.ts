@@ -418,14 +418,14 @@ export async function kennzahlenHinweis(): Promise<string> {
 }
 
 /*
- * Und was ISSA erfaehrt.
+ * Und was BETREIBER erfaehrt.
  *
  * Nur Warnungen, nie Hinweise. Die Schwelle ist absichtlich hoch: eine
  * Ueberwachung, die zweimal die Woche meldet, wird nach vier Wochen
  * weggeklickt, ohne gelesen zu werden — und dann meldet sie zwar noch, aber
  * niemand erfaehrt mehr etwas.
  *
- * Die Wiederholungssperre kommt geschenkt: meldeDichBeiIssa legt keine zweite
+ * Die Wiederholungssperre kommt geschenkt: meldeDichBeimBetreiber legt keine zweite
  * Meldung mit demselben Betreff an, solange die erste offen ist. Deshalb
  * traegt der Betreff die KENNZAHL und nicht den Messwert — sonst waere jeder
  * Prozentpunkt ein neuer Betreff und die Sperre wirkungslos.
@@ -436,7 +436,7 @@ export async function meldeAuffaelligkeiten(): Promise<number> {
     const warnungen = k.auffaelligkeiten.filter((a) => a.schwere === "warnung");
     if (warnungen.length === 0) return 0;
 
-    const { meldeDichBeiIssa } = await import("./melden");
+    const { meldeDichBeimBetreiber } = await import("./melden");
     let gemeldet = 0;
     for (const a of warnungen) {
       const details =
@@ -446,7 +446,7 @@ export async function meldeAuffaelligkeiten(): Promise<number> {
               .map((w) => `- ${w.schluessel}: ${w.fehler}× — ${w.grund}`)
               .join("\n")
           : "";
-      await meldeDichBeiIssa({
+      await meldeDichBeimBetreiber({
         betreff: `Auffällig: ${a.kennzahl}`,
         text: `${a.satz}${details}\n\nGemessen über die letzten 14 Tage, Vergleich gegen den Median der Vortage.`,
       });

@@ -242,7 +242,7 @@
 .chat-page .chat-input:focus-visible { outline: none; }
 .app-shell[data-page="/chat"] .chat-composer:focus-within { border-color: var(--hd-olive); box-shadow: 0 0 0 4px color-mix(in oklch, var(--hd-lime) 28%, transparent),0 9px 35px #0002; }
 
-/* Hareb Digital conversation canvas. One header, one composer, no bottom tabs. */
+/* Conversation canvas. One header, one composer, no bottom tabs. */
 .app-shell[data-page="/chat"] .chat-page {
  --primary:var(--hd-ink); --primary-foreground:var(--hd-paper); --muted-foreground:var(--hd-muted);
  --foreground:var(--hd-ink); --background:var(--hd-paper); --border:var(--hd-line);

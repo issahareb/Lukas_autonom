@@ -39,6 +39,7 @@ import {
   meldungen,
 } from "@workspace/db";
 import { desc } from "drizzle-orm";
+import { mitBetreiber } from "./betreiber";
 
 export type Knotenart =
   | "identitaet"
@@ -396,11 +397,11 @@ export async function baueGehirn(): Promise<Gehirn> {
     if (gefuehle.has(d.mood)) verbinde(id, `gefuehl/${d.mood}`, "Stimmung", 0.4);
   }
 
-  // ── Meldungen: was zwischen ihm und Issa offen ist ────────────────────────
+  // ── Meldungen: was zwischen ihm und Betreiber offen ist ────────────────────────
   for (const m of meldungenRows) {
     const id = setze("meldung", `meldung/${m.id}`, m.betreff, {
       gewicht: m.status === "offen" ? 0.7 : 0.25,
-      text: m.antwort ? `${m.text}\n\n**Issas Antwort:** ${m.antwort}` : m.text,
+      text: m.antwort ? mitBetreiber(`${m.text}\n\n**{{BETREIBERS}} Antwort:** ${m.antwort}`) : m.text,
       daten: {
         status: m.status,
         dringend: m.dringend,

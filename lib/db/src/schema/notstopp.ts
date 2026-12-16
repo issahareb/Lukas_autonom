@@ -45,7 +45,7 @@ export type Aktion = typeof aktionenTable.$inferSelect;
 /**
  * Skills: wiederverwendbare Arbeitsanleitungen mit Progressive Disclosure.
  * Im Prompt stehen nur Name und Einzeiler; die Anleitung holt Lukas bei Bedarf.
- * Lukas darf Entwuerfe anlegen, aktiv werden sie erst durch Issa.
+ * Lukas darf Entwuerfe anlegen, aktiv werden sie erst durch Betreiber.
  */
 export const skillsTable = pgTable(
   "lukas_skills",
@@ -62,7 +62,7 @@ export const skillsTable = pgTable(
     herkunft: text("herkunft").notNull().default("manuell"),
     /** destilliert: Werkzeugsignatur und Laeufe; import: URL */
     quelle: jsonb("quelle").$type<Record<string, unknown>>().notNull().default({}),
-    /** Hinweise fuer Issa (verdaechtige Stellen, schwache Quote) */
+    /** Hinweise fuer Betreiber (verdaechtige Stellen, schwache Quote) */
     warnungen: jsonb("warnungen").$type<string[]>().notNull().default([]),
     /** Laeufe der letzten 30 Tage, in denen der Skill gelesen wurde */
     erfolge: integer("erfolge").notNull().default(0),

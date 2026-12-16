@@ -9,16 +9,22 @@ checkpoint made of code that decides which of those may run without asking.
 This README describes what **exists** (as of December 2026). What is missing is
 listed under [Current limits](#current-limits), with the same care.
 
-> The codebase, prompts and dashboard are written in German, because the agent
-> works for a German business. Identifiers, comments and this document's German
-> twin are the source of truth; the architecture applies to any language.
+Created by **Issa Hareb** ([issahareb.me](https://issahareb.me)). Every installation starts fresh: no memories, no company, no phone number of anyone else. A setup wizard asks the new operator who they are on first start.
+
+> **Language.** Lukas answers in the language you write in — owner chat, website
+> chat and phone alike. The code, prompts and dashboard labels are German,
+> because it was built in Germany for German businesses. A full rename of
+> identifiers would also rename database tables, API routes and stored records
+> and is deliberately not done in one sweep; instead
+> **[docs/GLOSSARY.md](docs/GLOSSARY.md)** maps every German term (tables,
+> routes, function verbs, checks) to English. New modules may be written in English.
 
 
 ## License
 
 The original source code in this repository is licensed under the GNU Affero General Public License, version 3.0 only. See [LICENSE](LICENSE).
 
-Third-party material remains under its own terms. The bundled Manrope font package is licensed under the [SIL Open Font License 1.1](artifacts/lukas-ui/public/fonts/OFL-Manrope.txt). Names, logos and media are not relicensed by the source code license.
+Third-party material remains under its own terms. The bundled Manrope font package is licensed under the [SIL Open Font License 1.1](artifacts/lukas-ui/public/fonts/OFL-Manrope.txt). Names, logos and media are not relicensed by the source code license. Under section 7(b) the author attribution must be preserved; see [NOTICE](NOTICE).
 
 ---
 
@@ -67,14 +73,15 @@ cookie banner covers the button.
 | **Web** | read (`browse_page`), **operate** (`browser_do`), search, fetch — through a dedicated browser service on Railway, no VPS needed | `lib/browser*.ts`, `services/browser` |
 | **Code** | Per-conversation sandbox and a shell on the droplet (both via SSH), reading and searching GitHub, change proposals the owner accepts in the dashboard | `lib/code-sandbox.ts`, `lib/github.ts`, `lib/proposals.ts` |
 | **Communication** | Dashboard chat (SSE), WhatsApp, reading and sending email (with approval), SMS via ClickSend (in and out) | `routes/*`, `lib/sms.ts`, `lib/email.ts`, `lib/whatsapp.ts` |
-| **Phone** | Inbound and outbound calls via Twilio or Telnyx with an OpenAI Realtime voice; call notes and phone enquiries in the dashboard; callback queue; an owner line with call briefs; diagnostics and webhook repair | `lib/telefon*.ts`, `lib/ai/live-session.ts`, `lib/rueckrufe.ts` |
-| **Sales** | Website chat and business calls sharing one sales playbook: needs analysis, objection handling, price firmness, real prices and proof, hard red lines. A contact card the visitor submits themselves. A quick-witted persona that turns off-topic questions back to business | `lib/vertrieb.ts`, `lib/hareb-digital.ts`, `routes/public.ts` |
+| **Phone** | Inbound and outbound calls via Twilio or Telnyx with an OpenAI Realtime voice; call notes and phone enquiries in the dashboard; callback queue; an owner line with call briefs; diagnostics and webhook repair. Credentials and number come only from your own environment variables; without them the dashboard shows a guide and a **"Set up with Lukas"** button that has Lukas walk you through the connection step by step (`telefon_einrichtung`) | `lib/telefon*.ts`, `lib/ai/live-session.ts`, `lib/rueckrufe.ts` |
+| **Sales** | Website chat and business calls sharing one sales playbook: needs analysis, objection handling, price firmness, real prices and proof, hard red lines. A contact card the visitor submits themselves. A quick-witted persona that turns off-topic questions back to business | `lib/vertrieb.ts`, `lib/telefon-geschaeft.ts`, `routes/public.ts` |
 | **Team** | nine subagents with their own profiles — doer, researcher, idea checker, analyst, writer, code reviewer, developer, failure analyst, collector | `lib/subagents.ts` |
 | **Models** | Routing by task profile (fast, general, reasoning, code, long context) across OpenAI, Anthropic, Google or a local OpenAI-compatible model; prompt cache, per-call usage receipts, fallback models | `lib/lukas-core/src/modell/*` (shared core), [docs/modellrouting.md](docs/modellrouting.md) |
 | **Cost** | Usage per task, channel and model including cache share; weekly report; daily budget with warning and optional stop. The tool set stays stable per conversation so the prompt cache also hits between two messages; separate cache keys per channel and per phone note. Read cache for idempotent reads (5 min, cleared by any action with effect); shortened tool results stay readable by reference (`lies_ergebnis`) instead of being fetched again; autonomous runs without a single successful work step are rejected deterministically, before any paid review; reasoning depth is raised only after two failed rounds in a row | `lib/verbrauch-*.ts`, `lib/tagesbudget.ts`, `lib/werkzeug-auswahl.ts` |
-| **Goals & schedules** | Goals carry a checkable acceptance criterion (`erledigt_wenn`); *completed* is refused without evidence. Standing orders: daily, weekdays, weekly or every N minutes (≥ 15) in the order's time zone, DST-safe, run exactly once even with concurrent ticks. Checkpoints per tool step, so an interrupted run tells the next one what already happened | `lib/zeitplan*.ts`, `lib/lauf-wiederaufnahme.ts`, `routes/plaene.ts` |
+| **Goals & schedules** | Goals carry a checkable acceptance criterion (`erledigt_wenn`); *completed* is refused without evidence. **Goal balance**: every work run that touches a goal is linked to it, so each goal shows its measured effort (runs, model calls, tokens, model time, acceptances) next to the benefit Lukas states when closing it; the autonomous briefing shows the effort per goal and explicitly allows dropping a goal that costs a lot and yields nothing checkable (`lib/ziel-bilanz.ts`). Standing orders: daily, weekdays, weekly or every N minutes (≥ 15) in the order's time zone, DST-safe, run exactly once even with concurrent ticks. Checkpoints per tool step, so an interrupted run tells the next one what already happened | `lib/zeitplan*.ts`, `lib/lauf-wiederaufnahme.ts`, `routes/plaene.ts` |
 | **Control** | Global emergency stop (persistent, one click). Action ledger for tools with external effect: reserved before, closed after; anything interrupted is marked *unclear* and is not retried until the owner resolves it. Urgent notifications additionally go out as one bundled email to a fixed address (at most every 30 min) | `lib/notstopp*.ts`, `lib/aktionsbuch.ts`, `lib/alarm.ts`, `routes/notstopp.ts` |
-| **Websites** | Visitor and enquiry numbers of the owner's websites as a tool and in the dashboard | `lib/website-kennzahlen.ts`, `routes/website-analytics.ts` |
+| **Websites** | Visitor and enquiry numbers of the owner's websites (`LUKAS_WEBSITES`) and external analytics (`LUKAS_WEBSITES_EXTERN`) as a tool and in the dashboard | `lib/websites.ts`, `lib/website-kennzahlen.ts`, `routes/website-analytics.ts` |
+| **Setup** | Animated wizard on first start: name, self-employed or private, import memories from ChatGPT, Claude, Gemini and others (with a ready-made export prompt per AI), company knowledge from a web page, file or text. A **Company knowledge** menu to maintain and import later, also "teach in chat". **Settings**: profile, full export, importing a Lukas backup, resetting personal data | `routes/einrichtung.ts`, `lib/sicherung.ts`, `lib/firmenwissen-import.ts`, `pages/einrichtung.tsx` |
 | **Shared core** | `@workspace/lukas-core` holds what both products build on: model client and router, prompt cache, context window, compaction, usage receipts. The personal assistant and the enterprise service (`services/enterprise`) import it; it imports neither. CI runs the enterprise regression on every change | `lib/lukas-core`, `services/enterprise` |
 | **Extensions** | external MCP servers, OAuth 2.1 with PKCE, discovery, dynamic registration | `lib/mcp.ts` |
 | **Self-healing** | recurring errors are detected, analysed and presented as a proposal | `lib/selbstheilung.ts` |
@@ -107,7 +114,7 @@ phone enquiries, approvals, notifications, credentials, light and dark mode.
 
 The full picture — trust boundaries, attacks, what is deliberately left open and
 the remaining risk — is in **[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md)**
-(German). Architecture with diagrams: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**.
+(German). Reporting a vulnerability: **[SECURITY.md](SECURITY.md)**. Architecture with diagrams: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**.
 
 ---
 
@@ -179,7 +186,12 @@ does not know fails later and somewhere unclear.
 
 | Variable | Effect |
 |---|---|
-| `LUKAS_OWNER_NAME` | operator name in Lukas' prompts (default `Issa`; unset keeps every prompt byte-identical) |
+| `LUKAS_OWNER_NAME` | fallback operator name until a profile exists from the setup wizard (neither set: neutral "Betreiber") |
+| `LUKAS_WEBSITES`, `LUKAS_WEBSITES_EXTERN` | websites with first-party analytics, and external read-only analytics (see `.env.example`) |
+| `LUKAS_WIDGET_HOSTS`, `LUKAS_VERTRIEBS_CHAT_ORIGINS` | where the widget and the public sales chat may run |
+| `LUKAS_ANFRAGEN_EMAIL` | fixed recipient for phone enquiries (else the profile's contact address) |
+| `LUKAS_PROJEKTE` | projects Lukas recognises reliably (JSON) |
+| `LUKAS_EINRICHTUNG_IMPORT` | optional: seed profile and company knowledge on first start |
 | `LUKAS_AUTONOMY_ENABLED` | allow autonomous runs at all |
 | `LUKAS_AUTONOMY_INTERVAL_MIN` | interval of the "anything to do?" check (default 270) |
 | `LUKAS_BACKGROUND_PAUSED` | pauses all self-started work; chat and phone keep working |
@@ -190,6 +202,7 @@ does not know fails later and somewhere unclear.
 | `LUKAS_STABILE_WERKZEUGE_MAX` | cap of the cache-stable tool set per conversation (default 24) |
 | `LUKAS_ALARM_EMAIL` | fixed address for urgent-notification emails; unset = no alarm mails |
 | `LUKAS_LESE_CACHE_TTL_MS` | lifetime of the read cache (default 300000, 0 = off) |
+| `LUKAS_BROWSER_BILDER` / `LUKAS_BROWSER_BILDER_SPERRE` | `aus` sends no browser screenshots to the model; a comma list of domains blocks them only there |
 
 The **emergency stop** is deliberately not a variable: `GET/POST
 /api/lukas/notstopp` or the switch on the home page. It takes effect
@@ -199,7 +212,7 @@ immediately and holds across deploys until lifted.
 
 ## How it is tested
 
-92 scripts in `artifacts/api-server/scripts/check-*.mjs` and 10 bench runs in
+94 scripts in `artifacts/api-server/scripts/check-*.mjs` and 12 bench runs in
 `bench/`. They bundle the real module with esbuild and replace only database,
 network and model providers with fakes — and they check not that code
 *exists*, but that it **works**. On top: a dashboard layout check in a real
@@ -210,7 +223,7 @@ against a real Postgres 16.
 
 | What | Result | How |
 |---|---|---|
-| Server test coverage | 70.6 % lines, 78.2 % functions; 31 of 171 files still untested | `npm run abdeckung -w @workspace/api-server`: the whole check chain under V8 coverage, mapped back to `src/` via sourcemaps; untouched files count as 0 % |
+| Server test coverage | 71.4 % lines, 79.0 % functions; 42 of 203 files still untested | `npm run abdeckung -w @workspace/api-server`: the whole check chain under V8 coverage, mapped back to `src/` via sourcemaps; untouched files count as 0 % |
 | Dashboard test coverage | 50.7 % lines (166 tests) | `npm run test:abdeckung -w @workspace/lukas-ui` |
 | Memory retrieval | recall@5 100 %, MRR 0.96, 0 superseded facts leaked, abstains on 3 of 4 questions it has no knowledge for | `bench/gedaechtnis-eval-sql.mjs` against real Postgres, without embeddings (lower bound); before the stemming fix: 72 %, MRR 0.64, 1 of 4 |
 | API documentation | 114 operations, 0 undocumented routes | `scripts/check-openapi.mjs`, ratchet at 0 |
@@ -218,6 +231,17 @@ against a real Postgres 16.
 The memory set is small (23 memories, 18 questions plus 10 held-out ones written
 after tuning). The held-out questions were also answered by the old retrieval, so
 they show the fix did not overfit, not that it generalises further.
+
+**Coding benchmark (Claw-SWE-Bench, official harness, DeepSeek-V4.1-Flash via
+OpenRouter like the leaderboard).** Version 3 of the coding route solved **43 of
+50** `verified_mini_50` tasks (86 %); on the multilingual set **221 of the first
+270** graded tasks (81.9 %; the run was not finished at the time of writing).
+By the leaderboard's own cost formula (fixed DeepSeek list price, not the
+invoice) all 350 tasks extrapolate to **about \$21.50, \$0.061 per task**
+(Hermes \$36, OpenClaw \$50, Meta-Harness \$13). Not an official entry: the
+leaderboard agents ran with fixed `reasoning_effort: xhigh`, Lukas with the
+model's default and an adaptive raise after failures. Method, token totals and
+caveats: **[docs/benchmark-kosten.md](docs/benchmark-kosten.md)** (German).
 
 The bar: **every important promise needs a counter-test.** Remove the defence,
 and the test must fail. If it does not, it was not a test. Examples where
@@ -237,6 +261,21 @@ exactly that happened:
 Honest, because a system that sounds better than it is is more dangerous than
 one with known gaps.
 
+**Status of the points raised in external reviews**
+
+| Point | Status |
+|---|---|
+| Resuming interrupted tasks | Partial **by design**: checkpoints per tool step, the next run knows what happened; no blind automatic continuation, because effects must be checked first |
+| Fully autonomous code improvement | Limited **by design**: Lukas proposes changes, the owner merges them |
+| Judging the value of its own goals | **Added**: goal balance — measured effort per goal next to the stated benefit, visible in the autonomous briefing |
+| Screenshots sent to the model provider | **Switchable**: `LUKAS_BROWSER_BILDER=aus` or a domain block list |
+| Tailored to the developer's company | **Fixed**: no owner data in the repository; setup wizard, profile and company knowledge per installation |
+| Code mostly in German | Answers in every language; glossary; no mass rename (see top) |
+| Security residual risks | Not public; reporting process in [SECURITY.md](SECURITY.md) |
+| Restore tested in production | **Open** (see below); export, reset of personal data and re-import are tested against a real Postgres in CI |
+| SSH/Docker integration | **Open**, simulated in tests (see below) |
+| Market validation | **Open**: one operator in production so far |
+
 **Security**
 
 - **Stored credentials cannot be read back — not even by Lukas.** Values are
@@ -247,8 +286,9 @@ one with known gaps.
 - **The untrusted-content flag lives in memory.** It applies per conversation
   for a limited time and is lost on restart.
 - **There are further known residual risks around telephony and
-  authentication.** The operator knows them; they are deliberately not spelled
-  out here, because an operating manual for them does not belong in a public README.
+  authentication.** They are tracked, not spelled out here: an operating manual
+  for attacks does not belong in a public README. Found one? See
+  [SECURITY.md](SECURITY.md).
 
 **Operations**
 
@@ -267,9 +307,9 @@ one with known gaps.
 - **Shell and sandbox depend on the droplet.** Both run over SSH; if the key does
   not match, they fail while browser, search and chat keep working.
 - **Learning is narrow.** It learns from tool-call outcomes, chat ratings and —
-  with supervision — reviewed checklists. Nobody measures whether a goal was
-  worth the effort, and it is not training: the model does not change, only its
-  context.
+  with supervision — reviewed checklists. Goal effort is measured, the benefit
+  is Lukas' own statement unless the owner records an acceptance. It is not
+  training: the model does not change, only its context.
 - **Feelings are derived, not felt.** They differ because they stem from
   different situations, and they change behaviour. Whether anything is
   experienced, this code does not say — and does not claim.
@@ -310,20 +350,19 @@ one with known gaps.
 - **"Done" has only just started to be counted.** Thumbs up/down in chat now
   books an acceptance of the corresponding task, so tokens per *successfully
   completed* task become measurable. Autonomous runs and phone calls are not
-  accepted yet. For coding there is now a fixed catalogue: 7 own tasks with
-  hidden tests and a Claw-SWE-Bench adapter (`artifacts/api-server/bench/swe/`).
-  First scored runs (default code route): own tasks 7/7, Claw-SWE-Bench
-  10-instance sample from `verified_mini_50` 7/10 resolved by the official
-  harness. Ten instances are a small sample; the 50-instance run is next.
+  accepted yet. For coding there is a fixed catalogue: 7 own tasks with hidden
+  tests and a Claw-SWE-Bench adapter (`artifacts/api-server/bench/swe/`);
+  results under [How it is tested](#how-it-is-tested).
 
 **Functional**
 
 - **`browser_do` does not guess.** It needs a CSS selector or visible text; a page
   that obscures both is not operated reliably.
-- **Screenshots go to the model provider.** Password fields are cleared before
-  capture and restored afterwards, so the password is not in the image.
-  Everything else on the page is — whoever operates a page with sensitive data
-  sends it along.
+- **Screenshots go to the model provider — unless switched off.** Password
+  fields are cleared before capture and restored afterwards, so the password is
+  not in the image; everything else on the page is. `LUKAS_BROWSER_BILDER=aus`
+  sends no screenshots at all, `LUKAS_BROWSER_BILDER_SPERRE=bank.example,…`
+  none for those domains (Lukas then works from page text only).
 - **Inbound SMS deliberately trigger nothing.** They are stored and reported to
   the owner, nothing more. An SMS is not authenticated; only the network claims
   the sender number. Whoever could trigger something here would hold a remote control.

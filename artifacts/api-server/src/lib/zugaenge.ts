@@ -3,7 +3,7 @@
  *
  * Der Kern ist eine Asymmetrie, und die ist der ganze Sinn der Sache:
  *
- *   HINEIN kommt etwas ueber das Dashboard — nur Issa, nur schreibend.
+ *   HINEIN kommt etwas ueber das Dashboard — nur Betreiber, nur schreibend.
  *   HERAUS kommt es ausschliesslich in den Browser-Container, als
  *   Umgebungsvariable, im Moment der Anmeldung.
  *

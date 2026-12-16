@@ -16,7 +16,7 @@ async function holen(pfad: string) {
 }
 
 export type TelefonStand = { neu: number; letzte: { zusammenfassung: string; created_at: string } | null; rueckrufe: number };
-export type WebsiteStand = { aktiv: number; besuche: number; aufrufe: number };
+export type WebsiteStand = { aktiv: number; besuche: number; aufrufe: number; domain: string };
 export type VerbrauchStand = { heute: number; aufrufeHeute: number; verlauf: number[] };
 
 function useAbfrage<T>(laden: () => Promise<T | null>, intervall: number) {
@@ -48,12 +48,15 @@ export function useTelefonStand() {
   }, 60_000);
 }
 
-export function useWebsiteStand(site = "hareb.digital") {
+/** Erste eigene Website aus LUKAS_WEBSITES; ohne Konfiguration gibt es keine Kachel. */
+export function useWebsiteStand(site?: string) {
   return useAbfrage<WebsiteStand>(async () => {
-    const d = await holen(`/api/lukas/websites/analytics?site=${encodeURIComponent(site)}&days=7`);
+    const domain = site ?? (await holen("/api/lukas/websites").catch(() => null))?.websites?.find((w: { art?: string }) => w.art === "eigen")?.domain;
+    if (!domain) return null;
+    const d = await holen(`/api/lukas/websites/analytics?site=${encodeURIComponent(domain)}&days=7`);
     const s = d?.summary;
     if (!s || typeof s.sessions !== "number") return null;
-    return { aktiv: Number(s.active) || 0, besuche: s.sessions, aufrufe: Number(s.views) || 0 };
+    return { domain, aktiv: Number(s.active) || 0, besuche: s.sessions, aufrufe: Number(s.views) || 0 };
   }, 20_000);
 }
 

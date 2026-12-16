@@ -1,7 +1,7 @@
 /*
  * Der Meldungs-Tab.
  *
- * Er ist der einzige Rueckkanal von Issa zu Lukas, wenn der allein arbeitet:
+ * Er ist der einzige Rueckkanal von Anna zu Lukas, wenn der allein arbeitet:
  * Lukas fragt, bleibt stehen, und die Antwort hier ist der Grund, warum er
  * weitermacht. Geht sie an die falsche ID oder gar nicht raus, wartet er
  * weiter — ohne dass jemand merkt, worauf.
@@ -150,7 +150,7 @@ describe("Meldungen", () => {
     expect(await screen.findByLabelText("dringend")).toBeInTheDocument();
   });
 
-  it("zeigt bei einer erledigten Meldung Issas Antwort", async () => {
+  it("zeigt bei einer erledigten Meldung Annas Antwort", async () => {
     mitMeldungen([
       {
         ...offen,

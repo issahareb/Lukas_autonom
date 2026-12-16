@@ -386,7 +386,7 @@ Leere Arrays sind völlig okay — nicht jeder Feed ist spannend.`;
        * Dagegen hilft kein Filter, sondern Kennzeichnung: es steht in der
        * Kategorie, im Text, und beim Abruf wird es ausdruecklich als fremd
        * ausgewiesen (siehe memory-retrieval.ts). Wichtigkeit 3 statt 5 —
-       * die Behauptung eines Unbekannten wiegt weniger als etwas, das Issa
+       * die Behauptung eines Unbekannten wiegt weniger als etwas, das Betreiber
        * gesagt hat.
        */
       await db.insert(memoriesTable).values({
@@ -414,7 +414,7 @@ Leere Arrays sind völlig okay — nicht jeder Feed ist spannend.`;
 // einen bestimmten, gerade erst geposteten Beitrag zu finden.
 export async function getMoltbookActivitySummary(query?: string): Promise<string> {
   if (!moltbookEnabled()) {
-    return "Moltbook ist nicht verbunden (MOLTBOOK_API_KEY fehlt). Sag Issa, er soll das Registrierungs-Skript laufen lassen: npm run moltbook:register";
+    return "Moltbook ist nicht verbunden (MOLTBOOK_API_KEY fehlt). Sag {{BETREIBER}}, er soll das Registrierungs-Skript laufen lassen: npm run moltbook:register";
   }
   const lines: string[] = [];
   if (query && query.trim()) {

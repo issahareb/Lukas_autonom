@@ -1,5 +1,5 @@
 /*
- * Die Skills-Seite: hier entscheidet Issa, was Lukas lernen darf.
+ * Die Skills-Seite: hier entscheidet Anna, was Lukas lernen darf.
  *
  * Teuer wird es, wenn ein Knopf den falschen Status schickt (ein Entwurf mit
  * Warnung waere sofort aktiv statt erst in Probe), wenn Warnungen nicht zu

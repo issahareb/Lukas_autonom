@@ -1,5 +1,5 @@
 /*
- * Der Fall, den Issa als "er antwortet oft nicht" gesehen hat.
+ * Der Fall, den Anna als "er antwortet oft nicht" gesehen hat.
  *
  * Ein Deploy, ein Neustart oder ein abgestuerzter Prozess beenden die
  * SSE-Leitung SAUBER: kein Fehler, keine Ausnahme, der Lesevorgang meldet

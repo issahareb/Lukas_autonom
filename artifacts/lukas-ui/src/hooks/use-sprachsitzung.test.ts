@@ -95,11 +95,11 @@ describe("GPT Live Sprachsitzung", () => {
       latest().channel.emit(delta("input", "u1", "Hallo", 0, 300));
       latest().channel.emit(delta("output", "a1", "Hi", 200, 400));
       latest().channel.emit(duplicate); latest().channel.emit(duplicate);
-      latest().channel.emit(delta("output", "a2", " Issa", 450, 700));
+      latest().channel.emit(delta("output", "a2", " Anna", 450, 700));
       latest().channel.emit(delta("input", "u3", "Neue Frage", 3000, 3500));
     });
     expect(result.current.zeilen).toEqual([
-      { role: "user", text: "Hallo Lukas" }, { role: "assistant", text: "Hi Issa" }, { role: "user", text: "Neue Frage" },
+      { role: "user", text: "Hallo Lukas" }, { role: "assistant", text: "Hi Anna" }, { role: "user", text: "Neue Frage" },
     ]);
   });
   it("beendet Audio und schließt über Datachannel und HTTP", async () => {

@@ -186,7 +186,7 @@ export interface Bereitschaft {
 }
 
 /**
- * Eine Aktion, die Lukas nur mit Issas Zustimmung ausfuehren darf. `argumentsHash` steht bewusst NICHT drin: die Oberflaeche braucht ihn nicht, und was nicht hinausgeht, kann auch nicht missbraucht werden.
+ * Eine Aktion, die Lukas nur mit Zustimmung des Betreibers ausfuehren darf. `argumentsHash` steht bewusst NICHT drin: die Oberflaeche braucht ihn nicht, und was nicht hinausgeht, kann auch nicht missbraucht werden.
  */
 export interface Approval {
   id: number;
@@ -218,7 +218,7 @@ export interface MeldungAntwort {
 }
 
 /**
- * Was Lukas von Issa braucht, um weiterzuarbeiten.
+ * Was Lukas vom Betreiber braucht, um weiterzuarbeiten.
  */
 export interface Meldung {
   id: number;
@@ -694,17 +694,13 @@ export type CancelScheduledCallback200 = {
 export type IngestWebsiteEventsBody = { [key: string]: unknown };
 
 export type GetWebsiteAnalyticsParams = {
-site?: GetWebsiteAnalyticsSite;
+/**
+ * Eine in LUKAS_WEBSITES eingerichtete Domain
+ * @maxLength 253
+ */
+site?: string;
 days?: GetWebsiteAnalyticsDays;
 };
-
-export type GetWebsiteAnalyticsSite = typeof GetWebsiteAnalyticsSite[keyof typeof GetWebsiteAnalyticsSite];
-
-
-export const GetWebsiteAnalyticsSite = {
-  harebdigital: 'hareb.digital',
-  issaharebme: 'issahareb.me',
-} as const;
 
 export type GetWebsiteAnalyticsDays = typeof GetWebsiteAnalyticsDays[keyof typeof GetWebsiteAnalyticsDays];
 
@@ -716,19 +712,88 @@ export const GetWebsiteAnalyticsDays = {
   NUMBER_90: 90,
 } as const;
 
-export type GetTaxiBBAnalyticsParams = {
-days?: GetTaxiBBAnalyticsDays;
+export type GetExterneWebsiteAnalyticsParams = {
+/**
+ * @maxLength 253
+ */
+site: string;
+days?: GetExterneWebsiteAnalyticsDays;
 };
 
-export type GetTaxiBBAnalyticsDays = typeof GetTaxiBBAnalyticsDays[keyof typeof GetTaxiBBAnalyticsDays];
+export type GetExterneWebsiteAnalyticsDays = typeof GetExterneWebsiteAnalyticsDays[keyof typeof GetExterneWebsiteAnalyticsDays];
 
 
-export const GetTaxiBBAnalyticsDays = {
+export const GetExterneWebsiteAnalyticsDays = {
   NUMBER_7: 7,
   NUMBER_30: 30,
   NUMBER_90: 90,
   NUMBER_180: 180,
 } as const;
+
+/**
+ * name, art (selbststaendig|privat), firma, branche, website, ort, kontaktEmail, telefonOeffentlich, ueber
+ */
+export type UpdateLukasProfilBody = { [key: string]: unknown };
+
+export type ListFirmenwissenParams = {
+/**
+ * @maxLength 40
+ */
+bereich?: string;
+};
+
+/**
+ * titel, inhalt, bereich, oeffentlich
+ */
+export type CreateFirmenwissenBody = { [key: string]: unknown };
+
+/**
+ * titel, inhalt, bereich, oeffentlich (alle optional)
+ */
+export type UpdateFirmenwissenBody = { [key: string]: unknown };
+
+/**
+ * art (url|datei|text), text, dateiname, url, gliedern
+ */
+export type PreviewFirmenwissenImportBody = { [key: string]: unknown };
+
+/**
+ * eintraege, quelle, quelleDetail
+ */
+export type ImportFirmenwissenBody = { [key: string]: unknown };
+
+/**
+ * anbieter, text
+ */
+export type PreviewErinnerungsImportBody = { [key: string]: unknown };
+
+/**
+ * anbieter, erinnerungen
+ */
+export type ImportErinnerungenBody = { [key: string]: unknown };
+
+export type ExportSicherung200 = { [key: string]: unknown };
+
+/**
+ * daten
+ */
+export type PreviewSicherungImportBody = { [key: string]: unknown };
+
+/**
+ * daten, auswahl
+ */
+export type ImportSicherungBody = { [key: string]: unknown };
+
+export type ResetLukasPersoenlichBodyBestaetigung = typeof ResetLukasPersoenlichBodyBestaetigung[keyof typeof ResetLukasPersoenlichBodyBestaetigung];
+
+
+export const ResetLukasPersoenlichBodyBestaetigung = {
+  ZURUECKSETZEN: 'ZURUECKSETZEN',
+} as const;
+
+export type ResetLukasPersoenlichBody = {
+  bestaetigung: ResetLukasPersoenlichBodyBestaetigung;
+};
 
 export type GetTelefonAnfragenParams = {
 status?: GetTelefonAnfragenStatus;

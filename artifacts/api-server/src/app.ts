@@ -51,13 +51,19 @@ app.use(apiDrossel);
 // Rohen Body mitschneiden: die WhatsApp-Webhook-Signatur (HMAC-SHA256) wird
 // ueber die exakten Bytes gebildet — nach dem JSON-Parsen laesst sie sich
 // nicht mehr zuverlaessig nachrechnen.
-app.use(
-  express.json({
-    verify: (req, _res, buf) => {
-      (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
-    },
-  }),
-);
+const jsonParser = express.json({
+  verify: (req, _res, buf) => {
+    (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
+  },
+});
+/*
+ * Grosse Uploads (Lukas-Export, eingefuegte Erinnerungen, Firmenwissen-Dateien)
+ * liest erst der Einrichtungs-Router — HINTER der Anmeldung. Wuerde der
+ * globale Parser hier schon 30 MB annehmen, koennte jeder Unangemeldete den
+ * Server damit beschaeftigen.
+ */
+const GROSSER_BODY = /^\/api\/lukas\/(?:sicherung\/import|erinnerungen\/|firmenwissen\/import)/;
+app.use((req, res, next) => (GROSSER_BODY.test(req.path) ? next() : jsonParser(req, res, next)));
 app.use(express.urlencoded({ extended: false, verify: (req, _res, buf) => {
   (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
 } }));

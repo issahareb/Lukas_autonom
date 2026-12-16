@@ -4,7 +4,7 @@
  * Die eine Regel, auf die es ankommt: eine ABGELAUFENE Freigabe darf dort
  * nicht auftauchen. "pending" heisst nur, dass niemand entschieden hat —
  * nicht, dass man noch entscheiden KANN. Wer sie trotzdem anbietet, laesst
- * Issa auf "Erlauben" druecken, zeigt keinen Fehler, und der haelt fuer
+ * Anna auf "Erlauben" druecken, zeigt keinen Fehler, und der haelt fuer
  * erledigt, was weiter offen ist. Lukas wartet derweil auf etwas, das nie
  * kommt.
  *
@@ -127,7 +127,7 @@ globalThis.__freigaben = [
 /*
  * Die Grenze selbst, weil hier ein > gegen ein >= steht. Eine Freigabe, die
  * genau jetzt ablaeuft, ist abgelaufen — sie danach noch anzubieten, waere
- * ein Rennen gegen die Uhr, das Issa verliert.
+ * ein Rennen gegen die Uhr, das Anna verliert.
  */
 globalThis.__freigaben = [{ ...freigabe(9, 0), expiresAt: new Date(JETZT) }];
 {

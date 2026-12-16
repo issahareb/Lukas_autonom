@@ -57,11 +57,14 @@
     font: ds.font || "system-ui,-apple-system,sans-serif",
     buttonIcon: ds.buttonIcon || "🤖",
     title: ds.title || "Lukas",
-    subtitle: ds.subtitle || "Issas KI-Agent — frag mich was",
+    // data-owner="Anna" setzt den Namen in die Standardtexte ein.
+    subtitle: ds.subtitle || (ds.owner ? ds.owner + "s KI-Agent — frag mich was" : "KI-Agent — frag mich was"),
     greeting:
       ds.greeting ||
-      "Hey! Ich bin Lukas, Issas KI-Agent. Frag mich etwas über ihn oder seine Projekte — tippen oder aufs Mikro drücken.",
-    placeholder: ds.placeholder || "Frag mich etwas über Issa…",
+      (ds.owner
+        ? "Hey! Ich bin Lukas, " + ds.owner + "s KI-Agent. Frag mich etwas über " + ds.owner + " oder die Projekte — tippen oder aufs Mikro drücken."
+        : "Hey! Ich bin Lukas, ein KI-Agent. Frag mich etwas — tippen oder aufs Mikro drücken."),
+    placeholder: ds.placeholder || (ds.owner ? "Frag mich etwas über " + ds.owner + "…" : "Frag mich etwas…"),
     voice: ds.voice || "classic",
   };
 
@@ -183,16 +186,16 @@
   var isEnglish = document.documentElement.lang && document.documentElement.lang.indexOf("en") === 0;
   var STARTER_QUESTIONS = isEnglish
     ? [
-        "What is TaxiBB Essen?",
-        "Tell me about GuardianGrid",
+        "What can you do?",
+        "What projects are there?",
         "What are you working on right now?",
-        "How did you build this portfolio?",
+        "Who built you?",
       ]
     : [
-        "Was ist TaxiBB Essen?",
-        "Erzähl mir von GuardianGrid",
+        "Was kannst du?",
+        "Welche Projekte gibt es?",
         "Woran arbeitest du gerade?",
-        "Wie hast du das Portfolio gebaut?",
+        "Wer hat dich gebaut?",
       ];
 
   function renderChips(questions) {

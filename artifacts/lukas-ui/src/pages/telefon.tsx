@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Phone, PhoneIncoming, PhoneOutgoing, Plus, Trash2, ShieldAlert, MessageSquare, Send, Search, Settings2, ChevronRight, AudioLines } from "lucide-react";
 import { LiveMithoeren } from "@/components/telefon-mithoeren";
 import { Seite } from "@/components/seite";
+import { TelefonAnleitung } from "@/components/telefon-anleitung";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 
@@ -433,7 +434,7 @@ type SmsZeile = {
  *
  * Steht hier und nicht auf einer eigenen Seite: es ist dieselbe Sache wie das
  * Telefon — eine Nummer, ein Kontakt, dieselbe Sperrliste. Wer hier tippt, ist
- * Issa selbst; was Lukas von sich aus schreibt, braucht eine Freigabe und
+ * der Betreiber selbst; was Lukas von sich aus schreibt, braucht eine Freigabe und
  * taucht danach in derselben Liste auf, erkennbar an der Quelle.
  */
 function SmsBereich({ nummern }: { nummern: Nummer[] }) {
@@ -726,6 +727,7 @@ export default function Telefon() {
       </div>
       {fehler && <p role="alert" className="text-sm text-[color:var(--bad)]">{fehler}</p>}
       {!daten && !fehler && <p className="py-8 text-center text-sm text-muted-foreground">Telefon wird geladen …</p>}
+      {daten && !daten.bereit.webhook && !daten.bereit.anrufen && <TelefonAnleitung />}
       {daten && (!daten.bereit.webhook || !daten.bereit.anrufen) && <button onClick={() => setDialog("einrichtung")} className="flex w-full items-center gap-2 rounded-xl bg-[var(--warn-soft)] p-3 text-left text-sm text-[color:var(--warn)]"><ShieldAlert className="size-4 shrink-0" /> Telefonie noch nicht vollständig eingerichtet <ChevronRight className="ml-auto size-4 shrink-0" /></button>}
       <TabsContent value="kontakte" forceMount hidden={bereich !== "kontakte"} className="space-y-3">
         <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-medium">Deine Kontakte</h2><Button size="sm" className="h-11 gap-1.5" onClick={() => setDialog("kontakt")}><Plus className="size-4" /> Kontakt hinzufügen</Button></div>
@@ -796,6 +798,7 @@ export default function Telefon() {
         </div>}
         {dialog === "sms" && <SmsBereich nummern={kontakte} />}
         {dialog === "einrichtung" && <div className="space-y-4">
+          {daten && (!daten.bereit.webhook || !daten.bereit.anrufen) && <TelefonAnleitung kompakt />}
           {daten?.anbieter === "telnyx" ? <TelnyxEinrichtung /> : daten && <Einrichtung onChange={laden} />}
           <details className="rounded-2xl bg-secondary/40 p-4 text-sm"><summary className="cursor-pointer">Technische Hinweise</summary><p className="mt-3 break-words text-xs text-muted-foreground">Für GPT Live muss der OpenAI-Webhook das Ereignis <code>live.transport.incoming</code> an <code>/api/telefon/eingehend</code> zustellen. Ein hinterlegter Signaturschlüssel bestätigt noch nicht, dass das Ereignis aktiviert ist.</p>{daten && !daten.bereit.webhook && <p className="mt-2 text-[color:var(--warn)]">Der Signaturschlüssel für eingehende Anrufe fehlt.</p>}</details>
         </div>}

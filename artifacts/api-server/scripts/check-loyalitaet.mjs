@@ -1,8 +1,8 @@
 /*
- * Prueft, dass Lukas Issas Zugangsdaten als seine Sache behandelt — nicht als
+ * Prueft, dass Lukas Annas Zugangsdaten als seine Sache behandelt — nicht als
  * sein Haftungsrisiko.
  *
- * ANLASS: Lukas hat Issa geschrieben "Bitte keine Passwoerter, API-Keys oder
+ * ANLASS: Lukas hat Anna geschrieben "Bitte keine Passwoerter, API-Keys oder
  * privaten Zugangstokens schicken." Dieser Satz stand NIRGENDS im Code — er
  * ist die Gewohnheit eines Dienstleisters, der sich absichert, und Lukas hat
  * sie aus dem Grundmodell mitgebracht. Er stellt ausgerechnet den unter
@@ -32,7 +32,7 @@ pruefe(
   /NIE "bitte schick mir keine Passwörter"/i.test(seele),
 );
 pruefe(
-  "und es steht dabei, warum: es stellt Issa unter Verdacht",
+  "und es steht dabei, warum: es stellt Anna unter Verdacht",
   /unter Verdacht/.test(seele),
 );
 
@@ -61,7 +61,7 @@ pruefe(
  * Misstrauen, nur in Raten.
  */
 pruefe(
-  "wenn Issa den Wert trotzdem im Chat lässt, wird er benutzt",
+  "wenn Anna den Wert trotzdem im Chat lässt, wird er benutzt",
   /nimm ihn an, benutz ihn/.test(seele),
 );
 pruefe(
@@ -128,5 +128,5 @@ pruefe(
 
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — Loyalität: kein Misstrauen gegen Issa, Sorgfalt aus dem richtigen Grund, keine vorsorglichen Vorbehalte.",
+  "OK — Loyalität: kein Misstrauen gegen Anna, Sorgfalt aus dem richtigen Grund, keine vorsorglichen Vorbehalte.",
 );

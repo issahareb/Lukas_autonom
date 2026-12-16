@@ -84,7 +84,6 @@
 - [Community 73](Community_73.md) — 9 nodes
 - [Community 74](Community_74.md) — 9 nodes
 - [Community 75](Community_75.md) — 9 nodes
-- [Community 71](Community_71.md) — 9 nodes
 - [Community 76](Community_76.md) — 8 nodes
 - [Community 77](Community_77.md) — 8 nodes
 - [Community 78](Community_78.md) — 8 nodes

@@ -1,7 +1,7 @@
 /*
  * Prueft, was ins Gedaechtnis kommt und was nicht.
  *
- * Anlass: im Dashboard stand "Issa: ?" als Erinnerung. Ein Fragezeichen hilft
+ * Anlass: im Dashboard stand "Anna: ?" als Erinnerung. Ein Fragezeichen hilft
  * bei keiner Suche und schiebt echte Erinnerungen aus der Liste.
  *
  * Die WICHTIGERE Haelfte dieser Pruefung ist die andere Richtung: kurz allein

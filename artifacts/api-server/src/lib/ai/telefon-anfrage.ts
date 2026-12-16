@@ -55,13 +55,13 @@ export class PhoneEnquiry {
           await this.sink.save(summary, revision, complete);
           this.lastSaved = revision;
           if (!this.closed && summary.weitergabe !== "abgelehnt") {
-            try { this.acknowledge("Technische Bestätigung: Die bisherige interne Gesprächsnotiz ist im privaten Dashboard von Hareb Digital gespeichert. Das bestätigt weder eine E-Mail-Weiterleitung noch einen Rückruf oder Termin. Spätere Ergänzungen werden weiter erfasst."); } catch { /* Stored even if the caller disconnected. */ }
+            try { this.acknowledge("Technische Bestätigung: Die bisherige interne Gesprächsnotiz ist im privaten Dashboard gespeichert. Das bestätigt weder eine E-Mail-Weiterleitung noch einen Rückruf oder Termin. Spätere Ergänzungen werden weiter erfasst."); } catch { /* Stored even if the caller disconnected. */ }
           }
           return;
         } catch { /* One bounded retry; no raw speech or credentials in errors. */ }
       }
       await this.sink.failed(complete).catch(() => {});
-      if (!this.closed) this.acknowledge("Technischer Hinweis: Die Anfrage konnte noch nicht zuverlässig gespeichert werden. Behaupte keinen Erfolg; nenne kontakt@hareb.digital als Ersatz für die Anfrage.");
+      if (!this.closed) this.acknowledge("Technischer Hinweis: Die Anfrage konnte noch nicht zuverlässig gespeichert werden. Behaupte keinen Erfolg; biete an, die Anfrage später noch einmal aufzunehmen, oder nenne die Kontaktadresse aus dem Firmenwissen, falls dort eine steht.");
     }).finally(() => { this.queued = false; });
     return this.queue;
   }

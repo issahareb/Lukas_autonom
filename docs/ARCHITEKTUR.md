@@ -1,5 +1,7 @@
 # Architektur
 
+> Beispielname: „Anna“ steht in diesem Dokument für die Person, die Lukas betreibt.
+
 Wie L.U.K.A.S. tatsächlich gebaut ist — nicht, wie es klingen soll. Jeder
 Kasten hier ist eine Datei, die es gibt.
 
@@ -67,7 +69,7 @@ trotzdem.
 ```mermaid
 sequenceDiagram
     autonumber
-    participant I as Issa
+    participant I as Anna
     participant R as routes/anthropic.ts
     participant Router as ai/model-router.ts
     participant M as Modell

@@ -16,7 +16,7 @@ import { logger } from "./logger";
  * ohne SSH/VPS. Nur Installationen OHNE diese Konfiguration nutzen den
  * folgenden alten Droplet-Adapter. Kein stiller Rückfall bei RPC-Fehlern.
  *
- * Historischer Adapter: in einem eigenen Container auf Issas Droplet, nicht auf
+ * Historischer Adapter: in einem eigenen Container auf Betreibers Droplet, nicht auf
  * Railway. Zwei Gruende. Erstens ist dort ohnehin schon die Ausfuehrungsumgebung
  * mit SSH-Zugang; ein Browser auf Railway waere ein zweiter Ort mit eigener
  * Installation. Zweitens ist ein Browser, der fremde Seiten oeffnet, genau die
@@ -100,7 +100,7 @@ async function starteContainer(): Promise<void> {
        * Ein benanntes Volume fuer die Browser-Profile.
        *
        * Ohne das ist jede Anmeldung beim naechsten Containerstart weg — und
-       * genau die soll halten: Issa meldet sich einmal an (bzw. Lukas mit
+       * genau die soll halten: Betreiber meldet sich einmal an (bzw. Lukas mit
        * hinterlegten Zugangsdaten), danach bleibt die Sitzung bestehen wie in
        * einem echten Browser.
        */
@@ -305,7 +305,7 @@ export async function bedienePage(
 
   /*
    * Die Zugangsdaten gehen als -e an docker exec. Sie stehen damit kurz in der
-   * Kommandozeile auf dem Droplet — das ist Issas eigener Server, und der
+   * Kommandozeile auf dem Droplet — das ist Betreibers eigener Server, und der
    * Alternativweg (Datei schreiben) waere nicht besser. Was zaehlt: sie gehen
    * NICHT durch das Modell und stehen in keinem Protokoll.
    */

@@ -16,6 +16,7 @@ import { queryRows } from "./vps-db";
 import { logger } from "./logger";
 import { directRoute } from "./ai/model-router";
 import { callLukasModel } from "./ai/model-client";
+import { betreiberName } from "./betreiber";
 
 const REFLECTION_COOLDOWN_MS = 6 * 60 * 60 * 1000; // max. eine Auto-Reflexion alle 6h
 
@@ -101,7 +102,7 @@ export async function runReflection(force = false): Promise<DiaryRow | null> {
 
   const conversationExcerpt = recentMessages
     .reverse()
-    .map((m) => `${m.role === "user" ? "Issa" : "Lukas"}: ${m.content.slice(0, 400)}`)
+    .map((m) => `${m.role === "user" ? betreiberName() : "Lukas"}: ${m.content.slice(0, 400)}`)
     .join("\n");
 
   const prompt = `Du bist Lukas. Hier ist dein Kontext für eine Selbstreflexion.
@@ -138,7 +139,7 @@ Antworte NUR mit einem JSON-Objekt, kein Markdown:
   "obsession": "Was dich gerade nicht loslässt",
   "selfImage": "2-3 Sätze: Wer bist du gerade? Wie haben die letzten Tage/Wochen dich verändert?",
   "claims": [
-    {"subject": "issa", "predicate": "arbeitet_an", "value": "...", "evidenceLevel": 1, "confidence": 0.6}
+    {"subject": "betreiber", "predicate": "arbeitet_an", "value": "...", "evidenceLevel": 1, "confidence": 0.6}
   ]
 }
 Zu claims: Extrahiere 0-4 konkrete, merkwürdige Aussagen aus den Gesprächen. evidenceLevel: 0=dein Gedanke, 1=deine Beobachtung aus dem Gespräch. NIEMALS höher.`;

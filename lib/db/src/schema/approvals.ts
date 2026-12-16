@@ -32,7 +32,7 @@ export const approvals = pgTable("lukas_approvals", {
    *   "auftrag" — dasselbe Werkzeug in DIESER Unterhaltung, bis das Fenster
    *               oder die Zahl aufgebraucht ist.
    *
-   * WARUM ES DAS BRAUCHT: Issa beauftragt einen Film aus sechs Clips, und
+   * WARUM ES DAS BRAUCHT: Betreiber beauftragt einen Film aus sechs Clips, und
    * jeder einzelne Aufruf legt eine neue Anfrage im Dashboard an. Sechs Klicks
    * fuer eine Entscheidung, die er einmal getroffen hat. Nach dem dritten
    * klickt man nicht mehr sorgfaeltig, sondern nur noch schnell — und dann

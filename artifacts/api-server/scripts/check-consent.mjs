@@ -20,7 +20,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 // [Nachricht, gilt als Zustimmung?]
 const CASES = [
-  // Eindeutige Zustimmung — muss durchgehen, sonst nervt es Issa.
+  // Eindeutige Zustimmung — muss durchgehen, sonst nervt es Anna.
   ["Ja, schick ab", true],
   ["ja", true],
   ["Ok mach", true],
@@ -136,7 +136,7 @@ try {
    * mcp_call darf kein Weg an den Server-Einstufungen vorbei sein.
    *
    * Es ruft ein beliebiges Werkzeug eines verbundenen Servers auf. Stuende es
-   * fest auf R1, waere ein Server, den Issa bewusst auf R2 oder R3 gesetzt hat,
+   * fest auf R1, waere ein Server, den Anna bewusst auf R2 oder R3 gesetzt hat,
    * damit umgangen — mit genau dem Werkzeug, das Zugriff auf alles gibt.
    */
   const { setMcpRiskTiers } = mod;
@@ -268,7 +268,7 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
   // Dieselben Argumente + ein klares Ja: jetzt geht es raus.
   globalThis.__zeilen[0].expiresAt = gueltigBis();
   pruefe(
-    "nach Issas 'ja' geht dieselbe Mail raus",
+    "nach Annas 'ja' geht dieselbe Mail raus",
     (await checkPolicy("email_send", mail, 1, "Ja, schick ab")).allow,
     true,
   );
@@ -283,7 +283,7 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
    * Eine Zustimmung muss KURZ sein.
    *
    * "Ja, und schreib bitte noch Herrn Meier wegen des Termins" enthält "ja"
-   * und "schreib" — und hätte damit die offene Mail freigegeben, obwohl Issa
+   * und "schreib" — und hätte damit die offene Mail freigegeben, obwohl Anna
    * gerade von etwas ganz anderem redet. Der Rest der Prüfung (Hash,
    * Einmaligkeit, kein R3) war eng; die Breite der Nachricht selbst war es
    * nicht.

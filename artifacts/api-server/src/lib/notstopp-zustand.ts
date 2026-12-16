@@ -21,7 +21,7 @@ export function startsperreGrund(): string | null { return startsperre; }
 export function selbststartGesperrt(): boolean { return notstopp.aktiv || startsperre !== null; }
 
 export function notstoppMeldung(werkzeug: string): string {
-  return `NOT-STOPP AKTIV: "${werkzeug}" wurde nicht ausgefuehrt. Issa hat alle Aktionen mit Wirkung angehalten` +
+  return `NOT-STOPP AKTIV: "${werkzeug}" wurde nicht ausgefuehrt. {{BETREIBER}} hat alle Aktionen mit Wirkung angehalten` +
     (notstopp.grund ? ` (Grund: ${notstopp.grund.slice(0, 200)})` : "") +
     ". Lesen geht weiter. Sag ehrlich, dass die Aktion nicht passiert ist, und versuche keinen Umweg.";
 }
