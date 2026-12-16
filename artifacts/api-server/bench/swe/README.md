@@ -27,6 +27,7 @@ Werkzeuge laufen per `docker exec` im Container.
 | `smoke.mjs` | Ende-zu-Ende-Probe ohne echtes Modell (geskripteter Server + echter Container) |
 | `claw/lukas.py` | Adapter für Claw-SWE-Bench (`--claw lukas`) |
 | `claw/install.sh` | Registriert den Adapter in einem Claw-SWE-Bench-Checkout |
+| `claw/upstream/` | Paket für einen PR an Claw-SWE-Bench: `setup.sh` baut Lukas dort aus dem Quellcode, `pr.sh` trägt Adapter, Registrierung und README-Zeilen ein, `PR.md` ist der Beschreibungstext |
 | `claw/bilder.sh` | Lädt SWE-bench-Images (Standard: `mirror.gcr.io`) und taggt sie passend |
 | `claw/lauf.sh` | Inferenz + offizielle Auswertung, auf Wunsch in Stapeln (`STAPEL=10`) |
 | `claw/netz-ca.sh` | Gibt den Auswertungs-Images das Zertifikat eines TLS-Proxys (sonst scheitern Tests, die das Internet brauchen) |
@@ -46,6 +47,11 @@ Werkzeuge laufen per `docker exec` im Container.
 - Lange Ausgaben werden verdichtet; der Rest bleibt über `lies_ergebnis`
   abrufbar.
 - Nach zwei komplett gescheiterten Runden steigt die Denktiefe auf `high`.
+- Feste Denktiefe für Vergleichsläufe: `LUKAS_SWE_REASONING_EFFORT=low|medium|high|xhigh`
+  (im Bench: `run_infer.py --reasoning_effort xhigh`, wie bei den Claws der
+  Rangliste). `xhigh` geht nur über OpenRouter unverändert raus; der
+  OpenAI-Weg nimmt dort seine höchste Stufe `high`. Ein Tippfehler bricht ab,
+  statt still adaptiv zu laufen.
 
 ## Einrichten (einmalig)
 

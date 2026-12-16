@@ -17,7 +17,9 @@ if "LukasAdapter" not in s:
     s = s.replace("from claw_swebench.claws.zeroclaw import ZeroClawAdapter",
                   "from claw_swebench.claws.zeroclaw import ZeroClawAdapter\nfrom claw_swebench.claws.lukas import LukasAdapter")
     s = s.replace('    "dsh": DSHAdapter,\n}', '    "dsh": DSHAdapter,\n    "lukas": LukasAdapter,\n}')
-    init.write_text(s)
+# --reasoning_effort reaches Lukas as well (upstream passes it to dsh only).
+s = s.replace('    if name == "dsh" and reasoning_effort:', '    if name in ("dsh", "lukas") and reasoning_effort:')
+init.write_text(s)
 # Same budget as the leaderboard claws: 3600 s and 300 turns per instance.
 cfg = root / "claw_swebench/config.py"
 c = cfg.read_text()

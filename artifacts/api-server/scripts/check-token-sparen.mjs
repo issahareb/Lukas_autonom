@@ -153,6 +153,7 @@ pruefe("kein globaler Lese-Cache", m.leseCacheStand().eintraege === 0);
   pruefe("Standard bleibt ohne Anhebung", m.reasoningEffort(r("gpt-5.5", "general")) === "low" && m.reasoningEffort(r("gpt-5.5", "code")) === "medium");
   pruefe("Anhebung auf high wirkt", m.reasoningEffort(r("gpt-5.5", "general"), "high") === "high");
   pruefe("Anhebung senkt nie", m.reasoningEffort(r("gpt-5.5", "code"), "low") === "medium");
+  pruefe("xhigh wird auf dem OpenAI-Weg zu high (dort hoechste Stufe)", m.reasoningEffort(r("gpt-5.5", "general"), "xhigh") === "high");
   pruefe("Nicht-Reasoning-Modelle bekommen nie effort", m.reasoningEffort(r("gpt-4.1", "general"), "high") === undefined);
 }
 
