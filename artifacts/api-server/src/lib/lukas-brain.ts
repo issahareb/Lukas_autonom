@@ -1,5 +1,5 @@
 import { agentenRunden } from "../../../../lib/lukas-core/src/agent/runden";
-import { runToolBatch } from "./tool-batch";
+import { runToolBatch, validateToolCall } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
 import { pruefeEndantwort, type WerkzeugAusgang } from "./erfolgsbeleg";
 import { istMisserfolg } from "./werkzeug-ergebnis";
@@ -220,22 +220,17 @@ export async function runLukasTurn(opts: {
       let message: OpenAI.Chat.Completions.ChatCompletionMessageParam;
       opts.signal?.throwIfAborted();
       usedTools.push(tc.name);
-      let input: Record<string, unknown> = {};
-      try {
-        const parsed = JSON.parse(tc.arguments || "{}");
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw Error("Invalid arguments");
-        input = parsed;
-      } catch {
-        const content = "Fehler: Werkzeugargumente müssen ein gültiges JSON-Objekt sein.";
-        await finishWorkStep(tc, content, true);
-        return { role: "tool" as const, tool_call_id: tc.id, content };
+      const checked = validateToolCall(tc, tools);
+      if ("error" in checked) {
+        await finishWorkStep(tc, checked.error);
+        if (opts.onToolStep) await opts.onToolStep(toolStep(tc.name, {}, checked.error, false, 0));
+        return { role: "tool" as const, tool_call_id: tc.id, content: checked.error };
       }
+      const input = checked.input;
       await startWorkStep(tc);
       const started = Date.now();
       try {
         opts.signal?.throwIfAborted();
-        if (opts.scopedExecutor && !tools.some(t => t.type === "function" && t.function.name === tc.name))
-          throw Error("Werkzeug außerhalb der Freigabe");
         const toolResult = opts.scopedExecutor
           ? await opts.scopedExecutor(tc.name, input)
           : await executeLukasTool(tc.name, input, {

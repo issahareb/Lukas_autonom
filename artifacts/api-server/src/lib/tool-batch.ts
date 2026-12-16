@@ -1,3 +1,21 @@
+import type OpenAI from "openai";
+
+// A provider can return an unexpected call even when the offer was empty.
+// Never dispatch malformed arguments as defaults. Policy checks still follow.
+export function validateToolCall(
+  call: { name: string; arguments: string },
+  tools: readonly OpenAI.Chat.Completions.ChatCompletionTool[],
+): { input: Record<string, unknown> } | { error: string } {
+  if (!tools.some(t => t.type === "function" && t.function.name === call.name))
+    return { error: "Fehler: Werkzeug in dieser Runde nicht freigegeben." };
+  try {
+    const parsed: unknown = JSON.parse(call.arguments);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+      return { input: parsed as Record<string, unknown> };
+  } catch { /* Do not reflect raw input or parsing errors. */ }
+  return { error: "Fehler: Werkzeugargumente müssen ein gültiges JSON-Objekt sein." };
+}
+
 /** Only audited, stateless reads may overlap. Unknown tools are write barriers. */
 const PARALLEL_READS = new Set([
   "query_memory", "web_search", "fetch_url", "github_list_repos", "github_read_path",

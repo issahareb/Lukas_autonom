@@ -41,7 +41,7 @@ writeFileSync(
 
 globalThis.__aufrufe = [];
 
-export async function allLukasTools() { return []; }
+export async function allLukasTools() { return [{type:"function",function:{name:"browser_do"}}]; }
 export async function executeLukasTool(name, input, ctx) {
   if (name === 'browser_do') {
     merkeBild(ctx.conversationId, 'Bildschirmfoto von https://higgsfield.ai/login', 'BILDDATEN' + globalThis.__aufrufe.length);

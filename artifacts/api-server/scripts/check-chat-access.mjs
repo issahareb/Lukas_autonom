@@ -179,6 +179,28 @@ try {
       method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({content:text}),signal:AbortSignal.timeout(10000)});
     assert.equal(response.status,200);assert.match(await response.text(),/"done":true/);
   };
+  const invalidBatch = [
+    {id:"unavailable",name:"qa_unlisted_tool",arguments:"{}"},
+    ...["null", "[]", "{", "42", '""', ""].map((args,i)=>({id:"bad-"+i,name:"email_search",arguments:args})),
+  ];
+  state.execute=async () => "fixture";
+  for (const channel of ["dashboard","brain","owner-phone","public"]) {
+    state.calls=[];state.modelCalls=0;
+    state.model=async ({messages,tools})=>{
+      if(state.modelCalls++===0) {
+        if(channel!=="public") assert.ok(tools.some(t=>t.function.name==="email_search"));
+        return {content:"",toolCalls:channel==="public"?[{id:"disabled",name:"email_search",arguments:"{}"}]:invalidBatch};
+      }
+      const replies=messages.filter(m=>m.role==="tool");
+      assert.equal(replies.length,channel==="public"?1:invalidBatch.length);
+      assert.ok(replies.every(m=>m.content.startsWith("Fehler:")));
+      return {content:"Antwort.",toolCalls:[]};
+    };
+    if(channel==="public") await runLukasTurn({userText:"QA",history:[],tools:[],systemPromptOverride:"Public only"});
+    else await turn(channel,"Lies mein E-Mail-Postfach");
+    assert.equal(state.calls.length,0,"invalid or unlisted tool dispatched on "+channel);
+  }
+  console.log("PASS malformed and unlisted calls rejected on all four channels");
   state.tools.push({type:'function',function:{name:'save_memory',parameters:{type:'object',properties:{content:{type:'string'}},required:['content']}}});
   state.tools.push({type:'function',function:{name:'web_search',parameters:{type:'object',properties:{}}}});
   for(const channel of ['dashboard','brain','owner-phone']){

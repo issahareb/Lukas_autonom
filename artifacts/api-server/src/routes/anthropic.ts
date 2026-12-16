@@ -1,4 +1,4 @@
-import { runToolBatch } from "../lib/tool-batch";
+import { runToolBatch, validateToolCall } from "../lib/tool-batch";
 import { unbelegteErfolge, pruefeEndantwort, korrekturHinweis, waehleEndantwort, type WerkzeugAusgang } from "../lib/erfolgsbeleg";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { istMisserfolg } from "../lib/werkzeug-ergebnis";
@@ -499,13 +499,13 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         usedTools.push(toolCall.name);
         sende({ tool: toolCall.name });
 
-        let input: Record<string, unknown> = {};
-        try {
-          input = toolCall.arguments ? JSON.parse(toolCall.arguments) : {};
-        } catch {
-          // Das Tool meldet fehlende/ungueltige Parameter selbst.
+        const checked = validateToolCall(toolCall, angeboteneTools);
+        if ("error" in checked) {
+          await finishWorkStep(toolCall, checked.error);
+          schritte.push(zeigeSchritt(toolCall.name, {}, checked.error, false, 0, sende));
+          return { role: "tool" as const, tool_call_id: toolCall.id, content: checked.error };
         }
-
+        const input = checked.input;
         const begonnen = Date.now();
         await startWorkStep(toolCall);
         if (gestoppt()) {
