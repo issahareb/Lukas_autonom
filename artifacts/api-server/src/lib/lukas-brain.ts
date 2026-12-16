@@ -13,6 +13,7 @@ import { nimmBilder, entwerteAlteBilder, BILD_MARKE } from "./bildablage";
 import { merkeErfahrung } from "./lernen";
 import { buildSystemPrompt } from "./system-prompt";
 import { verdichteWerkzeugErgebnisse, ersparnis } from "./ai/verdichten";
+import { KontextRegler, kontextSignaleDerRunde } from "@workspace/lukas-core/modell/kontext-stufe";
 import { fuehleWerkzeug } from "./emotion-engine";
 import { logger } from "./logger";
 import { fehlerText, netzDiagnose } from "./fehlertext";
@@ -163,6 +164,10 @@ export async function runLukasTurn(opts: {
   const schleife = new Arbeitsschleife();
   const failedAttempts = new FailedAttempts();
   let fehlrunden = 0;
+  // Kontextfenster dieses Zuges: beginnt klein, waechst bei Anzeichen einer
+  // schweren Aufgabe, der naechste Zug beginnt wieder klein (kontext-stufe.ts).
+  const kontext = new KontextRegler();
+  let fensterVoll = false;
   const runden = agentenRunden(schleife, async (i) => {
     const route = fixedRoute ?? (opts.profil
       ? { ...directRoute(opts.profil), profile: opts.profil }
@@ -189,7 +194,7 @@ export async function runLukasTurn(opts: {
      * Was gespeichert wird, soll vollstaendig sein.
      */
     const canRetrieve = opts.tools === undefined || tools.some(t => t.type === "function" && t.function.name === "lies_ergebnis");
-    const fuerModell = verdichteWerkzeugErgebnisse(convo, canRetrieve);
+    const fuerModell = verdichteWerkzeugErgebnisse(convo, canRetrieve, kontext.einstellung);
     const gespart = ersparnis(convo, fuerModell);
     if (gespart > 0) {
       logger.info({ gespart, runde: i }, "Alte Werkzeug-Ergebnisse gekürzt");
@@ -207,12 +212,14 @@ export async function runLukasTurn(opts: {
       tools,
       messages: fuerModell,
       signal: opts.signal,
+      kontext: kontext.einstellung,
       ...(fehlrunden >= 2 ? { effort: "high" as const } : {}),
     });
   }, opts.signal);
   for await (const { i, result, assistant, hinweise } of runden) {
     opts.signal?.throwIfAborted();
     opts.onModelUsed?.(result.route.provider+":"+result.route.model);
+    fensterVoll = result.kontextVoll === true;
     if (result.content) textPieces.push(result.content);
     if (!assistant) { observe(result, []); break; }
     convo.push(assistant);
@@ -348,6 +355,9 @@ export async function runLukasTurn(opts: {
      */
     const rundeGescheitert = toolMessages.length > 0 && toolMessages.every((m) => istMisserfolg(String((m as { content?: unknown }).content ?? "")));
     fehlrunden = rundeGescheitert ? fehlrunden + 1 : 0;
+    for (const signal of kontextSignaleDerRunde({ runde: i, werkzeuge: result.toolCalls.map(call => call.name), fensterVoll, fehlrunden })) {
+      if (kontext.melde(signal, i)) logger.info({ runde: i, kontextStufe: kontext.einstellung.stufe, signal }, "Kontextfenster vergroessert");
+    }
     if (opts.tools === undefined && result.toolCalls.some(call => call.name === "mcp_find_tool")) {
       const ids = new Set(result.toolCalls.filter(call => call.name === "mcp_find_tool").map(call => call.id));
       for (const message of toolMessages) if (message.role === "tool" && ids.has(message.tool_call_id)) {

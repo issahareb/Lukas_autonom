@@ -9,6 +9,8 @@ import { mitFortsetzung } from "@workspace/lukas-core/modell/fortsetzung";
  *   - Denktiefe erst nach Fehlrunden anheben: effort "high" nach zwei Fehlrunden
  *     (oder fest, mit LUKAS_SWE_REASONING_EFFORT, z. B. "xhigh" wie im
  *     Protokoll der Claw-SWE-Bench-Rangliste)
+ *   - Kontextfenster waechst mit der Schwierigkeit: KontextRegler (Stufe 0-2),
+ *     angehoben durch Nachlesen, volles Fenster, Fehlrunden, lange Arbeit
  *   - Erfolgsbeleg vor "fertig":              finish nur mit Patch und Pruefung nach der letzten Aenderung
  *
  * Neu sind nur die Werkzeuge fuer ein Repository. Sie laufen per `docker exec`
@@ -29,6 +31,7 @@ import { verdichteWerkzeugErgebnisse } from "../lib/ai/verdichten";
 import { liesAusschnitt, mitErgebnisAblage } from "../lib/ai/ergebnis-ablage";
 import { Arbeitsschleife } from "../lib/arbeitsschleife";
 import { denktiefeFuerRunde, festeDenktiefeAusUmgebung } from "./denktiefe";
+import { KontextRegler, kontextSignaleDerRunde } from "@workspace/lukas-core/modell/kontext-stufe";
 
 type Nachricht = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 type Werkzeug = OpenAI.Chat.Completions.ChatCompletionTool;
@@ -238,6 +241,11 @@ async function loeseIsoliert(o: CoderOptionen) {
   // Feste Denktiefe fuer jede Runde statt der Anhebung nach Fehlrunden. Fuer
   // Laeufe nach dem Protokoll der Rangliste, deren Agenten mit "xhigh" liefen.
   const festeDenktiefe = festeDenktiefeAusUmgebung(process.env.LUKAS_SWE_REASONING_EFFORT);
+  // Dynamisches Kontextfenster: waechst bei Anzeichen einer schweren Aufgabe,
+  // faengt bei der naechsten Aufgabe wieder klein an. LUKAS_SWE_KONTEXT=fest
+  // haelt es auf Stufe 0 (Vergleich mit dem alten Verhalten).
+  const kontext = new KontextRegler(process.env.LUKAS_SWE_KONTEXT === "fest");
+  let fensterVoll = false;
   /*
    * Zeitgefuehl: Ein Denkmodell braucht pro Zug oft eine halbe Minute und
    * mehr. Ohne Hinweis erkundet es bis zum harten Abbruch und gibt nie einen
@@ -292,7 +300,8 @@ async function loeseIsoliert(o: CoderOptionen) {
       try {
         r = await modell({
           quelle: "sonstige", cacheKey: `lukas-swe-${o.container}`, route, tools: WERKZEUGE, allowFallback: false,
-          messages: verdichteWerkzeugErgebnisse(convo), maxTokens: ausgabeGrenze,
+          messages: verdichteWerkzeugErgebnisse(convo, true, kontext.einstellung), maxTokens: ausgabeGrenze,
+          kontext: kontext.einstellung,
           ...(effort ? { effort } : {}),
         });
         break;
@@ -307,6 +316,7 @@ async function loeseIsoliert(o: CoderOptionen) {
     if (!r) { ende = "model_error"; break; }
     schleife.verbucht(r.usage);
     kostenUsd += r.kostenUsd ?? 0;
+    fensterVoll = r.kontextVoll === true;
     log({ runde, model: `${r.route.provider}:${r.route.model}`, text: r.content, calls: r.toolCalls, usage: r.usage });
 
     if (r.toolCalls.length === 0 && !r.content && (r.usage?.raus ?? 0) >= ausgabeGrenze && abgeschnitten < 4) {
@@ -347,6 +357,9 @@ async function loeseIsoliert(o: CoderOptionen) {
     for (const h of hinweise) convo.push({ role: "user", content: `[system] ${h.content}` });
     fehlrunden = alleGescheitert ? fehlrunden + 1 : 0;
     if (fertig !== undefined) { ende = "stop"; log({ runde, finish: fertig }); break; }
+    for (const signal of kontextSignaleDerRunde({ runde, werkzeuge: r.toolCalls.map((tc) => tc.name), fensterVoll, fehlrunden })) {
+      if (kontext.melde(signal, runde)) log({ runde, kontextStufe: kontext.einstellung.stufe, signal });
+    }
   }
 
   const patch = (await exec("git diff")).out;
@@ -355,7 +368,7 @@ async function loeseIsoliert(o: CoderOptionen) {
     usage.input += v.rein ?? 0; usage.output += v.raus ?? 0; usage.cacheRead += v.ausCache ?? 0; usage.cacheWrite += v.inCache ?? 0;
   }
   usage.costUsd = Math.round(kostenUsd * 10000) / 10000;
-  const ergebnis = { finish: ende, runden: runde + (ende === "stop" ? 1 : 0), patch, usage, dauerSek: Math.round((Date.now() - start) / 1000) };
+  const ergebnis = { finish: ende, runden: runde + (ende === "stop" ? 1 : 0), patch, usage, dauerSek: Math.round((Date.now() - start) / 1000), kontext: kontext.bericht() };
   writeFileSync(join(o.out, "result.json"), JSON.stringify({ ...ergebnis, patch: undefined, patchBytes: patch.length }, null, 2));
   return ergebnis;
 }
@@ -369,6 +382,8 @@ function argument(name: string): string | undefined {
 if (process.argv[1] && /lukas-coder\.mjs$/.test(process.argv[1])) {
   // Ein Benchmark-Zug ist ein langer Zug: keine Chat-Grenzen.
   process.env.LUKAS_CONTEXT_MAX_CHARS ??= "400000";
+  // Hoechste Kontextstufe: 4 x 400.000 Zeichen, im Rahmen eines 1-Mio.-Token-Modells.
+  process.env.LUKAS_CONTEXT_OBERGRENZE ??= "1600000";
   process.env.LUKAS_TURN_TOKEN_BUDGET ??= "0";
   process.env.LUKAS_TURN_MAX_MINUTEN ??= "0";
   const container = argument("container");

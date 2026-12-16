@@ -133,6 +133,22 @@ try {
   ok("Denktiefe fuer OpenRouter", sent().reasoning?.effort === "high");
   await m.callLukasModel({ route: local, messages, effort: "xhigh", allowFallback: false });
   ok("xhigh geht unveraendert an OpenRouter (Protokoll der Rangliste)", sent().reasoning?.effort === "xhigh");
+
+  // Dynamisches Kontextfenster: Stufe 0 schneidet und meldet es, Stufe 2 nicht.
+  {
+    const vorher = process.env.LUKAS_CONTEXT_MAX_CHARS;
+    process.env.LUKAS_CONTEXT_MAX_CHARS = "20000";
+    antwort = () => Response.json({ choices: [{ message: { content: "ok" } }] });
+    const lang = [];
+    for (let i = 0; i < 8; i++) lang.push({ role: "user", content: `Frage ${i} ` + "x".repeat(4000) }, { role: "assistant", content: `Antwort ${i}` });
+    lang.push({ role: "user", content: "Letzte Frage" });
+    const klein = await m.callLukasModel({ route: local, messages: lang, allowFallback: false });
+    const n0 = sent().messages.length;
+    ok("Stufe 0: volles Fenster wird gemeldet (kontextVoll)", klein.kontextVoll === true);
+    const gross = await m.callLukasModel({ route: local, messages: lang, allowFallback: false, kontext: { faktor: 4, geschont: 12, abZeichen: 32000 } });
+    ok("Stufe 2: viermal so viel Platz, nichts weggelassen", gross.kontextVoll !== true && sent().messages.length > n0);
+    if (vorher === undefined) delete process.env.LUKAS_CONTEXT_MAX_CHARS; else process.env.LUKAS_CONTEXT_MAX_CHARS = vorher;
+  }
   await weiter({ ...local, model: "test/b" });
   ok("Modellwechsel ohne Bloecke", !anfragen.at(-1).init.body.includes("test-block"));
   process.env.LUKAS_LOCAL_BASE_URL = "https://openrouter.ai.example.org/v1";

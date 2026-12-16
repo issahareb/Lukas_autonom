@@ -49,13 +49,19 @@ python3 run_infer.py --claw lukas --dataset multilingual \
 
 ## Context budget (re #1 / #2)
 
-Lukas caps the whole request at 400,000 characters, system prompt included
-(`LUKAS_CONTEXT_MAX_CHARS`, set by the bundle; roughly 100k-130k tokens),
-and replaces older tool outputs with short references the agent can read back
-(`lies_ergebnis`). Output is capped at 32,768 tokens per call
-(`LUKAS_SWE_MAX_OUTPUT`). So it runs with a smaller window than the configured
-budgets of Hermes (1,048,576) or ZeroClaw (204,800). If #2 lands, a `lukas`
-reader can report these two values; happy to add it there.
+Lukas starts every instance with a cap of 400,000 characters for the whole
+request, system prompt included (roughly 100k-130k tokens), and replaces
+older tool outputs with short references the agent can read back
+(`lies_ergebnis`). The window grows only when the instance shows it needs
+more: 2x, then 4x (1.6M characters, about 400k-530k tokens), at most one step
+per 5 turns, triggered by a shortened output being read back, the cap cutting
+old turns, two failed rounds in a row, or turn 40/80. The next instance starts
+small again. `result.json` records the level reached and why;
+`LUKAS_SWE_KONTEXT=fest` pins level 0. Output is capped at 32,768 tokens per
+call (`LUKAS_SWE_MAX_OUTPUT`). Even at the top level this stays below the
+configured budget of Hermes (1,048,576 tokens). The 289/350 run below used the
+fixed 400,000-character window, before this mechanism existed. If #2 lands, a
+`lukas` reader can report these values; happy to add it there.
 
 ## Unofficial result (one run, our own hardware)
 
