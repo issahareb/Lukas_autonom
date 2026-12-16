@@ -10,11 +10,14 @@ entscheidet, was davon ohne Rückfrage laufen darf.
 Dieses README beschreibt, was **da ist** (Stand: Dezember 2026). Was fehlt,
 steht unter [Aktuelle Grenzen](#aktuelle-grenzen) — mit derselben Sorgfalt.
 
-**Coding-Benchmark:** Auf dem vollständigen [Claw-SWE-Bench](https://github.com/TokenRhythm/claw-swe-bench)
-(350 Aufgaben, 8 Sprachen, offizielle Auswertung, gleiches Modell und Budget wie
-die Rangliste) löste Lukas **289 von 350 (82,6 %) für 21,77 $**. Ein Lauf auf
-eigener Hardware, von den Betreibern noch nicht bestätigt; Details in
-[lukas-v3-350-1.md](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md) und unter [Wie hier geprüft wird](#wie-hier-geprüft-wird).
+**Coding-Benchmark:** L.U.K.A.S. löste **289 von 350 Aufgaben (82,6 %)** im
+vollständigen [Claw-SWE-Bench](https://github.com/TokenRhythm/claw-swe-bench)
+mit dem offiziellen Test-Harness und DeepSeek V4.1 Flash. Das Ergebnis stammt aus
+einem eigenen Lauf mit adaptiver Denktiefe statt der festen Einstellung des
+veröffentlichten Vergleichs. Geschätzte API-Kosten nach der Vergleichsformel:
+**21,77 $**. [Unabhängige Auswertung angefragt](https://github.com/TokenRhythm/claw-swe-bench/issues/5).
+Details im [Laufbericht](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)
+und unter [Wie hier geprüft wird](#wie-hier-geprüft-wird).
 
 Entwickelt von **Issa Hareb** ([issahareb.me](https://issahareb.me)). Jede Installation beginnt frisch: keine Erinnerungen, keine Firma, keine fremde Telefonnummer. Beim ersten Start fragt ein Einrichtungsassistent, wer ihn betreibt.
 
