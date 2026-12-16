@@ -12,6 +12,7 @@ assert.deepEqual(available("Save report.CSV"), [...base, "write_data"]);
 assert.deepEqual(available("Kopiere x.txt"), [...base, "copy_file"]);
 assert.deepEqual(available("Copy a.jsonl"), [...base, "write_data", "copy_file"]);
 assert.deepEqual(available("copyright.jsonx"), base);
+assert.deepEqual(available("write config.json"), base);
 
 const root = await mkdtemp(join(tmpdir(), "paw-files-"));
 try {
@@ -40,6 +41,8 @@ try {
   assert.match(await execute("write_file", { path: output, content: '{"value":2}' }), /^File saved/);
   assert.equal(await execute("read_file", { path: output }), '{"value":2}');
   for (const [file, content] of [
+    ["blank-line.jsonl", '1\n\n'],
+    ["blank-tail.ndjson", '1\n  '],
     ["data.jsonl", '1\nfalse\n['],
     ["report.XML", "<report><item></report>"],
     ["figure.svg", "<document/>"],
@@ -74,6 +77,9 @@ try {
     assert.match(await execute("write_file", { path: "entry.ics", content }), /^Error:/);
   }
   assert.match(await execute("write_file", { path: "entry.ics", content: event }), /^File saved/);
+  const syntax = await execute("write_file", { path: "invalid.json", content: "{'hidden': 1}" });
+  assert.match(syntax, /double quotes/);
+  assert.ok(!syntax.includes("hidden"));
   const marker = "PRIVATE_FIXTURE";
   const issue = await execute("write_file", { path: "private.json", content: marker });
   assert.match(issue, /^Error:/);

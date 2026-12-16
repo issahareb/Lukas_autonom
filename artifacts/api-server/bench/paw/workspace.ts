@@ -45,7 +45,9 @@ tools.push(
 // Keep the base tools available even when the requested format is implicit.
 // Extra schemas consume context and can misdirect small models to unsupported formats.
 export function workspaceTools(request: string) {
-  const structured = /\b(?:jsonl?|ndjson|csv|tsv)\b/i.test(request);
+  // Plain JSON is already supported by write_file. Extra schema options
+  // caused changes in the top-level type during local evaluation.
+  const structured = /\b(?:jsonl|ndjson|csv|tsv)\b/i.test(request);
   const copy = /\b(?:copy|duplicate|clone|duplizier\w*|kopie\w*|kopier\w*)\b/i.test(request);
   return tools.filter(tool => {
     if (tool.type !== "function") return false;

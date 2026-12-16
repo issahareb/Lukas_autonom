@@ -11,8 +11,9 @@ export function fileProblem(path: string, text: string): string | undefined {
   if (ext === ".json" || ext === ".jsonl" || ext === ".ndjson") {
     try {
       if (ext === ".json") JSON.parse(body);
-      else for (const line of body.trimEnd().split(/\r?\n/)) JSON.parse(line);
+      else for (const line of body.replace(/\r?\n$/, "").split(/\r?\n/)) JSON.parse(line);
     } catch {
+      if (body.includes("'")) return "Invalid JSON. Use double quotes around keys and strings";
       return ext === ".json" ? "Invalid JSON document" : "Expected one JSON value per line";
     }
   } else if (ext === ".xml" || ext === ".svg") {
