@@ -26,7 +26,10 @@ try {
   const output = "output/data.json";
   await execute("write_file", { path: output, content: '{"value":1}' });
   assert.match(await execute("write_file", { path: output, content: '{"value":' }), /^Error: .*JSON/);
+  assert.match(await execute("write_file", { content: '{"value":', path: output }), /^Error: identical invalid/);
   assert.equal(await execute("read_file", { path: output }), '{"value":1}');
+  assert.match(await execute("write_file", { path: output, content: '{"value":2}' }), /^File saved/);
+  assert.equal(await execute("read_file", { path: output }), '{"value":2}');
   for (const [file, content] of [
     ["data.jsonl", '1\nfalse\n['],
     ["report.XML", "<report><item></report>"],

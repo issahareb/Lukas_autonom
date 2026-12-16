@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { fileProblem } from "@workspace/lukas-core/agent/file-validation";
 import type OpenAI from "openai";
@@ -28,6 +28,9 @@ export const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [
 // writers or untrusted processes may share this file broker's workspace.
 export function fileBroker(root: string) {
   const files = new Set<string>();
+  // Only deterministic format failures are memoized. File availability and
+  // permissions can change between calls and must always be checked again.
+  const rejected = new Map<string, string>();
   let total = 0;
   let queue = Promise.resolve();
   async function read(path: string) {
@@ -53,8 +56,16 @@ export function fileBroker(root: string) {
       if (typeof content !== "string") throw Error();
       bytes = Buffer.byteLength(content);
       if (bytes > limit || total + bytes > 2 * 1024 * 1024 || (files.size >= 128 && !files.has(path))) throw Error();
+      const fingerprint = createHash("sha256").update(path).update("\0").update(content).digest("hex");
+      const previous = rejected.get(fingerprint);
+      if (previous) return "Error: identical invalid content blocked. " + previous +
+        ". Change the content or report the unresolved issue.";
       const problem = fileProblem(path, content);
-      if (problem) return "Error: " + problem + ". File unchanged. Correct the content and retry.";
+      if (problem) {
+        if (rejected.size >= 128) rejected.delete(rejected.keys().next().value!);
+        rejected.set(fingerprint, problem);
+        return "Error: " + problem + ". File unchanged. Correct the content and retry.";
+      }
     }
     let dir = root;
     for (const component of parts.slice(0, -1)) {
