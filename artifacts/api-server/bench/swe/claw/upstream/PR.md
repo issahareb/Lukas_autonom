@@ -47,6 +47,16 @@ python3 run_infer.py --claw lukas --dataset multilingual \
   --timeout 3600 --reasoning_effort xhigh
 ```
 
+## Context budget (re #1 / #2)
+
+Lukas caps the whole request at 400,000 characters, system prompt included
+(`LUKAS_CONTEXT_MAX_CHARS`, set by the bundle; roughly 100k-130k tokens),
+and replaces older tool outputs with short references the agent can read back
+(`lies_ergebnis`). Output is capped at 32,768 tokens per call
+(`LUKAS_SWE_MAX_OUTPUT`). So it runs with a smaller window than the configured
+budgets of Hermes (1,048,576) or ZeroClaw (204,800). If #2 lands, a `lukas`
+reader can report these two values; happy to add it there.
+
 ## Unofficial result (one run, our own hardware)
 
 One run over all 350 instances with `deepseek/deepseek-v4.1-flash`, 3600 s and
@@ -67,7 +77,8 @@ repository and is only fetched and built by `setup.sh`.
 
 ## Checked
 
-- `python -m unittest tests.test_lukas_adapter tests.test_metaharness`: 18 tests OK.
+- Applied to current `main` (931b74f): `python -m unittest discover -s tests`,
+  18 tests OK (7 new).
 - `run_infer.py --help` lists `lukas`.
 - `lukas/setup.sh` from a fresh checkout: builds in about 30 s; a second run is
   idempotent and produces the same bundle hash.
