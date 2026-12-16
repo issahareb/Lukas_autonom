@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Prueft das Lesen des Chat-Streams gegen den Fall, an dem er wirklich
  * gescheitert ist: eine lange Antwort, die auf mehrere Netzwerk-Happen

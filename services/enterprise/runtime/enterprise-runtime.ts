@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
 import { agentenRunden } from "@workspace/lukas-core/agent/runden";

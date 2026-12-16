@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
 // One closed PawBench task per process, on a fresh benchmark-only database.
 import { readFile, mkdir, writeFile } from "node:fs/promises";

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { sprachModell, telefonSprachStimme } from "./ai/sprach-sitzung";
 type Json = Record<string, unknown>;
 type Check = { status: "not_run" | "ok" | "missing_config" | "invalid_config" | "network_error" | "http_error" | "invalid_response"; httpStatus?: number };

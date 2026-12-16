@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Wann laeuft ein Dauerauftrag als Naechstes? Reine Rechnung, ohne Datenbank.
  *

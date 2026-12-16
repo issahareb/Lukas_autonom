@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Explicit setup operation; never creates calls, sessions or webhook secrets. */
 type Json = Record<string, unknown>;
 type Endpoint = { id: string; url: string; event_types: string[] };

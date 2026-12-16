@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Token-Sparen, zweite Stufe:
  *   - Lese-Cache: gleiches Lesen in 5 Minuten nicht neu holen; Fehler nie;

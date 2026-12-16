@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { sourceEvidence } from "./review-evidence.mjs";
 import { operations, setup } from "./operations.mjs";
 import { workflows } from "./flow-worker.mjs";

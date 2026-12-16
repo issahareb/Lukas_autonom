@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Der Not-Stopp muss von der Startseite aus wirklich ankommen: richtiger
  * Pfad, richtiges Verb, aktiv/aus im Body. Und aktiv muss er unuebersehbar sein.

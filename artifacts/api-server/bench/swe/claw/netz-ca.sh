@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 # Lets SWE-bench eval containers reach the internet through a TLS-intercepting
 # proxy (as in this cloud environment): appends the proxy CA to the system and
 # certifi trust stores of each instance image and re-tags it under the same

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Referenzloesungen — NUR zur Pruefung der versteckten Tests (sie muessen
  * mit dem Originalcode scheitern und hiermit bestehen). Lukas sieht sie nie.

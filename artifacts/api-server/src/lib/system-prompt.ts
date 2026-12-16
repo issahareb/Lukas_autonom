@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { db } from "@workspace/db";
 import { CACHE_TRENNER } from "./ai/cache-marke";
 import { goalsTable, diaryTable } from "@workspace/db";

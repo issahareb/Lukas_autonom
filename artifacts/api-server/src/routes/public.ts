@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { merkeVerbrauch } from "../lib/ai/model-client";
 import { Router } from "express";
 import type { Request, Response } from "express";

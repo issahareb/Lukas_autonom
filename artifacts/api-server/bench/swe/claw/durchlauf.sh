@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 # Runs the full 350 comparable to the leaderboard (50 verified_mini + 300
 # multilingual) to the end, without anyone having to restart it.
 #   setsid nohup bash durchlauf.sh > durchlauf.log 2>&1 &

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Ende-zu-Ende-Probe des Lukas-Coders OHNE echtes Modell:
  * ein geskripteter OpenAI-kompatibler Server spielt das Modell, ein echter

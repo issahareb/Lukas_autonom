@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { projekteImText } from "./projekt-aliasse";
 import * as kern from "../../../../lib/lukas-core/src/agent/memory-relevance";
 export { queryWords, grundform, boundedMemory } from "../../../../lib/lukas-core/src/agent/memory-relevance";

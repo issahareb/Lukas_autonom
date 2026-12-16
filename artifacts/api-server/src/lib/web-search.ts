@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { browserServiceCall, browserServiceConfigured } from "./browser-service";
 
 type SearchResult = { title: string; url: string; snippet?: string };

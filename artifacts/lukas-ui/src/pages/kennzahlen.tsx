@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import ExterneWebsiteStats from "@/components/externe-website-stats";
 import WebsiteActivity from "@/components/website-activity";
 import Verbrauch from "@/components/verbrauch";

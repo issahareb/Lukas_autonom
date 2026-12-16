@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { browserServiceConfigured, browserServiceCall } from "./browser-service";
 import { sshExec, shQuote } from "./code-sandbox";
 import { BROWSER_SCRIPT } from "./browser-script";

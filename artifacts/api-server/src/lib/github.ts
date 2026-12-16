@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Schmaler GitHub-Zugang. Liegt bewusst eigenstaendig, damit sowohl Lukas'
  * Tools als auch die Vorschlags-Verwaltung ihn nutzen koennen, ohne sich

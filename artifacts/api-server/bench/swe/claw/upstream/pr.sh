@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 # Applies the "--claw lukas" contribution to a claw-swe-bench checkout, as a PR.
 #   bash pr.sh /path/to/claw-swe-bench
 # Idempotent. Unlike ../install.sh it builds nothing and leaves evaluate.py

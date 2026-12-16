@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Reviewed project identities. Add aliases only with evidence; never
  * infer an identity from fuzzy similarity ("Shopbot" is not "Shop B").
  *

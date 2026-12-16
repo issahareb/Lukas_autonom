@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """Read-only, secret-free inventory for an explicitly requested Lukas pause."""
 import json, os, pathlib, re, shlex, subprocess, signal
 BASE = pathlib.Path("/root/Agent-spy")

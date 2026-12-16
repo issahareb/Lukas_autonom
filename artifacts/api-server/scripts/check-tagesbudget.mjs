@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Prueft die Kostengrenze pro Tag — und vor allem, dass sie das Richtige
  * bremst.

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { randomUUID } from 'node:crypto';
 import { db, tageskostenTable, liveVerbrauchTable, verbrauchAuftraege, verbrauchAufrufe, verbrauchAbnahmen } from '@workspace/db';
 import { and, gte, lt, lte, inArray, isNull, or, eq, desc, like } from 'drizzle-orm';

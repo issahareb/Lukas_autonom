@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """Read-only status for the two Lite-80 runs. Writes only a small JSON to stdout."""
 import json
 from pathlib import Path

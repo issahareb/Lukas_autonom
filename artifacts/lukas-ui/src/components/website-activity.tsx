@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useState } from 'react';
 type Row = Record<string, string | number | string[] | null>;
 type Metrics = {site:string;days:number;fetchedAt:string;summary:{active:number;sessions:number;views:number;seconds:number;depth:number};pages:Row[];clicks:Row[];sections:Row[];scroll:Row[];forms:Row[];devices:Row[];referrers:Row[];exits:Row[];recent:{event:string;path:string;at:string;visit:string;data:Record<string,string|number>}[]};

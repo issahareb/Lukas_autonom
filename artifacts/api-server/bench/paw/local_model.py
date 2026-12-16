@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """Fresh offline inference server for development tasks only."""
 from contextlib import contextmanager
 import http.client

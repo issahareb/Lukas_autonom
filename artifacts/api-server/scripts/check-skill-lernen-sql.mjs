@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Skill-Lernen gegen ein echtes PostgreSQL (Migrationen wie im Deploy):
  *   - Import einer SKILL.md legt einen Entwurf mit Herkunft und Warnungen an

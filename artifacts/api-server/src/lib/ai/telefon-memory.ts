@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Contact-scoped telephone history. Never grants tools or changes contact permissions. */
 import { telefonNummer } from "../telefon-nummer";
 import { pool } from "@workspace/db";

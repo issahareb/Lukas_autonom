@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, ClipboardCopy, FileUp, Loader2, Sparkles, ArrowLeft } from "lucide-react";

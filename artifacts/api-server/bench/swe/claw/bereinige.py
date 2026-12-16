@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """Keeps a resumed run fair and evaluable.
 
   bereinige.py <artifacts/run_id> offen <batch file>   -> ids that may still run

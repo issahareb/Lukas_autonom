@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 // Run with node --import tsx in the API workspace and a loopback admin DB.
 import assert from "node:assert/strict";
 import pg from "pg";

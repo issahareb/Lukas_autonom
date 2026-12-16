@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Canonical telephone key. Domestic numbers use this German service's country code.
  * Do not extract digits from display names, extensions or SIP hosts.
  */

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 // /models ist read-only: keine Antworten erzeugen, keine Generierungskosten.
 import OpenAI from "openai";
 import { build } from "esbuild";

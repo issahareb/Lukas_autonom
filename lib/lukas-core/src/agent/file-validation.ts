@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { parseStrictJson } from "./strict-json";
 import { extname } from "node:path";
 import { parse as parseRows } from "csv-parse/sync";

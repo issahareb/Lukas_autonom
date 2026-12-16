@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Erinnerungen aus anderen KI-Apps mitbringen: pro Anbieter ein Hinweis, wo
  * man nachschaut, und ein Prompt zum Kopieren. Der Prompt ist bewusst streng

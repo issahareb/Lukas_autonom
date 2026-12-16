@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Mehrere Instanzen gegen ein echtes PostgreSQL (OPS-01/OPS-02):
  *   - zwei unabhaengige Modulinstanzen (= zwei Prozesse) teilen eine Datenbank

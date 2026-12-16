@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Prompt-Wahrheit: Was der Prompt Lukas ueber Freigaben, Versand und
  * Vorstellung sagt, muss zu dem passen, was der Code tut — und darf sich

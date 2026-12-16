@@ -4,6 +4,8 @@
  * Api
  * Lukas AI Agent + Higgsfield API
  * OpenAPI spec version: 0.1.0
+ * SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+ * SPDX-License-Identifier: AGPL-3.0-only
  */
 import * as zod from 'zod';
 

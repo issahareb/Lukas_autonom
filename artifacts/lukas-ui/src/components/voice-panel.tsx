@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect } from "react";
 import { useSprachsitzung, type SprachStatus } from "@/hooks/use-sprachsitzung";
 import { Button } from "@/components/ui/button";

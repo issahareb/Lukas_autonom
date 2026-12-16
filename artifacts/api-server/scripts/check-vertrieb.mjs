@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Vertrieb und oeffentlicher Chat — Gegenproben:
  *   1. Ein frei erfundener X-Forwarded-For darf das Rate-Limit nicht umgehen.

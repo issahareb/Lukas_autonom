@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { verbrauchsZeitraum } from "./verbrauch-zeitraum";
 import { db, tageskostenTable, liveVerbrauchTable, openaiGuthabenTable, verbrauchAuftraege, verbrauchAufrufe } from "@workspace/db";
 import { gte, lt, lte, and, isNull, desc, inArray } from "drizzle-orm";

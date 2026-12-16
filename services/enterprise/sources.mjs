@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { lexicalRelevance, sucheFreigegeben } from "./dist/wissen.mjs";
 import { searchMcp, localMcp } from "./mcp.mjs";
 // Read-only enterprise connectors. Credentials are supplied by the operator,

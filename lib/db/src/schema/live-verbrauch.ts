@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { boolean, doublePrecision, pgTable, text, timestamp, index, integer } from "drizzle-orm/pg-core";
 
 // Provider snapshots are cumulative. One row per session makes replay and

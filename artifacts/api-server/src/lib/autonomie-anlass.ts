@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { db } from "@workspace/db";
 import { goalsTable, approvals, meldungen, debugLogTable, autonomieStandTable } from "@workspace/db";
 import { eq, inArray, gte, desc } from "drizzle-orm";

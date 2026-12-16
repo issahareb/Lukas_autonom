@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Legacy text tools plus explicit machine-readable execution outcomes. */
 export function istMisserfolg(ergebnis: string): boolean {
   const text = ergebnis.trim();

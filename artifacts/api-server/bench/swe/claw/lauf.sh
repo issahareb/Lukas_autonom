@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 # Runs Lukas on Claw-SWE-Bench (inference + official evaluation).
 #   bash lauf.sh <run_id> [instance_file] [extra run_infer.py args...]
 #

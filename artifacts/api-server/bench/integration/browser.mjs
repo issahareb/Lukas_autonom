@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Der ECHTE Bedien-Schrittplan gegen eine ECHTE Seite in einem ECHTEN Browser.
  *

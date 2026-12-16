@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Shared foreground work state for dashboard chat and verified owner calls. */
 export const stoppWuensche = new Set<number>();
 export const laufendeZuege = new Map<number, number>();

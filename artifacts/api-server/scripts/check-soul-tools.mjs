@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Prueft, dass jedes Tool aus LUKAS_TOOLS auch in Lukas' Seele
  * (lukas-soul.ts) beschrieben ist.

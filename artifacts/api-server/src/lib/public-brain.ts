@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { Gehirn } from './gehirn';
 
 /** Only topology crosses the public boundary. Never spread a private record. */

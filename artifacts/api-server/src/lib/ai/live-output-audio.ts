@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Content-free observation of reflected Live output. Arrival/timeline gaps are
  * not proof of audible pauses or PSTN packet loss. PCM is inspected transiently

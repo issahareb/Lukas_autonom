@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { belegHash, werteVerbrauchAus } from './verbrauch-auswertung';
 import type { fallstudienBericht } from './verbrauch-fallstudie';
 type Bericht = Awaited<ReturnType<typeof fallstudienBericht>>;

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import {readdir,readFile,stat} from "node:fs/promises";
 import {resolve,relative,join} from "node:path";
 const root=resolve(process.argv[2]||"");const url=process.env.ENTERPRISE_URL,token=process.env.ENTERPRISE_OWNER_TOKEN;

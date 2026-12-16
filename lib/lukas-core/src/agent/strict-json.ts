@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /** JSON.parse keeps only the last duplicate key. Reject ambiguous tool inputs
  * and artifacts before they can be used. Never include source text in errors. */
 export function parseStrictJson(source: string): unknown {

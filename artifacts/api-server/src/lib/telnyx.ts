@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { createHmac, createPublicKey, randomUUID, timingSafeEqual, verify } from "node:crypto";
 
 const API = "https://api.telnyx.com/v2";

@@ -16,7 +16,7 @@
     "install:check": "node scripts/npm-check.mjs",
     "build": "npm run typecheck && npm run build --workspaces --if-present",
     "typecheck:libs": "tsc --build",
-    "typecheck": "npm run typecheck:libs && npm run typecheck --workspaces --if-present",
+    "typecheck": "node scripts/check-spdx.mjs && npm run typecheck:libs && npm run typecheck --workspaces --if-present",
     "dev:api": "npm run dev --workspace=@workspace/api-server",
     "start:api": "npm run start --workspace=@workspace/api-server",
     "start:deploy": "npm run db:deploy && npm run start:api",
@@ -30,7 +30,8 @@
     "telefon:einrichten": "node scripts/telefon-einrichten.mjs",
     "db:generate": "npm run generate --workspace=@workspace/db",
     "db:migrate": "npm run migrate --workspace=@workspace/db",
-    "db:deploy": "npm run deploy --workspace=@workspace/db"
+    "db:deploy": "npm run deploy --workspace=@workspace/db",
+    "spdx:fix": "node scripts/check-spdx.mjs --fix"
   },
   "devDependencies": {
     "prettier": "^3.8.3",
