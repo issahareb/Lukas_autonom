@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { fileProblem } from "@workspace/lukas-core/agent/file-validation";
 import type OpenAI from "openai";
 
 const limit = 64 * 1024;
@@ -47,6 +48,14 @@ export function fileBroker(root: string) {
         Object.keys(args).length !== (writing ? 2 : 1)) throw Error();
     const parts = path === "." && name === "list_dir" ? [] : path.split("/");
     if (parts.length > 16 || parts.some(p => !p || p === "." || p === "..")) throw Error();
+    let bytes = 0;
+    if (writing) {
+      if (typeof content !== "string") throw Error();
+      bytes = Buffer.byteLength(content);
+      if (bytes > limit || total + bytes > 2 * 1024 * 1024 || (files.size >= 128 && !files.has(path))) throw Error();
+      const problem = fileProblem(path, content);
+      if (problem) return "Error: " + problem + ". File unchanged. Correct the content and retry.";
+    }
     let dir = root;
     for (const component of parts.slice(0, -1)) {
       dir = join(dir, component);
@@ -64,8 +73,6 @@ export function fileBroker(root: string) {
     }
     if (name === "read_file") return await read(target);
     if (!writing || typeof content !== "string") throw Error();
-    const bytes = Buffer.byteLength(content);
-    if (bytes > limit || total + bytes > 2 * 1024 * 1024 || files.size >= 128) throw Error();
     const tmp = join(dir, ".pending-" + randomUUID());
     const handle = await open(tmp, "wx", 0o600);
     try {

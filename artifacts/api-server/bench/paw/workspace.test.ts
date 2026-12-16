@@ -23,7 +23,50 @@ try {
   assert.match(await execute("write_file", { path, content: "ä".repeat(40000) }), /^Error/);
   assert.equal(await readFile(join(root, "fixture.txt"), "utf8"), "Prüfung");
   assert.deepEqual([...files], [path]);
-  console.log("PASS isolated file operations and bounds");
+  const output = "output/data.json";
+  await execute("write_file", { path: output, content: '{"value":1}' });
+  assert.match(await execute("write_file", { path: output, content: '{"value":' }), /^Error: .*JSON/);
+  assert.equal(await execute("read_file", { path: output }), '{"value":1}');
+  for (const [file, content] of [
+    ["data.jsonl", '1\nfalse\n['],
+    ["report.XML", "<report><item></report>"],
+    ["figure.svg", "<document/>"],
+    ["data.csv", "a,b\n1,2,3"],
+    ["data.tsv", "a\tb\n1"],
+    ["empty.ics", "BEGIN:VCALENDAR\r\nEND:VCALENDAR"],
+    ["calendar", "BEGIN:VCALENDAR\nEND:VCALENDAR"],
+  ] as const) {
+    const reply = await execute("write_file", { path: file, content });
+    assert.match(reply, /^Error:/);
+    assert.ok(!files.has(file));
+    await assert.rejects(readFile(join(root, file)), { code: "ENOENT" });
+  }
+  for (const [file, content] of [
+    ["stream.ndjson", '1\n{"a":2}\n'],
+    ["report.xml", '<root>ä &amp; é</root>'],
+    ["image.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>'],
+    ["table.csv", 'k,v\n1,"a,b"'],
+    ["data.tsv", 'k\tv\n1\t2'],
+    ["notes.txt", "Example\nBEGIN:VCALENDAR\nEND:VCALENDAR"],
+    ["task.ics", ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//QA//EN","BEGIN:VTODO",
+      "UID:qa-123","DTSTAMP:20261010T120000Z","END:VTODO","END:VCALENDAR",""].join("\r\n")],
+  ] as const) {
+    assert.match(await execute("write_file", { path: file, content }), /^File saved/);
+    assert.equal(await readFile(join(root, file), "utf8"), content);
+  }
+  const event = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//QA//EN", "BEGIN:VEVENT",
+    "UID:qa-456", "DTSTAMP:20261010T120000Z", "DTSTART:20261015T120000Z",
+    "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+  for (const prop of ["UID", "DTSTAMP", "DTSTART", "PRODID", "VERSION"]) {
+    const content = event.split("\r\n").filter(line => !line.startsWith(prop + ":")).join("\r\n");
+    assert.match(await execute("write_file", { path: "entry.ics", content }), /^Error:/);
+  }
+  assert.match(await execute("write_file", { path: "entry.ics", content: event }), /^File saved/);
+  const marker = "PRIVATE_FIXTURE";
+  const issue = await execute("write_file", { path: "private.json", content: marker });
+  assert.match(issue, /^Error:/);
+  assert.ok(!issue.includes(marker));
+  console.log("PASS isolated file operations, format checks and unchanged prior content");
 } finally {
   await rm(root, { recursive: true, force: true });
 }
