@@ -10,12 +10,12 @@ import { conversations } from "./conversations";
  * Die Datei liegt als Base64 direkt in Postgres statt in S3/auf der Platte:
  * Railway-Container haben kein persistentes Dateisystem (nach jedem Redeploy
  * waere alles weg) und ein Bucket haette zusaetzliche Zugangsdaten und
- * Einrichtung von Issa verlangt. Bei den hier geltenden Groessenlimits
+ * Einrichtung von Betreiber verlangt. Bei den hier geltenden Groessenlimits
  * (siehe MAX_UPLOAD_BYTES in routes/attachments.ts) ist das voellig
  * unproblematisch und kommt ohne neue Infrastruktur aus.
  *
  * messageId ist bewusst nullable: der Upload passiert, BEVOR die Nachricht
- * existiert (Issa waehlt Dateien aus und tippt dann). Beim Absenden werden die
+ * existiert (Betreiber waehlt Dateien aus und tippt dann). Beim Absenden werden die
  * Anhaenge der frisch angelegten Nachricht zugeordnet.
  */
 export const attachments = pgTable("lukas_attachments", {

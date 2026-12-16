@@ -1,0 +1,63 @@
+import { pgTable, serial, integer, text, boolean, timestamp, index } from "drizzle-orm/pg-core";
+
+/*
+ * Wer Lukas betreibt — eine Zeile, angelegt im Einrichtungsassistenten.
+ *
+ * Bis hierher stand der Betreiber im Code: sein Name in den Prompts, seine
+ * Firma, seine Preise und Referenzen in eigenen Dateien. Jede neue
+ * Installation haette damit die Daten einer fremden Person mitbekommen. Jetzt
+ * steht im Code nur noch ein Platzhalter; was eingesetzt wird, steht hier.
+ *
+ * `eingerichtetAm` ist getrennt von den Daten: eine Installation kann
+ * vorbelegte Angaben haben (LUKAS_EINRICHTUNG_IMPORT) und trotzdem noch durch
+ * den Assistenten gehen.
+ */
+export const profilTable = pgTable("lukas_profil", {
+  id: integer("id").primaryKey().default(1),
+  name: text("name"),
+  /** "selbststaendig" | "privat" */
+  art: text("art"),
+  firma: text("firma"),
+  branche: text("branche"),
+  website: text("website"),
+  ort: text("ort"),
+  kontaktEmail: text("kontakt_email"),
+  /** Oeffentliche Geschaeftsnummer, die Lukas Anrufern nennen darf. */
+  telefonOeffentlich: text("telefon_oeffentlich"),
+  /** Freitext: was Lukas ueber seinen Betreiber wissen soll. */
+  ueber: text("ueber"),
+  eingerichtetAm: timestamp("eingerichtet_am", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type Profil = typeof profilTable.$inferSelect;
+
+/*
+ * Firmenwissen: was Lukas Kunden, Anrufern und Besuchern sagen darf.
+ *
+ * Getrennt von den Erinnerungen, weil es eine andere Art Wissen ist: nicht
+ * erlebt, sondern vom Betreiber hinterlegt, und standardmaessig OEFFENTLICH
+ * (Leistungen, Preise, Referenzen, Telefonbriefings). Private Notizen gehoeren
+ * ins Gedaechtnis. `oeffentlich=false` gibt es trotzdem — fuer internes
+ * Firmenwissen, das nur der private Lukas sehen soll.
+ */
+export const firmenwissenTable = pgTable(
+  "lukas_firmenwissen",
+  {
+    id: serial("id").primaryKey(),
+    titel: text("titel").notNull(),
+    inhalt: text("inhalt").notNull(),
+    /** "firma" | "angebot" | "referenzen" | "telefon" | "sonstiges" */
+    bereich: text("bereich").notNull().default("sonstiges"),
+    oeffentlich: boolean("oeffentlich").notNull().default(true),
+    /** "text" | "datei" | "url" | "chat" | "import" */
+    quelle: text("quelle").notNull().default("text"),
+    quelleDetail: text("quelle_detail"),
+    reihenfolge: integer("reihenfolge").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("lukas_firmenwissen_bereich_idx").on(t.bereich, t.reihenfolge)],
+);
+
+export type Firmenwissen = typeof firmenwissenTable.$inferSelect;

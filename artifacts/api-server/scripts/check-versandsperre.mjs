@@ -15,7 +15,7 @@
  *     im Versand, darf der naechste Versuch nicht noch einmal schicken.
  *  4. Ohne Datenbank wird AUSGEFUEHRT statt blockiert. Eine doppelte Mail ist
  *     aergerlich; eine Mail, die wegen einer Datenbankstoerung gar nicht
- *     rausgeht, obwohl Issa sie freigegeben hat, ist schlimmer.
+ *     rausgeht, obwohl Anna sie freigegeben hat, ist schlimmer.
  *  5. NACH DEM FENSTER darf dieselbe Mail wieder raus.
  *
  * Punkt 5 fehlte hier, und genau deshalb rutschte ein Fehler durch: der

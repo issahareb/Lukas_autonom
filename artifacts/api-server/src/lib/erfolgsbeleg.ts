@@ -5,7 +5,7 @@ import { istMisserfolg } from "./werkzeug-ergebnis";
  *
  * Das teuerste Versagen eines Assistenten ist nicht der Fehler, sondern die
  * Erfolgsmeldung ohne Tat: "Die Mail an Herrn K. ist raus", waehrend email_send
- * auf eine Freigabe wartet, nie aufgerufen wurde oder gescheitert ist. Issa
+ * auf eine Freigabe wartet, nie aufgerufen wurde oder gescheitert ist. Betreiber
  * verlaesst sich darauf und merkt es Tage spaeter.
  *
  * Diese Pruefung kostet keinen Modellaufruf. Sie liest die fertige Antwort

@@ -6,7 +6,7 @@ import { z } from "zod";
  * Code-Vorschlaege von Lukas.
  *
  * ENTSCHIEDEN WIRD IM DASHBOARD, nicht auf GitHub: der Vorschlag liegt dort
- * in verstaendlicher Sprache, und Issa muss fuer eine Kleinigkeit nicht die
+ * in verstaendlicher Sprache, und Betreiber muss fuer eine Kleinigkeit nicht die
  * Oberflaeche wechseln. Das war und bleibt der Punkt.
  *
  * GESCHRIEBEN wird seit dem Umbau anders. Vorher ging jede Datei einzeln ueber
@@ -24,7 +24,7 @@ import { z } from "zod";
  * Drei Wege raus:
  *   accepted   -> ein Commit auf eigenem Branch + Pull Request
  *   rejected   -> erledigt, Lukas erfaehrt es
- *   revision   -> geht mit Issas Kommentar zurueck an Lukas
+ *   revision   -> geht mit Betreibers Kommentar zurueck an Lukas
  *
  * Der Datensatz bleibt in jedem Fall erhalten. Damit ist auch spaeter noch
  * nachvollziehbar, was Lukas wann an sich selbst aendern wollte und warum —
@@ -57,7 +57,7 @@ export const codeProposals = pgTable("lukas_code_proposals", {
   conversationId: integer("conversation_id"),
   repo: text("repo").notNull(),
   title: text("title").notNull(),
-  // In normaler Sprache: was passiert, wenn Issa das annimmt. Ohne Fachbegriffe.
+  // In normaler Sprache: was passiert, wenn Betreiber das annimmt. Ohne Fachbegriffe.
   summary: text("summary").notNull(),
   // Warum Lukas das vorschlaegt — welches Problem er geloest hat.
   reasoning: text("reasoning").notNull().default(""),
@@ -81,7 +81,7 @@ export const codeProposals = pgTable("lukas_code_proposals", {
   pullRequestUrl: text("pull_request_url"),
   // pending | accepted | rejected | revision
   status: text("status").notNull().default("pending"),
-  // Issas Kommentar beim Zurueckschicken (oder beim Ablehnen).
+  // Betreibers Kommentar beim Zurueckschicken (oder beim Ablehnen).
   comment: text("comment"),
   // Ergebnis des Anwendens: Commit-Link oder Fehlermeldung.
   appliedResult: text("applied_result"),

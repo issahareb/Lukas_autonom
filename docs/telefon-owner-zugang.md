@@ -46,8 +46,8 @@ eine echte Quelldatei vom laufenden Branch lesen kann.
 
 ## Firmenwissen und Rufnummernformate
 
-Der eingehende Sprachkontext enthält den öffentlich freigegebenen Gründernamen
-Issa Hareb, Leistungen und Referenzen. Öffentliche Firmendaten erfordern keine
+Der eingehende Sprachkontext enthält das als öffentlich markierte Firmenwissen
+(Einstellungen → Firmenwissen) und den festen Urheberhinweis. Öffentliche Firmendaten erfordern keine
 Owner-Freigabe; private Erinnerungen bleiben getrennt. Die Rufnummernverarbeitung
 vereinheitlicht deutsche Inlandsnummern mit +49 und 0049. Bestehende Kontakte
 werden dabei nicht automatisch migriert oder freigeschaltet. Im Dashboard müssen
@@ -63,14 +63,15 @@ Owner-Telefonat über denselben Agentenpfad zur Verfügung. Die Werkzeugauswahl
 erkennt Aufrufzahlen, Seitenaufrufe, Besucherzahlen, Scrolltiefe, Verweildauer und
 Analytics. Andere Formulierungen können das Werkzeug über Discovery laden.
 
-Unterstützt sind `hareb.digital`, `issahareb.me` und `taxibbessen.de`. Der Standard
-sind die letzten sieben Tage bis zum Abruf. Hareb/Portfolio unterstützen 1, 7, 30
-und 90 Tage, TaxiBB 7, 30, 90 und 180 Tage. Ein Tag bezeichnet ein rollendes
+Unterstützt sind die Domains aus `LUKAS_WEBSITES` (eigene Messung) und
+`LUKAS_WEBSITES_EXTERN` (fremde Auswertung, nur lesend). Der Standard sind die
+letzten sieben Tage bis zum Abruf. Eigene Seiten unterstützen 1, 7, 30 und 90 Tage,
+externe 7, 30, 90 und 180 Tage. Ein Tag bezeichnet ein rollendes
 24-Stunden-Fenster, keinen exakten Kalendertag. Ausgabe mit Abrufzeit und Zeitraum;
 Seitenaufrufe, Sitzungen und gespeicherte Buchungen bleiben getrennte Kennzahlen.
 
-Hareb/Portfolio verwenden dieselbe aggregierte SQL-Zusammenfassung wie das
-Dashboard. TaxiBB verwendet denselben validierten Abruf mit festem Ziel und
+Eigene Seiten verwenden dieselbe aggregierte SQL-Zusammenfassung wie das
+Dashboard. Externe Seiten verwenden denselben validierten Abruf mit festem Ziel und
 serverseitigem Lesetoken wie der Dashboard-Proxy. Fehler und unvollständige
 Antworten werden nicht als Nullstand dargestellt. Öffentliche Anrufer erhalten
 keine privaten Werkzeugrechte.

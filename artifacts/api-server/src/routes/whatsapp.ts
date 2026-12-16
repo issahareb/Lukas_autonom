@@ -22,13 +22,13 @@ const OWNER_TITLE = "WhatsApp";
 /*
  * Ein eigener Thread pro Nummer.
  *
- * Issas Gespraech heisst weiterhin schlicht "WhatsApp" (damit der bestehende
+ * Betreibers Gespraech heisst weiterhin schlicht "WhatsApp" (damit der bestehende
  * Verlauf erhalten bleibt), jede fremde Nummer bekommt einen eigenen.
  *
  * Das ist keine Kosmetik, sondern die wichtigste Grenze hier: laegen fremde
- * Nachrichten in Issas Thread, wuerden sie beim naechsten Mal als Kontext in
+ * Nachrichten in Betreibers Thread, wuerden sie beim naechsten Mal als Kontext in
  * seinen privaten Lukas zurueckgespielt — mit allen Werkzeugen. Ein Fremder
- * koennte dort also Anweisungen hinterlegen, die spaeter mit Issas Rechten
+ * koennte dort also Anweisungen hinterlegen, die spaeter mit Betreibers Rechten
  * ausgefuehrt werden. Getrennte Threads schneiden diesen Weg ab.
  */
 async function getConversationFor(role: "owner" | "guest", from: string): Promise<number> {
@@ -48,8 +48,8 @@ async function getConversationFor(role: "owner" | "guest", from: string): Promis
  * Einfache Bremse fuer fremde Nummern.
  *
  * Die Nummer ist ab jetzt oeffentlich ansprechbar, und jede Antwort kostet
- * Tokens auf Issas Rechnung. Ohne Bremse koennte eine einzige Person das in
- * kurzer Zeit erheblich treiben. Fuer Issa selbst gilt sie nicht.
+ * Tokens auf Betreibers Rechnung. Ohne Bremse koennte eine einzige Person das in
+ * kurzer Zeit erheblich treiben. Fuer Betreiber selbst gilt sie nicht.
  *
  * Im Speicher und bewusst simpel: nach einem Neustart ist die Zaehlung leer.
  * Das ist die harmlose Richtung des Fehlers — bei mehreren Instanzen oder
@@ -133,7 +133,7 @@ router.post("/whatsapp/webhook", async (req, res) => {
             }
           } else if (mediaId) {
             // Fremde Nummern: nur Text. Bilder herunterzuladen und an ein
-            // Vision-Modell zu geben, kostet auf Issas Rechnung und ist ueber
+            // Vision-Modell zu geben, kostet auf Betreibers Rechnung und ist ueber
             // eine oeffentlich bekannte Nummer nicht zu begrenzen.
             text =
               (text || "") +
@@ -156,10 +156,10 @@ router.post("/whatsapp/webhook", async (req, res) => {
           });
 
           /*
-           * Nur Issas Nachrichten fliessen ins Langzeitgedaechtnis.
+           * Nur Betreibers Nachrichten fliessen ins Langzeitgedaechtnis.
            *
            * Wuerden fremde Nachrichten dort landen, koennte jeder Lukas
-           * dauerhaft Dinge "beibringen", die spaeter in Issas privatem
+           * dauerhaft Dinge "beibringen", die spaeter in Betreibers privatem
            * Kontext auftauchen und dort wie erinnerte Wahrheit wirken. Das
            * Gespraech selbst bleibt in seinem eigenen Thread erhalten — der
            * Gast wird also nicht vergessen, er kann Lukas nur nicht praegen.

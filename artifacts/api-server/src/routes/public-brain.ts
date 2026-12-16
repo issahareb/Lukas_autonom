@@ -6,7 +6,7 @@ const router = Router();
 let cached: { value: PublicBrain; expires: number } | null = null;
 let pending: Promise<PublicBrain> | null = null;
 
-/** Read-only, anonymous topology for Issa's portfolio; private API auth stays intact. */
+/** Read-only, anonymous topology for Betreiber's portfolio; private API auth stays intact. */
 router.get('/public/lukas-brain', async (_req, res) => {
   try {
     if (!cached || Date.now() >= cached.expires) {

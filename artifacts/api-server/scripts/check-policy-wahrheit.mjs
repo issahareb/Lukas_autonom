@@ -2,7 +2,7 @@
  * Sagt Lukas die Wahrheit ueber seine eigenen Grenzen?
  *
  * Anlass war ein echter Fund: in der Beschreibung von execute_on_host stand
- * "Jeder einzelne Befehl braucht Issas Freigabe" — waehrend policy.ts daneben
+ * "Jeder einzelne Befehl braucht Annas Freigabe" — waehrend policy.ts daneben
  * R1 sagte, also gar keine. Dieselbe Behauptung stand in einem Kommentar und
  * in der Architekturdoku. Drei Texte, eine Wirklichkeit, und die stimmte mit
  * keinem davon ueberein.
@@ -83,7 +83,7 @@ for (const m of quelle.matchAll(/name:\s*"([a-z0-9_]+)",\s*\n\s*description:\s*\
 pruefe(`die Werkzeuge werden gefunden (gefunden: ${werkzeuge.length})`, werkzeuge.length >= 25);
 
 // ── 1. Keine handgeschriebene Zusage ──────────────────────────────────────
-const zusage = /freigabe|freigeben|genehmig|erlaubnis|zustimmung|braucht issas ok/i;
+const zusage = /freigabe|freigeben|genehmig|erlaubnis|zustimmung|braucht (?:\{\{betreibers\}\}|\p{L}+s) ok/iu;
 for (const w of werkzeuge) {
   pruefe(
     `"${w.name}" verspricht keine Freigabe von Hand (das erzeugt policyHinweis)`,
@@ -104,14 +104,14 @@ for (const w of werkzeuge) {
 
 // ── 3. Der Schalter wirkt in beide Richtungen ─────────────────────────────
 /*
- * OHNE Konfiguration ist der Host R1 — Issas Entscheidung: der Droplet ist
+ * OHNE Konfiguration ist der Host R1 — Annas Entscheidung: der Droplet ist
  * leer, gehoert ihm, und Lukas hat dort ohnehin root. Diese Zeile stand fuer
  * die Dauer eines Commits andersherum, weil eine externe Bewertung es so
  * empfahl. Das war falsch und ist zurueckgedreht; sie steht hier als
  * Festhalter, damit es nicht noch einmal still passiert.
  */
 delete process.env.LUKAS_HOST_APPROVAL;
-pruefe("ohne Schalter ist der Host R1 — Issas Entscheidung", riskFor("execute_on_host") === "R1");
+pruefe("ohne Schalter ist der Host R1 — Annas Entscheidung", riskFor("execute_on_host") === "R1");
 pruefe("und Lukas wird keine Freigabe versprochen", policyHinweis("execute_on_host") === "");
 
 process.env.LUKAS_HOST_APPROVAL = "true";
@@ -150,7 +150,7 @@ pruefe("und wird als freigabepflichtig angesagt", zusage.test(policyHinweis("irg
 // einzelne Host-Befehl brauche eine Freigabe, solange die Policy das nicht
 // hergibt.
 const doku = readFileSync(join(process.cwd(), "..", "..", "docs", "architektur-entscheidungen.md"), "utf-8");
-const hostZusage = /`execute_on_host`[^\n]*\n?[^\n]*Jeder einzelne Befehl braucht Issas Freigabe/;
+const hostZusage = /`execute_on_host`[^\n]*\n?[^\n]*Jeder einzelne Befehl braucht (?:\{\{BETREIBERS\}\}|\p{L}+s) Freigabe/u;
 pruefe(
   "die Architekturdoku behauptet keine Freigabepflicht, die es nicht gibt",
   needsApproval(riskFor("execute_on_host")) || !hostZusage.test(doku),

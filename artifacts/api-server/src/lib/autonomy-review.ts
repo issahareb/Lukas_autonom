@@ -82,7 +82,7 @@ export async function submitReview(
  * Mimik, Status und Tagebuch sind keine Arbeit am Ziel. Dafuer braucht es
  * kein Modell. Gibt null zurueck, wenn das Modell urteilen soll.
  */
-const KEINE_ARBEIT = new Set(["feel", "set_expression", "set_status", "write_diary", "melde_dich_bei_issa", "frage_issa", "query_memory", "skill_lesen", "lies_ergebnis"]);
+const KEINE_ARBEIT = new Set(["feel", "set_expression", "set_status", "write_diary", "melde_dich_beim_betreiber", "frage_betreiber", "query_memory", "skill_lesen", "lies_ergebnis"]);
 export function vorpruefung(evidence: string): { pass: false; reason: "unsupported"; routine: ("outcome" | "sources")[]; reviewer: string; tokens: number; hinweis: string } | null {
   let schritte: { tool?: unknown; ok?: unknown }[];
   try { schritte = JSON.parse(evidence || "[]"); } catch { return null; }
@@ -109,7 +109,7 @@ export async function processReview() {
     ).rowCount
   )
     return;
-  if (!(await budgetTor({ istIssa: false })).weiter) return;
+  if (!(await budgetTor({ istBetreiber: false })).weiter) return;
   const job = (
     await q(
       `UPDATE lukas_review_queue SET claimed_at=now() WHERE episode=(SELECT episode FROM lukas_review_queue WHERE claimed_at IS NULL ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`,

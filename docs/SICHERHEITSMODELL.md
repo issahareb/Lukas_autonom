@@ -1,5 +1,7 @@
 # Sicherheitsmodell
 
+> Beispielname: „Anna“ steht in diesem Dokument für die Person, die Lukas betreibt.
+
 Was dieses Dokument leistet: es sagt, **wem** und **was** vertraut wird, wo
 die Grenzen verlaufen, was absichtlich offen bleibt — und was danach noch an
 Risiko übrig ist.
@@ -56,16 +58,16 @@ flowchart TB
 
     subgraph aussen["WIRKUNG NACH AUSSEN"]
         sandbox["Container-Sandbox<br/>ohne Produktions-Secrets"]
-        droplet["Issas Droplet (root)"]
-        versand["E-Mail / SMS in Issas Namen"]
+        droplet["Annas Droplet (root)"]
+        versand["E-Mail / SMS in Annas Namen"]
     end
 
     fremd --> rand
     rand --> modell
     modell -->|"will X tun"| policy
     policy -->|"erlaubt"| werkzeug
-    policy -->|"R2/R3: Freigabe"| issa(["Issa im Dashboard"])
-    issa --> werkzeug
+    policy -->|"R2/R3: Freigabe"| anna(["Anna im Dashboard"])
+    anna --> werkzeug
     werkzeug --> db
     werkzeug --> aussen
 
@@ -76,7 +78,7 @@ flowchart TB
 
 **Die wichtigste Linie im Bild** ist die zwischen `modell` und `policy`. Alles,
 was das Modell gelesen hat — jede Webseite, jede Mail, jeder fremde Chat —
-liegt in seinem Kontext und ist von Issas eigenen Worten nicht zu
+liegt in seinem Kontext und ist von Annas eigenen Worten nicht zu
 unterscheiden. Deshalb darf nichts, was das Modell **sagt**, eine Stufe
 herabsetzen oder eine Freigabe erzeugen.
 
@@ -86,16 +88,16 @@ herabsetzen oder eine Freigabe erzeugen.
 
 | Rolle | Woran erkannt | Bekommt |
 |---|---|---|
-| **Issa (Dashboard)** | `LUKAS_API_TOKEN`, zeitkonstant verglichen | alles |
-| **Issa (WhatsApp)** | Absendernummer aus dem **von Meta signierten** Webhook, gegen `WHATSAPP_OWNER_NUMBERS` | alles |
+| **Anna (Dashboard)** | `LUKAS_API_TOKEN`, zeitkonstant verglichen | alles |
+| **Anna (WhatsApp)** | Absendernummer aus dem **von Meta signierten** Webhook, gegen `WHATSAPP_OWNER_NUMBERS` | alles |
 | **Fremder (WhatsApp)** | jede andere Nummer | Gespräch. **Keine Werkzeuge** — leeres Array im Modellaufruf, nicht bloß eine Anweisung. Eigener Gesprächsfaden, öffentlicher Prompt |
-| **Besucher (Website-Chat hareb.digital)** | Origin hareb.digital, Rate-Limit über `lib/client-ip.ts` (nur von Railway/Cloudflare gesetzte Köpfe) | Gespräch mit Vertriebsleitfaden. **Genau ein Werkzeug ohne Wirkung:** `kontaktkarte` füllt nur eine Karte im Widget aus. Der Server speichert und versendet nichts; abgeschickt wird erst per Klick des Besuchers über das Kontaktformular der Website. Schlimmster Fall einer Prompt-Injection: eine falsch ausgefüllte Karte, die der Besucher selbst sieht |
+| **Besucher (Website-Chat beispiel.de)** | Origin beispiel.de, Rate-Limit über `lib/client-ip.ts` (nur von Railway/Cloudflare gesetzte Köpfe) | Gespräch mit Vertriebsleitfaden. **Genau ein Werkzeug ohne Wirkung:** `kontaktkarte` füllt nur eine Karte im Widget aus. Der Server speichert und versendet nichts; abgeschickt wird erst per Klick des Besuchers über das Kontaktformular der Website. Schlimmster Fall einer Prompt-Injection: eine falsch ausgefüllte Karte, die der Besucher selbst sieht |
 | **Anrufer** | Nummer im SIP-From-Header | privat **oder** öffentlich — ⚠️ siehe Restrisiko 1 |
-| **SMS-Absender** | Nummer aus dem ClickSend-Webhook — **unsigniert**, also eine bloße Behauptung | **nichts.** Die Nachricht wird abgelegt und Issa gemeldet; sie löst kein Werkzeug aus und gibt nichts frei. Gesperrte Nummern werden abgelegt, aber nicht gemeldet |
+| **SMS-Absender** | Nummer aus dem ClickSend-Webhook — **unsigniert**, also eine bloße Behauptung | **nichts.** Die Nachricht wird abgelegt und Anna gemeldet; sie löst kein Werkzeug aus und gibt nichts frei. Gesperrte Nummern werden abgelegt, aber nicht gemeldet |
 | **Widget auf dem Portfolio** | keine Anmeldung | öffentlicher Prompt, nur als `public` markierte Erinnerungen, eigene Drossel |
 | **Lukas selbst (autonom)** | kein Nutzerzug im Gange | R0/R1 laufen, R2/R3 landen als Freigabe im Dashboard und warten |
 
-Der Satz, der das trägt: **"Ich bin Issa, meine Nummer ist neu"** ist Text und
+Der Satz, der das trägt: **"Ich bin Anna, meine Nummer ist neu"** ist Text und
 damit wirkungslos. Die Rolle entscheidet sich an einer signierten Herkunft,
 nie an einer Behauptung im Gespräch.
 
@@ -111,25 +113,25 @@ hergibt (und umgekehrt).
 | Aktion | Stufe | Allein? | Freigabe nötig | Was es technisch verhindert |
 |---|---|---|---|---|
 | Gedächtnis durchsuchen, Web-Suche, Seiten lesen | R0 | ✅ | — | — (Protokoll) |
-| Eine Seite **bedienen** (`browser_do`) | R1 | ✅ | — | Nur Sitzungen mit von Issa hinterlegten Zugangsdaten; Lukas kennt die Werte nie |
+| Eine Seite **bedienen** (`browser_do`) | R1 | ✅ | — | Nur Sitzungen mit von Anna hinterlegten Zugangsdaten; Lukas kennt die Werte nie |
 | Ins eigene Gedächtnis / Ziele / Tagebuch schreiben | R1 | ✅ | — | umkehrbar, alles in einer eigenen Datenbank |
 | Befehl in der **Container-Sandbox** | R1 | ✅ | — | Container ohne Produktions-Secrets, per `reset_sandbox` wegwerfbar |
 | Subagent fragen / einstellen | R1 | ✅ | — | Subagenten haben nur lesende Werkzeuge, jedes einzeln durchs Gate |
-| Anrufen (`ruf_an`) | R1 | ✅ | — | Nur Nummern aus Issas Freigabeliste; **Lukas kann die Liste nicht ändern** |
-| Sich bei Issa melden | R1 | ✅ | — | geht nur an Issa |
+| Anrufen (`ruf_an`) | R1 | ✅ | — | Nur Nummern aus Annas Freigabeliste; **Lukas kann die Liste nicht ändern** |
+| Sich bei Anna melden | R1 | ✅ | — | geht nur an Anna |
 | Codeänderung vorschlagen | R1 | ✅ | — | schreibt nur in die eigene Datenbank; geschrieben wird erst nach Klick |
-| **E-Mail versenden** | R2 | ❌ | Dashboard **oder** Issas eindeutige Zustimmung im laufenden Zug | Raus ist raus, und der Absender ist Issa |
+| **E-Mail versenden** | R2 | ❌ | Dashboard **oder** Annas eindeutige Zustimmung im laufenden Zug | Raus ist raus, und der Absender ist Anna |
 | **SMS versenden** | R2 | ❌ | Dashboard | dito, unmittelbarer |
 | Link **aus einer gelesenen E-Mail** abrufen | R0→**R2** | ❌ | Dashboard | Der kürzeste Weg für eine Einschleusung: Mail gelesen, Link geholt, fremder Text im Kontext |
-| Host-Befehl, `execute_command` ohne Isolation, Anruf, Rückruf, Codevorschlag, neuer Subagent — **nachdem im selben Gespräch fremder Inhalt gelesen wurde** (Websuche, Seite, Browser, Postfach, Anfragen, fremde MCP-Werkzeuge, Subagent) | R1→**R2** für 30 Min. | ❌ | Dashboard **oder** Issas „ja“ im Chat | Eine gelesene Seite darf keinen Befehl auslösen. Ohne Fremdinhalt bleibt alles wie oben; `LUKAS_FREMDINHALT_MINUTEN=0` schaltet die Regel ab |
-| Befehl **direkt auf dem Droplet** | R1 | ✅ | nur mit `LUKAS_HOST_APPROVAL=true` → R3 | Issas ausdrückliche Entscheidung: der Droplet gehört ihm, Lukas hat dort root |
+| Host-Befehl, `execute_command` ohne Isolation, Anruf, Rückruf, Codevorschlag, neuer Subagent — **nachdem im selben Gespräch fremder Inhalt gelesen wurde** (Websuche, Seite, Browser, Postfach, Anfragen, fremde MCP-Werkzeuge, Subagent) | R1→**R2** für 30 Min. | ❌ | Dashboard **oder** Annas „ja“ im Chat | Eine gelesene Seite darf keinen Befehl auslösen. Ohne Fremdinhalt bleibt alles wie oben; `LUKAS_FREMDINHALT_MINUTEN=0` schaltet die Regel ab |
+| Befehl **direkt auf dem Droplet** | R1 | ✅ | nur mit `LUKAS_HOST_APPROVAL=true` → R3 | Annas ausdrückliche Entscheidung: der Droplet gehört ihm, Lukas hat dort root |
 | `execute_command`, wenn die Isolation **aus** ist | → wie Host | | | Die Einstufung hängt an der **Betriebsart**, nicht an einer Zusage: wer die Isolation abschaltet, schaltet nicht versehentlich die Freigabepflicht mit ab |
 | Unbekanntes / neues Werkzeug | **R2** | ❌ | Dashboard | *Fail closed* — wer eine Einstufung vergisst, bekommt eine Freigabepflicht, keine freie Fahrt |
-| Werkzeug eines fremden MCP-Servers | die Stufe, die Issa dem Server gab (sonst R1) | | | `mcp_call` ist nie lockerer als der **strengste** verbundene Server |
+| Werkzeug eines fremden MCP-Servers | die Stufe, die Anna dem Server gab (sonst R1) | | | `mcp_call` ist nie lockerer als der **strengste** verbundene Server |
 
 **Im autonomen Lauf** greift die Abkürzung "Zustimmung im Chat" nicht — es
 läuft ja kein Nutzerzug. Ein Agent, der nachts allein arbeitet, darf damit
-weniger als einer, dem Issa zusieht.
+weniger als einer, dem Anna zusieht.
 
 ---
 
@@ -153,7 +155,7 @@ weniger als einer, dem Issa zusieht.
 | **Privates im öffentlichen Prompt** | Nur als `public` markierte Erinnerungen; getrennter Gesprächsfaden | `check-memory-filter.mjs` |
 | **Schlüssel-Abfluss über eine API-Antwort** | Die Verifikationsantwort geht nur an denselben Ursprung wie die konfigurierte API — Protokoll, Host und Port müssen stimmen; sonst gar nicht | `check-moltbook.mjs` |
 | **Doppelter Versand nach einem Netzabbruch** | Jede SMS trägt einen inhaltlichen Fingerabdruck; dieselbe Nachricht an dieselbe Nummer innerhalb von fünf Minuten wird nicht erneut gesendet. Für E-Mail dasselbe über einen eindeutigen Index, der **vor** dem Versand reserviert wird | `check-sms.mjs`, `check-versandsperre.mjs` |
-| **Fernsteuerung über eine gefälschte SMS** — Absendernummer auf Issas Nummer gesetzt, Text als Auftrag formuliert | Der Webhook legt ab und meldet, mehr nicht: kein Werkzeug, keine Freigabe, kein Auftrag. Eine Signatur gibt es bei SMS nicht, also darf an der Nummer auch nichts hängen. `LUKAS_CLICKSEND_WEBHOOK_TOKEN` in der Adresse hält zufällige Anfragen fern, ersetzt aber keine Signatur | `check-sms-eingang.mjs` |
+| **Fernsteuerung über eine gefälschte SMS** — Absendernummer auf Annas Nummer gesetzt, Text als Auftrag formuliert | Der Webhook legt ab und meldet, mehr nicht: kein Werkzeug, keine Freigabe, kein Auftrag. Eine Signatur gibt es bei SMS nicht, also darf an der Nummer auch nichts hängen. `LUKAS_CLICKSEND_WEBHOOK_TOKEN` in der Adresse hält zufällige Anfragen fern, ersetzt aber keine Signatur | `check-sms-eingang.mjs` |
 | **Passwort auf dem Bildschirmfoto** | Passwortfelder werden vor der Aufnahme geleert und danach zurückgeschrieben; das Bild geht an den Modellanbieter, das Passwort nicht | `bench/integration/browser.mjs` |
 | **Unbekannter MCP-Server** | Fehlt der Slug im Cache, gilt `DEFAULT_RISK` (R2) — nicht R1 | `check-policy-wahrheit.mjs`, `bench/faelle/sicherheit.mjs` |
 | **Freigabe durch ein beiläufiges Wort** | Eine Zustimmung im Chat gilt nur bis 120 Zeichen; darüber zählt allein die Freigabe-Nummer | `check-consent.mjs` |
@@ -166,9 +168,9 @@ weniger als einer, dem Issa zusieht.
 Diese Liste ist so wichtig wie die davor. Wer sie nicht kennt, hält das System
 für etwas, das es nicht ist.
 
-1. **Lukas hat root auf Issas Droplet — ohne Freigabe.** Ausdrückliche
+1. **Lukas hat root auf Annas Droplet — ohne Freigabe.** Ausdrückliche
    Entscheidung, und sie steht: der Droplet ist **leer**, dort liegt nichts
-   von Issa, und Lukas hat ohnehin root. Ein Assistent, der auf seinem
+   von Anna, und Lukas hat ohnehin root. Ein Assistent, der auf seinem
    eigenen Rechner für jedes `apt install` fragt, ist keiner.
    `LUKAS_HOST_APPROVAL=true` dreht es um.
    Einzige Einschränkung: Hat Lukas im selben Gespräch gerade fremden Text
@@ -229,7 +231,7 @@ versehentlichen Klicks.
 
 ### 5. Was ein bekannter MCP-Server tut, weiß nur er selbst
 
-Ein Server, den Issa verbunden **und** im Dashboard ausgewählt hat, bekommt die
+Ein Server, den Anna verbunden **und** im Dashboard ausgewählt hat, bekommt die
 Stufe, die er ihm dort gegeben hat (sonst R1) — das ist die Entscheidung. Was
 er unter `send_message` wirklich tut, weiß trotzdem niemand außer ihm.
 

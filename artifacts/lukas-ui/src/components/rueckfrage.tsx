@@ -5,7 +5,7 @@ import type { ToolStep } from './tool-steps';
 export type Rueckfrage = { surface: 'lukas-rueckfrage'; id: string; conversationId: number; fragen: { frage: string; optionen?: string[] }[] };
 export function rueckfrageAus(steps: ToolStep[], conversationId: number | null): Rueckfrage | null {
   for (const step of [...steps].reverse()) {
-    if (!step.ok || !['frage_issa','mcp_call'].includes(step.tool)) continue;
+    if (!step.ok || !['frage_betreiber','mcp_call'].includes(step.tool)) continue;
     try {
       const r = JSON.parse(step.result);
       if (r.surface !== 'lukas-rueckfrage' || typeof r.id !== 'string' || r.conversationId !== conversationId || !Array.isArray(r.fragen) || r.fragen.length < 1 || r.fragen.length > 3) continue;

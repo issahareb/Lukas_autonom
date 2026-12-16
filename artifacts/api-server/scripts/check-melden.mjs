@@ -1,8 +1,8 @@
 /*
- * Prueft, was passiert, wenn Lukas bei seiner eigenen Arbeit etwas von Issa
+ * Prueft, was passiert, wenn Lukas bei seiner eigenen Arbeit etwas von Anna
  * braucht.
  *
- * Eine Meldung hat einen ZUSTAND — sie ist offen, bis Issa geantwortet hat.
+ * Eine Meldung hat einen ZUSTAND — sie ist offen, bis Anna geantwortet hat.
  * Daran haengen drei Dinge, die alle leicht kaputtzumachen sind:
  *
  *  1. Keine Wiederholung. Der autonome Lauf startet immer wieder neu; ohne
@@ -12,7 +12,7 @@
  *  2. Die Gegenrichtung: eine ANDERE Sache muss sofort durchkommen. Eine
  *     Sperre, die alles blockiert, waere dasselbe wie keine Meldung.
  *  3. Die Antwort muss bei Lukas ankommen. Sonst ist der Tab eine Sackgasse:
- *     er fragt, Issa antwortet, und er erfaehrt es nie.
+ *     er fragt, Anna antwortet, und er erfaehrt es nie.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -111,7 +111,7 @@ await build({
   logLevel: "silent",
 });
 
-const { meldeDichBeiIssa, beantworteMeldung, neueAntworten, offeneAnzahl } = await import(
+const { meldeDichBeimBetreiber, beantworteMeldung, neueAntworten, offeneAnzahl } = await import(
   `file://${out}`
 );
 rmSync(dir, { recursive: true, force: true });
@@ -125,7 +125,7 @@ const pruefe = (was, bedingung) => {
 };
 
 // 1. Die erste Meldung landet im Tab und ist offen.
-const erste = await meldeDichBeiIssa({
+const erste = await meldeDichBeimBetreiber({
   betreff: "Higgsfield-Zugang fehlt",
   text: "Ich komme an die Projektseite nicht ran, dort ist eine Anmeldung nötig.",
 });
@@ -136,7 +136,7 @@ pruefe("er erfährt, wo sie liegt", erste.includes("Meldungen"));
 pruefe("und dass er weiterarbeiten soll", erste.includes("weiter"));
 
 // 2. Dieselbe Sache noch einmal, solange sie offen ist: nichts Neues.
-const zweite = await meldeDichBeiIssa({
+const zweite = await meldeDichBeimBetreiber({
   betreff: "Higgsfield-Zugang fehlt",
   text: "Immer noch das gleiche Problem.",
 });
@@ -144,14 +144,14 @@ pruefe("keine zweite Meldung zur selben Sache", globalThis.__tabelle.length === 
 pruefe("und er erfährt, warum nicht", zweite.includes("schon offen"));
 
 // 3. Eine ANDERE Sache muss sofort durchkommen.
-await meldeDichBeiIssa({
+await meldeDichBeimBetreiber({
   betreff: "Sollen die alten Moltbook-Einträge weg?",
   text: "Sie machen die Übersicht unlesbar.",
 });
 pruefe("eine andere Sache kommt durch", globalThis.__tabelle.length === 2);
 pruefe("dann sind zwei offen", (await offeneAnzahl()) === 2);
 
-// 4. Issa antwortet — die Meldung ist erledigt.
+// 4. Anna antwortet — die Meldung ist erledigt.
 await beantworteMeldung(1, "Nimm meinen Higgsfield-Account, Zugang liegt im Passwortmanager.");
 pruefe("die Meldung ist erledigt", globalThis.__tabelle[0].status === "erledigt");
 pruefe("nur noch eine offen", (await offeneAnzahl()) === 1);
@@ -167,7 +167,7 @@ pruefe("beim zweiten Mal nicht erneut", nochmal === "");
 
 // 6. Ist die Sache erledigt, darf er sie wieder melden — sie könnte ja
 //    weiterhin klemmen.
-await meldeDichBeiIssa({ betreff: "Higgsfield-Zugang fehlt", text: "Der Zugang geht nicht." });
+await meldeDichBeimBetreiber({ betreff: "Higgsfield-Zugang fehlt", text: "Der Zugang geht nicht." });
 pruefe("nach der Antwort ist eine neue Meldung möglich", globalThis.__tabelle.length === 3);
 
 // 7. Ohne Inhalt gibt es keine Meldung.
@@ -178,7 +178,7 @@ for (const leer of [
 ]) {
   let geworfen = false;
   try {
-    await meldeDichBeiIssa(leer);
+    await meldeDichBeimBetreiber(leer);
   } catch {
     geworfen = true;
   }

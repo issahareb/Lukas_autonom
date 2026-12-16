@@ -11,7 +11,7 @@ export async function githubRequest(
   const token = process.env.GITHUB_TOKEN;
   if (!token) {
     throw new Error(
-      "GITHUB_TOKEN ist nicht gesetzt — Issa muss einen GitHub Personal Access Token in den Railway-Variablen hinterlegen. Zum Lesen reicht 'Contents: Read-only'; damit Änderungen übernommen werden können, braucht es 'Contents: Read and write'.",
+      "GITHUB_TOKEN ist nicht gesetzt — {{BETREIBER}} muss einen GitHub Personal Access Token in den Railway-Variablen hinterlegen. Zum Lesen reicht 'Contents: Read-only'; damit Änderungen übernommen werden können, braucht es 'Contents: Read and write'.",
     );
   }
   const res = await fetch(`https://api.github.com${path}`, {

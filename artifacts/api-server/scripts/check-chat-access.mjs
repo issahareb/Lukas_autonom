@@ -250,7 +250,7 @@ try {
       'Bediene den Browser und klicke auf das Formular','Suche aktuelle Quellen im Internet','Speichere meine Vorliebe im Gedächtnis',
       'Erstelle ein Ziel und aktualisiere seinen Fortschritt','Prüfe den Tokenverbrauch','Lies die Diagnose zum Fehler',
       'Plane einen Rückruf in fünf Minuten','Rufe einen Kontakt an','Schicke eine SMS','Delegiere die Recherche an einen Subagenten',
-      'Erstelle ein Video über Higgsfield','Nenne die Aufrufzahlen von Hareb Digital'];
+      'Erstelle ein Video über Higgsfield','Nenne die Aufrufzahlen von Beispiel Studio'];
     for(const text of tasks){
       const offers=[];
       state.model=async request=>{offers.push(request.tools.map(t=>t.function.name).sort());return {content:'Antwort.',toolCalls:[]};};

@@ -16,7 +16,7 @@
           "web_search",
           "query_memory",
           "ask_subagent",
-          "melde_dich_bei_issa",
+          "melde_dich_beim_betreiber",
           "mcp_find_tool",
           "mcp_call"
         ]
@@ -64,7 +64,7 @@
           "telefon_status",
           "telefon_kontakte",
           "ruf_an",
-          "melde_dich_bei_issa",
+          "melde_dich_beim_betreiber",
           "fix_error",
           "mcp_find_tool",
           "mcp_call",
@@ -107,7 +107,7 @@
           "web_search",
           "query_memory",
           "ask_subagent",
-          "melde_dich_bei_issa",
+          "melde_dich_beim_betreiber",
           "mcp_find_tool",
           "mcp_call",
           "browser_do"
@@ -137,7 +137,7 @@
           "web_search",
           "query_memory",
           "ask_subagent",
-          "melde_dich_bei_issa",
+          "melde_dich_beim_betreiber",
           "mcp_find_tool",
           "mcp_call",
           "email_search",
@@ -170,7 +170,7 @@
           "web_search",
           "query_memory",
           "ask_subagent",
-          "melde_dich_bei_issa",
+          "melde_dich_beim_betreiber",
           "mcp_find_tool",
           "mcp_call",
           "email_search",
@@ -211,7 +211,7 @@
           "telefon_status",
           "telefon_kontakte",
           "ruf_an",
-          "melde_dich_bei_issa",
+          "melde_dich_beim_betreiber",
           "mcp_find_tool",
           "mcp_call"
         ]
@@ -253,7 +253,7 @@
           "telefon_status",
           "telefon_kontakte",
           "ruf_an",
-          "melde_dich_bei_issa",
+          "melde_dich_beim_betreiber",
           "mcp_find_tool",
           "mcp_call"
         ]
@@ -283,7 +283,7 @@
           "web_search",
           "query_memory",
           "ask_subagent",
-          "melde_dich_bei_issa",
+          "melde_dich_beim_betreiber",
           "mcp_find_tool",
           "mcp_call"
         ]
@@ -315,7 +315,7 @@
           "github_read_path",
           "github_search_code",
           "ask_subagent",
-          "melde_dich_bei_issa",
+          "melde_dich_beim_betreiber",
           "fix_error",
           "mcp_find_tool",
           "mcp_call",
@@ -352,7 +352,7 @@
           "github_read_path",
           "github_search_code",
           "ask_subagent",
-          "melde_dich_bei_issa",
+          "melde_dich_beim_betreiber",
           "fix_error",
           "mcp_find_tool",
           "mcp_call",
@@ -391,7 +391,7 @@
           "web_search",
           "query_memory",
           "ask_subagent",
-          "melde_dich_bei_issa",
+          "melde_dich_beim_betreiber",
           "mcp_find_tool",
           "mcp_call",
           "browser_do"
@@ -421,7 +421,7 @@
           "web_search",
           "query_memory",
           "ask_subagent",
-          "melde_dich_bei_issa",
+          "melde_dich_beim_betreiber",
           "mcp_find_tool",
           "mcp_call"
         ]

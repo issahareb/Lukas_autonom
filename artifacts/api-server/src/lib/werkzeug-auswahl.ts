@@ -3,7 +3,7 @@ import { istAntwortEntwurf } from "./aufgaben-bedarf";
 
 const WEBSITE_KENNZAHLEN = /aufrufzahl|\baufrufe\b|seitenaufruf|besucher|pageviews?|scrolltiefe|verweildauer|analytics|website.{0,30}(?:statistik|kennzahl|traffic)|(?:statistik|kennzahl|traffic).{0,30}website/i;
 const GRUPPEN: Array<[RegExp, string[]]> = [
-  [/frage_issa|r[uü]ckfrag|frage? (?:mich|issa)|entscheidungsfrage|auswahlfenster/i, ['frage_issa']],
+  [/frage_betreiber|r[uü]ckfrag|frage? mich|entscheidungsfrage|auswahlfenster/i, ['frage_betreiber']],
   [WEBSITE_KENNZAHLEN, ["lese_website_kennzahlen"]],
   [/anfrag|interessent|kunden?anliegen|leads?\b|eingegangen|eingänge|eingange|telefonnotiz|gesprächsnotiz|gespraechsnotiz|(?:anruf|telefonat).*(?:gesagt|wollt|anliegen)|(?:gesagt|wollt|anliegen).*(?:anruf|telefonat)/i, ["lese_anfragen"]],
   [/such|recherch|aktuell|quelle|preis|kostet|internet|öffnungszeit|kommend|protest|news|wetter|ceo|präsident|\bmorgen\b|\bheute\b/i, ["web_search"]],
@@ -15,6 +15,7 @@ const GRUPPEN: Array<[RegExp, string[]]> = [
   [/mail|postfach|posteingang/i, ["email_search", "email_read"]],
   [/(?:schreib|sende|schick|versend).*?(?:mail|e-mail)|(?:mail|e-mail).*?(?:sende|schick|versend)/i, ["email_send"]],
   [/telefon|anruf|angeruf|zur[uü]ckgeruf|durchgestellt|rufnummer|\brief\b|geklingelt|verpasste?\b|gespräch|gespraech|\bkontakte?\b|\bruf(?:e)?\b.{0,120}\ban\b/i, ["telefon_status", "telefon_kontakte"]],
+  [/telefon\w*.{0,60}(?:einricht|anbind|verbind|konfigur)|(?:einricht|anbind).{0,60}telefon|telnyx|twilio/i, ["telefon_einrichtung"]],
   [/\banrufen\b|\bruf(?:e)?\b.*\ban\b|starte.*anruf/i, ["ruf_an"]],
   [/r[uü]ckruf|zur[uü]ckruf|\bruf(?:e)?\b.{0,120}\bzur[uü]ck\b/i, ["rueckruf_status"]],
   [/\b(?:plane?|terminier\w*)\b.*r[uü]ckruf|\bruf(?:e)?\b.{0,120}\bzur[uü]ck\b|\b(?:in|um)\b.*zur[uü]ckrufen/i, ["plane_rueckruf"]],
@@ -22,6 +23,7 @@ const GRUPPEN: Array<[RegExp, string[]]> = [
   [/fl[uü]ster|whisper|(?:sag|hinweis).*?(?:telefon|gespr[aä]ch|anruf)/i, ["telefon_hinweis"]],
   [/\bziele?\b|\bplan\b|\bplane\b|aufgab|fortschritt/i, ["create_goal", "update_goal"]],
   [/merk|speicher/i, ["save_memory", "query_memory"]],
+  [/firmenwissen|firmeninfo|unser(?:e)? (?:preise?|leistungen|angebot|referenzen)|preisliste|über (?:meine|unsere) firma/i, ["firmenwissen_lesen", "firmenwissen_speichern"]],
   [/lies_ergebnis|gekürzt|gekuerzt/i, ["lies_ergebnis"]],
   [/skill|anleitung|ablauf|checkliste|wie immer|wie letztes mal|vorgehen/i, ["skill_lesen"]],
   [/(?:skill|ablauf|vorgehen).*(?:fest|speicher|merk|anleg)|(?:fest|speicher|merk|anleg).*(?:skill|ablauf|vorgehen)/i, ["skill_entwerfen"]],
@@ -37,7 +39,7 @@ const GRUPPEN: Array<[RegExp, string[]]> = [
   [/sms|nachricht.*schick/i, ["send_sms"]],
   [/gefühl|fühl|fuehl/i, ["feel"]],
   [/gesicht|mimik|ausdruck|guck|schau.*(?:böse|boese|traurig|fröhlich)|lächel|laechel/i, ["set_expression"]],
-  [/autonom|eigenständig|selbstständig|melde.*issa|fortschritt|freigabe|blockiert/i, ["melde_dich_bei_issa"]],
+  [/autonom|eigenständig|selbstständig|melde.*(?:betreiber|dich)|fortschritt|freigabe|blockiert/i, ["melde_dich_beim_betreiber"]],
   [/host|vps|droplet|sandbox|\bssh\b/i, ["execute_command", "execute_on_host", "reset_sandbox"]],
   [/team|agent|mitarbeiter|analyst|texter/i, ["ask_subagent", "list_subagents", "create_subagent"]],
 ];

@@ -9,7 +9,7 @@ import { logger } from "./logger";
 /*
  * Lukas' Team.
  *
- * Issas Bild, und es ist das richtige: Issa fuehrt Lukas, Lukas fuehrt sein
+ * Betreibers Bild, und es ist das richtige: Betreiber fuehrt Lukas, Lukas fuehrt sein
  * Team. Ein Mitarbeiter ist kein zweiter Lukas, sondern eine eng gefasste
  * Rolle mit eigenem Auftrag, eigenem Blick und eigenem Werkzeugkasten.
  *
@@ -379,7 +379,7 @@ export async function subagentUebersicht(): Promise<string> {
 /*
  * Die Reparaturkette.
  *
- * Issas Bild: Lukas bemerkt einen Fehler, gibt ihn an jemanden, der Fehler
+ * Betreibers Bild: Lukas bemerkt einen Fehler, gibt ihn an jemanden, der Fehler
  * untersucht; dessen Diagnose geht an einen Entwickler mit Code-Modell; dessen
  * Aenderung an einen Pruefer; und erst dann zurueck an Lukas, der entscheidet
  * und vorschlaegt.
@@ -419,7 +419,7 @@ export async function fixError(fehler: string, kontext?: string): Promise<string
   const pruefung = await runSubagent(
     "code_reviewer",
     `${basis}\n\nDIAGNOSE:\n${diagnose}\n\nVORGESCHLAGENE ÄNDERUNG:\n${aenderung}\n\n` +
-      `Sieh dir die Änderung an, BEVOR sie Issa vorgeschlagen wird. Behebt sie die Ursache ` +
+      `Sieh dir die Änderung an, BEVOR sie {{BETREIBER}} vorgeschlagen wird. Behebt sie die Ursache ` +
       `oder nur das Symptom? Bricht sie etwas anderes?`,
   );
 
@@ -432,7 +432,7 @@ export async function fixError(fehler: string, kontext?: string): Promise<string
     `Lies die drei gegeneinander. Widersprechen sie sich, liegt dort meistens das ` +
     `eigentliche Problem — dann schick die Kette mit dem Widerspruch als Kontext noch ` +
     `einmal los, statt zu raten. Hältst du die Änderung für richtig, mach daraus einen ` +
-    `propose_code_change für Issa. Hältst du sie für falsch, sag das mit Begründung.`
+    `propose_code_change für {{BETREIBER}}. Hältst du sie für falsch, sag das mit Begründung.`
   );
 }
 

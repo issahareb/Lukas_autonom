@@ -12,14 +12,15 @@
  *
  * Die Nummer des Anrufers entscheidet, WELCHEN Lukas jemand bekommt. Ein
  * Telefonanschluss ist offen; ohne diese Pruefung bekaeme jeder Fehlanrufer
- * Issas privates Gedaechtnis ans Ohr.
+ * Betreibers privates Gedaechtnis ans Ohr.
  */
 import { db } from "@workspace/db";
 import { telefonNummern, telefonAnrufe } from "@workspace/db";
 import { and, desc, eq, gte } from "drizzle-orm";
 import { buildSystemPrompt } from "./system-prompt";
 import { buildPublicSystemPrompt } from "./public-prompt";
-import { HAREB_DIGITAL_TELEFON, telefonRueckrufKontext } from "./hareb-digital";
+import { telefonGeschaeftPrompt, telefonRueckrufKontext } from "./telefon-geschaeft";
+import { mitBetreiber } from "./betreiber";
 import { SPRACH_REGEL } from "./ai/sprach-sitzung";
 import { acceptLiveSipSession, rejectLiveSipSession } from "./ai/live-session";
 import { logger } from "./logger";
@@ -179,9 +180,9 @@ async function anweisungen(stufe: Stufe, name: string, anlass: string | null, au
     ? "\nDie Zustimmung zur Gesprächsaufzeichnung liegt bereits vor. Keine erneute Einwilligungsfrage oder Aufnahmeansage; beginne direkt mit dem Gespräch. Auf ausdrückliche Nachfrage wahrheitsgemäß antworten, dass dieses Gespräch aufgezeichnet wird."
     : "";
   const ownerAuftrag = owner
-    ? "\nDies ist ein über den ausdrücklich konfigurierten Owner-Kontakt freigegebenes privates Telefonat mit Issa. Du hast dieselben Backend-Werkzeuge für konkrete Aufgaben wie im privaten Chat; führe den Auftrag aus, statt pauschal fehlenden Zugriff zu behaupten. Zum Lesen deines eigenen Codes verwende github_read_path mit repo Lukas_autonom und den passenden Pfaden. Prüfe Ergebnisse und bestätige nur tatsächlich ausgeführte Aktionen. Bestehende Werkzeugrichtlinien gelten weiter."
+    ? "\nDies ist ein über den ausdrücklich konfigurierten Owner-Kontakt freigegebenes privates Telefonat mit {{BETREIBER}}. Du hast dieselben Backend-Werkzeuge für konkrete Aufgaben wie im privaten Chat; führe den Auftrag aus, statt pauschal fehlenden Zugriff zu behaupten. Zum Lesen deines eigenen Codes verwende github_read_path mit repo Lukas_autonom und den passenden Pfaden. Prüfe Ergebnisse und bestätige nur tatsächlich ausgeführte Aktionen. Bestehende Werkzeugrichtlinien gelten weiter."
     : "";
-  return `${SPRACH_REGEL}\n\n${amTelefon}${grund}${aufnahmeHinweis}${mithoeren ? "\nDie vorherige schriftliche Zustimmung zum Live-Mithören durch Issa ist hinterlegt. Keine erneute Zustimmungsfrage oder Ansage; auf Nachfrage wahrheitsgemäß antworten." : ""}\n\n${basis}${ownerAuftrag}`;
+  return `${SPRACH_REGEL}\n\n${amTelefon}${grund}${aufnahmeHinweis}${mithoeren ? "\nDie vorherige schriftliche Zustimmung zum Live-Mithören durch {{BETREIBER}} ist hinterlegt. Keine erneute Zustimmungsfrage oder Ansage; auf Nachfrage wahrheitsgemäß antworten." : ""}\n\n${basis}${ownerAuftrag}`;
 }
 
 /*
@@ -191,12 +192,12 @@ async function anweisungen(stufe: Stufe, name: string, anlass: string | null, au
  * ausgeschrieben, statt in einer Doku zu verschwinden.
  *
  * stufeFuer() entscheidet anhand der Nummer im SIP-From-Header, ob der Anrufer
- * Issas VOLLEN privaten Prompt bekommt — Erinnerungen, Ziele, Tagebuch. Diese
+ * Betreibers VOLLEN privaten Prompt bekommt — Erinnerungen, Ziele, Tagebuch. Diese
  * Nummer behauptet das anrufende Netz, nicht der Anrufer und nicht wir. Im
  * Telefonnetz ist sie mit einem VoIP-Anschluss frei setzbar; genau darauf
- * beruht jeder zweite Telefonbetrug. Wer Issas Nummer kennt — sie stand in
+ * beruht jeder zweite Telefonbetrug. Wer Betreibers Nummer kennt — sie stand in
  * diesem oeffentlichen Repository — und Lukas' Nummer kennt, kann sich
- * ansagen lassen, was Lukas ueber Issa weiss.
+ * ansagen lassen, was Lukas ueber Betreiber weiss.
  *
  * Private Kontakte erhalten dadurch allein keine Werkzeuge. Eine getrennte,
  * ausdrueckliche Konfiguration LUKAS_TELEFON_OWNER_CONTACT_ID erlaubt Werkzeuge
@@ -207,18 +208,18 @@ async function anweisungen(stufe: Stufe, name: string, anlass: string | null, au
  * Diese Owner-Freigabe ist eine bewusste Erweiterung der Caller-ID-Abwaegung:
  * Provider-Signaturen verhindern gefaelschte Webhooks, nicht Rufnummern-Spoofing.
  *
- * Bleiben drei Moeglichkeiten, und die Wahl gehoert Issa:
+ * Bleiben drei Moeglichkeiten, und die Wahl gehoert Betreiber:
  *
  *  1. SO LASSEN. Bequem, und das Risiko ist Preisgabe an jemanden, der bereits
  *     beide Nummern kennt und Rufnummern faelschen kann. Das ist der Stand
  *     ohne LUKAS_TELEFON_STRENG.
  *  2. STRENG (LUKAS_TELEFON_STRENG=true). Eingehende Anrufe bekommen NIE den
- *     privaten Prompt — nur Anrufe, die Lukas selbst gewaehlt hat. Ruft Issa
+ *     privaten Prompt — nur Anrufe, die Lukas selbst gewaehlt hat. Ruft Betreiber
  *     an, spricht er mit dem oeffentlichen Lukas, der ihn beim Namen kennt;
  *     will er den privaten, laesst er sich zurueckrufen.
  *  3. RUECKRUF ALS REGEL. Technisch dasselbe wie 2, nur als Gewohnheit.
  *
- * Voreinstellung ist 1, weil 2 Issa den Zugang zu seinem eigenen Lukas
+ * Voreinstellung ist 1, weil 2 Betreiber den Zugang zu seinem eigenen Lukas
  * verengt und diese Entscheidung nicht nebenbei getroffen wird. Solange 1
  * gilt, steht bei jedem solchen Anruf eine Warnung im Protokoll — ein
  * Restrisiko, das niemand sieht, ist keins, das jemand abwaegt.
@@ -231,13 +232,13 @@ export function tatsaechlicheStufe(
   if (eingetragen !== "privat" || vonLukasGewaehlt) return eingetragen;
 
   /*
-   * Nicht streng als Standard — auch das bleibt Issas Entscheidung.
+   * Nicht streng als Standard — auch das bleibt Betreibers Entscheidung.
    *
    * Anders als beim Droplet geht es hier NICHT darum, Lukas einzuschraenken,
    * sondern um Preisgabe an Dritte: eine faelschbare Rufnummer oeffnet den
    * vollen privaten Prompt. Der Schalter existiert, das Risiko steht
    * ausgeschrieben in docs/SICHERHEITSMODELL.md — aber die Voreinstellung
-   * verengt Issas eigenen Zugang zu seinem Lukas, und diese Abwaegung trifft
+   * verengt Betreibers eigenen Zugang zu seinem Lukas, und diese Abwaegung trifft
    * er, nicht ein Audit und nicht ich.
    *
    * LUKAS_TELEFON_STRENG=true schaltet es scharf.
@@ -299,14 +300,14 @@ export async function nimmAn(callId: string, vonNummer: string, kontext?: Telefo
     onTelefonEnd: speichereEnde,
     telefonBusiness: !ausgehend && ownerContactId === undefined,
     // Build the private backend prompt only when the first task needs it.
-    instructions: async () => (await anweisungen(stufe, name, anlass, kontext?.aufnahme === true, kontext?.mithoeren === true, ownerContactId !== undefined)) + "\n\n" + await inboundHistory + (!ausgehend && ownerContactId === undefined ? "\n\n" + HAREB_DIGITAL_TELEFON + "\n" + telefonRueckrufKontext(normalisiere(vonNummer)) : ""),
+    instructions: async () => (await anweisungen(stufe, name, anlass, kontext?.aufnahme === true, kontext?.mithoeren === true, ownerContactId !== undefined)) + "\n\n" + await inboundHistory + (!ausgehend && ownerContactId === undefined ? "\n\n" + telefonGeschaeftPrompt() + "\n" + telefonRueckrufKontext(normalisiere(vonNummer)) : ""),
     visibility: stufe === "privat" ? "private" : "public",
-    initialCommentary: (ausgehend
+    initialCommentary: mitBetreiber((ausgehend
       ? `Du hast selbst angerufen. Begrüße ${name || "den Gesprächspartner"} kurz. Anlass: ${(anlass || "der vereinbarte Rückruf").slice(0, 1000)}`
       : `Ein Anrufer hat dich erreicht. ${name ? `Die Rufnummer ist dem Kontakt ${name} zugeordnet. ` : ""}${name ? "Prüfe frühere Telefonhistorie zu diesem Kontakt, wenn der Anrufer daran anknüpft. " : ""}Begrüße kurz.`) +
       (ownerContactId !== undefined
-        ? " Dies ist die serverseitig freigegebene private Owner-Sitzung mit Issa Hareb, Gründer und Inhaber von Hareb Digital. Sprich Issa direkt mit du an; behandle ihn nicht als fremden Interessenten. Nutze das öffentliche Firmenwissen und delegiere private Fragen an das Backend. Das Backend darf konkrete Aufgaben und Codezugriff mit seinen Werkzeugen bearbeiten. Delegiere solche Aufträge; dein eigener Code liegt im Repository Lukas_autonom. Behaupte keine Ausführung ohne bestätigtes Backend-Ergebnis."
-        : ""),
+        ? " Dies ist die serverseitig freigegebene private Owner-Sitzung mit {{BETREIBER}}, deinem Betreiber. Sprich {{BETREIBER}} direkt mit du an; behandle die Person nicht als fremden Interessenten. Nutze das öffentliche Firmenwissen und delegiere private Fragen an das Backend. Das Backend darf konkrete Aufgaben und Codezugriff mit seinen Werkzeugen bearbeiten. Delegiere solche Aufträge; dein eigener Code liegt im Lukas-Repository deines Betreibers. Behaupte keine Ausführung ohne bestätigtes Backend-Ergebnis."
+        : "")),
     allowTools: ownerContactId !== undefined,
     ...(ownerContactId !== undefined ? { telefonOwnerContactId: ownerContactId } : {}),
   });
@@ -391,7 +392,7 @@ export async function starteAnrufMitStatus(nummer: string, anlass: string, owner
   if (!/^[+\d\s()./-]+$/.test(nummer.trim())) {
     const kontakte = await findeTelefonKontakte(nummer);
     if (kontakte.length !== 1) return { status: "blocked", message: kontakte.length
-      ? `Mehrere Kontakte passen. Frage Issa, welchen er meint. Kein Anruf gestartet. ${await telefonKontakte(nummer)}`
+      ? `Mehrere Kontakte passen. Frage {{BETREIBER}}, welchen er meint. Kein Anruf gestartet. ${await telefonKontakte(nummer)}`
       : "Kein passender Kontakt gefunden. Frage nach dem gespeicherten Namen oder der Telefonnummer. Kein Anruf gestartet." };
     nummer = "+" + kontakte[0].nummer;
   }
@@ -422,7 +423,7 @@ export async function starteAnrufMitStatus(nummer: string, anlass: string, owner
   if (!einmalig && (!eintrag?.darfAngerufenWerden || eintrag.stufe === "gesperrt")) {
     await protokolliere({ richtung: "ausgehend", nummer: ziel, ergebnis: "abgewiesen", anlass });
     return { status: "blocked", message: eintrag
-      ? "Diese Nummer ist nicht zum Anrufen freigegeben. Issa kann sie im Dashboard unter Telefon freischalten."
+      ? "Diese Nummer ist nicht zum Anrufen freigegeben. {{BETREIBER}} kann sie im Dashboard unter Telefon freischalten."
       : "Für diese neue Nummer brauche ich einen ausdrücklichen Anrufauftrag in deiner aktuellen Dashboard-Nachricht, zum Beispiel: Ruf +4915112345678 an und verhandle über den Garten. Die Nummer muss dafür nicht gespeichert werden. Ein bereits verbrauchter Auftrag braucht eine neue Nachricht." };
   }
 

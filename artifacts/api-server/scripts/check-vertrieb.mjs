@@ -2,9 +2,12 @@
  * Vertrieb und oeffentlicher Chat — Gegenproben:
  *   1. Ein frei erfundener X-Forwarded-For darf das Rate-Limit nicht umgehen.
  *   2. CF-Connecting-IP zaehlt nur, wenn die Verbindung wirklich von Cloudflare kommt.
- *   3. Die Preise im Vertriebswissen sind die der Website (pricing.ts in Harebdigital).
- *   4. Der Agentur-Chat bekommt den Vertriebsleitfaden und NUR das wirkungslose
- *      Kartenwerkzeug; das Portfolio-Widget bekommt kein Werkzeug.
+ *   3. Ohne Firmenwissen nennt der Chat keine Preise; mit Firmenwissen stehen
+ *      genau die freigegebenen Eintraege drin, interne nicht. Der Urheber steht
+ *      immer drin.
+ *   4. Der Vertriebs-Chat (LUKAS_VERTRIEBS_CHAT_ORIGINS) bekommt den
+ *      Leitfaden und NUR das wirkungslose Kartenwerkzeug; das Widget
+ *      (LUKAS_WIDGET_HOSTS) bekommt kein Werkzeug.
  *   5. Eine Karte wird bereinigt, und Besucher sehen keine internen Fehlertexte.
  */
 import assert from 'node:assert/strict';
@@ -37,18 +40,35 @@ try {
   for (let i = 0; i < 200; i++) limit(req({ 'x-real-ip': `198.51.100.${i % 250}` }), 5, 60_000, 'flut');
   assert.equal(limit(req({ 'x-real-ip': '203.0.113.7' }), 5, 60_000, 'chat') , false, 'flood does not reset other visitors');
 
-  // ── 3: Preise ───────────────────────────────────────────────────────────
+  // ── 3: Firmenwissen statt fester Preise ─────────────────────────────────
   const vOut = join(dir, 'vertrieb.mjs');
-  await build({ entryPoints: ['src/lib/vertrieb.ts'], outfile: vOut, bundle: true, platform: 'node', format: 'esm', logLevel: 'error' });
+  await build({
+    stdin: { contents: "export * from './src/lib/vertrieb.ts'; export { setzeProfilStand } from './src/lib/betreiber.ts'; export { setzeWissen } from './src/lib/profil-stand.ts';", resolveDir: process.cwd(), loader: 'ts' },
+    outfile: vOut, bundle: true, platform: 'node', format: 'esm', logLevel: 'error',
+  });
   const v = await import(pathToFileURL(vOut).href);
-  // Gleiche Zahlen wie Harebdigital/lib/pricing.ts (ONE_PAGER_PRICE, WEBSITE_PRICE, SHOP_PRICE, HOSTING_MONTHLY_PRICE) und Terminwidget aus components/intro-offer.tsx.
-  assert.deepEqual({ ...v.HAREB_PREISE }, { onePager: 490, website: 990, terminwidget: 190, shop: 1490, betreuungMonat: 39.99 });
-  const chat = v.harebChatPrompt();
-  for (const s of ['490 €', '990 €', '190 € einmalig', '1.490 €', '39,99 €', 'drei Monate technische Nachbetreuung', 'Website & Betreuung', 'EINWANDBEHANDLUNG', 'PREISFESTIGKEIT', 'ROTE LINIEN', 'kontaktkarte', 'Rabattbefugnis', 'PERSÖNLICHKEIT IM CHAT', 'THEMENGRENZE', 'Notruf 112'])
+  const leer = v.websiteChatPrompt();
+  assert.ok(leer.includes('noch kein Firmenwissen'), 'without knowledge the chat says so honestly');
+  assert.ok(leer.includes('Issa Hareb') && leer.includes('issahareb.me'), 'creator attribution is always present');
+  for (const preis of ['490 €', '990 €', '1.490 €', '39,99 €', '190 €']) assert.ok(!leer.includes(preis), `no built-in price ${preis}`);
+  v.setzeProfilStand({ name: 'Anna Beispiel', art: 'selbststaendig', firma: 'Beispiel Studio', branche: null, website: 'https://beispiel.de', ort: null, kontaktEmail: null, telefonOeffentlich: '+49 30 123456', ueber: null, eingerichtet: true });
+  const jetzt = new Date().toISOString();
+  const eintrag = (id, titel, inhalt, bereich, oeffentlich) => ({ id, titel, inhalt, bereich, oeffentlich, quelle: 'text', quelleDetail: null, reihenfolge: 0, createdAt: jetzt, updatedAt: jetzt });
+  v.setzeWissen([
+    eintrag(1, 'Website-Paket', 'Website ab 990 €', 'angebot', true),
+    eintrag(2, 'Marge', 'Einkauf 400 €, nie nennen', 'angebot', false),
+    eintrag(3, 'Aussprache', 'Beispiel wie Bei-schpiel', 'telefon', true),
+  ]);
+  const chat = v.websiteChatPrompt();
+  for (const s of ['Website ab 990 €', 'BEISPIEL STUDIO', 'auf beispiel.de', '+49 30 123456', 'EINWANDBEHANDLUNG', 'PREISFESTIGKEIT', 'ROTE LINIEN', 'kontaktkarte', 'PERSÖNLICHKEIT IM CHAT', 'THEMENGRENZE', 'Notruf 112', 'Issa Hareb'])
     assert.ok(chat.includes(s), `chat prompt contains ${s}`);
-  assert.ok(v.TELEFON_VERTRIEB.includes('EINWANDBEHANDLUNG') && v.TELEFON_VERTRIEB.includes('990 €'), 'phone shares the playbook');
-  assert.equal(chat, v.harebChatPrompt(), 'prompt is byte-stable for caching');
-  assert.ok(!v.TELEFON_VERTRIEB.includes('THEMENGRENZE'), 'witty off-topic persona stays in the web chat, not on the phone');
+  assert.ok(!chat.includes('Einkauf 400 €'), 'internal knowledge never reaches visitors');
+  assert.ok(!chat.includes('Bei-schpiel'), 'phone briefings stay on the phone');
+  const tel = v.telefonVertrieb();
+  assert.ok(tel.includes('EINWANDBEHANDLUNG') && tel.includes('Website ab 990 €') && tel.includes('Bei-schpiel'), 'phone shares the playbook and gets its briefing');
+  assert.equal(chat, v.websiteChatPrompt(), 'prompt is byte-stable for caching');
+  assert.ok(!tel.includes('THEMENGRENZE'), 'witty off-topic persona stays in the web chat, not on the phone');
+  assert.ok(!chat.includes('{{BETREIBER'), 'no unresolved placeholders');
 
   // ── 5: Kartenbereinigung ────────────────────────────────────────────────
   const karte = v.bereinigeKontaktkarte({ name: 'Max\nMuster', email: 'nicht-gueltig', telefon: '+49 201 123456', leistung: 'Onlineshop', zusammenfassung: 'Fahrradladen, will online verkaufen, Start im März.', naechster_schritt: 'Angebot', extra: 'x' });
@@ -92,6 +112,8 @@ try {
     }
     return body.stream ? stream() : { choices: [{ message: { content: 'Folgefrage?' } }] };
   };
+  process.env.LUKAS_VERTRIEBS_CHAT_ORIGINS = 'https://agentur.example';
+  process.env.LUKAS_WIDGET_HOSTS = 'portfolio.example';
   const rOut = join(dir, 'public.mjs');
   await build({ entryPoints: ['src/routes/public.ts'], outfile: rOut, bundle: true, platform: 'node', format: 'esm', plugins: [fake], external: ['express', 'drizzle-orm'], logLevel: 'error' });
   const express = (await import('express')).default;
@@ -101,33 +123,33 @@ try {
   const url = `http://127.0.0.1:${server.address().port}/api/public/chat`;
   const post = (origin, ip) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Real-IP': ip }, body: JSON.stringify({ messages: [{ role: 'user', content: 'Ich will einen Shop, schick mir ein Angebot' }] }) }).then(async r => ({ status: r.status, text: await r.text() }));
   try {
-    const hareb = await post('https://hareb.digital', '203.0.113.20');
-    assert.equal(hareb.status, 200);
-    assert.ok(aufrufe[0].messages[0].content.includes('EINWANDBEHANDLUNG'), 'hareb chat gets the sales playbook');
+    const agentur = await post('https://agentur.example', '203.0.113.20');
+    assert.equal(agentur.status, 200);
+    assert.ok(aufrufe[0].messages[0].content.includes('EINWANDBEHANDLUNG'), 'sales chat gets the sales playbook');
     assert.deepEqual(aufrufe[0].tools.map(t => t.function.name), ['kontaktkarte']);
-    assert.equal(aufrufe[0].prompt_cache_key, 'lukas-hareb-chat');
-    assert.ok(hareb.text.includes('"kontaktkarte"') && hareb.text.includes('"email":"a@b.de"'), 'card reaches the widget');
-    assert.ok(hareb.text.includes('prüf sie kurz'), 'card without text gets a sentence');
-    assert.ok(hareb.text.includes('answerComplete'));
+    assert.equal(aufrufe[0].prompt_cache_key, 'lukas-vertriebs-chat');
+    assert.ok(agentur.text.includes('"kontaktkarte"') && agentur.text.includes('"email":"a@b.de"'), 'card reaches the widget');
+    assert.ok(agentur.text.includes('prüf sie kurz'), 'card without text gets a sentence');
+    assert.ok(agentur.text.includes('answerComplete'));
 
     modus = 'text'; aufrufe.length = 0;
-    const portfolio = await post('https://issahareb.me', '203.0.113.21');
+    const portfolio = await post('https://portfolio.example', '203.0.113.21');
     assert.equal(portfolio.status, 200);
     assert.equal(aufrufe[0].tools, undefined, 'portfolio widget has no tools');
     assert.equal(aufrufe[0].messages[0].content, 'PORTFOLIO');
 
     modus = 'ersatz'; aufrufe.length = 0;
-    const ersatz = await post('https://hareb.digital', '203.0.113.22');
+    const ersatz = await post('https://agentur.example', '203.0.113.22');
     assert.ok(ersatz.text.includes('Hallo!'), 'fallback model answers when the primary is unavailable');
     assert.deepEqual(aufrufe.map(a => a.model), ['gpt-4.1-mini', 'gpt-4o-mini']);
 
     modus = 'fehler';
-    const fehler = await post('https://hareb.digital', '203.0.113.23');
+    const fehler = await post('https://agentur.example', '203.0.113.23');
     assert.equal(fehler.text.includes('gpt-geheim') || fehler.text.includes('/v1/internal'), false, 'no internal error text to visitors');
 
     const fremd = await post('https://evil.example', '203.0.113.24');
     assert.equal(fremd.status, 403);
   } finally { server.close(); }
 
-  console.log('PASS Vertrieb: spoof-resistant rate limit, shared prices and playbook, effect-free contact card, tool-free portfolio widget, fallback model, sanitized errors.');
+  console.log('PASS Vertrieb: spoof-resistant rate limit, knowledge-based offer (public only) and playbook, effect-free contact card, tool-free portfolio widget, fallback model, sanitized errors.');
 } finally { await rm(dir, { recursive: true, force: true }); }

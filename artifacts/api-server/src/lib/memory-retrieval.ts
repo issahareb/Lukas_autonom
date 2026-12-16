@@ -20,14 +20,15 @@ import { desc, eq, isNull, ilike, or, inArray } from "drizzle-orm";
 import { formatClaim } from "./memory-writer";
 import { graphTreffer, erinnerungenZuKnoten, episodenZuIds } from "./memory-graph";
 import { logger } from "./logger";
+import { betreiberName } from "./betreiber";
 
 /*
- * Kategorien, deren Inhalt NICHT von Issa und nicht aus Lukas' eigener Arbeit
+ * Kategorien, deren Inhalt NICHT von Betreiber und nicht aus Lukas' eigener Arbeit
  * stammt, sondern von Fremden.
  *
- * Beim Abruf landen Erinnerungen in derselben Liste wie Fakten ueber Issa. Was
+ * Beim Abruf landen Erinnerungen in derselben Liste wie Fakten ueber Betreiber. Was
  * ein unbekannter Agent auf Moltbook behauptet hat, darf dort nicht so
- * aussehen wie etwas, das Issa selbst gesagt hat — sonst ist der Umweg ueber
+ * aussehen wie etwas, das Betreiber selbst gesagt hat — sonst ist der Umweg ueber
  * das Gedaechtnis der bequemste Weg, Lukas langfristig etwas unterzuschieben.
  */
 const FREMDE_HERKUNFT = new Set(["moltbook"]);
@@ -152,7 +153,7 @@ async function archiveCandidates(query: string) {
 /*
  * ALTE ERINNERUNGEN PER STICHWORT.
  *
- * Bewertet wurden nur die neuesten 500 Erinnerungen. Was Issa vor einem Jahr
+ * Bewertet wurden nur die neuesten 500 Erinnerungen. Was Betreiber vor einem Jahr
  * erzaehlt hat, kam nur noch zurueck, wenn der Graph zufaellig einen Einstieg
  * fand — sonst war es praktisch vergessen, obwohl es in der Tabelle stand.
  *
@@ -362,7 +363,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   for (const m of archive) {
     const rel = lexicalRelevance(q, m.content);
     if (rel < 0.18) continue;
-    const speaker = m.role === "assistant" ? "Lukas" : "Issa";
+    const speaker = m.role === "assistant" ? "Lukas" : betreiberName();
     hits.push({
       kind: "conversation",
       id: m.id,

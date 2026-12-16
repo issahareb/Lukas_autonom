@@ -2,7 +2,7 @@
  * Das Skript, das IM Browser-Container laeuft.
  *
  * Es steht hier als String, weil es nicht auf Railway ausgefuehrt wird, sondern
- * per docker exec auf Issas Droplet — dort, wo der Browser installiert ist.
+ * per docker exec auf Betreibers Droplet — dort, wo der Browser installiert ist.
  * Der Umweg ueber eine Datei waere ein zweiter Ort, an dem dasselbe steht.
  *
  * Was es leistet, und warum jedes Stueck davon noetig ist:
@@ -14,7 +14,7 @@
  *    Liste"); ohne Scrollen sieht man die ersten paar Kacheln und denkt, das
  *    sei alles.
  *  - Es folgt einer "Mehr laden"-Schaltflaeche, solange es eine gibt. Das ist
- *    das Blaettern, das Issa meint.
+ *    das Blaettern, das Betreiber meint.
  *  - Es gibt nicht nur Text zurueck, sondern auch Links und Bild-/Video-
  *    Adressen. Bei einer Galerie ist genau das der Inhalt — reiner Text waere
  *    dort fast leer.

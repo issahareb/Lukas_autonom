@@ -621,7 +621,7 @@ if (process.env.ENTERPRISE_PUBLIC_REFERENCES === "true") {
     ) {
       await transaction((c) =>
         putDoc(c, {
-          title: "Hareb Digital | " + name,
+          title: "L.U.K.A.S. Referenz | " + name,
           source,
           content: readFileSync(
             new URL("../../docs/" + name, import.meta.url),

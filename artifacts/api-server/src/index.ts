@@ -25,7 +25,7 @@ import { starteAlarme, stopAlarme } from "./lib/alarm";
 import { startSelbstheilung, stopSelbstheilung } from "./lib/selbstheilung";
 import { startSandboxCleanup, stopSandboxCleanup } from "./lib/code-sandbox";
 import { startConsolidationWorker, stopConsolidationWorker } from "./lib/consolidation-worker";
-import { seedPublicFactsOnce } from "./lib/seed-public-facts";
+import { starteProfilTakt } from "./lib/profil";
 import { richteAbschiedEin } from "./lib/abschied";
 import { logger } from "./lib/logger";
 import { shutdownLiveSessions } from "./lib/ai/live-session";
@@ -49,7 +49,7 @@ if (Number.isNaN(port) || port <= 0) {
  * Startpruefung der Ziel-Ereignisse. Frueher beendete ein Fehlschlag hier den
  * ganzen Prozess — damit waren auch Chat, Telefon und Dashboard weg, nur weil
  * ein Pruefmodell nicht antwortete. Jetzt bleibt nur die selbst gestartete
- * Arbeit aus (fail-closed fuer Autonomie), alles von Issa Angestossene laeuft
+ * Arbeit aus (fail-closed fuer Autonomie), alles von Betreiber Angestossene laeuft
  * weiter, und die Sperre steht sichtbar unter /lukas/notstopp.
  */
 if(process.env.LUKAS_SUPERVISION==="true" && process.env.LUKAS_GOAL_EVENTS_ONLY==="true"){
@@ -68,6 +68,11 @@ await Promise.race([
   new Promise(resolve => setTimeout(resolve, 5000).unref()),
 ]);
 starteNotstoppAbgleich();
+// Profil und Firmenwissen vor dem ersten Gespraech: Prompts setzen den Namen synchron ein.
+await Promise.race([
+  starteProfilTakt().catch(() => logger.warn("Profil beim Start nicht lesbar; Takt laeuft weiter")),
+  new Promise(resolve => setTimeout(resolve, 5000).unref()),
+]);
 // Andere Instanzen: Not-Stopp sofort neu laden, Stopp einer Unterhaltung hier anwenden.
 starteInstanzBus({ notstopp: () => ladeNotstopp(), stopp: (id) => stopConversationWork(id) });
 void markiereVerwaisteAktionen().then(n => { if (n) logger.warn({ anzahl: n }, "Unterbrochene Aktionen als unklar markiert"); })
@@ -110,7 +115,7 @@ const server = app.listen(port, (err) => {
     void import("./lib/browser-service").then(async ({ browserServiceCall }) => {
       const result = await browserServiceCall<{ ok: boolean; status?: number }>("render", { url: "https://example.com", scrolls: 0 });
       logger.info({ ok: result.ok, status: result.status, backend: "railway" }, "Browser-Verbindung ohne VPS geprüft");
-      const search = await browserServiceCall<{ ok: boolean; results?: unknown[] }>("search", { query: "Hareb Digital Webdesign" });
+      const search = await browserServiceCall<{ ok: boolean; results?: unknown[] }>("search", { query: "Wetter heute" });
       logger.info({ ok: search.ok, results: search.results?.length ?? 0, backend: "railway" }, "Browser-Websuche geprüft");
     }).catch(() => logger.warn("Railway-Browserprüfung fehlgeschlagen; kein VPS-Rückfall"));
   }
@@ -177,7 +182,6 @@ const server = app.listen(port, (err) => {
   } else {
     logger.info({ rolle: lukasRolle() }, "Rolle web: keine Hintergrundarbeit in dieser Instanz");
   }
-  seedPublicFactsOnce();
 
   /*
    * Erst jetzt, wo die Taktgeber laufen, ist bekannt, was beim Herunterfahren

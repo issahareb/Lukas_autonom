@@ -1,4 +1,5 @@
 import { lokaleNachricht, merkeFortsetzung } from "./fortsetzung";
+import { filtereAufruf } from "../prompt-filter";
 import { usageBeleg } from "../verbrauch/methodik";
 import { merkeProviderBeleg, hatAufrufMessung, bucheEinzelBeleg, merkeAufrufUsage, merkeToolSchema, messeModellAufruf, hatAktivenAuftrag, mitVerbrauchsAuftrag } from "../verbrauch/auftrag";
 import type OpenAI from "openai";
@@ -566,7 +567,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   /*
    * Was der Aufruf gekostet hat — und zwar sichtbar.
    *
-   * Der Verbrauch wurde bisher NIRGENDS erfasst. Weder Issa noch Lukas konnten
+   * Der Verbrauch wurde bisher NIRGENDS erfasst. Weder Betreiber noch Lukas konnten
    * sehen, wohin die Credits gehen; man merkte es erst an der Rechnung. Genau
    * dieselbe Blindheit wie beim Fehlerprotokoll.
    *
@@ -838,6 +839,9 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
 export async function callLukasModel(input: CallInput): Promise<LukasModelResult> {
   if (!hatAktivenAuftrag()) return mitVerbrauchsAuftrag(input.quelle ?? "sonstige", undefined, () => callLukasModel(input));
   input.signal?.throwIfAborted();
+  // Platzhalter wie {{BETREIBER}} gehen nie offen an einen Anbieter.
+  const gefiltert = filtereAufruf(input.messages, input.tools);
+  input = { ...input, messages: gefiltert.messages, tools: gefiltert.tools };
   const canRetrieve = input.tools?.some(t => t.type === "function" && t.function.name === "lies_ergebnis") ?? false;
   const messages = fitLukasContext(verdichteWerkzeugErgebnisse(input.messages, canRetrieve));
   const clean = messages.map((m: any) =>

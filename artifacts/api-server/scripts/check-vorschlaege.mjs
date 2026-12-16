@@ -5,8 +5,8 @@
  * Der reale Fall: Lukas' Vorschlag #3 wurde gegen einen aelteren Stand
  * geschrieben. Zwischen Vorschlag und Annahme kam eine Zeile in dieselbe Datei.
  * Ein Vorschlag enthaelt den VOLLSTAENDIGEN neuen Dateiinhalt — beim Annehmen
- * war die Zeile weg. Niemand hat es bemerkt, und "Issa hat zugestimmt" war
- * faktisch "Issa hat zugestimmt, dass die Arbeit der letzten Stunde geloescht
+ * war die Zeile weg. Niemand hat es bemerkt, und "Anna hat zugestimmt" war
+ * faktisch "Anna hat zugestimmt, dass die Arbeit der letzten Stunde geloescht
  * wird".
  *
  * Beide Richtungen zaehlen: ein veralteter Vorschlag darf NICHT durchgehen,

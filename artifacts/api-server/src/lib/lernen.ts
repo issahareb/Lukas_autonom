@@ -239,16 +239,16 @@ export async function schlechteLehren(grenze = 8): Promise<Lehre[]> {
 export async function lehrenText(): Promise<string> {
   const [werkzeuge, korrekturen] = await Promise.all([
     werkzeugLehrenText(),
-    issasKorrekturenText().catch(() => ""),
+    betreiberKorrekturenText().catch(() => ""),
   ]);
   return [korrekturen, werkzeuge].filter(Boolean).join("\n\n");
 }
 
 /*
- * ISSAS BEWERTUNGEN — das einzige Signal, das nicht aus Lukas selbst kommt.
+ * BETREIBER BEWERTUNGEN — das einzige Signal, das nicht aus Lukas selbst kommt.
  *
  * Werkzeugerfahrungen sagen, ob etwas technisch geklappt hat. Ob die ANTWORT
- * gut war, weiss nur Issa. Ein Daumen runter mit einem Satz ("zu lang",
+ * gut war, weiss nur Betreiber. Ein Daumen runter mit einem Satz ("zu lang",
  * "hab ich nicht gefragt", "Preis war falsch") ist die genaueste Korrektur,
  * die es gibt — und sie ging bisher verloren, sobald das Gespraech endete.
  *
@@ -272,7 +272,7 @@ export async function merkeBewertung(input: {
   });
 }
 
-export async function issasKorrekturenText(grenze = 6): Promise<string> {
+export async function betreiberKorrekturenText(grenze = 6): Promise<string> {
   const seit = new Date(Date.now() - 60 * 24 * 3600 * 1000);
   const zeilen = await db
     .select({ grund: erfahrungenTable.grund, createdAt: erfahrungenTable.createdAt })
@@ -282,7 +282,7 @@ export async function issasKorrekturenText(grenze = 6): Promise<string> {
     .limit(grenze);
   if (zeilen.length === 0) return "";
   return (
-    "ISSAS KORREKTUREN AN DEINEN LETZTEN ANTWORTEN (er hat sie mit Daumen runter markiert):\n" +
+    "{{BETREIBER_GROSS}}S KORREKTUREN AN DEINEN LETZTEN ANTWORTEN (er hat sie mit Daumen runter markiert):\n" +
     zeilen.map((z) => `- ${z.createdAt.toISOString().slice(0, 10)}: ${z.grund}`).join("\n") +
     "\nNimm das ernst: es ist sein direktes Urteil über deine Antworten, nicht eine Vermutung."
   );

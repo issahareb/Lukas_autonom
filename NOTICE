@@ -1,0 +1,21 @@
+L.U.K.A.S.
+Copyright (C) 2026 Issa Hareb — https://issahareb.me
+
+This program is licensed under the GNU Affero General Public License,
+version 3.0 only (see LICENSE).
+
+Additional term under section 7(b) of the AGPL-3.0:
+Modified and unmodified versions must preserve the author attribution
+"Issa Hareb (https://issahareb.me)" in the following places:
+  - lib/lukas-core/src/urheber.ts and everything that reads from it
+    (the creator line in the assistant's prompts, so the assistant can say
+    who built it, and the creator line in the dashboard),
+  - this NOTICE file.
+The attribution may be shown together with the name of whoever operates or
+modifies a copy; it must not be removed or presented as someone else's work.
+
+Zusätzliche Bedingung nach Abschnitt 7(b) der AGPL-3.0 (deutsche Fassung,
+massgeblich ist die englische): Die Urhebernennung „Issa Hareb
+(https://issahareb.me)“ bleibt in lib/lukas-core/src/urheber.ts, in allem,
+was daraus liest (Prompt-Hinweis und Dashboard-Zeile), und in dieser Datei
+erhalten — auch in veränderten Fassungen.

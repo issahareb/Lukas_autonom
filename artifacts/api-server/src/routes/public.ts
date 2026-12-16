@@ -13,11 +13,11 @@ import { gleicherToken } from "../middlewares/schutz";
 import { recordDebugEvent } from "../lib/debug-log";
 import { createLiveWebRtcSession, closeLiveSession } from "../lib/ai/live-session";
 import { erstelleRateLimiter } from "../lib/client-ip";
-import { harebChatPrompt, KONTAKTKARTE_TOOL, bereinigeKontaktkarte } from "../lib/vertrieb";
+import { websiteChatPrompt, KONTAKTKARTE_TOOL, bereinigeKontaktkarte } from "../lib/vertrieb";
 
 const router = Router();
 
-// Schnelles Modell für den öffentlichen Widget (Portfolio-Besucher erwarten
+// Schnelles Modell für das öffentliche Widget (Besucher erwarten
 // Antworten in Sekundenbruchteilen); per Env auf ein anderes Modell umstellbar.
 /*
  * gpt-4o-mini war die Voreinstellung — ein Modell, das bei einem langen
@@ -26,7 +26,7 @@ const router = Router();
  * ist also im Konto freigeschaltet. Per Env weiter frei waehlbar.
  */
 const PUBLIC_MODEL = process.env.LUKAS_PUBLIC_MODEL?.trim() || "gpt-4.1-mini";
-const HAREB_CHAT_MODEL = process.env.LUKAS_HAREB_CHAT_MODEL?.trim() || PUBLIC_MODEL;
+const VERTRIEBS_CHAT_MODEL = process.env.LUKAS_VERTRIEBS_CHAT_MODEL?.trim() || PUBLIC_MODEL;
 const PUBLIC_FALLBACK_MODEL = process.env.LUKAS_PUBLIC_FALLBACK_MODEL?.trim() || "gpt-4o-mini";
 
 const ELEVENLABS_BASE = "https://api.elevenlabs.io/v1";
@@ -46,11 +46,19 @@ const rateLimit = erstelleRateLimiter();
 // oder böswillige Einbetten des Widgets auf einer fremden Webseite (der
 // Hauptfall, den ein Origin-Check abdecken soll). Zusammen mit dem Rate-Limit
 // oben ergibt das einen sinnvollen Kostenschutz.
-const ALLOWED_WIDGET_HOSTS = ["issahareb.me", "www.issahareb.me", "localhost", "127.0.0.1"];
+// LUKAS_WIDGET_HOSTS: kommagetrennte Hostnamen der eigenen Website(s), auf
+// denen das persoenliche Widget (Text und Sprache) laufen darf.
+const ALLOWED_WIDGET_HOSTS = [
+  ...(process.env.LUKAS_WIDGET_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean),
+  "localhost", "127.0.0.1",
+];
 
-// Die Agentur-Website nutzt nur den Textchat. Sprach-Endpunkte behalten ihre eigene Host-Liste.
-const HAREB_CHAT_ORIGINS = new Set(["https://hareb.digital", "https://www.hareb.digital"]);
-// Prompt des Agentur-Chats: lib/vertrieb.ts (gemeinsam mit dem Telefon).
+// LUKAS_VERTRIEBS_CHAT_ORIGINS: kommagetrennte Origins (https://…) der
+// Firmen-Website mit dem Vertriebs-Textchat. Sprach-Endpunkte behalten ihre
+// eigene Host-Liste. Prompt: lib/vertrieb.ts (gemeinsam mit dem Telefon).
+const VERTRIEBS_CHAT_ORIGINS = new Set(
+  (process.env.LUKAS_VERTRIEBS_CHAT_ORIGINS ?? "").split(",").map((o) => o.trim().replace(/\/$/, "")).filter((o) => /^https:\/\/[a-z0-9.-]+$/i.test(o)),
+);
 
 function isAllowedWidgetOrigin(req: Request): boolean {
   const originHeader = req.headers.origin;
@@ -128,9 +136,9 @@ async function suggestFollowUp(
 // ── PUBLIC CHAT (SSE) ──────────────────────────────────────────────────────
 // Stateless: der Client schickt die bisherige Konversation mit.
 router.post("/public/chat", async (req, res) => {
-  const harebChat = HAREB_CHAT_ORIGINS.has(req.headers.origin ?? "");
+  const vertriebsChat = VERTRIEBS_CHAT_ORIGINS.has(req.headers.origin ?? "");
   try {
-    if (!harebChat && !requireWidgetOrigin(req, res)) return;
+    if (!vertriebsChat && !requireWidgetOrigin(req, res)) return;
     if (!rateLimit(req, 20, 5 * 60 * 1000, "chat")) {
       return void res.status(429).json({ error: "Zu viele Anfragen — kurz warten." });
     }
@@ -158,8 +166,8 @@ router.post("/public/chat", async (req, res) => {
       return void res.status(400).json({ error: "last message must be from user" });
     }
 
-    const systemPrompt = harebChat ? harebChatPrompt() : await buildPublicSystemPrompt();
-    const model = harebChat ? HAREB_CHAT_MODEL : PUBLIC_MODEL;
+    const systemPrompt = vertriebsChat ? websiteChatPrompt() : await buildPublicSystemPrompt();
+    const model = vertriebsChat ? VERTRIEBS_CHAT_MODEL : PUBLIC_MODEL;
     const quelle = "portfolio" as const;
 
     res.setHeader("Content-Type", "text/event-stream");
@@ -180,8 +188,8 @@ router.post("/public/chat", async (req, res) => {
       model: m,
       max_completion_tokens: 400,
       messages: [{ role: "system", content: systemPrompt }, ...convo],
-      ...(harebChat ? { tools: [KONTAKTKARTE_TOOL], tool_choice: "auto" as const, parallel_tool_calls: false } : {}),
-      prompt_cache_key: harebChat ? "lukas-hareb-chat" : "lukas-portfolio-chat",
+      ...(vertriebsChat ? { tools: [KONTAKTKARTE_TOOL], tool_choice: "auto" as const, parallel_tool_calls: false } : {}),
+      prompt_cache_key: vertriebsChat ? "lukas-vertriebs-chat" : "lukas-widget-chat",
       stream: true,
       stream_options: { include_usage: true },
     });
@@ -215,7 +223,7 @@ router.post("/public/chat", async (req, res) => {
 
     // Die Karte hat keine Wirkung auf dem Server — das Widget zeigt sie, der
     // Besucher schickt sie selbst ueber das Kontaktformular der Website ab.
-    if (harebChat && werkzeugName === KONTAKTKARTE_TOOL.function.name) {
+    if (vertriebsChat && werkzeugName === KONTAKTKARTE_TOOL.function.name) {
       let karte = null;
       try { karte = bereinigeKontaktkarte(JSON.parse(werkzeugArgumente || "{}")); } catch { /* ungueltig: keine Karte */ }
       if (karte) {
@@ -229,7 +237,7 @@ router.post("/public/chat", async (req, res) => {
 
     if (full.trim()) {
       res.write(`data: ${JSON.stringify({ answerComplete: true })}\n\n`);
-      if (!harebChat) {
+      if (!vertriebsChat) {
         const suggestion = await suggestFollowUp(convo, full).catch(() => null);
         if (suggestion) res.write(`data: ${JSON.stringify({ suggestion })}\n\n`);
       }
@@ -434,17 +442,17 @@ router.post("/public/realtime-session", (_req, res) => {
 });
 
 // ── ANFRAGEN VON DER WEBSITE ───────────────────────────────────────────────
-// issahareb.me/anfrage schickt das ausgefuellte Formular hierher, und es
+// Die Website des Betreibers (z. B. /anfrage) schickt das ausgefuellte Formular hierher, und es
 // erscheint im Dashboard unter "Meldungen".
 //
 // Warum ueberhaupt hierher und nicht per E-Mail: eine Mail hat keinen Zustand.
 // Sie ist gelesen oder ungelesen, sie geht im Postfach unter, und ob eine
 // Anfrage noch unbeantwortet ist, sieht man ihr nicht an. Eine Meldung ist
-// OFFEN, bis Issa geantwortet hat — genau die Eigenschaft, die eine Anfrage
+// OFFEN, bis Betreiber geantwortet hat — genau die Eigenschaft, die eine Anfrage
 // braucht.
 //
 // Auth: Bearer ANFRAGE_TOKEN. Kein Origin-Check, denn der Aufrufer ist die
-// Server-Route des Portfolios, nicht der Browser des Besuchers — es gibt also
+// Server-Route der Website, nicht der Browser des Besuchers — es gibt also
 // gar keinen Origin. Der Token liegt auf beiden Seiten als Env-Variable und
 // erreicht den Browser nie.
 const PROJEKTARTEN = [
@@ -471,7 +479,7 @@ router.post("/public/anfrage", async (req, res) => {
       return void res.status(401).json({ error: "Unauthorized" });
     }
 
-    // Grosszuegig: das Portfolio drosselt bereits pro Besucher-IP, und die
+    // Grosszuegig: die Website drosselt bereits pro Besucher-IP, und die
     // Anfragen kommen hier alle von derselben Server-Adresse an. Die Grenze
     // faengt nur den Fall ab, dass dort etwas kaputtgeht und im Kreis sendet.
     if (!rateLimit(req, 60, 60 * 60 * 1000, "anfrage")) {

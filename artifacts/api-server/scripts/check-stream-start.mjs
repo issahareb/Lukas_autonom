@@ -1,7 +1,7 @@
 /*
  * Prueft, dass die Chat-Leitung SOFORT offen ist.
  *
- * Anlass: zwischen Issas Anfrage und dem ersten Byte standen fuenf await —
+ * Anlass: zwischen Annas Anfrage und dem ersten Byte standen fuenf await —
  * Nachricht speichern, Anhaenge zuordnen, Systemprompt bauen (holt Erinnerungen
  * aus der Datenbank), Verlauf laden, bei einem Video sogar ffmpeg. Waehrend der
  * ganzen Zeit ging nichts raus: keine Kopfzeilen, kein Lebenszeichen. Der

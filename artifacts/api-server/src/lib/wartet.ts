@@ -1,6 +1,6 @@
 import { meldungIstVeraltet } from "./meldungs-status";
 /*
- * Was gerade auf Issa wartet.
+ * Was gerade auf Betreiber wartet.
  *
  * DER ANLASS: Lukas meldet sich, wenn er allein nicht weiterkommt — und
  * bleibt dann stehen. Die Meldung lag in einem eigenen Tab, die offenen
@@ -62,7 +62,7 @@ export async function wartendes(jetzt = Date.now()): Promise<Wartendes> {
    *
    * "pending" heisst nur, dass niemand entschieden hat — nicht, dass man
    * noch entscheiden KANN. Wer eine abgelaufene Freigabe anbietet, laesst
-   * Issa auf "Erlauben" druecken, zeigt keinen Fehler, und der haelt fuer
+   * Betreiber auf "Erlauben" druecken, zeigt keinen Fehler, und der haelt fuer
    * erledigt, was weiter offen ist. Lukas wartet derweil auf etwas, das
    * niemals kommt.
    *

@@ -26,7 +26,7 @@ import {
 import { logger } from "../lib/logger";
 import { LiveSessionError } from "../lib/ai/live-error";
 import { sendeSms, letzteSms, zugangVorhanden, nimmSmsEntgegen } from "../lib/sms";
-import { meldeDichBeiIssa } from "../lib/melden";
+import { meldeDichBeimBetreiber } from "../lib/melden";
 import { recordDebugEvent } from "../lib/debug-log";
 import { telnyxStatusEingang, aktualisiereAnruf } from "../lib/telefon-status";
 import { telnyxAufnahmeEingang, ladeTelefonAufnahme, TelefonAufnahmeFehler } from "../lib/telefon-aufnahme";
@@ -113,7 +113,7 @@ const LiveIncoming = z.object({
  * Eingehende SMS von ClickSend.
  *
  * Oeffentlich erreichbar wie die anderen Webhooks — und deshalb bewusst
- * WIRKUNGSLOS: die Nachricht wird abgelegt und Issa gemeldet, sie loest kein
+ * WIRKUNGSLOS: die Nachricht wird abgelegt und Betreiber gemeldet, sie loest kein
  * Werkzeug aus und gibt nichts frei. Eine SMS ist nicht authentifiziert, die
  * Absendernummer behauptet das Netz. Wer hier etwas ausloesen koennte, haette
  * einen Weg, Lukas von aussen zu steuern.
@@ -136,12 +136,12 @@ telefonWebhookRouter.post("/sms/eingehend", async (req, res) => {
     const eingang = await nimmSmsEntgegen((req.body ?? {}) as Record<string, unknown>);
     /*
      * `angenommen`, nicht `gespeichert`: ob wir die Nachricht ablegen konnten,
-     * ist unser Problem. Angekommen ist sie so oder so, und Issa soll sie
+     * ist unser Problem. Angekommen ist sie so oder so, und Betreiber soll sie
      * sehen — bei einer Datenbankstoerung erst recht, denn dann ist die
      * Meldung die einzige Spur.
      */
     if (eingang.angenommen && eingang.stufe !== "gesperrt") {
-      await meldeDichBeiIssa({
+      await meldeDichBeimBetreiber({
         betreff: `SMS von ${eingang.nummer}`,
         text: eingang.text,
       }).catch(() => {});
@@ -384,7 +384,7 @@ router.post("/lukas/sms", async (req, res) => {
     const ergebnis = await sendeSms({
       an: String(req.body?.an ?? ""),
       text: String(req.body?.text ?? ""),
-      // Aus dem Dashboard hat Issa selbst getippt — das ist seine eigene
+      // Aus dem Dashboard hat Betreiber selbst getippt — das ist seine eigene
       // Nachricht, keine von Lukas formulierte.
       quelle: "dashboard",
     });

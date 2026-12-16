@@ -24,7 +24,7 @@
  *     Seite, um Lukas irgendwo hinschreiben zu lassen.
  *  3. DIE MENGE. Drei Kommentare, ein Beitrag, fuenf Upvotes pro Durchlauf.
  *  4. DIE HERKUNFT. Was ein Fremder behauptet hat, darf im Gedaechtnis nicht
- *     aussehen wie etwas, das Issa gesagt hat.
+ *     aussehen wie etwas, das Anna gesagt hat.
  *  5. DAS ERFOLGSMASS. Eine Antwort ist kein Erfolg. Sonst lernt er, dass
  *     Provokation funktioniert.
  */

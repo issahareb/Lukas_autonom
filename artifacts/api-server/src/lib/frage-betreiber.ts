@@ -7,12 +7,12 @@ const frageSchema = z.object({
 });
 const schema = z.object({ fragen: z.array(frageSchema).min(1).max(3) });
 /** Ordinary decisions only. Credentials belong in the dedicated access UI. */
-export function frageIssa(input: unknown, conversationId?: number, telefonisch = false): string {
+export function frageBetreiber(input: unknown, conversationId?: number, telefonisch = false): string {
   const parsed = schema.parse(input);
   if (parsed.fragen.some(f => /passw[oö]rt|api[ -]?(?:key|schl[uü]ssel)|zugangscode|private[ -]?key|geheimschl[uü]ssel/i.test(f.frage))) {
     throw new Error('Zugangsdaten nicht im Rückfragefenster anfordern. Nutze den Bereich Zugänge.');
   }
-  if (!Number.isSafeInteger(conversationId) || conversationId! <= 0) throw new Error('Rückfragen benötigen ein privates Gespräch. Im Hintergrund melde_dich_bei_issa verwenden.');
+  if (!Number.isSafeInteger(conversationId) || conversationId! <= 0) throw new Error('Rückfragen benötigen ein privates Gespräch. Im Hintergrund melde_dich_beim_betreiber verwenden.');
   if (telefonisch) return `Frage deinen Gesprächspartner mündlich und warte auf seine Antwort: ${parsed.fragen.map(f => f.frage).join(' ')}. Kein Dashboardfenster am Telefon behaupten.`;
   const result = JSON.stringify({ surface: 'lukas-rueckfrage', id: randomUUID(), conversationId,
     fragen: parsed.fragen, hinweis: 'Das Eingabefenster wird im Dashboard angezeigt. Warte auf die Antwort des Nutzers; keine Annahmen oder Aktionen für die offene Entscheidung.' });
@@ -28,7 +28,7 @@ type ChatNachricht = { role: string; content: string; steps?: unknown };
 export function gespeicherteRueckfrage(message: ChatNachricht, conversationId: number) {
   if (message.role !== 'assistant' || !Array.isArray(message.steps)) return null;
   for (const step of [...message.steps].reverse()) {
-    if (!step?.ok || !['frage_issa', 'mcp_call'].includes(step.tool) || typeof step.result !== 'string' || step.result.length > 4000) continue;
+    if (!step?.ok || !['frage_betreiber', 'mcp_call'].includes(step.tool) || typeof step.result !== 'string' || step.result.length > 4000) continue;
     try {
       const result = JSON.parse(step.result);
       if (result.surface !== 'lukas-rueckfrage' || result.conversationId !== conversationId || typeof result.id !== 'string' || !/^[a-zA-Z0-9-]{1,100}$/.test(result.id)) continue;

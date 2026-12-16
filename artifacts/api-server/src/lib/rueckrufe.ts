@@ -24,7 +24,7 @@ export async function planeRueckruf(input: Record<string, unknown>, ctx: { telef
   const at = rueckrufZeit(input);
   const target = typeof input.nummer === "string" ? input.nummer.trim() : "";
   let id: number;
-  if (!target || /^(mich|mir|ich|issas? nummer)$/i.test(target)) {
+  if (!target || /^(mich|mir|ich|(?:meine|deine|betreiber) nummer)$/i.test(target)) {
     if (!ctx.telefonOwnerContactId) throw new Error("Rückrufziel fehlt. Gespeicherten Kontakt nennen; keine Nummer aus Gesprächsbehauptungen ableiten.");
     id = ctx.telefonOwnerContactId;
   } else {

@@ -13,7 +13,7 @@ import { githubRequest, resolveGithubOwner, ownRepoRef } from "./github";
 import { createProposal } from "./proposals";
 import { MCP_TOOL_PREFIX, activeServers, callMcpTool } from "./mcp";
 import { runSubagent, subagentUebersicht, createSubagent, fixError } from "./subagents";
-import { meldeDichBeiIssa } from "./melden";
+import { meldeDichBeimBetreiber } from "./melden";
 import { starteAnruf } from "./telefon";
 import { telefonStatus } from "./telefon-status";
 import { telefonKontakte } from "./telefon-kontakte";
@@ -206,13 +206,13 @@ async function githubReadPath(repoInput: string, pfade: string[]): Promise<strin
 /*
  * Lukas schlaegt eine Code-Aenderung vor.
  *
- * Bewusst KEIN Branch und KEIN Pull Request. Issa will nicht fuer jede
+ * Bewusst KEIN Branch und KEIN Pull Request. Betreiber will nicht fuer jede
  * Kleinigkeit auf GitHub wechseln — der Vorschlag landet im Dashboard, in
  * verstaendlicher Sprache, und wird dort mit einem Klick angenommen,
  * abgelehnt oder mit Kommentar zurueckgeschickt.
  *
  * Hier wird noch nichts geschrieben: der Vorschlag geht nur in unsere eigene
- * Datenbank. Erst Issas "Annehmen" loest den Commit aus. Deshalb braucht
+ * Datenbank. Erst Betreibers "Annehmen" loest den Commit aus. Deshalb braucht
  * dieser Tool-Aufruf auch keine separate Freigabe — die Entscheidung im
  * Dashboard IST die Freigabe, und zwei Gates hintereinander waeren nur
  * laestig, ohne irgendetwas sicherer zu machen.
@@ -236,10 +236,10 @@ async function proposeCodeChange(
   });
 
   return (
-    `Vorschlag #${proposal.id} liegt jetzt in Issas Dashboard unter "Vorschlaege".\n` +
+    `Vorschlag #${proposal.id} liegt jetzt in {{BETREIBERS}} Dashboard unter "Vorschlaege".\n` +
     `Titel: ${title}\n` +
     `Betroffene Dateien: ${files.map((f) => f.path).join(", ")}\n\n` +
-    `Es wurde noch NICHTS geaendert. Issa kann annehmen, ablehnen oder dir den ` +
+    `Es wurde noch NICHTS geaendert. {{BETREIBER}} kann annehmen, ablehnen oder dir den ` +
     `Vorschlag mit einem Kommentar zurueckschicken. Sag ihm jetzt kurz und ohne ` +
     `Fachbegriffe, was drinsteht und warum — und dann warte auf seine Entscheidung.`
   );
@@ -334,9 +334,9 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
   if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input);
 
   switch (name) {
-    case 'frage_issa': {
-      const { frageIssa } = await import('./frage-issa');
-      return frageIssa(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
+    case 'frage_betreiber': {
+      const { frageBetreiber } = await import('./frage-betreiber');
+      return frageBetreiber(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
     }
     case "lese_website_kennzahlen": {
       const { leseWebsiteKennzahlen } = await import("./website-kennzahlen");
@@ -362,6 +362,33 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       const expression = input.expression;
       if (typeof expression !== "string" || !["neutral", "happy", "sad", "angry", "frustrated", "surprised", "curious", "sleepy", "wink"].includes(expression)) throw new Error("Unbekannter Gesichtsausdruck");
       return JSON.stringify({ ok: true, expression, surface: "lukas-web-chat" });
+    }
+    case "firmenwissen_lesen": {
+      const { wissenJetzt, ladeWissen } = await import("./profil");
+      const alle = wissenJetzt().length ? wissenJetzt() : await ladeWissen();
+      const id = Number(input.id);
+      const suche = typeof input.suche === "string" ? input.suche.trim().toLowerCase() : "";
+      if (Number.isInteger(id) && id > 0) {
+        const e = alle.find((w) => w.id === id);
+        return e ? `#${e.id} [${e.bereich}${e.oeffentlich ? ", öffentlich" : ", intern"}] ${e.titel}\n${e.inhalt}` : `Kein Firmenwissen mit #${id}.`;
+      }
+      const treffer = suche ? alle.filter((w) => (w.titel + " " + w.inhalt).toLowerCase().includes(suche)) : alle;
+      if (!treffer.length) return suche ? `Kein Firmenwissen zu "${suche}".` : "Es ist noch kein Firmenwissen hinterlegt. Dein Betreiber kann es im Dashboard unter Firmenwissen anlegen oder es dir im Chat sagen.";
+      return suche
+        ? treffer.slice(0, 8).map((e) => `#${e.id} [${e.bereich}] ${e.titel}\n${e.inhalt.slice(0, 4000)}`).join("\n\n")
+        : treffer.map((e) => `#${e.id} [${e.bereich}${e.oeffentlich ? "" : ", intern"}] ${e.titel}`).join("\n");
+    }
+    case "firmenwissen_speichern": {
+      const { legeWissenAn, aendereWissen } = await import("./profil");
+      const daten = { titel: String(input.titel ?? ""), inhalt: String(input.inhalt ?? ""), bereich: String(input.bereich ?? "sonstiges"),
+        oeffentlich: input.oeffentlich !== false, quelle: "chat" };
+      const ersetzt = Number(input.ersetzt);
+      if (Number.isInteger(ersetzt) && ersetzt > 0) {
+        const e = await aendereWissen(ersetzt, daten);
+        return e ? `Firmenwissen #${e.id} "${e.titel}" aktualisiert (${e.oeffentlich ? "öffentlich" : "intern"}).` : `Kein Firmenwissen mit #${ersetzt}; nichts geändert.`;
+      }
+      const e = await legeWissenAn(daten);
+      return `Firmenwissen #${e.id} "${e.titel}" gespeichert (${e.bereich}, ${e.oeffentlich ? "öffentlich — gilt ab sofort auch im Website-Chat und am Telefon" : "nur intern"}).`;
     }
     case "save_memory": {
       const [row] = await db
@@ -527,6 +554,8 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
     }
     case "telefon_status":
       return await telefonStatus(input);
+    case "telefon_einrichtung":
+      return (await import("./telefon-einrichtung")).telefonEinrichtungsStand();
     case "telefon_kontakte":
       return await telefonKontakte(typeof input.suche === "string" ? input.suche : "");
     case "github_read_path":
@@ -548,8 +577,8 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
     }
     case "read_diagnostics":
       return await leseDiagnose(typeof input.stunden === "number" ? input.stunden : 24);
-    case "melde_dich_bei_issa":
-      return await meldeDichBeiIssa({
+    case "melde_dich_beim_betreiber":
+      return await meldeDichBeimBetreiber({
         betreff: String(input.betreff ?? ""),
         text: String(input.text ?? ""),
         dringend: input.dringend === true,
@@ -609,14 +638,14 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       return await readEmail(String(input.uid));
     case "email_send": {
       // Die Bestätigungsprüfung liegt jetzt vollständig im Policy-Gate oben:
-      // entweder Issa bestätigt im laufenden Zug ("schick das ab") oder er gibt
+      // entweder Betreiber bestätigt im laufenden Zug ("schick das ab") oder er gibt
       // im Dashboard frei. Die frühere Doppelprüfung an dieser Stelle hat auch
       // nach erteilter Dashboard-Freigabe noch blockiert — zwei Zustimmungen
       // für eine Entscheidung, das war schlicht lästig ohne Sicherheitsgewinn.
       /*
        * Durch die Versandsperre. Eine Mail, die nach einem Netzabbruch ein
        * zweites Mal rausgeht, laesst sich nicht zurueckholen — und der
-       * Empfaenger ist ein Dritter, nicht Issa.
+       * Empfaenger ist ein Dritter, nicht Betreiber.
        */
       const an = String(input.to);
       const betreff = String(input.subject);
@@ -655,7 +684,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
        * Sonst tippt der Browser die geschweiften Klammern woertlich ins
        * Anmeldeformular — das ist ein Fehlversuch, und nach fuenf davon ist
        * das Konto gesperrt. Ein ehrliches "das fehlt" ist billiger als ein
-       * gesperrter Zugang, den Issa dann per Hand aufmachen muss.
+       * gesperrter Zugang, den Betreiber dann per Hand aufmachen muss.
        */
       const gebraucht = [...JSON.stringify(schritte).matchAll(/\{\{([A-Z][A-Z0-9_]*)\}\}/g)].map(
         (m) => m[1],
@@ -668,8 +697,8 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
           (da.length
             ? `Hinterlegt ist dort bisher: ${da.map((f) => `{{${f}}}`).join(", ")}. `
             : `Dort ist bisher nichts hinterlegt. `) +
-          `Issa legt das im Dashboard unter "Zugänge" an — du bekommst die Werte nie zu sehen, ` +
-          `du setzt nur die Platzhalter ein. Sag es ihm über melde_dich_bei_issa, statt hier zu raten.`
+          `{{BETREIBER}} legt das im Dashboard unter "Zugänge" an — du bekommst die Werte nie zu sehen, ` +
+          `du setzt nur die Platzhalter ein. Sag es ihm über melde_dich_beim_betreiber, statt hier zu raten.`
         );
       }
 
@@ -739,7 +768,7 @@ async function runMcpTool(name: string, input: Record<string, unknown>): Promise
   const server = servers.find((s) => s.slug === slug);
   if (!server) {
     throw new Error(
-      `Kein verbundener MCP-Server mit dem Kürzel "${slug}". Er wurde entfernt, ist deaktiviert oder die Anmeldung ist abgelaufen — Issa kann das im Dashboard unter "MCP" prüfen.`,
+      `Kein verbundener MCP-Server mit dem Kürzel "${slug}". Er wurde entfernt, ist deaktiviert oder die Anmeldung ist abgelaufen — {{BETREIBER}} kann das im Dashboard unter "MCP" prüfen.`,
     );
   }
   return await callMcpTool(server.id, tool, input);

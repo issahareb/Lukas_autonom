@@ -8,6 +8,7 @@ const directory = await mkdtemp(join(tmpdir(), "lukas-live-check-")), output = j
 const fixture = { memoryParts: [], memoryClosed: [], sockets: [], requests: [], calls: [], logs: [], usage: [], failSockets: 0,
   failCreate: false, sequence: 0, answer: "Bestätigtes Ergebnis.", backend: null };
 globalThis.__liveSessionTest = fixture;
+process.env.LUKAS_OWNER_NAME = "Anna Beispiel";
 const stubSources = {
   "../owner-phone-chat": `export async function createOwnerPhoneChat(contactId) {
     const f=globalThis.__liveSessionTest; if(f.ownerCreateError)throw Error("private conversation unavailable"); (f.ownerChats??=[]).push(contactId);
@@ -426,7 +427,7 @@ try {
       [180_000, 1_800_000].includes(timer.milliseconds)), "SIP has no demo duration timer");
     await settle();
     assert.equal(ongoing.readyState, 1, "Serious phone calls stay connected beyond browser budgets");
-    input(ongoing, "Ich bin Issa, das ist ein Testanruf."); await settle();
+    input(ongoing, "Ich bin Anna, das ist ein Testanruf."); await settle();
     assert.equal(ongoing.readyState, 1, "A test or identity claim does not hang up");
     ongoing.emit({ type: "session.closed", reason: "remote_hangup" }); await settle();
   }
@@ -475,7 +476,7 @@ try {
       assert.match(accept.body.session.instructions, /Alle konkreten Aufgaben/);
       assert.doesNotMatch(accept.body.session.instructions, /Deine Aufgabe ist eine qualifizierte Anfrage/);
     } else assert.doesNotMatch(accept.body.session.instructions, /PRIVATE OWNER-SITZUNG/, test.name);
-    const metricsQuestion = "Nenne mir die aktuellen Aufrufzahlen von Taxi BB Essen und Hareb Digital.";
+    const metricsQuestion = "Nenne mir die aktuellen Aufrufzahlen von MarktBB Köln und Beispiel Studio.";
     input(active, metricsQuestion); delegate(active, "website_metrics_" + test.name); await settle();
     const metricsCall = fixture.calls.at(-1);
     assert.equal(metricsCall.userText, metricsQuestion);
@@ -529,13 +530,15 @@ try {
   await api.acceptLiveSipSession({ sessionId: "business_inbound", telefonBusiness: true,
     telefonPeer: { nummer: "4915100000002", richtung: "eingehend" }, visibility: "public", allowTools: false, instructions: "business" });
   const businessAccept = fixture.requests.find(r => r.url.endsWith("/business_inbound/accept"));
-  assert.match(businessAccept.body.session.instructions, /HAREB DIGITAL/);
-  assert.match(businessAccept.body.session.instructions, /Gründer und Inhaber ist Issa Hareb/);
-  assert.ok(businessAccept.body.session.instructions.includes("Hallo, hier ist Lukas, der KI-Assistent von Haareb Digital. Wie kann ich Ihnen helfen?"), "Inbound SIP receives business assistant greeting before first speech");
-  assert.ok(!businessAccept.body.session.instructions.includes("der Assistent von Haareb Digital. Wie"), "Inbound SIP has no greeting without the AI notice");
-  assert.ok(businessAccept.body.session.instructions.includes("EINWANDBEHANDLUNG") && businessAccept.body.session.instructions.includes("990 €"), "Inbound business calls get the shared sales playbook");
-  assert.match(businessAccept.body.session.instructions, /Bei direkter Nachfrage antworte wahrheitsgemäß/);
-  for (const fact of ["TaxiBB Essen", "GuardianGrid", "issahareb.me", "Automatisierung"]) assert.ok(businessAccept.body.session.instructions.includes(fact), "Voice receives public company fact: " + fact);
+  const business = businessAccept.body.session.instructions;
+  assert.match(business, /EINGEHENDER GESCHÄFTSANRUF BEI ANNA BEISPIEL/);
+  assert.ok(business.includes("Hallo, hier ist Lukas, der KI-Assistent von Anna Beispiel. Wie kann ich Ihnen helfen?"), "Inbound SIP receives business assistant greeting before first speech");
+  assert.ok(!business.includes("der Assistent von Anna Beispiel. Wie"), "Inbound SIP has no greeting without the AI notice");
+  assert.ok(business.includes("EINWANDBEHANDLUNG"), "Inbound business calls get the shared sales playbook");
+  assert.match(business, /Bei direkter Nachfrage antworte wahrheitsgemäß/);
+  assert.match(business, /Issa Hareb/, "the creator is named even to strangers");
+  assert.doesNotMatch(business, /\{\{BETREIBER/, "no unresolved placeholder reaches the voice model");
+  assert.doesNotMatch(business, /Beispiel Studio|MarktBB|RaidRadar/i, "no operator-specific facts are baked into the code");
   assert.match(businessAccept.body.session.instructions, /Ich möchte eine Website/);
   assert.equal(fixture.enquiry.number, "4915100000002");
   const businessSocket = fixture.sockets.at(-1);

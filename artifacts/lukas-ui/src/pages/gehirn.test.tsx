@@ -14,7 +14,7 @@ vi.mock("@/components/gehirn/szene", () => ({ erschaffeSzene: createScene }));
 import GehirnSeite from "./gehirn";
 
 const knoten = [
-  { id: "a", art: "thema", titel: "TaxiBB Essen" },
+  { id: "a", art: "thema", titel: "Beispiel Studio" },
   { id: "b", art: "erinnerung", titel: "Website planen" },
   { id: "c", art: "aussage", titel: "Domainwissen" },
 ].map((k) => ({
@@ -91,10 +91,10 @@ describe("Gehirnansicht", () => {
     const user = userEvent.setup();
     render(<GehirnSeite />);
     await user.click(
-      await screen.findByRole("button", { name: /TaxiBB Essen/i }),
+      await screen.findByRole("button", { name: /Beispiel Studio/i }),
     );
     await user.click(
-      screen.getByRole("button", { name: /Hineinfliegen: TaxiBB Essen/ }),
+      screen.getByRole("button", { name: /Hineinfliegen: Beispiel Studio/ }),
     );
     expect(scene.eintauchen).toHaveBeenCalledWith("a");
     await user.click(screen.getByRole("button", { name: "Hineinzoomen" }));
@@ -126,13 +126,13 @@ describe("Gehirnansicht", () => {
         headers: { Authorization: "Bearer test-token" },
       }),
     );
-    await user.type(screen.getByRole("searchbox"), "TaxiBB");
+    await user.type(screen.getByRole("searchbox"), "Beispiel");
     const aside = screen.getByRole("complementary");
     await user.click(
-      within(aside).getByRole("button", { name: /TaxiBB Essen/ }),
+      within(aside).getByRole("button", { name: /Beispiel Studio/ }),
     );
     expect(
-      within(aside).getByRole("heading", { name: "TaxiBB Essen" }),
+      within(aside).getByRole("heading", { name: "Beispiel Studio" }),
     ).toBeInTheDocument();
     expect(scene.fokus).toHaveBeenLastCalledWith("a");
     await user.click(
@@ -172,7 +172,7 @@ describe("Gehirnansicht", () => {
   it("zeigt und kopiert lange Inhalte vollständig und erhält die Suche beim Schließen", async () => {
     const user = userEvent.setup();
     const inhalt =
-      "Cully Hill Boys: ".repeat(80) + "Letzter vollständiger Satz.";
+      "Nordwind Crew: ".repeat(80) + "Letzter vollständiger Satz.";
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -184,7 +184,7 @@ describe("Gehirnansicht", () => {
     } as Response);
     const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     render(<GehirnSeite />);
-    await user.type(screen.getByRole("searchbox"), "Cully");
+    await user.type(screen.getByRole("searchbox"), "Nordwind");
     await user.click(
       await screen.findByRole("button", { name: /Website planen/ }),
     );
@@ -194,7 +194,7 @@ describe("Gehirnansicht", () => {
     await user.click(screen.getByRole("button", { name: "Text kopieren" }));
     expect(copy).toHaveBeenCalledWith(inhalt);
     await user.click(screen.getByRole("button", { name: "Auswahl schließen" }));
-    expect(screen.getByRole("searchbox")).toHaveValue("Cully");
+    expect(screen.getByRole("searchbox")).toHaveValue("Nordwind");
     expect(
       await screen.findByRole("button", { name: /Website planen/ }),
     ).toBeInTheDocument();
@@ -204,10 +204,10 @@ describe("Gehirnansicht", () => {
     const user = userEvent.setup();
     render(<GehirnSeite />);
     const ausloeser = await screen.findByRole("button", {
-      name: /TaxiBB Essen/,
+      name: /Beispiel Studio/,
     });
     await user.click(ausloeser);
-    const dialog = await screen.findByRole("dialog", { name: "TaxiBB Essen" });
+    const dialog = await screen.findByRole("dialog", { name: "Beispiel Studio" });
     await user.click(
       within(dialog).getByRole("button", { name: /Verbindungen 1/ }),
     );
@@ -221,7 +221,7 @@ describe("Gehirnansicht", () => {
       screen.getByRole("button", { name: "Zum vorherigen Eintrag" }),
     );
     expect(
-      screen.getByRole("dialog", { name: "TaxiBB Essen" }),
+      screen.getByRole("dialog", { name: "Beispiel Studio" }),
     ).toBeInTheDocument();
     await user.click(
       screen.getByRole("button", { name: "Zur Gedächtniskarte" }),
@@ -231,7 +231,7 @@ describe("Gehirnansicht", () => {
     );
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: /TaxiBB Essen/ }),
+        screen.getByRole("button", { name: /Beispiel Studio/ }),
       ).toHaveFocus(),
     );
     expect(scene.fokus).toHaveBeenLastCalledWith(null);
@@ -257,7 +257,7 @@ describe("Gehirnansicht", () => {
           ok: true,
           headers: new Headers({
             "content-type": "application/pdf",
-            "content-disposition": 'attachment; filename="lukas-taxibb.pdf"',
+            "content-disposition": 'attachment; filename="lukas-beispiel.pdf"',
           }),
           blob: async () =>
             new Blob(["%PDF-1.4 test"], { type: "application/pdf" }),
@@ -269,7 +269,7 @@ describe("Gehirnansicht", () => {
     const user = userEvent.setup();
     render(<GehirnSeite />);
     await user.click(
-      await screen.findByRole("button", { name: /TaxiBB Essen/i }),
+      await screen.findByRole("button", { name: /Beispiel Studio/i }),
     );
     await user.click(
       screen.getByRole("button", { name: "Als PDF herunterladen" }),
@@ -296,7 +296,7 @@ describe("Gehirnansicht", () => {
     );
     const list = screen.getByRole("region", { name: "Gedächtniskarte" });
     expect(
-      within(list).getByRole("button", { name: /TaxiBB Essen/ }),
+      within(list).getByRole("button", { name: /Beispiel Studio/ }),
     ).toBeInTheDocument();
     unmount();
     expect(workers.every((w) => w.terminate.mock.calls.length > 0)).toBe(true);

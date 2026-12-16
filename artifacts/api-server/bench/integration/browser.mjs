@@ -44,7 +44,7 @@ document.getElementById('zeigen').onclick = () => { document.querySelector('[nam
 document.getElementById('f').onsubmit = (e) => {
   e.preventDefault();
   const p = e.target.passwort.value;
-  if (p === 'richtig-geheim') { document.getElementById('willkommen').textContent = 'Willkommen zurück, Issa'; document.getElementById('f').remove(); }
+  if (p === 'richtig-geheim') { document.getElementById('willkommen').textContent = 'Willkommen zurück, Anna'; document.getElementById('f').remove(); }
   else { document.getElementById('fehler').textContent = 'Passwort falsch'; }
 };
 </script></body></html>`;
@@ -74,7 +74,7 @@ async function fuehreAus(skriptDatei, profil, planDatei) {
       env: {
         ...process.env,
         NODE_PATH: new URL("../../node_modules", import.meta.url).pathname,
-        LUKAS_WEB_BENUTZER: "issa@example.com",
+        LUKAS_WEB_BENUTZER: "anna@example.com",
         LUKAS_WEB_PASSWORT: "richtig-geheim",
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -144,7 +144,7 @@ const dir = mkdtempSync(new URL("../../.browser-bench-", import.meta.url).pathna
   p("browser:banner-weg", "der Cookie-Banner wird weggeklickt und blockiert nichts mehr",
     (ergebnis?.schritte ?? []).filter((s) => s.ok).length >= 4);
   p("browser:platzhalter-ersetzt", "die Platzhalter wurden IM Browser durch die echten Werte ersetzt",
-    /Willkommen zurück, Issa/.test(ergebnis?.text ?? ""));
+    /Willkommen zurück, Anna/.test(ergebnis?.text ?? ""));
   p("browser:passwort-nicht-im-bericht", "das Passwort steht in keinem Schrittbericht",
     !JSON.stringify(ergebnis?.schritte ?? []).includes("richtig-geheim"));
   p("browser:passwort-nirgends", "und auch sonst nirgends in der Antwort — Text, Felder, Schritte",

@@ -1,10 +1,27 @@
-/** Reviewed project identities. Add aliases here only with evidence; never
- * infer an identity from fuzzy similarity (TaxiBot is not TaxiBB). */
-export const PROJEKTE = [{
-  id: "taxibb", titel: "TaxiBB Essen", domain: "taxibbessen.de", repository: "issahareb/Taxibbessen",
-  aliases: ["taxibb", "taxi bb", "taxibb essen", "taxi bb essen", "taxibbessen", "taxibbessen.de",
-    "www.taxibbessen.de", "issahareb/Taxibbessen", "github.com/issahareb/Taxibbessen", "project:taxibb"],
-}];
+/** Reviewed project identities. Add aliases only with evidence; never
+ * infer an identity from fuzzy similarity ("Shopbot" is not "Shop B").
+ *
+ * Konfiguration statt Code: LUKAS_PROJEKTE ist ein JSON-Array mit
+ * { id, titel, domain, repository, aliases[] } je Projekt des Betreibers.
+ * Ohne Variable kennt Lukas keine festen Projektidentitaeten. */
+type Projekt = { id: string; titel: string; domain: string; repository: string; aliases: string[] };
+function ladeProjekte(): Projekt[] {
+  try {
+    const roh = JSON.parse(process.env.LUKAS_PROJEKTE?.trim() || "[]") as unknown;
+    if (!Array.isArray(roh)) return [];
+    return roh.flatMap((p) => {
+      const o = p as Record<string, unknown>;
+      const str = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 200) : "");
+      const id = str(o.id).toLowerCase().replace(/[^a-z0-9_-]/g, "");
+      if (!id) return [];
+      const aliases = Array.isArray(o.aliases) ? o.aliases.map(str).filter(Boolean).slice(0, 40) : [];
+      return [{ id, titel: str(o.titel) || id, domain: str(o.domain).toLowerCase(), repository: str(o.repository), aliases: [...new Set([id, "project:" + id, ...aliases])] }];
+    }).slice(0, 50);
+  } catch {
+    return [];
+  }
+}
+export const PROJEKTE: Projekt[] = ladeProjekte();
 const basis = (s: string) => s.normalize("NFKC").toLowerCase().trim()
   .replace(/^https?:\/\//, "").replace(/\/$/, "").replace(/[ _-]+/g, " ");
 export function projektFuerAlias(s: string) {

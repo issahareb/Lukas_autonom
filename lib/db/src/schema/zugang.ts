@@ -5,7 +5,7 @@ import { pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-co
  *
  * Vorher gab es das nur als Umgebungsvariablen: LUKAS_WEB_<SITZUNG>_USER und
  * _PASS. Das funktionierte, war aber praktisch unbenutzbar — fuer jede neue
- * Seite musste Issa in die Plattform, zwei Variablen anlegen und neu
+ * Seite musste Betreiber in die Plattform, zwei Variablen anlegen und neu
  * deployen. Bei einer Anmeldung, die man einmal im Monat braucht, macht das
  * niemand; man tippt sie stattdessen irgendwo hin, wo sie nicht hingehoert.
  *
@@ -25,7 +25,7 @@ import { pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-co
  *
  *  3. BELIEBIGE FELDER, nicht nur Benutzer und Passwort. Der Platzhalter im
  *     Schrittplan heisst {{<FELD>}} — also funktioniert dasselbe Verfahren
- *     fuer eine PIN, einen API-Schluessel, eine Kundennummer. Das war Issas
+ *     fuer eine PIN, einen API-Schluessel, eine Kundennummer. Das war Betreibers
  *     eigentliche Bitte: ein Prinzip, das ueberall gilt, nicht eine Loesung
  *     fuer Higgsfield.
  *
@@ -44,7 +44,7 @@ export const zugaenge = pgTable(
     feld: text("feld").notNull(),
     /** iv:authTag:ciphertext, alles base64url. Nie der Klartext. */
     geheim: text("geheim").notNull(),
-    /** Wofür das gut ist — für Issa, nicht für Lukas. Nie das Geheimnis selbst. */
+    /** Wofür das gut ist — für Betreiber, nicht für Lukas. Nie das Geheimnis selbst. */
     notiz: text("notiz").notNull().default(""),
     /*
      * Wann zuletzt eingesetzt. Das ist die einzige Spur, die es gibt, und sie

@@ -74,7 +74,7 @@ export async function runLukasTurn(opts: {
   /** Stop future model/tool work when the caller leaves or the task expires. */
   signal?: AbortSignal;
   /*
-   * Fertiger System-Prompt statt Issas privatem. Wird fuer Gespraeche mit
+   * Fertiger System-Prompt statt Betreibers privatem. Wird fuer Gespraeche mit
    * Fremden benutzt (WhatsApp von einer unbekannten Nummer): dann darf NICHTS
    * Privates in den Kontext, also auch nicht ueber buildSystemPrompt().
    */
@@ -448,7 +448,7 @@ export async function runLukasTurn(opts: {
       /*
        * Und ins Fehlerprotokoll, nicht nur ins Log.
        *
-       * Vorher landete das ausschliesslich in Railways Logansicht. Weder Issa
+       * Vorher landete das ausschliesslich in Railways Logansicht. Weder Betreiber
        * noch Lukas konnten je sehen, dass eine Antwort ausgefallen ist —
        * read_diagnostics zeigte nichts, die Selbstheilung sah nichts. Genau
        * die Blindheit, gegen die das Protokoll angetreten ist.
@@ -462,7 +462,7 @@ export async function runLukasTurn(opts: {
    * SCHWEIGEN IST KEINE ANTWORT.
    *
    * Hier stand `return ""`. Damit kam im Chat nichts an — kein Text, keine
-   * Fehlermeldung, nichts. Issa konnte nicht unterscheiden, ob Lukas noch
+   * Fehlermeldung, nichts. Betreiber konnte nicht unterscheiden, ob Lukas noch
    * arbeitet, abgestuerzt ist oder ihn einfach ignoriert. Das ist die
    * schlimmste Antwort von allen, denn sie sieht aus wie Absicht.
    *
@@ -472,7 +472,7 @@ export async function runLukasTurn(opts: {
    *
    * Jetzt entsteht stattdessen ein Satz aus dem, was wir sicher wissen: was er
    * getan hat, warum er aufgehoert hat, woran es lag. Das ist keine schoene
-   * Antwort, aber eine ehrliche — und sie sagt Issa, ob er noch einmal fragen
+   * Antwort, aber eine ehrliche — und sie sagt Betreiber, ob er noch einmal fragen
    * soll oder etwas kaputt ist.
    */
   if (!draft) {

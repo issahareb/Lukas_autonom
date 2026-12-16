@@ -32,7 +32,7 @@ import { stoppWuensche, laufendeZuege, stopConversationWork } from "../lib/chat-
 import { sendeEreignis } from "../lib/instanz-bus";
 import { toolStep } from "../lib/tool-step";
 
-import { mitRueckfrageKontext, rueckfrageRoutingText } from "../lib/frage-issa";
+import { mitRueckfrageKontext, rueckfrageRoutingText } from "../lib/frage-betreiber";
 
 const router = Router();
 
@@ -71,13 +71,13 @@ router.post("/anthropic/conversations/:id/stop", (req, res) => {
   stopConversationWork(id);
   // Laeuft der Zug auf einer anderen Instanz, muss der Stopp auch dort ankommen.
   void sendeEreignis({ art: "stopp", conversationId: id });
-  logger.info({ conversationId: id }, "Stopp von Issa");
+  logger.info({ conversationId: id }, "Stopp vom Betreiber");
   res.json({ ok: true });
 });
 
 
 /*
- * Ein Arbeitsschritt, wie ihn Issa sehen soll.
+ * Ein Arbeitsschritt, wie ihn Betreiber sehen soll.
  *
  * Bisher lief im Chat nur "[⚙ execute_command]" durch — der Name des
  * Werkzeugs und sonst nichts. Welchen Befehl Lukas abgesetzt hat, was er einen
@@ -166,9 +166,9 @@ router.delete("/anthropic/conversations/:id", async (req, res) => {
 });
 
 /*
- * Issas Daumen an einer Antwort. Nur an Lukas' eigenen Antworten in dieser
+ * Betreibers Daumen an einer Antwort. Nur an Lukas' eigenen Antworten in dieser
  * Unterhaltung; die Notiz bei "runter" landet als Korrektur im Prompt
- * (lib/lernen.ts, issasKorrekturenText).
+ * (lib/lernen.ts, betreiberKorrekturenText).
  */
 router.post("/anthropic/conversations/:id/messages/:messageId/feedback", async (req, res) => {
   try {
@@ -256,7 +256,7 @@ async function buildAttachmentParts(
           text:
             `[Video "${row.filename}" (${Math.round(row.sizeBytes / 1024)} KB) wurde angehängt, ` +
             `aber die Einzelbild-Extraktion ist fehlgeschlagen. Grund: ${extracted.reason} ` +
-            `Du kannst das Video nicht auswerten — nenne Issa genau diesen Grund, erfinde ` +
+            `Du kannst das Video nicht auswerten — nenne {{BETREIBER}} genau diesen Grund, erfinde ` +
             `keinen Inhalt und spekuliere nicht über Dateipfade oder Berechtigungen. ` +
             `Das ist ein Serverproblem, kein Problem mit seiner Datei.]`,
         });
@@ -403,11 +403,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     /*
      * Abbruch und Verbindungsverlust sind NICHT dasselbe.
      *
-     *   gestoppt        Issa hat den Knopf gedrueckt (eigene Route oben).
+     *   gestoppt        Betreiber hat den Knopf gedrueckt (eigene Route oben).
      *                   -> Arbeit beenden.
      *   verbindungWeg   Die Leitung ist tot — Funkloch, Bildschirm zu, Deploy.
      *                   -> NICHT aufhoeren. Zu Ende arbeiten und die Antwort
-     *                      speichern; Issa sieht sie beim naechsten Laden.
+     *                      speichern; Betreiber sieht sie beim naechsten Laden.
      *                      Nur das Schreiben in die tote Leitung entfaellt.
      */
     let verbindungWeg = false;
@@ -433,7 +433,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
      */
     let nochAmArbeiten = true;
     // Wird wahr, sobald ein Werkzeug ein Bild geliefert hat — ab dann muss der
-    // Router ein Modell mit Augen waehlen, auch wenn Issa selbst nichts
+    // Router ein Modell mit Augen waehlen, auch wenn Betreiber selbst nichts
     // angehaengt hat.
     let bilderGesehen = false;
     const schleife = new Arbeitsschleife();
@@ -647,7 +647,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
           steps: schritte.length ? schritte : null,
         });
       }
-      logger.info({ conversationId: convId, usedTools }, "Chat von Issa gestoppt");
+      logger.info({ conversationId: convId, usedTools }, "Chat vom Betreiber gestoppt");
       if (!res.writableEnded) res.end();
       return;
     }

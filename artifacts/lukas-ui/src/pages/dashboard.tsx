@@ -22,6 +22,7 @@ import { motion, type Variants } from "framer-motion";
 import { Zahl, kurz } from "@/components/zahl";
 import { Verlaufslinie } from "@/components/verlaufslinie";
 import { useTelefonStand, useVerbrauchStand, useWebsiteStand } from "@/hooks/use-cockpit";
+import { useEinrichtung } from "@/components/einrichtungs-gate";
 import { offenGesamt, useWartet } from "@/hooks/use-wartet";
 import { morphQuelle } from "@/lib/uebergang";
 import { LukasAvatar, type LukasMood } from "@/components/lukas-avatar";
@@ -73,11 +74,12 @@ function HomeCharacter({ mood }: { mood: LukasMood }) {
   return <LukasAvatar mood={mood} expression={mood === "idle" ? idleFaces[frame].expression : mood === "speaking" ? "neutral" : "curious"} />;
 }
 
-function gruss(jetzt = new Date()) {
+function gruss(name: string | null | undefined, jetzt = new Date()) {
   const stunde = Number(jetzt.toLocaleString("de-DE", { hour: "numeric", hour12: false, timeZone: "Europe/Berlin" }));
   const tageszeit = stunde < 5 ? "Gute Nacht" : stunde < 11 ? "Guten Morgen" : stunde < 18 ? "Guten Tag" : "Guten Abend";
   const datum = jetzt.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" });
-  return `${tageszeit}, Issa · ${datum}`;
+  const vorname = name?.trim().split(/\s+/)[0];
+  return `${tageszeit}${vorname ? `, ${vorname}` : ""} · ${datum}`;
 }
 
 /* Die Kacheln erscheinen nacheinander — einmal, beim Öffnen. */
@@ -96,6 +98,7 @@ export default function Dashboard() {
   const { data, isError, refetch } = useGetLukasDashboard();
   const telefon = useTelefonStand();
   const website = useWebsiteStand();
+  const einrichtung = useEinrichtung();
   const verbrauch = useVerbrauchStand();
   const wartet = useWartet();
   const offen = offenGesamt(wartet);
@@ -148,7 +151,7 @@ export default function Dashboard() {
       <section className={"cockpit-kopf home-conversation " + (sprache.aktiv ? "is-active" : "")} aria-label="Mit Lukas sprechen oder schreiben">
         <div className="home-character" role="img" aria-label={mood === "speaking" ? "Lukas spricht" : mood === "listening" ? "Lukas hört zu" : mood === "thinking" ? "Lukas verbindet" : "Lukas wartet"}><HomeCharacter mood={mood} /></div>
         <div className="cockpit-kopf-text">
-          <p className="cockpit-gruss">{gruss()}</p>
+          <p className="cockpit-gruss">{gruss(einrichtung.stand?.profil?.name)}</p>
           <h1>{sprache.aktiv ? "Ich bin ganz Ohr." : <>Was bewegen wir heute<span>?</span></>}</h1>
           <p className="home-voice-state" aria-live="polite">{sprachText}{zuletztAktiv && !sprache.aktiv ? ` · zuletzt aktiv ${zuletztAktiv}` : ""}</p>
         </div>
@@ -242,12 +245,12 @@ export default function Dashboard() {
         <motion.button variants={kachel} type="button" className="kachel kachel--zahl" onClick={oeffne("/kennzahlen")}>
           <span className="kachel-kopf">
             <span className="kachel-symbol"><Globe size={18} aria-hidden="true" /></span>
-            <span className="kachel-titel">hareb.digital</span>
+            <span className="kachel-titel">{website?.domain ?? "Website"}</span>
             {website && website.aktiv > 0 && <span className="kachel-live"><i aria-hidden="true" />live</span>}
             <ArrowUpRight size={17} aria-hidden="true" className="kachel-pfeil" />
           </span>
           <span className="kachel-wert">{website ? <Zahl wert={website.aktiv} /> : "–"}</span>
-          <span className="kachel-text">{website ? `gerade auf der Seite · ${website.besuche.toLocaleString("de-DE")} Besuche in 7 Tagen` : "Besucherzahlen nicht erreichbar"}</span>
+          <span className="kachel-text">{website ? `gerade auf der Seite · ${website.besuche.toLocaleString("de-DE")} Besuche in 7 Tagen` : "Noch keine Website verbunden"}</span>
         </motion.button>
 
         <motion.button variants={kachel} type="button" className="kachel kachel--zahl" onClick={oeffne("/kennzahlen")}>

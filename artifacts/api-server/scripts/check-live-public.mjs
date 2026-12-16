@@ -27,10 +27,12 @@ writeFileSync(fixture, [
  'export const logger = { info() {}, warn() {}, error() {} };',
  'export const gleicherToken = () => false; export function recordDebugEvent() {}',
  'export const erstelleRateLimiter = () => { const m = new Map(); return (req, limit, _w, bereich) => { const k = bereich + req.ip, n = (m.get(k) ?? 0) + 1; m.set(k, n); return n <= limit; }; };',
- 'export const harebChatPrompt = () => "HAREB_SALES KI-Telefonassistenz"; export const KONTAKTKARTE_TOOL = { type: "function", function: { name: "kontaktkarte" } }; export const bereinigeKontaktkarte = () => null;',
+ 'export const websiteChatPrompt = () => "VERTRIEB_SALES KI-Telefonassistenz"; export const KONTAKTKARTE_TOOL = { type: "function", function: { name: "kontaktkarte" } }; export const bereinigeKontaktkarte = () => null;',
  'export async function createLiveWebRtcSession(options) { state.calls.push(options); if (state.fail) throw new Error("PRIVATE_UPSTREAM_SECRET"); return state.session; }',
  'export async function closeLiveSession(sessionId, closeToken) { state.closes.push({ sessionId, closeToken }); return sessionId === state.session.sessionId && closeToken === state.session.closeToken; }',
 ].join("\n"));
+process.env.LUKAS_VERTRIEBS_CHAT_ORIGINS = "https://agentur.example,https://www.agentur.example";
+process.env.LUKAS_WIDGET_HOSTS = "portfolio.example";
 try {
   await build({ entryPoints: ["src/routes/public.ts"], bundle: true, format: "esm", platform: "node", outfile: output,
     plugins: [{ name: "public-live-fixtures", setup(b) {
@@ -42,7 +44,7 @@ try {
   async function invoke(path, options = {}) {
     const handler = state.handlers.get(path); assert.ok(handler, "Route registered: " + path);
     const req = { body: options.body ?? {}, params: options.params ?? {},
-      ip: options.ip ?? ("test-" + ++sequence), headers: options.headers ?? { origin: "https://issahareb.me" } };
+      ip: options.ip ?? ("test-" + ++sequence), headers: options.headers ?? { origin: "https://portfolio.example" } };
     const res = { statusCode: 200, headers: {}, headersSent: false, events: [], destroyed: !!options.destroyed,
       flushHeaders() { this.headersSent = true; },
       write(event) { this.events.push(event); },
@@ -55,15 +57,15 @@ try {
     await handler(req, res); return res;
   }
   const chatBody = { messages: [{ role: "user", content: "Wie funktioniert KI-Telefonie?" }] };
-  for (const host of ["hareb.digital", "www.hareb.digital"]) {
+  for (const host of ["agentur.example", "www.agentur.example"]) {
     const headers = { origin: "https://" + host };
     const chat = await invoke("/public/chat", { headers, body: chatBody });
-    check(chat.events.some(event => event.includes("answerComplete")), "Hareb chat returns a completed SSE answer");
+    check(chat.events.some(event => event.includes("answerComplete")), "Sales chat returns a completed SSE answer");
     check(state.chatCalls.at(-1).messages[0].content.includes("KI-Telefonassistenz"), "Agency context covers phone assistance");
-    check((await invoke("/public/live-session", { headers })).statusCode === 403, "Hareb origin only gains text chat access");
+    check((await invoke("/public/live-session", { headers })).statusCode === 403, "Sales origin only gains text chat access");
   }
   check(state.promptCalls === 0 && state.chatCalls.length === 2, "Agency chat uses no portfolio context or follow-up call");
-  const unrelated = await invoke("/public/chat", { headers: { origin: "https://hareb.digital.example.com" }, body: chatBody });
+  const unrelated = await invoke("/public/chat", { headers: { origin: "https://agentur.example.evil.com" }, body: chatBody });
   check(unrelated.statusCode === 403 && state.chatCalls.length === 2, "Unrelated origins cannot select agency chat");
   const portfolio = await invoke("/public/chat", { body: chatBody });
   check(state.promptCalls === 1 && portfolio.events.some(event => event.includes("suggestion")), "Portfolio prompt and follow-up are retained");

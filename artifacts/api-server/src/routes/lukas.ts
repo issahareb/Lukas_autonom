@@ -388,7 +388,7 @@ router.get("/lukas/debug-log", async (req, res) => {
 });
 
 /*
- * Was auf Issa wartet — für die Startseite.
+ * Was auf Betreiber wartet — für die Startseite.
  *
  * DER ANLASS: Lukas meldet sich, wenn er allein nicht weiterkommt, und bleibt
  * dann stehen. Diese Meldung lag in einem eigenen Tab, die offenen Freigaben
@@ -404,7 +404,7 @@ router.get("/lukas/debug-log", async (req, res) => {
  * ABGELAUFENE FREIGABEN WERDEN HIER AUSSORTIERT, nicht erst in der Ansicht.
  * Der Server weiß, wann eine abgelaufen ist; wer das der Oberfläche
  * überlässt, hat dieselbe Regel an zwei Stellen und irgendwann in einer davon
- * falsch. Was hier herauskommt, ist ausnahmslos etwas, das Issa jetzt
+ * falsch. Was hier herauskommt, ist ausnahmslos etwas, das Betreiber jetzt
  * entscheiden KANN — sonst drückt er auf "Erlauben", sieht keinen Fehler und
  * hält für erledigt, was weiter offen ist.
  */
@@ -512,10 +512,10 @@ router.get("/lukas/kennzahlen", async (_req, res) => {
 });
 
 /*
- * Meldungen: was Lukas von Issa braucht.
+ * Meldungen: was Lukas von Betreiber braucht.
  *
  * Bewusst eine eigene Liste und kein Chat-Verlauf — eine Meldung hat einen
- * Zustand. Sie ist offen, bis Issa geantwortet hat, und genau das soll man
+ * Zustand. Sie ist offen, bis Betreiber geantwortet hat, und genau das soll man
  * sehen koennen, ohne zu suchen.
  */
 router.get("/lukas/meldungen", async (_req, res) => {
@@ -575,7 +575,7 @@ router.post("/lukas/meldungen/:id/antwort", async (req, res) => {
  * Zwei Ausgaenge auf dieselbe Momentaufnahme — der Graph als JSON fuer die
  * Ansicht im Dashboard, und derselbe Graph als Obsidian-Vault zum Mitnehmen.
  * Auf Railway liegt der Vault sonst in einem Container, der beim naechsten
- * Deploy weg ist; als ZIP ist er eine Datei, die Issa behalten kann.
+ * Deploy weg ist; als ZIP ist er eine Datei, die Betreiber behalten kann.
  */
 router.get("/lukas/gehirn", async (_req, res) => {
   try {

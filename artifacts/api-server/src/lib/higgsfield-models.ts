@@ -8,7 +8,7 @@
  * Pfade sind darin schlicht unbekannt, weshalb jede Generierung ueber MCP an
  * einem Modellnamen scheiterte, den es nicht gibt.
  *
- * Zweiter Punkt, den Issa angesprochen hat: Seedance 2.5. Das ist im Katalog
+ * Zweiter Punkt, den Betreiber angesprochen hat: Seedance 2.5. Das ist im Katalog
  * das Standardmodell fuer Text-zu-Video — Lukas konnte es bisher gar nicht
  * waehlen, weil es in seiner Liste nicht vorkam.
  *

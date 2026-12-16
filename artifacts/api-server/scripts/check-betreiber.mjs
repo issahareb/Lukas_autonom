@@ -1,10 +1,9 @@
 /*
- * Betreibername in den Prompts (LUKAS_OWNER_NAME):
- *   - ohne Angabe: Prompts Zeichen fuer Zeichen unveraendert (Prompt-Cache)
- *   - mit Namen: kein "Issa" mehr im Anzeigetext, Genitiv korrekt,
- *     Werkzeugnamen (melde_dich_bei_issa) unveraendert, Abschnittsanker
- *     der Prompt-Auswahl finden weiter ihren Abschnitt
- *   - ungueltige Namen fallen auf den Standard zurueck
+ * Betreibername in den Prompts:
+ *   - im Code steht kein Name, nur {{BETREIBER}}, {{BETREIBERS}}, {{BETREIBER_GROSS}}
+ *   - ohne Profil und ohne LUKAS_OWNER_NAME: neutral "Betreiber"
+ *   - mit Namen: Vorname, Genitiv korrekt, Werkzeugnamen bleiben, Profil schlaegt env
+ *   - ungueltige Namen fallen auf neutral zurueck
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -25,30 +24,40 @@ await build({ entryPoints: [eintrag], bundle: true, format: "esm", platform: "no
 try {
   delete process.env.LUKAS_OWNER_NAME;
   const std = await import(`file://${out}?standard`);
-  assert.equal(std.betreiberName(), "Issa");
-  const probe = "Issa und Issas Droplet, OWNER: ISSA, melde_dich_bei_issa";
-  assert.equal(std.mitBetreiber(probe), probe, "ohne LUKAS_OWNER_NAME unveraendert");
-  assert.match(std.LUKAS_SOUL, /## OWNER: ISSA/);
-  assert.match(std.LUKAS_SOUL, /Issas Code/);
-
-  process.env.LUKAS_OWNER_NAME = "Max";
-  const max = await import(`file://${out}?max`);
-  assert.equal(max.mitBetreiber(probe), "Max und Max' Droplet, OWNER: MAX, melde_dich_bei_issa");
-  for (const [name, text] of [["LUKAS_SOUL", max.LUKAS_SOUL], ["LUKAS_SYSTEM_PROMPT", max.LUKAS_SYSTEM_PROMPT]]) {
-    assert.doesNotMatch(text, /\bIssas?\b|\bISSAS?\b/, `${name} enthaelt noch den Standardnamen`);
-    assert.match(text, /\bMax\b/);
+  assert.equal(std.betreiberName(), "Betreiber");
+  const probe = "{{BETREIBER}} und {{BETREIBERS}} Droplet, OWNER: {{BETREIBER_GROSS}}, melde_dich_beim_betreiber";
+  assert.equal(std.mitBetreiber(probe), "Betreiber und Betreibers Droplet, OWNER: BETREIBER, melde_dich_beim_betreiber");
+  assert.equal(std.mitBetreiber("ohne Platzhalter"), "ohne Platzhalter", "Text ohne Platzhalter bleibt byte-gleich");
+  assert.match(std.LUKAS_SOUL, /## OWNER: \{\{BETREIBER_GROSS\}\}/, "die Rohfassung traegt nur Platzhalter");
+  for (const [name, text] of [["LUKAS_SOUL", std.LUKAS_SOUL], ["LUKAS_SYSTEM_PROMPT", std.LUKAS_SYSTEM_PROMPT]]) {
+    const ohneUrheber = text.replaceAll("Issa Hareb", "").replaceAll("issahareb.me", "");
+    assert.match(text, /Issa Hareb/, `${name} nennt den Urheber`);
+    assert.doesNotMatch(ohneUrheber, /\bIssas?\b|\bISSAS?\b/, `${name} enthaelt ausser dem Urheber noch persoenliche Daten`);
   }
-  assert.match(max.LUKAS_SOUL, /melde_dich_bei_issa/, "Werkzeugname bleibt");
-  assert.match(max.LUKAS_SOUL, /## OWNER: MAX/);
+
+  process.env.LUKAS_OWNER_NAME = "Max Mustermann";
+  const max = await import(`file://${out}?max`);
+  assert.equal(max.betreiberName(), "Max", "Prompts nutzen den Vornamen");
+  assert.equal(max.betreiberVollname(), "Max Mustermann");
+  assert.equal(max.mitBetreiber(probe), "Max und Max' Droplet, OWNER: MAX, melde_dich_beim_betreiber");
+  const soul = max.mitBetreiber(max.LUKAS_SOUL);
+  assert.match(soul, /## OWNER: MAX/);
+  assert.match(soul, /melde_dich_beim_betreiber/, "Werkzeugname bleibt");
+  assert.doesNotMatch(soul, /\{\{BETREIBER/, "kein Platzhalter bleibt stehen");
 
   process.env.LUKAS_OWNER_NAME = "Lena";
   const lena = await import(`file://${out}?lena`);
-  assert.equal(lena.mitBetreiber("Issas Code"), "Lenas Code");
+  assert.equal(lena.mitBetreiber("{{BETREIBERS}} Code"), "Lenas Code");
+  lena.setzeProfilStand({ name: "Anna Beispiel", art: "privat", firma: null, branche: null, website: null, ort: null, kontaktEmail: null, telefonOeffentlich: null, ueber: null, eingerichtet: true });
+  assert.equal(lena.betreiberName(), "Anna", "Profil schlaegt LUKAS_OWNER_NAME");
+  assert.equal(lena.betreiberIstUrheber(), false);
+  lena.setzeProfilStand({ name: "Issa Hareb", art: "selbststaendig", firma: null, branche: null, website: null, ort: null, kontaktEmail: null, telefonOeffentlich: null, ueber: null, eingerichtet: true });
+  assert.equal(lena.betreiberIstUrheber(), true, "der Urheber wird am vollen Namen erkannt");
 
   process.env.LUKAS_OWNER_NAME = "<script>";
   const boese = await import(`file://${out}?boese`);
-  assert.equal(boese.betreiberName(), "Issa", "ungueltiger Name faellt auf Standard zurueck");
-  console.log("OK — Betreibername: Standard unveraendert, eigener Name ersetzt Anzeigetext (Genitiv), Werkzeugnamen und Prompt-Abschnitte bleiben intakt.");
+  assert.equal(boese.betreiberName(), "Betreiber", "ungueltiger Name faellt auf neutral zurueck");
+  console.log("OK — Betreibername: neutral ohne Angabe, Profil vor env, Vorname und Genitiv, Werkzeugnamen und Urheber-Erkennung intakt.");
 } finally {
   delete process.env.LUKAS_OWNER_NAME;
   rmSync(dir, { recursive: true, force: true });

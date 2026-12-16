@@ -188,7 +188,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <div>
                 <LukasAvatar className="app-menu-avatar" />
                 <Dialog.Title>Lukas</Dialog.Title>
-                <Dialog.Description>Hareb Digital / Dein Arbeitsraum</Dialog.Description>
+                <Dialog.Description>Dein Arbeitsraum</Dialog.Description>
               </div>
               <Dialog.Close
                 className="app-sheet-close"

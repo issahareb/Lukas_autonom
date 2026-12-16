@@ -1,5 +1,5 @@
 /*
- * Alarm: dringende Meldungen erreichen Issa auch ausserhalb des Dashboards.
+ * Alarm: dringende Meldungen erreichen Betreiber auch ausserhalb des Dashboards.
  *
  * Bisher stand "dringend" nur im Posteingang — wer das Dashboard nicht offen
  * hatte, erfuhr nichts. Jetzt geht eine gebuendelte E-Mail an eine FEST

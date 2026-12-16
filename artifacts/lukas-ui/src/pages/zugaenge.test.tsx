@@ -121,7 +121,7 @@ describe("Zugänge", () => {
 
   /*
    * Ohne Schluessel wird serverseitig nichts gespeichert. Sagt die Seite das
-   * nicht, tippt Issa sein Passwort ein, sieht keinen Fehler und glaubt, es
+   * nicht, tippt Anna sein Passwort ein, sieht keinen Fehler und glaubt, es
    * liege jetzt bereit — und wundert sich spaeter ueber eine fehlgeschlagene
    * Anmeldung.
    */

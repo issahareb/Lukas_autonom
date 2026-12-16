@@ -9,7 +9,7 @@
  * Der Preis steht nicht nur in der Zeit: jeder gescheiterte Aufruf kommt als
  * Werkzeugergebnis zurueck, geht in den naechsten Modellaufruf ein und wird
  * dort bezahlt. An dem Tag standen 406 Werkzeugaufrufe und 951.053 Tokens im
- * Dashboard, nach drei Fragen von Issa.
+ * Dashboard, nach drei Fragen von Anna.
  *
  * Vier Eigenschaften, und die dritte ist die, an der eine solche Bremse
  * gefaehrlich wird:

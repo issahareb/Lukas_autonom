@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 /*
- * Was auf Issa wartet, einmal für die ganze App.
+ * Was auf den Betreiber wartet, einmal für die ganze App.
  *
  * Die Shell fragt regelmäßig ab (`useWartetAbfrage`), alle anderen lesen nur
  * (`useWartet`): Seitenleiste, Umschalter im Seitenkopf, Lukas' Gesicht und

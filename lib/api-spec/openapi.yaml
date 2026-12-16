@@ -105,7 +105,7 @@ paths:
       parameters:
         - in: query
           name: site
-          schema: { type: string, enum: [hareb.digital, issahareb.me] }
+          schema: { type: string, maxLength: 253, description: 'Eine in LUKAS_WEBSITES eingerichtete Domain' }
         - in: query
           name: days
           schema: { type: integer, enum: [1, 7, 30, 90], default: 7 }
@@ -128,26 +128,284 @@ paths:
             text/event-stream:
               schema: { type: string }
         "401": { description: Authentication required }
-  /lukas/taxibb/analytics:
+  /lukas/websites:
     get:
-      operationId: getTaxiBBAnalytics
+      operationId: getLukasWebsites
       tags: [lukas]
-      summary: Private aggregierte TaxiBB-Klickauswertung
+      summary: Eingerichtete Websites aus LUKAS_WEBSITES und LUKAS_WEBSITES_EXTERN (nur Domains, keine Token)
+      security:
+        - LukasBearer: []
+      responses:
+        "200": { description: 'Liste { websites: [{ domain, art: eigen|extern }] }' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/websites/extern/analytics:
+    get:
+      operationId: getExterneWebsiteAnalytics
+      tags: [lukas]
+      summary: Aggregierte Auswertung einer extern eingerichteten Website (Token bleibt auf dem Server)
       security:
         - LukasBearer: []
       parameters:
         - in: query
+          name: site
+          required: true
+          schema: { type: string, maxLength: 253 }
+        - in: query
           name: days
           schema: { type: integer, enum: [7, 30, 90, 180], default: 30 }
       responses:
+        "200": { description: 'Aggregierte Besuche, Buttonklicks und Formularzahlen mit Abrufzeit' }
+        "400": { description: 'Unbekannte Website oder ungültiger Zeitraum' }
+        "401": { description: 'Anmeldung erforderlich' }
+        "503": { description: 'Verbindung fehlt oder Messwerte vorübergehend nicht verfügbar' }
+  /lukas/einrichtung:
+    get:
+      operationId: getLukasEinrichtung
+      tags: [lukas]
+      summary: Einrichtungsstand, Profil, Urheber, Anbieter-Liste und Telefonstatus (nur gesetzt/fehlt)
+      security:
+        - LukasBearer: []
+      responses:
+        "200": { description: 'Stand des Einrichtungsassistenten' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/einrichtung/abschliessen:
+    post:
+      operationId: finishLukasEinrichtung
+      tags: [lukas]
+      summary: Einrichtung abschliessen (verlangt einen Namen im Profil)
+      security:
+        - LukasBearer: []
+      responses:
+        "200": { description: 'Einrichtung abgeschlossen' }
+        "400": { description: 'Kein Name im Profil' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/einrichtung/erneut:
+    post:
+      operationId: restartLukasEinrichtung
+      tags: [lukas]
+      summary: Einrichtungsassistent erneut zeigen
+      security:
+        - LukasBearer: []
+      responses:
+        "200": { description: 'Assistent wird beim nächsten Laden gezeigt' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/profil:
+    put:
+      operationId: updateLukasProfil
+      tags: [lukas]
+      summary: Profil des Betreibers speichern (Name, Art, Firma, Kontakt)
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'name, art (selbststaendig|privat), firma, branche, website, ort, kontaktEmail, telefonOeffentlich, ueber' }
+      responses:
+        "200": { description: 'Gespeichertes Profil' }
+        "400": { description: 'Ungültige Angaben' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/firmenwissen:
+    get:
+      operationId: listFirmenwissen
+      tags: [lukas]
+      summary: Firmenwissen-Einträge, optional nach Bereich gefiltert
+      security:
+        - LukasBearer: []
+      parameters:
+        - in: query
+          name: bereich
+          schema: { type: string, maxLength: 40 }
+      responses:
+        "200": { description: 'Einträge' }
+        "401": { description: 'Anmeldung erforderlich' }
+    post:
+      operationId: createFirmenwissen
+      tags: [lukas]
+      summary: Firmenwissen-Eintrag anlegen
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'titel, inhalt, bereich, oeffentlich' }
+      responses:
+        "201": { description: 'Angelegter Eintrag' }
+        "400": { description: 'Ungültiger Eintrag' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/firmenwissen/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer, minimum: 1 }
+    patch:
+      operationId: updateFirmenwissen
+      tags: [lukas]
+      summary: Firmenwissen-Eintrag ändern
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'titel, inhalt, bereich, oeffentlich (alle optional)' }
+      responses:
+        "200": { description: 'Geänderter Eintrag' }
+        "400": { description: 'Ungültige Angaben' }
+        "401": { description: 'Anmeldung erforderlich' }
+        "404": { description: 'Nicht gefunden' }
+    delete:
+      operationId: deleteFirmenwissen
+      tags: [lukas]
+      summary: Firmenwissen-Eintrag löschen
+      security:
+        - LukasBearer: []
+      responses:
+        "200": { description: 'Gelöscht' }
+        "401": { description: 'Anmeldung erforderlich' }
+        "404": { description: 'Nicht gefunden' }
+  /lukas/firmenwissen/import/vorschau:
+    post:
+      operationId: previewFirmenwissenImport
+      tags: [lukas]
+      summary: Webseite, Datei oder Text in Firmenwissen-Vorschläge gliedern (speichert nichts)
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'art (url|datei|text), text, dateiname, url, gliedern' }
+      responses:
+        "200": { description: 'Vorschläge zum Auswählen' }
+        "400": { description: 'Ungültige Quelle' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/firmenwissen/import:
+    post:
+      operationId: importFirmenwissen
+      tags: [lukas]
+      summary: Ausgewählte Firmenwissen-Vorschläge speichern
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'eintraege, quelle, quelleDetail' }
+      responses:
+        "200": { description: 'Anzahl gespeichert und Fehler' }
+        "400": { description: 'Ungültige Einträge' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/erinnerungen/vorschau:
+    post:
+      operationId: previewErinnerungsImport
+      tags: [lukas]
+      summary: Export einer anderen KI in Erinnerungs-Vorschläge zerlegen (speichert nichts)
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'anbieter, text' }
+      responses:
+        "200": { description: 'Vorschläge zum Auswählen' }
+        "400": { description: 'Leerer oder zu grosser Text' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/erinnerungen/import:
+    post:
+      operationId: importErinnerungen
+      tags: [lukas]
+      summary: Ausgewählte Erinnerungen ins Gedächtnis übernehmen
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'anbieter, erinnerungen' }
+      responses:
+        "200": { description: 'Anzahl übernommen' }
+        "400": { description: 'Ungültige Erinnerungen' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/sicherung/uebersicht:
+    get:
+      operationId: getSicherungUebersicht
+      tags: [lukas]
+      summary: Anzahl der Einträge je Bereich (für Export und Zurücksetzen)
+      security:
+        - LukasBearer: []
+      responses:
+        "200": { description: 'Zählerstände' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/sicherung/export:
+    get:
+      operationId: exportSicherung
+      tags: [lukas]
+      summary: Vollständiger Export des persönlichen Lukas als JSON-Download (ohne Zugangsdaten)
+      security:
+        - LukasBearer: []
+      responses:
         "200":
-          description: Aggregierte Besuche, Buttonklicks und Formularzahlen mit Abrufzeit
-        "400":
-          description: Ungültiger Zeitraum
-        "401":
-          description: Anmeldung erforderlich
-        "503":
-          description: Verbindung fehlt oder Messwerte vorübergehend nicht verfügbar
+          description: JSON-Datei
+          content:
+            application/json:
+              schema: { type: object }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/sicherung/import/vorschau:
+    post:
+      operationId: previewSicherungImport
+      tags: [lukas]
+      summary: Lukas-Export prüfen und Teile zur Auswahl zählen (speichert nichts)
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'daten' }
+      responses:
+        "200": { description: 'Enthaltene Teile mit Anzahl' }
+        "400": { description: 'Keine gültige Lukas-Sicherung' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/sicherung/import:
+    post:
+      operationId: importSicherung
+      tags: [lukas]
+      summary: Ausgewählte Teile eines Lukas-Exports übernehmen
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'daten, auswahl' }
+      responses:
+        "200": { description: 'Übernommene Anzahl je Teil' }
+        "400": { description: 'Keine gültige Lukas-Sicherung' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/sicherung/zuruecksetzen:
+    post:
+      operationId: resetLukasPersoenlich
+      tags: [lukas]
+      summary: 'Persönliches löschen (Erinnerungen, Gespräche, Ziele, Tagebuch, Gelerntes, Skills); Kontakte, Belege, Einstellungen und Zugänge bleiben'
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bestaetigung]
+              properties:
+                bestaetigung: { type: string, enum: [ZURUECKSETZEN] }
+      responses:
+        "200": { description: 'Gelöschte Anzahl je Bereich' }
+        "400": { description: 'Bestätigung fehlt' }
+        "401": { description: 'Anmeldung erforderlich' }
   /telefon/anfragen:
     get:
       operationId: getTelefonAnfragen
@@ -1356,7 +1614,7 @@ paths:
                 $ref: "#/components/schemas/Bereitschaft"
 
   # ── FREIGABEN ────────────────────────────────────────────────────────────
-  # Aktionen, die Lukas nur mit Issas ausdruecklicher Zustimmung ausfuehren
+  # Aktionen, die Lukas nur mit ausdruecklicher Zustimmung des Betreibers ausfuehren
   # darf. Die Oberflaeche rief sie bisher mit handgeschriebenem fetch auf —
   # ungetypt, und genau deshalb fiel `rows.filter is not a function` erst zur
   # Laufzeit auf und riss die ganze Seite mit.
@@ -1452,7 +1710,7 @@ paths:
     get:
       operationId: getMeldungen
       tags: [lukas]
-      summary: Was Lukas von Issa braucht
+      summary: Was Lukas vom Betreiber braucht
       responses:
         "200":
           description: Meldungen, offene zuerst
@@ -1498,7 +1756,7 @@ paths:
     get:
       operationId: getWartendes
       tags: [lukas]
-      summary: Alles, was gerade auf eine Entscheidung von Issa wartet
+      summary: Alles, was gerade auf eine Entscheidung des Betreibers wartet
       responses:
         "200":
           description: Offene Meldungen und Freigaben, zusammengefasst
@@ -2808,7 +3066,7 @@ components:
     Approval:
       type: object
       description: >
-        Eine Aktion, die Lukas nur mit Issas Zustimmung ausfuehren darf.
+        Eine Aktion, die Lukas nur mit Zustimmung des Betreibers ausfuehren darf.
         `argumentsHash` steht bewusst NICHT drin: die Oberflaeche braucht ihn
         nicht, und was nicht hinausgeht, kann auch nicht missbraucht werden.
       properties:
@@ -2872,7 +3130,7 @@ components:
 
     Meldung:
       type: object
-      description: Was Lukas von Issa braucht, um weiterzuarbeiten.
+      description: Was Lukas vom Betreiber braucht, um weiterzuarbeiten.
       properties:
         id:
           type: integer

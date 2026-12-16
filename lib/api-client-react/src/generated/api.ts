@@ -38,6 +38,7 @@ import type {
   ConfirmOpenaiGuthabenBody,
   ConnectMcpServer200,
   CreateDauerauftragBody,
+  CreateFirmenwissenBody,
   CreateMcpServerBody,
   CreatePrivateLiveSession200,
   CreatePrivateLiveSessionBody,
@@ -54,18 +55,19 @@ import type {
   DiaryInput,
   EmotionEvent,
   ErrorResponse,
+  ExportSicherung200,
   GeneratedPrompt,
   GetBrain200,
   GetClaimsParams,
   GetDiaryEntriesParams,
   GetEmotionsParams,
+  GetExterneWebsiteAnalyticsParams,
   GetHiggsfieldModels200,
   GetKennzahlen200,
   GetMemoriesParams,
   GetPublicVoiceSession200,
   GetPublicVoiceSessionParams,
   GetScheduledCallbacks200Item,
-  GetTaxiBBAnalyticsParams,
   GetTelefonAnfragen200,
   GetTelefonAnfragenParams,
   GetTelefonOverview200,
@@ -83,6 +85,9 @@ import type {
   GoalInput,
   GoalUpdate,
   HealthStatus,
+  ImportErinnerungenBody,
+  ImportFirmenwissenBody,
+  ImportSicherungBody,
   ImportSkill200,
   ImportSkillBody,
   IngestWebsiteEventsBody,
@@ -91,6 +96,7 @@ import type {
   ListAktionen200Item,
   ListAktionenParams,
   ListBankrollHistoryParams,
+  ListFirmenwissenParams,
   ListMcpServers200,
   ListSkills200Item,
   ListSms200,
@@ -108,6 +114,9 @@ import type {
   NotstoppStand,
   OkAntwort,
   OpenaiGuthaben,
+  PreviewErinnerungsImportBody,
+  PreviewFirmenwissenImportBody,
+  PreviewSicherungImportBody,
   PromptGenerationInput,
   PublicChatBody,
   PublicLlmChatCompletions200One,
@@ -115,6 +124,7 @@ import type {
   PublicTtsBody,
   PublicTtsGetParams,
   RateAnthropicMessageBody,
+  ResetLukasPersoenlichBody,
   SendSms200,
   SendSmsBody,
   SendTelefonHinweisBody,
@@ -130,6 +140,8 @@ import type {
   TelefonNummerEingabe,
   TradesResponse,
   TradesSummary,
+  UpdateFirmenwissenBody,
+  UpdateLukasProfilBody,
   UpdateMcpServerBody,
   UpdateTelefonAnfrage200,
   UpdateTelefonAnfrageBody,
@@ -567,27 +579,20 @@ export function useStreamWebsiteAnalytics<TData = Awaited<ReturnType<typeof stre
 
 
 
-export const getGetTaxiBBAnalyticsUrl = (params?: GetTaxiBBAnalyticsParams,) => {
-  const normalizedParams = new URLSearchParams();
+export const getGetLukasWebsitesUrl = () => {
 
-  Object.entries(params || {}).forEach(([key, value]) => {
 
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
 
-  const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/lukas/taxibb/analytics?${stringifiedParams}` : `/api/lukas/taxibb/analytics`
+  return `/api/lukas/websites`
 }
 
 /**
- * @summary Private aggregierte TaxiBB-Klickauswertung
+ * @summary Eingerichtete Websites aus LUKAS_WEBSITES und LUKAS_WEBSITES_EXTERN (nur Domains, keine Token)
  */
-export const getTaxiBBAnalytics = async (params?: GetTaxiBBAnalyticsParams, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+export const getLukasWebsites = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
-  return customFetch<void>(getGetTaxiBBAnalyticsUrl(params),
+  return customFetch<void>(getGetLukasWebsitesUrl(),
   {
     ...options,
     method: 'GET'
@@ -600,45 +605,45 @@ export const getTaxiBBAnalytics = async (params?: GetTaxiBBAnalyticsParams, opti
 
 
 
-export const getGetTaxiBBAnalyticsQueryKey = (params?: GetTaxiBBAnalyticsParams,) => {
+export const getGetLukasWebsitesQueryKey = () => {
     return [
-    `/api/lukas/taxibb/analytics`, ...(params ? [params] : [])
+    `/api/lukas/websites`
     ] as const;
     }
 
 
-export const getGetTaxiBBAnalyticsQueryOptions = <TData = Awaited<ReturnType<typeof getTaxiBBAnalytics>>, TError = ErrorType<void>>(params?: GetTaxiBBAnalyticsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTaxiBBAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetLukasWebsitesQueryOptions = <TData = Awaited<ReturnType<typeof getLukasWebsites>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLukasWebsites>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetTaxiBBAnalyticsQueryKey(params);
+  const queryKey =  queryOptions?.queryKey ?? getGetLukasWebsitesQueryKey();
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTaxiBBAnalytics>>> = ({ signal }) => getTaxiBBAnalytics(params, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLukasWebsites>>> = ({ signal }) => getLukasWebsites({ signal, ...requestOptions });
 
 
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTaxiBBAnalytics>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLukasWebsites>>, TError, TData> & { queryKey: QueryKey }
 }
 
-export type GetTaxiBBAnalyticsQueryResult = NonNullable<Awaited<ReturnType<typeof getTaxiBBAnalytics>>>
-export type GetTaxiBBAnalyticsQueryError = ErrorType<void>
+export type GetLukasWebsitesQueryResult = NonNullable<Awaited<ReturnType<typeof getLukasWebsites>>>
+export type GetLukasWebsitesQueryError = ErrorType<void>
 
 
 /**
- * @summary Private aggregierte TaxiBB-Klickauswertung
+ * @summary Eingerichtete Websites aus LUKAS_WEBSITES und LUKAS_WEBSITES_EXTERN (nur Domains, keine Token)
  */
 
-export function useGetTaxiBBAnalytics<TData = Awaited<ReturnType<typeof getTaxiBBAnalytics>>, TError = ErrorType<void>>(
- params?: GetTaxiBBAnalyticsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getTaxiBBAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export function useGetLukasWebsites<TData = Awaited<ReturnType<typeof getLukasWebsites>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLukasWebsites>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getGetTaxiBBAnalyticsQueryOptions(params,options)
+  const queryOptions = getGetLukasWebsitesQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -650,6 +655,1508 @@ export function useGetTaxiBBAnalytics<TData = Awaited<ReturnType<typeof getTaxiB
 
 
 
+
+export const getGetExterneWebsiteAnalyticsUrl = (params: GetExterneWebsiteAnalyticsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/lukas/websites/extern/analytics?${stringifiedParams}` : `/api/lukas/websites/extern/analytics`
+}
+
+/**
+ * @summary Aggregierte Auswertung einer extern eingerichteten Website (Token bleibt auf dem Server)
+ */
+export const getExterneWebsiteAnalytics = async (params: GetExterneWebsiteAnalyticsParams, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetExterneWebsiteAnalyticsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetExterneWebsiteAnalyticsQueryKey = (params?: GetExterneWebsiteAnalyticsParams,) => {
+    return [
+    `/api/lukas/websites/extern/analytics`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetExterneWebsiteAnalyticsQueryOptions = <TData = Awaited<ReturnType<typeof getExterneWebsiteAnalytics>>, TError = ErrorType<void>>(params: GetExterneWebsiteAnalyticsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getExterneWebsiteAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetExterneWebsiteAnalyticsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getExterneWebsiteAnalytics>>> = ({ signal }) => getExterneWebsiteAnalytics(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getExterneWebsiteAnalytics>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetExterneWebsiteAnalyticsQueryResult = NonNullable<Awaited<ReturnType<typeof getExterneWebsiteAnalytics>>>
+export type GetExterneWebsiteAnalyticsQueryError = ErrorType<void>
+
+
+/**
+ * @summary Aggregierte Auswertung einer extern eingerichteten Website (Token bleibt auf dem Server)
+ */
+
+export function useGetExterneWebsiteAnalytics<TData = Awaited<ReturnType<typeof getExterneWebsiteAnalytics>>, TError = ErrorType<void>>(
+ params: GetExterneWebsiteAnalyticsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getExterneWebsiteAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetExterneWebsiteAnalyticsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetLukasEinrichtungUrl = () => {
+
+
+
+
+  return `/api/lukas/einrichtung`
+}
+
+/**
+ * @summary Einrichtungsstand, Profil, Urheber, Anbieter-Liste und Telefonstatus (nur gesetzt/fehlt)
+ */
+export const getLukasEinrichtung = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetLukasEinrichtungUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetLukasEinrichtungQueryKey = () => {
+    return [
+    `/api/lukas/einrichtung`
+    ] as const;
+    }
+
+
+export const getGetLukasEinrichtungQueryOptions = <TData = Awaited<ReturnType<typeof getLukasEinrichtung>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLukasEinrichtung>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLukasEinrichtungQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLukasEinrichtung>>> = ({ signal }) => getLukasEinrichtung({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLukasEinrichtung>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetLukasEinrichtungQueryResult = NonNullable<Awaited<ReturnType<typeof getLukasEinrichtung>>>
+export type GetLukasEinrichtungQueryError = ErrorType<void>
+
+
+/**
+ * @summary Einrichtungsstand, Profil, Urheber, Anbieter-Liste und Telefonstatus (nur gesetzt/fehlt)
+ */
+
+export function useGetLukasEinrichtung<TData = Awaited<ReturnType<typeof getLukasEinrichtung>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLukasEinrichtung>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetLukasEinrichtungQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getFinishLukasEinrichtungUrl = () => {
+
+
+
+
+  return `/api/lukas/einrichtung/abschliessen`
+}
+
+/**
+ * @summary Einrichtung abschliessen (verlangt einen Namen im Profil)
+ */
+export const finishLukasEinrichtung = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getFinishLukasEinrichtungUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getFinishLukasEinrichtungMutationKey = () => ['finishLukasEinrichtung'] as const;
+
+export const getFinishLukasEinrichtungMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finishLukasEinrichtung>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof finishLukasEinrichtung>>, TError,void, TContext> => {
+
+const mutationKey = getFinishLukasEinrichtungMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof finishLukasEinrichtung>>, void> = () => {
+
+
+          return  finishLukasEinrichtung(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type FinishLukasEinrichtungMutationResult = NonNullable<Awaited<ReturnType<typeof finishLukasEinrichtung>>>
+
+    export type FinishLukasEinrichtungMutationError = ErrorType<void>
+
+
+    /**
+ * @summary Einrichtung abschliessen (verlangt einen Namen im Profil)
+ */
+export const useFinishLukasEinrichtung = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finishLukasEinrichtung>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof finishLukasEinrichtung>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getFinishLukasEinrichtungMutationOptions(options));
+    }
+
+export const getRestartLukasEinrichtungUrl = () => {
+
+
+
+
+  return `/api/lukas/einrichtung/erneut`
+}
+
+/**
+ * @summary Einrichtungsassistent erneut zeigen
+ */
+export const restartLukasEinrichtung = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getRestartLukasEinrichtungUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRestartLukasEinrichtungMutationKey = () => ['restartLukasEinrichtung'] as const;
+
+export const getRestartLukasEinrichtungMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restartLukasEinrichtung>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof restartLukasEinrichtung>>, TError,void, TContext> => {
+
+const mutationKey = getRestartLukasEinrichtungMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof restartLukasEinrichtung>>, void> = () => {
+
+
+          return  restartLukasEinrichtung(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RestartLukasEinrichtungMutationResult = NonNullable<Awaited<ReturnType<typeof restartLukasEinrichtung>>>
+
+    export type RestartLukasEinrichtungMutationError = ErrorType<void>
+
+
+    /**
+ * @summary Einrichtungsassistent erneut zeigen
+ */
+export const useRestartLukasEinrichtung = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restartLukasEinrichtung>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof restartLukasEinrichtung>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getRestartLukasEinrichtungMutationOptions(options));
+    }
+
+export const getUpdateLukasProfilUrl = () => {
+
+
+
+
+  return `/api/lukas/profil`
+}
+
+/**
+ * @summary Profil des Betreibers speichern (Name, Art, Firma, Kontakt)
+ */
+export const updateLukasProfil = async (updateLukasProfilBody: UpdateLukasProfilBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getUpdateLukasProfilUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateLukasProfilBody)
+  }
+);}
+
+
+
+
+
+export const getUpdateLukasProfilMutationKey = () => ['updateLukasProfil'] as const;
+
+export const getUpdateLukasProfilMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateLukasProfil>>, TError,UpdateLukasProfilMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateLukasProfil>>, TError,UpdateLukasProfilMutationVariables, TContext> => {
+
+const mutationKey = getUpdateLukasProfilMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateLukasProfil>>, UpdateLukasProfilMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateLukasProfil(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateLukasProfilMutationResult = NonNullable<Awaited<ReturnType<typeof updateLukasProfil>>>
+    export type UpdateLukasProfilMutationBody = BodyType<UpdateLukasProfilBody>
+    export type UpdateLukasProfilMutationError = ErrorType<void>
+    export type UpdateLukasProfilMutationVariables = {data: BodyType<UpdateLukasProfilBody>}
+
+    /**
+ * @summary Profil des Betreibers speichern (Name, Art, Firma, Kontakt)
+ */
+export const useUpdateLukasProfil = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateLukasProfil>>, TError,UpdateLukasProfilMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateLukasProfil>>,
+        TError,
+        UpdateLukasProfilMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateLukasProfilMutationOptions(options));
+    }
+
+export const getListFirmenwissenUrl = (params?: ListFirmenwissenParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/lukas/firmenwissen?${stringifiedParams}` : `/api/lukas/firmenwissen`
+}
+
+/**
+ * @summary Firmenwissen-Einträge, optional nach Bereich gefiltert
+ */
+export const listFirmenwissen = async (params?: ListFirmenwissenParams, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getListFirmenwissenUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListFirmenwissenQueryKey = (params?: ListFirmenwissenParams,) => {
+    return [
+    `/api/lukas/firmenwissen`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListFirmenwissenQueryOptions = <TData = Awaited<ReturnType<typeof listFirmenwissen>>, TError = ErrorType<void>>(params?: ListFirmenwissenParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listFirmenwissen>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFirmenwissenQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFirmenwissen>>> = ({ signal }) => listFirmenwissen(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFirmenwissen>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListFirmenwissenQueryResult = NonNullable<Awaited<ReturnType<typeof listFirmenwissen>>>
+export type ListFirmenwissenQueryError = ErrorType<void>
+
+
+/**
+ * @summary Firmenwissen-Einträge, optional nach Bereich gefiltert
+ */
+
+export function useListFirmenwissen<TData = Awaited<ReturnType<typeof listFirmenwissen>>, TError = ErrorType<void>>(
+ params?: ListFirmenwissenParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listFirmenwissen>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListFirmenwissenQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateFirmenwissenUrl = () => {
+
+
+
+
+  return `/api/lukas/firmenwissen`
+}
+
+/**
+ * @summary Firmenwissen-Eintrag anlegen
+ */
+export const createFirmenwissen = async (createFirmenwissenBody: CreateFirmenwissenBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getCreateFirmenwissenUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createFirmenwissenBody)
+  }
+);}
+
+
+
+
+
+export const getCreateFirmenwissenMutationKey = () => ['createFirmenwissen'] as const;
+
+export const getCreateFirmenwissenMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createFirmenwissen>>, TError,CreateFirmenwissenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createFirmenwissen>>, TError,CreateFirmenwissenMutationVariables, TContext> => {
+
+const mutationKey = getCreateFirmenwissenMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createFirmenwissen>>, CreateFirmenwissenMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createFirmenwissen(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateFirmenwissenMutationResult = NonNullable<Awaited<ReturnType<typeof createFirmenwissen>>>
+    export type CreateFirmenwissenMutationBody = BodyType<CreateFirmenwissenBody>
+    export type CreateFirmenwissenMutationError = ErrorType<void>
+    export type CreateFirmenwissenMutationVariables = {data: BodyType<CreateFirmenwissenBody>}
+
+    /**
+ * @summary Firmenwissen-Eintrag anlegen
+ */
+export const useCreateFirmenwissen = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createFirmenwissen>>, TError,CreateFirmenwissenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createFirmenwissen>>,
+        TError,
+        CreateFirmenwissenMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateFirmenwissenMutationOptions(options));
+    }
+
+export const getUpdateFirmenwissenUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/firmenwissen/${id}`
+}
+
+/**
+ * @summary Firmenwissen-Eintrag ändern
+ */
+export const updateFirmenwissen = async (id: number,
+    updateFirmenwissenBody: UpdateFirmenwissenBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getUpdateFirmenwissenUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateFirmenwissenBody)
+  }
+);}
+
+
+
+
+
+export const getUpdateFirmenwissenMutationKey = () => ['updateFirmenwissen'] as const;
+
+export const getUpdateFirmenwissenMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateFirmenwissen>>, TError,UpdateFirmenwissenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateFirmenwissen>>, TError,UpdateFirmenwissenMutationVariables, TContext> => {
+
+const mutationKey = getUpdateFirmenwissenMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateFirmenwissen>>, UpdateFirmenwissenMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateFirmenwissen(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateFirmenwissenMutationResult = NonNullable<Awaited<ReturnType<typeof updateFirmenwissen>>>
+    export type UpdateFirmenwissenMutationBody = BodyType<UpdateFirmenwissenBody>
+    export type UpdateFirmenwissenMutationError = ErrorType<void>
+    export type UpdateFirmenwissenMutationVariables = {id: number;data: BodyType<UpdateFirmenwissenBody>}
+
+    /**
+ * @summary Firmenwissen-Eintrag ändern
+ */
+export const useUpdateFirmenwissen = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateFirmenwissen>>, TError,UpdateFirmenwissenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateFirmenwissen>>,
+        TError,
+        UpdateFirmenwissenMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateFirmenwissenMutationOptions(options));
+    }
+
+export const getDeleteFirmenwissenUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/firmenwissen/${id}`
+}
+
+/**
+ * @summary Firmenwissen-Eintrag löschen
+ */
+export const deleteFirmenwissen = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDeleteFirmenwissenUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteFirmenwissenMutationKey = () => ['deleteFirmenwissen'] as const;
+
+export const getDeleteFirmenwissenMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteFirmenwissen>>, TError,DeleteFirmenwissenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteFirmenwissen>>, TError,DeleteFirmenwissenMutationVariables, TContext> => {
+
+const mutationKey = getDeleteFirmenwissenMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteFirmenwissen>>, DeleteFirmenwissenMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteFirmenwissen(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteFirmenwissenMutationResult = NonNullable<Awaited<ReturnType<typeof deleteFirmenwissen>>>
+
+    export type DeleteFirmenwissenMutationError = ErrorType<void>
+    export type DeleteFirmenwissenMutationVariables = {id: number}
+
+    /**
+ * @summary Firmenwissen-Eintrag löschen
+ */
+export const useDeleteFirmenwissen = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteFirmenwissen>>, TError,DeleteFirmenwissenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteFirmenwissen>>,
+        TError,
+        DeleteFirmenwissenMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteFirmenwissenMutationOptions(options));
+    }
+
+export const getPreviewFirmenwissenImportUrl = () => {
+
+
+
+
+  return `/api/lukas/firmenwissen/import/vorschau`
+}
+
+/**
+ * @summary Webseite, Datei oder Text in Firmenwissen-Vorschläge gliedern (speichert nichts)
+ */
+export const previewFirmenwissenImport = async (previewFirmenwissenImportBody: PreviewFirmenwissenImportBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getPreviewFirmenwissenImportUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(previewFirmenwissenImportBody)
+  }
+);}
+
+
+
+
+
+export const getPreviewFirmenwissenImportMutationKey = () => ['previewFirmenwissenImport'] as const;
+
+export const getPreviewFirmenwissenImportMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewFirmenwissenImport>>, TError,PreviewFirmenwissenImportMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewFirmenwissenImport>>, TError,PreviewFirmenwissenImportMutationVariables, TContext> => {
+
+const mutationKey = getPreviewFirmenwissenImportMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewFirmenwissenImport>>, PreviewFirmenwissenImportMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  previewFirmenwissenImport(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewFirmenwissenImportMutationResult = NonNullable<Awaited<ReturnType<typeof previewFirmenwissenImport>>>
+    export type PreviewFirmenwissenImportMutationBody = BodyType<PreviewFirmenwissenImportBody>
+    export type PreviewFirmenwissenImportMutationError = ErrorType<void>
+    export type PreviewFirmenwissenImportMutationVariables = {data: BodyType<PreviewFirmenwissenImportBody>}
+
+    /**
+ * @summary Webseite, Datei oder Text in Firmenwissen-Vorschläge gliedern (speichert nichts)
+ */
+export const usePreviewFirmenwissenImport = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewFirmenwissenImport>>, TError,PreviewFirmenwissenImportMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof previewFirmenwissenImport>>,
+        TError,
+        PreviewFirmenwissenImportMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreviewFirmenwissenImportMutationOptions(options));
+    }
+
+export const getImportFirmenwissenUrl = () => {
+
+
+
+
+  return `/api/lukas/firmenwissen/import`
+}
+
+/**
+ * @summary Ausgewählte Firmenwissen-Vorschläge speichern
+ */
+export const importFirmenwissen = async (importFirmenwissenBody: ImportFirmenwissenBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getImportFirmenwissenUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(importFirmenwissenBody)
+  }
+);}
+
+
+
+
+
+export const getImportFirmenwissenMutationKey = () => ['importFirmenwissen'] as const;
+
+export const getImportFirmenwissenMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importFirmenwissen>>, TError,ImportFirmenwissenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof importFirmenwissen>>, TError,ImportFirmenwissenMutationVariables, TContext> => {
+
+const mutationKey = getImportFirmenwissenMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importFirmenwissen>>, ImportFirmenwissenMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  importFirmenwissen(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ImportFirmenwissenMutationResult = NonNullable<Awaited<ReturnType<typeof importFirmenwissen>>>
+    export type ImportFirmenwissenMutationBody = BodyType<ImportFirmenwissenBody>
+    export type ImportFirmenwissenMutationError = ErrorType<void>
+    export type ImportFirmenwissenMutationVariables = {data: BodyType<ImportFirmenwissenBody>}
+
+    /**
+ * @summary Ausgewählte Firmenwissen-Vorschläge speichern
+ */
+export const useImportFirmenwissen = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importFirmenwissen>>, TError,ImportFirmenwissenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof importFirmenwissen>>,
+        TError,
+        ImportFirmenwissenMutationVariables,
+        TContext
+      > => {
+      return useMutation(getImportFirmenwissenMutationOptions(options));
+    }
+
+export const getPreviewErinnerungsImportUrl = () => {
+
+
+
+
+  return `/api/lukas/erinnerungen/vorschau`
+}
+
+/**
+ * @summary Export einer anderen KI in Erinnerungs-Vorschläge zerlegen (speichert nichts)
+ */
+export const previewErinnerungsImport = async (previewErinnerungsImportBody: PreviewErinnerungsImportBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getPreviewErinnerungsImportUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(previewErinnerungsImportBody)
+  }
+);}
+
+
+
+
+
+export const getPreviewErinnerungsImportMutationKey = () => ['previewErinnerungsImport'] as const;
+
+export const getPreviewErinnerungsImportMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewErinnerungsImport>>, TError,PreviewErinnerungsImportMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewErinnerungsImport>>, TError,PreviewErinnerungsImportMutationVariables, TContext> => {
+
+const mutationKey = getPreviewErinnerungsImportMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewErinnerungsImport>>, PreviewErinnerungsImportMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  previewErinnerungsImport(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewErinnerungsImportMutationResult = NonNullable<Awaited<ReturnType<typeof previewErinnerungsImport>>>
+    export type PreviewErinnerungsImportMutationBody = BodyType<PreviewErinnerungsImportBody>
+    export type PreviewErinnerungsImportMutationError = ErrorType<void>
+    export type PreviewErinnerungsImportMutationVariables = {data: BodyType<PreviewErinnerungsImportBody>}
+
+    /**
+ * @summary Export einer anderen KI in Erinnerungs-Vorschläge zerlegen (speichert nichts)
+ */
+export const usePreviewErinnerungsImport = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewErinnerungsImport>>, TError,PreviewErinnerungsImportMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof previewErinnerungsImport>>,
+        TError,
+        PreviewErinnerungsImportMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreviewErinnerungsImportMutationOptions(options));
+    }
+
+export const getImportErinnerungenUrl = () => {
+
+
+
+
+  return `/api/lukas/erinnerungen/import`
+}
+
+/**
+ * @summary Ausgewählte Erinnerungen ins Gedächtnis übernehmen
+ */
+export const importErinnerungen = async (importErinnerungenBody: ImportErinnerungenBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getImportErinnerungenUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(importErinnerungenBody)
+  }
+);}
+
+
+
+
+
+export const getImportErinnerungenMutationKey = () => ['importErinnerungen'] as const;
+
+export const getImportErinnerungenMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importErinnerungen>>, TError,ImportErinnerungenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof importErinnerungen>>, TError,ImportErinnerungenMutationVariables, TContext> => {
+
+const mutationKey = getImportErinnerungenMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importErinnerungen>>, ImportErinnerungenMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  importErinnerungen(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ImportErinnerungenMutationResult = NonNullable<Awaited<ReturnType<typeof importErinnerungen>>>
+    export type ImportErinnerungenMutationBody = BodyType<ImportErinnerungenBody>
+    export type ImportErinnerungenMutationError = ErrorType<void>
+    export type ImportErinnerungenMutationVariables = {data: BodyType<ImportErinnerungenBody>}
+
+    /**
+ * @summary Ausgewählte Erinnerungen ins Gedächtnis übernehmen
+ */
+export const useImportErinnerungen = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importErinnerungen>>, TError,ImportErinnerungenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof importErinnerungen>>,
+        TError,
+        ImportErinnerungenMutationVariables,
+        TContext
+      > => {
+      return useMutation(getImportErinnerungenMutationOptions(options));
+    }
+
+export const getGetSicherungUebersichtUrl = () => {
+
+
+
+
+  return `/api/lukas/sicherung/uebersicht`
+}
+
+/**
+ * @summary Anzahl der Einträge je Bereich (für Export und Zurücksetzen)
+ */
+export const getSicherungUebersicht = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetSicherungUebersichtUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSicherungUebersichtQueryKey = () => {
+    return [
+    `/api/lukas/sicherung/uebersicht`
+    ] as const;
+    }
+
+
+export const getGetSicherungUebersichtQueryOptions = <TData = Awaited<ReturnType<typeof getSicherungUebersicht>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSicherungUebersicht>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSicherungUebersichtQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSicherungUebersicht>>> = ({ signal }) => getSicherungUebersicht({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSicherungUebersicht>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetSicherungUebersichtQueryResult = NonNullable<Awaited<ReturnType<typeof getSicherungUebersicht>>>
+export type GetSicherungUebersichtQueryError = ErrorType<void>
+
+
+/**
+ * @summary Anzahl der Einträge je Bereich (für Export und Zurücksetzen)
+ */
+
+export function useGetSicherungUebersicht<TData = Awaited<ReturnType<typeof getSicherungUebersicht>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSicherungUebersicht>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetSicherungUebersichtQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getExportSicherungUrl = () => {
+
+
+
+
+  return `/api/lukas/sicherung/export`
+}
+
+/**
+ * @summary Vollständiger Export des persönlichen Lukas als JSON-Download (ohne Zugangsdaten)
+ */
+export const exportSicherung = async ( options?: Parameters<typeof customFetch>[1]): Promise<ExportSicherung200> => {
+
+  return customFetch<ExportSicherung200>(getExportSicherungUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportSicherungQueryKey = () => {
+    return [
+    `/api/lukas/sicherung/export`
+    ] as const;
+    }
+
+
+export const getExportSicherungQueryOptions = <TData = Awaited<ReturnType<typeof exportSicherung>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportSicherung>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportSicherungQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportSicherung>>> = ({ signal }) => exportSicherung({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportSicherung>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ExportSicherungQueryResult = NonNullable<Awaited<ReturnType<typeof exportSicherung>>>
+export type ExportSicherungQueryError = ErrorType<void>
+
+
+/**
+ * @summary Vollständiger Export des persönlichen Lukas als JSON-Download (ohne Zugangsdaten)
+ */
+
+export function useExportSicherung<TData = Awaited<ReturnType<typeof exportSicherung>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportSicherung>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getExportSicherungQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPreviewSicherungImportUrl = () => {
+
+
+
+
+  return `/api/lukas/sicherung/import/vorschau`
+}
+
+/**
+ * @summary Lukas-Export prüfen und Teile zur Auswahl zählen (speichert nichts)
+ */
+export const previewSicherungImport = async (previewSicherungImportBody: PreviewSicherungImportBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getPreviewSicherungImportUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(previewSicherungImportBody)
+  }
+);}
+
+
+
+
+
+export const getPreviewSicherungImportMutationKey = () => ['previewSicherungImport'] as const;
+
+export const getPreviewSicherungImportMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewSicherungImport>>, TError,PreviewSicherungImportMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewSicherungImport>>, TError,PreviewSicherungImportMutationVariables, TContext> => {
+
+const mutationKey = getPreviewSicherungImportMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewSicherungImport>>, PreviewSicherungImportMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  previewSicherungImport(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewSicherungImportMutationResult = NonNullable<Awaited<ReturnType<typeof previewSicherungImport>>>
+    export type PreviewSicherungImportMutationBody = BodyType<PreviewSicherungImportBody>
+    export type PreviewSicherungImportMutationError = ErrorType<void>
+    export type PreviewSicherungImportMutationVariables = {data: BodyType<PreviewSicherungImportBody>}
+
+    /**
+ * @summary Lukas-Export prüfen und Teile zur Auswahl zählen (speichert nichts)
+ */
+export const usePreviewSicherungImport = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewSicherungImport>>, TError,PreviewSicherungImportMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof previewSicherungImport>>,
+        TError,
+        PreviewSicherungImportMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreviewSicherungImportMutationOptions(options));
+    }
+
+export const getImportSicherungUrl = () => {
+
+
+
+
+  return `/api/lukas/sicherung/import`
+}
+
+/**
+ * @summary Ausgewählte Teile eines Lukas-Exports übernehmen
+ */
+export const importSicherung = async (importSicherungBody: ImportSicherungBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getImportSicherungUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(importSicherungBody)
+  }
+);}
+
+
+
+
+
+export const getImportSicherungMutationKey = () => ['importSicherung'] as const;
+
+export const getImportSicherungMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSicherung>>, TError,ImportSicherungMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof importSicherung>>, TError,ImportSicherungMutationVariables, TContext> => {
+
+const mutationKey = getImportSicherungMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importSicherung>>, ImportSicherungMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  importSicherung(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ImportSicherungMutationResult = NonNullable<Awaited<ReturnType<typeof importSicherung>>>
+    export type ImportSicherungMutationBody = BodyType<ImportSicherungBody>
+    export type ImportSicherungMutationError = ErrorType<void>
+    export type ImportSicherungMutationVariables = {data: BodyType<ImportSicherungBody>}
+
+    /**
+ * @summary Ausgewählte Teile eines Lukas-Exports übernehmen
+ */
+export const useImportSicherung = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSicherung>>, TError,ImportSicherungMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof importSicherung>>,
+        TError,
+        ImportSicherungMutationVariables,
+        TContext
+      > => {
+      return useMutation(getImportSicherungMutationOptions(options));
+    }
+
+export const getResetLukasPersoenlichUrl = () => {
+
+
+
+
+  return `/api/lukas/sicherung/zuruecksetzen`
+}
+
+/**
+ * @summary Persönliches löschen (Erinnerungen, Gespräche, Ziele, Tagebuch, Gelerntes, Skills); Kontakte, Belege, Einstellungen und Zugänge bleiben
+ */
+export const resetLukasPersoenlich = async (resetLukasPersoenlichBody: ResetLukasPersoenlichBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getResetLukasPersoenlichUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(resetLukasPersoenlichBody)
+  }
+);}
+
+
+
+
+
+export const getResetLukasPersoenlichMutationKey = () => ['resetLukasPersoenlich'] as const;
+
+export const getResetLukasPersoenlichMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetLukasPersoenlich>>, TError,ResetLukasPersoenlichMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resetLukasPersoenlich>>, TError,ResetLukasPersoenlichMutationVariables, TContext> => {
+
+const mutationKey = getResetLukasPersoenlichMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resetLukasPersoenlich>>, ResetLukasPersoenlichMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  resetLukasPersoenlich(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResetLukasPersoenlichMutationResult = NonNullable<Awaited<ReturnType<typeof resetLukasPersoenlich>>>
+    export type ResetLukasPersoenlichMutationBody = BodyType<ResetLukasPersoenlichBody>
+    export type ResetLukasPersoenlichMutationError = ErrorType<void>
+    export type ResetLukasPersoenlichMutationVariables = {data: BodyType<ResetLukasPersoenlichBody>}
+
+    /**
+ * @summary Persönliches löschen (Erinnerungen, Gespräche, Ziele, Tagebuch, Gelerntes, Skills); Kontakte, Belege, Einstellungen und Zugänge bleiben
+ */
+export const useResetLukasPersoenlich = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetLukasPersoenlich>>, TError,ResetLukasPersoenlichMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof resetLukasPersoenlich>>,
+        TError,
+        ResetLukasPersoenlichMutationVariables,
+        TContext
+      > => {
+      return useMutation(getResetLukasPersoenlichMutationOptions(options));
+    }
 
 export const getGetTelefonAnfragenUrl = (params?: GetTelefonAnfragenParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -4836,7 +6343,7 @@ export const getGetMeldungenUrl = () => {
 }
 
 /**
- * @summary Was Lukas von Issa braucht
+ * @summary Was Lukas vom Betreiber braucht
  */
 export const getMeldungen = async ( options?: Parameters<typeof customFetch>[1]): Promise<Meldung[]> => {
 
@@ -4883,7 +6390,7 @@ export type GetMeldungenQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Was Lukas von Issa braucht
+ * @summary Was Lukas vom Betreiber braucht
  */
 
 export function useGetMeldungen<TData = Awaited<ReturnType<typeof getMeldungen>>, TError = ErrorType<unknown>>(
@@ -5003,7 +6510,7 @@ export const getGetWartendesUrl = () => {
 }
 
 /**
- * @summary Alles, was gerade auf eine Entscheidung von Issa wartet
+ * @summary Alles, was gerade auf eine Entscheidung des Betreibers wartet
  */
 export const getWartendes = async ( options?: Parameters<typeof customFetch>[1]): Promise<Wartendes> => {
 
@@ -5050,7 +6557,7 @@ export type GetWartendesQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Alles, was gerade auf eine Entscheidung von Issa wartet
+ * @summary Alles, was gerade auf eine Entscheidung des Betreibers wartet
  */
 
 export function useGetWartendes<TData = Awaited<ReturnType<typeof getWartendes>>, TError = ErrorType<unknown>>(

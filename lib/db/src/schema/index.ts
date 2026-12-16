@@ -19,3 +19,4 @@ export * from "./verbrauch-auftraege";
 export * from "./website-events";
 export * from "./arbeitsfortschritt";
 export * from "./notstopp";
+export * from "./profil";

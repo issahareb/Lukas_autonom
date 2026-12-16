@@ -43,7 +43,7 @@ try {
   pruefe("Autonomie bleibt erhalten", normal.stabil.includes("## DU HANDELST"));
   pruefe("Freigaben bleiben erhalten", normal.stabil.includes("## FREIGABEN"));
   pruefe("Grenzen fuer fremde Inhalte bleiben erhalten", normal.stabil.includes("## POST VON FREMDEN"));
-  pruefe("Datenschutz und Zugangsregeln bleiben erhalten", normal.stabil.includes("## ISSAS ZUGÄNGE"));
+  pruefe("Datenschutz und Zugangsregeln bleiben erhalten", normal.stabil.includes("## {{BETREIBER_GROSS}}S ZUGÄNGE"));
   pruefe("Gedanken und Gefuehlsregeln bleiben erhalten", normal.stabil.includes("## EMOTIONALE REALITÄT"));
   pruefe("keine unnoetigen GitHub-Werkzeugregeln", !normal.stabil.includes("- github_read_path:"));
   pruefe("keine unnoetigen Telefonregeln", !normal.stabil.includes("- telefon_kontakte:"));
@@ -70,7 +70,7 @@ try {
   pruefe("Cachepraefix bleibt ueber verschiedene Aufgaben identisch", normal.stabil === code.stabil && code.stabil === telefon.stabil);
 
   const promptQuelle = readFileSync("src/lib/system-prompt.ts", "utf8");
-  const rueckgabe = promptQuelle.slice(promptQuelle.indexOf("return `${prompt.stabil}"));
+  const rueckgabe = promptQuelle.slice(promptQuelle.indexOf("`${prompt.stabil}"));
   pruefe("stabile Seele VOR Cache-Marke", rueckgabe.indexOf("${prompt.stabil}") < rueckgabe.indexOf("${CACHE_TRENNER}"));
   pruefe("Spezialregeln NACH Cache-Marke", rueckgabe.indexOf("${CACHE_TRENNER}") < rueckgabe.indexOf("${prompt.dynamisch"));
 

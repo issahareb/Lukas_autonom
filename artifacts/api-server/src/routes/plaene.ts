@@ -5,7 +5,7 @@ import { listeSkills, setzeSkillStatus } from "../lib/skills";
 import { skillImportieren, skillPflege } from "../lib/skill-lernen";
 import { logger } from "../lib/logger";
 
-// Hinter lukasAuth gemountet: Daueraufträge und Skills verwaltet nur Issa.
+// Hinter lukasAuth gemountet: Daueraufträge und Skills verwaltet nur Betreiber.
 const router = Router();
 
 router.get("/lukas/dauerauftraege", async (_req, res) => {

@@ -9,8 +9,10 @@ checkpoint made of code that decides which of those may run without asking.
 This README describes what **exists** (as of December 2026). What is missing is
 listed under [Current limits](#current-limits), with the same care.
 
+Created by **Issa Hareb** ([issahareb.me](https://issahareb.me)). Every installation starts fresh: no memories, no company, no phone number of anyone else. A setup wizard asks the new operator who they are on first start.
+
 > The codebase, prompts and dashboard are written in German, because the agent
-> works for a German business. Identifiers, comments and this document's German
+> was built in Germany. Identifiers, comments and this document's German
 > twin are the source of truth; the architecture applies to any language.
 
 
@@ -18,7 +20,7 @@ listed under [Current limits](#current-limits), with the same care.
 
 The original source code in this repository is licensed under the GNU Affero General Public License, version 3.0 only. See [LICENSE](LICENSE).
 
-Third-party material remains under its own terms. The bundled Manrope font package is licensed under the [SIL Open Font License 1.1](artifacts/lukas-ui/public/fonts/OFL-Manrope.txt). Names, logos and media are not relicensed by the source code license.
+Third-party material remains under its own terms. The bundled Manrope font package is licensed under the [SIL Open Font License 1.1](artifacts/lukas-ui/public/fonts/OFL-Manrope.txt). Names, logos and media are not relicensed by the source code license. Under section 7(b) the author attribution must be preserved; see [NOTICE](NOTICE).
 
 ---
 
@@ -67,14 +69,15 @@ cookie banner covers the button.
 | **Web** | read (`browse_page`), **operate** (`browser_do`), search, fetch — through a dedicated browser service on Railway, no VPS needed | `lib/browser*.ts`, `services/browser` |
 | **Code** | Per-conversation sandbox and a shell on the droplet (both via SSH), reading and searching GitHub, change proposals the owner accepts in the dashboard | `lib/code-sandbox.ts`, `lib/github.ts`, `lib/proposals.ts` |
 | **Communication** | Dashboard chat (SSE), WhatsApp, reading and sending email (with approval), SMS via ClickSend (in and out) | `routes/*`, `lib/sms.ts`, `lib/email.ts`, `lib/whatsapp.ts` |
-| **Phone** | Inbound and outbound calls via Twilio or Telnyx with an OpenAI Realtime voice; call notes and phone enquiries in the dashboard; callback queue; an owner line with call briefs; diagnostics and webhook repair | `lib/telefon*.ts`, `lib/ai/live-session.ts`, `lib/rueckrufe.ts` |
-| **Sales** | Website chat and business calls sharing one sales playbook: needs analysis, objection handling, price firmness, real prices and proof, hard red lines. A contact card the visitor submits themselves. A quick-witted persona that turns off-topic questions back to business | `lib/vertrieb.ts`, `lib/hareb-digital.ts`, `routes/public.ts` |
+| **Phone** | Inbound and outbound calls via Twilio or Telnyx with an OpenAI Realtime voice; call notes and phone enquiries in the dashboard; callback queue; an owner line with call briefs; diagnostics and webhook repair. Credentials and number come only from your own environment variables; without them the dashboard shows a guide and a **"Set up with Lukas"** button that has Lukas walk you through the connection step by step (`telefon_einrichtung`) | `lib/telefon*.ts`, `lib/ai/live-session.ts`, `lib/rueckrufe.ts` |
+| **Sales** | Website chat and business calls sharing one sales playbook: needs analysis, objection handling, price firmness, real prices and proof, hard red lines. A contact card the visitor submits themselves. A quick-witted persona that turns off-topic questions back to business | `lib/vertrieb.ts`, `lib/telefon-geschaeft.ts`, `routes/public.ts` |
 | **Team** | nine subagents with their own profiles — doer, researcher, idea checker, analyst, writer, code reviewer, developer, failure analyst, collector | `lib/subagents.ts` |
 | **Models** | Routing by task profile (fast, general, reasoning, code, long context) across OpenAI, Anthropic, Google or a local OpenAI-compatible model; prompt cache, per-call usage receipts, fallback models | `lib/lukas-core/src/modell/*` (shared core), [docs/modellrouting.md](docs/modellrouting.md) |
 | **Cost** | Usage per task, channel and model including cache share; weekly report; daily budget with warning and optional stop. The tool set stays stable per conversation so the prompt cache also hits between two messages; separate cache keys per channel and per phone note. Read cache for idempotent reads (5 min, cleared by any action with effect); shortened tool results stay readable by reference (`lies_ergebnis`) instead of being fetched again; autonomous runs without a single successful work step are rejected deterministically, before any paid review; reasoning depth is raised only after two failed rounds in a row | `lib/verbrauch-*.ts`, `lib/tagesbudget.ts`, `lib/werkzeug-auswahl.ts` |
 | **Goals & schedules** | Goals carry a checkable acceptance criterion (`erledigt_wenn`); *completed* is refused without evidence. Standing orders: daily, weekdays, weekly or every N minutes (≥ 15) in the order's time zone, DST-safe, run exactly once even with concurrent ticks. Checkpoints per tool step, so an interrupted run tells the next one what already happened | `lib/zeitplan*.ts`, `lib/lauf-wiederaufnahme.ts`, `routes/plaene.ts` |
 | **Control** | Global emergency stop (persistent, one click). Action ledger for tools with external effect: reserved before, closed after; anything interrupted is marked *unclear* and is not retried until the owner resolves it. Urgent notifications additionally go out as one bundled email to a fixed address (at most every 30 min) | `lib/notstopp*.ts`, `lib/aktionsbuch.ts`, `lib/alarm.ts`, `routes/notstopp.ts` |
-| **Websites** | Visitor and enquiry numbers of the owner's websites as a tool and in the dashboard | `lib/website-kennzahlen.ts`, `routes/website-analytics.ts` |
+| **Websites** | Visitor and enquiry numbers of the owner's websites (`LUKAS_WEBSITES`) and external analytics (`LUKAS_WEBSITES_EXTERN`) as a tool and in the dashboard | `lib/websites.ts`, `lib/website-kennzahlen.ts`, `routes/website-analytics.ts` |
+| **Setup** | Animated wizard on first start: name, self-employed or private, import memories from ChatGPT, Claude, Gemini and others (with a ready-made export prompt per AI), company knowledge from a web page, file or text. A **Company knowledge** menu to maintain and import later, also "teach in chat". **Settings**: profile, full export, importing a Lukas backup, resetting personal data | `routes/einrichtung.ts`, `lib/sicherung.ts`, `lib/firmenwissen-import.ts`, `pages/einrichtung.tsx` |
 | **Shared core** | `@workspace/lukas-core` holds what both products build on: model client and router, prompt cache, context window, compaction, usage receipts. The personal assistant and the enterprise service (`services/enterprise`) import it; it imports neither. CI runs the enterprise regression on every change | `lib/lukas-core`, `services/enterprise` |
 | **Extensions** | external MCP servers, OAuth 2.1 with PKCE, discovery, dynamic registration | `lib/mcp.ts` |
 | **Self-healing** | recurring errors are detected, analysed and presented as a proposal | `lib/selbstheilung.ts` |
@@ -179,7 +182,12 @@ does not know fails later and somewhere unclear.
 
 | Variable | Effect |
 |---|---|
-| `LUKAS_OWNER_NAME` | operator name in Lukas' prompts (default `Issa`; unset keeps every prompt byte-identical) |
+| `LUKAS_OWNER_NAME` | fallback operator name until a profile exists from the setup wizard (neither set: neutral "Betreiber") |
+| `LUKAS_WEBSITES`, `LUKAS_WEBSITES_EXTERN` | websites with first-party analytics, and external read-only analytics (see `.env.example`) |
+| `LUKAS_WIDGET_HOSTS`, `LUKAS_VERTRIEBS_CHAT_ORIGINS` | where the widget and the public sales chat may run |
+| `LUKAS_ANFRAGEN_EMAIL` | fixed recipient for phone enquiries (else the profile's contact address) |
+| `LUKAS_PROJEKTE` | projects Lukas recognises reliably (JSON) |
+| `LUKAS_EINRICHTUNG_IMPORT` | optional: seed profile and company knowledge on first start |
 | `LUKAS_AUTONOMY_ENABLED` | allow autonomous runs at all |
 | `LUKAS_AUTONOMY_INTERVAL_MIN` | interval of the "anything to do?" check (default 270) |
 | `LUKAS_BACKGROUND_PAUSED` | pauses all self-started work; chat and phone keep working |

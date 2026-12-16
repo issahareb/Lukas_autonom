@@ -134,6 +134,13 @@
       "when": 1797304594130,
       "tag": "0018_skills_lernen",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797422347769,
+      "tag": "0019_profil_firmenwissen",
+      "breakpoints": true
     }
   ]
 }

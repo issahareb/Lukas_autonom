@@ -247,7 +247,7 @@ def main():
         #
         # Jetzt: jeder Lauf bekommt einen EIGENEN Branch, kein --force. Nichts
         # wird ueberschrieben, jede Aenderung bleibt als Diff nachvollziehbar,
-        # und Issa entscheidet per Merge, was in den Hauptstand kommt.
+        # und der Betreiber entscheidet per Merge, was in den Hauptstand kommt.
         # Die Faehigkeit zur Selbstverbesserung bleibt damit vollstaendig
         # erhalten — nur ihre Wirkung ist jetzt sichtbar und umkehrbar.
         git_add_files = ["agent.py", "patcher.py", "soul.md", "telegram_bot.py", "patches.md"] + new_files

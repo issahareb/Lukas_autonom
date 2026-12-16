@@ -6,8 +6,8 @@ const args=process.argv.slice(2),flag=k=>args.includes(k),value=k=>{const i=args
 const command=args[0]??'plan';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const plan=JSON.parse(await readFile(resolve(root,'docs/fallstudie/faelle.json'),'utf8'));
-const base=new URL(process.env.LUKAS_BASE_URL??'https://lukas.issahareb.me');
-if(base.origin!=='https://lukas.issahareb.me'&&!['localhost','127.0.0.1'].includes(base.hostname))throw new Error('LUKAS_BASE_URL must use the configured LUKAS host or local test server.');
+const base=new URL(process.env.LUKAS_BASE_URL??'http://localhost:8080');
+if(base.protocol!=='https:'&&!['localhost','127.0.0.1'].includes(base.hostname))throw new Error('LUKAS_BASE_URL must be an https URL of your own Lukas or a local test server.');
 const token=command==='report'?(process.env.LUKAS_USAGE_READ_TOKEN??process.env.LUKAS_API_TOKEN):process.env.LUKAS_API_TOKEN;
 async function request(path,options={}){
  if(!token?.trim())throw new Error('Authenticated API credential missing; do not paste it into chat.');

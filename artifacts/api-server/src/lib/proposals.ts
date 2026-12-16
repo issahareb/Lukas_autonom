@@ -3,11 +3,12 @@ import { codeProposals, type CodeProposal, type ProposalFile } from "@workspace/
 import { desc, eq, inArray } from "drizzle-orm";
 import { githubRequest, resolveGithubOwner, selfBranch } from "./github";
 import { logger } from "./logger";
+import { betreiberName } from "./betreiber";
 
 /*
  * Lukas' Code-Vorschlaege.
  *
- * Der Weg ist absichtlich kurz: Lukas legt einen Vorschlag an, Issa liest ihn
+ * Der Weg ist absichtlich kurz: Lukas legt einen Vorschlag an, Betreiber liest ihn
  * im Dashboard in normaler Sprache und entscheidet dort. Kein Branch, kein
  * Pull Request, kein Wechsel zu GitHub.
  *
@@ -234,7 +235,7 @@ async function applyProposal(proposal: CodeProposal): Promise<string> {
     body: {
       message:
         `${proposal.title}\n\n${proposal.summary}\n\n` +
-        `Vorschlag #${proposal.id} von Lukas, angenommen von Issa.`,
+        `Vorschlag #${proposal.id} von Lukas, angenommen von ${betreiberName()}.`,
       tree: baum.sha,
       parents: [basis],
     },
@@ -329,8 +330,8 @@ export async function decideProposal(
    *
    * Wenn nicht, wird NICHT geschrieben. Der Vorschlag geht stattdessen mit
    * einer Begruendung an Lukas zurueck, damit er ihn gegen den jetzigen Stand
-   * neu schreibt. Das ist der Unterschied zwischen "Issa hat zugestimmt" und
-   * "Issa hat zugestimmt, dass die Arbeit der letzten Stunde geloescht wird".
+   * neu schreibt. Das ist der Unterschied zwischen "Betreiber hat zugestimmt" und
+   * "Betreiber hat zugestimmt, dass die Arbeit der letzten Stunde geloescht wird".
    */
   const konflikte = await pruefeAktualitaet(proposal);
   if (konflikte.length > 0) {
@@ -389,7 +390,7 @@ export async function decideProposal(
 /*
  * Was Lukas im Systemprompt ueber seine eigenen Vorschlaege erfaehrt.
  *
- * Ohne das wuerde er nie mitbekommen, dass Issa etwas zurueckgeschickt oder
+ * Ohne das wuerde er nie mitbekommen, dass Betreiber etwas zurueckgeschickt oder
  * abgelehnt hat — er wuerde denselben Vorschlag wieder und wieder machen.
  */
 export async function getProposalContext(): Promise<string> {
@@ -404,12 +405,12 @@ export async function getProposalContext(): Promise<string> {
   const lines = rows.map((r) => {
     if (r.status === "revision") {
       return (
-        `- #${r.id} "${r.title}" — Issa hat zurückgeschickt und kommentiert: ` +
+        `- #${r.id} "${r.title}" — {{BETREIBER}} hat zurückgeschickt und kommentiert: ` +
         `"${(r.comment ?? "").slice(0, 400)}" ` +
         `Arbeite den Kommentar ein und schick den Vorschlag neu.`
       );
     }
-    return `- #${r.id} "${r.title}" — liegt im Dashboard und wartet auf Issas Entscheidung. Schlag das nicht nochmal vor.`;
+    return `- #${r.id} "${r.title}" — liegt im Dashboard und wartet auf {{BETREIBERS}} Entscheidung. Schlag das nicht nochmal vor.`;
   });
 
   return ["## DEINE OFFENEN CODE-VORSCHLÄGE", ...lines].join("\n");

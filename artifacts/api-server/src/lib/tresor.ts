@@ -15,7 +15,7 @@
  *
  * WARUM EIGENER IV JE WERT. Zweimal dasselbe Passwort unter demselben
  * Schluessel ergaebe zweimal denselben Kryptotext. Man wuesste dann ohne
- * jeden Schluessel, dass Issa fuer zwei Dienste dasselbe Passwort benutzt —
+ * jeden Schluessel, dass Betreiber fuer zwei Dienste dasselbe Passwort benutzt —
  * und genau das ist die Information, die einen Einbruch von einem zum
  * naechsten Konto traegt.
  *
@@ -33,7 +33,7 @@ const ALGO = "aes-256-gcm";
  *
  * Salt gegen Rainbow Tables braucht man, wenn viele Geheimnisse mit
  * demselben Verfahren gespeichert werden. Hier wird EIN Schluessel EINMAL
- * abgeleitet, aus einem Wert, den nur Issa kennt. Ein zufaelliger Salt
+ * abgeleitet, aus einem Wert, den nur Betreiber kennt. Ein zufaelliger Salt
  * muesste dann irgendwo liegen und mitwandern — mehr bewegliche Teile fuer
  * keinen Gewinn. Die Kosten von scrypt tragen die Sicherheit, nicht der Salt.
  */
@@ -47,7 +47,7 @@ let ausWert: string | null = null;
  *
  * Zwei Formen werden angenommen: 32 Bytes als Hex oder base64 werden direkt
  * benutzt, alles andere gilt als Passphrase und wird mit scrypt abgeleitet.
- * Der Grund fuer die zweite Form ist schlicht: Issa wird eine Passphrase
+ * Der Grund fuer die zweite Form ist schlicht: Betreiber wird eine Passphrase
  * eintippen, keine 64 Hexzeichen — und eine Passphrase, die abgelehnt wird,
  * fuehrt dazu, dass jemand "geheim123" als Hex faelscht.
  */

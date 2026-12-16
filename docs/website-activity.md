@@ -1,10 +1,10 @@
 # Website activity
 
-First-party analytics for hareb.digital and issahareb.me. Private dashboard: Kennzahlen → Website-Aktivität. TaxiBB remains a separate provider, refreshed every 15 seconds.
+First-party analytics for the websites listed in `LUKAS_WEBSITES` (`domain:TOKEN_VARIABLE`, comma separated). Private dashboard: Kennzahlen → Website-Aktivität. Sites with their own analytics are read-only via `LUKAS_WEBSITES_EXTERN`, refreshed every 15 seconds.
 
 ## Release
 
-Deploy migration 0010 and API/UI before enabling the website clients. Set HAREB_ACTIVITY_WRITE_TOKEN and PORTFOLIO_ACTIVITY_WRITE_TOKEN on this API; set the matching ACTIVITY_WRITE_TOKEN on each website. Never expose either token through NEXT_PUBLIC variables. All reads and SSE require the existing LUKAS bearer authentication. Each write token is restricted to its website. Website proxies allow same-origin HTTPS only, cap requests at 48 KB and rate-limit in memory.
+Deploy migration 0010 and API/UI before enabling the website clients. Set the token variable named in `LUKAS_WEBSITES` for each site on this API; set the matching ACTIVITY_WRITE_TOKEN on each website. Never expose either token through NEXT_PUBLIC variables. All reads and SSE require the existing LUKAS bearer authentication. Each write token is restricted to its website. Website proxies allow same-origin HTTPS only, cap requests at 48 KB and rate-limit in memory.
 
 ## Measurement definitions
 

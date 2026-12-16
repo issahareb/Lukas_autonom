@@ -26,7 +26,7 @@ import { logger } from "./logger";
  *
  * Unsere Aufgabe hier ist nur, dem SDK zu sagen, WO der Zustand liegt: in der
  * Datenbank, nicht im Prozessspeicher. Railway startet Container neu, wann es
- * will — laege der OAuth-Zustand im Speicher, muesste Issa sich nach jedem
+ * will — laege der OAuth-Zustand im Speicher, muesste Betreiber sich nach jedem
  * Neustart neu anmelden.
  */
 
@@ -158,7 +158,7 @@ class DbOAuthProvider implements OAuthClientProvider {
   }
 }
 
-/** Signalisiert: Issa muss sich anmelden, hier ist die URL dafuer. */
+/** Signalisiert: Betreiber muss sich anmelden, hier ist die URL dafuer. */
 export class AuthorizationRequired extends Error {
   constructor(readonly authorizationUrl: string) {
     super("Anmeldung erforderlich");
@@ -216,7 +216,7 @@ async function connect(row: McpServer, authorizationCode?: string): Promise<Clie
 
 /**
  * Verbindet und liest die Werkzeugliste. Ist eine Anmeldung noetig, fliegt
- * AuthorizationRequired mit der URL, auf die Issa geschickt werden muss.
+ * AuthorizationRequired mit der URL, auf die Betreiber geschickt werden muss.
  */
 export async function connectAndListTools(id: number, authorizationCode?: string): Promise<McpToolSpec[]> {
   const row = await getRow(id);

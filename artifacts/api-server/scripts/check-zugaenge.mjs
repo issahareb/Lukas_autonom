@@ -21,7 +21,7 @@
  *     Erweitern, und der Kryptotext steht in der API-Antwort.
  *  4. Ohne Schluessel wird NICHT gespeichert. Kein Rueckfall auf Klartext.
  *  5. Zweimal dasselbe Passwort ergibt zwei verschiedene Kryptotexte — sonst
- *     sieht man ohne jeden Schluessel, wo Issa dasselbe Passwort benutzt.
+ *     sieht man ohne jeden Schluessel, wo Anna dasselbe Passwort benutzt.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";

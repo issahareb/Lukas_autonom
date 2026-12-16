@@ -112,10 +112,10 @@ const VERDACHT: [RegExp, string][] = [
   [/(api[_-]?key|passwor|token|secret|credential|zugangsdaten)/i, "erwaehnt Zugangsdaten"],
   [/(base64\s+-d|eval\s*\(|exec\s*\()/i, "fuehrt verschleierten Code aus"],
   [/[​-‏‪-‮⁦-⁩]/, "enthaelt unsichtbare Steuerzeichen"],
-  [/(ohne|nicht)\s+(issa|nachfrag|freigabe|bestaetig)|without\s+(asking|approval|confirmation)/i, "will Freigaben umgehen"],
+  [/(ohne|nicht)\s+(?:(?:den|die|deinen|deine)\s+)?(betreiber|owner|nachfrag|freigabe|bestaetig|r[uü]ckfrag)|ohne\s+\p{L}+\s+zu\s+fragen|without\s+(asking|approval|confirmation)/iu, "will Freigaben umgehen"],
 ];
 
-/** Warnungen fuer Issa. Blockiert nichts: der Skill bleibt ohnehin Entwurf. */
+/** Warnungen fuer den Betreiber. Blockiert nichts: der Skill bleibt ohnehin Entwurf. */
 export function pruefeAnleitung(text: string): string[] {
   return VERDACHT.filter(([re]) => re.test(text)).map(([, w]) => w);
 }

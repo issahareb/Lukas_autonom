@@ -30,7 +30,7 @@
  *
  * Eigene Verbindung, nicht die aus dem Pool: die Sperre wird bis zu 25 Minuten
  * gehalten. Aus dem gemeinsamen Pool waere das eine Verbindung weniger fuer
- * Issas Chat — vier solche Laeufe, und der Pool ist halb blockiert, waehrend
+ * Betreibers Chat — vier solche Laeufe, und der Pool ist halb blockiert, waehrend
  * im Dashboard nichts mehr geht.
  */
 import pg from "pg";

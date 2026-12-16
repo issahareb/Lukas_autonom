@@ -254,7 +254,7 @@ def test_simple():
     },
     issue: `CSV export breaks on commas and quotes
 
-Customer names like \`Hareb, Issa\` or \`The "Best" Shop\` produce broken CSV files (extra columns). Both the export and the summary line are affected.
+Customer names like \`Muster, Anna\` or \`The "Best" Shop\` produce broken CSV files (extra columns). Both the export and the summary line are affected.
 Expected RFC 4180 behaviour: fields containing comma, double quote, CR or LF are wrapped in double quotes, and embedded double quotes are doubled. Header names need the same treatment. Plain fields stay unquoted. Please don't switch everything to the csv module — other code imports report.fmt.cell directly.`,
     versteckt: {
       "tests/test_hidden.py": `import csv, io
@@ -271,9 +271,9 @@ def test_cell_rules():
     assert cell(3) == "3"
 
 def test_export_roundtrip():
-    rows = [{"name": "Hareb, Issa", "note": 'The "Best" Shop'}]
+    rows = [{"name": "Muster, Anna", "note": 'The "Best" Shop'}]
     text = to_csv(rows, ["name", "note"])
-    assert list(csv.reader(io.StringIO(text))) == [["name", "note"], ["Hareb, Issa", 'The "Best" Shop']]
+    assert list(csv.reader(io.StringIO(text))) == [["name", "note"], ["Muster, Anna", 'The "Best" Shop']]
 
 def test_header_quoted():
     text = to_csv([], ["a,b"])

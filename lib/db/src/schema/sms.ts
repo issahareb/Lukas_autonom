@@ -4,11 +4,11 @@ import { pgTable, serial, text, timestamp, index } from "drizzle-orm/pg-core";
  * Verschickte und empfangene Kurznachrichten.
  *
  * Warum ueberhaupt eine Tabelle: eine SMS ist raus, sobald sie raus ist. Ohne
- * Protokoll weiss hinterher niemand, was an wen ging — weder Issa noch Lukas.
+ * Protokoll weiss hinterher niemand, was an wen ging — weder Betreiber noch Lukas.
  * Und Lukas soll sich beim naechsten Mal daran erinnern koennen, dass er dieser
  * Nummer schon geschrieben hat.
  *
- * `quelle` trennt die beiden Wege bewusst: aus dem Dashboard hat Issa selbst
+ * `quelle` trennt die beiden Wege bewusst: aus dem Dashboard hat Betreiber selbst
  * getippt, "lukas" heisst, er hat es formuliert. Das ist im Nachhinein der
  * wichtigste Unterschied.
  */

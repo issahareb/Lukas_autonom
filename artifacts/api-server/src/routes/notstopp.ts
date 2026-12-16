@@ -5,7 +5,7 @@ import { startsperreGrund } from "../lib/notstopp-zustand";
 import { listeAktionen, klaereAktion } from "../lib/aktionsbuch";
 import { logger } from "../lib/logger";
 
-// Hinter lukasAuth gemountet. Nur Issa setzt oder hebt den Not-Stopp auf.
+// Hinter lukasAuth gemountet. Nur Betreiber setzt oder hebt den Not-Stopp auf.
 const router = Router();
 
 router.get("/lukas/notstopp", async (_req, res) => {

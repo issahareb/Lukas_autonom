@@ -205,14 +205,14 @@ pruefe("zweimal abholen gibt nichts mehr — sonst stünde es doppelt im Kontext
 pruefe("ohne Conversation-ID wird nichts gemerkt", (merkeBild(undefined, "q", "D"), nimmBilder(undefined).length === 0));
 pruefe("ein leeres Bild auch nicht", (merkeBild(2, "q", ""), nimmBilder(2).length === 0));
 
-// Issas eigene Anhänge sind KEINE Werkzeugbilder und dürfen nicht wegfliegen.
+// Annas eigene Anhänge sind KEINE Werkzeugbilder und dürfen nicht wegfliegen.
 const verlauf = [
-  { role: "user", content: [{ type: "text", text: "Was steht auf dem Foto?" }, { type: "image_url", image_url: { url: "data:image/jpeg;base64,ISSA" } }] },
+  { role: "user", content: [{ type: "text", text: "Was steht auf dem Foto?" }, { type: "image_url", image_url: { url: "data:image/jpeg;base64,ANNA" } }] },
   { role: "user", content: [{ type: "text", text: `Bildschirmfoto${BILD_MARKE}` }, { type: "image_url", image_url: { url: "data:image/jpeg;base64,WERKZEUG" } }] },
 ];
 entwerteAlteBilder(verlauf);
 pruefe(
-  "Issas eigenes Bild bleibt im Verlauf",
+  "Annas eigenes Bild bleibt im Verlauf",
   verlauf[0].content.some((t) => t.type === "image_url"),
 );
 pruefe(

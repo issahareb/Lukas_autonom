@@ -15,7 +15,7 @@ Node 22+, eigene leere PostgreSQL-Datenbank. Niemals die produktive L.U.K.A.S.-D
 - `DATABASE_URL` (dedizierte Datenbank), `ENTERPRISE_ISOLATED_DB=true`
 - `ENTERPRISE_BOOTSTRAP_TOKEN`: zufälliger Zugangsschlüssel mit mindestens 32 Zeichen, nur privat übermitteln.
 - `ENTERPRISE_ALLOWED_MODELS=openai:gpt-4.1-mini` (Beispiel; nur wirklich verfügbare Modell-IDs eintragen); Provider-Variablen gemäß bestehendem Modellclient.
-- `ENTERPRISE_PUBLIC_REFERENCES=true`: optionale echte, öffentliche Hareb-Digital-Benchmark-Dokumente; ausdrücklich keine Kundendaten.
+- `ENTERPRISE_PUBLIC_REFERENCES=true`: optionale öffentliche Referenzdokumente aus diesem Repository (`docs/`); ausdrücklich keine Kundendaten.
 - `SLACK_SIGNING_SECRET`, `SLACK_TEAM_ID`, optional `SLACK_APP_ID`; Slack-App aus Manifest installieren und Mitglieds-IDs im Team-Dashboard zuordnen.
 - IMAP: `ENTERPRISE_IMAP_HOST`, `ENTERPRISE_IMAP_USER`, `ENTERPRISE_IMAP_PASSWORD`. Ausschließlich ein dediziertes Testpostfach freigeben.
 - ClickUp: `ENTERPRISE_CLICKUP_TOKEN`, `ENTERPRISE_CLICKUP_LIST_IDS` (Komma-getrennt).

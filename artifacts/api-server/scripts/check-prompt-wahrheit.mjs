@@ -3,7 +3,7 @@
  * Vorstellung sagt, muss zu dem passen, was der Code tut — und darf sich
  * nicht selbst widersprechen. Jeder Punkt hier war einmal falsch:
  *   - "Mails verschicken ohne Rueckfrage" neben "email_send braucht Freigabe"
- *     neben "nur wenn Issa 'senden' sagt" (drei Regeln fuer eine Sache);
+ *     neben "nur wenn der Betreiber senden sagt" (drei Regeln fuer eine Sache);
  *   - "execute_on_host: R3, jeder Befehl braucht Freigabe", waehrend der Code R1 sagt;
  *   - ein mitten in einen anderen geratener Satz (telefon_hinweis);
  *   - Anrufe ohne KI-Hinweis in der Begruessung.
@@ -18,13 +18,13 @@ const pruefe = (was, ok) => { if (!ok) { console.error('FEHLER: ' + was); fehler
 
 const seele = await readFile('src/lib/lukas-soul.ts', 'utf8');
 const quellen = await Promise.all([
-  'src/lib/lukas-soul.ts', 'src/lib/system-prompt.ts', 'src/lib/public-prompt.ts', 'src/lib/hareb-digital.ts',
+  'src/lib/lukas-soul.ts', 'src/lib/system-prompt.ts', 'src/lib/public-prompt.ts', 'src/lib/vertrieb.ts', 'src/lib/telefon-geschaeft.ts',
   'src/lib/ai/live-session.ts', 'src/lib/ai/telefon-sprachprofil.ts', 'src/lib/lukas-tools.ts', 'src/lib/lukas-tools-katalog.ts',
 ].map(async p => [p, await readFile(p, 'utf8')]));
 
 // ── E-Mail: genau eine Regel ────────────────────────────────────────────
 pruefe('kein "Mails verschicken" ohne Rueckfrage', !/Mails?\s+schreiben\s+und\s+verschicken/.test(seele));
-pruefe('kein "NUR wenn Issa senden sagt"', !/NUR wenn Issa in derselben Nachricht/.test(seele));
+pruefe('kein "NUR wenn der Betreiber senden sagt"', !/NUR wenn (?:\{\{BETREIBER\}\}|Anna) in derselben Nachricht/.test(seele));
 pruefe('email_send als Freigabe beschrieben', /email_send: Fertigen Entwurf[\s\S]{0,120}Freigabe/.test(seele));
 
 // ── Host: Prompt sagt, was der Code tut ─────────────────────────────────

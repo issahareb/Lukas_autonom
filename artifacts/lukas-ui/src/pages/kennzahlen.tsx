@@ -1,4 +1,4 @@
-import TaxiWebsiteStats from "@/components/taxi-website-stats";
+import ExterneWebsiteStats from "@/components/externe-website-stats";
 import WebsiteActivity from "@/components/website-activity";
 import Verbrauch from "@/components/verbrauch";
 import { useCallback, useEffect, useState } from "react";
@@ -182,9 +182,10 @@ function Verlauf({
  * wäre es eine Ansicht, in der man selbst suchen muss — und genau das ist
  * vorher niemand gewesen.
  *
- * Danach: Verbrauch, dann die Websites. Die beiden Websites teilen sich einen
- * Umschalter, statt untereinander zu stehen — eine nicht erreichbare TaxiBB-
- * Statistik soll nicht die erste Zeile der Seite sein.
+ * Danach: Verbrauch, dann die Websites (aus LUKAS_WEBSITES und
+ * LUKAS_WEBSITES_EXTERN). Sie teilen sich einen Umschalter, statt
+ * untereinander zu stehen — eine nicht erreichbare externe Statistik soll
+ * nicht die erste Zeile der Seite sein.
  *
  * Leer ist deshalb ein gutes Ergebnis und wird auch so beschriftet, nicht als
  * fehlender Inhalt.
@@ -192,7 +193,19 @@ function Verlauf({
 export default function KennzahlenSeite() {
   const [daten, setDaten] = useState<Kennzahlen | null>(null);
   const [laedt, setLaedt] = useState(true);
-  const [website, setWebsite] = useState<"hareb" | "taxibb">("hareb");
+  const [websites, setWebsites] = useState<{ domain: string; art: "eigen" | "extern" }[]>([]);
+  const [website, setWebsite] = useState<string>("");
+  useEffect(() => {
+    fetch(`${BASE}/api/lukas/websites`, { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { const l: { domain: string; art: "eigen" | "extern" }[] = Array.isArray(d?.websites) ? d.websites : []; setWebsites(l); setWebsite((w) => w || (l.some((x) => x.art === "eigen") ? "eigen" : l[0]?.domain ?? "")); })
+      .catch(() => setWebsites([]));
+  }, []);
+  const eigene = websites.filter((w) => w.art === "eigen").map((w) => w.domain);
+  const reiter = [
+    ...(eigene.length ? [{ key: "eigen", label: eigene.length === 1 ? eigene[0] : "Eigene Websites" }] : []),
+    ...websites.filter((w) => w.art === "extern").map((w) => ({ key: w.domain, label: w.domain })),
+  ];
 
   const laden = useCallback(() => {
     fetch(`${BASE}/api/lukas/kennzahlen`, { headers: authHeaders() })
@@ -313,30 +326,30 @@ export default function KennzahlenSeite() {
       <Verbrauch />
 
       {/* ── Websites ─────────────────────────────────────────────────── */}
-      <section aria-labelledby="kennzahl-websites">
+      {websites.length > 0 && <section aria-labelledby="kennzahl-websites">
         <div className="workspace-subhead kennzahl-websites-kopf">
           <h2 id="kennzahl-websites">Websites</h2>
-          <div className="segmente segmente--klein" role="tablist" aria-label="Website wählen">
-            {([["hareb", "hareb.digital"], ["taxibb", "TaxiBB"]] as const).map(([key, label]) => (
+          {reiter.length > 1 && <div className="segmente segmente--klein" role="tablist" aria-label="Website wählen">
+            {reiter.map(({ key: domain, label }) => (
               <button
-                key={key}
+                key={domain}
                 type="button"
                 role="tab"
-                aria-selected={website === key}
+                aria-selected={website === domain}
                 className="segmente-link"
-                data-aktiv={website === key ? "" : undefined}
-                onClick={() => setWebsite(key)}
+                data-aktiv={website === domain ? "" : undefined}
+                onClick={() => setWebsite(domain)}
               >
-                {website === key && <motion.span layoutId="website-pille" className="segmente-pille" aria-hidden="true" transition={{ type: "spring", stiffness: 520, damping: 38 }} />}
+                {website === domain && <motion.span layoutId="website-pille" className="segmente-pille" aria-hidden="true" transition={{ type: "spring", stiffness: 520, damping: 38 }} />}
                 <span>{label}</span>
               </button>
             ))}
-          </div>
+          </div>}
         </div>
         <div key={website} className="kennzahl-website">
-          {website === "hareb" ? <WebsiteActivity /> : <TaxiWebsiteStats />}
+          {website === "eigen" ? <WebsiteActivity sites={eigene} /> : website ? <ExterneWebsiteStats site={website} /> : null}
         </div>
-      </section>
+      </section>}
       </div>
     </Seite>
   );

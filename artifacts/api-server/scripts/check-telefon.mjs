@@ -3,7 +3,7 @@
  *
  * Das ist die sicherheitskritische Stelle des ganzen Telefonwegs: an ihr
  * entscheidet sich, WELCHEN Lukas ein Anrufer bekommt. Greift sie daneben,
- * bekommt ein Fremder Issas privates Gedaechtnis ans Ohr — oder Issa selbst
+ * bekommt ein Fremder das private Gedaechtnis des Betreibers ans Ohr — oder der Betreiber selbst
  * wird nicht erkannt und redet mit dem oeffentlichen Lukas.
  *
  * Dieselbe Nummer kommt je nach Anbieter und Route in mindestens fuenf
@@ -13,6 +13,8 @@ import { build } from "esbuild";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+process.env.LUKAS_OWNER_NAME = "Anna Beispiel";
 
 const dir = mkdtempSync(join(process.cwd(), ".telefon-check-"));
 const out = join(dir, "telefon.mjs");
@@ -88,7 +90,7 @@ await build({
       name: "attrappen",
       setup(b) {
         b.onResolve({ filter: /^\.\// }, (args) =>
-          args.importer.endsWith("telefon.ts") && !["./telnyx", "./owner-call-grant", "./telefon-owner", "./telefon-nummer", "./telefon-laufend", "./hareb-digital"].includes(args.path) ? { path: attrappe } : undefined,
+          args.importer.endsWith("telefon.ts") && !["./telnyx", "./owner-call-grant", "./telefon-owner", "./telefon-nummer", "./telefon-laufend", "./telefon-geschaeft", "./betreiber"].includes(args.path) ? { path: attrappe } : undefined,
         );
       },
     },
@@ -121,10 +123,10 @@ for (const [roh, wie] of [
 
 // ── 2. Aus dem SIP-From-Header ─────────────────────────────────────────────
 for (const [header, wie] of [
-  ['"Issa" <sip:+4915112345678@sip.twilio.com>', "mit Anzeigename und Plus"],
+  ['"Anna" <sip:+4915112345678@sip.twilio.com>', "mit Anzeigename und Plus"],
   ["<sip:4915112345678@sip.api.openai.com>", "spitze Klammern"],
   ["sip:4915112345678@host;transport=tls", "mit Transport-Parameter"],
-  ['"Issa Hareb" <sip:004915112345678@host>;tag=abc123', "mit Tag hinten dran"],
+  ['"Anna Beispiel" <sip:004915112345678@host>;tag=abc123', "mit Tag hinten dran"],
 ]) {
   pruefe(
     nummerAusSip(header) === ERWARTET,
@@ -133,16 +135,16 @@ for (const [header, wie] of [
 }
 
 // ── 3. Was NICHT durchgehen darf ───────────────────────────────────────────
-// Eine fremde Nummer darf niemals auf Issas Schluessel fallen — sonst reicht
+// Eine fremde Nummer darf niemals auf Annas Schluessel fallen — sonst reicht
 // ein aehnlich aussehender Header, um an den privaten Lukas zu kommen.
 for (const fremd of [
-  '"Issa" <sip:4915199999999@host>',
+  '"Anna" <sip:4915199999999@host>',
   "<sip:4930123456@host>",
   '"4915112345678" <sip:4930999999@host>',
 ]) {
   pruefe(
     nummerAusSip(fremd) !== ERWARTET,
-    `Fremde Nummer darf nicht als Issa gelten: ${fremd} ergab ${nummerAusSip(fremd)}`,
+    `Fremde Nummer darf nicht als Anna gelten: ${fremd} ergab ${nummerAusSip(fremd)}`,
   );
 }
 
@@ -166,15 +168,15 @@ for (const murks of ["", "anonymous", "<sip:anonymous@anonymous.invalid>"]) {
 /*
  * Die eigentliche Schwachstelle des Telefonwegs: die Nummer im From-Header
  * behauptet das anrufende Netz. Mit einem VoIP-Anschluss ist sie frei setzbar.
- * Wer Issas Nummer und Lukas' Nummer kennt, laesst sich sonst ansagen, was
- * Lukas ueber Issa weiss.
+ * Wer Annas Nummer und Lukas' Nummer kennt, laesst sich sonst ansagen, was
+ * Lukas ueber Anna weiss.
  *
- * Geprueft wird beides — dass der strenge Schalter wirkt, UND dass er Issa
+ * Geprueft wird beides — dass der strenge Schalter wirkt, UND dass er Anna
  * nicht aussperrt, wenn LUKAS SELBST angerufen hat. Ein Schalter, der auch
  * die eigenen Rueckrufe abwuergt, wuerde als Erstes wieder abgeschaltet.
  */
 /*
- * OHNE Konfiguration bleibt es beim bequemen Verhalten — Issas Entscheidung.
+ * OHNE Konfiguration bleibt es beim bequemen Verhalten — Annas Entscheidung.
  * Das Risiko (fälschbare Rufnummer) steht in docs/SICHERHEITSMODELL.md; die
  * Abwägung trifft er.
  */
@@ -259,11 +261,11 @@ try {
   assert.equal(await nimmAn("live_unknown_inbound", "+4930999999"), "oeffentlich");
   const unknownInbound = globalThis.telefonAnnahmen.at(-1);
   assert.equal(unknownInbound.telefonBusiness, true);
-  assert.match(unknownInbound.instructions, /HAREB DIGITAL/);
-  assert.match(unknownInbound.instructions, /Gründer und Inhaber ist Issa Hareb/);
-  assert.match(unknownInbound.instructions, /TaxiBB Essen/);
-  assert.match(unknownInbound.instructions, /GuardianGrid/);
-  assert.match(unknownInbound.instructions, /Ich möchte eine Website/);
+  assert.match(unknownInbound.instructions, /EINGEHENDER GESCHÄFTSANRUF BEI ANNA BEISPIEL/);
+  assert.match(unknownInbound.instructions, /Issa Hareb/, "creator attribution is part of every business call");
+  assert.match(unknownInbound.instructions, /noch kein Firmenwissen/, "without company knowledge nothing is invented");
+  assert.match(unknownInbound.instructions, /EINWANDBEHANDLUNG/);
+  assert.doesNotMatch(unknownInbound.instructions, /\{\{BETREIBER/);
   assert.equal(unknownInbound.allowTools, false);
   assert.doesNotMatch(unknownInbound.instructions, /Garteninserat/);
   assert.doesNotMatch(unknownInbound.initialCommentary, /Fouad/);
@@ -285,7 +287,7 @@ try {
   delete process.env.LUKAS_TELEFON_OWNER_CONTACT_LOOKUP;
   process.env.LUKAS_TELEFON_STRENG = "false";
   globalThis.telefonAnnahmen = []; globalThis.telefonProtokoll = [];
-  const owner = { id: 17, nummer: ERWARTET, name: "issa-2", stufe: "privat", darfAngerufenWerden: true };
+  const owner = { id: 17, nummer: ERWARTET, name: "anna-2", stufe: "privat", darfAngerufenWerden: true };
   const context = { id: "12345678-1234-1234-1234-123456789abc", nummer: "+" + ERWARTET,
     richtung: "eingehend", anlass: "", exp: Date.now() + 120000 };
   globalThis.telefonEintrag = owner;
@@ -295,7 +297,8 @@ try {
     "Pending last-seen bookkeeping must not delay SIP accept");
   delete globalThis.telefonLastSeenPending; delete globalThis.telefonExpectedPromptBuilds;
   const accepted = globalThis.telefonAnnahmen.at(-1);
-  assert.match(accepted.initialCommentary, /Issa Hareb, Gründer/);
+  assert.match(accepted.initialCommentary, /private Owner-Sitzung mit Anna, deinem Betreiber/);
+  assert.doesNotMatch(accepted.initialCommentary, /\{\{BETREIBER/);
   assert.equal(accepted.allowTools, true); assert.equal(accepted.telefonOwnerContactId, 17);
   assert.equal(accepted.visibility, "private");
   assert.equal(accepted.telefonBusiness, false, "Owner is not an incoming customer enquiry");
@@ -337,12 +340,12 @@ try {
     process.env.LUKAS_TELEFON_OWNER_CONTACT_ID = badId;
     assert.equal(telefonOwnerContactId({ id: 17, stufe: "privat", nummer: ERWARTET, kontext: context }), undefined, badId);
   }
-  process.env.LUKAS_TELEFON_OWNER_CONTACT_LOOKUP = " issa-2 ";
+  process.env.LUKAS_TELEFON_OWNER_CONTACT_LOOKUP = " anna-2 ";
   process.env.LUKAS_TELEFON_OWNER_CONTACT_ID = "17";
   globalThis.telefonLookupTreffer = [owner];
   const report = await inspectTelefonOwnerContact();
   assert.deepEqual(report, { enabled: true, status: "unique", contactId: 17, stufe: "privat", configured: true });
-  assert.doesNotMatch(JSON.stringify(report), /issa-2|4915112345678/);
+  assert.doesNotMatch(JSON.stringify(report), /anna-2|4915112345678/);
   process.env.LUKAS_TELEFON_STRENG = "true";
   assert.equal((await inspectTelefonOwnerContact()).configured, false);
   process.env.LUKAS_TELEFON_STRENG = "false";
@@ -593,7 +596,8 @@ const promptFixture = join(dir, "phone-prompt-fixture.mjs");
 writeFileSync(promptFixture, [
   'export const db = { select() { throw new Error("Phone prompt must not query memories"); } };',
   'export const memoriesTable = {}; export const and = (...args) => args; export const gte = () => ({}); export const eq = () => ({}); export const desc = () => ({});',
-  'export const LUKAS_SOUL = "PRIVATE_OWNER_BIOGRAPHY_SENTINEL";',
+  'export const LUKAS_SOUL = "PRIVATE_OWNER_BIOGRAPHY_SENTINEL"; export const lukasSoul = () => LUKAS_SOUL;',
+  'export const mitBetreiber = (t) => t; export const profilJetzt = () => null; export const oeffentlichesWissen = () => ""; export const urheberHinweis = () => "URHEBER_SENTINEL";',
   'export async function getLukasStatus() { throw new Error("Phone prompt must not query mood"); }',
 ].join("\n"));
 const promptOutput = join(dir, "phone-prompt.mjs");
@@ -605,7 +609,8 @@ await build({
 });
 const { buildPublicSystemPrompt } = await import(promptOutput);
 const phonePrompt = await buildPublicSystemPrompt("telefon");
-assert.doesNotMatch(phonePrompt, /PRIVATE_OWNER_BIOGRAPHY_SENTINEL|\b(?:Isa|Issa)\b|issahareb|Portfolio/i);
+assert.doesNotMatch(phonePrompt, /PRIVATE_OWNER_BIOGRAPHY_SENTINEL|Portfolio/i);
+assert.match(phonePrompt, /URHEBER_SENTINEL/, "the creator note is the only fixed attribution in the phone prompt");
 assert.ok(phonePrompt.length > 100, "An actual phone prompt is returned without any memory access");
 
 rmSync(dir, { recursive: true, force: true });

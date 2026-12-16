@@ -9,7 +9,7 @@
  * Drei Dinge, und das dritte ist das, woran so etwas meistens scheitert:
  *  1. Es zaehlt ueber Neustarts hinweg (Datenbank statt Arbeitsspeicher).
  *  2. Es bremst autonome Laeufe.
- *  3. Es bremst NICHT Issas eigene Anfragen und nicht das lokale Modell.
+ *  3. Es bremst NICHT Annas eigene Anfragen und nicht das lokale Modell.
  *     Eine Grenze, die den Besitzer aussperrt oder kostenlose Arbeit
  *     verhindert, wird beim ersten Aerger abgeschaltet — und dann gibt es
  *     gar keine mehr.
@@ -112,25 +112,25 @@ delete process.env.LUKAS_TAGESBUDGET_STOPP;
   const s = await tagesstand();
   pruefe("die Warnschwelle greift", s.ueberWarnung === true);
   pruefe("ohne gesetzten Stopp gibt es keinen", s.ueberStopp === false);
-  const tor = await budgetTor({ istIssa: false });
+  const tor = await budgetTor({ istBetreiber: false });
   pruefe("und die Warnung allein bremst nichts", tor.weiter === true);
   pruefe("der Hinweis landet im Prompt", /HEUTIGER VERBRAUCH/.test(await budgetHinweis()));
 }
 
 process.env.LUKAS_TAGESBUDGET_STOPP = "1000";
 {
-  pruefe("mit gesetztem Stopp wird der autonome Lauf gebremst", (await budgetTor({ istIssa: false })).weiter === false);
+  pruefe("mit gesetztem Stopp wird der autonome Lauf gebremst", (await budgetTor({ istBetreiber: false })).weiter === false);
   /*
-   * Die wichtigste Zeile: Issa wird NICHT ausgesperrt. Eine Grenze, die den
+   * Die wichtigste Zeile: Anna wird NICHT ausgesperrt. Eine Grenze, die den
    * Besitzer trifft, wird beim ersten Ärger abgeschaltet — und dann gibt es
    * gar keine mehr.
    */
-  pruefe("Issas eigene Anfrage läuft weiter", (await budgetTor({ istIssa: true })).weiter === true);
-  pruefe("und die Meldung nennt Zahl und Grenze", /1\.000|1000/.test((await budgetTor({ istIssa: false })).grund ?? ""));
+  pruefe("Annas eigene Anfrage läuft weiter", (await budgetTor({ istBetreiber: true })).weiter === true);
+  pruefe("und die Meldung nennt Zahl und Grenze", /1\.000|1000/.test((await budgetTor({ istBetreiber: false })).grund ?? ""));
 }
 
 process.env.LUKAS_TAGESBUDGET_STOPP = "99999999";
-pruefe("weit unter der Grenze läuft alles normal", (await budgetTor({ istIssa: false })).weiter === true);
+pruefe("weit unter der Grenze läuft alles normal", (await budgetTor({ istBetreiber: false })).weiter === true);
 delete process.env.LUKAS_TAGESBUDGET_STOPP;
 delete process.env.LUKAS_TAGESBUDGET_WARNUNG;
 
@@ -145,4 +145,4 @@ delete process.env.LUKAS_TAGESBUDGET_WARNUNG;
 }
 
 if (fehler > 0) process.exit(1);
-console.log("OK — Tagesbudget: zählt über Neustarts, bremst autonome Läufe, nicht Issa und nicht das lokale Modell.");
+console.log("OK — Tagesbudget: zählt über Neustarts, bremst autonome Läufe, nicht Anna und nicht das lokale Modell.");

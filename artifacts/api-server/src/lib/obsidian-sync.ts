@@ -9,7 +9,7 @@
  * Erinnerungen, Ziele, Gefuehle, sein Team und die offenen Meldungen fehlten,
  * also fehlten auch alle Verbindungen dorthin. Gebaut wird der Graph deshalb
  * jetzt in gehirn.ts, an EINER Stelle, und hier wird er nur noch abgelegt.
- * Denselben Vault laedt Issa im Dashboard als ZIP herunter.
+ * Denselben Vault laedt Betreiber im Dashboard als ZIP herunter.
  *
  * Den Ordner memory-vault/ in Obsidian als Vault oeffnen — Graph-Ansicht zeigt
  * ueber die [[Wikilinks]] das Beziehungsnetz, Gehirn.canvas die gelegte Karte.

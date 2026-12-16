@@ -164,7 +164,7 @@ await abgelehnt("nicht-mal-eine-url", "und Unsinn schon gar nicht");
 process.env.LUKAS_FETCH_ALLOWLIST = "eigener-dienst.intern";
 await erlaubt(
   "http://eigener-dienst.intern:9000/status",
-  "was Issa ausdrücklich einträgt, darf er erreichen",
+  "was Anna ausdrücklich einträgt, darf er erreichen",
 );
 delete process.env.LUKAS_FETCH_ALLOWLIST;
 await abgelehnt("http://eigener-dienst.intern:9000/status", "ohne Eintrag wieder nicht");

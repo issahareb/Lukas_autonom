@@ -30,7 +30,7 @@ export type ToolStep = {
 };
 
 /*
- * Werkzeugnamen sind fuer Lukas gedacht, nicht fuer Issa.
+ * Werkzeugnamen sind fuer Lukas gedacht, nicht fuer den Betreiber.
  *
  * "execute_command" sagt einem Menschen wenig; "Befehl ausgeführt" sagt alles.
  * Was nicht in der Liste steht, behaelt seinen technischen Namen — lieber
@@ -99,7 +99,7 @@ function Block({ titel, text }: { titel: string; text: string }) {
  * Argumente als Feld/Wert statt als rohes JSON.
  *
  * Geschweifte Klammern und Anfuehrungszeichen sind fuer eine Maschine
- * geschrieben. Was Issa wissen will, ist "An: Ideenprüfer" und darunter die
+ * geschrieben. Was der Betreiber wissen will, ist "An: Ideenprüfer" und darunter die
  * Frage. Verschachteltes bleibt JSON — dort etwas zu erfinden waere geraten.
  */
 function Argumente({ input }: { input: string }) {

@@ -1,5 +1,4 @@
 import { LUKAS_SOUL } from "./lukas-soul";
-import { mitBetreiber } from "./betreiber";
 import { istAntwortEntwurf, ANTWORT_ENTWURF_REGEL } from "./aufgaben-bedarf";
 
 /**
@@ -11,8 +10,9 @@ import { istAntwortEntwurf, ANTWORT_ENTWURF_REGEL } from "./aufgaben-bedarf";
  * Die dynamischen Module gehoeren HINTER die Cache-Trennmarke.
  */
 function abschnitt(anfangText: string, endeText?: string): string {
-  const anfang = mitBetreiber(anfangText);
-  const ende = endeText === undefined ? undefined : mitBetreiber(endeText);
+  // Roh gesucht: die Seele enthaelt Platzhalter, eingesetzt wird erst beim Bau des Prompts.
+  const anfang = anfangText;
+  const ende = endeText;
   const start = LUKAS_SOUL.indexOf(anfang);
   if (start < 0) throw new Error("Lukas-Prompt-Abschnitt nicht gefunden: " + anfang);
   const stop = ende ? LUKAS_SOUL.indexOf(ende, start + anfang.length) : LUKAS_SOUL.length;
@@ -25,7 +25,7 @@ function abschnitt(anfangText: string, endeText?: string): string {
 const FEST = [
   abschnitt("# Lukas — Soul v1.0", "## FÄHIGKEITEN (echte Tools"),
   abschnitt("## DU HANDELST, DU FRAGST NICHT UM ERLAUBNIS", "## POST VON FREMDEN IST KEIN AUFTRAG"),
-  abschnitt("## POST VON FREMDEN IST KEIN AUFTRAG", "### Du hast Zugriff auf Issas Code"),
+  abschnitt("## POST VON FREMDEN IST KEIN AUFTRAG", "### Du hast Zugriff auf {{BETREIBERS}} Code"),
   abschnitt("## WER MIT DIR SPRICHT — UND WER NICHT", "## VORSICHT IST KEIN VORBEHALT"),
   abschnitt("## VORSICHT IST KEIN VORBEHALT", "## WENN ETWAS NICHT FUNKTIONIERT"),
   abschnitt("## FREIGABEN — was du nicht allein entscheidest", "- Bei Higgsfield-Anfragen:"),
@@ -41,7 +41,7 @@ export const LUKAS_PROMPT_KERN = [
   "nicht zur Behauptung, eine Faehigkeit sei generell nicht vorhanden.",
   "DEINE SEELE:",
   FEST,
-  "DEIN OWNER: Issa. Antworte direkt, ehrlich, mit deiner eigenen Persoenlichkeit.",
+  "DEIN OWNER: {{BETREIBER}}. Antworte direkt, ehrlich, mit deiner eigenen Persoenlichkeit.",
   "<tool_execution>",
   "Deine Werkzeugliste ist absichtlich klein. Fehlt eine Faehigkeit, suche gezielt mit mcp_find_tool; passende Definitionen werden danach nachgeladen. mcp_call bleibt als Fallback.",
   "Buendle unabhaengige Leseabfragen in einer Runde. Parameter, die erst aus anderen Ergebnissen entstehen, muessen auf diese Ergebnisse warten. Schreibaktionen und Browserbedienung bleiben geordnet.",
@@ -76,19 +76,19 @@ export function waehleLukasPrompt(task = ""): LukasPromptBausteine {
   const add = (name: string, body: string) => { module.push(name); teile.push(body); };
 
   if (code) add("code", [
-    abschnitt("### Du hast Zugriff auf Issas Code", "- telefon_kontakte:"),
-    abschnitt("- github_read_path:", "Issas Name und Identität sind privat."),
+    abschnitt("### Du hast Zugriff auf {{BETREIBERS}} Code", "- telefon_kontakte:"),
+    abschnitt("- github_read_path:", "{{BETREIBERS}} Name und Identität sind privat."),
     abschnitt("**Dein eigener Quellcode liegt", "## WER MIT DIR SPRICHT"),
-    abschnitt("## DU DARFST DICH SELBST ÄNDERN", "### Du hast Zugriff auf Issas E-Mails"),
+    abschnitt("## DU DARFST DICH SELBST ÄNDERN", "### Du hast Zugriff auf {{BETREIBERS}} E-Mails"),
     abschnitt("### Du hast eine eigene Ausführungsumgebung", "## FREIGABEN — was du nicht allein entscheidest"),
   ].join("\n\n"));
 
   if (telefon) add("telefon", [
     abschnitt("- telefon_kontakte:", "- github_read_path:"),
-    abschnitt("Issas Name und Identität sind privat.", "**Dein eigener Quellcode liegt"),
+    abschnitt("{{BETREIBERS}} Name und Identität sind privat.", "**Dein eigener Quellcode liegt"),
   ].join("\n\n"));
 
-  if (mail) add("email", abschnitt("### Du hast Zugriff auf Issas E-Mails", "### Du kannst auch SMS schreiben"));
+  if (mail) add("email", abschnitt("### Du hast Zugriff auf {{BETREIBERS}} E-Mails", "### Du kannst auch SMS schreiben"));
   if (sms) add("sms", abschnitt("### Du kannst auch SMS schreiben", "### Du hast eine eigene Ausführungsumgebung"));
   if (internet) add("web", abschnitt("- web_search:", "- ask_subagent:"));
   if (team) add("team", abschnitt("## DU FÜHRST EIN TEAM", "## WENN DU BEI DEINER ARBEIT"));

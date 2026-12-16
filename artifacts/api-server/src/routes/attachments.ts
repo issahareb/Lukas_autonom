@@ -46,7 +46,7 @@ export function attachmentKind(
 }
 
 // ── UPLOAD ─────────────────────────────────────────────────────────────────
-// Laeuft VOR dem Absenden der Nachricht: Issa waehlt Dateien, sie werden
+// Laeuft VOR dem Absenden der Nachricht: Betreiber waehlt Dateien, sie werden
 // hochgeladen und bleiben ohne messageId liegen, bis die Nachricht existiert.
 router.post(
   "/attachments/:conversationId",

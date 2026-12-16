@@ -103,7 +103,7 @@ try{
  await m.notiereSchritt(ep,1,'github_read_path',true,'README gelesen');await m.notiereSchritt(ep,2,'email_send',false,'SMTP weg');
  const ab=await m.abgerisseneLaeufeAbschliessen();assert.equal(ab[0].schritte.length,2);assert.match(m.unterbrechungsHinweis(ab),/Schritt 2: email_send FEHLER/);
  // Volltext mit Wortstamm findet andere Wortformen, aber keine ersetzte Erinnerung.
- const mem=(await client.query("INSERT INTO lukas_memories(content,category,importance) VALUES('Issa mag Hunde und lange Spaziergaenge','personal',5),('Alte Adresse: Musterweg 1','personal',5) RETURNING id")).rows;
+ const mem=(await client.query("INSERT INTO lukas_memories(content,category,importance) VALUES('Anna mag Hunde und lange Spaziergaenge','personal',5),('Alte Adresse: Musterweg 1','personal',5) RETURNING id")).rows;
  const vt=await m.volltextKandidaten('Hund');assert.ok(vt.memories.includes(mem[0].id),'Wortstamm: Hund findet Hunde');
  await client.query('UPDATE lukas_memories SET gueltig_bis=now(), ersetzt_durch=$1 WHERE id=$2',[mem[0].id,mem[1].id]);
  assert.equal((await m.volltextKandidaten('Adresse Musterweg')).memories.includes(mem[1].id),false,'ersetzte Erinnerung ist Geschichte');

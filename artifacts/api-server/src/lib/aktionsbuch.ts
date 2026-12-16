@@ -11,7 +11,7 @@
  *
  * DIE REGEL: Eine Reservierung ohne Abschluss heisst "unklar". Unklar ist
  * weder Erfolg noch Fehlschlag; dieselbe Aktion (gleiches Werkzeug, gleiche
- * Argumente) wird dann NICHT blind wiederholt, bis Issa sie im Dashboard als
+ * Argumente) wird dann NICHT blind wiederholt, bis Betreiber sie im Dashboard als
  * geklaert markiert. Eine unklare Aktion zu wiederholen ist die eine
  * Entscheidung, die ein Agent nicht allein treffen darf.
  *
@@ -108,7 +108,7 @@ export async function mitAktionsbuch(
   try {
     if ((await buch.offeneUnklare(werkzeug, fp)).length) {
       return `NICHT AUSGEFUEHRT: Ein frueherer Versuch genau dieser Aktion (${werkzeug}) hat keinen Abschluss — ob er beim Gegenueber angekommen ist, ist unklar. ` +
-        "Nicht wiederholen und keinen Umweg suchen. Sag Issa, dass er den Stand pruefen und die Aktion im Dashboard unter Aktionen als geklaert markieren muss.";
+        "Nicht wiederholen und keinen Umweg suchen. Sag {{BETREIBER}}, dass er den Stand pruefen und die Aktion im Dashboard unter Aktionen als geklaert markieren muss.";
     }
     const reserved = await buch.reserviere(werkzeug, fp, unterhaltung);
     if (reserved === null)
@@ -133,7 +133,7 @@ export async function mitAktionsbuch(
   }
 }
 
-/** Beim Start: was ein frueherer Prozess offen gelassen hat, ist unklar — und Issa erfaehrt es. */
+/** Beim Start: was ein frueherer Prozess offen gelassen hat, ist unklar — und Betreiber erfaehrt es. */
 export async function markiereVerwaisteAktionen(): Promise<number> {
   const r = await pool.query(`WITH verwaist AS (
       UPDATE lukas_aktionen SET status='unklar', ergebnis='Prozess wurde waehrend der Aktion beendet. Stand beim Gegenueber pruefen.', updated_at=now()

@@ -101,7 +101,7 @@ export async function nurEinmal<T>(
      * Ohne Datenbank wird AUSGEFUEHRT, nicht blockiert.
      *
      * Die Abwaegung: eine doppelte Mail ist aergerlich, eine Mail, die wegen
-     * einer Datenbankstoerung gar nicht rausgeht, obwohl Issa sie freigegeben
+     * einer Datenbankstoerung gar nicht rausgeht, obwohl Betreiber sie freigegeben
      * hat, ist schlimmer. Der Schutz ist eine Verbesserung, keine Bedingung.
      */
     logger.warn({ err, art }, "Versandsperre nicht lesbar — Aktion läuft ohne sie");

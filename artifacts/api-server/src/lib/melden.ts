@@ -5,18 +5,18 @@ import { logger } from "./logger";
 import { normalisiereBetreff, meldungIstVeraltet } from "./meldungs-status";
 
 /*
- * Was Lukas von Issa braucht.
+ * Was Lukas von Betreiber braucht.
  *
- * Im autonomen Lauf arbeitet er allein. Braucht er dabei etwas, das nur Issa
+ * Im autonomen Lauf arbeitet er allein. Braucht er dabei etwas, das nur Betreiber
  * geben kann — eine Entscheidung, einen Zugang, eine Antwort —, stand er
- * bisher still, bis Issa zufaellig nachsah.
+ * bisher still, bis Betreiber zufaellig nachsah.
  *
  * Der erste Versuch schrieb das in den Chat und schickte es aufs Handy. Beides
  * war falsch. Im Chat geht eine Meldung zwischen den Nachrichten unter, und man
- * sieht nicht, was noch offen ist; WhatsApp ist eine Unterbrechung, die Issa so
+ * sieht nicht, was noch offen ist; WhatsApp ist eine Unterbrechung, die Betreiber so
  * nicht wollte.
  *
- * Deshalb ein eigener Ort mit einem Zustand: eine Meldung ist OFFEN, bis Issa
+ * Deshalb ein eigener Ort mit einem Zustand: eine Meldung ist OFFEN, bis Betreiber
  * geantwortet hat. Im Dashboard steht die Zahl der offenen daneben — damit
  * sieht man auf einen Blick, ob Lukas gerade auf etwas wartet.
  */
@@ -43,7 +43,7 @@ async function bereitsOffen(betreff: string): Promise<Meldung | undefined> {
   return rows.find(m => normalisiereBetreff(m.betreff) === normalisiereBetreff(betreff));
 }
 
-export async function meldeDichBeiIssa(opts: {
+export async function meldeDichBeimBetreiber(opts: {
   betreff: string;
   text: string;
   dringend?: boolean;
@@ -51,13 +51,13 @@ export async function meldeDichBeiIssa(opts: {
   const betreff = opts.betreff.trim();
   const text = opts.text.trim();
   if (!betreff || !text) {
-    throw new Error("Ohne Betreff und Text weiss Issa nicht, worum es geht.");
+    throw new Error("Ohne Betreff und Text weiss {{BETREIBER}} nicht, worum es geht.");
   }
 
   const offen = await bereitsOffen(betreff);
   if (offen) {
     return (
-      `Das liegt bei Issa schon offen ("${betreff}", seit ` +
+      `Das liegt bei {{BETREIBER}} schon offen ("${betreff}", seit ` +
       `${offen.createdAt.toLocaleString("de-DE")}). Er hat es also — warte auf seine Antwort ` +
       `und arbeite in der Zwischenzeit an etwas anderem weiter. Noch einmal zu fragen bringt ` +
       `nichts und geht ihm auf die Nerven.`
@@ -69,10 +69,10 @@ export async function meldeDichBeiIssa(opts: {
     .values({ betreff, text, dringend: opts.dringend === true })
     .returning();
 
-  logger.info({ id: row.id, betreff }, "Lukas hat sich bei Issa gemeldet");
+  logger.info({ id: row.id, betreff }, "Lukas hat sich beim Betreiber gemeldet");
 
   return (
-    `Deine Meldung "${betreff}" liegt jetzt im Dashboard unter "Meldungen" und wartet auf Issa. ` +
+    `Deine Meldung "${betreff}" liegt jetzt im Dashboard unter "Meldungen" und wartet auf {{BETREIBER}}. ` +
     `Bleib nicht stehen: arbeite an etwas anderem weiter. Seine Antwort bekommst du beim ` +
     `nächsten Lauf vorgelegt.`
   );
@@ -81,7 +81,7 @@ export async function meldeDichBeiIssa(opts: {
 /*
  * Eine Anfrage von der Website.
  *
- * Bewusst NICHT ueber meldeDichBeiIssa(): die Funktion hat oben eine Sperre
+ * Bewusst NICHT ueber meldeDichBeimBetreiber(): die Funktion hat oben eine Sperre
  * gegen Wiederholungen, weil Lukas im 30-Minuten-Takt sonst dieselbe Frage
  * 48-mal am Tag stellt. Bei einem Kunden ist genau das falsch herum. Zwei
  * Leute koennen am selben Tag "Neue Anfrage – Max" ausloesen, und der zweite
@@ -106,7 +106,7 @@ export async function anfrageVonWebsite(opts: {
     throw new Error("Ohne Name und E-Mail ist eine Anfrage nicht beantwortbar.");
   }
 
-  /* Der Betreff ist das, was Issa in der Liste sieht, bevor er irgendetwas
+  /* Der Betreff ist das, was Betreiber in der Liste sieht, bevor er irgendetwas
      aufklappt. Also gehoert dorthin, worum es geht und von wem — nicht das
      Wort "Anfrage" allein. */
   const betreff = `Anfrage: ${opts.projektart.trim()} – ${name}`;
@@ -136,7 +136,7 @@ export async function anfrageVonWebsite(opts: {
 }
 
 /*
- * Was gerade auf Issa wartet — fuer die Startseite.
+ * Was gerade auf Betreiber wartet — fuer die Startseite.
  *
  * Bewusst die MELDUNGEN SELBST und nicht nur ihre Anzahl. Eine Zahl sagt
  * "irgendetwas liegt an" und verschiebt die Arbeit auf einen zweiten Klick;
@@ -172,7 +172,7 @@ export async function offeneAnzahl(): Promise<number> {
   return rows.length;
 }
 
-/** Issa antwortet. Damit ist die Meldung erledigt — die Antwort geht an Lukas. */
+/** Betreiber antwortet. Damit ist die Meldung erledigt — die Antwort geht an Lukas. */
 export async function beantworteMeldung(id: number, antwort: string): Promise<Meldung> {
   const [row] = await db
     .update(meldungen)
@@ -193,7 +193,7 @@ export async function beantworteMeldung(id: number, antwort: string): Promise<Me
 /*
  * Antworten, die Lukas noch nicht kennt — und sie danach als gesehen markieren.
  *
- * Ohne diesen Weg waere der Tab eine Sackgasse: Lukas fragt, Issa antwortet,
+ * Ohne diesen Weg waere der Tab eine Sackgasse: Lukas fragt, Betreiber antwortet,
  * und die Antwort kommt nie an. Genau das ist der Unterschied zwischen einem
  * Postfach und einem Beschwerdekasten.
  */
@@ -212,7 +212,7 @@ export async function neueAntworten(): Promise<string> {
   }
 
   return (
-    `\n\nISSA HAT AUF DEINE MELDUNGEN GEANTWORTET:\n` +
+    `\n\n{{BETREIBER_GROSS}} HAT AUF DEINE MELDUNGEN GEANTWORTET:\n` +
     rows
       .map(
         (r) =>

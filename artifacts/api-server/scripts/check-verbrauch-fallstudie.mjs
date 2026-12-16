@@ -16,7 +16,7 @@ try {
  const custom=m.verbrauchsZeitraum({von:'2026-11-13',bis:'2026-11-13',vergleichVon:'2026-11-07',vergleichBis:'2026-11-07'},now);assert.equal(custom.vergleichVon,'2026-11-07');
  assert.throws(()=>m.verbrauchsZeitraum({von:'2026-11-13',bis:'2026-11-13',vergleichVon:'2026-11-13',vergleichBis:'2026-11-13'},now));
  assert.throws(()=>m.verbrauchsZeitraum({von:'2026-11-12',bis:'2026-11-13',vergleichVon:'2026-11-07',vergleichBis:'2026-11-07'},now));
- assert.equal(m.aufgabenart('Prüfe das Repository und Code'),'coding');assert.equal(m.aufgabenart('SEO für Hareb'),'analyse');
+ assert.equal(m.aufgabenart('Prüfe das Repository und Code'),'coding');assert.equal(m.aufgabenart('SEO für Muster'),'analyse');
  assert.throws(()=>m.pruefeFallstudie({serie:'x',fall:'y'}));
  assert.deepEqual(m.usageBeleg({input_tokens:100,output_tokens:4,output_tokens_details:{reasoning_tokens:2},secret:'no',prompt:'no'}),{input_tokens:100,output_tokens:4,output_tokens_details:{reasoning_tokens:2}});
  let jobs=[],calls=[],accept=[];

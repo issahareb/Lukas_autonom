@@ -1,6 +1,8 @@
 // Lebt im gemeinsamen L.U.K.A.S.-Kern (lib/lukas-core); hier der Anschluss des
 // persoenlichen Lukas.
 import { setzeTagesbudgetHaken } from "../../../../../lib/lukas-core/src/haken";
+import { setzePromptFilter } from "../../../../../lib/lukas-core/src/prompt-filter";
+import { mitBetreiber } from "../betreiber";
 export * from "../../../../../lib/lukas-core/src/modell/model-client";
 
 /*
@@ -10,3 +12,6 @@ export * from "../../../../../lib/lukas-core/src/modell/model-client";
  * beim ersten Modellaufruf; die Buchung selbst ist nebenlaeufig.
  */
 setzeTagesbudgetHaken((b) => import("../tagesbudget").then(({ verbucheTag }) => verbucheTag(b)));
+
+// Platzhalter wie {{BETREIBER}} setzt der Kern unmittelbar vor jedem Modellaufruf ein.
+setzePromptFilter(mitBetreiber);

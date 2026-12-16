@@ -10,7 +10,7 @@
  *     Nachrichten und der System-Prompt muessen ueberleben, sonst antwortet er
  *     auf die falsche Frage.
  *  3. Das Ereignis-Tor der Autonomie. Es soll den Lauf ausfallen lassen, wenn
- *     sich nichts bewegt hat — aber niemals, wenn Issa etwas freigegeben oder
+ *     sich nichts bewegt hat — aber niemals, wenn Anna etwas freigegeben oder
  *     geantwortet hat, und niemals dauerhaft (Grundtakt).
  */
 import { build } from "esbuild";
@@ -294,7 +294,7 @@ await laufNotiert();
 
 pruefe("direkt danach und ohne Veränderung nicht nochmal", (await anlass()).starten === false);
 
-// Issa gibt etwas frei — das MUSS ihn wecken.
+// Anna gibt etwas frei — das MUSS ihn wecken.
 globalThis.__welt.approvals = [{ id: 5, status: "allowed" }];
 let a = await anlass();
 pruefe("eine Freigabe weckt ihn", a.starten === true);
@@ -302,11 +302,11 @@ pruefe("und er weiß, warum", /bewegt/.test(a.grund));
 await laufNotiert();
 pruefe("danach ist wieder Ruhe", (await anlass()).starten === false);
 
-// Issa antwortet auf eine Meldung.
+// Anna antwortet auf eine Meldung.
 globalThis.__welt.meldungen = [
   { id: 1, status: "erledigt", antwort: "Nimm meinen Account.", gelesen: false },
 ];
-pruefe("eine Antwort von Issa weckt ihn", (await anlass()).starten === true);
+pruefe("eine Antwort von Anna weckt ihn", (await anlass()).starten === true);
 await laufNotiert();
 pruefe("dieselbe Antwort weckt ihn kein zweites Mal", (await anlass()).starten === false);
 

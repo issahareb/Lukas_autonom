@@ -43,7 +43,7 @@ globalThis.__daten = { erfahrungen: [], kosten: [], approvals: [], meldungen: []
 globalThis.__dbKaputt = false;
 globalThis.__gemeldet = [];
 
-export const meldeDichBeiIssa = async (opts) => {
+export const meldeDichBeimBetreiber = async (opts) => {
   globalThis.__gemeldet.push(opts);
   return "abgelegt";
 };
@@ -290,7 +290,7 @@ leeren();
   );
 }
 
-// ── 8. Lukas bekommt es gesagt — Issa nur bei einer Warnung ───────────────
+// ── 8. Lukas bekommt es gesagt — Anna nur bei einer Warnung ───────────────
 leeren();
 {
   const heute = new Date();
@@ -315,7 +315,7 @@ leeren();
   pruefe("mit dem Grund", /Element nicht gefunden/.test(text));
 
   const anzahl = await meldeAuffaelligkeiten();
-  pruefe("Issa bekommt eine Meldung", anzahl === 1 && globalThis.__gemeldet.length === 1);
+  pruefe("Anna bekommt eine Meldung", anzahl === 1 && globalThis.__gemeldet.length === 1);
   pruefe(
     "der Betreff trägt die KENNZAHL, damit die Wiederholungssperre greift",
     globalThis.__gemeldet[0].betreff === "Auffällig: werkzeug-fehlerquote",
@@ -326,7 +326,7 @@ leeren();
   );
 }
 
-// ── 9. Ein Hinweis allein weckt Issa NICHT ────────────────────────────────
+// ── 9. Ein Hinweis allein weckt Anna NICHT ────────────────────────────────
 leeren();
 {
   const heute = new Date();
@@ -346,7 +346,7 @@ leeren();
   const k = await kennzahlen(14);
   pruefe("der Befund ist ein Hinweis", k.auffaelligkeiten.some((a) => a.schwere === "hinweis"));
   pruefe("Lukas liest ihn", (await kennzahlenHinweis()).length > 0);
-  pruefe("Issa wird dafür NICHT geweckt", (await meldeAuffaelligkeiten()) === 0);
+  pruefe("Anna wird dafür NICHT geweckt", (await meldeAuffaelligkeiten()) === 0);
 }
 
 // ── 10. Ohne Datenbank kippt der Lauf nicht ───────────────────────────────
@@ -359,5 +359,5 @@ globalThis.__dbKaputt = false;
 
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — Kennzahlen: Median statt Mittelwert, angebrochener Tag gewichtet, kleine Mengen schweigen, Issa nur bei Warnungen.",
+  "OK — Kennzahlen: Median statt Mittelwert, angebrochener Tag gewichtet, kleine Mengen schweigen, Anna nur bei Warnungen.",
 );

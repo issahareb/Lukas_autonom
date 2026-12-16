@@ -51,7 +51,7 @@ export function merkeBild(conversationId: number | undefined, quelle: string, ba
 /*
  * Die Marke, an der eine Bildnachricht als "von einem Werkzeug" erkennbar ist.
  * Ohne sie liesse sich beim Aufraeumen nicht unterscheiden, was Lukas selbst
- * beim Klicken erzeugt hat und was Issa angehaengt hat — und Issas Foto beim
+ * beim Klicken erzeugt hat und was Betreiber angehaengt hat — und Betreibers Foto beim
  * dritten Klick stillschweigend wegzuwerfen waere schlicht ein Fehler.
  */
 import { BILD_MARKE } from "../../../../lib/lukas-core/src/modell/bild-marke";

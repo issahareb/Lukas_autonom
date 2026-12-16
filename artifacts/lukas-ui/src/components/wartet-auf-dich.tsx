@@ -67,7 +67,7 @@ const TIER_WORT: Record<string, string> = {
 };
 
 /*
- * Was auf Issa wartet — ganz oben auf der Startseite.
+ * Was auf den Betreiber wartet — ganz oben auf der Startseite.
  *
  * DER PUNKT IST, DASS MAN HIER HANDELN KANN. Eine Übersicht, die nur zählt
  * ("3 offen") und zum Weiterklicken auffordert, wird zum Zähler, der
@@ -210,7 +210,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
               >
                 <Check className="h-4 w-4" /> Erlauben
               </Button>
-              {/* "Für die Aufgabe" ist die Entscheidung, die Issa meistens
+              {/* "Für die Aufgabe" ist die Entscheidung, die der Betreiber meistens
                   meint: er hat einen Auftrag gegeben, nicht einen Aufruf
                   einzeln erlaubt. Bei R3 gibt es sie nicht — Geld,
                   Zugangsdaten und Unumkehrbares bleiben einzeln. */}

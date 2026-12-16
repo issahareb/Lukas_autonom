@@ -30,7 +30,7 @@ try{
         const content=req.postDataJSON().content;sent.push({id:c.id,content});
         if(content==='fixture offline')return route.fulfill({status:503,json:{error:'Senden im Test abgewiesen'}});
         c.messages.push({id:sent.length*2,role:'user',content,createdAt:new Date().toISOString()});
-        const steps=content==='fixture frage'?[{tool:'frage_issa',input:'{}',ok:true,ms:1,result:JSON.stringify({surface:'lukas-rueckfrage',id:'fixture-question',conversationId:c.id,fragen:[{frage:'Welche Variante?',optionen:['Erste','Zweite']}]})}]:[];
+        const steps=content==='fixture frage'?[{tool:'frage_betreiber',input:'{}',ok:true,ms:1,result:JSON.stringify({surface:'lukas-rueckfrage',id:'fixture-question',conversationId:c.id,fragen:[{frage:'Welche Variante?',optionen:['Erste','Zweite']}]})}]:[];
         const answer={id:sent.length*2+1,role:'assistant',content:steps.length?'Welche Variante?':'Gespeicherte Testantwort',createdAt:new Date().toISOString(),steps};c.messages.push(answer);
         return route.fulfill({contentType:'text/event-stream',body:`${steps.map(step=>'data: '+JSON.stringify({step})+'\n\n').join('')}data: ${JSON.stringify({content:answer.content})}\n\ndata: {"done":true}\n\n`});
       }body=c;

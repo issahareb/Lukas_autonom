@@ -162,7 +162,7 @@ export async function anlass(): Promise<{ starten: boolean; grund: string }> {
   }
 
   if (signatur !== letzterStand) {
-    return { starten: true, grund: "es hat sich etwas bewegt (Ziele, Freigaben oder eine Antwort von Issa)" };
+    return { starten: true, grund: "es hat sich etwas bewegt (Ziele, Freigaben oder eine Antwort von {{BETREIBER}})" };
   }
 
   /*

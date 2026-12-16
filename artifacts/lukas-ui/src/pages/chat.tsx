@@ -173,7 +173,7 @@ function Denkt({ tool }: { tool: string | null }) {
   );
 }
 
-/** Werkzeugname → was das für Issa bedeutet, im Verlaufsform. */
+/** Werkzeugname → was das für den Betreiber bedeutet, im Verlaufsform. */
 const TOOL_TEXT: Record<string, string> = {
   execute_command: "führt einen Befehl aus",
   execute_on_host: "arbeitet auf dem Server",
@@ -548,7 +548,7 @@ export default function Chat() {
        * Nachfrage. Die Frage stand da, und es sah aus, als habe Lukas sie
        * ignoriert.
        *
-       * Genau das ist der Fall, den Issa als "er antwortet oft nicht" sieht —
+       * Genau das ist der Fall, den der Betreiber als "er antwortet oft nicht" sieht —
        * und heute besonders oft, weil jeder Deploy laufende Zuege abschneidet.
        */
       let abschlussGesehen = false;
