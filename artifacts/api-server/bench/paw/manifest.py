@@ -11,6 +11,9 @@ import yaml
 from vergleich import REV
 
 PREVIOUS = {"T033", "T054"}
+# A public upstream issue quotes part of this task. Keep the original pilot
+# selection frozen and exclude it from claims of unseen validation.
+EXPOSED = {"T079"}
 
 
 def tasks(repo):
@@ -63,5 +66,6 @@ if __name__ == "__main__":
     chosen = pilot(rows)
     for row in rows:
         key = row["file_id"]
-        row["split"] = "previous" if key in PREVIOUS else "pilot" if key in chosen else "holdout"
+        row["split"] = ("previous" if key in PREVIOUS else "pilot" if key in chosen
+                        else "exposed" if key in EXPOSED else "holdout")
     print(json.dumps(dict(revision=REV, tasks=rows), sort_keys=True, indent=2))
