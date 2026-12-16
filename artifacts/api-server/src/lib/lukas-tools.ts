@@ -519,7 +519,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
     case "github_list_repos":
       return await githubListRepos();
     case "ruf_an":
-      return await starteAnruf(String(input.nummer), String(input.anlass ?? ""), ctx.ownerCallGrant, ctx.conversationId);
+      return await starteAnruf(String(input.nummer), String(input.anlass ?? ""), ctx.ownerCallGrant, ctx.conversationId, true);
     case "telefon_hinweis": {
       if (!ctx.conversationId) return "Nutze für Hinweise das Feld beim laufenden Anruf im Telefonbereich.";
       const { telefonHinweis } = await import("./telefon-hinweis");

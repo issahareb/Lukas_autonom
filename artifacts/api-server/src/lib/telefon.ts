@@ -380,8 +380,9 @@ export function twilioZugang(): { sid: string; nutzer: string; geheim: string } 
 }
 
 export type AnrufStartErgebnis = { status: "started" | "blocked" | "uncertain"; message: string; callId?: string };
-export async function starteAnruf(nummer: string, anlass: string, ownerCallGrant?: OwnerCallGrant, conversationId?: number): Promise<string> {
-  return (await starteAnrufMitStatus(nummer, anlass, ownerCallGrant, conversationId)).message;
+export async function starteAnruf(nummer: string, anlass: string, ownerCallGrant?: OwnerCallGrant, conversationId?: number, structured = false): Promise<string> {
+  const result = await starteAnrufMitStatus(nummer, anlass, ownerCallGrant, conversationId);
+  return structured ? JSON.stringify(result) : result.message;
 }
 
 export async function starteAnrufMitStatus(nummer: string, anlass: string, ownerCallGrant?: OwnerCallGrant, conversationId?: number): Promise<AnrufStartErgebnis> {
