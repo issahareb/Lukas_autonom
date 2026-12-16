@@ -19,10 +19,11 @@ export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
 unit="lukas-paw-$(printf '%s' "$out" | sha256sum | cut -c1-16)"
 # The user service manager owns the job and stops its whole cgroup on timeout.
 systemd-run --user --unit="$unit" --collect --working-directory="$project" \
-  --property=RuntimeMaxSec=1100 --property=MemoryMax=6G --property=CPUQuota=900% \
+  --property=RuntimeMaxSec=1100 --property=MemoryMax=10G --property=CPUQuota=900% \
   --property=TasksMax=256 --property=UMask=0077 --property=NoNewPrivileges=yes \
   --property=StandardOutput=journal --property=StandardError=journal \
   /usr/bin/env -i PATH="$PATH" HOME="$out" DOCKER_CONFIG="$HOME/.docker" \
+  PAW_LOCAL_PROFILE="${PAW_LOCAL_PROFILE:-qwen3-0.6b}" \
   PAW_LLAMA_SERVER="$(realpath "$PAW_LLAMA_SERVER")" PAW_GGUF="$(realpath "$PAW_GGUF")" \
   PAW_PG_BIN="$(realpath "$PAW_PG_BIN")" \
   /usr/bin/python3 -B artifacts/api-server/bench/paw/"${entry[@]}" "$out"

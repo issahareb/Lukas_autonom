@@ -12,8 +12,17 @@ import time
 
 from stage import digest
 
-MODEL = "qwen3-0.6b"
-WEIGHTS = "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+# Offline development only. Never infer the profile from a filename and never
+# substitute weights when a run is resumed.
+PROFILES = {
+    "qwen3-0.6b": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+    "qwen3-4b-instruct-2507": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    "qwen3.5-9b": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+}
+MODEL = os.environ.get("PAW_LOCAL_PROFILE", "qwen3-0.6b")
+if MODEL not in PROFILES:
+    raise ValueError("Unknown offline development profile")
+WEIGHTS = PROFILES[MODEL]
 
 
 @contextmanager

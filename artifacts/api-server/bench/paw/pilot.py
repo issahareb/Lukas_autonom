@@ -71,7 +71,7 @@ def run_identity():
     if git("status", "--porcelain", "--", "artifacts/api-server", "lib", "package-lock.json"):
         raise RuntimeError("Commit runtime and adapter before measurement")
     image = subprocess.check_output(DOCKER + ["image", "inspect", "--format", "{{.Id}}", IMAGE])
-    return dict(revision=REV, tree=git("rev-parse", "HEAD^{tree}"), weights=WEIGHTS,
+    return dict(revision=REV, model="local:" + MODEL, tree=git("rev-parse", "HEAD^{tree}"), weights=WEIGHTS,
                 server=digest(Path(os.environ["PAW_LLAMA_SERVER"])),
                 postgres=digest(Path(os.environ["PAW_PG_BIN"]) / "postgres"),
                 grader=image.decode().strip(), node=subprocess.check_output(["node", "-v"]).decode().strip())
