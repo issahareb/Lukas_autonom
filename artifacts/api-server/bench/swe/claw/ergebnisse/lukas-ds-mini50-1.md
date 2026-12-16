@@ -82,3 +82,30 @@ Gewertet wird pass@1: Wiederholt wurden nur technische Abbrüche, nie eine Aufga
 - **12:30 UTC:** Das Bereinigungsskript erkannte den Status „timeout“ nicht. Dadurch wurden django-12209, sphinx-10673 und sphinx-11510 um 11:58 unerlaubt erneut gestartet. Diese Versuche wurden abgebrochen, gewertet bleibt der erste Versuch (Timeout, kein Patch). Der Fehler ist in 6026d23 behoben.
 - **13:25 UTC: OpenRouter-Guthaben leer.** sphinx-9229 wurde dadurch abgebrochen, als technischer Fehler eingestuft und nach dem Aufladen wiederholt (Ergebnis: nicht gelöst). sphinx-8265 und sphinx-8548 wurden ebenfalls beendet. Ihre bis dahin erzeugten Patches bestehen die Tests und bleiben gewertet.
 - **Lukas-Version:** In diesem Lauf verwirft Lukas den Denkweg des Modells nach jeder Runde (vor 3c72942). Dadurch entstehen etwa 190.000 Ausgabe-Tokens pro Aufgabe. Spätere Läufe behalten den Denkweg.
+
+## Auswertung (16.12.2026)
+
+**Ergebnis: 38 / 50 gelöst (76,0 %)**, davon django 21/25 (84 %) und sphinx 17/25 (68 %). Nicht gelöst: 9 falsche Patches und 3 Zeitüberschreitungen ohne Patch.
+
+**Dauer entscheidet über den Erfolg:**
+
+| Bearbeitungszeit | Aufgaben | gelöst |
+|---|--:|--:|
+| bis 5 min | 29 | 29 (100 %) |
+| 5 bis 30 min | 6 | 4 |
+| über 30 min | 15 | 5 (33 %) |
+
+Gelöste Aufgaben brauchten im Median 22 Runden und 90 s, ungelöste 109 Runden und 47 min. Die 12 ungelösten Aufgaben verursachten 62 % der Kosten.
+
+**Woran es scheitert:** In 10 von 12 Fällen besteht der Patch den eigentlichen Ziel-Test nicht, Lukas hat also die Ursache verfehlt oder unvollständig behoben. Nur in einem Fall (django-11885) behebt der Patch das Problem, bricht aber 2 bestehende Tests. Einmal (sphinx-9461) sind 2 von 3 Ziel-Tests behoben.
+
+**Zeithinweis:** Bei sphinx lag die Quote vor dem Hinweis bei 8/14 (57 %), danach bei 9/11 (82 %).
+
+**Kosten (alte Version):** etwa 9,8 Mio. Ausgabe-Tokens, rund 6,75 USD nach Listenpreis. Die tatsächlich abgerechneten Kosten lagen etwa 1,5-fach höher. Mit dem Denkweg-Fix (3c72942) lösten 3 dieser Aufgaben dasselbe für 0,053 USD (`lukas-denkweg-probe2`).
+
+**Einordnung:** Die Ranglistenwerte gelten für alle 350 Aufgaben (Hermes 81,7 %, OpenClaw 79,8 %, DeepSeek Harness 76,5 %, ZeroClaw 76,1 %). Eine Aufschlüsselung nur für die 50 Python-Aufgaben veröffentlicht das Paper nicht, ein direkter Vergleich ist deshalb nicht möglich.
+
+**Nächste allgemeine Verbesserungen** (nie aufgabenspezifisch):
+1. Zuerst einen Reproduktionstest schreiben.
+2. Nach etwa 40 Runden ohne Erfolg die Annahme ausdrücklich neu prüfen.
+3. Den Patch klein halten und bestehende Tests des Moduls laufen lassen.
