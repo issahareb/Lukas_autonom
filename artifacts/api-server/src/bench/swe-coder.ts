@@ -24,7 +24,7 @@ import type OpenAI from "openai";
 import { callLukasModel, verbrauchsUebersicht } from "../lib/ai/model-client";
 import { directRoute } from "../lib/ai/model-router";
 import { verdichteWerkzeugErgebnisse } from "../lib/ai/verdichten";
-import { liesAusschnitt } from "../lib/ai/ergebnis-ablage";
+import { liesAusschnitt, mitErgebnisAblage } from "../lib/ai/ergebnis-ablage";
 import { Arbeitsschleife } from "../lib/arbeitsschleife";
 
 type Nachricht = OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -110,6 +110,10 @@ function dockerAusfuehren(container: string, workdir: string) {
 }
 
 export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; runden: number; patch: string; usage: Record<string, number>; dauerSek: number }> {
+  return mitErgebnisAblage(() => loeseIsoliert(o));
+}
+
+async function loeseIsoliert(o: CoderOptionen) {
   const workdir = o.workdir ?? "/testbed";
   const exec = o.ausfuehren ?? dockerAusfuehren(o.container, workdir);
   const modell = o.modell ?? callLukasModel;

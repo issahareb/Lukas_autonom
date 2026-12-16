@@ -838,7 +838,8 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
 export async function callLukasModel(input: CallInput): Promise<LukasModelResult> {
   if (!hatAktivenAuftrag()) return mitVerbrauchsAuftrag(input.quelle ?? "sonstige", undefined, () => callLukasModel(input));
   input.signal?.throwIfAborted();
-  const messages = fitLukasContext(verdichteWerkzeugErgebnisse(input.messages));
+  const canRetrieve = input.tools?.some(t => t.type === "function" && t.function.name === "lies_ergebnis") ?? false;
+  const messages = fitLukasContext(verdichteWerkzeugErgebnisse(input.messages, canRetrieve));
   const clean = messages.map((m: any) =>
     typeof m?.content === "string" && m.content.includes(CACHE_TRENNER)
       ? { ...m, content: ohneTrenner(m.content) } : m,

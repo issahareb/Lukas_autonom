@@ -1,3 +1,4 @@
+import { mitErgebnisAblage } from "../modell/ergebnis-ablage";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { verbrauchSchreiben } from "./quelle";
@@ -30,7 +31,7 @@ export async function mitVerbrauchsAuftrag<T>(quelle: string, conversationId: nu
   const start = schreibeAuftrag({ ...a }).catch(() => logger.warn("Auftragsstart nicht gespeichert"));
   speichern(start);
   return auftrag.run(a, async () => {
-    try { const result = await fn(); if (a.status === "laeuft") a.status = "antwort"; return result; }
+    try { const result = await mitErgebnisAblage(fn); if (a.status === "laeuft") a.status = "antwort"; return result; }
     catch (err) { a.status = err instanceof Error && err.name === "AbortError" ? "abgebrochen" : "fehler"; throw err; }
     finally { a.beendetAt = new Date(); speichern(start.then(() => schreibeAuftrag({ ...a }))); }
   });

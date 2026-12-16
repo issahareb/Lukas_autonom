@@ -184,7 +184,8 @@ export async function runLukasTurn(opts: {
      * vollen Text, gekuerzt wird nur die Fassung fuer diesen einen Aufruf.
      * Was gespeichert wird, soll vollstaendig sein.
      */
-    const fuerModell = verdichteWerkzeugErgebnisse(convo);
+    const canRetrieve = opts.tools === undefined || tools.some(t => t.type === "function" && t.function.name === "lies_ergebnis");
+    const fuerModell = verdichteWerkzeugErgebnisse(convo, canRetrieve);
     const gespart = ersparnis(convo, fuerModell);
     if (gespart > 0) {
       logger.info({ gespart, runde: i }, "Alte Werkzeug-Ergebnisse gekürzt");
