@@ -47,3 +47,15 @@ multimodalen Fähigkeiten, Internet- und Dienstzugängen im offiziellen
 Container-Harness unterstützt werden. Modellversion, Bewertungsmodell,
 Kostenlimit und Werkzeugrechte vorab dokumentieren. Unvollständige Läufe
 getrennt ausweisen. Keine einzelnen misslungenen Aufgaben für das Ergebnis ersetzen.
+
+## Isolierte automatische Prüfung ab 16. Dezember
+
+Aus dem Repository-Stamm mit aktivem Rootless-Kontext und delegierten CPU-, RAM- und PID-Controllern vor pilot.py ausführen.
+
+```sh
+docker --context lukas-rootless build -t lukas-paw-grader:v1 - < artifacts/api-server/bench/paw/Grader.Dockerfile
+node_modules/.bin/tsx artifacts/api-server/bench/paw/workspace.test.ts
+python3 -B artifacts/api-server/bench/paw/prepare.py "$PAWBENCH" "$HOME/paw-checkpoints"
+```
+
+Der Vorabtest liefert bei fehlenden Eingaben Exitcode 2. Die automatische Teilwertung läuft mit dem Originalcode aus dem fixierten Git-Objekt, einem einzelnen Aufgabenblatt, Ereignissen und Arbeitsdateien im flüchtigen Container. Keine Host-Mounts, kein Netzwerk, kein Richter. Die zwei früheren Aufgaben bleiben ein separater technischer Test. Die erweiterte Werkzeugauswahl und das Ereignisformat verändern die Versuchsbedingungen. Der Adapter erfasst Werkzeugaufrufe und Abschlussantwort, bislang keine vollständigen Zwischenantworten. Nur kontrollierte, exklusive QA-Verzeichnisse verwenden.

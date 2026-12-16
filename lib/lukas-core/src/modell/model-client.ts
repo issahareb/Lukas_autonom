@@ -737,6 +737,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   if (input.tools?.length) body.tools = input.tools;
 
   const response = await fetch(url, {
+    redirect: "error",
     method: "POST",
     headers: {
       "Content-Type": "application/json",

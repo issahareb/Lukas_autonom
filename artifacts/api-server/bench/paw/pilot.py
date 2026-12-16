@@ -2,11 +2,14 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 from urllib.parse import urlparse
+
+from isolated import grade
 
 ROOT = Path(__file__).resolve().parents[4]
 TASKS = {
@@ -15,9 +18,29 @@ TASKS = {
 }
 
 
+def transcript(prompt, trace):
+    events = []
+
+    def add(role, **item):
+        events.append(dict(type="message", message=dict(role=role, content=[item])))
+
+    add("user", type="text", text=prompt)
+    for step in trace["steps"]:
+        add("assistant", type="toolCall", name=step["tool"], arguments=step["input"])
+        add("toolResult", type="text", text=step["result"])
+    add("assistant", type="text", text=trace["answer"])
+    return events
+
+
 def run(repo, out):
     db = urlparse(os.environ["DATABASE_URL"])
-    if db.hostname != "127.0.0.1" or not db.path.startswith("/qa_") or db.query:
+    endpoint = urlparse(os.environ["LUKAS_LOCAL_BASE_URL"])
+    if (endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1" or not endpoint.port
+            or endpoint.username is not None or endpoint.query or endpoint.fragment
+            or endpoint.path.rstrip("/") not in ("", "/v1")):
+        raise ValueError("Require a local loopback model")
+    if (db.scheme not in ("postgres", "postgresql") or db.hostname != "127.0.0.1"
+            or not re.fullmatch(r"/qa_[A-Za-z0-9_]+", db.path) or db.query or db.fragment):
         raise ValueError("Require a fresh local QA database")
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     model = "local:" + os.environ["PAW_MODEL"]
@@ -33,9 +56,6 @@ def run(repo, out):
             raise ValueError("Unreviewed task version")
         text = data.decode()
         prompt = text.split("## Prompt\n", 1)[1].split("\n## Expected Behavior", 1)[0].strip()
-        grader = text.split("## Automated Checks", 1)[1].split("```python\n", 1)[1].split("```", 1)[0]
-        scope = {}
-        exec(compile(grader, str(path), "exec"), scope)
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
             (workspace / "prompt.txt").write_text(prompt)
@@ -44,11 +64,11 @@ def run(repo, out):
             trace = json.loads((workspace / "trace.json").read_text())
             if not trace["models"] or set(trace["models"]) != {model}:
                 raise RuntimeError("Model changed or missing")
-            scores = scope["grade"]([{"role": "assistant", "content": trace["answer"]}], tmp)
+            scores = grade(repo, task, workspace / "files", transcript(prompt, trace))
             report = dict(task=task, sha256=digest, model=model, rounds=len(trace["models"]),
                           files=trace["files"], milliseconds=trace["ms"], checks=scores)
             (out / (task + ".json")).write_text(json.dumps(report, indent=2) + "\n")
-            print(json.dumps(report), flush=True)
+            print(task, len(scores), "checks", flush=True)
 
 
 if __name__ == "__main__":
