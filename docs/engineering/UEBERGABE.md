@@ -12,6 +12,12 @@
 - 16bdee7 isoliert die automatischen Prüfungen. Auf diesem Host läuft lukas-docker.service mit Delegate=yes und aktiviertem Linger für lukas. Docker immer mit --context lukas-rootless aufrufen. Test als UID 65534, nur Loopback, schreibgeschütztes Root-Dateisystem, seccomp aktiv. CPU-, Speicher- und Prozessgrenzen im Container ausgelesen. npm run typecheck und der separate Dateitest bestanden.
 - Enterprise-Suche in services/enterprise/sources.mjs bewertet 256 Abschnitte pro Seite im PostgreSQL-Cursor und hält fünf Kandidaten. Zeitüberschreitung wird als Fehler behandelt. Bei gleichem Titel erhalten passende Textstellen Vorrang. Integrationstest mit 501 neueren Abschnitten scheiterte vor der Änderung. Anschließend bestanden einschließlich Ausschluss des Mitarbeiters. Test mit PostgreSQL 17, lokalen Provider-Doubles, Chromium 390 und 1440 Pixel sowie Neustart. Keine vollständige Prüfung jeder Schaltfläche oder aller Mandantengrenzen.
 
+### Lokaler Wiederholungslauf
+
+- 31ce59d prüft die tatsächliche Bereitstellung von 135 Arbeitsbereichen mit 714 Dateien und isoliert Datenbank und Inferenz pro Aufgabe. 15 Aufgaben bleiben unvollständig.
+- 34ba27b erkennt englische Werkzeugfehler in der Lernlogik. Zwei neue Tests schlugen vor der Korrektur fehl und bestehen nun. Die Klassifikation freier Texte bleibt eine Heuristik.
+- d15cda7 erfasst sichtbare Runden und startet zwei frühere Entwicklungsfälle per systemd. [Ergebnisse und Einschränkungen](PAWBENCH.md). npm run typecheck inklusive 166 UI-Tests in 28 Dateien erfolgreich. Wiederholte Bewertung ohne Inferenz reproduzierte beide Ergebnisse. Kein offizieller Pilot gestartet.
+
 ## Ursprünglicher Befund und Entscheidungen
 
 

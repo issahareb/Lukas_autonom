@@ -23,7 +23,7 @@ Zweimal gleicher SHA-256 `0d92b4d257d91fc826f9898eec24ea99416fff4055c42b8db477e9
 
 ## Lauf- und Kostenentscheidung
 
-Das Manifest ist ausführbar, der vollständige Adapter fehlt. pilot.py ist nur für zwei vorher geprüfte Dateien ausgelegt, teilt eine QA-Datenbank zwischen Prozessen und führt automatische Prüfungen im separaten Rootless-Container aus. Keinesfalls auf beliebige Aufgaben erweitern. Benötigt werden getrennte Wegwerf-Umgebungen für Agent, Werkzeuge und Richter, pro Aufgabe eigener Speicher und Datenbank, begrenzte Netzziele, keine echten Kundenkonten, ein externer Budgetzähler sowie atomare Checkpoints pro Revision, Konfiguration und Aufgabenhash. Unklare externe Effekte nach Abbruch vor erneutem Versuch abgleichen. Auch die 133 reservierten Aufgaben dürfen vor dem Freeze keine Optimierung beeinflussen.
+Das Manifest ist ausführbar, der vollständige Adapter fehlt. pilot.py ist nur für zwei vorher geprüfte Dateien ausgelegt, startet je Aufgabe eine frische QA-Datenbank und führt automatische Prüfungen im separaten Rootless-Container aus. Keinesfalls auf beliebige Aufgaben erweitern. Benötigt werden getrennte Wegwerf-Umgebungen für Agent, Werkzeuge und Richter, pro Aufgabe eigener Speicher und Datenbank, begrenzte Netzziele, keine echten Kundenkonten, ein externer Budgetzähler sowie atomare Checkpoints pro Revision, Konfiguration und Aufgabenhash. Unklare externe Effekte nach Abbruch vor erneutem Versuch abgleichen. Auch die 133 reservierten Aufgaben dürfen vor dem Freeze keine Optimierung beeinflussen.
 
 Die Summe der konfigurierten Aufgabenzeitlimits beträgt 8820 Sekunden im Pilot und 92460 Sekunden gesamt, seriell 2 h 27 min und 25 h 41 min. Rüstzeit, Bewertung und Wiederholungen kommen hinzu. Kein gemessener Durchsatz. Vor Parallelbetrieb CPU, RSS, I/O und Rate Limits in Einzel- und Zweierläufen vergleichen.
 
@@ -44,3 +44,21 @@ Der offizielle Loader las alle 150 Aufgaben aus dem Git-Archiv. 1049 von 1067 er
 Der getrennte Grader nutzt das versionsgebundene Basisimage und fixierte Paketversionen in Grader.Dockerfile. Die automatischen Prüfungen von T033 und T054 lieferten bei leerem Verlauf und leerem Arbeitsbereich ein bzw. sechs Kriterien. Das ist ein Funktionstest des Prüfers. Keine Agentenleistung gemessen. Die Laufzeitumgebung erzwingt 1 CPU, 1 GiB RAM, 64 Prozesse, 384 MiB temporären Speicher und eine Zeitgrenze. Keine Host-Mounts oder Netzwerkfreigabe. Der automatische Teil nutzt die interne Schnittstelle der fixierten Revision. Richter und kombinierte Wertung wurden nicht gestartet. Der Standardrichter in grader.py weicht von der veröffentlichten Vergleichskonfiguration ab. Vor einem Lauf explizit festlegen und verifizieren.
 
 Für die Zeitplanung bei einem Worker und angenommenen 50 Prozent der Aufgabenzeitlimits, je 30 Sekunden Einrichtung und 60 Sekunden pro Richterfall ergeben sich 4410 + 450 + 780 = 5640 Sekunden oder 94 Minuten. Bei voller Ausschöpfung der Aufgabenzeitlimits und gleichen Zusatzzeiten wären es 167,5 Minuten. Keine Obergrenze für Wiederholungen. Bei der oben angenommenen Nutzung wären es insgesamt 2,413125 USD vor Serverkosten. Derzeit ist der bezahlte Pfad gesperrt. Durchsatz, tatsächlicher Tarif, individuelle Kontingente und Kosten je Erfolg bleiben ungemessen.
+
+
+## Technischer Entwicklungslauf mit echter lokaler Inferenz
+
+[Messdaten](../../artifacts/api-server/bench/paw/results/development-2026-12-16.json) · [Reproduktion](../../artifacts/api-server/bench/paw/README.md) · Laufzeitstand d15cda7
+
+Die offizielle Bereitstellung aus dem fixierten Archiv erzeugte für 135 vollständige Aufgaben je einen privaten Arbeitsbereich. 714 Dateien und alle zugehörigen Prompts wurden nach dem Schreiben geprüft. Die 335 vorhandenen Dateien der 15 unvollständigen Aufgaben sind nur im Inventar berücksichtigt. Keine automatische Ableitung der Lösbarkeit aus dieser Eingabeprüfung.
+
+| Entwicklungsfall | Automatische Wertung | Runden | Werkzeuge / Fehler | Eingabe / Ausgabe in Tokens | Agent / insgesamt in Sekunden |
+| --- | --- | --- | --- | --- | --- |
+| T033 | 1,0 | 2 | 3 / 2 | 1404 / 384 | 6,587 / 13,021 |
+| T054 | 0 von 6 Kriterien | 2 | 1 / 0 | 965 / 122 | 2,753 / 8,837 |
+
+Lokale Inferenz mit Qwen3-0.6B Q8_0, llama.cpp b13344, 8192 Kontext, acht Threads, Seed 42, Temperatur 0, Reasoning aus. Getrennte Datenbanken und Modellprozesse. Keine bezahlten Aufrufe. Die Zeiten pro Aufgabe schließen Start und Bewertung ein, die gemeinsame Initialisierung fehlt. Die systemd-Einheit meldete 1,2 GiB Spitzenbelegung ohne separate Docker-Prüfer. Keine Hochrechnung auf den offiziellen Pilot.
+
+Bei T033 scheiterten Auflistung und Lesen vor dem erfolgreichen Schreiben einer JSON-Datei. Der ursprüngliche Stand erzielte 0,167. Die Versuchsbedingungen haben sich unter anderem bei Werkzeugangebot, Prompt und Ereignisformat geändert. Keine kausale Zuordnung. Bei T054 entstand eine 117-Byte-Datei ohne Terminblock. Dateischreiben und korrekter Dateiinhalt sind getrennte Erfolgskriterien. Beide Entwicklungsaufgaben wurden eingesehen. Aus diesen Fällen keine Sonderregeln oder Einzelprompts ableiten.
+
+Der erste Versuch scheiterte nach der Inferenz an der fehlenden Docker-Kontextkonfiguration im Hintergrunddienst. Danach lief die automatische Bewertung in drei lokalen Durchgängen mit übereinstimmenden Einzelwerten. Seit 31ce59d trennt ein atomarer Prüfpunkt Inferenz und Bewertung. Geprüft wurden eine erneute Bewertung ohne Modell, die Sperre gegen parallele Ausführung, das Überspringen vollständiger Aufgaben und die Zurückweisung geänderter Artefakte. Keine beweissichere Signatur gegen Manipulation durch den lokalen Nutzer. Die Hostprozesse sind für kontrollierte lokale Werkzeuge vorgesehen. Für fremden Code bleiben isolierte Ausführungsumgebungen erforderlich.

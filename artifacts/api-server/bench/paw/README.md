@@ -30,16 +30,23 @@ T054 erzeugte keine Datei und erhielt für alle sechs Kriterien null.
 Dies ist kein öffentlicher Ranglistenlauf. Weder das Modell noch der
 Werkzeugumfang entsprechen dem vollständigen Vergleich.
 
-Für eine Wiederholung eine neue lokale Datenbank mit Präfix qa_ erstellen
-und DATABASE_URL dafür setzen. Der Adapter erwartet eine lokale kompatible
-Modell-API und eine Installation mit npm ci. Das Ergebnisverzeichnis muss
-neu sein. Nach dem Lauf die eigene Wegwerfdatenbank entfernen.
+## Reproduktion des lokalen Entwicklungslaufs vom 16. Dezember
+
+Voraussetzungen sind ein sauberer Checkout, installierte Projektabhängigkeiten, Python 3.12 mit PyYAML, PostgreSQL 17 mit initdb, llama.cpp b13344, die [lokalen Modellgewichte](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/tree/23749fefcc72300e3a2ad315e1317431b06b590a) und das unten beschriebene Prüferimage. Der lokale Server benötigt die Datei Qwen3-0.6B-Q8_0.gguf mit dem in local_model.py festgelegten SHA-256. PAW_GGUF verweist auf diese Datei, PAW_LLAMA_SERVER auf das ausführbare Programm und PAW_PG_BIN auf das PostgreSQL-Binärverzeichnis. Alle Pfade außerhalb des Checkouts halten.
+
+Pro Aufgabe starten ein leerer PostgreSQL-Cluster auf einem privaten Unix-Socket und ein lokaler Modellprozess mit einmaligem Schlüssel. Die Umgebung übernimmt keine Produktivdatenbank oder Providerzugänge. Nur die beiden früheren Entwicklungsfälle sind zur Inferenz freigeschaltet. Die Ausgabeverzeichnisse enthalten private Rohdaten und gehören nicht in Git.
 
 ```sh
-npm run db:deploy
-export LUKAS_LOCAL_BASE_URL=http://127.0.0.1:19092/v1
-export PAW_MODEL=qwen3-0.6b
-TZ=UTC python3 artifacts/api-server/bench/paw/pilot.py "$PAWBENCH" ./paw-result
+dir="$HOME/lukas-qa/entwicklung-01"
+artifacts/api-server/bench/paw/run-local.sh "$PAWBENCH" "$dir"
+```
+
+Der Start über systemd benötigt einen laufenden Benutzermanager mit Linger, lokalen Docker-Kontext und delegierten Controllern. Die Einheit erhält 6 GiB RAM, maximal neun CPU-Kerne, 256 Prozesse und 1100 Sekunden. Der Prüfer hat eigene Grenzen außerhalb der Einheit. Ein identischer Aufruf setzt den Lauf auf derselben Git-Baumversion fort. Ein Wechsel von Binärdateien, Image-ID oder Baum erfordert ein neues Ausgabeverzeichnis. Nur die atomar gespeicherten Aufgabenergebnisse sind wiederverwendbar. Bei Abbruch mitten im Modellaufruf muss die lokale Aufgabe erneut beginnen.
+
+Nach dem Abschluss in derselben Version die gespeicherten Nachweise in einer privaten Kopie mit echtem Prüfer testen. Der Test blockiert jeden neuen Inferenzaufruf.
+
+```sh
+python3 -B artifacts/api-server/bench/paw/check_recovery.py "$PAWBENCH" "$dir"
 ```
 
 Für den Vollvergleich müssen die weiteren Aufgaben mit ihren Dateien,
@@ -58,4 +65,4 @@ node_modules/.bin/tsx artifacts/api-server/bench/paw/workspace.test.ts
 python3 -B artifacts/api-server/bench/paw/prepare.py "$PAWBENCH" "$HOME/paw-checkpoints"
 ```
 
-Der Vorabtest liefert bei fehlenden Eingaben Exitcode 2. Die automatische Teilwertung läuft mit dem Originalcode aus dem fixierten Git-Objekt, einem einzelnen Aufgabenblatt, Ereignissen und Arbeitsdateien im flüchtigen Container. Keine Host-Mounts, kein Netzwerk, kein Richter. Die zwei früheren Aufgaben bleiben ein separater technischer Test. Die erweiterte Werkzeugauswahl und das Ereignisformat verändern die Versuchsbedingungen. Der Adapter erfasst Werkzeugaufrufe und Abschlussantwort, bislang keine vollständigen Zwischenantworten. Nur kontrollierte, exklusive QA-Verzeichnisse verwenden.
+Der Vorabtest liefert bei fehlenden Eingaben Exitcode 2. Die automatische Teilwertung läuft mit dem Originalcode aus dem fixierten Git-Objekt, einem einzelnen Aufgabenblatt, Ereignissen und Arbeitsdateien im flüchtigen Container. Keine Host-Mounts, kein Netzwerk, kein Richter. Die zwei früheren Aufgaben bleiben ein separater technischer Test. Die erweiterte Werkzeugauswahl und das Ereignisformat verändern die Versuchsbedingungen. Der Adapter übermittelt sichtbare Modellrunden, Werkzeugkennungen, Antworten und Fehler. Interne Denkspuren und Systemprompts bleiben ausgeschlossen. Nur kontrollierte, exklusive QA-Verzeichnisse verwenden.

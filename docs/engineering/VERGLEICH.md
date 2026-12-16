@@ -35,6 +35,6 @@ Für L.U.K.A.S. sind Sperren gegen konkurrierende Wiederaufnahme, revisionsgebun
 | Werkzeuge | produktabhängige Registry | erlaubte Quellen und Konnektoren | list_dir, read_file, write_file für Text |
 | Wissen und Lernen | hybride Suche, Skills und Erfahrungsdaten | autorisierte Dokumente und persönliche Skills | kein produktiver Abruf, keine Übertragung gelernter Verfahren |
 | Kosten und Kontext | Token- und Zeitkontrolle, ältere Ergebnisse verdichtet | eigene Nutzungskontrolle und begrenzte Quellausgabe | lokale Modellroute, keine freigegebene kostenpflichtige Route |
-| Wiederaufnahme | persistierte Schritte, unklare Aktionen sichtbar | eigene Workflow- und Revisionsdaten | Prüfpunkte der Eingabeprüfung, keine bewerteten Läufe |
+| Wiederaufnahme | persistierte Schritte, unklare Aktionen sichtbar | eigene Workflow- und Revisionsdaten | Prüfpunkte für Eingaben, lokale Agentenergebnisse und automatische Bewertung |
 
 Gemeinsamer Code garantiert keine gleichwertige Planung. Eine wirksame nächste Messung wäre derselbe mehrstufige Auftrag mit identischen erlaubten Quellen, identischer Modellroute und getrennten Testdaten in allen drei Pfaden. Die Erfolgsbedingung muss den Inhalt der entstandenen Datei oder Datenbankänderung prüfen. Kein belastbarer Nachweis eines Alleinstellungsmerkmals oder eines Leistungsvorsprungs.
