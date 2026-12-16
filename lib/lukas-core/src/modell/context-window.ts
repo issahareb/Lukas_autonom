@@ -2,6 +2,7 @@ import type OpenAI from "openai";
 import { logger } from "../logger";
 import { BILD_MARKE } from "./bild-marke";
 import { activeRoutingTask, previousRoutingTask } from "./model-router";
+import { kontextObergrenze } from "./kontext-stufe";
 
 /*
  * Wie viel Gespraech ueberhaupt mitgeschickt wird.
@@ -61,10 +62,15 @@ function messageCost(message: OpenAI.Chat.Completions.ChatCompletionMessageParam
  * LUKAS_CONTEXT_MAX_CHARS setzt, setzt weiterhin eine GESAMTgrenze inklusive
  * System-Prompt — eine ausdrueckliche Kostengrenze bleibt eine.
  */
-function kontextGrenze(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]): { grenze: number; gesamt: boolean } {
+function kontextGrenze(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[], faktor = 1): { grenze: number; gesamt: boolean } {
   const explizit = Number(process.env.LUKAS_CONTEXT_MAX_CHARS);
-  if (Number.isFinite(explizit) && explizit > 0) return { grenze: Math.max(12_000, Math.floor(explizit)), gesamt: true };
-  return { grenze: maxContextChars(messages), gesamt: false };
+  const basis = Number.isFinite(explizit) && explizit > 0
+    ? { grenze: Math.max(12_000, Math.floor(explizit)), gesamt: true }
+    : { grenze: maxContextChars(messages), gesamt: false };
+  // Hoehere Kontextstufe: Grundgrenze mal Faktor, gedeckelt durch die
+  // Obergrenze, aber nie unter der Grundgrenze (kontext-stufe.ts).
+  if (!(faktor > 1)) return basis;
+  return { ...basis, grenze: Math.max(basis.grenze, Math.min(Math.floor(basis.grenze * faktor), kontextObergrenze())) };
 }
 
 function maxContextChars(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]): number {
@@ -99,13 +105,22 @@ function isToolImage(message: OpenAI.Chat.Completions.ChatCompletionMessageParam
  */
 export function fitLukasContext(
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+  faktor = 1,
 ): OpenAI.Chat.Completions.ChatCompletionMessageParam[] {
-  const { grenze, gesamt } = kontextGrenze(messages);
+  return passeKontextAn(messages, faktor).messages;
+}
+
+/** Wie fitLukasContext, meldet aber zusaetzlich, wie viele Nachrichten weggefallen sind. */
+export function passeKontextAn(
+  messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+  faktor = 1,
+): { messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]; weggelassen: number } {
+  const { grenze, gesamt } = kontextGrenze(messages, faktor);
   const systemMessages = messages.filter((m) => m.role === "system");
   const nonSystem = messages.filter((m) => m.role !== "system");
   const systemCost = systemMessages.reduce((sum, message) => sum + messageCost(message), 0);
   const verlaufCost = nonSystem.reduce((sum, message) => sum + messageCost(message), 0);
-  if ((gesamt ? systemCost + verlaufCost : verlaufCost) <= grenze) return messages;
+  if ((gesamt ? systemCost + verlaufCost : verlaufCost) <= grenze) return { messages, weggelassen: 0 };
 
   const budget = gesamt ? Math.max(0, grenze - systemCost - 1500) : grenze;
   // Ganze Dialogzuege statt einzelner Nachrichten: aktuelle Frage und alle
@@ -156,7 +171,7 @@ export function fitLukasContext(
   };
 
   logger.info({ verlaufCost, systemCost, grenze, gesamt, dropped, kept: kept.length }, "Lukas context window packed");
-  return [...systemMessages, archiveHint, ...kept];
+  return { messages: [...systemMessages, archiveHint, ...kept], weggelassen: dropped };
 }
 
 /*

@@ -47,6 +47,13 @@ Werkzeuge laufen per `docker exec` im Container.
 - Lange Ausgaben werden verdichtet; der Rest bleibt über `lies_ergebnis`
   abrufbar.
 - Nach zwei komplett gescheiterten Runden steigt die Denktiefe auf `high`.
+- Dynamisches Kontextfenster: Stufe 0 = 400.000 Zeichen, Kürzung alter
+  Ausgaben ab 4.000 Zeichen (die 2 jüngsten bleiben ganz). Stufe 1 = 2×, ab
+  12.000, 6 geschont; Stufe 2 = 4× (1,6 Mio. Zeichen), ab 32.000, 12 geschont.
+  Angehoben wird höchstens alle 5 Runden, wenn Lukas ein gekürztes Ergebnis
+  nachliest, das Fenster abschneidet, zwei Runden scheitern oder Runde 40/80
+  erreicht ist. Die nächste Aufgabe beginnt wieder auf Stufe 0. `result.json`
+  zeigt Stufe und Gründe. `LUKAS_SWE_KONTEXT=fest` hält Stufe 0 (Vergleich).
 - Feste Denktiefe für Vergleichsläufe: `LUKAS_SWE_REASONING_EFFORT=low|medium|high|xhigh`
   (im Bench: `run_infer.py --reasoning_effort xhigh`, wie bei den Claws der
   Rangliste). `xhigh` geht nur über OpenRouter unverändert raus; der

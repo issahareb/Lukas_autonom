@@ -11,7 +11,7 @@ import { anlass, laufNotiert } from "./autonomie-anlass";
 import { mitSperre } from "./lauf-sperre";
 import { budgetTor } from "./tagesbudget";
 import { kennzahlenHinweis, meldeAuffaelligkeiten } from "./kennzahlen";
-import { abgerisseneLaeufeAbschliessen, unterbrechungsHinweis, notiereSchritt } from "./lauf-wiederaufnahme";
+import { abgerisseneLaeufeAbschliessen, unterbrechungsHinweis, notiereSchritt, wartezeitBisAbrissPruefbar } from "./lauf-wiederaufnahme";
 import { zielBilanzen, bilanzZeile } from "./ziel-bilanz";
 
 /*
@@ -204,7 +204,11 @@ Wichtig, damit das hier nicht zur Beschäftigungstherapie wird:
   return {text, reviewTask};
 }
 
-export async function runAutonomyCycle(event = false): Promise<void> {
+/**
+ * nurBeiUnterbrechung: die Nachpruefung nach einem Neustart. Sie setzt nur
+ * eine abgerissene Arbeit fort und startet sonst keinen zusaetzlichen Lauf.
+ */
+export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = false): Promise<void> {
   if (backgroundPaused() && !(event && goalEventsOnly())) return;
   /*
    * Erst nachsehen, ob es etwas zu tun gibt — das kostet vier kleine Abfragen
@@ -244,6 +248,10 @@ export async function runAutonomyCycle(event = false): Promise<void> {
    */
   const abgebrochen = await abgerisseneLaeufeAbschliessen();
   const unterbrechung = unterbrechungsHinweis(abgebrochen);
+  if (nurBeiUnterbrechung && !unterbrechung) {
+    logger.info("Autonomie: Nachprüfung ohne abgerissenen Lauf — nichts zu tun");
+    return;
+  }
 
   const grund = await anlass();
   if (!grund.starten && !unterbrechung) {
@@ -314,6 +322,7 @@ export async function runAutonomyCycle(event = false): Promise<void> {
 let endReviews: (() => void) | undefined;
 let timer: ReturnType<typeof setInterval> | null = null;
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
+let nachpruefTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function startAutonomy(): void {
   // Startentscheidung nach Konfiguration; Not-Stopp/Startsperre greifen bei jeder Ausfuehrung.
@@ -354,7 +363,23 @@ export function startAutonomy(): void {
     })) === true);
   }
   // Nicht sofort beim Start: erst soll das Deployment stehen.
-  startupTimer = setTimeout(() => { startupTimer = null; safeRun(); }, 3 * 60 * 1000);
+  startupTimer = setTimeout(() => {
+    startupTimer = null;
+    // Vor dem ersten eigenen Lauf: ist ein Lauf des alten Prozesses noch zu
+    // jung, um als abgerissen zu gelten, genau dann nachpruefen, wenn er es
+    // ist — statt erst im naechsten regulaeren Takt (Stunden spaeter).
+    void wartezeitBisAbrissPruefbar().then((ms) => {
+      if (ms === null) return;
+      nachpruefTimer = setTimeout(() => {
+        nachpruefTimer = null;
+        mitSperre("autonomie", () => runAutonomyCycle(false, true)).catch((err) =>
+          logger.warn({ err }, "Autonomie-Nachprüfung abgestürzt"),
+        );
+      }, ms);
+      nachpruefTimer.unref?.();
+      logger.info({ minuten: Math.round(ms / 60000) }, "Autonomie: Nachprüfung auf abgerissene Arbeit geplant");
+    }).finally(safeRun);
+  }, 3 * 60 * 1000);
   startupTimer.unref?.();
   timer = setInterval(safeRun, CYCLE_MS);
   logger.info({ minuten: CYCLE_MS / 60000 }, "Autonomie gestartet");
@@ -365,6 +390,8 @@ export function stopAutonomy(): void {
   endReviews = undefined;
   if (startupTimer) clearTimeout(startupTimer);
   startupTimer = null;
+  if (nachpruefTimer) clearTimeout(nachpruefTimer);
+  nachpruefTimer = null;
   if (timer) clearInterval(timer);
   timer = null;
 }

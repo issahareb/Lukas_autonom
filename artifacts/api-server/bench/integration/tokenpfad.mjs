@@ -129,12 +129,15 @@ export const openai = new OpenAI({
 });
 export const verbucheTag = async () => {};
 export const fitLukasContext = (m) => m;
+export const passeKontextAn = (m) => ({ messages: m, weggelassen: 0 });
 // Vereinfachte Fassung: Marke raus, Text vollständig. Die Verschiebung hinter
 // den Verlauf prüft scripts/check-sparsamkeit.mjs (Abschnitt 2b) am echten Code.
 export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "system" && typeof x.content === "string" && x.content.includes(t) ? { ...x, content: x.content.split(t).join("\\n") } : x);
 `,
   );
 
+  // Scheitert das Buendeln, muss der Testserver trotzdem zu: sonst haelt er
+  // den Prozess offen und der ganze Integrationslauf haengt bis zum Timeout.
   await build({
     entryPoints: ["src/lib/ai/model-client.ts"],
     bundle: true,
@@ -169,6 +172,10 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
       },
     ],
     logLevel: "silent",
+  }).catch(async (err) => {
+    await new Promise((r) => server.close(r));
+    rmSync(dir, { recursive: true, force: true });
+    throw err;
   });
 
   const mc = await import(`file://${out}`);

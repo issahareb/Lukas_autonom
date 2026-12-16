@@ -6,7 +6,8 @@ import type OpenAI from "openai";
 import { openai } from "@workspace/integrations-openai-ai";
 import { logger } from "../logger";
 import { verbrauchSchreiben, type VerbrauchsQuelle } from "../verbrauch/quelle";
-import { fitLukasContext, wechselndenTeilHinterVerlauf } from "./context-window";
+import { passeKontextAn, wechselndenTeilHinterVerlauf } from "./context-window";
+import type { KontextEinstellung } from "./kontext-stufe";
 import type { ModelRoute } from "./model-router";
 import { fallbackRoutes, localBaseUrl, providerAvailable } from "./model-router";
 import { verdichteWerkzeugErgebnisse } from "./verdichten";
@@ -41,6 +42,8 @@ export type LukasModelResult = {
   reasoningDetails?: unknown[];
   /** Vom Anbieter gemeldete Kosten dieses Aufrufs in USD (OpenRouter usage.cost). */
   kostenUsd?: number;
+  /** Die harte Fenstergrenze hat fuer diesen Aufruf alte Nachrichten weggelassen. */
+  kontextVoll?: boolean;
 };
 
 type CallInput = {
@@ -70,6 +73,11 @@ type CallInput = {
    * dabei bei seiner hoechsten Stufe "high".
    */
   effort?: "low" | "medium" | "high" | "xhigh";
+  /**
+   * Kontextstufe dieser Aufgabe (kontext-stufe.ts): groesseres Fenster und
+   * weniger Kuerzung alter Werkzeugausgaben. Ohne Angabe Stufe 0.
+   */
+  kontext?: Pick<KontextEinstellung, "faktor" | "geschont" | "abZeichen">;
 };
 
 function modelRequestSignal(input: CallInput, timeoutMs: number): AbortSignal {
@@ -848,7 +856,8 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   const gefiltert = filtereAufruf(input.messages, input.tools);
   input = { ...input, messages: gefiltert.messages, tools: gefiltert.tools };
   const canRetrieve = input.tools?.some(t => t.type === "function" && t.function.name === "lies_ergebnis") ?? false;
-  const messages = fitLukasContext(verdichteWerkzeugErgebnisse(input.messages, canRetrieve));
+  const gepasst = passeKontextAn(verdichteWerkzeugErgebnisse(input.messages, canRetrieve, input.kontext), input.kontext?.faktor);
+  const messages = gepasst.messages;
   const clean = messages.map((m: any) =>
     typeof m?.content === "string" && m.content.includes(CACHE_TRENNER)
       ? { ...m, content: ohneTrenner(m.content) } : m,
@@ -876,7 +885,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
         : route.provider === "local" ? await callLocal(prepared)
         : await callOpenAI(prepared));
       input.signal?.throwIfAborted();
-      return result;
+      return gepasst.weggelassen > 0 ? { ...result, kontextVoll: true } : result;
     } catch (err) {
       // Cancellation must never trigger another paid provider request.
       input.signal?.throwIfAborted();

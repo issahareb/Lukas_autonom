@@ -76,13 +76,21 @@ function kuerze(text: string, abrufbar: boolean): string {
  * anderer Stelle noch gespeichert, und dort gehoert der volle Text hin. Was
  * hier entsteht, ist allein die Fassung fuer den naechsten Modellaufruf.
  */
-export function verdichteWerkzeugErgebnisse(convo: Nachricht[], abrufbar = true): Nachricht[] {
+export function verdichteWerkzeugErgebnisse(
+  convo: Nachricht[],
+  abrufbar = true,
+  // Hoehere Kontextstufe (kontext-stufe.ts): mehr juengste Ausgaben schonen,
+  // erst laengere kuerzen. Nie weniger als die Grundeinstellung.
+  stufe?: { geschont?: number; abZeichen?: number },
+): Nachricht[] {
   const istWerkzeug = (m: Nachricht) => (m as { role?: string }).role === "tool";
+  const schonen = Math.max(GESCHONT, stufe?.geschont ?? 0);
+  const ab = Math.max(AB_ZEICHEN, stufe?.abZeichen ?? 0);
 
   // Von hinten zaehlen: welche Werkzeug-Ergebnisse sind die juengsten?
   const geschont = new Set<number>();
   let gesehen = 0;
-  for (let i = convo.length - 1; i >= 0 && gesehen < GESCHONT; i--) {
+  for (let i = convo.length - 1; i >= 0 && gesehen < schonen; i--) {
     if (istWerkzeug(convo[i])) {
       geschont.add(i);
       gesehen++;
@@ -93,7 +101,7 @@ export function verdichteWerkzeugErgebnisse(convo: Nachricht[], abrufbar = true)
   const neu = convo.map((m, i) => {
     if (!istWerkzeug(m) || geschont.has(i)) return m;
     const inhalt = (m as { content?: unknown }).content;
-    if (typeof inhalt !== "string" || inhalt.length <= AB_ZEICHEN) return m;
+    if (typeof inhalt !== "string" || inhalt.length <= ab) return m;
     // Schon gekuerzt? Dann nicht noch einmal — sonst frisst sich das Kuerzen
     // bei jeder Runde weiter in den Text hinein.
     if (inhalt.includes(VERDICHTET_MARKE)) return m;

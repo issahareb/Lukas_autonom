@@ -84,7 +84,7 @@ einer Seite verrät nicht, ob ein Cookie-Banner über dem Knopf liegt.
 | **Vertrieb** | Website-Chat (Widget für die eigene Seite) und Geschäftsanrufe mit einem gemeinsamen Vertriebs-Playbook: Bedarfsanalyse, Einwandbehandlung, Preisfestigkeit, echte Preise und Belege, rote Linien. Eine Kontaktkarte, die der Besucher selbst abschickt. Schlagfertige Persona, die themenfremde Fragen mit einem Konter zurück zum Geschäft lenkt | `lib/vertrieb.ts`, `lib/telefon-geschaeft.ts`, `routes/public.ts` |
 | **Team** | neun Subagenten mit eigenen Profilen — Macher, Rechercheur, Ideenprüfer, Analyst, Texter, Code-Prüfer, Entwickler, Fehleranalyst, Sammler | `lib/subagents.ts` |
 | **Modelle** | Routing nach Aufgabenprofil (schnell, allgemein, Begründung, Code, langer Kontext) über OpenAI, Anthropic, Google oder ein lokales OpenAI-kompatibles Modell; Prompt-Cache, Verbrauchsbeleg pro Aufruf, Ausweichmodelle | `lib/ai/model-router.ts`, `lib/ai/model-client.ts`, [docs/modellrouting.md](docs/modellrouting.md) |
-| **Kosten** | Verbrauch pro Auftrag, Kanal und Modell mit Cache-Anteil; Wochenbericht; Tagesbudget mit Warnung und optionalem Stopp. Werkzeugsatz bleibt pro Unterhaltung stabil, damit der Prompt-Cache auch zwischen zwei Nachrichten trifft; eigener Cache-Schlüssel je Kanal und je Telefonnotiz. Lese-Cache für idempotentes Lesen (5 Min., jede Aktion mit Wirkung leert ihn); gekürzte Werkzeugergebnisse bleiben per Referenz lesbar (`lies_ergebnis`) statt neu geholt zu werden; autonome Läufe ohne einen erfolgreichen Arbeitsschritt werden deterministisch abgelehnt, vor jeder bezahlten Prüfung; die Denktiefe steigt nur nach zwei gescheiterten Runden in Folge | `lib/verbrauch-*.ts`, `lib/tagesbudget.ts`, `lib/werkzeug-auswahl.ts` |
+| **Kosten** | Verbrauch pro Auftrag, Kanal und Modell mit Cache-Anteil; Wochenbericht; Tagesbudget mit Warnung und optionalem Stopp. Werkzeugsatz bleibt pro Unterhaltung stabil, damit der Prompt-Cache auch zwischen zwei Nachrichten trifft; eigener Cache-Schlüssel je Kanal und je Telefonnotiz. Lese-Cache für idempotentes Lesen (5 Min., jede Aktion mit Wirkung leert ihn); gekürzte Werkzeugergebnisse bleiben per Referenz lesbar (`lies_ergebnis`) statt neu geholt zu werden; autonome Läufe ohne einen erfolgreichen Arbeitsschritt werden deterministisch abgelehnt, vor jeder bezahlten Prüfung; die Denktiefe steigt nur nach zwei gescheiterten Runden in Folge; das Kontextfenster beginnt bei jeder Aufgabe klein und wächst in zwei Stufen (2×, 4×) nur, wenn die Aufgabe zeigt, dass sie mehr braucht — ein gekürztes Ergebnis wird nachgelesen, das Fenster schneidet ab, zwei Fehlrunden, lange Arbeit —, die nächste Aufgabe beginnt wieder klein | `lib/verbrauch-*.ts`, `lib/tagesbudget.ts`, `lib/werkzeug-auswahl.ts` |
 | **Ziele & Zeitpläne** | Ziele tragen ein prüfbares Abnahmekriterium (`erledigt_wenn`); *erledigt* ohne Nachweis wird abgelehnt. **Zielbilanz**: jeder Arbeitsgang, der ein Ziel berührt, wird ihm zugeordnet; so zeigt jedes Ziel seinen gemessenen Aufwand (Arbeitsgänge, Modellaufrufe, Tokens, Modellzeit, Abnahmen) neben dem Nutzen, den Lukas beim Abschluss angibt. Das Autonomie-Briefing zeigt den Aufwand je Ziel und erlaubt ausdrücklich, ein teures Ziel ohne prüfbares Ergebnis aufzugeben (`lib/ziel-bilanz.ts`). Daueraufträge: täglich, werktags, wöchentlich oder alle N Minuten (≥ 15) in der Zeitzone des Auftrags, sommerzeitfest, genau einmal auch bei gleichzeitigen Takten. Checkpoints je Werkzeugschritt: ein abgerissener Lauf sagt dem nächsten, was schon passiert ist | `lib/zeitplan*.ts`, `lib/lauf-wiederaufnahme.ts`, `routes/plaene.ts` |
 | **Kontrolle** | Globaler Not-Stopp (dauerhaft in der Datenbank, ein Klick im Dashboard): hält alle Werkzeuge mit Wirkung und jede selbst gestartete Arbeit an, Lesen bleibt. Aktionsbuch für Werkzeuge mit Außenwirkung: vorher reserviert, nachher abgeschlossen; was unterbrochen wurde, gilt als *unklar* und wird erst nach Klärung durch den Betreiber wiederholt. Dringende Meldungen gehen zusätzlich als gebündelte Mail an eine feste Adresse (höchstens alle 30 Min.) | `lib/notstopp*.ts`, `lib/aktionsbuch.ts`, `lib/alarm.ts`, `routes/notstopp.ts` |
 | **Websites** | Besucher- und Anfragezahlen eigener Websites (`LUKAS_WEBSITES`) und fremder Auswertungen (`LUKAS_WEBSITES_EXTERN`) als Werkzeug und im Dashboard | `lib/websites.ts`, `lib/website-kennzahlen.ts`, `routes/website-analytics.ts` |
@@ -223,7 +223,7 @@ hinweg, bis er aufgehoben wird.
 
 ## Wie hier geprüft wird
 
-96 Skripte unter `artifacts/api-server/scripts/check-*.mjs` und 12 Bench-Läufe
+97 Skripte unter `artifacts/api-server/scripts/check-*.mjs` und 12 Bench-Läufe
 unter `bench/`. Sie bündeln das echte Modul mit esbuild, ersetzen nur
 Datenbank, Netz und Modellanbieter durch Attrappen — und prüfen nicht, dass
 Code *existiert*, sondern dass er **wirkt**. Dazu kommen ein Layout-Check des
@@ -298,7 +298,7 @@ eines mit bekannten Lücken.
 
 | Punkt | Stand |
 |---|---|
-| Wiederaufnahme unterbrochener Aufgaben | Teilweise, **mit Absicht**: Checkpoints je Werkzeugschritt, der nächste Lauf weiß, was passiert ist; kein blindes automatisches Weitermachen, weil Wirkungen erst geprüft werden müssen |
+| Wiederaufnahme unterbrochener Aufgaben | **Automatisch, mit Prüfung zuerst**: nach einem Neustart wird der abgerissene Lauf erkannt (auch ein junger, sobald er sich von einem noch zu Ende laufenden Lauf des alten Prozesses unterscheiden lässt, spätestens nach etwa 30 Min.), abgeschlossen, und ein neuer Lauf setzt mit den Checkpoints jedes Werkzeugschritts fort. Vor jeder Wiederholung prüft er den tatsächlichen Stand; abgerissene Aktionen mit Außenwirkung bleiben *unklar*, bis der Betreiber sie klärt |
 | Vollständig autonome Codeverbesserung | Eingeschränkt, **mit Absicht**: Lukas schlägt Änderungen vor, der Betreiber übernimmt sie |
 | Bewertung des Nutzens eigener Ziele | **Ergänzt**: Zielbilanz — gemessener Aufwand je Ziel neben dem angegebenen Nutzen, sichtbar im Autonomie-Briefing |
 | Bildschirmfotos an den Modellanbieter | **Abschaltbar**: `LUKAS_BROWSER_BILDER=aus` oder Sperrliste für Domains |
@@ -334,11 +334,14 @@ eines mit bekannten Lücken.
   Advisory-Locks gesichert. Weiter pro Instanz: offene SSE-Leitungen und
   geparkte Anrufanlässe, ein Chat-Stream muss also auf seiner Instanz bleiben
   (Sticky Sessions).
-- **Checkpoints, keine Fortsetzung.** Ein abgebrochener autonomer Lauf wird
-  erkannt und geschlossen (`lib/lauf-wiederaufnahme.ts`), seine Werkzeugschritte
-  sind gespeichert, der nächste Lauf weiß also, was schon passiert ist. Er macht
-  aber nicht automatisch an der Stelle weiter — mit Absicht, Wirkungen müssen
-  erst geprüft werden.
+- **Die Wiederaufnahme setzt die Arbeit fort, nicht den genauen Schritt.** Ein
+  abgebrochener autonomer Lauf wird erkannt und geschlossen
+  (`lib/lauf-wiederaufnahme.ts`), und ein neuer Lauf startet automatisch mit
+  seinen Checkpoints, spätestens etwa 30 Minuten nach dem Neustart. Er spielt
+  den alten Lauf nicht Schritt für Schritt nach: ein Agentenzug ist ein
+  Gespräch mit einem Modell, kein nummeriertes Skript, und Wirkungen müssen erst
+  geprüft werden. Eine abgerissene Mail, SMS oder ein Befehl wird erst nach
+  Klärung durch den Betreiber wiederholt.
 - **Shell und Sandbox hängen am Droplet.** Beide laufen per SSH; passt der
   Schlüssel nicht, fallen sie aus, während Browser, Suche und Chat weiterlaufen.
 - **Lernen ist eng.** Gelernt wird aus dem Ausgang von Werkzeugaufrufen, aus
