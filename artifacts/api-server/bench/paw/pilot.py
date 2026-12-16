@@ -25,16 +25,26 @@ TASKS = {
 
 
 def transcript(prompt, trace):
-    events = []
+    def text(content):
+        return dict(type="text", text=content)
 
-    def add(role, **item):
-        events.append(dict(type="message", message=dict(role=role, content=[item])))
-
-    add("user", type="text", text=prompt)
-    for step in trace["steps"]:
-        add("assistant", type="toolCall", name=step["tool"], arguments=step["input"])
-        add("toolResult", type="text", text=step["result"])
-    add("assistant", type="text", text=trace["answer"])
+    events = [dict(type="message", message=dict(role="user", content=[text(prompt)]))]
+    for model, result in zip(trace["models"], trace["rounds"], strict=True):
+        blocks = [text(result["content"])] if result["content"] else []
+        for call in result["calls"]:
+            try:
+                args = json.loads(call["arguments"])
+            except ValueError:
+                args = call["arguments"]
+            blocks.append(dict(type="toolCall", id=call["id"], name=call["name"], arguments=args))
+        provider, name = model.split(":", 1)
+        events.append(dict(type="message", message=dict(role="assistant", content=blocks,
+                           provider=provider, model=name, stopReason=result["finishReason"])))
+        for call in result["calls"]:
+            if "output" not in call:
+                raise RuntimeError("Incomplete tool batch")
+            events.append(dict(type="message", message=dict(role="toolResult", toolCallId=call["id"],
+                               toolName=call["name"], isError=call["failed"], content=[text(call["output"])])))
     return events
 
 
@@ -130,9 +140,14 @@ def measure(repo, out):
             trace = json.loads((saved / "trace.json").read_text())
             start = time.monotonic()
             scores = grade(repo, key, saved / "files", transcript(task.prompt, trace))
+            calls = [c for r in trace["rounds"] for c in r["calls"]]
+            usage = [r.get("usage") for r in trace["rounds"]]
+            measured = all(u and u.get("measured") for u in usage)
             report = dict(task=key, sha256=checksum, revision=REV, model="local:" + MODEL,
                           weights=WEIGHTS, rounds=len(trace["models"]), files=trace["files"],
-                          tools=[step["tool"] for step in trace["steps"]], evidence=evidence,
+                          tools=[c["name"] for c in calls], failed=sum(c["failed"] for c in calls),
+                          usage={k: sum(u[k] for u in usage) for k in ("rein", "raus")} if measured else None,
+                          evidence=evidence,
                           milliseconds=trace["ms"], checks=scores,
                           elapsed=round(meta["elapsed"] + time.monotonic() - start, 3))
             write_checkpoint(result, report)

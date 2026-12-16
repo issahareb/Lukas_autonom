@@ -16,7 +16,7 @@ import { logger } from "./logger";
 import { fehlerText, netzDiagnose } from "./fehlertext";
 import { recordDebugEvent } from "./debug-log";
 import { routeLukasModel, directRoute, modelRoutingSnapshot, previousRoutingTask, activeRoutingTask } from "./ai/model-router";
-import { callLukasModel } from "./ai/model-client";
+import { callLukasModel, type LukasModelResult } from "./ai/model-client";
 import { renderLukasVoice } from "./ai/voice-renderer";
 import type { VerbrauchsQuelle } from "./verbrauch-quelle";
 import { Arbeitsschleife } from "./arbeitsschleife";
@@ -64,6 +64,9 @@ export async function runLukasTurn(opts: {
   ownerCallGrant?: OwnerCallGrant;
   /** Server-only additions; do not replace task-aware private context. */
   systemPromptExtra?: string;
+  /** Scoped evaluation only. Never include private prompts or provider reasoning. */
+  onScopedRound?: (round: Pick<LukasModelResult, "content" | "toolCalls" | "usage" | "finishReason">,
+    results: string[]) => void;
   onModelUsed?: (name:string)=>void;
   onToolStep?: (step: ToolStep) => Promise<void>;
   /** Stop future model/tool work when the caller leaves or the task expires. */
@@ -96,6 +99,11 @@ export async function runLukasTurn(opts: {
    */
   ohneZieleUndTagebuch?: boolean;
 }): Promise<string> {
+  const observe = (result: LukasModelResult, outputs: string[]) => {
+    if (!opts.scopedExecutor || !opts.onScopedRound) return;
+    const { content, toolCalls, usage, finishReason } = result;
+    opts.onScopedRound({ content, toolCalls, usage, finishReason }, outputs);
+  };
   if (opts.scopedExecutor && (!opts.tools || !opts.systemPromptOverride))
     throw Error("Scoped execution requires explicit tools and prompt");
   return mitVerbrauchsAuftrag(opts.quelle ?? "sonstige", opts.conversationId, () => withWorkProgress(
@@ -201,7 +209,7 @@ export async function runLukasTurn(opts: {
     opts.signal?.throwIfAborted();
     opts.onModelUsed?.(result.route.provider+":"+result.route.model);
     if (result.content) textPieces.push(result.content);
-    if (!assistant) break;
+    if (!assistant) { observe(result, []); break; }
     convo.push(assistant);
     // Hinweise erst nach allen zugehörigen Werkzeugergebnissen einfügen.
     await planWorkBatch(result.toolCalls);
@@ -325,6 +333,7 @@ export async function runLukasTurn(opts: {
       }
       return message;
     }, { signal: opts.signal });
+    observe(result, toolMessages.map(message => String(message.content ?? "")));
     convo.push(...toolMessages);
     /*
      * Adaptive Denktiefe: scheitert eine ganze Runde zweimal in Folge, denkt
@@ -423,6 +432,7 @@ export async function runLukasTurn(opts: {
         ],
       });
       opts.onModelUsed?.(letzte.route.provider+":"+letzte.route.model);
+      observe(letzte, []);
       schleife.verbucht(letzte.usage);
       draft = (letzte.content || "").trim();
     } catch (err) {
