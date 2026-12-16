@@ -201,6 +201,25 @@ try {
     assert.equal(state.calls.length,0,"invalid or unlisted tool dispatched on "+channel);
   }
   console.log("PASS malformed and unlisted calls rejected on all four channels");
+  for (const channel of ["dashboard","brain","owner-phone"]) {
+    state.calls=[];
+    state.execute=async (_name,input)=>input.limit===2?"found":"Error: invalid limit";
+    state.model=async ({messages})=>{
+      const round=state.modelCalls++;
+      const feedback=messages.filter(m=>m.role==="system" && m.content.includes("Strategiewechsel"));
+      if(round<2)assert.equal(feedback.length,0);
+      if(round===2)assert.equal(feedback.length,1,"missing failure guidance on "+channel);
+      if(round===3)assert.match(messages.filter(m=>m.role==="tool").at(-1).content,/identisch/);
+      if(round===4){
+        assert.equal(messages.filter(m=>m.role==="tool").at(-1).content,"found");
+        return {content:"Antwort.",toolCalls:[]};
+      }
+      return {content:"",toolCalls:[{id:"retry-"+round,name:"email_search",arguments:JSON.stringify({limit:round===3?2:1})}]};
+    };
+    await turn(channel,"Lies mein E-Mail-Postfach");
+    assert.deepEqual(state.calls.map(c=>c.input.limit),[1,1,2],"unchanged third failure dispatched on "+channel);
+  }
+  console.log("PASS failed calls bounded, corrected arguments accepted across three channels");
   state.tools.push({type:'function',function:{name:'save_memory',parameters:{type:'object',properties:{content:{type:'string'}},required:['content']}}});
   state.tools.push({type:'function',function:{name:'web_search',parameters:{type:'object',properties:{}}}});
   for(const channel of ['dashboard','brain','owner-phone']){

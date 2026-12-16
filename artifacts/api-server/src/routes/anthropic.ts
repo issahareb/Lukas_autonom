@@ -1,4 +1,4 @@
-import { runToolBatch, validateToolCall } from "../lib/tool-batch";
+import { FailedAttempts, runToolBatch, validateToolCall } from "../lib/tool-batch";
 import { unbelegteErfolge, pruefeEndantwort, korrekturHinweis, waehleEndantwort, type WerkzeugAusgang } from "../lib/erfolgsbeleg";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { istMisserfolg } from "../lib/werkzeug-ergebnis";
@@ -437,6 +437,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     // angehaengt hat.
     let bilderGesehen = false;
     const schleife = new Arbeitsschleife();
+    const failedAttempts = new FailedAttempts();
     let angeboteneTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}` });
     while (schleife.darfWeiter() && !gestoppt()) {
       const iteration = schleife.naechsteRunde();
@@ -499,7 +500,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         usedTools.push(toolCall.name);
         sende({ tool: toolCall.name });
 
-        const checked = validateToolCall(toolCall, angeboteneTools);
+        const checked = validateToolCall(toolCall, angeboteneTools, failedAttempts);
         if ("error" in checked) {
           await finishWorkStep(toolCall, checked.error);
           schritte.push(zeigeSchritt(toolCall.name, {}, checked.error, false, 0, sende));
@@ -588,6 +589,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         return message;
       }, { stopped: gestoppt });
       convo.push(...toolMessages);
+      hinweise.push(...failedAttempts.record(result.toolCalls,
+        toolMessages.map(message => istMisserfolg(String(message.content ?? "")))));
       if (result.toolCalls.some(call => call.name === "mcp_find_tool")) {
         const ids = new Set(result.toolCalls.filter(call => call.name === "mcp_find_tool").map(call => call.id));
         for (const message of toolMessages) if (message.role === "tool" && ids.has(message.tool_call_id)) {

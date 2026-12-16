@@ -1,5 +1,5 @@
 import { agentenRunden } from "../../../../lib/lukas-core/src/agent/runden";
-import { runToolBatch, validateToolCall } from "./tool-batch";
+import { FailedAttempts, runToolBatch, validateToolCall } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
 import { pruefeEndantwort, type WerkzeugAusgang } from "./erfolgsbeleg";
 import { istMisserfolg } from "./werkzeug-ergebnis";
@@ -160,6 +160,7 @@ export async function runLukasTurn(opts: {
     : undefined;
   if (opts.scopedExecutor && !fixedRoute) throw Error("Scoped execution requires a configured profile");
   const schleife = new Arbeitsschleife();
+  const failedAttempts = new FailedAttempts();
   let fehlrunden = 0;
   const runden = agentenRunden(schleife, async (i) => {
     const route = fixedRoute ?? (opts.profil
@@ -220,7 +221,7 @@ export async function runLukasTurn(opts: {
       let message: OpenAI.Chat.Completions.ChatCompletionMessageParam;
       opts.signal?.throwIfAborted();
       usedTools.push(tc.name);
-      const checked = validateToolCall(tc, tools);
+      const checked = validateToolCall(tc, tools, failedAttempts);
       if ("error" in checked) {
         await finishWorkStep(tc, checked.error);
         if (opts.onToolStep) await opts.onToolStep(toolStep(tc.name, {}, checked.error, false, 0));
@@ -337,6 +338,8 @@ export async function runLukasTurn(opts: {
     }
     observe(result, toolMessages.map(message => String(message.content ?? "")));
     convo.push(...toolMessages);
+    hinweise.push(...failedAttempts.record(result.toolCalls,
+      toolMessages.map(message => istMisserfolg(String(message.content ?? "")))));
     /*
      * Adaptive Denktiefe: scheitert eine ganze Runde zweimal in Folge, denkt
      * das naechste Modell gruendlicher nach, statt denselben Fehler billig zu

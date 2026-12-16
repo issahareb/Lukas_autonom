@@ -7,7 +7,20 @@ const dir=mkdtempSync(resolve('.tool-batch-check-'));
 try{
   const outfile=join(dir,'batch.mjs');
   await build({entryPoints:['src/lib/tool-batch.ts'],outfile,bundle:true,format:'esm',platform:'node',logLevel:'silent'});
-  const {runToolBatch,isParallelRead}=await import(pathToFileURL(outfile));
+  const {runToolBatch,isParallelRead,FailedAttempts}=await import(pathToFileURL(outfile));
+  const attempts = new FailedAttempts();
+  const first = {name:"search",arguments:'{"q":"example"}'};
+  const other = {name:"search",arguments:'{"q":"changed"}'};
+  assert.deepEqual(attempts.record([first,first],[true,true]),[]);
+  assert.equal(attempts.blocked(first),false);
+  assert.equal(attempts.record([first,other],[true,false]).length,1);
+  assert.equal(attempts.blocked(first),true);
+  assert.equal(attempts.blocked(other),false);
+  assert.equal(new FailedAttempts().blocked(first),false);
+  attempts.record([other],[false]);
+  assert.equal(attempts.blocked(first),false);
+  attempts.record([first,first],[true,false]);
+  assert.deepEqual(attempts.record([first],[true]),[]);
   const calls=['web_search','github_read_path','email_send','query_memory','fetch_url','browser_do','execute_command','email_read','mcp_call','mcp__third__read'].map((name,id)=>({name,id}));
   let running=0,peak=0; const events=[];
   const result=await runToolBatch(calls,async call=>{
