@@ -61,8 +61,12 @@ router.put("/lukas/profil", async (req, res) => {
 
 router.post("/lukas/einrichtung/abschliessen", async (req, res) => {
   try {
-    const profil = await speichereProfil({ ...((req.body ?? {}) as ProfilEingabe), eingerichtet: true });
-    if (!profil?.name) return void res.status(400).json({ error: "Bitte gib einen Namen ein." });
+    // Erst pruefen, dann speichern: ein abgelehnter Abschluss darf die
+    // Einrichtung nicht trotzdem als erledigt markieren.
+    const eingabe = (req.body ?? {}) as ProfilEingabe;
+    const name = typeof eingabe.name === "string" && eingabe.name.trim() ? eingabe.name : profilJetzt()?.name;
+    if (!name?.trim()) return void res.status(400).json({ error: "Bitte gib einen Namen ein." });
+    const profil = await speichereProfil({ ...eingabe, eingerichtet: true });
     res.json({ profil });
   } catch (err) { fehler(res, err); }
 });

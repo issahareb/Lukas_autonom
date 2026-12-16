@@ -1,25 +1,25 @@
 {
-  "datum": "2026-12-15",
-  "pruefungen": 94,
+  "datum": "2026-12-16",
+  "pruefungen": 97,
   "fehlgeschlagen": [],
   "gesamt": {
-    "lines": 70.62,
-    "statements": 70.62,
-    "functions": 78.16,
-    "branches": 80.08
+    "lines": 71.39,
+    "statements": 71.39,
+    "functions": 79.03,
+    "branches": 80.21
   },
-  "dateien": 171,
-  "ohneAbdeckung": 31,
+  "dateien": 203,
+  "ohneAbdeckung": 42,
   "groessteLuecken": [
     {
       "datei": "index.ts",
       "zeilen": 0,
-      "gesamt": 200
+      "gesamt": 204
     },
     {
       "datei": "bench/swe-coder.ts",
       "zeilen": 0,
-      "gesamt": 306
+      "gesamt": 381
     },
     {
       "datei": "lib/mcp.ts",
@@ -34,7 +34,7 @@
     {
       "datei": "lib/system-prompt.ts",
       "zeilen": 0,
-      "gesamt": 169
+      "gesamt": 174
     },
     {
       "datei": "lib/video-frames.ts",
@@ -83,8 +83,8 @@
     },
     {
       "datei": "lib/lukas-tools.ts",
-      "zeilen": 33.73,
-      "gesamt": 919
+      "zeilen": 32.43,
+      "gesamt": 968
     }
   ]
 }

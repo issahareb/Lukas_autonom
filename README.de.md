@@ -12,6 +12,16 @@ steht unter [Aktuelle Grenzen](#aktuelle-grenzen) — mit derselben Sorgfalt.
 
 Entwickelt von **Issa Hareb** ([issahareb.me](https://issahareb.me)). Jede Installation beginnt frisch: keine Erinnerungen, keine Firma, keine fremde Telefonnummer. Beim ersten Start fragt ein Einrichtungsassistent, wer ihn betreibt.
 
+> **Sprache.** Lukas antwortet in der Sprache, in der man ihm schreibt — im
+> Betreiber-Chat, im Website-Chat und am Telefon. Code, Prompts und
+> Dashboard-Beschriftungen sind deutsch, weil er in Deutschland für deutsche
+> Betriebe entstanden ist. Eine komplette Umbenennung würde auch
+> Datenbanktabellen, API-Routen und gespeicherte Datensätze umbenennen und
+> wird bewusst nicht in einem Rutsch gemacht; stattdessen ordnet
+> **[docs/GLOSSARY.md](docs/GLOSSARY.md)** jedem deutschen Begriff (Tabellen,
+> Routen, Funktionsverben, Prüfungen) den englischen zu. Neue Module dürfen
+> englisch geschrieben werden.
+
 
 ## Lizenz
 
@@ -66,7 +76,7 @@ einer Seite verrät nicht, ob ein Cookie-Banner über dem Knopf liegt.
 | **Team** | neun Subagenten mit eigenen Profilen — Macher, Rechercheur, Ideenprüfer, Analyst, Texter, Code-Prüfer, Entwickler, Fehleranalyst, Sammler | `lib/subagents.ts` |
 | **Modelle** | Routing nach Aufgabenprofil (schnell, allgemein, Begründung, Code, langer Kontext) über OpenAI, Anthropic, Google oder ein lokales OpenAI-kompatibles Modell; Prompt-Cache, Verbrauchsbeleg pro Aufruf, Ausweichmodelle | `lib/ai/model-router.ts`, `lib/ai/model-client.ts`, [docs/modellrouting.md](docs/modellrouting.md) |
 | **Kosten** | Verbrauch pro Auftrag, Kanal und Modell mit Cache-Anteil; Wochenbericht; Tagesbudget mit Warnung und optionalem Stopp. Werkzeugsatz bleibt pro Unterhaltung stabil, damit der Prompt-Cache auch zwischen zwei Nachrichten trifft; eigener Cache-Schlüssel je Kanal und je Telefonnotiz. Lese-Cache für idempotentes Lesen (5 Min., jede Aktion mit Wirkung leert ihn); gekürzte Werkzeugergebnisse bleiben per Referenz lesbar (`lies_ergebnis`) statt neu geholt zu werden; autonome Läufe ohne einen erfolgreichen Arbeitsschritt werden deterministisch abgelehnt, vor jeder bezahlten Prüfung; die Denktiefe steigt nur nach zwei gescheiterten Runden in Folge | `lib/verbrauch-*.ts`, `lib/tagesbudget.ts`, `lib/werkzeug-auswahl.ts` |
-| **Ziele & Zeitpläne** | Ziele tragen ein prüfbares Abnahmekriterium (`erledigt_wenn`); *erledigt* ohne Nachweis wird abgelehnt. Daueraufträge: täglich, werktags, wöchentlich oder alle N Minuten (≥ 15) in der Zeitzone des Auftrags, sommerzeitfest, genau einmal auch bei gleichzeitigen Takten. Checkpoints je Werkzeugschritt: ein abgerissener Lauf sagt dem nächsten, was schon passiert ist | `lib/zeitplan*.ts`, `lib/lauf-wiederaufnahme.ts`, `routes/plaene.ts` |
+| **Ziele & Zeitpläne** | Ziele tragen ein prüfbares Abnahmekriterium (`erledigt_wenn`); *erledigt* ohne Nachweis wird abgelehnt. **Zielbilanz**: jeder Arbeitsgang, der ein Ziel berührt, wird ihm zugeordnet; so zeigt jedes Ziel seinen gemessenen Aufwand (Arbeitsgänge, Modellaufrufe, Tokens, Modellzeit, Abnahmen) neben dem Nutzen, den Lukas beim Abschluss angibt. Das Autonomie-Briefing zeigt den Aufwand je Ziel und erlaubt ausdrücklich, ein teures Ziel ohne prüfbares Ergebnis aufzugeben (`lib/ziel-bilanz.ts`). Daueraufträge: täglich, werktags, wöchentlich oder alle N Minuten (≥ 15) in der Zeitzone des Auftrags, sommerzeitfest, genau einmal auch bei gleichzeitigen Takten. Checkpoints je Werkzeugschritt: ein abgerissener Lauf sagt dem nächsten, was schon passiert ist | `lib/zeitplan*.ts`, `lib/lauf-wiederaufnahme.ts`, `routes/plaene.ts` |
 | **Kontrolle** | Globaler Not-Stopp (dauerhaft in der Datenbank, ein Klick im Dashboard): hält alle Werkzeuge mit Wirkung und jede selbst gestartete Arbeit an, Lesen bleibt. Aktionsbuch für Werkzeuge mit Außenwirkung: vorher reserviert, nachher abgeschlossen; was unterbrochen wurde, gilt als *unklar* und wird erst nach Klärung durch den Betreiber wiederholt. Dringende Meldungen gehen zusätzlich als gebündelte Mail an eine feste Adresse (höchstens alle 30 Min.) | `lib/notstopp*.ts`, `lib/aktionsbuch.ts`, `lib/alarm.ts`, `routes/notstopp.ts` |
 | **Websites** | Besucher- und Anfragezahlen eigener Websites (`LUKAS_WEBSITES`) und fremder Auswertungen (`LUKAS_WEBSITES_EXTERN`) als Werkzeug und im Dashboard | `lib/websites.ts`, `lib/website-kennzahlen.ts`, `routes/website-analytics.ts` |
 | **Einrichtung** | Animierter Assistent beim ersten Start: Name, selbstständig oder privat, Erinnerungen aus ChatGPT, Claude, Gemini & Co. übernehmen (mit fertigem Export-Prompt je KI), Firmenwissen aus Webseite, Datei oder Text. Menü **Firmenwissen** zum nachträglichen Pflegen und Importieren — auch „im Chat beibringen“. **Einstellungen**: Profil, vollständiger Export, Import einer Lukas-Sicherung, Zurücksetzen des Persönlichen | `routes/einrichtung.ts`, `lib/sicherung.ts`, `lib/firmenwissen-import.ts`, `pages/einrichtung.tsx` |
@@ -101,7 +111,8 @@ Telefonanfragen, Freigaben, Meldungen, Zugänge, Hell- und Dunkelmodus.
 
 Das vollständige Bild — Vertrauensgrenzen, Angriffe, was absichtlich offen
 bleibt und was an Restrisiko übrig ist — steht in
-**[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md)**.
+**[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md)**. Eine Schwachstelle
+melden: **[SECURITY.md](SECURITY.md)**.
 
 Der Aufbau mit Diagrammen: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**.
 
@@ -193,6 +204,7 @@ unklarer Stelle.
 | `LUKAS_STABILE_WERKZEUGE_MAX` | Obergrenze des cache-stabilen Werkzeugsatzes pro Unterhaltung (Standard 24) |
 | `LUKAS_ALARM_EMAIL` | feste Adresse für Alarm-Mails bei dringenden Meldungen; leer = keine |
 | `LUKAS_LESE_CACHE_TTL_MS` | Lebensdauer des Lese-Caches (Standard 300000, 0 = aus) |
+| `LUKAS_BROWSER_BILDER` / `LUKAS_BROWSER_BILDER_SPERRE` | `aus` schickt keine Browser-Bildschirmfotos ans Modell; eine Komma-Liste von Domains sperrt sie nur dort |
 
 Der **Not-Stopp** ist bewusst keine Variable: `GET/POST /api/lukas/notstopp`
 oder der Schalter auf der Startseite. Er wirkt sofort und gilt über Deploys
@@ -202,7 +214,7 @@ hinweg, bis er aufgehoben wird.
 
 ## Wie hier geprüft wird
 
-92 Skripte unter `artifacts/api-server/scripts/check-*.mjs` und 10 Bench-Läufe
+94 Skripte unter `artifacts/api-server/scripts/check-*.mjs` und 12 Bench-Läufe
 unter `bench/`. Sie bündeln das echte Modul mit esbuild, ersetzen nur
 Datenbank, Netz und Modellanbieter durch Attrappen — und prüfen nicht, dass
 Code *existiert*, sondern dass er **wirkt**. Dazu kommen ein Layout-Check des
@@ -212,7 +224,7 @@ Dashboards im echten Browser auf fünf Breiten und Browser-Abläufe in CI.
 
 | Was | Ergebnis | Wie |
 |---|---|---|
-| Testabdeckung Server | 70,6 % Zeilen, 78,2 % Funktionen; 31 von 171 Dateien noch ohne Prüfung | `npm run abdeckung -w @workspace/api-server`: die ganze Prüfkette unter V8-Abdeckung, über Sourcemaps auf `src/` zurückgerechnet; unberührte Dateien zählen mit 0 % |
+| Testabdeckung Server | 71,4 % Zeilen, 79,0 % Funktionen; 42 von 203 Dateien noch ohne Prüfung | `npm run abdeckung -w @workspace/api-server`: die ganze Prüfkette unter V8-Abdeckung, über Sourcemaps auf `src/` zurückgerechnet; unberührte Dateien zählen mit 0 % |
 | Testabdeckung Dashboard | 50,7 % Zeilen (166 Tests) | `npm run test:abdeckung -w @workspace/lukas-ui` |
 | Gedächtnisabruf | Trefferquote@5 100 %, MRR 0,96, 0 veraltete Fakten, enthält sich bei 3 von 4 Fragen ohne Wissen | `bench/gedaechtnis-eval-sql.mjs` gegen echtes Postgres, ohne Embeddings (Untergrenze); vor der Grundform-Verbesserung: 72 %, MRR 0,64, 1 von 4 |
 | API-Doku | 114 Operationen, 0 undokumentierte Routen | `scripts/check-openapi.mjs`, Ratsche auf 0 |
@@ -221,6 +233,18 @@ Der Gedächtnis-Satz ist klein (23 Erinnerungen, 18 Fragen plus 10 nach dem
 Abstimmen geschriebene, zurückgehaltene). Die zurückgehaltenen Fragen schaffte
 auch der alte Abruf; sie zeigen also, dass nichts auswendig gelernt wurde, nicht
 dass die Verbesserung weiter verallgemeinert.
+
+**Programmier-Benchmark (Claw-SWE-Bench, offizielles Harness, DeepSeek-V4.1-Flash
+über OpenRouter wie in der Rangliste).** Version 3 der Code-Route löste **43 von
+50** Aufgaben aus `verified_mini_50` (86 %), im mehrsprachigen Satz **221 der
+ersten 270** bewerteten (81,9 %; der Lauf war beim Schreiben noch nicht
+abgeschlossen). Nach der Kostenformel der Rangliste selbst (fester
+DeepSeek-Listenpreis, nicht die Rechnung) ergeben alle 350 Aufgaben hochgerechnet
+**etwa 21,50 $, also 0,061 $ pro Aufgabe** (Hermes 36 $, OpenClaw 50 $,
+Meta-Harness 13 $). Kein offizieller Eintrag: die Agenten der Rangliste liefen
+mit festem `reasoning_effort: xhigh`, Lukas mit der Voreinstellung des Modells
+und einer Anhebung nach Fehlschlägen. Methode, Tokensummen und Vorbehalte:
+**[docs/benchmark-kosten.md](docs/benchmark-kosten.md)**.
 
 Der Maßstab: **jede wichtige Zusage braucht eine Gegenprobe.** Die Abwehr wird
 entfernt, und der Test muss anschlagen. Tut er das nicht, war er keiner.
@@ -241,6 +265,21 @@ Beispiele, bei denen genau das passiert ist:
 Ehrlich, weil ein System, das besser klingt als es ist, gefährlicher ist als
 eines mit bekannten Lücken.
 
+**Stand der Punkte aus externen Bewertungen**
+
+| Punkt | Stand |
+|---|---|
+| Wiederaufnahme unterbrochener Aufgaben | Teilweise, **mit Absicht**: Checkpoints je Werkzeugschritt, der nächste Lauf weiß, was passiert ist; kein blindes automatisches Weitermachen, weil Wirkungen erst geprüft werden müssen |
+| Vollständig autonome Codeverbesserung | Eingeschränkt, **mit Absicht**: Lukas schlägt Änderungen vor, der Betreiber übernimmt sie |
+| Bewertung des Nutzens eigener Ziele | **Ergänzt**: Zielbilanz — gemessener Aufwand je Ziel neben dem angegebenen Nutzen, sichtbar im Autonomie-Briefing |
+| Bildschirmfotos an den Modellanbieter | **Abschaltbar**: `LUKAS_BROWSER_BILDER=aus` oder Sperrliste für Domains |
+| Auf das Unternehmen des Entwicklers zugeschnitten | **Behoben**: keine Betreiberdaten im Repository; Einrichtungsassistent, Profil und Firmenwissen je Installation |
+| Code überwiegend deutsch | Antworten in jeder Sprache; Glossar; keine Massenumbenennung (siehe oben) |
+| Sicherheits-Restrisiken | Nicht öffentlich; Meldeweg in [SECURITY.md](SECURITY.md) |
+| Restore in Produktion getestet | **Offen** (siehe unten); Export, Zurücksetzen des Persönlichen und Wiedereinlesen sind in CI gegen echtes Postgres geprüft |
+| SSH/Docker-Integration | **Offen**, in Tests nachgebaut (siehe unten) |
+| Marktvalidierung | **Offen**: bisher ein Betreiber im Echtbetrieb |
+
 **Sicherheit**
 
 - **Hinterlegte Zugangsdaten kann niemand auslesen — auch Lukas nicht.** Die
@@ -252,9 +291,9 @@ eines mit bekannten Lücken.
 - **Die Fremdinhalt-Markierung lebt im Speicher.** Sie gilt pro Gespräch für
   eine begrenzte Zeit und geht bei einem Neustart verloren.
 - **Es gibt weitere bekannte Restrisiken rund um Telefonie und
-  Authentifizierung.** Sie sind dem Betreiber bekannt und bewusst nicht
-  öffentlich aufgeschlüsselt: eine Betriebsanleitung dafür gehört nicht in ein
-  öffentliches README.
+  Authentifizierung.** Sie werden verfolgt, aber nicht hier aufgeschlüsselt:
+  eine Anleitung für Angriffe gehört nicht in ein öffentliches README. Eine
+  gefunden? Siehe [SECURITY.md](SECURITY.md).
 
 **Betrieb**
 
@@ -274,9 +313,10 @@ eines mit bekannten Lücken.
 - **Shell und Sandbox hängen am Droplet.** Beide laufen per SSH; passt der
   Schlüssel nicht, fallen sie aus, während Browser, Suche und Chat weiterlaufen.
 - **Lernen ist eng.** Gelernt wird aus dem Ausgang von Werkzeugaufrufen, aus
-  Bewertungen im Chat und — mit Supervision — aus geprüften Checklisten. Ob ein
-  Ziel den Aufwand wert war, misst niemand; und es ist kein Training: das
-  Modell ändert sich nicht, nur was in seinem Kontext steht.
+  Bewertungen im Chat und — mit Supervision — aus geprüften Checklisten. Der
+  Aufwand eines Ziels ist gemessen, der Nutzen Lukas' eigene Angabe, solange der
+  Betreiber keine Abnahme bucht. Es ist kein Training: das Modell ändert sich
+  nicht, nur was in seinem Kontext steht.
 - **Gefühle sind abgeleitet, nicht empfunden.** Sie unterscheiden sich, weil
   sie aus verschiedenen Lagen stammen, und sie ändern das Verhalten. Ob dabei
   etwas erlebt wird, sagt dieser Code nicht — und behauptet es auch nicht.
@@ -321,21 +361,21 @@ eines mit bekannten Lücken.
 - **Erledigt wird erst seit Kurzem gezählt.** Daumen hoch/runter im Chat
   bucht jetzt eine Abnahme des zugehörigen Auftrags; damit lassen sich Tokens
   pro *erfolgreich erledigter* Aufgabe messen. Autonome Läufe und Telefon
-  werden noch nicht abgenommen. Fürs Programmieren gibt es jetzt einen festen
-  Katalog: 7 eigene Aufgaben mit versteckten Tests und einen Adapter für
-  Claw-SWE-Bench (`artifacts/api-server/bench/swe/`). Erste gewertete Läufe
-  (Standard-Code-Route): eigene Aufgaben 7/7, Claw-SWE-Bench-Stichprobe aus
-  `verified_mini_50` 7/10 laut offiziellem Harness. Zehn Instanzen sind wenig;
-  der Lauf über 50 Instanzen ist der nächste Schritt.
+  werden noch nicht abgenommen. Fürs Programmieren gibt es einen festen Katalog:
+  7 eigene Aufgaben mit versteckten Tests und einen Adapter für Claw-SWE-Bench
+  (`artifacts/api-server/bench/swe/`); Ergebnisse unter
+  [Wie hier geprüft wird](#wie-hier-geprüft-wird).
 
 **Fachlich**
 
 - **`browser_do` rät nicht.** Er braucht eine CSS-Auswahl oder sichtbaren Text;
   eine Seite, die beides verschleiert, bedient er nicht zuverlässig.
-- **Bildschirmfotos gehen an den Modellanbieter.** Passwortfelder werden vor
-  der Aufnahme geleert und danach zurückgeschrieben, das Passwort ist also
-  nicht im Bild. Alles andere auf der Seite schon — wer eine Seite mit
-  sensiblen Daten bedient, schickt sie mit.
+- **Bildschirmfotos gehen an den Modellanbieter — außer man schaltet sie ab.**
+  Passwortfelder werden vor der Aufnahme geleert und danach zurückgeschrieben,
+  das Passwort ist also nicht im Bild; alles andere auf der Seite schon.
+  `LUKAS_BROWSER_BILDER=aus` schickt gar keine Bildschirmfotos,
+  `LUKAS_BROWSER_BILDER_SPERRE=bank.example,…` keine für diese Domains (Lukas
+  arbeitet dann nur mit dem Seitentext).
 - **Eingehende SMS lösen bewusst nichts aus.** Sie werden abgelegt und dem
   Betreiber gemeldet, mehr nicht. Eine SMS ist nicht authentifiziert; die
   Absendernummer behauptet allein das Netz. Wer hier etwas auslösen könnte,

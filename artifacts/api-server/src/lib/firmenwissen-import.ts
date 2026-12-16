@@ -70,8 +70,13 @@ export async function gliedereFirmenwissen(text: string, titel?: string): Promis
 /** Eine Webseite als Text holen — ueber den abgesicherten Abruf (keine internen Ziele). */
 export async function leseSeiteFuerWissen(url: string): Promise<string> {
   let u: URL;
+  const roh = url.trim();
+  // Ein anderes Schema (ftp://, file://, javascript:) wird abgelehnt, nicht mit https:// davor "repariert".
+  if (/^[a-z][a-z0-9+.-]*:/i.test(roh) && !/^https?:\/\//i.test(roh) && !/^[^:/]+:\d+(\/|$)/.test(roh)) {
+    throw new Error("Nur http- und https-Adressen.");
+  }
   try {
-    u = new URL(url.trim().match(/^https?:\/\//i) ? url.trim() : `https://${url.trim()}`);
+    u = new URL(/^https?:\/\//i.test(roh) ? roh : `https://${roh}`);
   } catch {
     throw new Error("Das ist keine gültige Adresse.");
   }

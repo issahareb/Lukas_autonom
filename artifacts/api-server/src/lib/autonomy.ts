@@ -12,6 +12,7 @@ import { mitSperre } from "./lauf-sperre";
 import { budgetTor } from "./tagesbudget";
 import { kennzahlenHinweis, meldeAuffaelligkeiten } from "./kennzahlen";
 import { abgerisseneLaeufeAbschliessen, unterbrechungsHinweis, notiereSchritt } from "./lauf-wiederaufnahme";
+import { zielBilanzen, bilanzZeile } from "./ziel-bilanz";
 
 /*
  * Lukas arbeitet an Betreibers Zielen.
@@ -54,6 +55,9 @@ async function briefing(): Promise<{text:string; reviewTask:string} | null> {
 
   if (goals.length === 0) return null;
 
+  // Zielbilanz: Aufwand je Ziel, damit Lukas Nutzen und Kosten abwaegt.
+  const bilanzen = await zielBilanzen(goals.map((g) => g.id)).catch(() => new Map());
+
   const list = goals
     .map(
       (g) =>
@@ -61,6 +65,7 @@ async function briefing(): Promise<{text:string; reviewTask:string} | null> {
         `    Worum es geht: ${g.description}\n` +
         `    Stand: ${g.progress}\n` +
         (g.erledigtWenn ? `    Erledigt wenn: ${g.erledigtWenn} (abschließen nur mit nachweis)\n` : "") +
+        `    ${bilanzZeile(bilanzen.get(g.id) ?? { arbeitsgaenge: 0 } as any, g.createdAt)}\n` +
         `    Zuletzt bewegt: ${g.updatedAt.toLocaleDateString("de-DE")}`,
     )
     .join("\n\n");
@@ -164,6 +169,9 @@ Wichtig, damit das hier nicht zur Beschäftigungstherapie wird:
   fünf angefangene.
 - Wenn dir zu einem Ziel gerade nichts Sinnvolles einfällt, sag das und mach
   nichts. Leerlauf ist besser als Aktionismus.
+- Jedes Ziel zeigt seinen gemessenen Aufwand. Hat eines schon viel gekostet und
+  nichts Prüfbares gebracht, frag dich ehrlich, ob es den nächsten Lauf wert ist —
+  aufgeben (abandoned, mit nutzen: warum) ist dann eine gute Entscheidung.
 - Braucht eine Aktion {{BETREIBERS}} Freigabe, wird sie automatisch angefordert. Das ist
   KEIN Grund aufzuhören: hör nicht auf zu arbeiten, während du wartest. Recherchier
   weiter, bereite den nächsten Schritt vor, oder nimm dir ein anderes Ziel vor.

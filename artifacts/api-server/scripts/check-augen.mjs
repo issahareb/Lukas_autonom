@@ -187,7 +187,7 @@ pruefe(
 );
 
 // ── 4. Die Ablage selbst ─────────────────────────────────────────────────
-const { merkeBild, nimmBilder, entwerteAlteBilder, BILD_MARKE } = await import(
+const { merkeBild, nimmBilder, entwerteAlteBilder, BILD_MARKE, bildschirmfotoErlaubt } = await import(
   `file://${await (async () => {
     const d2 = mkdtempSync(join(process.cwd(), ".augen-check2-"));
     const o2 = join(d2, "ablage.mjs");
@@ -242,7 +242,20 @@ for (const invalid of [undefined, "{", "null", "[]"]) {
     globalThis.__aufrufe.every(a => a.allowFallback === false && a.route.model === "fixture"));
 }
 
+// Datenschutz: abschaltbar, ganz oder je Domain (Unterdomains eingeschlossen).
+delete process.env.LUKAS_BROWSER_BILDER; delete process.env.LUKAS_BROWSER_BILDER_SPERRE;
+pruefe("ohne Einstellung darf das Bild mit", bildschirmfotoErlaubt("https://shop.example/warenkorb"));
+process.env.LUKAS_BROWSER_BILDER_SPERRE = "bank.example, *.intern.example";
+pruefe("gesperrte Domain bekommt kein Bild", !bildschirmfotoErlaubt("https://bank.example/konto"));
+pruefe("Unterdomain auch nicht", !bildschirmfotoErlaubt("https://online.bank.example/login"));
+pruefe("Wildcard-Schreibweise greift", !bildschirmfotoErlaubt("https://wiki.intern.example/"));
+pruefe("aehnlicher Name ist nicht gesperrt", bildschirmfotoErlaubt("https://notbank.example/"));
+pruefe("unlesbare Adresse im Zweifel ohne Bild", !bildschirmfotoErlaubt("kaputt"));
+process.env.LUKAS_BROWSER_BILDER = "aus";
+pruefe("ganz abgeschaltet heisst nie", !bildschirmfotoErlaubt("https://shop.example/"));
+delete process.env.LUKAS_BROWSER_BILDER; delete process.env.LUKAS_BROWSER_BILDER_SPERRE;
+
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — Augen: das Bildschirmfoto kommt als Bild an, der Router schaltet auf ein Modell mit Augen, alte Bilder fliegen raus.",
+  "OK — Augen: das Bildschirmfoto kommt als Bild an, der Router schaltet auf ein Modell mit Augen, alte Bilder fliegen raus, Bildschirmfotos sind ganz oder je Domain abschaltbar.",
 );

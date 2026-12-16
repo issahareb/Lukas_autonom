@@ -31,6 +31,7 @@ stored records depend on them.
 | Arbeitsschleife | agent work loop (turn budget, rounds) | `lib/arbeitsschleife.ts` |
 | Lauf / Lauf-Wiederaufnahme | run / run checkpointing after interruption | `lib/lauf-wiederaufnahme.ts` |
 | Ziel / erledigt_wenn | goal / acceptance criterion | goals |
+| Zielbilanz / Arbeitsgang / Nutzen | goal balance / work run (usage root) / stated benefit | `lib/ziel-bilanz.ts`, table `lukas_ziel_arbeit` |
 | Zeitplan | schedule (recurring jobs) | `lib/zeitplan*.ts` |
 | Verbrauch | usage (tokens, cost) | `lib/verbrauch-*.ts` |
 | Tagesbudget | daily budget | `lib/tagesbudget.ts` |

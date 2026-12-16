@@ -54,6 +54,10 @@ export const pruefeZiel = async (url) => new URL(url);
 export const sendeSms = async () => ({ ok: true, status: "SUCCESS", nummer: "+49", segmente: 1 });
 export const bedienePage = async () => ({ ok: true, url: "", titel: "", schritte: [], felder: [], text: "" });
 export const merkeBild = () => {};
+export const bildschirmfotoErlaubt = () => true;
+export const merkeZielArbeit = async () => {};
+export const zielBilanz = async () => ({ arbeitsgaenge: 0 });
+export const bilanzZeile = () => "";
 export const setMcpRiskTiers = () => {};
 // Webseitenlesen liegt in web-lesen; fuer das Buendel genuegen Stellvertreter.
 export const fetchUrl = async () => "";

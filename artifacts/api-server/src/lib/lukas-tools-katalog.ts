@@ -183,6 +183,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
           progress: { type: "string", description: "Aktueller Fortschritt in Worten" },
           status: { type: "string", description: "active, completed oder abandoned" },
           nachweis: { type: "string", description: "Bei completed Pflicht, wenn das Ziel ein Abnahmekriterium hat: der konkrete Beleg dafür (Ergebnis, Link, Ausgabe)." },
+          nutzen: { type: "string", description: "Bei completed oder abandoned: was das Ziel dem Betreiber konkret gebracht hat — oder warum nichts. Steht in der Zielbilanz neben dem gemessenen Aufwand." },
         },
         required: ["id"],
       },

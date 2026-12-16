@@ -110,6 +110,11 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node artifacts/api-server/scripts/check-instanz-bus-sql.mjs
 
+      - name: Einrichtung, Sicherung und Zurücksetzen (echte PostgreSQL-Persistenz)
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: node artifacts/api-server/scripts/check-einrichtung-sql.mjs
+
       - name: Gedächtnisqualität (Trefferquote, veraltete Fakten, Enthaltung)
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres

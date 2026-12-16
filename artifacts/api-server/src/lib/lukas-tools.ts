@@ -27,7 +27,8 @@ import { brauchtAktionsbuch, mitAktionsbuch } from "./aktionsbuch";
 import { istCachebar, leseCacheHole, leseCacheMerke, leseCacheLeeren } from "./lese-cache";
 import { sendeSms } from "./sms";
 import { bedienePage, type Schritt } from "./browser";
-import { merkeBild } from "./bildablage";
+import { merkeBild, bildschirmfotoErlaubt } from "./bildablage";
+import { merkeZielArbeit, zielBilanz, bilanzZeile } from "./ziel-bilanz";
 import { zugangFuer } from "./zugaenge";
 import { nurEinmal, fingerabdruck } from "./versandsperre";
 
@@ -445,6 +446,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
           erledigtWenn: typeof input.erledigt_wenn === "string" ? input.erledigt_wenn.trim().slice(0, 1000) : "",
         })
         .returning();
+      await merkeZielArbeit(row.id);
       return `Ziel #${row.id} angelegt: ${row.title}`;
     }
     case "update_goal": {
@@ -464,6 +466,17 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
         }
         if (nachweis) updates.nachweis = nachweis.slice(0, 2000);
       }
+      /*
+       * Zielbilanz: wer ein Ziel abschliesst oder aufgibt, nennt den Nutzen
+       * (oder warum es keinen gab). Er steht neben dem gemessenen Aufwand.
+       */
+      const nutzen = typeof input.nutzen === "string" ? input.nutzen.trim().slice(0, 600) : "";
+      const abschluss = input.status === "completed" || input.status === "abandoned" || input.status === "failed";
+      if (abschluss && nutzen) {
+        const basis = typeof updates.nachweis === "string" ? updates.nachweis : "";
+        updates.nachweis = `${basis}${basis ? "\n" : ""}Nutzen: ${nutzen}`.slice(0, 2600);
+      }
+      await merkeZielArbeit(id);
       const [row] = await db
         .update(goalsTable)
         .set(updates)
@@ -487,6 +500,11 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
           cause: `Ziel aufgegeben: ${row.title}`,
           source: "goal",
         });
+      }
+      if (abschluss) {
+        const bilanz = bilanzZeile(await zielBilanz(row.id).catch(() => ({ arbeitsgaenge: 0 } as any)), row.createdAt);
+        const fehlt = nutzen ? "" : " Nenne beim nächsten Mal im Feld nutzen, was das Ziel konkret gebracht hat (oder warum nichts) — sonst ist der Aufwand nicht bewertbar.";
+        return `Ziel #${row.id} aktualisiert (Status: ${row.status}). ${bilanz}.${nutzen ? ` Nutzen (deine Angabe): ${nutzen}` : ""}${fehlt}`;
       }
       return `Ziel #${row.id} aktualisiert (Status: ${row.status}, Fortschritt: ${row.progress}).`;
     }
@@ -712,7 +730,8 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
        * Bild mit einem Cookie-Banner quer ueber der Seite ist eine Diagnose;
        * "Knopf nicht gefunden" allein ist Raten.
        */
-      if (e.bild) merkeBild(ctx.conversationId, `Bildschirmfoto von ${e.url ?? sitzung}`, e.bild);
+      const bildErlaubt = bildschirmfotoErlaubt(e.url);
+      if (e.bild && bildErlaubt) merkeBild(ctx.conversationId, `Bildschirmfoto von ${e.url ?? sitzung}`, e.bild);
 
       const protokoll = (e.schritte ?? [])
         .map((s) => `${s.ok ? "✓" : "✗"} ${s.nummer}. ${s.art}: ${s.info}`)
@@ -724,6 +743,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       return (
         `${e.ok ? "Alle Schritte durch" : "Abgebrochen"} — jetzt auf: ${e.titel ?? ""} (${e.url ?? "?"})\n\n` +
         `${protokoll}${felder}\n\nSeiteninhalt:\n${(e.text ?? "").slice(0, 6000)}`
+        + (e.bild && !bildErlaubt ? "\n\n(Kein Bildschirmfoto an das Modell: vom Betreiber für diese Seite abgeschaltet.)" : "")
       );
     }
     case "send_sms": {

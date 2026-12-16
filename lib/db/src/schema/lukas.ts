@@ -68,6 +68,19 @@ export const goalsTable = pgTable("lukas_goals", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+/**
+ * Zielbilanz: welche Arbeitsgaenge (Verbrauchs-Auftraege, root_id) an einem
+ * Ziel gearbeitet haben. Daraus ergibt sich, was ein Ziel gekostet hat
+ * (Tokens, Modellzeit, Arbeitsgaenge) — als Grundlage, um Nutzen und Aufwand
+ * eines selbst gesetzten Ziels gegeneinander abzuwaegen.
+ */
+export const zielArbeitTable = pgTable("lukas_ziel_arbeit", {
+  id: serial("id").primaryKey(),
+  goalId: integer("goal_id").notNull(),
+  rootId: text("root_id").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [uniqueIndex("lukas_ziel_arbeit_ziel_root_idx").on(t.goalId, t.rootId)]);
+
 export const diaryTable = pgTable("lukas_diary", {
   id: serial("id").primaryKey(),
   content: text("content").notNull(),
