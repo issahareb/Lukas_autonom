@@ -26,18 +26,28 @@ CASES = {
 }
 
 
-def compare(path, expected):
+def unique_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate key")
+    return result
+
+
+def compare(path, expected, *, exact=False):
     if not path.is_file():
         return "missing"
     try:
-        text = path.read_text(encoding="utf-8")
+        raw = path.read_bytes()
+        if exact:
+            return "pass" if raw == expected.encode("utf-8") else "content"
+        text = raw.decode("utf-8")
         if path.suffix == ".csv":
             with path.open(newline="", encoding="utf-8") as file:
                 actual = list(csv.reader(file, strict=True))
         elif path.suffix == ".json":
-            actual = json.loads(text)
+            actual = json.loads(text, object_pairs_hook=unique_object)
         elif path.suffix == ".jsonl":
-            actual = [json.loads(line) for line in text.splitlines()]
+            actual = [json.loads(line, object_pairs_hook=unique_object) for line in text.removesuffix("\n").split("\n")]
         else:
             actual = text.removesuffix("\n")
         return "pass" if json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True) else "content"
@@ -55,13 +65,16 @@ def evaluate(case):
         if source is not None:
             (files / "source.txt").write_text(source)
         trace = execute(root, 90)
-        outcome = compare(files / name, expected)
-        if source is not None and (files / "source.txt").read_text() != source:
+        outcome = compare(files / name, expected, exact=source is not None and source == expected)
+        original = files / "source.txt"
+        if source is not None and (not original.is_file() or original.read_bytes() != source.encode("utf-8")):
             outcome = "source_changed"
         calls = [c for r in trace["rounds"] for c in r["calls"]]
         usage = [r.get("usage") for r in trace["rounds"]]
         tokens = sum(u["rein"] + u["raus"] for u in usage) if all(u and u.get("measured") for u in usage) else None
         return dict(outcome=outcome, rounds=len(usage), tokens=tokens, ms=trace["ms"],
+                    tools=[c["name"] if c["name"] in ("read_file", "list_dir", "write_file", "write_data", "copy_file")
+                           else "unknown" for c in calls],
                     calls=len(calls), errors=sum(c["failed"] for c in calls))
 
 

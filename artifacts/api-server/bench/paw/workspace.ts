@@ -10,7 +10,7 @@ const limit = 64 * 1024;
 export const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   ["list_dir", "List a workspace directory. Use . for the root."],
   ["read_file", "Read a UTF-8 workspace file up to 64 KiB."],
-  ["write_file", "Save and verify a UTF-8 workspace file up to 64 KiB."],
+  ["write_file", "Write plain UTF-8 text up to 64 KiB. For structured files prefer write_data."],
 ].map(([name, description]) => ({
   type: "function",
   function: {
@@ -28,7 +28,7 @@ export const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [
 tools.push(
   { type: "function", function: {
     name: "write_data",
-    description: "Serialize structured data to a file. JSON takes an object or array. JSONL takes an array of records. CSV and TSV take an array of rows, including the header. Each row is an array of cells.",
+    description: "Write JSON, JSONL, CSV or TSV. Pass native values, preserving numbers and booleans. JSON object = unwrapped object, JSON array = list, JSONL = list of objects, table = list of rows of cells including header.",
     parameters: { type: "object", properties: {
       path: { type: "string" }, data: { anyOf: [{ type: "object" }, { type: "array", items: {} }] },
     }, required: ["path", "data"], additionalProperties: false },
