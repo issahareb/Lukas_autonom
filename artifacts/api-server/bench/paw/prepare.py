@@ -14,11 +14,21 @@ from stage import dataset, digest, fingerprint, load, workspace
 
 
 def write_checkpoint(path, report):
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as file:
-        json.dump(report, file, sort_keys=True)
-        file.flush()
-        os.fsync(file.fileno())
-    os.replace(file.name, path)
+    # The directory also needs to be synced for the rename to survive a reboot.
+    file = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False)
+    try:
+        with file:
+            json.dump(report, file, sort_keys=True, allow_nan=False)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(file.name, path)
+    finally:
+        Path(file.name).unlink(missing_ok=True)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def inspect_task(task, assets, backend):
