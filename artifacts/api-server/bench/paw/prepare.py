@@ -6,17 +6,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import subprocess
-import sys
 import tempfile
 import time
 
 from manifest import REV, pilot, tasks
-
-
-def digest(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+from stage import dataset, digest, fingerprint, load, workspace
 
 
 def write_checkpoint(path, report):
@@ -49,41 +43,30 @@ def inspect_task(task, assets, backend):
             checksum = digest(source)
         files[dest] = checksum
     return dict(available=len(files), missing=missing,
-                inputs=hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest())
+                inputs=fingerprint(files))
 
 
 def prepare(repo, out):
     # Load Python code and data solely from the pinned Git object, ignoring
     # local workspace changes, ignored files and untracked Python modules.
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        archive = subprocess.check_output(
-            ["git", "-C", repo, "archive", REV, "pawbench", "data/pawbench-v1.0"])
-        subprocess.run(["tar", "-xf", "-", "-C", root], input=archive, check=True)
-        del archive
-        sys.path.insert(0, tmp)
-        from pawbench import TaskLoader, backend
-
-        data = root / "data/pawbench-v1.0"
-        loader = TaskLoader(data / "tasks")
+    with dataset(repo) as (data, loader, backend):
         rows = tasks(repo)
         chosen = pilot(rows)
         counts = Counter()
         blocked = []
-        version = digest(Path(__file__))
+        version = [digest(Path(__file__)), digest(Path(__file__).with_name("stage.py"))]
         for row in rows:
             key = row["file_id"]
             checkpoint = out / (key + ".json")
             identity = dict(revision=REV, task=row["sha256"], adapter=version)
             result = json.loads(checkpoint.read_text()) if checkpoint.exists() else {}
             if result.get("identity") != identity:
-                path, = (data / "tasks").glob(key + "_*.md")
-                if digest(path) != row["sha256"]:
-                    raise ValueError("Task checksum mismatch")
-                task = loader.load_task(path)
-                if task.task_id != row["task_id"] or task.timeout_seconds != row["timeout"]:
-                    raise ValueError("Task metadata mismatch")
+                task = load(row, data, loader)
                 result = inspect_task(task, data / "assets", backend)
+                if not result["missing"]:
+                    with workspace(task, data / "assets", backend, result) as root:
+                        if (root / "prompt.txt").read_bytes() != task.prompt.encode():
+                            raise ValueError("Prompt mismatch")
                 result["identity"] = identity
                 write_checkpoint(checkpoint, result)
                 counts["prepared"] += 1
@@ -93,6 +76,9 @@ def prepare(repo, out):
                 counts[metric] += result[metric]
             if result["missing"]:
                 blocked.append(key)
+            else:
+                counts["verified_workspaces"] += 1
+                counts["verified_files"] += result["available"]
             print(json.dumps(dict(task=key, missing=result["missing"])), flush=True)
         summary = dict(counts=counts, revision=REV, blocked=blocked,
                        blocked_pilot=sorted(chosen.intersection(blocked)))

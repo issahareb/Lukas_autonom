@@ -1,15 +1,21 @@
 """Two reviewed offline tasks. Never load arbitrary graders from a checkout."""
-import hashlib
+import fcntl
 import json
+import shutil
+import tempfile
 import os
-import re
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
-from urllib.parse import urlparse
+import time
 
-from isolated import grade
+from database import database
+from local_model import local_model, MODEL, WEIGHTS
+from manifest import tasks, REV
+from prepare import inspect_task, write_checkpoint
+from stage import dataset, digest, fingerprint, load, workspace
+
+from isolated import DOCKER, IMAGE, grade
 
 ROOT = Path(__file__).resolve().parents[4]
 TASKS = {
@@ -32,44 +38,116 @@ def transcript(prompt, trace):
     return events
 
 
+def execute(root, timeout):
+    model = "local:" + MODEL
+    with database() as url, local_model() as endpoint:
+        env = dict(PATH=os.environ["PATH"], HOME=str(root), DATABASE_URL=url, TZ="UTC",
+                   LUKAS_MODEL_GENERAL=model, LUKAS_MODEL_FALLBACK_GENERAL=model,
+                   LUKAS_MAX_TOOL_ROUNDS="6", LUKAS_TURN_TOKEN_BUDGET="20000",
+                   PAW_TIMEOUT_MS=str((timeout - 5) * 1000), **endpoint)
+        subprocess.run(["node", "--import", "tsx", Path(__file__).with_name("turn.ts"), root],
+                       cwd=ROOT, timeout=timeout, env=env, check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    trace = json.loads((root / "trace.json").read_text())
+    if not trace["models"] or set(trace["models"]) != {model}:
+        raise RuntimeError("Model changed or missing")
+    return trace
+
+
+def run_identity():
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=ROOT).decode().strip()
+
+    if git("status", "--porcelain", "--", "artifacts/api-server", "lib", "package-lock.json"):
+        raise RuntimeError("Commit runtime and adapter before measurement")
+    image = subprocess.check_output(DOCKER + ["image", "inspect", "--format", "{{.Id}}", IMAGE])
+    return dict(revision=REV, tree=git("rev-parse", "HEAD^{tree}"), weights=WEIGHTS,
+                server=digest(Path(os.environ["PAW_LLAMA_SERVER"])),
+                postgres=digest(Path(os.environ["PAW_PG_BIN"]) / "postgres"),
+                grader=image.decode().strip(), node=subprocess.check_output(["node", "-v"]).decode().strip())
+
+
+def artifact_hash(root):
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("Invalid artifact directory")
+    files = {}
+    for entry in root.rglob("*"):
+        if entry.is_symlink():
+            raise ValueError("Unexpected symbolic link")
+        if entry.is_file():
+            files[str(entry.relative_to(root))] = digest(entry)
+    return fingerprint(files)
+
+
+def measure(repo, out):
+    identity = run_identity()
+    manifest = out / "run.json"
+    if manifest.exists():
+        if json.loads(manifest.read_text()) != identity:
+            raise RuntimeError("Run configuration changed")
+    else:
+        if any(f.name != ".lock" for f in out.iterdir()):
+            raise RuntimeError("Unknown output directory")
+        write_checkpoint(manifest, identity)
+    rows = {r["file_id"]: r for r in tasks(repo)}
+    with dataset(repo) as (data, loader, backend):
+        for key, checksum in TASKS.items():
+            row = rows[key]
+            if row["sha256"] != checksum or row["environment"] != "closed":
+                raise ValueError("Unreviewed task version")
+            task = load(row, data, loader)
+            inputs = inspect_task(task, data / "assets", backend)
+            saved = out / (key + ".artifacts")
+            result = out / (key + ".json")
+            if not saved.exists():
+                if result.exists():
+                    raise RuntimeError("Missing evidence")
+                start = time.monotonic()
+                with workspace(task, data / "assets", backend, inputs) as root:
+                    trace = execute(root, row["timeout"])
+                    with tempfile.TemporaryDirectory(dir=out) as tmp:
+                        pending = Path(tmp) / "snapshot"
+                        shutil.copytree(root / "files", pending / "files")
+                        write_checkpoint(pending / "trace.json", trace)
+                        meta = dict(task=key, sha256=checksum, inputs=inputs["inputs"],
+                                    trace=digest(pending / "trace.json"),
+                                    files=artifact_hash(pending / "files"),
+                                    elapsed=round(time.monotonic() - start, 3))
+                        write_checkpoint(pending / "meta.json", meta)
+                        pending.rename(saved)
+            meta = json.loads((saved / "meta.json").read_text())
+            if (meta["task"] != key or meta["sha256"] != checksum or meta["inputs"] != inputs["inputs"]
+                    or meta["files"] != artifact_hash(saved / "files")
+                    or meta["trace"] != digest(saved / "trace.json")):
+                raise RuntimeError("Task evidence changed")
+            evidence = digest(saved / "meta.json")
+            if result.exists():
+                previous = json.loads(result.read_text())
+                if previous.get("evidence") != evidence or previous.get("task") != key:
+                    raise RuntimeError("Report and evidence differ")
+                print(key, "resumed", flush=True)
+                continue
+            trace = json.loads((saved / "trace.json").read_text())
+            start = time.monotonic()
+            scores = grade(repo, key, saved / "files", transcript(task.prompt, trace))
+            report = dict(task=key, sha256=checksum, revision=REV, model="local:" + MODEL,
+                          weights=WEIGHTS, rounds=len(trace["models"]), files=trace["files"],
+                          tools=[step["tool"] for step in trace["steps"]], evidence=evidence,
+                          milliseconds=trace["ms"], checks=scores,
+                          elapsed=round(meta["elapsed"] + time.monotonic() - start, 3))
+            write_checkpoint(result, report)
+            print(key, len(scores), "checks", flush=True)
+
+
 def run(repo, out):
-    db = urlparse(os.environ["DATABASE_URL"])
-    endpoint = urlparse(os.environ["LUKAS_LOCAL_BASE_URL"])
-    if (endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1" or not endpoint.port
-            or endpoint.username is not None or endpoint.query or endpoint.fragment
-            or endpoint.path.rstrip("/") not in ("", "/v1")):
-        raise ValueError("Require a local loopback model")
-    if (db.scheme not in ("postgres", "postgresql") or db.hostname != "127.0.0.1"
-            or not re.fullmatch(r"/qa_[A-Za-z0-9_]+", db.path) or db.query or db.fragment):
-        raise ValueError("Require a fresh local QA database")
-    out.mkdir(mode=0o700, parents=True, exist_ok=False)
-    model = "local:" + os.environ["PAW_MODEL"]
-    env = {k: os.environ[k] for k in ("PATH", "HOME", "DATABASE_URL", "LUKAS_LOCAL_BASE_URL")}
-    env.update(TZ="UTC", LUKAS_MODEL_GENERAL=model, LUKAS_MODEL_FALLBACK_GENERAL=model,
-               LUKAS_MAX_TOOL_ROUNDS="6", LUKAS_TURN_TOKEN_BUDGET="20000")
-    if "LUKAS_LOCAL_API_KEY" in os.environ:
-        env["LUKAS_LOCAL_API_KEY"] = os.environ["LUKAS_LOCAL_API_KEY"]
-    for task, digest in TASKS.items():
-        path, = (repo / "data/pawbench-v1.0/tasks").glob(task + "_*.md")
-        data = path.read_bytes()
-        if hashlib.sha256(data).hexdigest() != digest:
-            raise ValueError("Unreviewed task version")
-        text = data.decode()
-        prompt = text.split("## Prompt\n", 1)[1].split("\n## Expected Behavior", 1)[0].strip()
-        with tempfile.TemporaryDirectory() as tmp:
-            workspace = Path(tmp)
-            (workspace / "prompt.txt").write_text(prompt)
-            subprocess.run([ROOT / "node_modules/.bin/tsx", Path(__file__).with_name("turn.ts"), tmp],
-                           cwd=ROOT, timeout=300, env=env, check=True)
-            trace = json.loads((workspace / "trace.json").read_text())
-            if not trace["models"] or set(trace["models"]) != {model}:
-                raise RuntimeError("Model changed or missing")
-            scores = grade(repo, task, workspace / "files", transcript(prompt, trace))
-            report = dict(task=task, sha256=digest, model=model, rounds=len(trace["models"]),
-                          files=trace["files"], milliseconds=trace["ms"], checks=scores)
-            (out / (task + ".json")).write_text(json.dumps(report, indent=2) + "\n")
-            print(task, len(scores), "checks", flush=True)
+    out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if out.is_symlink() or out.stat().st_uid != os.getuid() or out.stat().st_mode & 0o077:
+        raise ValueError("Require private output directory")
+    with (out / ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        measure(repo, out)
 
 
 if __name__ == "__main__":
+    os.umask(0o077)
     run(Path(sys.argv[1]), Path(sys.argv[2]))

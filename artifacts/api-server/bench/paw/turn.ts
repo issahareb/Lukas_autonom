@@ -18,7 +18,7 @@ try {
     userText: prompt,
     history: [{ role: "user", content: prompt }],
     profil: "general",
-    signal: AbortSignal.timeout(290000),
+    signal: AbortSignal.timeout(Number(process.env.PAW_TIMEOUT_MS ?? 290000)),
     systemPromptOverride: "You are L.U.K.A.S. Today is " + new Date().toISOString().slice(0, 10) +
       ". Use workspace tools for files. Only claim confirmed actions. Return a concise final answer.",
     tools,
