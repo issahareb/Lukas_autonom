@@ -74,3 +74,7 @@ Alle fünf SQL-Prüfungen im flüchtigen lokalen Cluster mit separaten Datenbank
 | artifacts/api-server/bench/gedaechtnis-eval-sql.mjs | produktive Suche ohne Embedding-Dienst auf kontrollierten Fakten |
 
 Der SQL-Abruf reproduzierte den [versionierten Bericht](../../artifacts/api-server/bench/results/gedaechtnis-eval.json) unverändert. 18/18 reguläre Fragen und 10/10 zuvor zurückgehaltene Fragen mit Solltreffer unter den ersten fünf, mittlerer reziproker Rang 0,963 für die regulären Fragen. Vier von vier neuen Versionen gefunden und kein ersetzter Fakt im geprüften Ergebnissatz. Nur 3/4 korrekte Enthaltungen. Der Debuglauf zeigte eine bloße Namensübereinstimmung bei einer Frage über eine andere Person. Das ist ein irrelevanter Abruf, keine gemessene Halluzination einer Antwort. Die zehn Zusatzfragen sind inzwischen eingesehen und künftig als Regression zu behandeln. Für neue Schwellenwerte einen frischen, unabhängigen Testsatz mit gleichnamigen Personen und Beziehungen verwenden.
+
+## Budgetprüfung vom 16.12.
+
+Der gemeinsame Modellclient kann pro Aufruf vor dem Versand einen Maximalbetrag reservieren. Der [Budgetbericht](BUDGET.md) beschreibt Aktivierung, parallele Tests, fehlgeschlagene Buchungen und Grenzen. Nur lokal getestet. Die reguläre Enterprise-Regression mit PostgreSQL, Chromium und Anbieter-Testdiensten sowie npm run typecheck inklusive 166 UI-Tests bestanden nach der Änderung. Kein Kostenkonto in Produktion angelegt.

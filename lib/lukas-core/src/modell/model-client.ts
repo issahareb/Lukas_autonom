@@ -10,6 +10,7 @@ import type { ModelRoute } from "./model-router";
 import { fallbackRoutes, localBaseUrl, providerAvailable } from "./model-router";
 import { verdichteWerkzeugErgebnisse } from "./verdichten";
 import { CACHE_TRENNER, ohneTrenner, systemBloecke } from "./cache-marke";
+import { reserveModelAttempt } from "../verbrauch/reservierung";
 import { tagesbudgetHaken } from "../haken";
 
 export type LukasToolCall = {
@@ -547,7 +548,10 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     apiKey: input.providerKey, baseURL: "https://api.openai.com/v1", maxRetries: 0,
     fetch: (url, init) => fetch(url, { ...init, redirect: "error" }),
   }) : openai;
-  const response: any = await client.responses.create(request, { signal: input.signal });
+  const response: any = await client.responses.create(request, {
+    signal: input.signal,
+    ...(process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
+  });
   merkeProviderBeleg({ responseId: response.id, gemeldetesModell: response.model });
   const toolCalls: LukasToolCall[] = [];
   for (const item of response.output ?? []) {
@@ -849,6 +853,12 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     input.signal?.throwIfAborted();
     if (!input.providerKey && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
     const prepared = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? hinten : clean };
+    // Refusal must not trigger fallback. Each permitted fallback pays its own reservation.
+    if (process.env.LUKAS_SPEND_ACCOUNT !== undefined) {
+      prepared.maxTokens = outputLimit(prepared);
+      await reserveModelAttempt(route, prepared.maxTokens);
+      input.signal?.throwIfAborted();
+    }
     try {
       // Der Kundenschluessel gehoert nicht in die Messung.
       const result = await messeModellAufruf({ ...prepared, providerKey: undefined } as CallInput, route !== input.route ? "fallback" : !input.tools?.length ? "antwort" : input.messages.some(m => m.role === "tool") ? "werkzeugfortsetzung" : "start", async () => route.provider === "anthropic" ? await callAnthropic(prepared)
