@@ -2,6 +2,12 @@
 
 **Stand für die nächste Sitzung** · Nur auf `claude/youthful-feynman-1wpewc` arbeiten. Vor Änderungen `git status -sb` und `git log -8 --oneline` prüfen. Start war der saubere, mit origin identische Commit `76a70b793edc8ee000bdee467a5a5bdd1013f88b`. Keine bezahlten Modellaufrufe, Deployments, Änderungen an Zugängen, Merges oder destruktiven Aktionen ohne separate Freigabe. SWE bleibt zurückgestellt.
 
+## Lokale Qualitätssicherung am 16.12.2026
+
+Ausgehend von a5595a3 wurde der Dateiablauf bis 970c670 gemessen. [Ergebnisse, Regressionen und Reproduktion](PAWBENCH.md#dateiwerkzeuge-und-wiederanlauf-am-16122026). Vier von zehn Entwicklungsaufgaben bestanden. Fehlerfreie Werkzeugaufrufe garantieren keine inhaltlich korrekte Datei. T033 wieder bei 1,0, T054 ohne gültige Kalenderdatei. Die 15 Pilotaufgaben bleiben unverändert, T104 fehlen Eingaben. Keine kostenpflichtigen Aufrufe und keine Änderungen an der Demo.
+
+npm run typecheck erfolgreich einschließlich 166 UI-Tests. Die Datenbankprüfungen liefen zusätzlich mit je einem frischen, privaten PostgreSQL-Cluster pro Skript. Sieben erfolgreiche Prozesse ohne SKIP für Anfragen, Telefonchat, Rückrufe, Telefonhistorie, Telefonstatus, Website-Kennzahlen und Arbeitsfortschritt. Externe Dienste waren nicht Gegenstand dieses Nachweises. Rootless Docker und Linger aktiv. Benutzerprozesse beendeten die Messungen nach Ende der startenden Shell. Kein vollständiger SSH-Ausfall simuliert.
+
 ## Fortsetzung am 16.12.
 
 - [Architekturvergleich und tatsächliche Fähigkeiten](VERGLEICH.md) sowie [Vorregistrierung, Sperrgründe und Schätzung](PAWBENCH.md). Kein kostenpflichtiger Lauf. Produktivsysteme unverändert.

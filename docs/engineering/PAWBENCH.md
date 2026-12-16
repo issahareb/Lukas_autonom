@@ -88,3 +88,33 @@ Der gemeinsame Kern prüft kleine Textdateien in file-validation.ts. Eingebunden
 | T054 | 4 / 3 | 1727 + 175 | 10,777 s | 0 von 6 / 0 von 6 |
 
 Bei T054 stellte das Modell nach zwei ungültigen Schreibversuchen keinen dritten Werkzeugantrag. Der Verbrauch sank von 2814 auf 1902 Tokens. Keine gültige Datei erzeugt. Eine erfolgreiche selbstständige Korrektur ist für diesen Fall nicht nachgewiesen. Die Sperre gegen einen dritten Aufruf und die Annahme geänderter Parameter wurden getrennt über kontrollierte Modellantworten getestet. Die unabhängige Neuauswertung der gespeicherten Ausgaben lieferte dieselben Werte.
+
+## Dateiwerkzeuge und Wiederanlauf am 16.12.2026
+
+[Messdaten der fünf Varianten](../../artifacts/api-server/bench/paw/results/files-development-970c670.json). Je zehn selbst erstellte Entwicklungsfälle mit identischen Aufgaben, lokalem Modell, getrenntem PostgreSQL und gemeinsamem Agentenkern. Ein Durchlauf pro Variante. Keine unabhängige Validierung und keine Hochrechnung auf PawBench. Ab a81de15 gelten strengere Prüfungen für Kopien, doppelte JSON-Schlüssel und leere JSONL-Zeilen. Die Tabellenwerte für T033 und T054 stammen aus separaten Läufen mit dem isolierten automatischen Prüfer.
+
+| Commit | Dateien korrekt | Aufrufe / Fehler | Tokens | T033 | T054 |
+|---|---:|---:|---:|---:|---:|
+| f15c2be | 3/10 | 17 / 8 | 11820 | – | – |
+| 7b59f24 | 3/10 | 15 / 4 | 16140 | – | – |
+| a81de15 | 4/10 | 11 / 0 | 13838 | 0,667 | 0/6 |
+| 31e8fb1 | 3/10 | 11 / 2 | 11252 | 0,333 | 0/6 |
+| 970c670 | 4/10 | 14 / 4 | 11548 | 1,0 | 0/6 |
+
+Die vier letzten Erfolge waren Text, Unicode, Zahlenarray und bytegenaue Kopie. Objekt, Tabelle, JSONL und Änderung einer JSON-Datei hatten falschen Inhalt. Bei der Tabelle mit eingebettetem Komma und der Summenaufgabe fehlte die Ausgabe. Die Zahl der Werkzeugfehler allein taugt nicht als Erfolgskriterium. Parallele Durchläufe und verschiedene Auslastung schließen belastbare Zeitvergleiche aus.
+
+Die Werkzeugauswahl des lokalen Adapters bietet das Kopierwerkzeug bei erkennbarer Kopierabsicht und strukturierte Ausgabe für CSV, TSV, JSONL und NDJSON an. Bei JSON bleibt der normale Schreibweg aktiv, weil das zusätzliche Schema den Datentyp der Ausgabe beeinflusste. Auswahl per Textmuster kann Absichten übersehen. Diese Integration ist auf den Adapter begrenzt. Die Formatprüfung und Serialisierung liegen im gemeinsamen Kern.
+
+Reproduktion ab Projektwurzel mit den lokalen Laufzeitvariablen aus dem Adapter. Pro Git-Baum separates privates Ausgabeverzeichnis außerhalb des Projekts verwenden.
+
+```bash
+p=artifacts/api-server/bench/paw
+node_modules/.bin/tsx "$p/workspace.test.ts"
+python3 -B -m unittest discover -s "$p" -p 'test_*.py'
+"$p/run-local.sh" . "$HOME/lukas-qa/files-$(git rev-parse --short HEAD)" files
+python3 -B "$p/audit_inputs.py" "$PAW_REPO"
+```
+
+Der Eingabeaudit meldet bei fehlenden Dateien Exitcode 1. Im gesamten Git-Baum 0f794a8 existiert für keine der 18 fehlenden Eingaben ein gleicher Basisname bei ignorierter Großschreibung. 13 Logdateien, 2 JSON-Dateien, 1 CSV-Datei und 2 weitere fehlen. Keine Substitution. Der erneute Vorlauf per prepare.py prüfte 150 Aufgaben und bestätigte 135 vollständige Arbeitsverzeichnisse. Beim zweiten Start wurden alle 150 Prüfpunkte wiederverwendet, einschließlich der dokumentierten Sperren.
+
+Die Prüfpunktroutine synchronisiert nach dem atomaren Austausch auch das Verzeichnis. Mit kontrollierten Fehlern beim Synchronisieren der Datei und Umbenennen blieb der vorherige Stand lesbar. Ein realer Stromausfall wurde nicht getestet. Der lokale Lauf 970c670 bestand die Sperrprüfung, Neubewertung aus gespeicherten Artefakten und Erkennung nachträglicher Dateiänderungen. Ein erneuter Start der Dateisuite ließ den vollständigen Bericht unverändert.
