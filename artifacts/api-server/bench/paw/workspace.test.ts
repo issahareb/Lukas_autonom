@@ -90,6 +90,17 @@ try {
   assert.equal(await readFile(join(root, "rows.csv"), "utf8"), csv);
   assert.match(await execute("write_data", { path: "rows.csv", data: [[1,2],[3]] }), /^Error/);
   assert.equal(await readFile(join(root, "rows.csv"), "utf8"), csv);
+  const records = [{ City: "A, B", Name: 'A "quote"' }, { Name: "two\nlines", City: "Zürich" }];
+  assert.match(await execute("write_data", { path: "records.csv", data: records }), /^File saved/);
+  assert.equal(await readFile(join(root, "records.csv"), "utf8"), csv);
+  for (const invalid of [{ City: "X" }, { City: "X", Other: "Y" },
+    { City: "X", Name: "Y", more: 1 }, ["X", "Y"], { City: [], Name: false }, null]) {
+    assert.match(await execute("write_data", { path: "records.csv", data: [...records, invalid] }), /^Error/);
+    assert.equal(await readFile(join(root, "records.csv"), "utf8"), csv);
+  }
+  assert.match(await execute("write_data", { path: "records.tsv",
+    data: [{ id: 0, active: false, note: "x\ty" }] }), /^File saved/);
+  assert.equal(await readFile(join(root, "records.tsv"), "utf8"), 'id\tactive\tnote\r\n0\tfalse\t"x\ty"\r\n');
   const data = [{ a: true, nested: ["ä", null] }, { a: 12 }];
   for (const suffix of ["json", "ndjson"]) {
     const path = "rows." + suffix;
