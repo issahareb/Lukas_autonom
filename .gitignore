@@ -90,3 +90,6 @@ case-study-results/
 artifacts/api-server/.*-check-*/
 artifacts/api-server/bench/swe/dist/
 artifacts/api-server/bench/swe/eigene/ca.crt
+
+# Screenshots aus lokalen UI-Prüfläufen (check-ui-layout u. a.)
+artifacts/lukas-ui/ui-preview/
