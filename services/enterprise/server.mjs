@@ -1,3 +1,4 @@
+import { sourceEvidence } from "./review-evidence.mjs";
 import { operations, setup } from "./operations.mjs";
 import { workflows } from "./flow-worker.mjs";
 import { catalogs } from "./models.mjs";
@@ -384,19 +385,7 @@ async function run(
         if (["search_knowledge", "search_mcp"].includes(a.tool))
           for (const item of value.records)
             if (item.id.startsWith("doc:")) refs.add(item.id.slice(4));
-        if (flow)
-          proof.push({
-            tool: a.tool,
-            status: value.status,
-            records: value.records
-              ?.slice(0, 3)
-              .map((x) => ({
-                id: x.id,
-                body: String(
-                  x.body || x.text || x.content || x.snippet || "",
-                ).slice(0, 500),
-              })),
-          });
+        if (flow) proof.push(sourceEvidence(a.tool, value));
         await audit(live, agent, "source_read");
         return JSON.stringify(value);
       },

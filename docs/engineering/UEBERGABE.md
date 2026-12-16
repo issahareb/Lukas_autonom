@@ -78,3 +78,9 @@ Der SQL-Abruf reproduzierte den [versionierten Bericht](../../artifacts/api-serv
 ## Budgetprüfung vom 16.12.
 
 Der gemeinsame Modellclient kann pro Aufruf vor dem Versand einen Maximalbetrag reservieren. Der [Budgetbericht](BUDGET.md) beschreibt Aktivierung, parallele Tests, fehlgeschlagene Buchungen und Grenzen. Nur lokal getestet. Die reguläre Enterprise-Regression mit PostgreSQL, Chromium und Anbieter-Testdiensten sowie npm run typecheck inklusive 166 UI-Tests bestanden nach der Änderung. Kein Kostenkonto in Produktion angelegt.
+
+## Belege für die unabhängige Enterprise-Prüfung
+
+Die vorherige Kürzung einer JSON-Zeichenfolge auf 6000 Zeichen konnte letzte Quellen verlieren und ungültige Daten erzeugen. review-evidence.mjs begrenzt die serialisierten Angaben je Quelle. Bis zu drei Treffer pro Suchaufruf erhalten Quelle, Auszug und Kürzungsangabe. Weitere ausgelassene Treffer werden gezählt. Reicht der Platz auch bei kurzen Auszügen nicht, beendet der Worker den Auftrag ohne Freigabe vor der Prüferreservierung. Fehlende wesentliche Belege soll der Prüfer zurückweisen. Das tatsächliche Urteil eines externen Modells ist ungemessen.
+
+Der Test review-evidence.test.mjs ist in die Enterprise-Regression eingebunden. Sechs Suchgruppen mit Sonderzeichen, Unicode, Kürzungen, letzte Quelle und Überschreitung der Kapazität geprüft. Die vollständige lokale Regression mit PostgreSQL, Chromium und simulierten Providerantworten lief danach erfolgreich. Der Test belegt die Struktur und Begrenzung der Daten. Eine inhaltliche Erfolgsgarantie gibt es weiterhin nicht.
