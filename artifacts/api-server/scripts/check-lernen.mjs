@@ -114,6 +114,8 @@ pruefe(
 // ── 2. Was als Misserfolg zählt ───────────────────────────────────────────
 for (const text of [
   "Fehler: ECONNREFUSED",
+  "Error: unavailable file",
+  '{"status":"error"}',
   "Die Seite liess sich nicht bedienen: Timeout",
   "SMS an +49… nicht zugestellt: Guthaben",
   "Der Vorschlag konnte nicht übernommen werden",
@@ -125,6 +127,7 @@ for (const text of [
 for (const text of [
   "Alle Schritte durch — jetzt auf: Higgsfield (https://higgsfield.ai/dashboard)",
   "Gefunden: 12 Treffer",
+  "Text contains Error: as an example.",
   "Die Mail liegt als Entwurf im Dashboard.",
   "",
 ]) {

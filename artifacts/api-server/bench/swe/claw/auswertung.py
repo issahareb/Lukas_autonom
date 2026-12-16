@@ -12,6 +12,8 @@ Only the Python standard library is used.
 """
 import argparse
 import glob
+import math
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -66,19 +68,28 @@ def main() -> None:
     ap.add_argument("--bench", default="/home/user/bench/claw-swe-bench")
     ap.add_argument("--work", default="/home/user/bench/work")
     ap.add_argument("--out", default=str(Path(__file__).resolve().parent / "ergebnisse"))
+    ap.add_argument("--lite80", action="store_true", help="Nur vollständige Läufe mit 10 Instanzen pro Sprache akzeptieren")
     a = ap.parse_args()
 
     teile = a.teil or [(a.run_id, a.instance_file)]
     if any(f is None for _, f in teile):
         ap.error("instance_file or --teil is required")
     paare = [(rid, l.strip()) for rid, f in teile for l in open(f) if l.strip()]
+    if not paare or len({iid for _, iid in paare}) != len(paare):
+        ap.error("Leere Liste oder doppelte Instanz. Pro Aufgabe ist nur ein Versuch zulässig.")
+    if a.lite80 and Counter(sprache(iid) for _, iid in paare) != {lang: 10 for lang in {*SPRACHE.values(), "Python"}}:
+        ap.error("Lite-80 erfordert je zehn Aufgaben in den acht Sprachen.")
     quellen = " + ".join(f"`{os.path.basename(f)}`" for _, f in teile)
     rows, tot = [], {"input": 0, "output": 0, "cacheRead": 0}
     for rid, iid in paare:
         rep_files = glob.glob(os.path.join(a.work, "logs/run_evaluation", rid, "*", iid, "report.json"))
         verdict, f2p_fail, p2p_fail = "keine Auswertung", [], []
+        if len(rep_files) > 1:
+            ap.error(f"{iid}: mehrere offizielle Berichte, Zuordnung prüfen")
         if rep_files:
             r = json.load(open(rep_files[0]))[iid]
+            if type(r.get("resolved")) is not bool:
+                ap.error(f"{iid}: ungültiges Urteil im Bericht")
             verdict = "gelöst" if r.get("resolved") else "ungelöst"
             st = r.get("tests_status") or {}
             f2p_fail = (st.get("FAIL_TO_PASS") or {}).get("failure", [])
@@ -87,6 +98,8 @@ def main() -> None:
                 verdict = "Patch nicht anwendbar"
         res_file = os.path.join(a.bench, "artifacts", rid, iid, "lukas", "result.json")
         res = json.load(open(res_file)) if os.path.exists(res_file) else {}
+        if a.lite80 and (not rep_files or not res):
+            ap.error(f"{iid}: Bericht oder Agentenergebnis fehlt")
         u = res.get("usage") or {}
         for k in tot:
             tot[k] += int(u.get(k, 0) or 0)
@@ -101,7 +114,12 @@ def main() -> None:
     ausgewertet = sum(r["ergebnis"] != "keine Auswertung" for r in rows)
     eingang = tot["input"] + tot["cacheRead"]
     cache = 100 * tot["cacheRead"] / eingang if eingang else 0
-    quote = 100 * geloest / n if n else 0
+    quote = round(100 * geloest / n, 1) if ausgewertet == n else None
+    status = (f"**Gelöst: {geloest} / {n} ({quote:.1f} %)**" if quote is not None
+              else f"**Zwischenstand** · {ausgewertet} von {n} ausgewertet · {geloest} gelöst · Gesamtquote offen")
+    kosten = [r["usage"].get("costUsd") for r in rows]
+    belege = [c for c in kosten if type(c) in (float, int) and math.isfinite(c) and c >= 0]
+    summe = round(math.fsum(belege), 8) if belege else None
     sek = [r["sek"] for r in rows if isinstance(r["sek"], (int, float))]
 
     md = [
@@ -110,7 +128,10 @@ def main() -> None:
         f"Instanzen: {n} aus {quellen} · offizielles SWE-bench-Harness · "
         "Lukas' Arbeitscontainer ohne Netz, Auswertungs-Container mit Internet",
         "",
-        f"**Gelöst: {geloest} / {n} ({quote:.1f} %)** · ausgewertet: {ausgewertet}",
+        status,
+        "",
+        (f"Gemeldete Kosten für {len(belege)} von {n} Aufgaben: {summe:.4f} USD"
+         if summe is not None else "Keine Kostenbelege verfügbar."),
         "",
         f"Tokens: {fmt(tot['input'])} Eingang frisch, {fmt(tot['cacheRead'])} aus Cache "
         f"({cache:.1f} % Cache-Anteil), {fmt(tot['output'])} Ausgabe"
@@ -121,7 +142,7 @@ def main() -> None:
     for r in rows:
         g, t = spr.get(r["sprache"], (0, 0))
         spr[r["sprache"]] = (g + (r["ergebnis"] == "gelöst"), t + 1)
-    if len(spr) > 1:
+    if len(spr) > 1 and quote is not None:
         md += ["| Sprache | gelöst | Quote |", "|---|--:|--:|"]
         md += [f"| {k} | {g} / {t} | {100 * g / t:.1f} % |" for k, (g, t) in sorted(spr.items(), key=lambda x: -x[1][1])]
         md.append("")
@@ -153,7 +174,8 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{a.run_id}.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     (out / f"{a.run_id}.json").write_text(json.dumps(
-        {"run_id": a.run_id, "teile": [list(t) for t in teile], "sprachen": spr, "geloest": geloest, "instanzen": n, "quote": round(quote, 1),
+        {"run_id": a.run_id, "teile": [list(t) for t in teile], "sprachen": spr, "geloest": geloest, "instanzen": n, "quote": quote,
+         "ausgewertet": ausgewertet, "gemeldeteKostenUsd": summe, "kostenBelege": len(belege),
          "tokens": tot, "cache_anteil": round(cache, 1), "ergebnisse": rows}, ensure_ascii=False, indent=2), encoding="utf-8")
     print("\n".join(md))
 

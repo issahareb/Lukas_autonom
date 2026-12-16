@@ -18,7 +18,7 @@ const dir = await mkdtemp(join(process.cwd(), ".check-erfolgsbeleg-"));
 try {
   const out = join(dir, "erfolgsbeleg.mjs");
   await build({ entryPoints: ["src/lib/erfolgsbeleg.ts"], outfile: out, bundle: true, platform: "node", format: "esm", logLevel: "error" });
-  const { unbelegteErfolge, korrekturHinweis, waehleEndantwort } = await import(pathToFileURL(out).href);
+  const { unbelegteErfolge, korrekturHinweis, waehleEndantwort, pruefeEndantwort } = await import(pathToFileURL(out).href);
 
   const mailOk = [{ name: "email_send", ergebnis: "E-Mail an k@example.de gesendet (Message-ID abc)." }];
   const mailWartet = [{ name: "email_send", ergebnis: 'NICHT ausgeführt — "email_send" ist als R2 eingestuft und braucht Issas ausdrückliche Freigabe.' }];
@@ -41,6 +41,23 @@ try {
     unbelegteErfolge("Mail ist raus. Die Mail an Lisa ist auch verschickt. SMS gesendet.", []).length === 2);
   pruefe("Korrekturhinweis nennt den Befund", korrekturHinweis(["eine E-Mail sei versendet"]).includes("eine E-Mail sei versendet"));
 
+  for (const result of ["", "ok", "Diese Mail ging vor Kurzem schon an QA — nicht erneut gesendet.",
+    '{"status":"pending"}', "NOT-STOPP AKTIV", "E-Mail war nur ein Entwurf"]) {
+    pruefe("kein positiver Versandbeleg", unbelegteErfolge("Mail gesendet.", [{name:"email_send", ergebnis:result}]).length === 1);
+  }
+  pruefe("echte Annahme durch Mailserver", !unbelegteErfolge("Mail gesendet.", [
+    {name:"email_send",ergebnis:'E-Mail vom Mailserver akzeptiert. An: qa@example.test | Betreff: "Test" | Message-ID: test.'},
+  ]).length);
+  pruefe("Rückruf geplant, noch kein Anruf", !unbelegteErfolge("Rückruf eingeplant.", [
+    {name:"plane_rueckruf",ergebnis:JSON.stringify({status:"geplant",id:"qa",hinweis:"Noch kein Anruf gestartet."})},
+  ]).length);
+  pruefe("unklarer Anruf", unbelegteErfolge("Ich habe angerufen.", [{name:"ruf_an",ergebnis:'{"status":"uncertain"}'}]).length === 1);
+  pruefe("SMS mit Beleg", !unbelegteErfolge("SMS gesendet.", [{name:"send_sms",ergebnis:"SMS an +123 ist raus (1 Segment)."}]).length);
+  pruefe("letzte Formulierung wieder prüfen", pruefeEndantwort("Mail gesendet.", [], "Entwurf geprüft.") === "Entwurf geprüft.");
+  pruefe("unbelegte Entwürfe zurückhalten", !pruefeEndantwort("Mail gesendet.", [], "Die Mail ist raus.").includes("ist raus"));
+  pruefe("belegte Antwort erhalten", pruefeEndantwort("Mail gesendet.", mailOk) === "Mail gesendet.");
+
+  pruefe("Annahme ist kein Zustellnachweis", unbelegteErfolge("Die Mail wurde zugestellt.", mailOk).length === 1);
   const lang = "Ergebnis: ".padEnd(200, "x");
   pruefe("lange letzte Runde ersetzt Zwischenstaende", waehleEndantwort(["Ich schau kurz nach.", "\n\n", lang], lang) === lang);
   pruefe("kurze letzte Runde behaelt den Entwurf", waehleEndantwort(["Befund A.", "\n\n", "Erledigt."], "Erledigt.") === "Befund A.\n\nErledigt.");

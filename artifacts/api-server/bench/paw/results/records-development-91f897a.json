@@ -1,0 +1,171 @@
+{
+  "synthetic": {
+    "cases": {
+      "array": {
+        "calls": 2,
+        "errors": 1,
+        "ms": 5080,
+        "outcome": "pass",
+        "rounds": 3,
+        "tokens": 1387,
+        "tools": [
+          "write_file",
+          "write_file"
+        ]
+      },
+      "compute": {
+        "calls": 1,
+        "errors": 1,
+        "ms": 1936,
+        "outcome": "missing",
+        "rounds": 2,
+        "tokens": 846,
+        "tools": [
+          "list_dir"
+        ]
+      },
+      "copy": {
+        "calls": 1,
+        "errors": 0,
+        "ms": 2056,
+        "outcome": "pass",
+        "rounds": 2,
+        "tokens": 990,
+        "tools": [
+          "copy_file"
+        ]
+      },
+      "lines": {
+        "calls": 2,
+        "errors": 0,
+        "ms": 8290,
+        "outcome": "content",
+        "rounds": 2,
+        "tokens": 1994,
+        "tools": [
+          "write_data",
+          "write_data"
+        ]
+      },
+      "object": {
+        "calls": 2,
+        "errors": 1,
+        "ms": 5211,
+        "outcome": "content",
+        "rounds": 3,
+        "tokens": 1419,
+        "tools": [
+          "write_file",
+          "write_file"
+        ]
+      },
+      "plain": {
+        "calls": 1,
+        "errors": 0,
+        "ms": 1788,
+        "outcome": "pass",
+        "rounds": 2,
+        "tokens": 812,
+        "tools": [
+          "write_file"
+        ]
+      },
+      "quoted": {
+        "calls": 1,
+        "errors": 0,
+        "ms": 2575,
+        "outcome": "pass",
+        "rounds": 2,
+        "tokens": 1150,
+        "tools": [
+          "write_data"
+        ]
+      },
+      "table": {
+        "calls": 1,
+        "errors": 0,
+        "ms": 5953,
+        "outcome": "content",
+        "rounds": 2,
+        "tokens": 1164,
+        "tools": [
+          "write_file"
+        ]
+      },
+      "unicode": {
+        "calls": 1,
+        "errors": 0,
+        "ms": 1872,
+        "outcome": "pass",
+        "rounds": 2,
+        "tokens": 842,
+        "tools": [
+          "write_file"
+        ]
+      },
+      "update": {
+        "calls": 2,
+        "errors": 0,
+        "ms": 2121,
+        "outcome": "content",
+        "rounds": 2,
+        "tokens": 912,
+        "tools": [
+          "read_file",
+          "write_file"
+        ]
+      }
+    },
+    "run": {
+      "grader": "sha256:bd264f0f17fde93e34c4b8012a37029b242e2a7d0c125f0c4680139288ededfc",
+      "node": "v22.24.0",
+      "postgres": "3c8d0be34f113621eab91cf1853146a3757eca6d5456c656a81b9d950a32ee9c",
+      "revision": "0f794a8bb6c27aa9ee4091b2691fa30e4ed9cc8f",
+      "server": "32e0b9a9663e7ac5d291d0e49fc1c87d92b0b3135d4c7c1e0ecd3acf37a1ec3f",
+      "tree": "78f6ffa6c50707c3b83b11d3491f2403a42fa799",
+      "weights": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+    },
+    "commit": "91f897a7aff32fa6c085e51ae7265ddbc40d7502"
+  },
+  "development": {
+    "commit": "ff08a94934608a7f57deb771e53955665389ec3b",
+    "run": {
+      "grader": "sha256:bd264f0f17fde93e34c4b8012a37029b242e2a7d0c125f0c4680139288ededfc",
+      "node": "v22.24.0",
+      "postgres": "3c8d0be34f113621eab91cf1853146a3757eca6d5456c656a81b9d950a32ee9c",
+      "revision": "0f794a8bb6c27aa9ee4091b2691fa30e4ed9cc8f",
+      "server": "32e0b9a9663e7ac5d291d0e49fc1c87d92b0b3135d4c7c1e0ecd3acf37a1ec3f",
+      "tree": "08c8fb47ef926d767177dfe2ffa879a2a3d5a8ea",
+      "weights": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+    },
+    "T033": {
+      "rounds": 2,
+      "failed": 2,
+      "usage": {
+        "raus": 384,
+        "rein": 1404
+      },
+      "milliseconds": 8241,
+      "checks": [
+        1.0
+      ]
+    },
+    "T054": {
+      "rounds": 3,
+      "failed": 2,
+      "usage": {
+        "raus": 175,
+        "rein": 1727
+      },
+      "milliseconds": 4653,
+      "checks": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  }
+}

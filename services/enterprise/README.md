@@ -1,6 +1,14 @@
 # L.U.K.A.S. Enterprise — reale Evaluation
 
-Diese isolierte Instanz verwendet den vorhandenen L.U.K.A.S.-Modellclient, das Modellrouting, die Provider-Auswahl und die Verbrauchsmessung. Sie verwendet **keine private Owner-Memory, keine produktiven Tools und keine fiktiven Antworten**. Alle externen Integrationen sind lesend. Der Branch ist eine separate Deployment-Variante und darf nicht unverändert nach main gemergt werden.
+Diese isolierte Instanz verwendet den vorhandenen L.U.K.A.S.-Modellclient, das Modellrouting, die Provider-Auswahl und die Verbrauchsmessung. Sie verwendet **keine private Owner-Memory, keine produktiven Tools und keine fiktiven Antworten**. Alle externen Integrationen sind lesend. Der Dienst liegt in `main` (`services/enterprise`), baut auf `@workspace/lukas-core` auf und wird als eigener Railway-Dienst mit eigener Datenbank betrieben. Status: Evaluation, kein fertiges Produkt (eine Organisation pro Installation, höchstens 11 aktive Konten, Anmeldung per persönlichem Schlüssel ohne SSO, 40 Aufträge pro Tag).
+
+## Rollen
+- **Geschäftsführung**: alle Konten, Wissen, Plugins, Modelle und das gesamte Audit.
+- **Admin**: legt Mitarbeiterkonten an, ändert deren Agentenrechte, Slack-ID und Aktiv-Status. Nur Agenten, die der Admin selbst hat; keine Admins oder Geschäftsführung anlegen oder ändern, niemanden zum Admin machen. Wissensimport bleibt bei der Geschäftsführung.
+- **Mitarbeiter**: arbeitet mit den freigegebenen Agenten und sieht nur eigene Aufträge.
+
+## Geführte Demo
+Pro Interessent eine eigene Instanz mit eigener Datenbank und nur Testdokumenten. Als Geschäftsführung anmelden (Bootstrap-Schlüssel), unter „Team & Berechtigungen“ ein Mitarbeiterkonto mit 48-Stunden-Laufzeit anlegen und den angezeigten Schlüssel privat weitergeben. Vor jedem Termin einmal selbst mit dem Mitarbeiterschlüssel anmelden und einen Auftrag durchklicken. Ohne Schlüssel ist keine Anmeldung möglich; das ist gewollt.
 
 ## Inbetriebnahme
 Node 22+, eigene leere PostgreSQL-Datenbank. Niemals die produktive L.U.K.A.S.-Datenbank verwenden. Grundkonfiguration über Umgebungsvariablen. Persönliche Verbindungen werden unter Plugins eingerichtet.

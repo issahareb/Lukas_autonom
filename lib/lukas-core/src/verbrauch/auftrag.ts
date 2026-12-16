@@ -1,3 +1,4 @@
+import { mitErgebnisAblage } from "../modell/ergebnis-ablage";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { verbrauchSchreiben } from "./quelle";
@@ -12,7 +13,7 @@ type Nachweis = { version: number; revision: string | null; profil?: string; res
 const aufruf = new AsyncLocalStorage<{ usage?: Usage; schema?: ToolSchema; nachweis?: Nachweis }>();
 
 function speichern(job: Promise<unknown>) {
-  verbrauchSchreiben(job.catch(err => logger.warn({ err }, "Auftragsmessung nicht gespeichert")));
+  verbrauchSchreiben(job.catch(() => logger.warn("Auftragsmessung nicht gespeichert")));
 }
 async function schreibeAuftrag(a: Auftrag) {
   const { db, verbrauchAuftraege } = await import("@workspace/db");
@@ -27,10 +28,10 @@ export async function mitVerbrauchsAuftrag<T>(quelle: string, conversationId: nu
     conversationId, status: "laeuft", gestartetAt: new Date(),
     messung: { version: MESSVERSION, revision: messRevision(), aufgabenart: "unbekannt", ...(parent?.messung.fallstudie ? { fallstudie: parent.messung.fallstudie } : {}) } };
   // Serialize start/end writes: a late start write must never overwrite completion.
-  const start = schreibeAuftrag({ ...a }).catch(err => logger.warn({ err }, "Auftragsstart nicht gespeichert"));
+  const start = schreibeAuftrag({ ...a }).catch(() => logger.warn("Auftragsstart nicht gespeichert"));
   speichern(start);
   return auftrag.run(a, async () => {
-    try { const result = await fn(); if (a.status === "laeuft") a.status = "antwort"; return result; }
+    try { const result = await mitErgebnisAblage(fn); if (a.status === "laeuft") a.status = "antwort"; return result; }
     catch (err) { a.status = err instanceof Error && err.name === "AbortError" ? "abgebrochen" : "fehler"; throw err; }
     finally { a.beendetAt = new Date(); speichern(start.then(() => schreibeAuftrag({ ...a }))); }
   });

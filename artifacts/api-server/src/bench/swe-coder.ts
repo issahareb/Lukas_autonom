@@ -1,3 +1,4 @@
+import { mitFortsetzung } from "@workspace/lukas-core/modell/fortsetzung";
 /*
  * LUKAS ALS CODING-AGENT FUER SWE-BENCHMARKS (Claw-SWE-Bench, eigene Aufgaben).
  *
@@ -23,7 +24,7 @@ import type OpenAI from "openai";
 import { callLukasModel, verbrauchsUebersicht } from "../lib/ai/model-client";
 import { directRoute } from "../lib/ai/model-router";
 import { verdichteWerkzeugErgebnisse } from "../lib/ai/verdichten";
-import { liesAusschnitt } from "../lib/ai/ergebnis-ablage";
+import { liesAusschnitt, mitErgebnisAblage } from "../lib/ai/ergebnis-ablage";
 import { Arbeitsschleife } from "../lib/arbeitsschleife";
 
 type Nachricht = OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -45,15 +46,17 @@ export type CoderOptionen = {
 };
 
 const AUSGABE_MAX = 12_000;
+// Aufruf eines Testlaeufers (Modultests), nicht bloss ein Skript.
+const TESTLAEUFER = /\b(pytest|py\.test|runtests\.py|tox|nox|unittest|go\s+test|cargo\s+(test|nextest)|npm\s+(run\s+)?test|npx\s+(jest|vitest|mocha)|yarn\s+(run\s+)?test|pnpm\s+(run\s+)?test|jest|vitest|mocha|mvn\b|gradlew?\b|rspec|rake\s+test|bundle\s+exec|phpunit|composer\s+test|ctest|make\s+(test|check)|meson\s+test|dotnet\s+test|sbt\s+test)/;
 const TESTPFAD = /(^|\/)(tests?|testing|__tests__|spec)\/|(^|\/)test_[^/]*\.py$|_test\.(py|go|rs|rb|js|ts)$|\.(spec|test)\.[jt]sx?$|Test\.java$/;
 
 export const SYSTEM = `You are Lukas, an autonomous software engineer. You fix a real issue in the repository at {WORKDIR} inside a sandbox without network access.
 
 Work like a careful senior engineer:
 1. UNDERSTAND: read the issue; locate the relevant code with search/read_file. Read enough surrounding code to understand the real cause, not just the symptom.
-2. REPRODUCE: write a minimal script OUTSIDE the repository (e.g. /tmp/repro.py) that shows the bug, and run it. If you cannot reproduce, say why and reason from the code.
+2. REPRODUCE FIRST, before editing: write a minimal test script OUTSIDE the repository (e.g. /tmp/repro.py) that asserts the exact behavior the issue expects (expected output or exception, every example and variant the issue mentions), and run it: it must fail now. This script is your definition of done. If you cannot reproduce, say why and reason from the code.
 3. FIX: make the smallest correct change in the source (str_replace). Fix the root cause; keep the project's style; handle the edge cases the issue implies (None/empty, types, other call sites with the same pattern).
-4. VERIFY: rerun the reproduction; run the existing tests closest to the change (e.g. \`python -m pytest path/to/test_x.py -q -x\`, \`go test ./pkg/...\`, \`cargo test name\`, \`npm test -- file\`). If tests fail because of your change, fix it.
+4. VERIFY: rerun the reproduction (it must pass now); run the existing tests of the module you changed (e.g. \`python -m pytest path/to/test_x.py -q -x\`, \`go test ./pkg/...\`, \`cargo test name\`, \`npm test -- file\`). If tests fail because of your change, fix it.
 5. REVIEW: look at \`git diff\` once; remove debug output and unrelated edits. Then call finish.
 
 Rules:
@@ -61,6 +64,8 @@ Rules:
 - No network: no pip/npm/cargo installs, no git fetch/pull/clone.
 - Prefer several independent tool calls in one turn (e.g. reading three files at once).
 - Be economical: read line ranges instead of whole large files; grep before reading.
+- Keep the patch small and focused on the root cause; no refactoring, no unrelated cleanups. Hidden tests check the issue's behavior and that existing tests still pass.
+- If many turns pass without progress, your hypothesis is probably wrong: re-read the issue and the failing behavior instead of piling up workarounds.
 - Do not stop to ask questions. There is no human. Decide and proceed.`;
 
 export const WERKZEUGE: Werkzeug[] = [
@@ -109,6 +114,10 @@ function dockerAusfuehren(container: string, workdir: string) {
 }
 
 export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; runden: number; patch: string; usage: Record<string, number>; dauerSek: number }> {
+  return mitErgebnisAblage(() => loeseIsoliert(o));
+}
+
+async function loeseIsoliert(o: CoderOptionen) {
   const workdir = o.workdir ?? "/testbed";
   const exec = o.ausfuehren ?? dockerAusfuehren(o.container, workdir);
   const modell = o.modell ?? callLukasModel;
@@ -125,6 +134,8 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
   };
   let letzteAenderung = -1;
   let letztePruefung = -1;
+  let letzterTestlauf = -1;
+  let testTorGenutzt = false;
   let finishVersuche = 0;
   let runde = 0;
 
@@ -134,6 +145,7 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
         const sek = Math.min(900, Math.max(5, Number(a.timeout) || 180));
         const r = await exec(String(a.command ?? ""), undefined, sek * 1000);
         letztePruefung = runde;
+        if (TESTLAEUFER.test(String(a.command ?? ""))) letzterTestlauf = runde;
         return { text: kuerzeAusgabe(`exit code: ${r.code}\n${r.out}`), ok: r.code === 0 };
       }
       case "read_file": {
@@ -187,6 +199,11 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
         if (letzteAenderung >= 0 && letztePruefung < letzteAenderung && finishVersuche < 2) {
           return { text: "Not accepted yet: you edited code after your last verification run. Run the reproduction and the closest tests once more, then finish.", ok: false };
         }
+        // Einmal: nach der letzten Aenderung keine bestehenden Tests gelaufen.
+        if (letzteAenderung >= 0 && letzterTestlauf < letzteAenderung && !testTorGenutzt) {
+          testTorGenutzt = true;
+          return { text: "Not accepted yet: no existing tests were run after your last edit. Run the existing test file(s) of the module you changed with the project's test runner (e.g. pytest path/to/test_x.py, go test ./pkg/..., cargo test, npm test -- file) and fix any failure caused by your change. Also confirm your reproduction passes. Then finish.", ok: false };
+        }
         return { text: "Accepted.", ok: true, ende: String(a.summary ?? "") };
       }
       default:
@@ -212,10 +229,46 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
    */
   let ausgabeGrenze = Number(process.env.LUKAS_SWE_MAX_OUTPUT ?? 32768);
   let abgeschnitten = 0;
+  let kostenUsd = 0;
+  // Abschaltbar fuer den Vergleich mit dem alten Verhalten (LUKAS_SWE_DENKWEG=0).
+  const denkwegBehalten = process.env.LUKAS_SWE_DENKWEG !== "0";
+  /*
+   * Zeitgefuehl: Ein Denkmodell braucht pro Zug oft eine halbe Minute und
+   * mehr. Ohne Hinweis erkundet es bis zum harten Abbruch und gibt nie einen
+   * Patch ab. Deshalb kennt es sein Budget von Anfang an, und an festen
+   * Marken (50 %, 75 %, 90 % der Zeit) kommt ein Hinweis. Die ersten beiden
+   * nur, solange noch keine Aenderung an der Codebasis anliegt.
+   */
+  const budgetMs = Math.max(1, deadline - start);
+  const zeitMarken = [
+    { anteil: 0.5, nurOhneAenderung: true, text: (m: number) => `[system] Half of your time is used (~${m} min left) and no change is applied yet. Stop exploring: decide on the most likely root cause now and implement the fix within the next few turns, then verify it.` },
+    { anteil: 0.75, nurOhneAenderung: true, text: (m: number) => `[system] Only ~${m} min left and still no change applied. Apply your best fix now, even if not fully verified: an unapplied fix counts as no solution.` },
+    { anteil: 0.9, nurOhneAenderung: false, text: (m: number) => `[system] ~${m} min left. Make sure your fix is applied, run the most relevant test once, then call finish.` },
+  ];
+  let naechsteMarke = 0;
+  /*
+   * Kurswechsel: Ungeloeste Aufgaben liefen im Median 100+ Runden an einer
+   * falschen Annahme entlang. An festen Runden (Standard 40 und 80) einmal
+   * innehalten: Erwartung neu formulieren, Belege pruefen, Alternative nennen.
+   */
+  const reflexionsRunden = new Set((process.env.LUKAS_SWE_REFLEXION_RUNDEN ?? "40,80").split(",").map((x) => Number(x.trim())).filter((x) => x > 0));
+  convo.push({ role: "user", content: `[system] Time budget: about ${Math.round(budgetMs / 60000)} minutes wall clock in total; each turn takes time. Aim to have a fix applied by the halfway point.` });
 
   for (runde = 0; runde < maxRunden; runde++) {
     if (Date.now() > deadline) { ende = "timeout"; break; }
     const restMin = Math.round((deadline - Date.now()) / 60000);
+    while (naechsteMarke < zeitMarken.length && (Date.now() - start) / budgetMs >= zeitMarken[naechsteMarke].anteil) {
+      const marke = zeitMarken[naechsteMarke++];
+      const geaendert = marke.nurOhneAenderung ? (await exec("git diff --stat")).out.trim().length > 0 : false;
+      if (!geaendert) {
+        convo.push({ role: "user", content: marke.text(restMin) });
+        log({ runde, zeitmarke: marke.anteil, restMin });
+      }
+    }
+    if (reflexionsRunden.has(runde)) {
+      convo.push({ role: "user", content: `[system] ${runde} turns used and the issue is not resolved yet. Step back before the next action: (1) restate in one sentence the exact behavior the issue expects; (2) does your reproduction script check exactly that, and does it pass? (3) list the evidence for your current root-cause hypothesis and name one alternative cause. If the evidence is weak or the reproduction still fails, change course now instead of adding workarounds.` });
+      log({ runde, reflexion: runde });
+    }
     if (runde === maxRunden - 5 || (restMin <= 5 && restMin > 0 && runde % 5 === 0)) {
       convo.push({ role: "user", content: `[system] Little budget left (${maxRunden - runde} turns, ~${restMin} min). Converge: make sure your fix is applied and verified, then call finish.` });
     }
@@ -246,6 +299,7 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
     }
     if (!r) { ende = "model_error"; break; }
     schleife.verbucht(r.usage);
+    kostenUsd += r.kostenUsd ?? 0;
     log({ runde, model: `${r.route.provider}:${r.route.model}`, text: r.content, calls: r.toolCalls, usage: r.usage });
 
     if (r.toolCalls.length === 0 && !r.content && (r.usage?.raus ?? 0) >= ausgabeGrenze && abgeschnitten < 4) {
@@ -255,18 +309,20 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
       convo.push({ role: "user", content: "[system] Your previous reply hit the output limit while still reasoning, so nothing was sent. Keep your reasoning short and make one concrete tool call now." });
       continue;
     }
+    // Denkweg zurueck in den Verlauf: das Modell denkt weiter statt neu.
+    const fortsetzen = (m: Nachricht) => denkwegBehalten ? mitFortsetzung(m, r) : m;
     if (r.toolCalls.length === 0) {
-      convo.push({ role: "assistant", content: r.content || "" });
+      convo.push(fortsetzen({ role: "assistant", content: r.content || "" }));
       if (++ohneWerkzeug >= 3) { ende = "no_tool_calls"; break; }
       convo.push({ role: "user", content: "[system] Continue autonomously with the tools. When the fix is applied and verified, call finish." });
       continue;
     }
     ohneWerkzeug = 0;
     abgeschnitten = 0;
-    convo.push({
+    convo.push(fortsetzen({
       role: "assistant", content: r.content || null,
       tool_calls: r.toolCalls.map((tc) => ({ id: tc.id, type: "function" as const, function: { name: tc.name, arguments: tc.arguments } })),
-    });
+    }));
     const hinweise = schleife.hinweise(r.toolCalls);
     let alleGescheitert = true;
     let fertig: string | undefined;
@@ -287,10 +343,11 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
   }
 
   const patch = (await exec("git diff")).out;
-  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
   for (const v of verbrauchsUebersicht() as Array<{ rein?: number; raus?: number; ausCache?: number; inCache?: number }>) {
     usage.input += v.rein ?? 0; usage.output += v.raus ?? 0; usage.cacheRead += v.ausCache ?? 0; usage.cacheWrite += v.inCache ?? 0;
   }
+  usage.costUsd = Math.round(kostenUsd * 10000) / 10000;
   const ergebnis = { finish: ende, runden: runde + (ende === "stop" ? 1 : 0), patch, usage, dauerSek: Math.round((Date.now() - start) / 1000) };
   writeFileSync(join(o.out, "result.json"), JSON.stringify({ ...ergebnis, patch: undefined, patchBytes: patch.length }, null, 2));
   return ergebnis;

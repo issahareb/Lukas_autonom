@@ -29,7 +29,10 @@ const dir = mkdtempSync(join(process.cwd(), ".verdicht-check-"));
 const out = join(dir, "v.mjs");
 
 await build({
-  entryPoints: ["src/lib/ai/verdichten.ts"],
+  stdin: {
+    contents: 'export * from "./src/lib/ai/verdichten.ts"; export { mitErgebnisAblage } from "./src/lib/ai/ergebnis-ablage.ts";',
+    resolveDir: process.cwd(), loader: "ts",
+  },
   bundle: true,
   format: "esm",
   platform: "node",
@@ -37,7 +40,7 @@ await build({
   logLevel: "silent",
 });
 
-const { verdichteWerkzeugErgebnisse, ersparnis, VERDICHTET_MARKE } = await import(`file://${out}`);
+const { verdichteWerkzeugErgebnisse, ersparnis, VERDICHTET_MARKE, mitErgebnisAblage } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
 let fehler = 0;
@@ -102,7 +105,9 @@ const lang = (n, zeichen = 15000) =>
 // ── 3. Gekürzt wird sichtbar, mit Weg zurück ──────────────────────────────
 {
   const convo = [werkzeug("a", lang("A")), werkzeug("b", "x"), werkzeug("c", "y")];
-  const neu = verdichteWerkzeugErgebnisse(convo);
+  const eingeschraenkt = verdichteWerkzeugErgebnisse(convo);
+  pruefe("ohne Auftrag keine fremde Referenz", !eingeschraenkt[0].content.includes("lies_ergebnis"));
+  const neu = await mitErgebnisAblage(async () => verdichteWerkzeugErgebnisse(convo));
   const text = neu[0].content;
   pruefe("es steht dran, dass gekürzt wurde", text.includes(VERDICHTET_MARKE));
   pruefe("mit der Zahl der entfernten Zeichen", /\d[\d.]* Zeichen/.test(text));

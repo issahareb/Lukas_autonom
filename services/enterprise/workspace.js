@@ -64,6 +64,8 @@ function formatUsage(u) {
 }
 function render() {
   const owner = state.user.role === "owner";
+  // Admins verwalten Mitarbeiterkonten im Rahmen ihrer eigenen Rechte.
+  const manager = owner || state.user.role === "admin";
   $("identity").textContent =
     state.user.name +
     " · " +
@@ -72,7 +74,10 @@ function render() {
       ? " · Testzugang bis " +
         new Date(state.user.expiresAt).toLocaleString("de-DE")
       : "");
-  $("teamNav").hidden = !owner;
+  $("teamNav").hidden = !manager;
+  const adminOption = $("personRole").querySelector('option[value="admin"]');
+  if (adminOption) adminOption.hidden = adminOption.disabled = !owner;
+  if (!owner) $("personRole").value = "employee";
   $("upload").hidden = !owner;
   empty($("stats"));
   for (const [title, value, detail] of [
@@ -110,7 +115,7 @@ function render() {
       b.onclick = async () => {
         if (confirm("Dieses Dokument aus dem Company Brain entfernen?"))
           await act(async () => {
-            await api("/api/docs/delete", { id: d.id });
+            await api("/api/docs/delete", { id: d.id, revision: d.revision });
             await load();
           });
       };
@@ -154,7 +159,7 @@ function render() {
   empty($("people"));
   empty($("newGrants"));
   empty($("docUsers"));
-  if (owner) {
+  if (manager) {
     for (const a of state.catalog)
       check(
         $("newGrants"),
@@ -163,7 +168,10 @@ function render() {
         ["knowledge", "analyst", "writer"].includes(a.id),
       );
     for (const u of state.users) {
-      if (u.id !== "owner") check($("docUsers"), u.id, u.name, false);
+      if (owner && u.role !== "owner" && u.active && Date.parse(u.expires_at) > Date.now())
+        check($("docUsers"), u.id, u.name, false);
+      // Admins sehen Admins und Geschäftsführung, ändern aber nur Mitarbeiter.
+      const editable = owner ? true : u.role === "employee";
       const row = entry($("people"), u.name, u.id + " · " + u.role);
       if (u.trial_48h)
         add(
@@ -175,14 +183,14 @@ function render() {
           "small",
         );
       const roles = el("select");
-      for (const v of u.id === "owner" ? ["owner"] : ["admin", "employee"]) {
+      for (const v of u.id === "owner" ? ["owner"] : owner ? ["admin", "employee"] : editable ? ["employee"] : [u.role]) {
         const o = add(roles, "option", v);
         o.value = v;
         o.selected = v === u.role;
       }
       row.append(roles);
       const g = add(row, "div");
-      for (const a of state.catalog)
+      for (const a of owner ? state.catalog : state.catalog.concat(u.agents.filter((x) => !state.catalog.some((c) => c.id === x)).map((x) => ({ id: x, title: x }))))
         check(g, a.id, a.title, u.agents.includes(a.id));
       const active = check(row, "active", "Aktiv", u.active);
       const slack = el("input");
@@ -203,10 +211,18 @@ function render() {
           await load();
           notify("Rechte gespeichert.");
         });
-      if (u.id === "owner") {
+      if (u.id === "owner" || !editable) {
         roles.disabled = true;
         active.disabled = true;
         for (const x of g.querySelectorAll("input")) x.disabled = true;
+      }
+      if (!editable) {
+        slack.disabled = true;
+        b.hidden = true;
+      } else if (!owner) {
+        // Agenten außerhalb der eigenen Rechte kann ein Admin nicht ändern.
+        for (const x of g.querySelectorAll("input"))
+          if (!state.user.agents.includes(x.value)) x.disabled = true;
       }
     }
   }
@@ -226,20 +242,49 @@ $("importDocs").onclick = () =>
   act(async () => {
     const roles = selected($("docRoles")),
       userIds = selected($("docUsers"));
-    if (!$("docfile").files.length) throw Error("Bitte Datei wählen.");
-    for (const f of $("docfile").files) {
-      if (f.size > 100000) throw Error("Datei zu groß: " + f.name);
-      await api("/api/docs", {
-        title: f.name,
-        source: "obsidian:" + f.name,
-        content: await f.text(),
-        roles,
-        userIds,
-      });
+    const input = $("docfile"), submit = $("importDocs");
+    if (submit.disabled) return;
+    const files = Array.from(input.files);
+    if (!files.length) throw Error("Bitte Datei wählen.");
+    if (files.length > 100) throw Error("Bitte höchstens 100 Dateien gleichzeitig auswählen.");
+    const known = new Map(state.docs.map(d => [d.source, {id: d.id, revision: d.revision}]));
+    if (new Set(files.map(f => f.name)).size !== files.length)
+      throw Error("Mehrere Dateien haben denselben Namen. Bitte vor dem Import umbenennen.");
+    submit.disabled = input.disabled = true;
+    try {
+      const documents = [];
+      let bytes = 0;
+      for (const f of files) {
+        bytes += f.size;
+        if (f.size > 100000 || !/[.](md|txt|markdown)$/i.test(f.name))
+          throw Error("Bitte nur Markdown- oder Textdateien bis 100 kB wählen.");
+        if (bytes > 650000) throw Error("Bitte die Auswahl auf mehrere Importe aufteilen.");
+        let content;
+        try {
+          content = new TextDecoder("utf-8", { fatal: true }).decode(await f.arrayBuffer());
+        } catch {
+          throw Error("Datei nicht als UTF-8 lesbar. Keine Dokumente importiert.");
+        }
+        if (!content.trim() || content.includes("\0"))
+          throw Error("Leere oder binäre Datei. Keine Dokumente importiert.");
+        const source = "obsidian:" + f.name;
+        documents.push({ title: f.name, source, content, roles, userIds, expected: known.get(source) ?? null });
+      }
+      if (new Blob([JSON.stringify({ documents })]).size > 650000)
+        throw Error("Bitte die Auswahl auf mehrere Importe aufteilen.");
+      const replacements = documents.filter(d => d.expected).length;
+      if (replacements && !confirm("Bei " + replacements + " vorhandenen Dokumenten werden Inhalt und Freigaben ersetzt. Fortfahren?"))
+        return;
+      const saved = await api("/api/docs/batch", { documents });
+      if (saved.ids?.length !== files.length) throw Error("Importstatus unklar. Bitte Liste aktualisieren.");
+      input.value = "";
+      for (const box of document.querySelectorAll("#docRoles input, #docUsers input")) box.checked = false;
+      try { await load(); }
+      catch { throw Error("Import gespeichert. Liste bitte aktualisieren."); }
+      notify(files.length === 1 ? "Dokument importiert." : files.length + " Dokumente importiert.");
+    } finally {
+      submit.disabled = input.disabled = false;
     }
-    $("docfile").value = "";
-    await load();
-    notify("Dokumente importiert.");
   });
 let activeTab = "chat",
   groupMode = false,
@@ -550,6 +595,23 @@ function renderSkills() {
     const details = add(section, "details");
     add(details, "summary", "Anweisungen ansehen");
     add(details, "div", s.instructions, "result");
+    const editor = add(section, "details");
+    add(editor, "summary", "Version " + s.revision + " bearbeiten");
+    const draft = add(editor, "textarea");
+    draft.setAttribute("aria-label", "Anweisungen für " + s.name);
+    draft.value = s.instructions;
+    draft.maxLength = 12000;
+    const change = async action => {
+      if (!confirm("Die Änderung deaktiviert den Skill bis zur erneuten Prüfung. Fortfahren?")) return;
+      await api("/api/skill", {
+        action, id: s.id, revision: s.revision,
+        raw: action === "revise" ? draft.value : undefined,
+      });
+      await load();
+      notify("Version gespeichert. Vor dem Aktivieren bitte prüfen.");
+    };
+    button(editor, "Neue Version speichern", () => change("revise"));
+    if (s.reversible) button(editor, "Vorige Version wiederherstellen", () => change("rollback"));
     const row = add(section, "div", undefined, "row");
     for (const [action, label] of [
       [
@@ -569,7 +631,7 @@ function renderSkills() {
             !confirm("Bisherigen Skill für diesen Agenten deaktivieren?")
           )
             return;
-          await api("/api/skill", { action, id: s.id });
+          await api("/api/skill", { action, id: s.id, revision: s.revision });
           await load();
           notify("Skill aktualisiert.");
         },

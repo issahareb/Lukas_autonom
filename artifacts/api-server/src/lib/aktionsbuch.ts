@@ -24,6 +24,7 @@
  * Reservierung koennte ein Absturz eine Aktion hinterlassen, von der niemand
  * weiss.
  */
+import { istMisserfolg } from "./werkzeug-ergebnis";
 import { randomUUID } from "node:crypto";
 import { db, pool, aktionenTable } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
@@ -57,7 +58,7 @@ export function wirkungUnklar(err: unknown): boolean {
 
 export type Buch = {
   offeneUnklare(werkzeug: string, fp: string): Promise<{ id: number }[]>;
-  reserviere(werkzeug: string, fp: string, unterhaltung: number | undefined): Promise<number>;
+  reserviere(werkzeug: string, fp: string, unterhaltung: number | undefined): Promise<number | null>;
   schliesse(id: number, status: "erfolgreich" | "fehlgeschlagen" | "unklar", ergebnis: string): Promise<void>;
 };
 
@@ -68,9 +69,29 @@ const sqlBuch: Buch = {
       .orderBy(desc(aktionenTable.id)).limit(1);
   },
   async reserviere(werkzeug, fp, unterhaltung) {
-    const [row] = await db.insert(aktionenTable).values({ werkzeug, fingerabdruck: fp, status: "reserviert", unterhaltung: unterhaltung ?? null, prozess: PROZESS })
-      .returning({ id: aktionenTable.id });
-    return row.id;
+    // The precheck is only advisory. Serialize the authoritative check and
+    // reservation across instances, then release the connection before dispatch.
+    const client = await pool.connect();
+    let discard = false;
+    try {
+      await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["aktion:" + fp]);
+      const result = await client.query<{ id: number }>(
+        `INSERT INTO lukas_aktionen (werkzeug, fingerabdruck, status, unterhaltung, prozess)
+         SELECT $1,$2,'reserviert',$3,$4
+         WHERE NOT EXISTS (SELECT 1 FROM lukas_aktionen WHERE werkzeug=$1 AND fingerabdruck=$2
+                           AND status IN ('reserviert','unklar'))
+         RETURNING id`,
+        [werkzeug, fp, unterhaltung ?? null, PROZESS],
+      );
+      await client.query("COMMIT");
+      return result.rows[0]?.id ?? null;
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch { discard = true; }
+      throw error;
+    } finally {
+      client.release(discard);
+    }
   },
   async schliesse(id, status, ergebnis) {
     await db.update(aktionenTable).set({ status, ergebnis: ergebnis.slice(0, 2000), updatedAt: new Date() })
@@ -89,14 +110,21 @@ export async function mitAktionsbuch(
       return `NICHT AUSGEFUEHRT: Ein frueherer Versuch genau dieser Aktion (${werkzeug}) hat keinen Abschluss — ob er beim Gegenueber angekommen ist, ist unklar. ` +
         "Nicht wiederholen und keinen Umweg suchen. Sag Issa, dass er den Stand pruefen und die Aktion im Dashboard unter Aktionen als geklaert markieren muss.";
     }
-    id = await buch.reserviere(werkzeug, fp, unterhaltung);
+    const reserved = await buch.reserviere(werkzeug, fp, unterhaltung);
+    if (reserved === null)
+      return "NICHT AUSGEFUEHRT: Identische Aktion läuft bereits oder ihr Ergebnis ist unklar. Stand prüfen und nicht erneut ausführen.";
+    id = reserved;
   } catch (err) {
     logger.error({ err, werkzeug }, "Aktionsbuch nicht erreichbar; Aktion mit Aussenwirkung wird nicht ausgefuehrt");
     return `NICHT AUSGEFUEHRT: Das Aktionsbuch ist gerade nicht erreichbar, deshalb laeuft "${werkzeug}" nicht (sonst koennte die Aktion unbemerkt doppelt passieren). Sag das ehrlich.`;
   }
   try {
     const ergebnis = await arbeit();
-    await buch.schliesse(id, "erfolgreich", ergebnis).catch(() => logger.warn({ id }, "Aktionsbuch: Abschluss nicht gespeichert"));
+    let uncertain = false;
+    try { uncertain = ["uncertain", "unklar"].includes(JSON.parse(ergebnis)?.status); }
+    catch { /* Legacy text result. */ }
+    const status = uncertain ? "unklar" : istMisserfolg(ergebnis) ? "fehlgeschlagen" : "erfolgreich";
+    await buch.schliesse(id, status, ergebnis).catch(() => logger.warn({ id }, "Aktionsbuch: Abschluss nicht gespeichert"));
     return ergebnis;
   } catch (err) {
     const status = wirkungUnklar(err) ? "unklar" : "fehlgeschlagen";

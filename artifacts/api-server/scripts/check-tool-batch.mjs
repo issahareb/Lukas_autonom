@@ -7,7 +7,43 @@ const dir=mkdtempSync(resolve('.tool-batch-check-'));
 try{
   const outfile=join(dir,'batch.mjs');
   await build({entryPoints:['src/lib/tool-batch.ts'],outfile,bundle:true,format:'esm',platform:'node',logLevel:'silent'});
-  const {runToolBatch,isParallelRead}=await import(pathToFileURL(outfile));
+  const {runToolBatch,isParallelRead,FailedAttempts,validateToolCall}=await import(pathToFileURL(outfile));
+  const validate = args => validateToolCall({name:"search",arguments:args},[{type:"function",function:{name:"search"}}]);
+  for (const raw of ['{"key":1,"key":2}', '{"items":[{"x":0,"\\u0078":1}]}',
+      '{"private":1e9999}', '[]', 'null', '{"private":']) {
+    assert.ok(validate(raw).error);
+    assert.ok(!validate(raw).error.includes("private"));
+  }
+  const valid = {items:[{x:1},{x:2}], note:'"}: { "key": "key":', nested:{note:"ok"}};
+  assert.deepEqual(validate(JSON.stringify(valid)).input,valid);
+  // Reproducible control characters, escaped quotes and Unicode in both keys and values.
+  let seed = 123;
+  function sample() {
+    return Array.from({length: 32}, (_, i) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return String.fromCharCode(seed >>> (i % 2 ? 25 : 16));
+    }).join("");
+  }
+  for (let i = 0; i < 5000; i++) {
+    const key = sample(), value = sample();
+    const data = {items: [{[key]: value}, {[key]: [value, {[key]: true}, i / 13]}]};
+    assert.deepEqual(validate(JSON.stringify(data)).input, data);
+    const quoted = JSON.stringify(key);
+    assert.ok(validate("{" + quoted + ":1," + quoted + ":2}").error);
+  }
+  const attempts = new FailedAttempts();
+  const first = {name:"search",arguments:'{"q":"example"}'};
+  const other = {name:"search",arguments:'{"q":"changed"}'};
+  assert.deepEqual(attempts.record([first,first],[true,true]),[]);
+  assert.equal(attempts.blocked(first),false);
+  assert.equal(attempts.record([first,other],[true,false]).length,1);
+  assert.equal(attempts.blocked(first),true);
+  assert.equal(attempts.blocked(other),false);
+  assert.equal(new FailedAttempts().blocked(first),false);
+  attempts.record([other],[false]);
+  assert.equal(attempts.blocked(first),false);
+  attempts.record([first,first],[true,false]);
+  assert.deepEqual(attempts.record([first],[true]),[]);
   const calls=['web_search','github_read_path','email_send','query_memory','fetch_url','browser_do','execute_command','email_read','mcp_call','mcp__third__read'].map((name,id)=>({name,id}));
   let running=0,peak=0; const events=[];
   const result=await runToolBatch(calls,async call=>{

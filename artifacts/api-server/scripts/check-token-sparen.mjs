@@ -42,7 +42,7 @@ let fehler = 0;
 const pruefe = (was, ok) => { if (!ok) { console.error(`FEHLER: ${was}`); fehler++; } };
 
 // ── Lese-Cache ───────────────────────────────────────────────────────────
-{
+await m.mitErgebnisAblage(async () => {
   const t0 = 1_000_000;
   m.leseCacheLeeren();
   m.leseCacheMerke("fetch_url", { url: "https://a.example", offset: 0 }, "Seite A", t0);
@@ -60,29 +60,79 @@ const pruefe = (was, ok) => { if (!ok) { console.error(`FEHLER: ${was}`); fehler
   for (let i = 0; i < 250; i++) m.leseCacheMerke("web_search", { q: String(i) }, "r" + i, t0);
   pruefe("höchstens 200 Einträge", m.leseCacheStand().eintraege === 200);
   pruefe("älteste fliegen zuerst raus", m.leseCacheHole("web_search", { q: "0" }, t0) === undefined && m.leseCacheHole("web_search", { q: "249" }, t0) === "r249");
-}
+  await m.mitErgebnisAblage(async () => {
+    pruefe("kein Lesen aus dem übergeordneten Auftrag", m.leseCacheHole("web_search", { q: "249" }, t0) === undefined);
+    m.leseCacheMerke("web_search", { q: "249" }, "child", t0);
+  });
+  pruefe("Kindauftrag ändert keine Elterndaten", m.leseCacheHole("web_search", { q: "249" }, t0) === "r249");
+});
+m.leseCacheMerke("web_search", { q: "no-scope" }, "forbidden");
+pruefe("kein globaler Lese-Cache", m.leseCacheStand().eintraege === 0);
+
 
 // ── Ergebnis per Referenz ────────────────────────────────────────────────
 {
-  const lang = "A".repeat(1200) + "MITTE-" + "B".repeat(6000) + "Z".repeat(400);
-  const convo = [
-    { role: "user", content: "x" },
-    { role: "tool", tool_call_id: "1", content: lang },
-    { role: "tool", tool_call_id: "2", content: "kurz" },
-    { role: "tool", tool_call_id: "3", content: "kurz" },
-  ];
-  const v = m.verdichteWerkzeugErgebnisse(convo);
-  const text = v[1].content;
-  const ref = /lies_ergebnis\(\{ref:"(e[0-9a-f]{10})", offset:1200\}\)/.exec(text)?.[1];
-  pruefe("Kürzungshinweis nennt Referenz und offset", Boolean(ref));
-  pruefe("Original im Verlauf bleibt vollständig", convo[1].content === lang);
-  const teil = m.liesAusschnitt(ref, 1200, 10);
-  pruefe("Ausschnitt ist mindestens 200 Zeichen und beginnt in der Mitte", /^\[e[0-9a-f]{10} Zeichen 1200–1400 von 7606; weiter mit offset 1400\]\nMITTE-/.test(teil));
-  pruefe("Ende wird gemeldet", /; Ende\]/.test(m.liesAusschnitt(ref, 7500, 4000)));
-  const v2 = m.verdichteWerkzeugErgebnisse(convo);
-  pruefe("gleiche Kürzung ergibt gleiche Referenz (stabiler Präfix)", v2[1].content === text);
-  pruefe("unbekannte Referenz sagt, was zu tun ist", /nicht \(mehr\) da/.test(m.liesAusschnitt("e0000000000", 0, 100)));
-  pruefe("abgelaufene Referenz ist weg", /nicht \(mehr\) da/.test(m.liesAusschnitt(ref, 0, 100, Date.now() + 31 * 60_000)));
+  await m.mitErgebnisAblage(async () => {
+    const lang = "A".repeat(1200) + "MITTE-" + "B".repeat(6000) + "Z".repeat(400);
+    const convo = [
+      { role: "user", content: "x" },
+      { role: "tool", tool_call_id: "1", content: lang },
+      { role: "tool", tool_call_id: "2", content: "kurz" },
+      { role: "tool", tool_call_id: "3", content: "kurz" },
+    ];
+    const v = m.verdichteWerkzeugErgebnisse(convo);
+    const text = v[1].content;
+    const ref = /lies_ergebnis\(\{ref:"(e[0-9a-f]{32})", offset:1200\}\)/.exec(text)?.[1];
+    pruefe("Kürzungshinweis nennt Referenz und offset", Boolean(ref));
+    pruefe("Original im Verlauf bleibt vollständig", convo[1].content === lang);
+    const teil = m.liesAusschnitt(ref, 1200, 10);
+    pruefe("Ausschnitt ist mindestens 200 Zeichen und beginnt in der Mitte", /^\[e[0-9a-f]{32} Zeichen 1200–1400 von 7606; weiter mit offset 1400\]\nMITTE-/.test(teil));
+    pruefe("Ende wird gemeldet", /; Ende\]/.test(m.liesAusschnitt(ref, 7500, 4000)));
+    const v2 = m.verdichteWerkzeugErgebnisse(convo);
+    pruefe("gleiche Kürzung ergibt gleiche Referenz (stabiler Präfix)", v2[1].content === text);
+    pruefe("unbekannte Referenz sagt, was zu tun ist", /nicht \(mehr\) da/.test(m.liesAusschnitt("e0000000000", 0, 100)));
+    pruefe("abgelaufene Referenz ist weg", /nicht \(mehr\) da/.test(m.liesAusschnitt(ref, 0, 100, Date.now() + 31 * 60_000)));
+    const restricted = m.verdichteWerkzeugErgebnisse(convo, false);
+    pruefe("kein unzulässiges Werkzeug im Kürzungshinweis", !restricted[1].content.includes("lies_ergebnis"));
+    await m.mitErgebnisAblage(async () => {
+      pruefe("Kindauftrag darf nicht aus Elternablage lesen", /nicht \(mehr\) da/.test(m.liesAusschnitt(ref, 0, 300)));
+      pruefe("identische Texte erhalten eigene Referenzen", m.legeAb(lang) !== ref);
+    });
+    pruefe("äußere Ablage bleibt erhalten", m.liesAusschnitt(ref, 1200, 10).includes("MITTE-"));
+  });
+  const refs = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await Promise.all([0,1].map(i => m.mitErgebnisAblage(async () => {
+    refs[i] = m.legeAb("fixture-" + i);
+    if (refs[0] && refs[1]) release();
+    await gate;
+    pruefe("eigener paralleler Auftrag lesbar", m.liesAusschnitt(refs[i], 0, 200).includes("fixture-" + i));
+    pruefe("fremder paralleler Auftrag gesperrt", !m.liesAusschnitt(refs[1-i], 0, 200).includes("fixture-"));
+  })));
+  let late;
+  let wake;
+  const closed = new Promise(resolve => { wake = resolve; });
+  try {
+    await m.mitErgebnisAblage(async () => {
+      const key = m.legeAb("fixture-aborted");
+      m.leseCacheMerke("web_search", { q: "fixture" }, "fixture-aborted");
+      late = closed.then(() => {
+        pruefe("Abbruch löscht auch für späte Rückrufe", !m.liesAusschnitt(key, 0, 200).includes("fixture-aborted"));
+        pruefe("nach Abbruch keine neue Ablage", m.legeAb("late") === undefined);
+        pruefe("kein Lesen nach Abbruch", !m.leseCacheHole("web_search", { q: "fixture" }));
+        m.leseCacheMerke("web_search", { q: "late" }, "fixture");
+        pruefe("kein Cache-Schreiben nach Abbruch", m.leseCacheStand().eintraege === 0);
+      });
+      throw new Error("controlled abort");
+    });
+  } catch (error) {
+    if (error.message !== "controlled abort") throw error;
+  }
+  wake();
+  await late;
+  pruefe("ohne Auftrag keine Ablage", m.legeAb("test") === undefined);
+  pruefe("nach Abschluss unlesbar", !m.liesAusschnitt(refs[0], 0, 200).includes("fixture-"));
 }
 
 // ── Deterministische Vorpruefung ─────────────────────────────────────────

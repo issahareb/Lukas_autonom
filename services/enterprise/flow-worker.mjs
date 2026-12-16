@@ -1,3 +1,4 @@
+import { reviewEvidence } from "./review-evidence.mjs";
 import { randomUUID } from "node:crypto";
 import { allowed } from "./sources.mjs";
 import {
@@ -185,13 +186,14 @@ export async function workflows({
       );
       const draft = j.replies.map((r) => r.answer).join("\n");
       if (draft.length > 12000) throw Error("Review too large");
+      const evidence = reviewEvidence(j.evidence);
       runId = await reserve(user, "supervisor", channel(j));
       await access(j);
       const r = await checkDraft({
         reviewer,
         task: j.task,
         draft,
-        evidence: JSON.stringify(j.evidence).slice(0, 6000),
+        evidence,
         record: async (usage) => {
           await q("UPDATE enterprise_runs SET model=$2,usage=$3 WHERE id=$1", [
             runId,

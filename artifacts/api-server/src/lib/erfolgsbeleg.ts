@@ -23,12 +23,18 @@ export type WerkzeugAusgang = { name: string; ergebnis: string };
 const BEHAUPTUNGEN: { was: string; muster: RegExp; werkzeuge: string[] }[] = [
   {
     was: "eine E-Mail sei versendet",
-    muster: /\b(e-?mail|mail|antwort an)\b.{0,60}\b(gesendet|versendet|verschickt|abgeschickt|rausgegangen|ist raus|zugestellt)\b|\b(gesendet|versendet|verschickt|abgeschickt)\b.{0,40}\b(e-?mail|mail)\b/i,
+    muster: /\b(e-?mail|mail|antwort an)\b.{0,60}\b(gesendet|versendet|verschickt|abgeschickt|rausgegangen|ist raus)\b|\b(gesendet|versendet|verschickt|abgeschickt)\b.{0,40}\b(e-?mail|mail)\b/i,
     werkzeuge: ["email_send"],
   },
   {
+    // Transport acceptance is not a delivery receipt.
+    was: "eine Nachricht sei zugestellt",
+    muster: /\b(e-?mail|mail|sms)\b.{0,60}\bzugestellt\b/i,
+    werkzeuge: [],
+  },
+  {
     was: "eine SMS sei versendet",
-    muster: /\bsms\b.{0,60}\b(gesendet|versendet|verschickt|abgeschickt|ist raus|zugestellt)\b/i,
+    muster: /\bsms\b.{0,60}\b(gesendet|versendet|verschickt|abgeschickt|ist raus)\b/i,
     werkzeuge: ["send_sms"],
   },
   {
@@ -37,7 +43,7 @@ const BEHAUPTUNGEN: { was: string; muster: RegExp; werkzeuge: string[] }[] = [
     werkzeuge: ["ruf_an"],
   },
   {
-    was: "ein Rueckruf sei eingeplant",
+    was: "ein Rückruf sei eingeplant",
     muster: /\br(ü|ue)ckruf\b.{0,40}\b(eingeplant|geplant|eingetragen|angelegt)\b/i,
     werkzeuge: ["plane_rueckruf"],
   },
@@ -55,11 +61,34 @@ function saetze(text: string): string[] {
   return text.split(/(?<!\b(?:[A-ZÄÖÜ]|Hr|Fr|Dr|Nr|bzw|ca|St|z\.B)\.)(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
 }
 
+function bestaetigt(a: WerkzeugAusgang): boolean {
+  const text = a.ergebnis.trim();
+  if (a.name === "ruf_an" || a.name === "plane_rueckruf") {
+    try {
+      const item = JSON.parse(text);
+      if (a.name === "ruf_an") return item?.status === "started" || item?.status === "gestartet";
+      return item?.status === "geplant" && Boolean(item.id);
+    } catch { return false; }
+  }
+  if (!text || istMisserfolg(text.split(" | Betreff: ", 1)[0]!)) return false;
+  if (a.name === "email_send")
+    return /^E-Mail vom Mailserver akzeptiert\. An: .+ \| Betreff: .* \| Message-ID: .+/s.test(text)
+      || /^E-Mail an [^\s]+ gesendet \(Message-ID [^)]+\)\.?$/.test(text);
+  if (a.name === "send_sms") return /^SMS an \+?[0-9]+ ist raus \(/.test(text);
+  return false;
+}
+
 function belegt(werkzeuge: string[], ausgaenge: WerkzeugAusgang[]): boolean {
-  return ausgaenge.some((a) =>
-    werkzeuge.includes(a.name) &&
-    !istMisserfolg(a.ergebnis) &&
-    !/^NICHT ausgef(ü|ue)hrt/i.test(a.ergebnis.trim()));
+  return ausgaenge.some(a => werkzeuge.includes(a.name) && bestaetigt(a));
+}
+
+/** Run after rendering as well. A wording change must not invent a delivery. */
+export function pruefeEndantwort(text: string, ausgaenge: WerkzeugAusgang[], draft = ""): string {
+  const missing = unbelegteErfolge(text, ausgaenge);
+  if (!missing.length) return text;
+  if (draft.trim() && !unbelegteErfolge(draft, ausgaenge).length) return draft;
+  return "Mir fehlt der Nachweis, dass " + missing.map(claim => claim.replace(" sei ", " ") + " wurde").join(" und ") +
+    ". Bitte prüfe den Status vor einer Wiederholung.";
 }
 
 /** Welche Vollzugsmeldungen der Antwort kein erfolgreiches Werkzeug in diesem Zug haben. */
@@ -78,8 +107,7 @@ export function korrekturHinweis(offen: string[]): string {
   return (
     `PRÜFUNG VOR DEM ABSENDEN: Deine Antwort sagt, ${offen.join(" und ")}. ` +
     `In diesem Zug hat aber kein Werkzeug das erfolgreich erledigt (nicht aufgerufen, gescheitert oder wartet auf Freigabe). ` +
-    `Korrigiere das jetzt: entweder die Tat wirklich mit dem Werkzeug ausführen, oder ehrlich sagen, was noch offen ist ` +
-    `bzw. worauf es wartet. Erfolg nie behaupten, ohne ihn im Werkzeugergebnis gesehen zu haben.`
+    `Korrigiere die Antwort. Beschreibe, was offen oder unklar ist. Bei ungewissem Ausgang nicht erneut ausführen.`
   );
 }
 

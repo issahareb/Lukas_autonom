@@ -20,6 +20,10 @@ try{
  const output=join(process.cwd(),'node_modules','.usage-case-sql-'+process.pid+'.mjs');
  const fs=await import('node:fs/promises');await fs.copyFile(out,output);
  let m;try{m=await import(output)}finally{await fs.rm(output,{force:true})}
+ // pg-pool schliesst Verbindungen nach end() im Hintergrund. Faellt DROP ... WITH (FORCE)
+ // in dieses Fenster, meldet der Pool den Abbruch als 'error'; ohne Listener stuerzt der
+ // Prozess nach bestandenem Test ab (im Server faengt abschied.ts das ab).
+ m.pool.on('error',()=>{});
  await m.mitVerbrauchsAuftrag('chat',42,async()=>{
   m.markiereAuftrag('Schreibe Code',{serie:'sql-v1',fall:'sample',abnahme:'assertions pass'});
   await m.messeModellAufruf({route:{model:'test',provider:'openai',profile:'code'},messages:[{role:'user',content:'private prompt must not persist'}]},'start',async()=>{
@@ -48,6 +52,23 @@ try{
  assert.equal(await m.markiereVerwaisteAktionen(),1);assert.equal((await m.listeAktionen('unklar')).length,1);
  const unklarId=(await m.listeAktionen('unklar'))[0].id;assert.equal(await m.klaereAktion(unklarId),true);assert.equal(await m.klaereAktion(unklarId),false);
  assert.equal((await client.query("SELECT count(*)::int n FROM lukas_aktionen WHERE status='erfolgreich'")).rows[0].n,1);
+ // Parallel requests must not dispatch the same outstanding action.
+ let started=0, release;
+ const gate=new Promise(resolve=>{release=resolve});
+ const work=async()=>{started++;await gate;return JSON.stringify({status:'uncertain'})};
+ const pending=m.mitAktionsbuch('ruf_an',{fixture:'concurrent'},42,work);
+ for(let i=0;i<100 && !started;i++) await new Promise(resolve=>setTimeout(resolve,10));
+ assert.equal(started,1);
+ const duplicate=async()=>{started++;return 'duplicate'};
+ const blocked=await Promise.all(Array.from({length:12},()=>m.mitAktionsbuch('ruf_an',{fixture:'concurrent'},42,duplicate)));
+ release();
+ await pending;
+ assert.equal(started,1,'duplicate execution while reserved');
+ assert.ok(blocked.every(text=>text.startsWith('NICHT AUSGEFUEHRT')));
+ assert.equal((await m.listeAktionen('unklar')).length,1);
+ assert.match(await m.mitAktionsbuch('ruf_an',{fixture:'concurrent'},42,duplicate),/^NICHT AUSGEFUEHRT/);
+ await m.mitAktionsbuch('ruf_an',{fixture:'denied'},42,async()=>JSON.stringify({status:'blocked'}));
+ assert.equal((await m.listeAktionen('fehlgeschlagen')).length,1);
  // Dauerauftraege: anlegen, faellig nehmen (genau einmal), weiterplanen, Meldung schreiben.
  const da=await m.legeDauerauftragAn({titel:'Postfach',auftrag:'Posteingang sichten',plan:{art:'werktags',zeit:'08:30'}});assert.ok(da.id>0);assert.match(da.text,/werktags 08:30/);
  await assert.rejects(m.legeDauerauftragAn({titel:'x',auftrag:'y',plan:{art:'intervall',minuten:1}}),/mindestens 15/);
@@ -89,5 +110,8 @@ try{
  const idx=(await client.query("SELECT indexname FROM pg_indexes WHERE indexname IN ('lukas_memories_volltext_idx','lukas_claims_volltext_idx')")).rows.length;assert.equal(idx,2,'GIN-Volltextindizes vorhanden');
  await m.pool.end();console.log('PASS PostgreSQL usage (+ Chat-Abnahme, Not-Stopp, Aktionsbuch, Dauerauftraege, Skills, Alarm, Checkpoints, Volltext): migrations, async receipts, review persistence, historical API, reconciliation, export hash, immutable daily archive');
 }catch(e){console.error('TESTFEHLER:',e?.message);console.error(String(e?.stack).split('\n').filter(l=>l.includes(' at ')).slice(0,2).join('\n'));process.exitCode=1;}finally{
- if(client)await client.end();await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);await admin.end();await rm(dir,{recursive:true,force:true});
+ if(client)await client.end();
+ // Erst loeschen, wenn alle Verbindungen der Testdatenbank wirklich zu sind.
+ for(let i=0;i<50;i++){const n=(await admin.query('SELECT count(*)::int n FROM pg_stat_activity WHERE datname=$1 AND pid<>pg_backend_pid()',[name])).rows[0].n;if(!n)break;await new Promise(r=>setTimeout(r,100));}
+ await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);await admin.end();await rm(dir,{recursive:true,force:true});
 }

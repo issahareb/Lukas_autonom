@@ -1,3 +1,4 @@
+import { ohneGeheimnisse } from "./dist/wissen.mjs";
 import yaml from "js-yaml";
 import crypto from "node:crypto";
 import { AGENT_IDS } from "./sources.mjs";
@@ -11,6 +12,8 @@ export const schema = `
  CREATE TABLE IF NOT EXISTS enterprise_preferences(user_id text REFERENCES enterprise_users(id) ON DELETE CASCADE,agent text,model text NOT NULL,PRIMARY KEY(user_id,agent));
  CREATE TABLE IF NOT EXISTS enterprise_plugins(user_id text REFERENCES enterprise_users(id) ON DELETE CASCADE,kind text,secret text NOT NULL,verified_at timestamptz,PRIMARY KEY(user_id,kind));
  CREATE TABLE IF NOT EXISTS enterprise_skills(id text PRIMARY KEY, user_id text REFERENCES enterprise_users(id) ON DELETE CASCADE,agent text NOT NULL,name text NOT NULL,instructions text NOT NULL,active boolean DEFAULT true,UNIQUE(user_id,agent,name));
+ ALTER TABLE enterprise_skills ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 1;
+ ALTER TABLE enterprise_skills ADD COLUMN IF NOT EXISTS previous_instructions text;
  CREATE INDEX IF NOT EXISTS enterprise_history_user_agent ON enterprise_history(user_id,agent,channel,id);
 `;
 export async function invalidate(
@@ -57,6 +60,8 @@ export function parseSkill(raw, name) {
     text.length > 12000
   )
     throw Error("Invalid skill");
+  if (ohneGeheimnisse(name) !== name || ohneGeheimnisse(text) !== text)
+    throw Error("Skill contains credentials");
   return { name: name.trim(), instructions: text };
 }
 export function preferences(models, rows) {
@@ -95,7 +100,7 @@ export function workspace({
   const skills = async (uid) =>
     (
       await q(
-        "SELECT id,name,agent,active,instructions FROM enterprise_skills WHERE user_id=$1 ORDER BY name",
+        "SELECT id,name,agent,active,instructions,revision,previous_instructions IS NOT NULL AS reversible FROM enterprise_skills WHERE user_id=$1 ORDER BY name",
         [uid],
       )
     ).rows;
@@ -229,16 +234,30 @@ export function workspace({
             [crypto.randomUUID(), uid, agent, name, instructions],
           );
         });
-      } else if (["enable", "disable", "remove"].includes(p.action)) {
+      } else if (["enable", "disable", "remove", "revise", "rollback"].includes(p.action)) {
         await transaction(async (c) => {
+          // Serialize competing activations before locking individual skills.
+          await c.query("SELECT id FROM enterprise_users WHERE id=$1 FOR UPDATE", [uid]);
           const row = (
             await c.query(
-              "SELECT agent FROM enterprise_skills WHERE id=$1 AND user_id=$2 FOR UPDATE",
+              "SELECT agent,name,revision,instructions,previous_instructions FROM enterprise_skills WHERE id=$1 AND user_id=$2 FOR UPDATE",
               [p.id, uid],
             )
           ).rows[0];
           if (!row || !granted(row.agent)) throw Error();
-          if (p.action === "remove")
+          if (p.action === "enable" && (p.revision ?? 1) !== row.revision)
+            throw Error("Review current revision first");
+          if (p.action === "revise" || p.action === "rollback") {
+            if (p.revision !== row.revision) throw Error("Stale skill revision");
+            const raw = p.action === "rollback" ? row.previous_instructions : p.raw;
+            const next = parseSkill(raw, row.name);
+            if (next.instructions === row.instructions) throw Error("Unchanged skill");
+            await c.query(
+              `UPDATE enterprise_skills SET previous_instructions=instructions,
+               instructions=$3, revision=revision+1, active=false WHERE id=$1 AND user_id=$2`,
+              [p.id, uid, next.instructions],
+            );
+          } else if (p.action === "remove")
             await c.query(
               "DELETE FROM enterprise_skills WHERE id=$1 AND user_id=$2",
               [p.id, uid],
