@@ -1,4 +1,5 @@
 // Integration fixture. Only a disposable, loopback Postgres database is permitted.
+import "./review-evidence.test.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
@@ -31,7 +32,15 @@ const provider = http.createServer(async (req, res) => {
     (raw.includes("lookup_fixture") ||
       (raw.includes("Dokument Polarlicht") && !raw.includes("Texter:"))) &&
     !raw.includes("function_call_output");
-  const output = useTool
+  const adaptive = raw.includes("mehrstufig_fixture");
+  const step = p.input.filter(item => item.type === "function_call_output").length;
+  const queries = ["fehlend", "polarlicht", "polarlicht"];
+  const output = adaptive ? (step < queries.length && p.tools?.length ? [{
+    type: "function_call", name: p.tools[0].name,
+    arguments: JSON.stringify({query: queries[step]}), call_id: "step" + step,
+  }] : [{ type: "message", role: "assistant", content: [
+    { type: "output_text", text: "fixture-result", annotations: [] },
+  ] }]) : useTool
     ? [
         {
           type: "function_call",
@@ -125,7 +134,11 @@ try {
     "Use a clean fixture database",
   );
   await q("CREATE SCHEMA " + ns);
-  // Force all enterprise fixtures into the empty schema.
+  // Apply the same consumption schema as db:deploy, confined to this fixture.
+  const migrations = ["0007_heavy_hulk", "0013_tricky_brother_voodoo"].map(
+    name => readFileSync(new URL("../../lib/db/migrations/" + name + ".sql", import.meta.url), "utf8"),
+  );
+  await q(`BEGIN; SET LOCAL search_path TO ${ns}; ${migrations.join("\n")} COMMIT;`);
   child = spawn(
     process.execPath,
     [
@@ -142,6 +155,7 @@ try {
         ENTERPRISE_BIND_HOST: "127.0.0.1",
         DATABASE_URL: db.href,
         ENTERPRISE_ISOLATED_DB: "true",
+        ENTERPRISE_MAX_MODEL_ROUNDS: "5",
         ENTERPRISE_BOOTSTRAP_TOKEN: owner,
         ENTERPRISE_TRIAL_SHA256: crypto
           .createHash("sha256")
@@ -162,6 +176,34 @@ try {
       if ((await fetch(base + "/health")).ok) break;
     } catch {}
     await new Promise((r) => setTimeout(r, 150));
+  }
+  if (process.env.ENTERPRISE_BROWSER_TEST === "1") {
+    const { chromium } = await import("playwright");
+    const browser = await chromium.launch();
+    try {
+      for (const width of [390, 1440]) {
+        const page = await browser.newPage({ viewport: { width, height: 844 } });
+        page.setDefaultTimeout(5000);
+        const errors = [];
+        page.on("pageerror", error => errors.push(error.name));
+        await page.route("**/*", route => new URL(route.request().url()).origin === base
+          ? route.continue() : route.abort());
+        await page.goto(base);
+        await page.fill("#key", owner);
+        await page.click("#signin");
+        await page.waitForSelector("#workspace");
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.click("#themeToggle");
+        await page.click("#logout");
+        await page.waitForSelector("#signin");
+        assert.ok(await page.evaluate(() => document.querySelector("#key").value === ""));
+        assert.deepEqual(errors, []);
+        await page.close();
+        console.log("PASS Chromium", width);
+      }
+    } finally {
+      await browser.close();
+    }
   }
   const start = await state();
   assert.equal(start.user.role, "owner");
@@ -399,9 +441,20 @@ try {
     201,
   );
   assert.equal((await state(key)).docs.length, 0);
+  await q("INSERT INTO " + ns + ".enterprise_chunks(doc_id,body) SELECT $1,'irrelevant' FROM generate_series(1,501)", [doc.id]);
+  const beforeSearch = payloads.length;
+  const adaptive = await post("run", { agent: "knowledge", query: "mehrstufig_fixture" });
+  assert.ok(JSON.stringify(payloads.slice(beforeSearch)).includes("polarlicht private fixture"), "older authorised hit");
+  assert.equal(adaptive.rounds, 4);
+  assert.equal(adaptive.toolCalls, 2);
+  assert.ok(JSON.stringify(payloads.at(-1)).includes("Identische Suche"));
+  console.log("PASS adaptive search, duplicate suppression and final answer");
   await post("run", { agent: "knowledge", query: "lookup_fixture" });
   await post("run", { agent: "writer", query: "separate" });
-  await post("run", { agent: "knowledge", query: "employee-only" }, key);
+  const beforeEmployee = payloads.length;
+  await post("run", { agent: "knowledge", query: "employee-only lookup_fixture" }, key);
+  assert.ok(!JSON.stringify(payloads.slice(beforeEmployee)).includes("polarlicht private fixture"));
+  console.log("PASS older authorised hit and employee exclusion");
   const n = (await state()).history.length;
   await post(
     "docs",
@@ -435,6 +488,7 @@ try {
   console.log(
     "PASS targeted document cleanup, isolated group, handover, revocation and model selection",
   );
+  assert.throws(() => parseSkill("sk-" + "X".repeat(32), "Test"), /credentials/);
   const raw = "---\nname: Prüfung\n---\nPrüfe Kennzahl XKQ.";
   assert.equal(parseSkill(raw).name, "Prüfung");
   await post("skill", { action: "install", raw, agent: "writer" }, key);
@@ -446,6 +500,24 @@ try {
   assert.equal(payloads.at(-1).model, "gpt-6.1-terra");
   assert.match(JSON.stringify(payloads.at(-1)), /XKQ/);
   assert.equal((await state()).skills.length, 0);
+  const revision = { action: "revise", id: skill.id, revision: skill.revision, raw: "Prüfe die Quellen." };
+  await post("skill", revision, owner, 400);
+  await post("skill", revision, key);
+  await post("skill", revision, key, 400);
+  const updated = (await state(key)).skills[0];
+  await post("skill", { action: "enable", id: skill.id, revision: 1 }, key, 400);
+  assert.equal(updated.active, false);
+  assert.equal(updated.revision, 2);
+  assert.equal(updated.instructions, revision.raw);
+  const rollback = { action: "rollback", id: skill.id, revision: updated.revision };
+  await post("skill", rollback, owner, 400);
+  await post("skill", rollback, key);
+  await post("skill", rollback, key, 400);
+  const restored = (await state(key)).skills[0];
+  assert.equal(restored.instructions, skill.instructions);
+  assert.equal(restored.active, false);
+  assert.equal(restored.revision, 3);
+  console.log("PASS isolated skill revisions and rollback");
   await post("skill", { action: "remove", id: skill.id }, key);
   await post(
     "plugin",
@@ -495,18 +567,21 @@ try {
   assert.equal(el("plugins").hidden, false);
   console.log("PASS rendered group picker, plugins and navigation");
   w.close();
-  if (process.env.BROWSER_EXECUTABLE_PATH) {
+  if (process.env.BROWSER_EXECUTABLE_PATH || process.env.ENTERPRISE_BROWSER_TEST === "1") {
     const { chromium } = await import("playwright");
     const browser = await chromium.launch({
       executablePath: process.env.BROWSER_EXECUTABLE_PATH,
-      args: ["--no-sandbox", "--disable-dev-shm-usage"],
+
     });
     try {
       const page = await browser.newPage({
         viewport: { width: 390, height: 844 },
       });
       page.setDefaultTimeout(5500);
-      page.on("pageerror", (e) => console.log(e.message));
+      const errors = [];
+      page.on("pageerror", error => errors.push(error.name));
+      await page.route("**/*", route => new URL(route.request().url()).origin === base
+        ? route.continue() : route.abort());
       await page.goto(base);
       await page.fill("#key", owner);
       await page.click("#signin");
@@ -559,6 +634,7 @@ try {
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       );
+      assert.deepEqual(errors, []);
       console.log("PASS mobile Chromium workflow and diagnosis");
     } finally {
       await browser.close();
@@ -599,6 +675,11 @@ try {
     assert.equal((await state(local)).settings.writer, "auto");
     console.log("PASS isolated provider fixture", provider);
   }
+  const receipts = await q(`SELECT count(*)::int AS total FROM ${ns}.lukas_verbrauch_aufrufe c
+    JOIN ${ns}.lukas_verbrauch_auftraege a ON a.id=c.auftrag_id
+    WHERE a.beendet_at IS NOT NULL AND c.status='ok' AND c.eingabe IS NOT NULL`);
+  assert.ok(receipts.rows[0].total > 0, "Missing persisted usage");
+  console.log("PASS persisted model calls", receipts.rows[0].total);
   const { nonce } = await post("restart", { preview: true });
   await post("restart", { nonce: "wrong" }, owner, 403);
   await post("restart", { nonce }, owner, 403);

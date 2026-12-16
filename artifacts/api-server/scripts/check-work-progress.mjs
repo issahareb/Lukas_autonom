@@ -80,6 +80,25 @@ if(process.argv[2]==='--worker'){
       await m.planWorkBatch([second]);await m.startWorkStep(second);await m.finishWorkStep(second,'transport failed after dispatch',true);
     });
     assert.equal(state.rows.get('uncertain-write').schritte[0].status,'uncertain','a write exception does not prove the effect failed');
+    await m.withWorkProgress('long-journal', 'task', async () => {
+      await assert.rejects(m.planWorkBatch([second, second]), /Werkzeug-ID/);
+      await m.planWorkBatch([second]);
+      await m.startWorkStep(second);
+      await m.finishWorkStep(second, "Status unbekannt", true);
+      for (let i = 0; i < 20; i++) {
+        const call = { ...first, id: "read-" + i };
+        await m.planWorkBatch([call]);
+        await m.startWorkStep(call);
+        await m.finishWorkStep(call, "x".repeat(2000));
+      }
+    });
+    await m.withWorkProgress('long-journal', 'weiter', async () => {
+      const evidence = JSON.parse(m.workProgressContext().split("\n")[2]);
+      assert.equal(evidence.schritte[0].status, "uncertain");
+      assert.equal(evidence.schritte.at(-1).id, "read-19");
+      assert.ok(evidence.ausgelassen > 0);
+      assert.equal(evidence.ungeklaertAusgelassen, 0);
+    });
     await m.withWorkProgress('uncertain-provider','task',async()=>{
       await m.planWorkBatch([second]);await m.startWorkStep(second);await m.finishWorkStep(second,'{"status":"uncertain"}');
     });

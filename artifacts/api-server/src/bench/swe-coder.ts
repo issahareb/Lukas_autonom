@@ -1,3 +1,4 @@
+import { mitFortsetzung } from "@workspace/lukas-core/modell/fortsetzung";
 /*
  * LUKAS ALS CODING-AGENT FUER SWE-BENCHMARKS (Claw-SWE-Bench, eigene Aufgaben).
  *
@@ -23,7 +24,7 @@ import type OpenAI from "openai";
 import { callLukasModel, verbrauchsUebersicht } from "../lib/ai/model-client";
 import { directRoute } from "../lib/ai/model-router";
 import { verdichteWerkzeugErgebnisse } from "../lib/ai/verdichten";
-import { liesAusschnitt } from "../lib/ai/ergebnis-ablage";
+import { liesAusschnitt, mitErgebnisAblage } from "../lib/ai/ergebnis-ablage";
 import { Arbeitsschleife } from "../lib/arbeitsschleife";
 
 type Nachricht = OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -109,6 +110,10 @@ function dockerAusfuehren(container: string, workdir: string) {
 }
 
 export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; runden: number; patch: string; usage: Record<string, number>; dauerSek: number }> {
+  return mitErgebnisAblage(() => loeseIsoliert(o));
+}
+
+async function loeseIsoliert(o: CoderOptionen) {
   const workdir = o.workdir ?? "/testbed";
   const exec = o.ausfuehren ?? dockerAusfuehren(o.container, workdir);
   const modell = o.modell ?? callLukasModel;
@@ -283,20 +288,19 @@ export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; 
       continue;
     }
     // Denkweg zurueck in den Verlauf: das Modell denkt weiter statt neu.
-    const denkweg = denkwegBehalten && r.reasoningDetails ? { reasoning_details: r.reasoningDetails } : {};
+    const fortsetzen = (m: Nachricht) => denkwegBehalten ? mitFortsetzung(m, r) : m;
     if (r.toolCalls.length === 0) {
-      convo.push({ role: "assistant", content: r.content || "", ...denkweg } as Nachricht);
+      convo.push(fortsetzen({ role: "assistant", content: r.content || "" }));
       if (++ohneWerkzeug >= 3) { ende = "no_tool_calls"; break; }
       convo.push({ role: "user", content: "[system] Continue autonomously with the tools. When the fix is applied and verified, call finish." });
       continue;
     }
     ohneWerkzeug = 0;
     abgeschnitten = 0;
-    convo.push({
+    convo.push(fortsetzen({
       role: "assistant", content: r.content || null,
       tool_calls: r.toolCalls.map((tc) => ({ id: tc.id, type: "function" as const, function: { name: tc.name, arguments: tc.arguments } })),
-      ...denkweg,
-    } as Nachricht);
+    }));
     const hinweise = schleife.hinweise(r.toolCalls);
     let alleGescheitert = true;
     let fertig: string | undefined;

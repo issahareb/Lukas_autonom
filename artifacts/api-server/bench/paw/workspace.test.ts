@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileBroker } from "./workspace";
+
+const root = await mkdtemp(join(tmpdir(), "paw-files-"));
+try {
+  const { execute, files } = fileBroker(root);
+  await writeFile(join(root, "fixture.txt"), "Prüfung");
+  assert.equal(await execute("read_file", { path: "fixture.txt" }), "Prüfung");
+  const path = "output/nested/a.txt";
+  await Promise.all(["a", "b"].map(content => execute("write_file", { path, content })));
+  assert.equal(await readFile(join(root, path), "utf8"), "b");
+  assert.equal(await execute("read_file", { path }), "b");
+  assert.deepEqual(JSON.parse(await execute("list_dir", { path: "." })).entries, ["fixture.txt", "output"]);
+  await symlink(root, join(root, "link"));
+  await symlink("fixture.txt", join(root, "alias"));
+  assert.match(await execute("read_file", { path: "alias" }), /^Error/);
+  for (const bad of ["/tmp/test", "../test", "link/fixture.txt", "a/../b", "x\\y", ""]) {
+    assert.match(await execute("write_file", { path: bad, content: "x" }), /^Error/);
+  }
+  assert.match(await execute("write_file", { path, content: "ä".repeat(40000) }), /^Error/);
+  assert.equal(await readFile(join(root, "fixture.txt"), "utf8"), "Prüfung");
+  assert.deepEqual([...files], [path]);
+  const output = "output/data.json";
+  await execute("write_file", { path: output, content: '{"value":1}' });
+  assert.match(await execute("write_file", { path: output, content: '{"value":' }), /^Error: .*JSON/);
+  assert.match(await execute("write_file", { content: '{"value":', path: output }), /^Error: identical invalid/);
+  assert.equal(await execute("read_file", { path: output }), '{"value":1}');
+  assert.match(await execute("write_file", { path: output, content: '{"value":2}' }), /^File saved/);
+  assert.equal(await execute("read_file", { path: output }), '{"value":2}');
+  for (const [file, content] of [
+    ["data.jsonl", '1\nfalse\n['],
+    ["report.XML", "<report><item></report>"],
+    ["figure.svg", "<document/>"],
+    ["data.csv", "a,b\n1,2,3"],
+    ["data.tsv", "a\tb\n1"],
+    ["empty.ics", "BEGIN:VCALENDAR\r\nEND:VCALENDAR"],
+    ["calendar", "BEGIN:VCALENDAR\nEND:VCALENDAR"],
+  ] as const) {
+    const reply = await execute("write_file", { path: file, content });
+    assert.match(reply, /^Error:/);
+    assert.ok(!files.has(file));
+    await assert.rejects(readFile(join(root, file)), { code: "ENOENT" });
+  }
+  for (const [file, content] of [
+    ["stream.ndjson", '1\n{"a":2}\n'],
+    ["report.xml", '<root>ä &amp; é</root>'],
+    ["image.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>'],
+    ["table.csv", 'k,v\n1,"a,b"'],
+    ["data.tsv", 'k\tv\n1\t2'],
+    ["notes.txt", "Example\nBEGIN:VCALENDAR\nEND:VCALENDAR"],
+    ["task.ics", ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//QA//EN","BEGIN:VTODO",
+      "UID:qa-123","DTSTAMP:20261010T120000Z","END:VTODO","END:VCALENDAR",""].join("\r\n")],
+  ] as const) {
+    assert.match(await execute("write_file", { path: file, content }), /^File saved/);
+    assert.equal(await readFile(join(root, file), "utf8"), content);
+  }
+  const event = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//QA//EN", "BEGIN:VEVENT",
+    "UID:qa-456", "DTSTAMP:20261010T120000Z", "DTSTART:20261015T120000Z",
+    "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+  for (const prop of ["UID", "DTSTAMP", "DTSTART", "PRODID", "VERSION"]) {
+    const content = event.split("\r\n").filter(line => !line.startsWith(prop + ":")).join("\r\n");
+    assert.match(await execute("write_file", { path: "entry.ics", content }), /^Error:/);
+  }
+  assert.match(await execute("write_file", { path: "entry.ics", content: event }), /^File saved/);
+  const marker = "PRIVATE_FIXTURE";
+  const issue = await execute("write_file", { path: "private.json", content: marker });
+  assert.match(issue, /^Error:/);
+  assert.ok(!issue.includes(marker));
+  console.log("PASS isolated file operations, format checks and unchanged prior content");
+} finally {
+  await rm(root, { recursive: true, force: true });
+}

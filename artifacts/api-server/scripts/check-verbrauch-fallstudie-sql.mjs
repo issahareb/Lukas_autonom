@@ -48,6 +48,23 @@ try{
  assert.equal(await m.markiereVerwaisteAktionen(),1);assert.equal((await m.listeAktionen('unklar')).length,1);
  const unklarId=(await m.listeAktionen('unklar'))[0].id;assert.equal(await m.klaereAktion(unklarId),true);assert.equal(await m.klaereAktion(unklarId),false);
  assert.equal((await client.query("SELECT count(*)::int n FROM lukas_aktionen WHERE status='erfolgreich'")).rows[0].n,1);
+ // Parallel requests must not dispatch the same outstanding action.
+ let started=0, release;
+ const gate=new Promise(resolve=>{release=resolve});
+ const work=async()=>{started++;await gate;return JSON.stringify({status:'uncertain'})};
+ const pending=m.mitAktionsbuch('ruf_an',{fixture:'concurrent'},42,work);
+ for(let i=0;i<100 && !started;i++) await new Promise(resolve=>setTimeout(resolve,10));
+ assert.equal(started,1);
+ const duplicate=async()=>{started++;return 'duplicate'};
+ const blocked=await Promise.all(Array.from({length:12},()=>m.mitAktionsbuch('ruf_an',{fixture:'concurrent'},42,duplicate)));
+ release();
+ await pending;
+ assert.equal(started,1,'duplicate execution while reserved');
+ assert.ok(blocked.every(text=>text.startsWith('NICHT AUSGEFUEHRT')));
+ assert.equal((await m.listeAktionen('unklar')).length,1);
+ assert.match(await m.mitAktionsbuch('ruf_an',{fixture:'concurrent'},42,duplicate),/^NICHT AUSGEFUEHRT/);
+ await m.mitAktionsbuch('ruf_an',{fixture:'denied'},42,async()=>JSON.stringify({status:'blocked'}));
+ assert.equal((await m.listeAktionen('fehlgeschlagen')).length,1);
  // Dauerauftraege: anlegen, faellig nehmen (genau einmal), weiterplanen, Meldung schreiben.
  const da=await m.legeDauerauftragAn({titel:'Postfach',auftrag:'Posteingang sichten',plan:{art:'werktags',zeit:'08:30'}});assert.ok(da.id>0);assert.match(da.text,/werktags 08:30/);
  await assert.rejects(m.legeDauerauftragAn({titel:'x',auftrag:'y',plan:{art:'intervall',minuten:1}}),/mindestens 15/);

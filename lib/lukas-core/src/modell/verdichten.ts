@@ -53,15 +53,17 @@ const GESCHONT = Number(process.env.LUKAS_VERDICHTEN_GESCHONT ?? 2);
 
 export const VERDICHTET_MARKE = "[…gekürzt…]";
 
-function kuerze(text: string): string {
+function kuerze(text: string, abrufbar: boolean): string {
   const weg = text.length - KOPF - FUSS;
-  const ref = legeAb(text);
+  const ref = abrufbar ? legeAb(text) : undefined;
+  const hinweis = ref
+    ? `Brauchst du den Teil doch: lies_ergebnis({ref:"${ref}", offset:${KOPF}}) — ohne neuen Abruf.`
+    : "Der entfernte Abschnitt ist hier nicht als Referenz verfügbar.";
   return (
     text.slice(0, KOPF) +
     `\n\n${VERDICHTET_MARKE} ${weg.toLocaleString("de-DE")} Zeichen aus der Mitte dieses ` +
     `Werkzeug-Ergebnisses wurden entfernt, weil sie sonst in jeder weiteren Runde erneut ` +
-    `bezahlt würden. Brauchst du den Teil doch: lies_ergebnis({ref:"${ref}", offset:${KOPF}}) ` +
-    `— ohne neuen Abruf.\n\n` +
+    `bezahlt würden. ${hinweis}\n\n` +
     text.slice(text.length - FUSS)
   );
 }
@@ -74,7 +76,7 @@ function kuerze(text: string): string {
  * anderer Stelle noch gespeichert, und dort gehoert der volle Text hin. Was
  * hier entsteht, ist allein die Fassung fuer den naechsten Modellaufruf.
  */
-export function verdichteWerkzeugErgebnisse(convo: Nachricht[]): Nachricht[] {
+export function verdichteWerkzeugErgebnisse(convo: Nachricht[], abrufbar = true): Nachricht[] {
   const istWerkzeug = (m: Nachricht) => (m as { role?: string }).role === "tool";
 
   // Von hinten zaehlen: welche Werkzeug-Ergebnisse sind die juengsten?
@@ -96,7 +98,7 @@ export function verdichteWerkzeugErgebnisse(convo: Nachricht[]): Nachricht[] {
     // bei jeder Runde weiter in den Text hinein.
     if (inhalt.includes(VERDICHTET_MARKE)) return m;
     geaendert = true;
-    return { ...(m as object), content: kuerze(inhalt) } as Nachricht;
+    return { ...(m as object), content: kuerze(inhalt, abrufbar) } as Nachricht;
   });
 
   return geaendert ? neu : convo;

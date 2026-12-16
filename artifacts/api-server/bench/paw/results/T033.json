@@ -1,0 +1,13 @@
+{
+  "task": "T033",
+  "sha256": "25e5826db387035fd9bd5a967e272a370e2077cf7f17bfd85e3ca1169cc37d0d",
+  "model": "local:qwen3-0.6b",
+  "rounds": 2,
+  "files": [
+    "output/bootstrap_plan.json"
+  ],
+  "milliseconds": 14154,
+  "checks": {
+    "score": 0.167
+  }
+}

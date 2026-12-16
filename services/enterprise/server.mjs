@@ -1,3 +1,4 @@
+import { sourceEvidence } from "./review-evidence.mjs";
 import { operations, setup } from "./operations.mjs";
 import { workflows } from "./flow-worker.mjs";
 import { catalogs } from "./models.mjs";
@@ -9,7 +10,7 @@ import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { AGENTS, AGENT_IDS, allowed, executeSource } from "./sources.mjs";
-import { enterpriseTurn } from "./dist/enterprise-runtime.mjs";
+import { enterpriseTurn, maxModelRounds } from "./dist/enterprise-runtime.mjs";
 if (process.env.ENTERPRISE_ISOLATED_DB !== "true" || !process.env.DATABASE_URL)
   throw Error("Dedicated enterprise database required");
 const pool = new pg.Pool({
@@ -239,7 +240,7 @@ const status = () => ({
   limits: {
     runsPerUserDay: 10,
     totalRunsPerDay: 40,
-    maxModelRounds: 3,
+    maxModelRounds,
     maxOutputPerRound: 3072,
   },
 });
@@ -384,19 +385,7 @@ async function run(
         if (["search_knowledge", "search_mcp"].includes(a.tool))
           for (const item of value.records)
             if (item.id.startsWith("doc:")) refs.add(item.id.slice(4));
-        if (flow)
-          proof.push({
-            tool: a.tool,
-            status: value.status,
-            records: value.records
-              ?.slice(0, 3)
-              .map((x) => ({
-                id: x.id,
-                body: String(
-                  x.body || x.text || x.content || x.snippet || "",
-                ).slice(0, 500),
-              })),
-          });
+        if (flow) proof.push(sourceEvidence(a.tool, value));
         await audit(live, agent, "source_read");
         return JSON.stringify(value);
       },

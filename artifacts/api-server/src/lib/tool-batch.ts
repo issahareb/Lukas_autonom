@@ -1,3 +1,60 @@
+import type OpenAI from "openai";
+
+type Attempt = { name: string; arguments: string };
+
+/** Per-turn guard. Count consecutive failed rounds, not siblings in one batch.
+ * Never grant permission to retry; persistent action restrictions still apply. */
+export class FailedAttempts {
+  private previous = new Map<string, number>();
+
+  private key(call: Attempt) {
+    return JSON.stringify([call.name, call.arguments]);
+  }
+
+  blocked(call: Attempt): boolean {
+    return (this.previous.get(this.key(call)) ?? 0) >= 2;
+  }
+
+  record(calls: Attempt[], failed: boolean[]): {role: "system"; content: string}[] {
+    const next = new Map<string, number>();
+    const successes = new Set<string>();
+    for (const [i, call] of calls.entries()) {
+      const key = this.key(call);
+      if (failed[i] === false) successes.add(key);
+      if (failed[i] === true) next.set(key, (this.previous.get(key) ?? 0) + 1);
+    }
+    for (const key of successes) next.delete(key);
+    this.previous = next;
+    if (![...next.values()].includes(2)) return [];
+    return [{
+      role: "system",
+      content: "Strategiewechsel erforderlich. Derselbe Aufruf ist zweimal gescheitert. " +
+        "Prüfe die Fehlerursache anhand des letzten Ergebnisses. Korrigiere die Eingabe oder " +
+        "nutze einen anderen freigegebenen Weg. Bei unklarer Außenwirkung nur den Status prüfen. " +
+        "Keine Sperre umgehen. Bearbeite unabhängige Schritte weiter und benenne offene Punkte.",
+    }];
+  }
+}
+
+// A provider can return an unexpected call even when the offer was empty.
+// Never dispatch malformed arguments as defaults. Policy checks still follow.
+export function validateToolCall(
+  call: { name: string; arguments: string },
+  tools: readonly OpenAI.Chat.Completions.ChatCompletionTool[],
+  attempts?: FailedAttempts,
+): { input: Record<string, unknown> } | { error: string } {
+  if (!tools.some(t => t.type === "function" && t.function.name === call.name))
+    return { error: "Fehler: Werkzeug in dieser Runde nicht freigegeben." };
+  if (attempts?.blocked(call))
+    return { error: "Fehler: identischer Aufruf nach zwei Fehlrunden nicht erneut ausgeführt." };
+  try {
+    const parsed: unknown = JSON.parse(call.arguments);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+      return { input: parsed as Record<string, unknown> };
+  } catch { /* Do not reflect raw input or parsing errors. */ }
+  return { error: "Fehler: Werkzeugargumente müssen ein gültiges JSON-Objekt sein." };
+}
+
 /** Only audited, stateless reads may overlap. Unknown tools are write barriers. */
 const PARALLEL_READS = new Set([
   "query_memory", "web_search", "fetch_url", "github_list_repos", "github_read_path",

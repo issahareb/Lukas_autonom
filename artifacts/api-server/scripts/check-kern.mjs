@@ -38,7 +38,7 @@ const dir = mkdtempSync(join(tmpdir(), "kern-check-"));
 const out = join(dir, "kern.mjs");
 try {
   await build({
-    stdin: { contents: `export * from "${kern}/modell/model-client.ts"; export * from "${kern}/haken.ts";`, resolveDir: process.cwd(), loader: "ts" },
+    stdin: { contents: `export * from "${kern}/modell/model-client.ts"; export * from "${kern}/haken.ts"; export * from "${kern}/agent/runden.ts"; export * from "${kern}/agent/arbeitsschleife.ts"; export * from "${kern}/agent/memory-relevance.ts"; export { mitFortsetzung } from "${kern}/modell/fortsetzung.ts";`, resolveDir: process.cwd(), loader: "ts" },
     bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "silent", packages: "external",
     plugins: [{ name: "attrappen", setup(b) {
       b.onResolve({ filter: /^@workspace\/(db|integrations-openai-ai)$|(^|\/)logger$/ }, (a) => ({ path: a.path, namespace: "attrappe" }));
@@ -50,6 +50,39 @@ try {
   });
   const m = await import(`file://${out}`);
 
+  const budget = new m.Arbeitsschleife();
+  const fakeRound = async i => ({
+    content: "", toolCalls: [{ id: String(i), name: "test", arguments: "{}" }],
+    usage: { rein: 2, raus: 1 },
+  });
+  const calls = [];
+  for await (const runde of m.agentenRunden(budget, fakeRound, undefined, 2)) {
+    calls.push(runde.assistant.tool_calls[0].id);
+  }
+  ok("Produktgrenze und Verbrauch", calls.join() === "0,1" && budget.verbrauchteTokens === 6);
+  const cancel = new AbortController();
+  const loop = m.agentenRunden(new m.Arbeitsschleife(), async i => {
+    cancel.abort();
+    return fakeRound(i);
+  }, cancel.signal);
+  await assert.rejects(loop.next(), { name: "AbortError" });
+  ok("kein Werkzeug nach Abbruch", (await loop.next()).done);
+  const allowed = await m.sucheFreigegeben(async () => ["Bäume", "Quartalsziele", "Budget"],
+    text => m.lexicalRelevance("Quartalsziel", text), 5);
+  ok("Wissenssuche verwendet nur freigegebene Kandidaten", allowed.join() === "Quartalsziele");
+  await assert.rejects(m.sucheFreigegeben(async () => { throw Error("denied"); }, () => 1, 1), /denied/);
+
+  // Kontrollkorpus mit genau einem Solltreffer pro Anfrage.
+  const corpus = ["München", "Köln", "Zürich", "Düsseldorf", "Wien", "Berlin"];
+  let top1 = 0;
+  for (const target of corpus) {
+    const hits = await m.sucheFreigegeben(async () => corpus,
+      text => m.lexicalRelevance(target.normalize("NFD"), text), 1);
+    if (hits[0] === target) top1++;
+  }
+  console.log("Memory NFC/NFD Top-1:", top1, "/", corpus.length);
+  ok("Unicode-Varianten finden denselben Ort", top1 === corpus.length);
+  ok("keine generische Preisübereinstimmung", m.lexicalRelevance("Was kostet Tokio?", "Berlin kostet mehr") === 0);
   const anfragen = [];
   let antwort = () => new Response(JSON.stringify({ id: "msg_1", model: "claude-x", content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 12, output_tokens: 3 } }), { status: 200 });
   globalThis.fetch = async (url, init) => { anfragen.push({ url: String(url), init }); return antwort(); };
@@ -82,6 +115,27 @@ try {
   await m.callLukasModel({ route, messages: [{ role: "user", content: "Hallo" }] });
   ok("ohne Haken bucht der Kern kein Tagesbudget", gebucht.length === 0);
   ok("ohne Kundenschluessel der Plattformschluessel", anfragen.at(-1).init.headers["x-api-key"] === "plattform-schluessel");
+
+  // Nur der Transport zum selben Modell darf die Anbieterblöcke sehen.
+  const local = { ...route, provider: "local", model: "test/a" };
+  const details = [{ type: "reasoning.encrypted", data: "test-block" }];
+  process.env.LUKAS_LOCAL_BASE_URL = "https://openrouter.ai/api/v1";
+  antwort = () => Response.json({ choices: [{ message: { content: "", reasoning_details: details } }] });
+  const start = await m.callLukasModel({ route: local, messages: [{ role: "user", content: "Test" }], allowFallback: false });
+  const sent = () => JSON.parse(anfragen.at(-1).init.body);
+  ok("ohne Vorgabe keine Denktiefe", !sent().reasoning);
+  const assistant = m.mitFortsetzung({ role: "assistant", content: "Antwort" }, start);
+  const messages = [{ role: "user", content: "Test" }, assistant, { role: "user", content: "Weiter" }];
+  const weiter = (ziel) => m.callLukasModel({ route: ziel, messages, effort: "high", allowFallback: false });
+  ok("keine Speicherung der Bloecke im Verlauf oder Ergebnis", !JSON.stringify([messages, start]).includes("test-block"));
+  await weiter(local);
+  ok("Fortsetzung unveraendert", JSON.stringify(sent().messages[1].reasoning_details) === JSON.stringify(details));
+  ok("Denktiefe fuer OpenRouter", sent().reasoning?.effort === "high");
+  await weiter({ ...local, model: "test/b" });
+  ok("Modellwechsel ohne Bloecke", !anfragen.at(-1).init.body.includes("test-block"));
+  process.env.LUKAS_LOCAL_BASE_URL = "https://openrouter.ai.example.org/v1";
+  await weiter(local);
+  ok("anderer Endpunkt ohne Bloecke und Sonderfelder", !anfragen.at(-1).init.body.includes("test-block") && !sent().reasoning);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

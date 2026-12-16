@@ -1,5 +1,5 @@
-import { runToolBatch } from "../lib/tool-batch";
-import { unbelegteErfolge, korrekturHinweis, waehleEndantwort, type WerkzeugAusgang } from "../lib/erfolgsbeleg";
+import { FailedAttempts, runToolBatch, validateToolCall } from "../lib/tool-batch";
+import { unbelegteErfolge, pruefeEndantwort, korrekturHinweis, waehleEndantwort, type WerkzeugAusgang } from "../lib/erfolgsbeleg";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { istMisserfolg } from "../lib/werkzeug-ergebnis";
 import { aktuellerAuftragId, markiereAuftrag, mitVerbrauchsAuftrag, auftragsStatus } from "../lib/verbrauch-auftrag";
@@ -437,6 +437,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     // angehaengt hat.
     let bilderGesehen = false;
     const schleife = new Arbeitsschleife();
+    const failedAttempts = new FailedAttempts();
     let angeboteneTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}` });
     while (schleife.darfWeiter() && !gestoppt()) {
       const iteration = schleife.naechsteRunde();
@@ -463,8 +464,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       if (result.toolCalls.length === 0) {
         const unbelegt = belegGeprueft ? [] : unbelegteErfolge(result.content, ausgaenge);
         if (unbelegt.length && schleife.darfWeiter() && !gestoppt()) {
-          // Eine Korrekturrunde, nicht mehr: danach geht die Antwort raus,
-          // wie sie ist — lieber eine zweite Pruefung zu wenig als ein Kreis.
+          // One correction round. Validate the final wording again before sending.
           belegGeprueft = true;
           logger.warn({ conversationId: convId, unbelegt, usedTools }, "Erfolgsmeldung ohne Werkzeugbeleg — Korrekturrunde");
           recordDebugEvent("erfolgsbeleg", `Unbelegt: ${unbelegt.join(", ")}`);
@@ -500,13 +500,13 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         usedTools.push(toolCall.name);
         sende({ tool: toolCall.name });
 
-        let input: Record<string, unknown> = {};
-        try {
-          input = toolCall.arguments ? JSON.parse(toolCall.arguments) : {};
-        } catch {
-          // Das Tool meldet fehlende/ungueltige Parameter selbst.
+        const checked = validateToolCall(toolCall, angeboteneTools, failedAttempts);
+        if ("error" in checked) {
+          await finishWorkStep(toolCall, checked.error);
+          schritte.push(zeigeSchritt(toolCall.name, {}, checked.error, false, 0, sende));
+          return { role: "tool" as const, tool_call_id: toolCall.id, content: checked.error };
         }
-
+        const input = checked.input;
         const begonnen = Date.now();
         await startWorkStep(toolCall);
         if (gestoppt()) {
@@ -589,6 +589,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         return message;
       }, { stopped: gestoppt });
       convo.push(...toolMessages);
+      hinweise.push(...failedAttempts.record(result.toolCalls,
+        toolMessages.map(message => istMisserfolg(String(message.content ?? "")))));
       if (result.toolCalls.some(call => call.name === "mcp_find_tool")) {
         const ids = new Set(result.toolCalls.filter(call => call.name === "mcp_find_tool").map(call => call.id));
         for (const message of toolMessages) if (message.role === "tool" && ids.has(message.tool_call_id)) {
@@ -718,6 +720,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         recordDebugEvent("chat", err);
       }
       if (!fullResponse.trim()) fullResponse = abschluss;
+      fullResponse = pruefeEndantwort(fullResponse, ausgaenge, abschluss);
     }
 
     /*

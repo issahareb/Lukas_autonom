@@ -1,5 +1,7 @@
-import { runToolBatch } from "./tool-batch";
+import { agentenRunden } from "../../../../lib/lukas-core/src/agent/runden";
+import { FailedAttempts, runToolBatch, validateToolCall } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
+import { pruefeEndantwort, type WerkzeugAusgang } from "./erfolgsbeleg";
 import { istMisserfolg } from "./werkzeug-ergebnis";
 import { markiereAuftrag, mitVerbrauchsAuftrag, auftragsStatus } from "./verbrauch-auftrag";
 import { zugangsFehler, werkzeugeNachFehler, gesperrteWerkzeugNamen, discoveredToolNames, mergeDiscoveredTools } from "./werkzeug-auswahl";
@@ -14,8 +16,8 @@ import { fuehleWerkzeug } from "./emotion-engine";
 import { logger } from "./logger";
 import { fehlerText, netzDiagnose } from "./fehlertext";
 import { recordDebugEvent } from "./debug-log";
-import { routeLukasModel, directRoute, previousRoutingTask, activeRoutingTask } from "./ai/model-router";
-import { callLukasModel } from "./ai/model-client";
+import { routeLukasModel, directRoute, modelRoutingSnapshot, previousRoutingTask, activeRoutingTask } from "./ai/model-router";
+import { callLukasModel, type LukasModelResult } from "./ai/model-client";
 import { renderLukasVoice } from "./ai/voice-renderer";
 import type { VerbrauchsQuelle } from "./verbrauch-quelle";
 import { Arbeitsschleife } from "./arbeitsschleife";
@@ -63,6 +65,9 @@ export async function runLukasTurn(opts: {
   ownerCallGrant?: OwnerCallGrant;
   /** Server-only additions; do not replace task-aware private context. */
   systemPromptExtra?: string;
+  /** Scoped evaluation only. Never include private prompts or provider reasoning. */
+  onScopedRound?: (round: Pick<LukasModelResult, "content" | "toolCalls" | "usage" | "finishReason">,
+    results: string[]) => void;
   onModelUsed?: (name:string)=>void;
   onToolStep?: (step: ToolStep) => Promise<void>;
   /** Stop future model/tool work when the caller leaves or the task expires. */
@@ -81,6 +86,8 @@ export async function runLukasTurn(opts: {
    * im Aufruf.
    */
   tools?: OpenAI.Chat.Completions.ChatCompletionTool[];
+  /** A closed adapter owns ALL tool calls for this turn. Never fall through to private tools. */
+  scopedExecutor?: (name: string, input: Record<string, unknown>) => Promise<string>;
   /*
    * Festes Modellprofil statt der Routing-Heuristik. Ein Code-Auftrag gehoert
    * auf das Code-Modell — die Heuristik kennt nur den Nutzertext und wuesste
@@ -93,6 +100,13 @@ export async function runLukasTurn(opts: {
    */
   ohneZieleUndTagebuch?: boolean;
 }): Promise<string> {
+  const observe = (result: LukasModelResult, outputs: string[]) => {
+    if (!opts.scopedExecutor || !opts.onScopedRound) return;
+    const { content, toolCalls, usage, finishReason } = result;
+    opts.onScopedRound({ content, toolCalls, usage, finishReason }, outputs);
+  };
+  if (opts.scopedExecutor && (!opts.tools || !opts.systemPromptOverride))
+    throw Error("Scoped execution requires explicit tools and prompt");
   return mitVerbrauchsAuftrag(opts.quelle ?? "sonstige", opts.conversationId, () => withWorkProgress(
     opts.systemPromptOverride ? undefined : opts.progressKey ?? (opts.conversationId && opts.conversationId > 0 ? `conversation:${opts.conversationId}` : undefined),
     opts.userText, async () => {
@@ -129,6 +143,7 @@ export async function runLukasTurn(opts: {
   ];
 
   const textPieces: string[] = [];
+  const receipts: WerkzeugAusgang[] = [];
   const usedTools: string[] = [];
   const blockedTools = new Set<string>();
   const discoveredNames = new Set<string>();
@@ -138,12 +153,17 @@ export async function runLukasTurn(opts: {
    * Keine feste Rundenzahl mehr. Er arbeitet, solange er vorankommt; wenn er
    * sich wiederholt, bekommt er das gesagt statt abgeschnitten zu werden.
    */
+  // Scoped runs must use the configured route even when the router would
+  // otherwise resolve a missing provider to a different model.
+  const fixedRoute = opts.scopedExecutor
+    ? modelRoutingSnapshot().find(route => route.profile === opts.profil)
+    : undefined;
+  if (opts.scopedExecutor && !fixedRoute) throw Error("Scoped execution requires a configured profile");
   const schleife = new Arbeitsschleife();
+  const failedAttempts = new FailedAttempts();
   let fehlrunden = 0;
-  while (schleife.darfWeiter()) {
-    opts.signal?.throwIfAborted();
-    const i = schleife.naechsteRunde();
-    const route = opts.profil
+  const runden = agentenRunden(schleife, async (i) => {
+    const route = fixedRoute ?? (opts.profil
       ? { ...directRoute(opts.profil), profile: opts.profil }
       : routeLukasModel({
           userText: routingTask,
@@ -151,7 +171,7 @@ export async function runLukasTurn(opts: {
           hasAttachments,
           usedTools,
           iteration: i,
-        });
+        }));
     // Budget bewusst offen lassen — siehe callOpenAI: bei Reasoning-Modellen
     // teilen sich Denken und Antwort dasselbe max_output_tokens.
     /*
@@ -167,7 +187,8 @@ export async function runLukasTurn(opts: {
      * vollen Text, gekuerzt wird nur die Fassung fuer diesen einen Aufruf.
      * Was gespeichert wird, soll vollstaendig sein.
      */
-    const fuerModell = verdichteWerkzeugErgebnisse(convo);
+    const canRetrieve = opts.tools === undefined || tools.some(t => t.type === "function" && t.function.name === "lies_ergebnis");
+    const fuerModell = verdichteWerkzeugErgebnisse(convo, canRetrieve);
     const gespart = ersparnis(convo, fuerModell);
     if (gespart > 0) {
       logger.info({ gespart, runde: i }, "Alte Werkzeug-Ergebnisse gekürzt");
@@ -177,8 +198,9 @@ export async function runLukasTurn(opts: {
       }
     }
 
-    const result = await callLukasModel({
+    return callLukasModel({
       quelle: opts.quelle ?? "sonstige",
+      allowFallback: !fixedRoute,
       cacheKey: `lukas-${opts.conversationId ?? "ohne"}`,
       route,
       tools,
@@ -186,49 +208,33 @@ export async function runLukasTurn(opts: {
       signal: opts.signal,
       ...(fehlrunden >= 2 ? { effort: "high" as const } : {}),
     });
+  }, opts.signal);
+  for await (const { i, result, assistant, hinweise } of runden) {
     opts.signal?.throwIfAborted();
-
     opts.onModelUsed?.(result.route.provider+":"+result.route.model);
-    schleife.verbucht(result.usage);
     if (result.content) textPieces.push(result.content);
-    if (result.toolCalls.length === 0) break;
-
-    convo.push({
-      role: "assistant",
-      content: result.content || null,
-      tool_calls: result.toolCalls.map((tc) => ({
-        id: tc.id,
-        type: "function" as const,
-        function: { name: tc.name, arguments: tc.arguments },
-      })),
-    });
-
-    /*
-     * Hinweise JETZT berechnen, aber erst NACH den Tool-Ergebnissen einfuegen.
-     *
-     * Auf eine Assistenten-Nachricht mit tool_calls muessen unmittelbar die
-     * zugehoerigen Ergebnisse folgen — schiebt man eine System-Nachricht
-     * dazwischen, weist die API den ganzen Aufruf zurueck.
-     */
-
-    const hinweise = schleife.hinweise(result.toolCalls);
-
+    if (!assistant) { observe(result, []); break; }
+    convo.push(assistant);
+    // Hinweise erst nach allen zugehörigen Werkzeugergebnissen einfügen.
     await planWorkBatch(result.toolCalls);
     const toolMessages = await runToolBatch(result.toolCalls, async (tc) => {
       let message: OpenAI.Chat.Completions.ChatCompletionMessageParam;
       opts.signal?.throwIfAborted();
       usedTools.push(tc.name);
-      let input: Record<string, unknown> = {};
-      try {
-        input = tc.arguments ? JSON.parse(tc.arguments) : {};
-      } catch {
-        // Kaputtes JSON vom Modell — das Tool meldet fehlende Felder selbst.
+      const checked = validateToolCall(tc, tools, failedAttempts);
+      if ("error" in checked) {
+        await finishWorkStep(tc, checked.error);
+        if (opts.onToolStep) await opts.onToolStep(toolStep(tc.name, {}, checked.error, false, 0));
+        return { role: "tool" as const, tool_call_id: tc.id, content: checked.error };
       }
+      const input = checked.input;
       await startWorkStep(tc);
       const started = Date.now();
       try {
         opts.signal?.throwIfAborted();
-        const toolResult = await executeLukasTool(tc.name, input, {
+        const toolResult = opts.scopedExecutor
+          ? await opts.scopedExecutor(tc.name, input)
+          : await executeLukasTool(tc.name, input, {
           rawUserMessage: opts.userText,
           telefonOwnerContactId: opts.telefonOwnerContactId,
           ownerCallGrant: opts.ownerCallGrant,
@@ -246,11 +252,11 @@ export async function runLukasTurn(opts: {
          * beim naechsten Mal steht es im Prompt — aber nur, wenn dasselbe schon
          * dreimal danebengegangen ist.
          */
-        void merkeErfahrung({ werkzeug: tc.name, eingabe: input, ergebnis: toolResult, conversationId });
+        if (!opts.scopedExecutor) void merkeErfahrung({ werkzeug: tc.name, eingabe: input, ergebnis: toolResult, conversationId });
         // Und gefuehlt wird auch — aber nur, wenn dieselbe Sache vorher
         // wiederholt schiefgegangen ist. Sonst stuenden hier ein Dutzend
         // belangloser Zeilen pro Zug.
-        void fuehleWerkzeug({
+        if (!opts.scopedExecutor) void fuehleWerkzeug({
           werkzeug: tc.name,
           eingabe: input,
           gelungen: !istMisserfolg(toolResult),
@@ -292,14 +298,14 @@ export async function runLukasTurn(opts: {
         };
         // Ein geworfener Fehler ist der eindeutigste Misserfolg, den es gibt —
         // hier wird nichts geraten.
-        void merkeErfahrung({
+        if (!opts.scopedExecutor) void merkeErfahrung({
           werkzeug: tc.name,
           eingabe: input,
           ergebnis: fehlerGrund(err),
           gelungen: false,
           conversationId,
         });
-        if (tc.name !== "feel") {
+        if (!opts.scopedExecutor && tc.name !== "feel") {
           /*
            * Nicht mehr pauschal "frustration, -0.3, 0.3".
            *
@@ -326,7 +332,14 @@ export async function runLukasTurn(opts: {
       }
       return message;
     }, { signal: opts.signal });
+    for (const [index, call] of result.toolCalls.entries()) {
+      if (["email_send", "send_sms", "ruf_an", "plane_rueckruf"].includes(call.name))
+        receipts.push({ name: call.name, ergebnis: String(toolMessages[index]?.content ?? "") });
+    }
+    observe(result, toolMessages.map(message => String(message.content ?? "")));
     convo.push(...toolMessages);
+    hinweise.push(...failedAttempts.record(result.toolCalls,
+      toolMessages.map(message => istMisserfolg(String(message.content ?? "")))));
     /*
      * Adaptive Denktiefe: scheitert eine ganze Runde zweimal in Folge, denkt
      * das naechste Modell gruendlicher nach, statt denselben Fehler billig zu
@@ -402,14 +415,15 @@ export async function runLukasTurn(opts: {
       const letzte = await callLukasModel({
       quelle: opts.quelle ?? "sonstige",
         signal: opts.signal,
+        allowFallback: !fixedRoute,
         cacheKey: `lukas-${opts.conversationId ?? "ohne"}`,
-        route: opts.profil ? directRoute(opts.profil) : routeLukasModel({
+        route: fixedRoute ?? (opts.profil ? directRoute(opts.profil) : routeLukasModel({
           userText: routingTask,
           previousUserText: routingTask,
           hasAttachments,
           usedTools,
           iteration: schleife.rundenZahl,
-        }),
+        })),
         messages: [
           ...convo,
           {
@@ -423,6 +437,7 @@ export async function runLukasTurn(opts: {
         ],
       });
       opts.onModelUsed?.(letzte.route.provider+":"+letzte.route.model);
+      observe(letzte, []);
       schleife.verbucht(letzte.usage);
       draft = (letzte.content || "").trim();
     } catch (err) {
@@ -502,6 +517,8 @@ export async function runLukasTurn(opts: {
   }
 
   opts.signal?.throwIfAborted();
-  return renderLukasVoice({ systemPrompt, conversation: convo, draft, signal: opts.signal });
+  if (fixedRoute) return draft;
+  const rendered = await renderLukasVoice({ systemPrompt, conversation: convo, draft, signal: opts.signal });
+  return pruefeEndantwort(rendered, receipts, draft);
   }));
 }

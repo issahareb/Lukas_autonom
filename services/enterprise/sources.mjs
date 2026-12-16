@@ -1,3 +1,4 @@
+import { lexicalRelevance, sucheFreigegeben } from "./dist/wissen.mjs";
 import { searchMcp, localMcp } from "./mcp.mjs";
 // Read-only enterprise connectors. Credentials are supplied by the operator,
 // never by the model, and no production Lukas tools or credentials are loaded.
@@ -249,6 +250,50 @@ async function searchMeetings(query, env) {
     scope: "Freigegebene Recording-IDs auf der ersten Ergebnisseite",
   };
 }
+// A single read snapshot avoids skipped rows during uploads. The caller
+// checks the policy version again before returning any material to the model.
+async function searchDocuments(pool, user, query) {
+  const client = await pool.connect();
+  let discard = false;
+  try {
+    await client.query("BEGIN READ ONLY");
+    await client.query("SET LOCAL statement_timeout = '5s'");
+    await client.query(
+      `DECLARE authorised_chunks NO SCROLL CURSOR FOR
+       SELECT d.id,d.title,d.source,c.body FROM enterprise_docs d
+       JOIN enterprise_chunks c ON c.doc_id=d.id
+       WHERE $1=ANY(d.roles) OR $1='owner' OR $2=ANY(d.user_ids)
+       ORDER BY c.id DESC`,
+      [user.role, user.id],
+    );
+    const deadline = performance.now() + 10000;
+    let best = [];
+    for (;;) {
+      if (performance.now() > deadline) throw Error("Zeitlimit der Wissenssuche erreicht");
+      const { rows } = await client.query("FETCH FORWARD 256 FROM authorised_chunks");
+      // Stable ranking preserves newest-first ties across pages.
+      best = await sucheFreigegeben(
+        async () => best.concat(rows),
+        r => {
+          const relevance = lexicalRelevance(query, [r.title, r.source, r.body].join(" "));
+          // A title matches every chunk. Prefer supporting passages while
+          // preserving the combined relevance filter for unknown facts.
+          return relevance && relevance + 0.1 * lexicalRelevance(query, r.body);
+        },
+        5,
+      );
+      if (rows.length < 256) break;
+    }
+    await client.query("COMMIT");
+    return best;
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch { discard = true; }
+    throw error;
+  } finally {
+    client.release(discard);
+  }
+}
+
 export async function executeSource({
   pool,
   user,
@@ -279,22 +324,8 @@ export async function executeSource({
     }
     case "search_knowledge": {
       // Authorisation BEFORE retrieval; no unfiltered document content in model prompts.
-      const { rows } = await pool.query(
-        "SELECT d.id,d.title,d.source,c.body FROM enterprise_docs d JOIN enterprise_chunks c ON c.doc_id=d.id WHERE $1=ANY(d.roles) OR $1='owner' OR $2=ANY(d.user_ids) ORDER BY c.id DESC LIMIT 500",
-        [user.role, user.id],
-      );
-      return {
-        status: "connected",
-        records: ranked(
-          rows.map((r) => ({
-            id: "doc:" + r.id,
-            title: r.title,
-            source: r.source,
-            body: r.body,
-          })),
-          query,
-        ),
-      };
+      const records = await searchDocuments(pool, user, query);
+      return { status: "connected", records: records.map(r => ({ ...r, id: "doc:" + r.id })) };
     }
     case "search_mail":
       return searchMail(query, config);
