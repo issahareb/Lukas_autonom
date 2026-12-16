@@ -2,6 +2,14 @@
 
 **Stand für die nächste Sitzung** · Nur auf `claude/youthful-feynman-1wpewc` arbeiten. Vor Änderungen `git status -sb` und `git log -8 --oneline` prüfen. Start war der saubere, mit origin identische Commit `76a70b793edc8ee000bdee467a5a5bdd1013f88b`. Keine bezahlten Modellaufrufe, Deployments, Änderungen an Zugängen, Merges oder destruktiven Aktionen ohne separate Freigabe. SWE bleibt zurückgestellt.
 
+## Dateiwerkzeuge und gemeinsame Eingabeprüfung am 16.12.2026
+
+91f897a verarbeitet auch gleichförmige Datensätze für CSV und TSV. Die lokale Dateisuite stieg von vier auf fünf bestandene Fälle. [Messwerte und Grenzen](PAWBENCH.md#datensatzexport-und-eingabeprüfung). Der Einsatz des Exportwerkzeugs im Produkt bleibt offen.
+
+ff08a94 prüft die als Text empfangenen JSON-Argumente im gemeinsamen Kern. Personal und der geschlossene Adapter nutzen die Prüfung vor dem Werkzeugaufruf. Enterprise nutzt sie vor der Quellensuche. Doppelte Schlüssel und Zahlenüberlauf führen zur Ablehnung. Bereits vom Anbieter zu Objekten umgewandelte doppelte Schlüssel lassen sich nachträglich nicht erkennen. Diese Prüfung ersetzt keine werkzeugspezifische Schema- oder Berechtigungsprüfung.
+
+npm run typecheck erfolgreich einschließlich 166 UI-Tests. Sieben SQL-Prüfskripte separat erfolgreich mit privaten PostgreSQL-Clustern. Der Enterprise-Regressionslauf mit PostgreSQL, Chromium bei 390 und 1440 Pixeln und lokalem Modell-Testdouble bestätigte unter anderem null ausgeführte Suchen bei mehrdeutigen Argumenten. Der erste Versuch beeinflusste die Verlaufserwartungen eines anderen Tests. Die neue Anfrage läuft jetzt nach dessen unveränderten Prüfungen. Keine vollständige Abdeckung aller Unternehmensabläufe.
+
 ## Lokale Qualitätssicherung am 16.12.2026
 
 Ausgehend von a5595a3 wurde der Dateiablauf bis 970c670 gemessen. [Ergebnisse, Regressionen und Reproduktion](PAWBENCH.md#dateiwerkzeuge-und-wiederanlauf-am-16122026). Vier von zehn Entwicklungsaufgaben bestanden. Fehlerfreie Werkzeugaufrufe garantieren keine inhaltlich korrekte Datei. T033 wieder bei 1,0, T054 ohne gültige Kalenderdatei. Die 15 Pilotaufgaben bleiben unverändert, T104 fehlen Eingaben. Keine kostenpflichtigen Aufrufe und keine Änderungen an der Demo.

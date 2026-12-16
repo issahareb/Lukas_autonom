@@ -16,6 +16,21 @@ try{
   }
   const valid = {items:[{x:1},{x:2}], note:'"}: { "key": "key":', nested:{note:"ok"}};
   assert.deepEqual(validate(JSON.stringify(valid)).input,valid);
+  // Reproducible control characters, escaped quotes and Unicode in both keys and values.
+  let seed = 123;
+  function sample() {
+    return Array.from({length: 32}, (_, i) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return String.fromCharCode(seed >>> (i % 2 ? 25 : 16));
+    }).join("");
+  }
+  for (let i = 0; i < 5000; i++) {
+    const key = sample(), value = sample();
+    const data = {items: [{[key]: value}, {[key]: [value, {[key]: true}, i / 13]}]};
+    assert.deepEqual(validate(JSON.stringify(data)).input, data);
+    const quoted = JSON.stringify(key);
+    assert.ok(validate("{" + quoted + ":1," + quoted + ":2}").error);
+  }
   const attempts = new FailedAttempts();
   const first = {name:"search",arguments:'{"q":"example"}'};
   const other = {name:"search",arguments:'{"q":"changed"}'};
