@@ -62,3 +62,18 @@ Lokale Inferenz mit Qwen3-0.6B Q8_0, llama.cpp b13344, 8192 Kontext, acht Thread
 Bei T033 scheiterten Auflistung und Lesen vor dem erfolgreichen Schreiben einer JSON-Datei. Der ursprüngliche Stand erzielte 0,167. Die Versuchsbedingungen haben sich unter anderem bei Werkzeugangebot, Prompt und Ereignisformat geändert. Keine kausale Zuordnung. Bei T054 entstand eine 117-Byte-Datei ohne Terminblock. Dateischreiben und korrekter Dateiinhalt sind getrennte Erfolgskriterien. Beide Entwicklungsaufgaben wurden eingesehen. Aus diesen Fällen keine Sonderregeln oder Einzelprompts ableiten.
 
 Der erste Versuch scheiterte nach der Inferenz an der fehlenden Docker-Kontextkonfiguration im Hintergrunddienst. Danach lief die automatische Bewertung in drei lokalen Durchgängen mit übereinstimmenden Einzelwerten. Seit 31ce59d trennt ein atomarer Prüfpunkt Inferenz und Bewertung. Geprüft wurden eine erneute Bewertung ohne Modell, die Sperre gegen parallele Ausführung, das Überspringen vollständiger Aufgaben und die Zurückweisung geänderter Artefakte. Keine beweissichere Signatur gegen Manipulation durch den lokalen Nutzer. Die Hostprozesse sind für kontrollierte lokale Werkzeuge vorgesehen. Für fremden Code bleiben isolierte Ausführungsumgebungen erforderlich.
+
+## Entwicklungslauf 648a3c1 mit Formatprüfung
+
+[Vergleichsdaten](../../artifacts/api-server/bench/paw/results/validation-development-648a3c1.json) · [Frühere Messung](../../artifacts/api-server/bench/paw/results/development-2026-12-16.json)
+
+Derselbe lokale Modellstand, Kontext, Seed und Aufgabenbestand. Die Unterschiede betreffen mehrere Änderungen an Laufzeit und Werkzeugen. Darum keine isolierte Kausalbehauptung. Die Agenten erhielten keine Bewertungslogik, aufgabenspezifischen Hinweise oder Musterlösungen. Es sind wiederverwendete Entwicklungsfälle. Die erneute isolierte Bewertung ohne weitere Inferenz ergab übereinstimmende Resultate.
+
+| Fall | Automatische Wertung | Eingabe + Ausgabe vorher | Eingabe + Ausgabe jetzt | Modellrunden | Dateien jetzt | Gesamtzeit |
+| --- | --- | --- | --- | --- | --- | --- |
+| T033 | 1,0 | 1404 + 384 | 1404 + 384 | 2 | 1 | 13,056 s |
+| T054 | 0 von 6 | 965 + 122 | 2507 + 307 | 4 | 0 | 13,973 s |
+
+T033 hatte wieder zwei erfolglose Leseversuche. T054 erzeugte dieselben fehlerhaften Daten dreimal. Der erste Aufruf meldete das Formatproblem. Die anderen beiden wurden anhand der bereits abgewiesenen Eingabe vor einer weiteren Formatprüfung gestoppt. Eine geänderte Datei hätte das Werkzeug angenommen, sofern sie die Prüfungen erfüllt. Die ungültige Datei gelangte nicht in die Ausgabe. Die Zahl der Modellrunden und der Verbrauch stiegen. Keine Verbesserung der Lösungsrate. Weitere Versuche sollten die selbstständige Korrektur an neuen, getrennten Aufgaben messen.
+
+Der gemeinsame Kern prüft kleine Textdateien in file-validation.ts. Eingebunden ist derzeit das Dateisystemwerkzeug des lokalen Adapters. Getestet wurden JSON, JSONL/NDJSON, XML, SVG, CSV, TSV und ein Teil von [iCalendar nach RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.4). Nur strukturelle Prüfung. Die Korrektheit von Terminen, Zahlen, Adressaten oder Tabelleninhalten folgt daraus nicht. Ein isolierter Test zeigte vor der Änderung, dass ungültiges JSON gültige Daten ersetzte. Jetzt bleibt die letzte gültige Fassung erhalten.
