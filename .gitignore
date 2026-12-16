@@ -1,95 +1,48 @@
-# See https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files for more about ignoring files.
-
-# compiled output
+# Build output
 dist
 tmp
 out-tsc
 *.tsbuildinfo
-.expo
-.expo-shared
+coverage/
 
-# dependencies
+# Dependencies
 node_modules
 
-# IDEs and editors
-/.idea
-.project
-.classpath
-.c9/
-*.launch
-.settings/
-*.sublime-workspace
+# Environment (the template stays in git)
+.env
+.env.*
+!.env.example
 
-# IDE - VSCode
+# Editors and system files
+/.idea
 .vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
-
-# misc
-/.sass-cache
-/connect.lock
-coverage/
-/libpeerconnection.log
-npm-debug.log
-yarn-error.log
-testem.log
-/typings
-
-# System Files
+*.sublime-workspace
 .DS_Store
 Thumbs.db
-
-.cursor/rules/nx-rules.mdc
-.github/instructions/nx.instructions.md
-
-# Replit
+npm-debug.log
+__pycache__/
 .cache/
 .local/
 
-# Environment
-.env
-
-# Graphify (generierter Codebase-Graph; mit "graphify update ." neu erzeugen)
+# Generated views (rebuild instead of committing)
 graphify-out/
-
-# Gedaechtnis-Vault (generierte Sicht auf die DB; Obsidian-lesbar)
 memory-vault/
-__pycache__/
-.consent-check-*/
-.higgsfield-check-*/
-.sse-check-*/
-.check-vertrieb-*/
-.memory-check-*/
-.mcp-check-*/
-.schleife-check-*/
-.melde-check-*/
-.ausgabe-check-*/
-.heilung-check-*/
-.lokal-check-*/
-.vorschlag-check-*/
-.gehirn-check-*/
-.spar-check-*/
-.schutz-check-*/
-.ghbuendel-check-*/
-.policy-check-*/
-.bench-*/
 
-# Private case study responses and provider evidence exports
-case-study-results/
-.env.*
-.check-prompt-wahrheit-*/
-.check-erfolgsbeleg-*/
+# Scratch folders of the check scripts and benches
+.*-check-*/
+.*-check*/
+.check-*/
+.bench-*/
 .vertrieb-eval-*/
-.auftrag-check-*/
-.entdopp-check-*/
-.ghbuendel-check-*/
-.gefuehl-check*/
-.lern-check-*/
-artifacts/api-server/.*-check-*/
 artifacts/api-server/bench/swe/dist/
 artifacts/api-server/bench/swe/eigene/ca.crt
 
-# Screenshots aus lokalen UI-Prüfläufen (check-ui-layout u. a.)
+# Private case-study answers and provider exports
+case-study-results/
+
+# Screenshots from local UI test runs (check-ui-layout and others)
 artifacts/lukas-ui/ui-preview/

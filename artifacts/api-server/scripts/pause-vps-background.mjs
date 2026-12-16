@@ -5,7 +5,7 @@ if (!enabled("LUKAS_BACKGROUND_PAUSED") || !enabled("LUKAS_PAUSE_VPS_BACKGROUND"
   console.log(JSON.stringify({ event: "vps_background_pause", mode: "inventory", skipped: true }));
 } else {
   try {
-    const remote = readFileSync(new URL("../../../vps/background_pause_inventory.py", import.meta.url), "utf8");
+    const remote = readFileSync(new URL("./vps-background-inventory.py", import.meta.url), "utf8");
     const host = process.env.VPS_SSH_HOST?.trim(), privateKey = process.env.VPS_SSH_KEY;
     const port = Number(process.env.VPS_SSH_PORT || 22);
     if (!host || !privateKey || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error("missing_or_invalid_ssh_config");

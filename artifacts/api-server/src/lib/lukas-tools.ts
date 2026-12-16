@@ -121,7 +121,7 @@ async function githubListRepos(): Promise<string> {
 /*
  * GitHubs Contents-API liest ohne "ref"-Parameter IMMER den Default-Branch.
  * Fuer Lukas' eigenes Repo ist das ein altes Replit-Fossil ohne README, ohne
- * docs/, ohne vps/ — der tatsaechliche, laufende Code lebt auf einem
+ * docs/ — der tatsaechliche, laufende Code lebt auf einem
  * Feature-Branch. ownRepoRef() liefert genau dann einen Branch, wenn `repo`
  * Lukas' eigenes Repo ist; fuer fremde Repos bleibt es null, und die liest man
  * ganz normal ueber ihren eigenen Default-Branch.

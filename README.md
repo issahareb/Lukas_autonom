@@ -123,7 +123,7 @@ phone enquiries, approvals, notifications, credentials, light and dark mode.
 
 The full picture — trust boundaries, attacks, what is deliberately left open and
 the remaining risk — is in **[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md)**
-(German). Reporting a vulnerability: **[SECURITY.md](SECURITY.md)**. Architecture with diagrams: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**.
+(German). Reporting a vulnerability: **[SECURITY.md](SECURITY.md)**. Architecture with diagrams: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**. All documents: **[docs/README.md](docs/README.md)**.
 
 ---
 
@@ -132,13 +132,17 @@ the remaining risk — is in **[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODEL
 Monorepo with npm workspaces:
 
 ```
-artifacts/api-server      Express 5, built as a single ESM bundle (esbuild)
-artifacts/lukas-ui        Dashboard — React 19, Vite, Tailwind v4, wouter, framer-motion
-artifacts/landing-page    the public page
-artifacts/mockup-sandbox  UI drafts
-services/browser          dedicated browser service (Playwright) on Railway
-lib/db                    Drizzle schema, versioned migrations, Postgres pool
-lib/api-spec, lib/api-zod OpenAPI spec and the shapes both sides share
+artifacts/api-server        Express 5, built as a single ESM bundle (esbuild)
+artifacts/api-server/bench  benchmarks and evals (SWE, tool routing, memory, sales)
+artifacts/lukas-ui          Dashboard — React 19, Vite, Tailwind v4, wouter, framer-motion
+artifacts/landing-page      the public page
+services/browser            dedicated browser service (Playwright) on Railway
+services/enterprise         multi-user evaluation build (see below)
+lib/lukas-core              shared core: model client, context window, compaction
+lib/db                      Drizzle schema, versioned migrations, Postgres pool
+lib/api-spec, lib/api-zod   OpenAPI spec and the shapes both sides share
+scripts/                    setup helpers (telephony, code sandbox, case study)
+docs/                       architecture, security model, benchmarks, decisions
 ```
 
 **Enterprise (evaluation, not a finished product).** `services/enterprise` is in

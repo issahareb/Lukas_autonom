@@ -123,7 +123,7 @@ bleibt und was an Restrisiko übrig ist — steht in
 **[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md)**. Eine Schwachstelle
 melden: **[SECURITY.md](SECURITY.md)**.
 
-Der Aufbau mit Diagrammen: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**.
+Der Aufbau mit Diagrammen: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**. Alle Dokumente: **[docs/README.md](docs/README.md)**.
 
 ---
 
@@ -132,13 +132,17 @@ Der Aufbau mit Diagrammen: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**.
 Monorepo mit npm-Workspaces:
 
 ```
-artifacts/api-server      Express 5, als ein ESM-Bündel gebaut (esbuild)
-artifacts/lukas-ui        Dashboard — React 19, Vite, Tailwind v4, wouter, framer-motion
-artifacts/landing-page    die öffentliche Seite
-artifacts/mockup-sandbox  Entwürfe für Oberflächen
-services/browser          eigener Browser-Dienst (Playwright) auf Railway
-lib/db                    Drizzle-Schema, versionierte Migrationen, Postgres-Pool
-lib/api-spec, lib/api-zod OpenAPI-Spezifikation und die Formen, die beide Seiten teilen
+artifacts/api-server        Express 5, als ein ESM-Bündel gebaut (esbuild)
+artifacts/api-server/bench  Benchmarks und Evals (SWE, Werkzeugwahl, Gedächtnis, Vertrieb)
+artifacts/lukas-ui          Dashboard — React 19, Vite, Tailwind v4, wouter, framer-motion
+artifacts/landing-page      die öffentliche Seite
+services/browser            eigener Browser-Dienst (Playwright) auf Railway
+services/enterprise         Mehrbenutzer-Ausbau zur Erprobung (siehe unten)
+lib/lukas-core              gemeinsamer Kern: Modell-Client, Kontextfenster, Verdichtung
+lib/db                      Drizzle-Schema, versionierte Migrationen, Postgres-Pool
+lib/api-spec, lib/api-zod   OpenAPI-Spezifikation und die Formen, die beide Seiten teilen
+scripts/                    Einrichtungshilfen (Telefonie, Code-Sandbox, Fallstudie)
+docs/                       Architektur, Sicherheitsmodell, Benchmarks, Entscheidungen
 ```
 
 **Enterprise (Evaluation, kein fertiges Produkt).** `services/enterprise` liegt

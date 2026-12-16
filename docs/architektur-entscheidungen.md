@@ -8,12 +8,20 @@ entschieden wurde und warum.
 
 ---
 
-## Ausgangslage: ein Repo, zwei Laufzeiten
+## Ausgangslage: Web-App und Trading-System sind getrennt
 
-Die häufigste Verwirrung zuerst, weil sie fast jede weitere Entscheidung berührt:
+Dieses Repo enthält nur die TypeScript-Seite (`artifacts/`, `lib/`, `services/`),
+die auf Railway läuft. Das frühere Python-System (Trading-Bots, Reasoner,
+Watcher als systemd-Dienste auf einem Droplet) lag bis Dezember 2026 unter
+`vps/` und ist seitdem nicht mehr Teil des Repos. Es steht weiter in der
+Git-Historie.
 
-| | `artifacts/` | `vps/` |
-|---|---|---|
+Die Verbindung war und ist bewusst schmal: Die Web-App **liest** höchstens die
+Postgres des VPS über `VPS_DATABASE_URL` (Trades, Bankroll,
+`get_trading_stats`). Sie startet oder steuert keine Bots. Ein Fehler im
+Dashboard kann den Trading-Betrieb nicht stören.
+
+---|---|---|
 | Sprache | TypeScript | Python |
 | Läuft auf | Railway | DigitalOcean-Droplet |
 | Inhalt | Dashboard, API, Sprachchat, Portfolio-Widget, WhatsApp | Trading-Bots, Reasoner, Watcher |
@@ -94,7 +102,7 @@ E2B abgelöst durch Docker auf Annas eigenem Droplet. Der Container bekommt:
 - **kein** Host-Dateisystem, **keine** Host-Variablen, **keinen** Docker-Socket
 - Speicher-, CPU- und PID-Limits, damit ein Amoklauf das Droplet nicht lahmlegt
 
-Einrichtung: `scripts/lukas-deploy/setup_sandbox.sh` (auf dem Droplet ausführen).
+Einrichtung: `scripts/setup-code-sandbox.sh` (auf dem Droplet ausführen).
 
 ### 3. Owner/Public technisch getrennt
 
@@ -179,5 +187,5 @@ sie echtes Risiko senkt.
   Freigaben), aber nicht durchgängig korreliert.
 - **SSRF-Härtung** in `fetch_url`: private/Loopback/Metadata-Ziele werden noch
   nicht geblockt. Konkretes Risiko, weil Lukas URLs aus E-Mails folgen kann.
-- **`vps/`-Dienste hinter definierte APIs** stellen, bevor irgendetwas ihre
+- **VPS-Dienste hinter definierte APIs** stellen, bevor irgendetwas ihre
   Orchestrierung übernimmt.

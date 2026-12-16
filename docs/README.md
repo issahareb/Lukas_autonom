@@ -1,0 +1,60 @@
+# Documentation
+
+Most documents are in German; [GLOSSARY.md](GLOSSARY.md) translates the German
+names used in the code. Start with the architecture, then the security model.
+
+## Architecture and decisions
+
+| Document | What it covers |
+|---|---|
+| [ARCHITEKTUR.md](ARCHITEKTUR.md) | System overview with diagrams |
+| [architektur-entscheidungen.md](architektur-entscheidungen.md) | What was built, what was decided differently, and why |
+| [SICHERHEITSMODELL.md](SICHERHEITSMODELL.md) | Trust boundaries, attacks, remaining risk |
+| [GLOSSARY.md](GLOSSARY.md) | German names in the code, in English |
+| [projekt-kontext.md](projekt-kontext.md) | Project context in the canonical memory |
+| [intelligence-v2.md](intelligence-v2.md) | Events and result checks for the personal agent |
+| [zuverlaessige-auftraege.md](zuverlaessige-auftraege.md) | Reliable jobs: review from October 2026 |
+
+## Models, context and cost
+
+| Document | What it covers |
+|---|---|
+| [modellrouting.md](modellrouting.md) | Model routing and cost |
+| [lokale-modelle.md](lokale-modelle.md) | Local and open models |
+| [prompting-optimierung.md](prompting-optimierung.md) | Tool and context optimisation |
+| [engineering/BUDGET.md](engineering/BUDGET.md) | Spending control in the shared model client |
+| [fallstudie/](fallstudie/README.md) | Case study: verifiable token efficiency |
+
+## Benchmarks
+
+| Document | What it covers |
+|---|---|
+| [BENCHMARK.md](BENCHMARK.md) | LUKAS BENCH: own tasks and how they are scored |
+| [benchmark-kosten.md](benchmark-kosten.md) | Claw-SWE-Bench cost by the leaderboard formula |
+| [engineering/PAWBENCH.md](engineering/PAWBENCH.md) | PawBench pre-registration |
+| [engineering/BENCH-PLAN.md](engineering/BENCH-PLAN.md) | Next benchmarks: TheAgentCompany, τ²-Bench, LongMemEval, own office cases |
+| [../artifacts/api-server/bench/swe/](../artifacts/api-server/bench/swe/README.md) | SWE-bench adapter, runs and results |
+
+## Channels and integrations
+
+| Document | What it covers |
+|---|---|
+| [TELNYX.md](TELNYX.md) | Telephony via Telnyx |
+| [telefon-audioqualitaet.md](telefon-audioqualitaet.md) | Phone audio quality |
+| [telefon-owner-zugang.md](telefon-owner-zugang.md) | Owner access on the phone |
+| [TELEFONNOTIZEN.md](TELEFONNOTIZEN.md) | Call notes and the call dashboard |
+| [browser-ohne-vps.md](browser-ohne-vps.md) | Browser service without a VPS |
+| [dashboard-eingaben.md](dashboard-eingaben.md) | Dashboard: reliable navigation and input |
+| [website-activity.md](website-activity.md) | Website activity |
+| [higgsfield-production-system.md](higgsfield-production-system.md) | Media production with Higgsfield |
+
+## Reviews and handover
+
+| Document | What it covers |
+|---|---|
+| [engineering/UEBERGABE.md](engineering/UEBERGABE.md) | Technical handover |
+| [engineering/VERGLEICH.md](engineering/VERGLEICH.md) | Architecture comparison |
+| [pr38-verification.md](pr38-verification.md) | Review of PR #38 (also imported by the enterprise demo) |
+
+Raw results for the tool-routing evals: [tool-routing-results.json](tool-routing-results.json),
+[tool-live-results.json](tool-live-results.json).
