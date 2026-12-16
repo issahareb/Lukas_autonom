@@ -3,6 +3,7 @@ import { lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { fileProblem } from "@workspace/lukas-core/agent/file-validation";
+import { serializeData } from "@workspace/lukas-core/agent/serialize-data";
 import type OpenAI from "openai";
 
 const limit = 64 * 1024;
@@ -24,6 +25,23 @@ export const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   },
 }));
 
+tools.push(
+  { type: "function", function: {
+    name: "write_data",
+    description: "Serialize structured data to a file. JSON takes an object or array. JSONL takes an array of records. CSV and TSV take an array of rows, including the header. Each row is an array of cells.",
+    parameters: { type: "object", properties: {
+      path: { type: "string" }, data: { anyOf: [{ type: "object" }, { type: "array", items: {} }] },
+    }, required: ["path", "data"], additionalProperties: false },
+  } },
+  { type: "function", function: {
+    name: "copy_file",
+    description: "Copy a UTF-8 workspace file byte-for-byte to another workspace path.",
+    parameters: { type: "object", properties: {
+      source: { type: "string" }, path: { type: "string" },
+    }, required: ["source", "path"], additionalProperties: false },
+  } },
+);
+
 // Requires a fresh private directory and exclusive access. No shell, external
 // writers or untrusted processes may share this file broker's workspace.
 export function fileBroker(root: string) {
@@ -44,8 +62,23 @@ export function fileBroker(root: string) {
     }
   }
 
-  async function operate(name: string, args: Record<string, unknown>) {
-    const { path, content } = args;
+  async function operate(name: string, args: Record<string, unknown>): Promise<string> {
+    const { path } = args;
+    if (name === "write_data" || name === "copy_file") {
+      if (typeof path !== "string" || Object.keys(args).length !== 2) throw Error();
+      let content: string;
+      if (name === "copy_file") {
+        if (typeof args.source !== "string" || path === args.source) throw Error();
+        // Keep both operations inside one queue slot. A failed read must
+        // throw before the destination is touched, never copy an error string.
+        content = await operate("read_file", { path: args.source });
+      } else {
+        try { content = serializeData(path, args.data); }
+        catch { return "Error: expected JSON data or an array of equal-width table rows. File unchanged."; }
+      }
+      return operate("write_file", { path, content });
+    }
+    const { content } = args;
     const writing = name === "write_file";
     if (typeof path !== "string" || path.length > 512 || /[\\\x00-\x1f]/.test(path) ||
         Object.keys(args).length !== (writing ? 2 : 1)) throw Error();

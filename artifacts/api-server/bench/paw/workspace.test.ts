@@ -69,6 +69,27 @@ try {
   const issue = await execute("write_file", { path: "private.json", content: marker });
   assert.match(issue, /^Error:/);
   assert.ok(!issue.includes(marker));
+  const table = [["City", "Name"], ["A, B", 'A "quote"'], ["Zürich", "two\nlines"]];
+  assert.match(await execute("write_data", { path: "rows.csv", data: table }), /^File saved/);
+  const csv = 'City,Name\r\n"A, B","A ""quote"""\r\nZürich,"two\nlines"\r\n';
+  assert.equal(await readFile(join(root, "rows.csv"), "utf8"), csv);
+  assert.match(await execute("write_data", { path: "rows.csv", data: [[1,2],[3]] }), /^Error/);
+  assert.equal(await readFile(join(root, "rows.csv"), "utf8"), csv);
+  const data = [{ a: true, nested: ["ä", null] }, { a: 12 }];
+  for (const suffix of ["json", "ndjson"]) {
+    const path = "rows." + suffix;
+    assert.match(await execute("write_data", { path, data }), /^File saved/);
+    const raw = await readFile(join(root, path), "utf8");
+    assert.deepEqual(suffix === "json" ? JSON.parse(raw) : raw.trim().split("\n").map(line => JSON.parse(line)), data);
+  }
+  assert.match(await execute("copy_file", { source: "rows.csv", path: "other.csv" }), /^File saved/);
+  assert.equal(await readFile(join(root, "other.csv"), "utf8"), csv);
+  for (const source of ["alias", "../test", "link/fixture.txt", "absent"]) {
+    assert.match(await execute("copy_file", { source, path: "other.csv" }), /^Error/);
+  }
+  assert.equal(await readFile(join(root, "other.csv"), "utf8"), csv);
+  assert.match(await execute("write_data", { path: "link/rows.json", data }), /^Error/);
+  assert.match(await execute("write_data", { path: "large.json", data: ["x".repeat(65536)] }), /^Error/);
   console.log("PASS isolated file operations, format checks and unchanged prior content");
 } finally {
   await rm(root, { recursive: true, force: true });
