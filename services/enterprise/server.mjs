@@ -85,6 +85,7 @@ await q(
 await q(
   "CREATE TABLE IF NOT EXISTS enterprise_docs (id text PRIMARY KEY,title text NOT NULL,source text NOT NULL UNIQUE,roles text[] NOT NULL,user_ids text[] NOT NULL DEFAULT '{}',created_at timestamptz DEFAULT now())",
 );
+await q("ALTER TABLE enterprise_docs ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 1");
 await q(
   "CREATE TABLE IF NOT EXISTS enterprise_chunks (id bigserial PRIMARY KEY,doc_id text REFERENCES enterprise_docs(id) ON DELETE CASCADE,body text NOT NULL)",
 );
@@ -531,6 +532,7 @@ const slackText = (s) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .slice(0, 3000);
+class DocumentConflict extends Error {}
 async function putDoc(c, p) {
   if (
     typeof p.title !== "string" ||
@@ -549,24 +551,48 @@ async function putDoc(c, p) {
     p.roles.some((x) => !["owner", "admin", "employee"].includes(x))
   )
     throw Error("Invalid roles");
-  const users = Array.isArray(p.userIds)
-    ? [...new Set(p.userIds.map(String))].slice(0, 11)
-    : [];
-  const proposedId = id();
-  const {
-    rows: [d],
-  } = await c.query(
-    "INSERT INTO enterprise_docs(id,title,source,roles,user_ids) VALUES($1,$2,$3,$4,$5) ON CONFLICT(source) DO UPDATE SET title=EXCLUDED.title,roles=EXCLUDED.roles,user_ids=EXCLUDED.user_ids RETURNING id",
-    [proposedId, p.title, p.source, [...new Set(["owner", ...p.roles])], users],
-  );
-  await c.query("DELETE FROM enterprise_chunks WHERE doc_id=$1", [d.id]);
-  const clean = p.content.replace(/\u0000/g, "");
-  for (let i = 0; i < clean.length; i += 1600) {
-    await c.query("INSERT INTO enterprise_chunks(doc_id,body) VALUES($1,$2)", [
-      d.id,
-      clean.slice(i, i + 1800),
-    ]);
+  const requested = p.userIds === undefined ? [] : p.userIds;
+  if (!Array.isArray(requested) || requested.some(x => typeof x !== "string" || !x))
+    throw Error("Invalid recipients");
+  const users = [...new Set(requested)];
+  if (users.length) {
+    const valid = await c.query(
+      "SELECT id FROM enterprise_users WHERE id=ANY($1::text[]) AND active AND expires_at>now() ORDER BY id FOR SHARE",
+      [users],
+    );
+    if (valid.rowCount !== users.length) throw Error("Invalid recipients");
   }
+  if ([p.content, p.source, p.title].some(value => value.includes("\0") || !value.isWellFormed()))
+    throw Error("Invalid document encoding");
+  if (p.expected !== undefined && p.expected !== null &&
+      (typeof p.expected.id !== "string" || !Number.isSafeInteger(p.expected.revision)))
+    throw Error("Invalid revision");
+  const proposedId = id();
+  const args = [proposedId, p.title, p.source, [...new Set(["owner", ...p.roles])], users];
+  // Browser imports distinguish creation from replacement. A stale page may
+  // neither overwrite a newer revision nor recreate a deleted document.
+  const write = p.expected
+    ? await c.query(
+        "UPDATE enterprise_docs SET title=$2,roles=$4,user_ids=$5,revision=revision+1 WHERE id=$1 AND source=$3 AND revision=$6 RETURNING id",
+        [p.expected.id, ...args.slice(1), p.expected.revision])
+    : await c.query(
+        "INSERT INTO enterprise_docs(id,title,source,roles,user_ids) VALUES($1,$2,$3,$4,$5) ON CONFLICT(source) " +
+        (p.expected === null ? "DO NOTHING" :
+          "DO UPDATE SET title=EXCLUDED.title,roles=EXCLUDED.roles,user_ids=EXCLUDED.user_ids,revision=enterprise_docs.revision+1") +
+        " RETURNING id", args);
+  if (!write.rowCount) throw new DocumentConflict();
+  const d = write.rows[0];
+  await c.query("DELETE FROM enterprise_chunks WHERE doc_id=$1", [d.id]);
+  // Split by Unicode code point. A UTF-16 slice could corrupt a character
+  // on either edge. Insert all chunks for this document in one round trip.
+  const text = Array.from(p.content);
+  const chunks = [];
+  for (let i = 0; i < text.length; i += 1600)
+    chunks.push(text.slice(i, i + 1800).join(""));
+  await c.query(
+    "INSERT INTO enterprise_chunks(doc_id,body) SELECT $1,body FROM unnest($2::text[]) AS chunk(body)",
+    [d.id, chunks],
+  );
   if (d.id !== proposedId) await invalidate(c, { document: d.id });
   return d.id;
 }
@@ -828,7 +854,7 @@ const server = http.createServer(async (req, res) => {
       ).rows;
       const docs = (
         await q(
-          "SELECT id,title,source,roles,created_at FROM enterprise_docs WHERE $1=ANY(roles) OR $1='owner' OR $2=ANY(user_ids) ORDER BY created_at DESC LIMIT 100",
+          "SELECT id,title,source,roles,revision,created_at FROM enterprise_docs WHERE $1=ANY(roles) OR $1='owner' OR $2=ANY(user_ids) ORDER BY created_at DESC LIMIT 100",
           [user.role, user.id],
         )
       ).rows;
@@ -979,27 +1005,45 @@ const server = http.createServer(async (req, res) => {
       await audit(user, "admin", "permissions_changed");
       return json(res, 200, { ok: true });
     }
-    if (path === "/api/docs" && req.method === "POST") {
+    if ((path === "/api/docs" || path === "/api/docs/batch") && req.method === "POST") {
       if (!ownerOnly(user))
         return json(res, 403, { error: "Nur Geschäftsführung" });
       const p = JSON.parse(await body(req, 650000));
-      const doc = await transaction((c) => putDoc(c, p));
-      await audit(user, "knowledge", "document_imported");
-      return json(res, 201, { id: doc });
+      const batch = path === "/api/docs/batch";
+      const docs = batch ? p.documents : [p];
+      if (!Array.isArray(docs) || !docs.length || docs.length > 100 || docs.some(d => typeof d?.source !== "string" || (batch && d.expected === undefined)) ||
+          new Set(docs.map(d => d.source)).size !== docs.length)
+        return json(res, 400, { error: "Bitte 1 bis 100 eindeutige Dokumentquellen auswählen." });
+      // One commit covers the entire selection, permission changes and audit.
+      // Acquire locks in stable source order even for reverse-order imports.
+      const ids = await transaction(async c => {
+        const result = [];
+        for (const [i, doc] of [...docs.entries()].sort((a, b) =>
+          a[1].source < b[1].source ? -1 : a[1].source > b[1].source ? 1 : 0)) {
+          result[i] = await putDoc(c, doc);
+          await c.query("INSERT INTO enterprise_events(user_id,agent,event) VALUES($1,'knowledge','document_imported')", [user.id]);
+        }
+        return result;
+      });
+      return json(res, 201, batch ? { ids } : { id: ids[0] });
     }
     if (path === "/api/docs/delete" && req.method === "POST") {
       if (!ownerOnly(user))
         return json(res, 403, { error: "Nur Geschäftsführung" });
       const p = JSON.parse(await body(req, 2000));
       await transaction(async (c) => {
-        await c.query("DELETE FROM enterprise_docs WHERE id=$1", [p.id]);
+        const removed = await c.query(
+          "DELETE FROM enterprise_docs WHERE id=$1 AND ($2::integer IS NULL OR revision=$2)", [p.id, p.revision]);
+        if (!removed.rowCount) throw new DocumentConflict();
         await invalidate(c, { document: p.id });
+        await c.query("INSERT INTO enterprise_events(user_id,agent,event) VALUES($1,'knowledge','document_deleted')", [user.id]);
       });
-      await audit(user, "knowledge", "document_deleted");
       return json(res, 200, { ok: true });
     }
     return json(res, 404, { error: "Nicht gefunden" });
   } catch (e) {
+    if (!res.headersSent && e instanceof DocumentConflict)
+      return json(res, 409, {error: "Dokumentbestand geändert. Bitte Liste aktualisieren und Freigaben prüfen."});
     if (!res.headersSent)
       json(res, 400, {
         error: "Anfrage nicht ausführbar. Eingaben oder Konfiguration prüfen.",

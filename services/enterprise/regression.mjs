@@ -195,6 +195,61 @@ try {
         await page.click("#signin");
         await page.waitForSelector("#workspace");
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.click('[data-jump="brain"]');
+        const file = (name, body) => ({ name, mimeType: "text/plain", buffer: Buffer.from(body) });
+        const first = file("brief.md", "Geprüfte Notiz.");
+        await page.setInputFiles("#docfile", [first, file("empty.txt", " ")]);
+        await page.click("#importDocs");
+        await page.locator("#notice").filter({hasText: "Keine Dokumente importiert"}).waitFor();
+        assert.equal((await state()).docs.length, 0);
+        await page.setInputFiles("#docfile", [first, file("team.txt", "Zweite Notiz.")]);
+        await page.check('#docRoles input[value="admin"]');
+        await page.click("#importDocs");
+        await page.locator("#documents .entry").nth(1).waitFor();
+        assert.equal((await state()).docs.length, 2);
+        assert.equal(await page.locator("#docRoles input:checked").count(), 0);
+        await page.setInputFiles("#docfile", file("brief.md", "Aktualisierte Notiz."));
+        page.once("dialog", dialog => dialog.dismiss());
+        await page.click("#importDocs");
+        await page.waitForFunction(() => !document.querySelector("#importDocs").disabled);
+        assert.equal((await state()).docs.find(d => d.title === "brief.md").revision, 1);
+        page.once("dialog", dialog => dialog.accept());
+        await page.click("#importDocs");
+        await page.locator("#notice").filter({hasText: "Dokument importiert."}).waitFor();
+        assert.equal((await state()).docs.find(d => d.title === "brief.md").revision, 2);
+        for (const name of ["brief.md", "team.txt"]) {
+          const doc = page.locator("#documents .entry").filter({hasText: name});
+          page.once("dialog", dialog => dialog.accept());
+          await doc.getByRole("button", {name: "Entfernen"}).click();
+          await doc.waitFor({state: "detached"});
+        }
+        assert.equal((await state()).docs.length, 0);
+        await page.click('[data-jump="skills"]');
+        await page.click("#installer summary");
+        await page.fill("#skillName", "Quellenprüfung");
+        await page.fill("#skillText", "Quellen einzeln prüfen.");
+        await page.selectOption("#skillAgent", "writer");
+        await page.click("#install");
+        const installed = page.locator("#installed .entry");
+        await installed.getByRole("button", {name: "Aktivieren", exact: true}).click();
+        await installed.getByText("Aktiv", {exact: true}).waitFor();
+        await installed.getByText("Version 1 bearbeiten").click();
+        await installed.locator("textarea").fill("Auch das Datum prüfen.");
+        page.once("dialog", dialog => dialog.accept());
+        await installed.getByText("Neue Version speichern").click();
+        await installed.getByText("Version 2 bearbeiten").click();
+        assert.equal((await state()).skills[0].active, false);
+        page.once("dialog", dialog => dialog.accept());
+        await installed.getByText("Vorige Version wiederherstellen").click();
+        await installed.getByText("Version 3 bearbeiten").click();
+        assert.equal(await installed.locator("textarea").inputValue(), "Quellen einzeln prüfen.");
+        assert.equal((await state()).skills[0].active, false);
+        page.once("dialog", dialog => dialog.accept());
+        await installed.getByRole("button", {name: "Entfernen"}).click();
+        await installed.waitFor({state: "detached"});
+        assert.equal((await state()).skills.length, 0);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        console.log("PASS document import, cleanup, skill activation, revision and rollback", width);
         await page.click("#themeToggle");
         await page.click("#logout");
         await page.waitForSelector("#signin");
@@ -431,6 +486,41 @@ try {
   console.log(
     "PASS Slack manifest, signature, workspace, user scope, group denial, encrypted storage",
   );
+  const batch = documents => ({ documents });
+  const employeeId = (await state(key)).user.id;
+  const item = {title: "Notiz", source: "a-qa", expected: null, content: "x".repeat(1799) + "📌", roles: [], userIds: [employeeId]};
+  const partner = {...item, source: "b-qa", userIds: []};
+  await post("docs/batch", batch([item]), key, 403);
+  await post("docs/batch", batch([item, item]), owner, 400);
+  const imports = async () => (await q("SELECT count(*)::int AS n FROM " + ns +
+    ".enterprise_events WHERE event='document_imported'")).rows[0].n;
+  const initial = await imports();
+  const saved = await post("docs/batch", batch([partner, item]), owner, 201);
+  assert.equal(await imports(), initial + 2);
+  assert.deepEqual((await state(key)).docs.map(d => d.id), [saved.ids[1]]);
+  const updateA = {...item, expected: {id: saved.ids[1], revision: 1}};
+  const updateB = {...partner, expected: {id: saved.ids[0], revision: 1}};
+  await post("docs/batch", batch([item]), owner, 409);
+  for (const invalid of [{userIds: ["unknown"]}, {content: " "}, {content: "\0"}, {userIds: "invalid"}]) {
+    await post("docs/batch", batch([{...updateA, userIds: [], content: "changed"}, {...updateB, ...invalid}]), owner, 400);
+    assert.deepEqual((await state(key)).docs.map(d => d.id), [saved.ids[1]]);
+    assert.equal(await imports(), initial + 2);
+  }
+  const chunks = await q("SELECT body FROM " + ns + ".enterprise_chunks WHERE doc_id=$1 ORDER BY id", [saved.ids[1]]);
+  assert.equal(chunks.rows[0].body, item.content);
+  assert.ok(chunks.rows.every(r => !r.body.includes("�")));
+  const race = await Promise.all([[updateA, updateB], [updateB, updateA]].map(documents =>
+    fetch(base + "/api/docs/batch", {method:"POST",
+      headers:{authorization:"Bearer " + owner, "content-type":"application/json"},
+      body:JSON.stringify(batch(documents))}).then(r => r.status)));
+  assert.deepEqual(race.sort(), [201, 409]);
+  assert.equal(await imports(), initial + 4);
+  await post("docs/delete", {id: saved.ids[1], revision: 1}, owner, 409);
+  assert.equal((await state(key)).docs[0].revision, 2);
+  for (const id of saved.ids) await post("docs/delete", {id, revision: 2});
+  await post("docs/batch", batch([updateA]), owner, 409);
+  assert.equal((await state(key)).docs.length, 0);
+  console.log("PASS atomic imports, recipient isolation, audit rollback and Unicode boundaries");
   const doc = await post(
     "docs",
     {

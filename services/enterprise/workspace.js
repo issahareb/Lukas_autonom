@@ -110,7 +110,7 @@ function render() {
       b.onclick = async () => {
         if (confirm("Dieses Dokument aus dem Company Brain entfernen?"))
           await act(async () => {
-            await api("/api/docs/delete", { id: d.id });
+            await api("/api/docs/delete", { id: d.id, revision: d.revision });
             await load();
           });
       };
@@ -163,7 +163,8 @@ function render() {
         ["knowledge", "analyst", "writer"].includes(a.id),
       );
     for (const u of state.users) {
-      if (u.id !== "owner") check($("docUsers"), u.id, u.name, false);
+      if (u.role !== "owner" && u.active && Date.parse(u.expires_at) > Date.now())
+        check($("docUsers"), u.id, u.name, false);
       const row = entry($("people"), u.name, u.id + " · " + u.role);
       if (u.trial_48h)
         add(
@@ -226,20 +227,49 @@ $("importDocs").onclick = () =>
   act(async () => {
     const roles = selected($("docRoles")),
       userIds = selected($("docUsers"));
-    if (!$("docfile").files.length) throw Error("Bitte Datei wählen.");
-    for (const f of $("docfile").files) {
-      if (f.size > 100000) throw Error("Datei zu groß: " + f.name);
-      await api("/api/docs", {
-        title: f.name,
-        source: "obsidian:" + f.name,
-        content: await f.text(),
-        roles,
-        userIds,
-      });
+    const input = $("docfile"), submit = $("importDocs");
+    if (submit.disabled) return;
+    const files = Array.from(input.files);
+    if (!files.length) throw Error("Bitte Datei wählen.");
+    if (files.length > 100) throw Error("Bitte höchstens 100 Dateien gleichzeitig auswählen.");
+    const known = new Map(state.docs.map(d => [d.source, {id: d.id, revision: d.revision}]));
+    if (new Set(files.map(f => f.name)).size !== files.length)
+      throw Error("Mehrere Dateien haben denselben Namen. Bitte vor dem Import umbenennen.");
+    submit.disabled = input.disabled = true;
+    try {
+      const documents = [];
+      let bytes = 0;
+      for (const f of files) {
+        bytes += f.size;
+        if (f.size > 100000 || !/[.](md|txt|markdown)$/i.test(f.name))
+          throw Error("Bitte nur Markdown- oder Textdateien bis 100 kB wählen.");
+        if (bytes > 650000) throw Error("Bitte die Auswahl auf mehrere Importe aufteilen.");
+        let content;
+        try {
+          content = new TextDecoder("utf-8", { fatal: true }).decode(await f.arrayBuffer());
+        } catch {
+          throw Error("Datei nicht als UTF-8 lesbar. Keine Dokumente importiert.");
+        }
+        if (!content.trim() || content.includes("\0"))
+          throw Error("Leere oder binäre Datei. Keine Dokumente importiert.");
+        const source = "obsidian:" + f.name;
+        documents.push({ title: f.name, source, content, roles, userIds, expected: known.get(source) ?? null });
+      }
+      if (new Blob([JSON.stringify({ documents })]).size > 650000)
+        throw Error("Bitte die Auswahl auf mehrere Importe aufteilen.");
+      const replacements = documents.filter(d => d.expected).length;
+      if (replacements && !confirm("Bei " + replacements + " vorhandenen Dokumenten werden Inhalt und Freigaben ersetzt. Fortfahren?"))
+        return;
+      const saved = await api("/api/docs/batch", { documents });
+      if (saved.ids?.length !== files.length) throw Error("Importstatus unklar. Bitte Liste aktualisieren.");
+      input.value = "";
+      for (const box of document.querySelectorAll("#docRoles input, #docUsers input")) box.checked = false;
+      try { await load(); }
+      catch { throw Error("Import gespeichert. Liste bitte aktualisieren."); }
+      notify(files.length === 1 ? "Dokument importiert." : files.length + " Dokumente importiert.");
+    } finally {
+      submit.disabled = input.disabled = false;
     }
-    $("docfile").value = "";
-    await load();
-    notify("Dokumente importiert.");
   });
 let activeTab = "chat",
   groupMode = false,
