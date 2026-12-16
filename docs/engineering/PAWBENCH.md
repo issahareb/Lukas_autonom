@@ -77,3 +77,14 @@ Derselbe lokale Modellstand, Kontext, Seed und Aufgabenbestand. Die Unterschiede
 T033 hatte wieder zwei erfolglose Leseversuche. T054 erzeugte dieselben fehlerhaften Daten dreimal. Der erste Aufruf meldete das Formatproblem. Die anderen beiden wurden anhand der bereits abgewiesenen Eingabe vor einer weiteren Formatprüfung gestoppt. Eine geänderte Datei hätte das Werkzeug angenommen, sofern sie die Prüfungen erfüllt. Die ungültige Datei gelangte nicht in die Ausgabe. Die Zahl der Modellrunden und der Verbrauch stiegen. Keine Verbesserung der Lösungsrate. Weitere Versuche sollten die selbstständige Korrektur an neuen, getrennten Aufgaben messen.
 
 Der gemeinsame Kern prüft kleine Textdateien in file-validation.ts. Eingebunden ist derzeit das Dateisystemwerkzeug des lokalen Adapters. Getestet wurden JSON, JSONL/NDJSON, XML, SVG, CSV, TSV und ein Teil von [iCalendar nach RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.html#section-3.4). Nur strukturelle Prüfung. Die Korrektheit von Terminen, Zahlen, Adressaten oder Tabelleninhalten folgt daraus nicht. Ein isolierter Test zeigte vor der Änderung, dass ungültiges JSON gültige Daten ersetzte. Jetzt bleibt die letzte gültige Fassung erhalten.
+
+## Wiederholte Fehlversuche im Stand 487f542
+
+[Messdaten](../../artifacts/api-server/bench/paw/results/retries-development-487f542.json) und [vorheriger Lauf](../../artifacts/api-server/bench/paw/results/validation-development-648a3c1.json). Die gespeicherten Laufparameter einschließlich der Prüfer-, Modell- und Programmkennungen stimmen bis auf den Git-Baum überein. Je ein lokaler Entwicklungsdurchlauf, keine Aussage über den unabhängigen Pilot.
+
+| Fall | Runden vorher / jetzt | Eingabe + Ausgabe jetzt | Zeit inklusive Einrichtung und Prüfung | Wertung vorher / jetzt |
+| --- | --- | --- | --- | --- |
+| T033 | 2 / 2 | 1404 + 384 | 12,881 s | 1,0 / 1,0 |
+| T054 | 4 / 3 | 1727 + 175 | 10,777 s | 0 von 6 / 0 von 6 |
+
+Bei T054 stellte das Modell nach zwei ungültigen Schreibversuchen keinen dritten Werkzeugantrag. Der Verbrauch sank von 2814 auf 1902 Tokens. Keine gültige Datei erzeugt. Eine erfolgreiche selbstständige Korrektur ist für diesen Fall nicht nachgewiesen. Die Sperre gegen einen dritten Aufruf und die Annahme geänderter Parameter wurden getrennt über kontrollierte Modellantworten getestet. Die unabhängige Neuauswertung der gespeicherten Ausgaben lieferte dieselben Werte.
