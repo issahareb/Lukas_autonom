@@ -249,6 +249,23 @@ Anhebung nach Fehlschlägen. 16 Aufgaben trafen mitten im Lauf auf ein leeres
 OpenRouter-Konto und wurden einmal wiederholt, in den Berichten vermerkt. Methode, Tokensummen und Vorbehalte:
 **[docs/benchmark-kosten.md](docs/benchmark-kosten.md)**.
 
+| System (DeepSeek-V4.1-Flash) | gelöst, 350 Aufgaben | Kosten nach Formel der Rangliste | pro gelöster Aufgabe |
+|---|--:|--:|--:|
+| **Lukas v3** (1 Lauf) | **82,6 %** | **21,77 $** | **0,075 $** |
+| Hermes Agent | 81,7 % | 36 $ | 0,126 $ |
+| OpenClaw | 79,8 % | 50 $ | 0,179 $ |
+| nanobot | 79,6 % | 78 $ | 0,280 $ |
+| DeepSeek Harness | 76,5 % | 41 $ | 0,153 $ |
+| ZeroClaw | 76,1 % | 99 $ | 0,372 $ |
+| Meta-Harness | 74,9 % | 13 $ | 0,050 $ |
+| GenericAgent | 71,5 % | 12 $ | 0,048 $ |
+
+Ranglistenzeilen: Mittel aus 3 Läufen, wie veröffentlicht. Ein einzelner Lauf
+über 350 Aufgaben schwankt um etwa ±2 Punkte; der Vorsprung auf Hermes liegt
+also im Rauschen. Ehrlich gelesen: gleichauf mit den Besten, 40 % günstiger.
+Kein Agent löst mehr für weniger Geld. Ergebnisse, Tokensummen und Protokoll der
+Wiederholungen: **[lukas-v3-350-1.md](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)**.
+
 Der Maßstab: **jede wichtige Zusage braucht eine Gegenprobe.** Die Abwehr wird
 entfernt, und der Test muss anschlagen. Tut er das nicht, war er keiner.
 Beispiele, bei denen genau das passiert ist:

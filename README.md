@@ -246,6 +246,22 @@ after failures. 16 tasks hit an empty OpenRouter account mid-run and were
 retried once, documented in the reports. Method, token totals and
 caveats: **[docs/benchmark-kosten.md](docs/benchmark-kosten.md)** (German).
 
+| System (DeepSeek-V4.1-Flash) | solved, 350 tasks | cost by leaderboard formula | per solved task |
+|---|--:|--:|--:|
+| **Lukas v3** (1 run) | **82.6 %** | **\$21.77** | **\$0.075** |
+| Hermes Agent | 81.7 % | \$36 | \$0.126 |
+| OpenClaw | 79.8 % | \$50 | \$0.179 |
+| nanobot | 79.6 % | \$78 | \$0.280 |
+| DeepSeek Harness | 76.5 % | \$41 | \$0.153 |
+| ZeroClaw | 76.1 % | \$99 | \$0.372 |
+| Meta-Harness | 74.9 % | \$13 | \$0.050 |
+| GenericAgent | 71.5 % | \$12 | \$0.048 |
+
+Leaderboard rows: mean of 3 runs, as published. One run over 350 tasks varies by
+about ±2 points, so the lead over Hermes is within noise; the honest reading is
+"level with the best, at 40 % lower cost". No agent solves more for less.
+Full results, token totals and the retry log: **[lukas-v3-350-1.md](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)** (German).
+
 The bar: **every important promise needs a counter-test.** Remove the defence,
 and the test must fail. If it does not, it was not a test. Examples where
 exactly that happened:

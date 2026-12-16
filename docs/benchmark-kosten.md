@@ -1,6 +1,7 @@
 # Claw-SWE-Bench: Kosten nach der Formel der Rangliste
 
-Stand: 16. Dezember 2026, alle 350 Aufgaben gelaufen und bewertet.
+Stand: 16. Dezember 2026, alle 350 Aufgaben gelaufen und bewertet. Ergebnisbericht:
+[`lukas-v3-350-1.md`](../artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md).
 
 ## Wie die Rangliste Kosten rechnet
 
