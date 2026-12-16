@@ -51,7 +51,12 @@ for (const befehl of [...kette, ...zusatz]) {
   const cwd = befehl.includes("gedaechtnis-eval") || befehl.includes("-sql.mjs") ? wurzel : server;
   const pfad = befehl.replace(/^node /, "");
   const r = spawnSync("node", [cwd === wurzel ? join("artifacts/api-server", pfad) : pfad], { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  if (r.status !== 0) fehlgeschlagen.push(befehl);
+  if (r.status !== 0) {
+    fehlgeschlagen.push(befehl);
+    // Ohne Ausgabe ist ein Fehlschlag hier nicht zu diagnostizieren.
+    const aus = `${r.stdout ?? ""}\n${r.stderr ?? ""}`.trim().split("\n").slice(-25).join("\n");
+    console.error(`--- ${befehl} (Status ${r.status}) ---\n${aus}`);
+  }
 }
 
 // V8 kennt die Wegwerfpfade; die Kopien liegen in der Ablage.
