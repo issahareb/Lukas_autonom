@@ -24,7 +24,8 @@ beforeEach(()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
     if(String(url).endsWith('/messages')){
       sent.push({url:String(url),content:JSON.parse(String(init?.body)).content});
-      state.messages=[...state.messages,{id:1,role:'user',content:sent.at(-1)!.content,createdAt:new Date().toISOString()},{id:2,role:'assistant',content:'Erledigt',createdAt:new Date().toISOString()}];
+      const next = state.messages.length + 1;
+      state.messages=[...state.messages,{id:next,role:'user',content:sent.at(-1)!.content,createdAt:new Date().toISOString()},{id:next+1,role:'assistant',content:'Erledigt',createdAt:new Date().toISOString()}];
       return new Response('data: {"content":"Erledigt"}\n\ndata: {"done":true}\n\n',{headers:{'Content-Type':'text/event-stream'}});
     }
     return Response.json([]);

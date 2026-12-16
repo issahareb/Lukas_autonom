@@ -161,23 +161,35 @@ export default function Studio() {
     image: [],
     video: [],
   });
+  const [catalogError, setCatalogError] = useState(false);
+  const [reload, setReload] = useState(0);
   useEffect(() => {
+    const controller = new AbortController();
     const token = localStorage.getItem("lukas_token");
     fetch(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/higgsfield/models`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
+      signal: controller.signal,
     })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => data && setKatalog(data))
-      .catch(() => {});
-  }, []);
+      .then(async r => {
+        if (!r.ok) throw Error();
+        const data = await r.json();
+        for (const type of ["image", "video"]) {
+          const list = data?.[type];
+          if (!Array.isArray(list) ||
+              list.some(m => typeof m?.id !== "string" || !m.id.trim() || typeof m.wofuer !== "string") ||
+              new Set(list.map(m => m.id)).size !== list.length) throw Error();
+        }
+        if (!controller.signal.aborted) {
+          setKatalog(data);
+          setCatalogError(false);
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setCatalogError(true); });
+    return () => controller.abort();
+  }, [reload]);
 
-  // Solange der Katalog nicht da ist, steht wenigstens Lukas' Wahl zur Auswahl.
-  const modelle =
-    katalog[mediaType].length > 0
-      ? katalog[mediaType]
-      : chosenModel
-        ? [{ id: chosenModel, wofuer: "Vorschlag von Lukas" }]
-        : [];
+  const modelle = katalog[mediaType];
+  const knownModel = modelle.some(m => m.id === chosenModel);
 
   const { data: jobs = [], isError: jobsError, isLoading: jobsLoading, refetch: refetchJobs } = useGetMediaJobs();
   const generatePrompt = useGenerateHiggsfieldPrompt();
@@ -205,13 +217,13 @@ export default function Studio() {
   };
 
   const handleGenerate = async () => {
-    if (!editedPrompt.trim() || !generatedPrompt) return;
+    if (!editedPrompt.trim() || !generatedPrompt || !knownModel) return;
     setStep("generating");
     setActionError("");
     try {
       await generateMedia.mutateAsync({
         data: {
-          model: chosenModel || generatedPrompt.suggestedModel,
+          model: chosenModel,
           prompt: editedPrompt,
           imageUrl: imageUrl || undefined,
           aspectRatio,
@@ -269,6 +281,10 @@ export default function Studio() {
 
         <ScrollArea className="lg:flex-1">
           <div className="space-y-6 max-w-2xl py-5 sm:py-6">
+            {catalogError && <>
+              <Fehler text="Der Modellkatalog konnte nicht geladen werden. Dein Entwurf bleibt erhalten." />
+              <Button variant="outline" onClick={() => setReload(n => n + 1)}>Modellkatalog erneut laden</Button>
+            </>}
             {actionError && <Fehler text={actionError} />}
             {/* Step 1: Vision */}
             {step === "vision" && (
@@ -374,12 +390,14 @@ export default function Studio() {
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <label className="text-xs text-muted-foreground">Modell</label>
+                    <label htmlFor="studio-model" className="text-xs text-muted-foreground">Modell</label>
                     <select
-                      value={chosenModel}
+                      id="studio-model"
+                      value={knownModel ? chosenModel : ""}
                       onChange={(e) => setChosenModel(e.target.value)}
                       className="w-full bg-secondary/50 rounded-full bg-muted/60 px-4 py-2.5 text-sm outline-none transition-colors focus:bg-muted/60"
                     >
+                      {!knownModel && <option value="" disabled>Bitte verfügbares Modell wählen</option>}
                       {modelle.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.id} — {m.wofuer}
@@ -424,7 +442,7 @@ export default function Studio() {
                   <Button variant="outline" onClick={handleReset} className="flex-1">
                     Zurück
                   </Button>
-                  <Button onClick={handleGenerate} disabled={!editedPrompt.trim()} className="flex-1 gap-2">
+                  <Button onClick={handleGenerate} disabled={!editedPrompt.trim() || !knownModel} className="flex-1 gap-2">
                     <Send className="w-4 h-4" /> An Higgsfield senden
                   </Button>
                 </div>
