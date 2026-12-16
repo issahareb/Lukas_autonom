@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# Only the two local development tasks. Credentials never enter the unit.
+# Local development only. Credentials never enter the unit.
 set -euo pipefail
 umask 077
 : "${PAW_PG_BIN:?}" "${PAW_LLAMA_SERVER:?}" "${PAW_GGUF:?}"
-repo=$(realpath "${1:?PawBench checkout}")
+repo=$(realpath "${1:?PawBench checkout or project root}")
+case "${3:-paw}" in
+  paw) entry=(pilot.py "$repo");;
+  files) entry=(file_eval.py);;
+  *) exit 2;;
+esac
 out=$(realpath -m "${2:?private output directory}")
 project=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 case "$out/" in "$project/"*|"$repo/"*) echo 'Ausgabe außerhalb der Repositories wählen' >&2; exit 1;; esac
@@ -20,4 +25,4 @@ systemd-run --user --unit="$unit" --collect --working-directory="$project" \
   /usr/bin/env -i PATH="$PATH" HOME="$out" DOCKER_CONFIG="$HOME/.docker" \
   PAW_LLAMA_SERVER="$(realpath "$PAW_LLAMA_SERVER")" PAW_GGUF="$(realpath "$PAW_GGUF")" \
   PAW_PG_BIN="$(realpath "$PAW_PG_BIN")" \
-  /usr/bin/python3 -B artifacts/api-server/bench/paw/pilot.py "$repo" "$out"
+  /usr/bin/python3 -B artifacts/api-server/bench/paw/"${entry[@]}" "$out"
