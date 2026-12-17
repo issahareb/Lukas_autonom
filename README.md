@@ -61,6 +61,19 @@ without a successful send gets corrected. With `LUKAS_SUPERVISION=true`, a
 **different** model reviews the result of autonomous runs before it counts as
 done (`lib/autonomy-review.ts`, `lib/supervision.ts`).
 
+**Figures to customers need a source.** Website chat and phone talk to
+strangers without per-message approval. Every sentence with a price, percentage
+or deadline is checked before it goes out: each number must appear in the
+approved company facts or in the visitor's own words, otherwise the sentence is
+replaced by an honest "I can't confirm that here" (`lib/faktenpruefung.ts`). On
+the phone the sentence is already spoken, so it is flagged for review instead.
+
+**A daily report, built from rows, not from a model.** Every morning the
+dashboard inbox gets a short report of the previous day: actions with external
+effect and their outcome, approvals, how many customer conversations ran without
+approval, what the fact check caught, and model usage (`lib/tagesbericht.ts`).
+The idea came from a reader's comment.
+
 **It can always be stopped.** A global emergency stop lives in the database,
 survives restarts and deploys, and is one click on the dashboard home page. It
 blocks every tool with an effect and all self-started work; reading stays
@@ -247,6 +260,7 @@ in the environment (e.g. `OPENAI_API_KEY`) is optional. Without the token the pr
 | `LUKAS_TAGESBUDGET_WARNUNG` / `_STOPP` | daily token limits; stop 0 means off |
 | `LUKAS_STABILE_WERKZEUGE_MAX` | cap of the cache-stable tool set per conversation (default 24) |
 | `LUKAS_ALARM_EMAIL` | fixed address for urgent-notification emails; unset = no alarm mails |
+| `LUKAS_TAGESBERICHT_EMAIL`, `LUKAS_TAGESBERICHT_STUNDE`, `LUKAS_TAGESBERICHT` | daily report also by mail to this fixed address; hour in German time (default 7); `aus` turns it off |
 | `LUKAS_LESE_CACHE_TTL_MS` | lifetime of the read cache (default 300000, 0 = off) |
 | `LUKAS_BROWSER_BILDER` / `LUKAS_BROWSER_BILDER_SPERRE` | `aus` sends no browser screenshots to the model; a comma list of domains blocks them only there |
 

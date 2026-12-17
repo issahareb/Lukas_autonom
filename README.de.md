@@ -64,6 +64,19 @@ raus" ohne erfolgreichen Versand wird korrigiert. Mit `LUKAS_SUPERVISION=true`
 prüft zusätzlich ein **anderes** Modell das Ergebnis autonomer Läufe, bevor es
 als erledigt gilt (`lib/autonomy-review.ts`, `lib/supervision.ts`).
 
+**Zahlen an Kunden brauchen eine Quelle.** Website-Chat und Telefon sprechen
+ohne Freigabe pro Nachricht mit Fremden. Jeder Satz mit Preis, Prozent oder
+Frist wird geprüft, bevor er hinausgeht: Jede Zahl muss im freigegebenen
+Firmenwissen oder in den Worten des Besuchers stehen, sonst ersetzt ein
+ehrlicher Satz die Zusage (`lib/faktenpruefung.ts`). Am Telefon ist der Satz
+schon gesprochen; dort wird er zur Nachkontrolle markiert.
+
+**Ein Tagesbericht aus Datenbankzeilen, nicht aus einem Modell.** Jeden Morgen
+liegt im Posteingang des Dashboards ein kurzer Bericht über den Vortag: Aktionen
+mit Wirkung nach außen und ihr Ausgang, Freigaben, wie viele Kundengespräche ohne
+Freigabe liefen, was die Faktenprüfung abgefangen hat, und der Modellverbrauch
+(`lib/tagesbericht.ts`). Die Idee kam aus einem Leserkommentar.
+
 **Er sieht, was er tut.** `browser_do` bedient Seiten in einer dauerhaft
 angemeldeten Browser-Sitzung und schickt ein Bildschirmfoto zurück — der Text
 einer Seite verrät nicht, ob ein Cookie-Banner über dem Knopf liegt.
@@ -250,6 +263,7 @@ Umgebung (z. B. `OPENAI_API_KEY`) ist optional. Ohne den Token bleibt die privat
 | `LUKAS_TAGESBUDGET_WARNUNG` / `_STOPP` | Token-Tagesgrenzen; Stopp 0 heißt aus |
 | `LUKAS_STABILE_WERKZEUGE_MAX` | Obergrenze des cache-stabilen Werkzeugsatzes pro Unterhaltung (Standard 24) |
 | `LUKAS_ALARM_EMAIL` | feste Adresse für Alarm-Mails bei dringenden Meldungen; leer = keine |
+| `LUKAS_TAGESBERICHT_EMAIL`, `LUKAS_TAGESBERICHT_STUNDE`, `LUKAS_TAGESBERICHT` | Tagesbericht zusätzlich per Mail an diese feste Adresse; Stunde in deutscher Zeit (Standard 7); `aus` schaltet ihn ab |
 | `LUKAS_LESE_CACHE_TTL_MS` | Lebensdauer des Lese-Caches (Standard 300000, 0 = aus) |
 | `LUKAS_BROWSER_BILDER` / `LUKAS_BROWSER_BILDER_SPERRE` | `aus` schickt keine Browser-Bildschirmfotos ans Modell; eine Komma-Liste von Domains sperrt sie nur dort |
 

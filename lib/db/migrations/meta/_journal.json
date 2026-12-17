@@ -169,6 +169,13 @@
       "when": 1797470913776,
       "tag": "0023_ki_zugaenge",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797517921140,
+      "tag": "0024_tagesbericht",
+      "breakpoints": true
     }
   ]
 }
