@@ -138,7 +138,7 @@ jobs:
           npm run db:deploy
           node services/enterprise/regression.mjs
           node services/enterprise/identity.test.mjs
-          ENTERPRISE_BROWSER_TEST=1 node services/enterprise/sso-server.test.mjs
+          node services/enterprise/sso-server.test.mjs
           ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres node services/enterprise/backup.test.mjs
 
       - name: Telefon-Gedächtnis (echte PostgreSQL-Persistenz)
@@ -161,6 +161,12 @@ jobs:
       # Produktion. Lief bisher nur, wenn jemand daran dachte.
       - name: Browser für den Integrationslauf
         run: npx playwright install --with-deps chromium
+
+      - name: Enterprise-Anmeldeseite mit Entra (Chromium)
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+          ENTERPRISE_BROWSER_TEST: "1"
+        run: node services/enterprise/sso-server.test.mjs
 
       - name: Dashboard-Abläufe (mobiler Browser, lokale API-Fixtures)
         run: node artifacts/lukas-ui/scripts/check-browser-flows.mjs
