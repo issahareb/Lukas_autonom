@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { currentPlan } from "@workspace/lukas-core/verbrauch/goal-budget";
 import { webSearch } from "./web-search";
 import { waehleWerkzeuge, stabilerWerkzeugsatz } from "./werkzeug-auswahl";
 import type OpenAI from "openai";
@@ -310,6 +311,9 @@ export async function executeLukasTool(
    * damit Lukas erklaeren kann, was los ist.
    */
   if (notstoppAktiv() && riskFor(name, input, ctx.conversationId) !== "R0") return notstoppMeldung(name);
+  const plan = currentPlan();
+  if (plan && (name === "create_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
+    throw Error("Dieser Durchlauf ist an das freigegebene Ziel gebunden");
   const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage, ctx.progressKey, ctx.turnStartedAt);
   // A session can close while the policy/database lookup is still pending.
   ctx.signal?.throwIfAborted();

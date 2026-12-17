@@ -177,6 +177,7 @@ try {
     await build({
       stdin: {
         contents: [
+          'const currentPlan = () => globalThis.__testGoal;',
           'const MCP_TOOL_PREFIX = "mcp__";',
           'const checkPolicy = (...args) => globalThis.__abortPolicy(...args);',
           'const markiereFremdinhalt = () => {};',
@@ -193,6 +194,13 @@ try {
     let policyCalls = 0, effects = 0;
     globalThis.__abortExecute = async () => { effects++; return "executed"; };
     globalThis.__abortPolicy = async () => { policyCalls++; return { allow: true }; };
+    globalThis.__testGoal = { goalId: 9 };
+    try {
+      for (const [name, input] of [["create_goal", {}], ["update_goal", { id: 8 }]]) {
+        await assert.rejects(executeLukasTool(name, input, { conversationId: 1 }), /freigegebene Ziel/);
+      }
+      equal("Geplante Aufträge bleiben vor der Policy an ihr Ziel gebunden", policyCalls, 0);
+    } finally { delete globalThis.__testGoal; }
     const cancelled = new AbortController(); cancelled.abort();
     await assert.rejects(executeLukasTool("execute_command", { command: "test-only" }, {
       conversationId: 1, signal: cancelled.signal,

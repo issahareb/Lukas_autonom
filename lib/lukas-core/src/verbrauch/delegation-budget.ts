@@ -3,6 +3,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
+import { currentPlan, planCharge } from "./goal-budget.ts";
 import type { ModelRoute } from "../modell/model-router";
 
 type Slot = { id: string; account: string; closed: boolean };
@@ -33,16 +34,33 @@ export async function withDelegationHolds<T>(
     throw Error("Ungültiges Budget für das Team");
   const { pool } = await import("@workspace/db");
   const ids = Array.from({ length: count }, () => randomUUID());
+  // Check total requested capacity against the current task and project too.
+  // The account hold is exclusive. The narrower limits are also debited in
+  // the attempt transaction, so racing orders cannot overspend either cap.
+  const goal = currentPlan();
+  const affordable = goal
+    ? ` AND EXISTS (
+    SELECT 1 FROM lukas_plan_goals g
+    JOIN lukas_plan_projects p ON p.id=g.project_id
+    JOIN lukas_goals live ON live.id=g.goal_id
+    WHERE g.id=$5::uuid AND g.active AND g.accepted_evidence IS NULL
+      AND p.account_id=$1 AND p.active AND p.expires_at>clock_timestamp()
+      AND (g.approved_title,g.approved_description,g.acceptance)=
+          (live.title,live.description,live.erledigt_wenn)
+      AND $2::bigint<=least(p.limit_microusd-p.reserved_microusd,
+                           g.limit_microusd-g.reserved_microusd)
+  )`
+    : "";
   const held = await pool.query(
     `WITH debit AS (
        UPDATE lukas_spend_accounts SET reserved_microusd=reserved_microusd+$2::bigint
        WHERE id=$1 AND active AND expires_at>clock_timestamp()
-         AND $2::bigint<=limit_microusd-reserved_microusd
+         AND $2::bigint<=limit_microusd-reserved_microusd ${affordable}
        RETURNING id
      ) INSERT INTO lukas_delegation_holds(id, account_id, original_microusd, remaining_microusd)
        SELECT child, debit.id, $4::bigint, $4::bigint
        FROM debit CROSS JOIN unnest($3::uuid[]) AS u(child)`,
-    [account, count * amount, ids, amount],
+    [account, count * amount, ids, amount, ...(goal ? [goal.contractId] : [])],
   );
   if (held.rowCount !== count)
     throw Error("Gesamtbudget für alle geplanten Agenten reicht nicht aus");
@@ -101,6 +119,7 @@ export async function debitDelegationHold(
   )
     throw Error("Ungültige Teilreservierung");
   const { pool } = await import("@workspace/db");
+  const plan = planCharge(true);
   const debit = await pool.query(
     `WITH charge AS (
        UPDATE lukas_delegation_holds h SET remaining_microusd=h.remaining_microusd-r.maximum_microusd
@@ -110,9 +129,16 @@ export async function debitDelegationHold(
          AND r.provider=$3 AND r.model=$4 AND r.max_output_tokens>=$5
          AND h.remaining_microusd>=r.maximum_microusd
        RETURNING h.account_id, r.maximum_microusd
-     ) INSERT INTO lukas_spend_attempts(account_id,provider,model,reserved_microusd)
-       SELECT account_id,$3,$4,maximum_microusd FROM charge`,
-    [slot.id, slot.account, route.provider, route.model, maxOutput],
+     ) INSERT INTO lukas_spend_attempts(account_id,provider,model,reserved_microusd${plan.column})
+       SELECT account_id,$3,$4,maximum_microusd${plan.charge} FROM charge`,
+    [
+      slot.id,
+      slot.account,
+      route.provider,
+      route.model,
+      maxOutput,
+      ...plan.params,
+    ],
   );
   if (debit.rowCount !== 1)
     throw Error("Modellaufruf ohne ausreichendes Teilbudget gesperrt");

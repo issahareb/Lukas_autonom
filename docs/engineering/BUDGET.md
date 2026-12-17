@@ -56,3 +56,7 @@ direct helpers and all three stages of every repair before any helper starts.
 A rejected action leaves its unused slots available after the batch drains.
 Custom helpers cannot invoke delegation or discovery wrappers, including
 through a tool list stored before this restriction was introduced.
+
+## Reviewed goals
+
+See [GOAL-PLANNER.md](GOAL-PLANNER.md) for the opt-in task and project ceilings, prerequisite evidence and deployment boundaries.
