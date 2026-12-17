@@ -45,13 +45,9 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   // steht. Er laeuft in einem eigenen Container ohne Zugriff auf den Host.
   browse_page: "R0",
 
-  /*
-   * Eine Seite BEDIENEN ist kein Lesen mehr: es klickt, tippt und sendet ab —
-   * in einer angemeldeten Sitzung. R1, damit Lukas arbeiten kann, ohne fuer
-   * jeden Klick zu fragen; die Sitzung selbst ist die Grenze, und sie entsteht
-   * nur mit Zugangsdaten, die Betreiber hinterlegt hat.
-   */
-  browser_do: "R1",
+  // Persistent sessions can submit forms, attach files or change an account.
+  // Approve one exact plan. Public read-only browsing uses browse_page.
+  browser_do: "R3",
   web_search: "R0",
   get_trading_stats: "R0",
   get_moltbook_activity: "R0",
@@ -587,6 +583,7 @@ function preview(tool: string, input: Record<string, unknown>): string {
   }
 
   const text = JSON.stringify(input, null, 2);
+  if (tool === "browser_do") return text;
   return text.length > 2000 ? text.slice(0, 2000) + "\n… (gekürzt)" : text;
 }
 
@@ -609,7 +606,11 @@ export async function checkPolicy(
   const tier = escalate(riskFor(tool, input, conversationId ?? null), tool, input);
   if (!needsApproval(tier)) return { allow: true };
 
-  const hash = hashArguments(tool, input);
+  // Do not reuse the same browser plan across conversations or redeem
+  // a prior, broader approval after the policy change.
+  const hash = tool === "browser_do"
+    ? hashArguments(tool, { conversationId: conversationId ?? null, plan: input })
+    : hashArguments(tool, input);
   const now = new Date();
 
   /*

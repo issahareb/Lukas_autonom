@@ -113,7 +113,7 @@ hergibt (und umgekehrt).
 | Aktion | Stufe | Allein? | Freigabe nötig | Was es technisch verhindert |
 |---|---|---|---|---|
 | Gedächtnis durchsuchen, Web-Suche, Seiten lesen | R0 | ✅ | — | — (Protokoll) |
-| Eine Seite **bedienen** (`browser_do`) | R1 | ✅ | — | Nur Sitzungen mit von Anna hinterlegten Zugangsdaten; Lukas kennt die Werte nie |
+| Eine Seite **bedienen** (`browser_do`) | R3 | ❌ | Einmalig im Dashboard | Genaue Schrittfolge, Sitzung und Gespräch. Zum öffentlichen Lesen dient `browse_page`. |
 | Ins eigene Gedächtnis / Ziele / Tagebuch schreiben | R1 | ✅ | — | umkehrbar, alles in einer eigenen Datenbank |
 | Befehl in der **Container-Sandbox** | R1 | ✅ | — | Container ohne Produktions-Secrets, per `reset_sandbox` wegwerfbar |
 | Subagent fragen / einstellen | R1 | ✅ | — | Subagenten haben nur lesende Werkzeuge, jedes einzeln durchs Gate |

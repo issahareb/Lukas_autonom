@@ -357,6 +357,20 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
    * laufen, sondern nur über den Klick im Dashboard, wo der genaue Befehl vor
    * Augen steht.
    */
+  const plan = { sitzung: "portal", schritte: [{art:"klicke",wahl:"Absenden"}] };
+  globalThis.__zeilen = [];
+  pruefe("browser: one approval per plan", (await checkPolicy("browser_do",plan,1)).allow,false);
+  const grant = globalThis.__zeilen[0];
+  pruefe("browser: individual approval",grant.riskTier,"R3");
+  grant.expiresAt = gueltigBis();
+  pruefe("browser: no chat shortcut", (await checkPolicy("browser_do",plan,1,"Ja, mach")).allow,false);
+  grant.status="allowed";
+  pruefe("browser: different conversation", (await checkPolicy("browser_do",plan,2)).allow,false);
+  pruefe("browser: different session", (await checkPolicy("browser_do",{...plan,sitzung:"other"},1)).allow,false);
+  pruefe("browser: changed plan", (await checkPolicy("browser_do",{...plan,schritte:[{art:"taste",taste:"Enter"}]},1)).allow,false);
+  pruefe("browser: approved plan", (await checkPolicy("browser_do",plan,1)).allow,true);
+  pruefe("browser: cannot replay", (await checkPolicy("browser_do",plan,1)).allow,false);
+
   process.env.LUKAS_HOST_APPROVAL = "true";
   const befehl = { command: "rm -rf /var/www" };
   globalThis.__zeilen = [];

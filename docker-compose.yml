@@ -26,6 +26,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://lukas:${POSTGRES_PASSWORD:-lukas}@datenbank:5432/lukas
+      LUKAS_HOST_APPROVAL: ${LUKAS_HOST_APPROVAL:-true}
       LUKAS_API_TOKEN: ${LUKAS_API_TOKEN:-}
       LUKAS_TRESOR_SCHLUESSEL: ${LUKAS_TRESOR_SCHLUESSEL:-}
       LUKAS_PUBLIC_URL: ${LUKAS_PUBLIC_URL:-}

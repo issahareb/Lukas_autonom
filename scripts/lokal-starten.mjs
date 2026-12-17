@@ -49,6 +49,7 @@ if (!env.DATABASE_URL) {
   const { startePglite } = await import("../lib/db/pglite.mjs");
   const ordner = resolve(env.LUKAS_DATENORDNER || join(WURZEL, ".lukas-daten", "postgres"));
   process.umask(0o077);
+  env.LUKAS_HOST_APPROVAL ||= "true";
   env.PORT ||= "5000";
   env.NODE_ENV = "production";
   env.LUKAS_DATEN_DIR ||= ordner + ".zugang";
