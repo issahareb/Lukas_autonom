@@ -65,7 +65,10 @@ export function seltenheit(query: string, texte: readonly string[]): (wort: stri
     for (const w of words) if (wortTreffer(w, tokens, formen) > 0) df.set(w, df.get(w)! + 1);
   }
   const n = texte.length;
-  return (w: string) => (df.has(w) ? Math.log((n + 1) / (df.get(w)! + 1)) + 1 : 1);
+  // Ein Wort, das in keinem Kandidaten steht, unterscheidet nichts: neutral (1).
+  // Mit Hoechstgewicht blaehte es nur den Nenner auf und drueckte bei wenigen
+  // Notizen einen richtigen Treffer unter die Schwelle.
+  return (w: string) => (df.get(w) ? Math.log((n + 1) / (df.get(w)! + 1)) + 1 : 1);
 }
 
 export function lexicalRelevance(query: string, text: string, projekteImText: Identitaeten = () => [], gewichtung?: (wort: string) => number): number {

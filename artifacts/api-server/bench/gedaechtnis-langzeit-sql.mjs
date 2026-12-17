@@ -318,7 +318,7 @@ try {
   min("A Extraktion", aTreffer, Number(process.env.LANGZEIT_MIN_A ?? 11));
   min("B Update", bTreffer, Number(process.env.LANGZEIT_MIN_B ?? 6));
   min("C neue Version oben", cNeuOben, Number(process.env.LANGZEIT_MIN_C ?? 5));
-  min("D Notizen", dTeile, Number(process.env.LANGZEIT_MIN_D ?? 9));
+  min("D Notizen", dTeile, Number(process.env.LANGZEIT_MIN_D ?? 10));
   assert.ok(ergebnis.G_latenzMs.p95 <= Number(process.env.LANGZEIT_MAX_P95_MS ?? 3000), `Suche zu langsam: p95 ${ergebnis.G_latenzMs.p95} ms`);
   console.log(`PASS Langzeitgedächtnis (${gesamt} Erinnerungen, 1 Jahr): A ${ergebnis.A_extraktionAlt}, B ${ergebnis.B_updateVersioniert} ohne Leck, C ${ergebnis.C_updateVergessen_neueOben}, D ${ergebnis.D_aggregation_notizen}, E ${ergebnis.E_zeitbezug_monatImText}+${ergebnis.E_zeitbezug_nurDatum}, F ${ergebnis.F_enthaltung}, p95 ${ergebnis.G_latenzMs.p95} ms`);
 } catch (e) {
