@@ -512,13 +512,13 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
 
       schleife.verbucht(result.usage);
       if (result.toolCalls.length === 0) {
+        const unbelegt = belegGeprueft ? [] : unbelegteErfolge(result.content, ausgaenge);
         unterbrochen = gestoppteAntwort(result);
         if (unterbrochen) {
           workProgressStatus("interrupted");
           break;
         }
         if (!result.content?.trim()) break;
-        const unbelegt = belegGeprueft ? [] : unbelegteErfolge(result.content, ausgaenge);
         if (unbelegt.length && schleife.darfWeiter() && !gestoppt()) {
           // One correction round. Validate the final wording again before sending.
           belegGeprueft = true;
