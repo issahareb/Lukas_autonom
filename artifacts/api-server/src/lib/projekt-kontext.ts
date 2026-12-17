@@ -1,9 +1,36 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { projekteImText, projektKontext } from "./projekt-aliasse";
-import { boundedMemory, relevantEnough } from "./memory-relevance";
+import { boundedMemory, grundform, queryWords, relevantEnough } from "./memory-relevance";
 
 type Treffer = { kind: string; id: number; text: string; observedAt?: Date };
+const generic = new Set(["angabe", "angaben", "herr", "herrn", "frau", "wann", "womit", "worauf", "woran", "wieviel", "name", "namen"]);
+const partial = "[Teiltreffer im Wortlaut. Prüfe, ob die Quelle genau die gesuchte Angabe für diese Person oder Sache belegt. Fehlende Fakten offenlassen.]";
+
+/** A related record may match the subject but answer a different question.
+ * Never hide relevant context or claim an answer is unknown solely because
+ * of spelling. Synonyms and multi-source answers remain possible. */
+function needsCaution(question: string, hits: Treffer[]) {
+  if (!hits.length || !question.includes("?") || /\b(?:und|oder|vergleiche)\b/i.test(question)) return false;
+  const normalized = question.normalize("NFC");
+  // List questions explicitly ask for an aggregate across records. A
+  // single note is not expected to repeat the requested category name.
+  if (/^welche(?:n|r)?\s+\p{L}+(?:en|er|e)\s+(?:haben|hatten|sind|waren|wollen|können|gab es)\b/iu.test(normalized.trim())) return false;
+  const meaningful = new Set(queryWords(normalized).filter(w => !generic.has(w)));
+  const nouns = [...new Set((normalized.match(/(?<![\p{L}\p{N}])\p{Lu}\p{L}{2,}/gu) ?? [])
+    .map(w => w.toLocaleLowerCase("de")).filter(w => meaningful.has(w)))];
+  if (nouns.length < 2 || nouns.length > 5) return false;
+  return !hits.some(hit => {
+    const body = hit.text.replace(/^\[[^\]]*\]\s*/,"").slice(0,1400);
+    const words = body.normalize("NFC").toLocaleLowerCase("de").match(/[\p{L}\p{N}]+/gu) ?? [];
+    const forms = new Set(words.flatMap(w => [w, grundform(w)]));
+    return nouns.every(noun => {
+      const root = grundform(noun);
+      return forms.has(noun) || forms.has(root) || forms.has(noun + "s") ||
+        (root.length >= 4 && words.some(w => w.endsWith(root) || (root.length >= 5 && w.startsWith(root))));
+    });
+  });
+}
 type Bereich = "Zustand" | "Aufgaben und Blocker" | "Technik und Artefakte" | "Entscheidungen" | "Weitere Quellen";
 const REIHENFOLGE: Bereich[] = ["Zustand", "Aufgaben und Blocker", "Technik und Artefakte", "Entscheidungen", "Weitere Quellen"];
 function bereich(text: string): Bereich {
@@ -18,7 +45,12 @@ function bereich(text: string): Bereich {
  * no inferred completion, and no traversal through an owner's other projects. */
 export function projektGedachtnis(query: string, hits: Treffer[], maxChars = 6000): string {
   const projects = projekteImText(query);
-  if (!projects.length) return boundedMemory(hits, maxChars);
+  if (!projects.length) {
+    const packed = boundedMemory(hits, maxChars);
+    if (packed && packed.length + partial.length + 1 <= maxChars && needsCaution(query, hits))
+      return partial + "\n" + packed;
+    return packed;
+  }
   const ids = new Set(projects.map(p => p.id));
   const matching = hits.filter(h => projekteImText(h.text).some(p => ids.has(p.id)));
   const priority = bereich(query);

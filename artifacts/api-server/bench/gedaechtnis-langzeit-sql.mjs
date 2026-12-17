@@ -183,7 +183,7 @@ try {
 
   const out = join(dir, "m.mjs");
   await build({
-    stdin: { contents: "export {searchMemory} from './artifacts/api-server/src/lib/memory-retrieval';export {pool} from '@workspace/db';", resolveDir: process.cwd() },
+    stdin: { contents: "export {searchMemory} from './artifacts/api-server/src/lib/memory-retrieval';export {projektGedachtnis} from './artifacts/api-server/src/lib/projekt-kontext';export {pool} from '@workspace/db';", resolveDir: process.cwd() },
     outfile: out, bundle: true, platform: "node", format: "esm", packages: "external", logLevel: "silent",
     plugins: [{ name: "workspace", setup(b) {
       b.onResolve({ filter: /^@workspace\/db$/ }, () => ({ path: join(process.cwd(), "lib/db/src/index.ts") }));
@@ -233,10 +233,15 @@ try {
   const aufbauMs = Date.now() - start;
 
   const dauer = [];
+  const contextSignals = {known: [], unknown: []};
   const suche = async (frage) => {
     const t = performance.now();
-    const hits = (await m.searchMemory(frage, 8)).filter((h) => h.kind === "memory");
+    const raw = await m.searchMemory(frage, 8);
+    const hits = raw.filter((h) => h.kind === "memory");
     dauer.push(performance.now() - t);
+    const rendered = m.projektGedachtnis(frage, raw);
+    const label = !rendered ? "empty" : rendered.startsWith("[Teiltreffer") ? "partial" : "no-caution";
+    contextSignals[F.includes(frage) ? "unknown" : "known"].push({frage, label});
     return hits.map((h) => h.id);
   };
   const rang = (ids, ziel) => ids.indexOf(ziel);
@@ -307,6 +312,7 @@ try {
     E_zeitbezug_nurDatum: `${eErg.slice(2).filter(Boolean).length}/2`,
     F_enthaltung: `${fSauber}/${F.length}`,
     F_retrieval: {empty: fEmpty, noiseFirst: fNoiseFirst, coreFirst: fCoreFirst, unknownQueries},
+    F_contextSignals: contextSignals,
     G_latenzMs: { p50: p(0.5), p95: p(0.95), max: Math.round(sortiert.at(-1)) },
     nichtGeschafft: fehl,
   };

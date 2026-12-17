@@ -57,7 +57,7 @@ await build({
   ],
 });
 
-const { entitaetskandidaten, laufeGraph, normEntitaet, graphKontext } = await import(out);
+const { entitaetskandidaten, laufeGraph, normEntitaet, graphKontext, verifiedNeighbour } = await import(out);
 
 let fehler = 0;
 const pruefe = (bedingung, text) => {
@@ -128,6 +128,19 @@ pruefe(graphKontext(beschreibung.kanten.find(k => k.claim.id === 302), beschreib
   "Klassifikation des Nachbarn behält die echte Verbindung zum Projekt");
 pruefe(graphKontext(beschreibung.kanten[0], beschreibung) === undefined,
   "Direkte Treffer brauchen keinen indirekten Kontext");
+
+const chain = (status, value, extra = {}) => {
+  const graph = laufeGraph(["stern"], [
+    claim(880,"stern","kunde","krone",{status}),
+    claim(881,"krone","typ",value,{status:"verified",...extra}),
+  ]);
+  return verifiedNeighbour(graph.kanten[0], graph);
+};
+pruefe(chain("verified","Bäckerei")?.claim.id === 881,"Verifizierte Verbindung trägt die Quelle des Nachbarn");
+pruefe(!chain("retracted","Bäckerei"),"Zurückgezogene Kante erweitert keinen Treffer");
+pruefe(!chain("verified","MarktBB Köln"),"Andere Projektidentität wird nicht als Klassifikation übernommen");
+pruefe(!chain("verified","Bäckerei",{sourceType:"moltbook"}),"Fremde Quelle wird nicht zum verifizierten Merkmal");
+pruefe(!chain("verified","Bäckerei",{confidence:0.1}),"Niedriges Vertrauen bleibt getrennt");
 pruefe(
   JSON.stringify(ids2) === JSON.stringify([1, 2, 3]),
   `Schritt 2 muss ueber anna auch dessen Aussage holen, aber nicht weiter, war: ${JSON.stringify(ids2)}`,

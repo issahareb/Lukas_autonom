@@ -209,10 +209,32 @@ export async function einstiegsknoten(frage: string): Promise<string[]> {
 
 export type GraphTreffer = { text: string; score: number; claimId: number; kontext?: string; observedAt?: Date };
 
+const descriptive = new Set(["ist", "branche", "typ", "kategorie"]);
+
+/** Attach one verified description to a verified, outgoing relation. Keep
+ * both sources explicit and do not promote alternatives or sibling projects.
+ * The graph walk is bounded. At its limit we cannot exclude competing edges. */
+export function verifiedNeighbour(edge: GraphKante, graph: Nachbarschaft): GraphKante | undefined {
+  if (edge.schritt !== 1 || edge.claim.status !== "verified" || edge.claim.confidence < 0.7 ||
+      edge.claim.value.length > 120 || edge.claim.sourceType === "moltbook" ||
+      !graph.einstieg.includes(edge.von) || graph.einstieg.includes(edge.nach) ||
+      !edge.nach || graph.kanten.length >= 24) return;
+  const attributes = graph.kanten.filter(k =>
+    k.schritt === 2 && k.von === edge.nach && descriptive.has(k.praedikat));
+  if (attributes.length !== 1) return;
+  const attribute = attributes[0]!;
+  if (attribute.claim.status !== "verified" || attribute.claim.confidence < 0.7 ||
+      attribute.claim.sourceType === "moltbook" || attribute.claim.subject.length > 120 ||
+      attribute.claim.value.length > 120 || /[\r\n]/.test(attribute.claim.value) ||
+      projekteImText(attribute.claim.value).length ||
+      attribute.nach === edge.von || attribute.nach === edge.nach || !attribute.nach) return;
+  return attribute;
+}
+
 /** Keep a neighbour's descriptive attributes with their actual connecting
  * claim. Following an owner's other projects is not descriptive context. */
 export function graphKontext(kante: GraphKante, nachbarschaft: Nachbarschaft): string | undefined {
-  if (kante.schritt !== 2 || !["ist", "branche", "typ", "kategorie"].includes(kante.praedikat)) return;
+  if (kante.schritt !== 2 || !descriptive.has(kante.praedikat)) return;
   const verbindung = nachbarschaft.kanten.find(k => k.schritt === 1 &&
     (k.von === kante.von || k.nach === kante.von));
   if (!verbindung) return;
@@ -246,8 +268,11 @@ export async function graphTreffer(
     const alle = [...runde1, ...runde2];
     const nachbarschaft = laufeGraph(einstieg, alle, 2, 24);
 
+    const attached = new Set<number>();
     const treffer: GraphTreffer[] = nachbarschaft.kanten.map((k) => {
       const c = k.claim;
+      const info = runde1.length < 60 && runde2.length < 40 ? verifiedNeighbour(k, nachbarschaft)?.claim : undefined;
+      if (info) attached.add(info.id);
       const richtung = k.schritt === 1 ? "" : ` (über ${k.von})`;
       const status =
         c.status === "verified" ? "verifiziert"
@@ -258,7 +283,9 @@ export async function graphTreffer(
       return {
         claimId: c.id,
         observedAt: c.observedAt,
-        kontext: graphKontext(k, nachbarschaft),
+        kontext: info
+          ? `[Quelle #${info.id}, ${info.observedAt.toISOString()}] ${info.subject.replace(/_/g," ")} → ${info.predicate}: ${JSON.stringify(info.value)} (verifiziert, Vertrauen ${(info.confidence * 100).toFixed(0)}%)`
+          : graphKontext(k, nachbarschaft),
         text:
           `[Graph${richtung}] ${c.subject.replace(/_/g, " ")} → ` +
           `${c.predicate.replace(/_/g, " ")}: "${c.value}" ` +
@@ -274,7 +301,7 @@ export async function graphTreffer(
       "Graph-Retrieval",
     );
     return {
-      treffer: treffer.slice(0, grenze),
+      treffer: treffer.filter(t => !attached.has(t.claimId)).slice(0, grenze),
       einstieg,
       knoten: nachbarschaft.knoten,
       episodenIds: nachbarschaft.episodenIds,

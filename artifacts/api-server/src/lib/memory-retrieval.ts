@@ -22,7 +22,7 @@ import { desc, eq, isNull, ilike, or, inArray } from "drizzle-orm";
 import { formatClaim } from "./memory-writer";
 import { graphTreffer, erinnerungenZuKnoten, episodenZuIds } from "./memory-graph";
 import { logger } from "./logger";
-import { identityConstraint, memoryWeight } from "./memory-evidence";
+import { actionInCompound, identityConstraint, memoryWeight } from "./memory-evidence";
 import { betreiberName } from "./betreiber";
 
 /*
@@ -348,13 +348,28 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     if (matched.size >= 2) distinctStrong.add(m.content.normalize("NFC").toLowerCase());
     if (distinctStrong.size > 1) break;
   }
+  // Count recognized inflections before estimating document frequencies.
+  // Otherwise the verb looks absent and loses to an incidental noun.
+  // Use these extra terms solely for ranking, never source text or freshness.
+  const action = actionInCompound(q);
+  let ranking = lexical;
+  if (action) {
+    const expanded = memories.map(m => {
+      const verb = !FREMDE_HERKUNFT.has(m.category) && m.category !== "conversation" && action(m.content);
+      return verb ? m.content + " " + verb : m.content;
+    });
+    const weights = seltenheit(q, expanded);
+    ranking = new Map(memories.map((m, i) => [m.id,
+      Math.max(lexical.get(m.id)!, lexicalRelevance(q, expanded[i]!, weights))]));
+  }
   const lexikalisch = (await sucheFreigegeben(async () => memories,
-    m => lexical.get(m.id)!, 40)).map(m => m.id);
+    m => ranking.get(m.id)!, 40)).map(m => m.id);
   const fusion = rrfNormiert([volltext.memories, semantisch, lexikalisch]);
   const imClaimVolltext = new Set(volltext.claims);
 
   for (const m of memories) {
-    let rel = queryVec && m.embedding ? relevance(m.content, m.embedding) : lexical.get(m.id)!;
+    let rel = ranking.get(m.id)!;
+    if (queryVec && m.embedding) rel = Math.max(rel, relevance(m.content, m.embedding));
     const complete = distinctStrong.size === 1 && lexical.get(m.id)! >= 0.95 &&
       m.category !== "conversation" && !FREMDE_HERKUNFT.has(m.category) &&
       distinctStrong.has(m.content.normalize("NFC").toLowerCase()) && lexicalRelevance(q, m.content) >= 0.95;

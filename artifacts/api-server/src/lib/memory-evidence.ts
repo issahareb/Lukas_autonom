@@ -4,7 +4,7 @@
 // Keep entity constraints separate from semantic ranking. The suffix of a
 // reference and the spelling of a surname can identify a different customer.
 // This narrows a retrieval result, and does not replace access checks.
-const tokens = (s: string) =>
+const tokens = (s: string): string[] =>
   s
     .normalize("NFC")
     .replaceAll("'", "’")
@@ -57,4 +57,29 @@ export function memoryWeight(
   const recency = Math.exp(-Math.max(0, days) / 30);
   const age = Math.max(fullEvidence ? 0.68 : 0.3, recency);
   return age * (sparse ? 0.1 : 1);
+}
+
+// A small, deliberately bounded German inflection rule for compound nouns.
+// Strong verbs alternate vowels in the present tense. Global umlaut removal
+// would also merge people's names and weak verbs with unrelated nouns.
+const strong = new Set([
+  "blas", "brat", "fall", "fang", "fahr", "grab", "halt", "lauf",
+  "schlaf", "schlag", "stoß", "trag", "wachs", "wasch",
+]);
+
+/** Return an extra search term only in ranking, never in the quoted source.
+ * An explicitly named subject must already match as an independent token. */
+export function actionInCompound(question: string) {
+  const match = /^(?:[Ww]o(?:mit|hin)?|[Ww]ie)\s+([a-zäöüß]{4,}t)\s+(\p{Lu}[\p{L}’-]{2,})(?=$|[\s?,.!])/u.exec(question.normalize("NFC").trim());
+  if (!match) return;
+  const verb = match[1]!;
+  const stem = verb.slice(0, -1).replace("ä", "a").replace("ö", "o");
+  if (!strong.has(stem)) return;
+  const subject = match[2]!.toLocaleLowerCase("de");
+  return (source: string) => {
+    const parts = tokens(source);
+    return parts.includes(subject) && !parts.includes(verb) &&
+      parts.some(t => t !== subject && t.startsWith(stem) && t.length >= stem.length + 3)
+      ? verb : undefined;
+  };
 }
