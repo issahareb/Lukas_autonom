@@ -19,7 +19,18 @@ const sets = {
 };
 
 export async function evaluateCases(client, search, split) {
-  const set = sets[split];
+  if (split === "scale") {
+    // Twelve months of distractions, near names, two languages, replaced and physically deleted facts.
+    await client.query(`INSERT INTO lukas_memories(content,category,importance,created_at)
+      SELECT (CASE WHEN n%2=0 THEN 'Vorgang ' ELSE 'Project ' END) || (n+30000) ||
+        ' · ' || (ARRAY['Amethyste','Jasmine','Raben','Orgelbau','Küsten'])[1+n%5] ||
+        (CASE WHEN n%2=0 THEN ' · maintenance window' ELSE ' · Zahlungsziel' END),
+        'business', 5, now()- (n%365)*interval '1 day' FROM generate_series(1,20000) n`);
+    const {rows:[deleted]} = await client.query("INSERT INTO lukas_memories(content,category,importance) VALUES ('Silberzeder Kobaltanker','business',8) RETURNING id");
+    await client.query("DELETE FROM lukas_memories WHERE id=$1", [deleted.id]);
+    assert.ok(!(await search("Silberzeder Kobaltanker", 8)).some(hit => hit.kind==="memory" && hit.id===deleted.id));
+  }
+  const set = sets[split === "scale" ? "validation" : split];
   assert.ok(set, "Unknown memory split");
   const cases = [];
   const expired = new Set();

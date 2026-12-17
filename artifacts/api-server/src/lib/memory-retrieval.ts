@@ -176,8 +176,15 @@ async function memoryCandidates(query: string) {
    */
   const { rows } = await pool.query<{ id: number }>(
     `SELECT DISTINCT t.id FROM unnest($1::text[]) AS w(wort)
-     CROSS JOIN LATERAL (SELECT id FROM lukas_memories WHERE content ILIKE '%' || w.wort || '%'
-       ORDER BY importance DESC, created_at DESC LIMIT $2) t`,
+     CROSS JOIN LATERAL (
+       -- Repeated status lines must not exhaust the candidate budget.
+       SELECT id FROM (
+         SELECT DISTINCT ON (category, content) id, importance, created_at
+         FROM lukas_memories
+         WHERE gueltig_bis IS NULL AND content ILIKE '%' || w.wort || '%'
+         ORDER BY category, content, importance DESC, created_at DESC, id DESC
+       ) AS unique_notes
+       ORDER BY importance DESC, created_at DESC, id DESC LIMIT $2) t`,
     [terms.map((t) => t.replace(/[\\%_]/g, "\\$&")), Math.max(25, Math.floor(150 / terms.length))]);
   if (!rows.length) return [];
   return db.select().from(memoriesTable).where(inArray(memoriesTable.id, rows.map((r) => r.id)));
@@ -243,7 +250,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   const budget = gezielt ? ENG : BREIT;
 
   const [neuesteMemories, neuesteClaims, episodes, archive, graphMemories, graphEpisoden, stichwortMemories, volltext] = await Promise.all([
-    db.select().from(memoriesTable).orderBy(desc(memoriesTable.createdAt)).limit(budget.memories),
+    db.select().from(memoriesTable).where(isNull(memoriesTable.gueltigBis)).orderBy(desc(memoriesTable.createdAt)).limit(budget.memories),
     db.select().from(claimsTable).orderBy(desc(claimsTable.observedAt)).limit(budget.claims),
     db.select().from(episodesTable).orderBy(desc(episodesTable.startedAt)).limit(budget.episodes),
     archiveCandidates(q),

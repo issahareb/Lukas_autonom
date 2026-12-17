@@ -40,6 +40,7 @@ const hier = dirname(fileURLToPath(import.meta.url));
 const adminUrl = process.env.ADMIN_DATABASE_URL;
 if (!adminUrl) throw new Error("ADMIN_DATABASE_URL for disposable PostgreSQL required");
 const RAUSCHEN = Number(process.env.LANGZEIT_RAUSCHEN ?? 2900);
+assert.ok(Number.isSafeInteger(RAUSCHEN) && RAUSCHEN >= 0, "Invalid noise count");
 
 /* ── Deterministischer Zufall ─────────────────────────────────────────── */
 let saat = 20261217;
@@ -305,7 +306,7 @@ try {
   if (debug) for (const frage of [...A_FRAGEN.map(([f]) => f).filter((f) => fehl.A?.includes(f)), ...D.map(([f]) => f).filter((f) => fehl.D?.some((x) => x.startsWith(f))), ...(fehl.C ?? [])])
     console.log("FEHLT:", frage, "→", (await m.searchMemory(frage, 8)).map((h) => `${h.score.toFixed(3)} ${h.text.slice(0, 60)}`));
   await mkdir(join(hier, "results"), { recursive: true });
-  await writeFile(join(hier, "results", "gedaechtnis-langzeit.json"), JSON.stringify(ergebnis, null, 2) + "\n");
+  await writeFile(join(hier, "results", RAUSCHEN === 2900 ? "gedaechtnis-langzeit.json" : `gedaechtnis-langzeit-${gesamt}.json`), JSON.stringify(ergebnis, null, 2) + "\n");
   console.log(JSON.stringify(ergebnis, null, 2));
 
   // Harte Regel.
