@@ -22,7 +22,7 @@ function needsCaution(question: string, hits: Treffer[]) {
   if (nouns.length < 2 || nouns.length > 5) return false;
   return !hits.some(hit => {
     const body = hit.text.replace(/^\[[^\]]*\]\s*/,"").slice(0,1400);
-    const words = body.normalize("NFC").toLocaleLowerCase("de").match(/[\p{L}\p{N}]+/gu) ?? [];
+    const words: string[] = body.normalize("NFC").toLocaleLowerCase("de").match(/[\p{L}\p{N}]+/gu) ?? [];
     const forms = new Set(words.flatMap(w => [w, grundform(w)]));
     return nouns.every(noun => {
       const root = grundform(noun);
