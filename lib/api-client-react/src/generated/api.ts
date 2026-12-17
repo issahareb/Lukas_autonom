@@ -1723,7 +1723,7 @@ export const getUpdateLukasBetriebUrl = () => {
 }
 
 /**
- * @summary Betriebseinstellungen speichern (herzschlagMin 0 = aus, 10–1440; ruhetaktMin 0 = nur bei Anlass; premiumErlaubt)
+ * @summary Betriebseinstellungen speichern (herzschlagMin 0 = aus, 10–1440; ruhetaktMin 0 = nur bei Anlass; premiumErlaubt; anbieterWechselErlaubt)
  */
 export const updateLukasBetrieb = async (updateLukasBetriebBody: UpdateLukasBetriebBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -1789,7 +1789,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateLukasBetriebMutationVariables = {data: BodyType<UpdateLukasBetriebBody>}
 
     /**
- * @summary Betriebseinstellungen speichern (herzschlagMin 0 = aus, 10–1440; ruhetaktMin 0 = nur bei Anlass; premiumErlaubt)
+ * @summary Betriebseinstellungen speichern (herzschlagMin 0 = aus, 10–1440; ruhetaktMin 0 = nur bei Anlass; premiumErlaubt; anbieterWechselErlaubt)
  */
 export const useUpdateLukasBetrieb = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateLukasBetrieb>>, TError,UpdateLukasBetriebMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

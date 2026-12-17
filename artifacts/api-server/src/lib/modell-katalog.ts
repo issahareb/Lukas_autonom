@@ -18,8 +18,11 @@ import {
 } from "./ai/model-router";
 import { modellWahlJetzt, type ModellWahl, type WahlPlatz } from "../../../../lib/lukas-core/src/modell/modellwahl";
 import { automatischeWahl, setzeAutoWahl, autoWahlJetzt, type AutoWahl } from "../../../../lib/lukas-core/src/modell/auto-wahl";
-import { premiumKandidaten, setzePremiumKandidaten } from "../../../../lib/lukas-core/src/modell/eskalation";
+import { premiumKandidaten, setzePremiumKandidaten, beiModellWechsel } from "../../../../lib/lukas-core/src/modell/eskalation";
 import { logger } from "./logger";
+
+// Jeder Modellwechsel durch die Premium-Eskalation steht auch im Server-Log.
+beiModellWechsel((w) => logger.info({ modellWechsel: w }, "Modellwechsel durch Eskalation"));
 
 export type KatalogModell = { id: string; name: string };
 export type KatalogAnbieter = {

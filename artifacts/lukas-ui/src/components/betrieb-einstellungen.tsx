@@ -17,10 +17,12 @@ import { useSprache } from "@/lib/i18n";
  * wartet, bis er trotzdem weiterarbeitet.
  */
 export type BetriebAntwort = {
-  betrieb: { herzschlagMin: number; ruhetaktMin: number; premiumErlaubt: boolean };
+  betrieb: { herzschlagMin: number; ruhetaktMin: number; premiumErlaubt: boolean; anbieterWechselErlaubt?: boolean };
   herzschlag: { minuten: number; quelle: "variable" | "dashboard" };
   ruhetakt: { minuten: number; quelle: "variable" | "dashboard" };
   premiumKandidaten: Record<string, string>;
+  /** Letzte Modellwechsel durch die Eskalation, neueste zuerst. */
+  modellWechsel?: Array<{ zeit: string; von: string; nach: string; grund: string; anbieterGewechselt: boolean }>;
   naechsterHerzschlag?: string | null;
   letzterLauf?: string | null;
 };
@@ -94,7 +96,9 @@ export function PremiumSchalter() {
   const { t } = useSprache();
   const { daten, fehler, speichert, gespeichert, setze } = useBetrieb();
   const an = daten?.betrieb?.premiumErlaubt ?? false;
+  const fremdErlaubt = daten?.betrieb?.anbieterWechselErlaubt ?? false;
   const kandidaten = Object.values(daten?.premiumKandidaten ?? {});
+  const wechsel = daten?.modellWechsel ?? [];
   return (
     <div className="mt-5 border-t border-border/60 pt-4">
       <div className="flex items-start gap-3">
@@ -113,6 +117,35 @@ export function PremiumSchalter() {
               </motion.p>
             )}
           </AnimatePresence>
+          {an && (
+            <div className="mt-3 flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <label htmlFor="anbieter-schalter" className="text-sm font-medium">{t("Auch zu einem anderen Anbieter wechseln")}</label>
+                <p className="text-sm text-muted-foreground">
+                  {t("Aus: Lukas bleibt beim Anbieter des normalen Modells, deine Daten gehen an niemand Neues. Hat dieser Anbieter kein stärkeres Modell, wird nicht gewechselt.")}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Gespeichert sichtbar={gespeichert === "anbieter"} />
+                {speichert === "anbieter" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+                <Switch id="anbieter-schalter" checked={fremdErlaubt} disabled={!daten || speichert === "anbieter"}
+                  onCheckedChange={(v) => void setze("anbieter", { anbieterWechselErlaubt: v })} />
+              </div>
+            </div>
+          )}
+          {wechsel.length > 0 && (
+            <details className="mt-3 text-sm">
+              <summary className="cursor-pointer text-muted-foreground">{t("Letzte Modellwechsel ({anzahl})", { anzahl: String(wechsel.length) })}</summary>
+              <ul className="mt-2 space-y-1">
+                {wechsel.map((w) => (
+                  <li key={w.zeit + w.nach} className="tabular-nums">
+                    <span className="text-muted-foreground">{new Date(w.zeit).toLocaleString()}</span>{" "}
+                    {w.von} → {w.nach}{w.anbieterGewechselt ? ` (${t("anderer Anbieter")})` : ""} · {w.grund}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <Gespeichert sichtbar={gespeichert === "premium"} />

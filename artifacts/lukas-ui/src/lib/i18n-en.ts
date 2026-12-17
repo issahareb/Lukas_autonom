@@ -26,6 +26,11 @@ export const EN: Record<string, string> = {
   "Scheitert das normale Modell mehrmals, bleibt eine Antwort unfertig oder dauert eine Aufgabe sehr lange, wechselt Lukas für den Rest dieser Aufgabe auf das stärkste Modell. Premium-Modelle kosten ein Vielfaches.":
     "If the regular model fails repeatedly, leaves an answer unfinished or a task drags on, Lukas switches to the strongest model for the rest of that task. Premium models cost several times as much.",
   "Würde wechseln auf: {modelle}": "Would switch to: {modelle}",
+  "Auch zu einem anderen Anbieter wechseln": "Also switch to another provider",
+  "Aus: Lukas bleibt beim Anbieter des normalen Modells, deine Daten gehen an niemand Neues. Hat dieser Anbieter kein stärkeres Modell, wird nicht gewechselt.":
+    "Off: Lukas stays with the provider of the regular model, so your data goes to no one new. If that provider has no stronger model, nothing is switched.",
+  "Letzte Modellwechsel ({anzahl})": "Recent model switches ({anzahl})",
+  "anderer Anbieter": "other provider",
   "Noch kein Premium-Modell gefunden — die Modellliste wird beim nächsten Abruf geprüft.": "No premium model found yet — the model list is checked on the next refresh.",
   "Herzschlag": "Heartbeat",
   "Wie oft Lukas von sich aus nachsieht, ob es etwas zu tun gibt.": "How often Lukas checks on his own whether there is something to do.",

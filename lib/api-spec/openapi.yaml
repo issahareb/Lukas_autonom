@@ -316,19 +316,19 @@ paths:
       security:
         - LukasBearer: []
       responses:
-        "200": { description: 'betrieb { herzschlagMin, ruhetaktMin, premiumErlaubt }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, naechsterHerzschlag, letzterLauf' }
+        "200": { description: 'betrieb { herzschlagMin, ruhetaktMin, premiumErlaubt, anbieterWechselErlaubt }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, modellWechsel (letzte 20), naechsterHerzschlag, letzterLauf' }
         "401": { description: 'Anmeldung erforderlich' }
     put:
       operationId: updateLukasBetrieb
       tags: [lukas]
-      summary: Betriebseinstellungen speichern (herzschlagMin 0 = aus, 10–1440; ruhetaktMin 0 = nur bei Anlass; premiumErlaubt)
+      summary: Betriebseinstellungen speichern (herzschlagMin 0 = aus, 10–1440; ruhetaktMin 0 = nur bei Anlass; premiumErlaubt; anbieterWechselErlaubt)
       security:
         - LukasBearer: []
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, description: 'herzschlagMin?, ruhetaktMin?, premiumErlaubt?' }
+            schema: { type: object, description: 'herzschlagMin?, ruhetaktMin?, premiumErlaubt?, anbieterWechselErlaubt?' }
       responses:
         "200": { description: 'Gespeicherte Einstellung wie GET' }
         "400": { description: 'Ungültige Angabe' }

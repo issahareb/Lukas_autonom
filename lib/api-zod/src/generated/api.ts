@@ -196,11 +196,11 @@ export const GetLukasBetriebResponse = zod.unknown()
 
 
 /**
- * @summary Betriebseinstellungen speichern (herzschlagMin 0 = aus, 10–1440; ruhetaktMin 0 = nur bei Anlass; premiumErlaubt)
+ * @summary Betriebseinstellungen speichern (herzschlagMin 0 = aus, 10–1440; ruhetaktMin 0 = nur bei Anlass; premiumErlaubt; anbieterWechselErlaubt)
  */
 export const UpdateLukasBetriebBody = zod.looseObject({
 
-}).describe('herzschlagMin?, ruhetaktMin?, premiumErlaubt?')
+}).describe('herzschlagMin?, ruhetaktMin?, premiumErlaubt?, anbieterWechselErlaubt?')
 
 export const UpdateLukasBetriebResponse = zod.unknown()
 

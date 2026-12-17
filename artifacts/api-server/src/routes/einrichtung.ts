@@ -126,9 +126,11 @@ router.put("/lukas/betrieb", async (req, res) => {
     const roh = req.body ?? {};
     if (typeof roh !== "object" || Array.isArray(roh)) throw new Error("Erwartet ein Objekt");
     for (const k of Object.keys(roh)) {
-      if (!["herzschlagMin", "ruhetaktMin", "premiumErlaubt"].includes(k)) throw new Error(`Unbekannte Einstellung: ${k}`);
+      if (!["herzschlagMin", "ruhetaktMin", "premiumErlaubt", "anbieterWechselErlaubt"].includes(k)) throw new Error(`Unbekannte Einstellung: ${k}`);
     }
-    if ("premiumErlaubt" in roh && typeof roh.premiumErlaubt !== "boolean") throw new Error("premiumErlaubt muss true oder false sein");
+    for (const k of ["premiumErlaubt", "anbieterWechselErlaubt"] as const) {
+      if (k in roh && typeof roh[k] !== "boolean") throw new Error(`${k} muss true oder false sein`);
+    }
     for (const k of ["herzschlagMin", "ruhetaktMin"] as const) {
       if (k in roh && !(typeof roh[k] === "number" && Number.isFinite(roh[k]) && roh[k] >= 0)) throw new Error(`${k} muss eine Zahl ab 0 sein`);
     }

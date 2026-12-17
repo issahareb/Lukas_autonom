@@ -15,6 +15,10 @@
  * PREMIUM — darf Lukas bei schweren Aufgaben auf teure Modelle wechseln?
  * Standard aus (lib/lukas-core/src/modell/eskalation.ts).
  *
+ * ANBIETERWECHSEL — darf diese Eskalation zu einem ANDEREN verbundenen
+ * Anbieter gehen, wenn der eigene kein staerkeres Modell hat? Standard aus:
+ * Daten bleiben beim gewaehlten Anbieter.
+ *
  * Vorrang wie bei der Modellwahl: eine gesetzte Umgebungsvariable beim Hoster
  * (LUKAS_AUTONOMY_INTERVAL_MIN, LUKAS_AUTONOMY_MIN_PAUSE_MIN) gewinnt; das
  * Dashboard zeigt das an.
@@ -22,7 +26,7 @@
  * Ohne Datenbankzugriff (rein, fuer die Pruefskripte); gespeichert wird in
  * profil.ts (speichereBetrieb).
  */
-import { setzeEskalationErlaubt, premiumKandidatenJetzt } from "../../../../lib/lukas-core/src/modell/eskalation";
+import { setzeEskalationErlaubt, setzeAnbieterWechselErlaubt, premiumKandidatenJetzt, modellWechselProtokoll } from "../../../../lib/lukas-core/src/modell/eskalation";
 
 export type Betrieb = {
   /** Minuten zwischen zwei Herzschlaegen; 0 = Herzschlag aus. */
@@ -30,6 +34,8 @@ export type Betrieb = {
   /** Hoechstens so viele Minuten ohne Anlass; 0 = nur bei Anlass. */
   ruhetaktMin: number;
   premiumErlaubt: boolean;
+  /** Eskalation darf den Anbieter wechseln (Standard: nein). */
+  anbieterWechselErlaubt: boolean;
 };
 
 export const HERZSCHLAG_STANDARD = 270;
@@ -37,7 +43,7 @@ export const HERZSCHLAG_MIN = 10;
 export const HERZSCHLAG_MAX = 24 * 60;
 export const RUHETAKT_MAX = 7 * 24 * 60;
 
-const STANDARD: Betrieb = { herzschlagMin: HERZSCHLAG_STANDARD, ruhetaktMin: HERZSCHLAG_STANDARD, premiumErlaubt: false };
+const STANDARD: Betrieb = { herzschlagMin: HERZSCHLAG_STANDARD, ruhetaktMin: HERZSCHLAG_STANDARD, premiumErlaubt: false, anbieterWechselErlaubt: false };
 
 function ganz(wert: unknown): number | undefined {
   const n = typeof wert === "string" && wert.trim() ? Number(wert) : wert;
@@ -52,7 +58,8 @@ export function bereinigeBetrieb(roh: unknown, basis: Betrieb = STANDARD): Betri
   let ruhe = ganz(r.ruhetaktMin) ?? basis.ruhetaktMin;
   if (ruhe !== 0) ruhe = Math.min(RUHETAKT_MAX, Math.max(herz || HERZSCHLAG_MIN, ruhe));
   const premium = typeof r.premiumErlaubt === "boolean" ? r.premiumErlaubt : basis.premiumErlaubt;
-  return { herzschlagMin: herz, ruhetaktMin: ruhe, premiumErlaubt: premium };
+  const wechsel = typeof r.anbieterWechselErlaubt === "boolean" ? r.anbieterWechselErlaubt : basis.anbieterWechselErlaubt;
+  return { herzschlagMin: herz, ruhetaktMin: ruhe, premiumErlaubt: premium, anbieterWechselErlaubt: wechsel };
 }
 
 let aktuell: Betrieb = STANDARD;
@@ -62,6 +69,7 @@ export function setzeBetrieb(roh: unknown): void {
   const vorher = aktuell;
   aktuell = Object.freeze(bereinigeBetrieb(roh, STANDARD));
   setzeEskalationErlaubt(aktuell.premiumErlaubt);
+  setzeAnbieterWechselErlaubt(aktuell.anbieterWechselErlaubt);
   if (vorher.herzschlagMin !== aktuell.herzschlagMin || vorher.ruhetaktMin !== aktuell.ruhetaktMin) {
     for (const f of beobachter) f();
   }
@@ -112,6 +120,7 @@ export function betriebUebersicht() {
     herzschlag: herzschlag(),
     ruhetakt: ruhetakt(),
     premiumKandidaten: premiumKandidatenJetzt(),
+    modellWechsel: modellWechselProtokoll().slice(0, 20),
     naechsterHerzschlag: stand.naechster,
     letzterLauf: stand.letzter,
   };

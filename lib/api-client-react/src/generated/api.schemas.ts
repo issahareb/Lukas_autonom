@@ -767,7 +767,7 @@ export type ConnectLukasKiZugangBody = { [key: string]: unknown };
 export type LoginLukasOpenrouterBody = { [key: string]: unknown };
 
 /**
- * herzschlagMin?, ruhetaktMin?, premiumErlaubt?
+ * herzschlagMin?, ruhetaktMin?, premiumErlaubt?, anbieterWechselErlaubt?
  */
 export type UpdateLukasBetriebBody = { [key: string]: unknown };
 
