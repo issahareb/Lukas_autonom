@@ -140,7 +140,12 @@ jobs:
           node services/enterprise/identity.test.mjs
           node services/enterprise/sso-server.test.mjs
           # pg_dump muss zur Hauptversion des Servers (16) passen; der Runner bringt eine neuere mit.
-          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16; fi
+          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
+            # Ubuntu selbst führt nur die eigene Hauptversion; 16 kommt aus der offiziellen PGDG-Quelle.
+            sudo apt-get install -y -qq postgresql-common
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get install -y -qq postgresql-client-16
+          fi
           ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres ENTERPRISE_PG_BIN=/usr/lib/postgresql/16/bin node services/enterprise/backup.test.mjs
 
       - name: Telefon-Gedächtnis (echte PostgreSQL-Persistenz)
