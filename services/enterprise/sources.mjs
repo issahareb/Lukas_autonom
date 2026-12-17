@@ -33,7 +33,7 @@ export const AGENTS = Object.freeze({
   project: {
     title: "Projektmanagement",
     tool: "search_projects",
-    description: "Freigegebene ClickUp-Listen",
+    description: "Freigegebene ClickUp- oder SharePoint-Listen",
     instruction:
       "Analysiere die tatsächlichen Aufgaben, Status und Fristen. Ändere nie direkt etwas. Eine neue Aufgabe kannst du nur vorschlagen (propose_clickup_task); angelegt wird sie erst, wenn die Person sie unter Freigaben bestätigt. Behaupte nie, etwas angelegt zu haben.",
   },
@@ -72,15 +72,51 @@ const ids = (x) =>
     .map((x) => x.trim())
     .filter(Boolean);
 const text = (x, n = 1200) => String(x ?? "").slice(0, n);
+export function graphConfigured(env, kind) {
+  return !!(env.ENTERPRISE_GRAPH_CLIENT && env.ENTERPRISE_GRAPH_SECRET && env.ENTERPRISE_GRAPH_TENANT &&
+    (kind === "mail" ? env.ENTERPRISE_GRAPH_MAILBOX : env.ENTERPRISE_GRAPH_SITE && env.ENTERPRISE_GRAPH_LIST));
+}
+
+// The owner can bind a single mailbox and a dedicated SharePoint list. No
+// model-supplied path, filter, nextLink, header or identity goes to Graph.
+async function graphSource(env, kind, query) {
+  const guid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  const tenant = env.ENTERPRISE_GRAPH_TENANT;
+  const mail = kind === "mail";
+  const mailbox = env.ENTERPRISE_GRAPH_MAILBOX;
+  const site = env.ENTERPRISE_GRAPH_SITE;
+  const list = env.ENTERPRISE_GRAPH_LIST;
+  const [host, collection, web, ...extra] = (site || "").split(",");
+  if (!guid.test(tenant) || !guid.test(env.ENTERPRISE_GRAPH_CLIENT) ||
+      (mail ? !guid.test(mailbox) : (!guid.test(list) || !/^[a-z0-9-]+\.sharepoint\.com$/i.test(host)
+          || !guid.test(collection) || !guid.test(web) || extra.length))) throw Error("Ungültige Microsoft-Konfiguration");
+  const res = await fetch("https://login.microsoftonline.com/" + tenant + "/oauth2/v2.0/token", {
+    method:"POST", redirect:"error", signal:AbortSignal.timeout(10000),
+    body:new URLSearchParams({client_id:env.ENTERPRISE_GRAPH_CLIENT,client_secret:env.ENTERPRISE_GRAPH_SECRET,
+      grant_type:"client_credentials",scope:"https://graph.microsoft.com/.default"}),
+  });
+  if (!res.ok) throw Error("Microsoft-Anmeldung fehlgeschlagen");
+  const token = (await res.json()).access_token;
+  if (typeof token !== "string" || !token) throw Error("Microsoft-Anmeldung fehlgeschlagen");
+  const path = mail ? "users/" + mailbox + "/mailFolders/inbox/messages?$top=50&$select=id,subject,receivedDateTime,bodyPreview&$orderby=receivedDateTime%20desc"
+    : "sites/" + site + "/lists/" + list + "/items?$top=50&$expand=fields($select=Title,Status,DueDate)";
+  const data = await requestJson("https://graph.microsoft.com/v1.0/" + path, {Authorization:"Bearer " + token});
+  if (!Array.isArray(data.value)) throw Error("Microsoft-Antwort unvollständig");
+  const records = data.value.slice(0,50).map(item => mail ?
+    {id:"outlook:"+text(item.id,300),subject:text(item.subject,250),date:text(item.receivedDateTime,50),preview:text(item.bodyPreview,500)} :
+    {id:"sharepoint:"+text(item.id,100),title:text(item.fields?.Title,250),status:text(item.fields?.Status,100),due:text(item.fields?.DueDate,50)});
+  return {status:"connected",records:ranked(records,query),scope:mail ? "Outlook, letzte 50 Posteingänge, Vorschau" : "SharePoint, erste 50 Listeneinträge"};
+}
+
 export function connectionStatus(env = process.env) {
   return {
     knowledge: true,
-    mail: !!(
+    mail: graphConfigured(env, "mail") || !!(
       env.ENTERPRISE_IMAP_HOST &&
       env.ENTERPRISE_IMAP_USER &&
       env.ENTERPRISE_IMAP_PASSWORD
     ),
-    project: !!(
+    project: graphConfigured(env, "project") || !!(
       env.ENTERPRISE_CLICKUP_TOKEN &&
       ids(env.ENTERPRISE_CLICKUP_LIST_IDS).length
     ),
@@ -330,8 +366,16 @@ export async function executeSource({
       return { status: "connected", records: records.map(r => ({ ...r, id: "doc:" + r.id })) };
     }
     case "search_mail":
+      if (graphConfigured(config, "mail")) {
+        if (user.id !== "owner" || user.role !== "owner") throw Error("Zugriff verweigert");
+        return graphSource(config, "mail", query);
+      }
       return searchMail(query, config);
     case "search_projects":
+      if (graphConfigured(config, "project")) {
+        if (user.id !== "owner" || user.role !== "owner") throw Error("Zugriff verweigert");
+        return graphSource(config, "project", query);
+      }
       return searchProjects(query, config);
     case "search_meetings":
       return searchMeetings(query, config);
