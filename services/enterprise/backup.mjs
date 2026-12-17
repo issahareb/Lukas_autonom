@@ -20,7 +20,9 @@
  * Umgebung: DATABASE_URL, ENTERPRISE_ISOLATED_DB=true,
  * ENTERPRISE_BACKUP_DIR (absolut, nur für den Betreiber lesbar),
  * ENTERPRISE_BACKUP_KEY (32 Byte hex, getrennt vom Plugin-Schlüssel
- * aufbewahren), optional ENTERPRISE_BACKUP_KEEP (Standard 14).
+ * aufbewahren), optional ENTERPRISE_BACKUP_KEEP (Standard 14) und
+ * ENTERPRISE_PG_BIN (Verzeichnis von pg_dump/pg_restore in der Hauptversion
+ * des Servers, z. B. /usr/lib/postgresql/16/bin).
  */
 import { spawnSync } from "node:child_process";
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID, createHash } from "node:crypto";
@@ -53,7 +55,7 @@ if (
 const database = url.pathname.slice(1);
 
 function cli(cmd, args, db, input) {
-  const r = spawnSync(cmd, args, {
+  const r = spawnSync(env.ENTERPRISE_PG_BIN ? join(env.ENTERPRISE_PG_BIN, cmd) : cmd, args, {
     input,
     timeout: 300000,
     maxBuffer: max,
@@ -106,7 +108,11 @@ try {
   const major = Math.floor(Number((await source.query("SHOW server_version_num")).rows[0].server_version_num) / 10000);
   for (const tool of ["pg_dump", "pg_restore"]) {
     const v = cli(tool, ["--version"], database).toString().match(/PostgreSQL\) (\d+)/);
-    if (!v || Number(v[1]) < major) throw Error("Use " + tool + " for PostgreSQL " + major + " or newer");
+    // Genau dieselbe Hauptversion: Ein neueres pg_dump schreibt Einstellungen
+    // (z. B. transaction_timeout ab 17), die ein älterer Server beim
+    // Zurückspielen ablehnt. Dann wäre die Sicherung nicht wiederherstellbar.
+    if (!v || Number(v[1]) !== major)
+      throw Error("Use " + tool + " " + major + " to match the server (set ENTERPRISE_PG_BIN to its directory)");
   }
   // Nur eine Sicherung oder Probe gleichzeitig.
   await source.query("SELECT pg_advisory_lock(7162035)");

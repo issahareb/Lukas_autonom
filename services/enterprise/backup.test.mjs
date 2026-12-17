@@ -23,6 +23,9 @@ const dir = mkdtempSync(join(tmpdir(), "lukas-backup-"));
 chmodSync(dir, 0o700);
 const key = crypto.randomBytes(32).toString("hex");
 const admin = new pg.Client({ connectionString: adminUrl });
+// Ein Abbruch beim Aufräumen (DROP ... WITH (FORCE)) darf die eigentliche
+// Fehlermeldung nicht durch einen Absturz verdecken.
+admin.on("error", () => {});
 await admin.connect();
 let ok = 0;
 const check = async (label, fn) => { await fn(); ok++; console.log("  ok  ", label); };
@@ -36,6 +39,7 @@ const run = (args, extra = {}) =>
       ENTERPRISE_BACKUP_DIR: dir,
       ENTERPRISE_BACKUP_KEY: key,
       ENTERPRISE_BACKUP_KEEP: "2",
+      ...(process.env.ENTERPRISE_PG_BIN ? { ENTERPRISE_PG_BIN: process.env.ENTERPRISE_PG_BIN } : {}),
       ...extra,
     },
   });
@@ -47,6 +51,7 @@ const okRun = (args, extra) => {
 try {
   await admin.query(`CREATE DATABASE "${name}"`);
   const c = new pg.Client({ connectionString: db.href });
+  c.on("error", () => {});
   await c.connect();
 
   await check("ohne Enterprise-Tabellen keine Sicherung", async () => {
@@ -107,6 +112,15 @@ try {
     const r = run(["verify", fake]);
     assert.notEqual(r.status, 0, "ID ist an den Inhalt gebunden");
     rmSync(join(dir, fake + ".lukas"));
+  });
+  await check("pg_dump einer anderen Hauptversion wird abgelehnt", async () => {
+    const fake = mkdtempSync(join(tmpdir(), "lukas-pgbin-"));
+    for (const tool of ["pg_dump", "pg_restore"])
+      writeFileSync(join(fake, tool), "#!/bin/sh\necho '" + tool + " (PostgreSQL) 99.0'\n", { mode: 0o755 });
+    const r = run(["create"], { ENTERPRISE_PG_BIN: fake });
+    rmSync(fake, { recursive: true, force: true });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /to match the server/);
   });
   await check("ungültige ID abgelehnt", async () => {
     assert.match(run(["verify", "../etc/passwd"]).stderr, /Invalid snapshot ID/);

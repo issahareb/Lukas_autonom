@@ -30,7 +30,7 @@ Ist Entra konfiguriert, gibt es keine Schlüsselanmeldung mehr. Wer sich anmelde
 
 ### Sicherung
 `services/enterprise/backup.mjs` ist ein Betreiberwerkzeug, das der Webserver nie lädt. Es erstellt einen `pg_dump`, verschlüsselt ihn mit AES-256-GCM (Datenbank und Sicherungs-ID sind gebunden) und führt einen Katalog mit Größe und SHA-256.
-- Umgebung: `DATABASE_URL`, `ENTERPRISE_ISOLATED_DB=true`, `ENTERPRISE_BACKUP_DIR` (absolut, `chmod 700`), `ENTERPRISE_BACKUP_KEY` (32 Byte hex, nicht der Plugin-Schlüssel, getrennt von den Sicherungen aufbewahren), optional `ENTERPRISE_BACKUP_KEEP` (Standard 14). `pg_dump`/`pg_restore` mindestens in der Version des Servers.
+- Umgebung: `DATABASE_URL`, `ENTERPRISE_ISOLATED_DB=true`, `ENTERPRISE_BACKUP_DIR` (absolut, `chmod 700`), `ENTERPRISE_BACKUP_KEY` (32 Byte hex, nicht der Plugin-Schlüssel, getrennt von den Sicherungen aufbewahren), optional `ENTERPRISE_BACKUP_KEEP` (Standard 14). `pg_dump`/`pg_restore` in genau der Hauptversion des Servers; ein anderes Verzeichnis gibt `ENTERPRISE_PG_BIN` an (z. B. `/usr/lib/postgresql/16/bin`).
 - `create` legt eine Sicherung an, `verify <id>` entschlüsselt und prüft sie mit `pg_restore --list`, `drill <id>` spielt sie in eine Wegwerf-Datenbank zurück und zählt Konten, Dokumente und Audit, `list` zeigt den Katalog.
 - Täglich zum Beispiel per cron: `15 3 * * * node services/enterprise/backup.mjs create`, wöchentlich `drill` auf die neueste ID. Die Geschäftsführung sieht unter Mission Control, wann zuletzt gesichert, geprüft und zurückgespielt wurde; älter als 26 Stunden wird rot.
 - Ohne Schlüssel ist keine Sicherung lesbar. Wer den Schlüssel verliert, verliert die Sicherungen.
