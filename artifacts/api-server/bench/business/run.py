@@ -15,8 +15,11 @@ from database import ROOT, database
 parser = argparse.ArgumentParser()
 parser.add_argument("report", type=Path)
 parser.add_argument("--allow-paid", action="store_true")
+parser.add_argument("--reverse", action="store_true", help="Counterbalance a paired replication")
 args = parser.parse_args()
 env = dict(PATH=os.environ["PATH"], TZ="UTC", NODE_ENV="production")
+if args.reverse:
+    env["GROK_REVERSE_PAIR"] = "1"
 if args.allow_paid:
     # Keep managed HTTP secret substitution and TLS trust in the controller only.
     for key in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY",

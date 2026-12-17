@@ -28,6 +28,7 @@ import {
   ticksPerMicroUsd,
 } from "./responses.mjs";
 const model = paid ? modelId : "fixture";
+const reverse = process.env.GROK_REVERSE_PAIR === "1";
 const base = "https://api.grok.com/v1";
 const output = 1024,
   attempts = 2;
@@ -102,6 +103,7 @@ const suite = createHash("sha256")
   .digest("hex");
 record({
   event: "protocol",
+  reverse,
   suite,
   paid,
   model,
@@ -257,7 +259,7 @@ const rows = [];
 try {
   for (const [index, task] of cases.entries()) {
     if (paid && budget - spent < 2 * attempts * ceiling) break;
-    for (const arm of index % 2 ? ["lukas", "direct"] : ["direct", "lukas"]) {
+    for (const arm of (index + Number(reverse)) % 2 ? ["lukas", "direct"] : ["direct", "lukas"]) {
       history.clear();
       row = {
         id: task.id,
