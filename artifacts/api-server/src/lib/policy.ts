@@ -45,13 +45,9 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   // steht. Er laeuft in einem eigenen Container ohne Zugriff auf den Host.
   browse_page: "R0",
 
-  /*
-   * Eine Seite BEDIENEN ist kein Lesen mehr: es klickt, tippt und sendet ab —
-   * in einer angemeldeten Sitzung. R1, damit Lukas arbeiten kann, ohne fuer
-   * jeden Klick zu fragen; die Sitzung selbst ist die Grenze, und sie entsteht
-   * nur mit Zugangsdaten, die Betreiber hinterlegt hat.
-   */
-  browser_do: "R1",
+  // Persistent sessions can submit forms, attach files or change an account.
+  // Approve one exact plan. Public read-only browsing uses browse_page.
+  browser_do: "R3",
   web_search: "R0",
   get_trading_stats: "R0",
   get_moltbook_activity: "R0",
@@ -222,10 +218,13 @@ export const DEFAULT_RISK: RiskTier = "R2";
  * nichts — der Normalbetrieb bleibt so frei wie bisher.
  */
 // 0 schaltet die Regel ab (Date.now() - t < 0 ist nie wahr).
-const FREMD_MINUTEN = Number(process.env.LUKAS_FREMDINHALT_MINUTEN ?? 30);
+const configuredMinutes = process.env.LUKAS_FREMDINHALT_MINUTEN?.trim();
+const windowMinutes = configuredMinutes ? Number(configuredMinutes) : 30;
+const FREMD_MINUTEN = Number.isFinite(windowMinutes) && windowMinutes >= 0 ? windowMinutes : 30;
 export const FREMDINHALT_QUELLEN = new Set([
   "web_search", "fetch_url", "browse_page", "browser_do", "email_search", "email_read",
   "lese_anfragen", "get_moltbook_activity", "ask_subagent", "mcp_call",
+  "github_read_path", "github_search_code", "github_list_repos",
 ]);
 export const FREMDINHALT_ZIELE = new Set([
   "execute_on_host", "execute_command", "ruf_an", "plane_rueckruf", "propose_code_change", "create_subagent",
@@ -238,13 +237,46 @@ export function istFremdinhaltQuelle(tool: string): boolean {
   return FREMDINHALT_QUELLEN.has(tool) || tool.startsWith("mcp__");
 }
 
-export function markiereFremdinhalt(conversationId: number | null | undefined, tool: string): void {
-  if (!istFremdinhaltQuelle(tool)) return;
+function durableSourceScope(conversationId?: number | null, progressKey?: string) {
+  if (conversationId && conversationId > 0) return "chat:" + conversationId;
+  if (progressKey) return "job:" + crypto.createHash("sha256").update(progressKey).digest("hex");
+  return null;
+}
+
+/** Await this before releasing untrusted contents, including on cache hits.
+ * The application clock only drives the additional short-lived process cache.
+ * The durable marker uses database time across workers. */
+export async function markiereFremdinhalt(conversationId: number | null | undefined, tool: string, progressKey?: string): Promise<void> {
+  if (!FREMD_MINUTEN || !istFremdinhaltQuelle(tool)) return;
   fremdinhaltSeit.set(zugSchluessel(conversationId), Date.now());
   if (fremdinhaltSeit.size > 2000) {
     const grenze = Date.now() - FREMD_MINUTEN * 60_000;
     for (const [k, t] of fremdinhaltSeit) if (t < grenze) fremdinhaltSeit.delete(k);
   }
+  const scope = durableSourceScope(conversationId, progressKey);
+  if (!scope) return;
+  const chat = conversationId && conversationId > 0 ? conversationId : null;
+  await db.execute(sql`
+    INSERT INTO lukas_source_marks(scope, conversation_id, last_read)
+    VALUES (${scope}, ${chat}, clock_timestamp())
+    ON CONFLICT(scope) DO UPDATE SET last_read =
+      greatest(lukas_source_marks.last_read, EXCLUDED.last_read)
+  `);
+}
+
+async function requiresSourceApproval(tool: string, id?: number, progressKey?: string) {
+  if (!FREMD_MINUTEN || !FREMDINHALT_ZIELE.has(tool) || basisStufe(tool) !== "R1" ||
+      (tool === "execute_command" && isIsolatedBackend())) return false;
+  if (hatFremdinhalt(id)) return true;
+  const scope = durableSourceScope(id, progressKey);
+  if (!scope) return false;
+  // Authorisation must never use a stale negative cache. Let storage errors
+  // interrupt the action instead of silently assuming the context is clean.
+  const marker = await db.execute(sql`
+    SELECT 1 FROM lukas_source_marks WHERE scope = ${scope}
+    AND last_read > clock_timestamp() - (${FREMD_MINUTEN}::double precision * interval '1 minute')
+  `);
+  return marker.rows.length > 0;
 }
 
 export function hatFremdinhalt(conversationId?: number | null): boolean {
@@ -261,11 +293,8 @@ export function hatFremdinhalt(conversationId?: number | null): boolean {
  * Der Cache wird von allLukasTools() aufgefrischt, das ohnehin bei jedem Zug
  * die verbundenen Server liest.
  *
- * Ist ein Server im Cache nicht bekannt, gilt R1 — er laeuft. Betreiber hat den
- * Server selbst verbunden UND im Dashboard ausgewaehlt, welche Werkzeuge Lukas
- * ueberhaupt sieht; das IST die Entscheidung. Zusaetzlich bei jedem Aufruf zu
- * fragen, machte die Anbindung praktisch unbenutzbar. Wer einem Server
- * misstraut, stellt ihn dort auf R2 oder R3.
+ * Only an explicit, known tier can authorize a server without a prompt.
+ * The generic dispatcher can select a different server or tool on each call.
  */
 const mcpRiskBySlug = new Map<string, RiskTier>();
 
@@ -274,12 +303,20 @@ export function setMcpRiskTiers(servers: Array<{ slug: string; riskTier: string 
   for (const s of servers) {
     if (s.riskTier === "R1" || s.riskTier === "R2" || s.riskTier === "R3") {
       mcpRiskBySlug.set(s.slug, s.riskTier);
+    } else {
+      mcpRiskBySlug.set(s.slug, DEFAULT_RISK);
     }
   }
 }
 
-export function riskFor(tool: string, _input: Record<string, unknown> = {}, conversationId?: number | null): RiskTier {
+export function riskFor(tool: string, input: Record<string, unknown> = {}, conversationId?: number | null): RiskTier {
   const basis = basisStufe(tool);
+  if (tool === "mcp_call" && basis === "R1") {
+    const target = typeof input.tool === "string" ? input.tool.trim() : "";
+    const embedded = /^mcp__([a-zA-Z0-9_-]+?)__/.exec(target)?.[1];
+    if (embedded && !mcpRiskBySlug.has(embedded)) return DEFAULT_RISK;
+    if (typeof input.server === "string" && input.server && !mcpRiskBySlug.has(input.server)) return DEFAULT_RISK;
+  }
   if (conversationId !== undefined && FREMDINHALT_ZIELE.has(tool) && basis === "R1" && hatFremdinhalt(conversationId)) {
     // execute_command im isolierten Container sieht keine Secrets — dort reicht R1.
     if (tool !== "execute_command" || !isIsolatedBackend()) return "R2";
@@ -301,6 +338,7 @@ function basisStufe(tool: string): RiskTier {
    * bewusst gesetzt hat.
    */
   if (tool === "mcp_call") {
+    if (!mcpRiskBySlug.size) return DEFAULT_RISK;
     let hoechste: RiskTier = "R1";
     for (const stufe of mcpRiskBySlug.values()) {
       if (stufe === "R3") return "R3";
@@ -434,64 +472,43 @@ function darfImChatZustimmen(tool: string): boolean {
   return CONSENT_TOOLS.has(tool) || FREMDINHALT_ZIELE.has(tool) || tool === "mcp_call" || tool.startsWith("mcp__");
 }
 
-const AFFIRMATION =
-  /\b(ja|jep|jup|genau|passt|okay|ok|los|mach|machs|abschicken|absenden|raus damit)\b|\b(send(e|en|et)?|schick(e|en|t)?|verschick(e|en|t)?)\b/i;
+// An isolated "ja" may confirm one pending action. Do not decide on the
+// basis of a keyword embedded in another request, question or quotation.
+const SHORT_CONFIRMATION = /^(?:ja|jep|jup|genau|passt(?: so)?|ok(?:ay)?|los|einverstanden|freigeben|bestätigen|genehmigen)$/iu;
+const SHORT_ACTION = /^(?:(?:ja|jep|jup|genau|ok(?:ay)?|passt(?: so)?|los)[ ,]+)?(?:bitte )?(?:mach(?:s| es| das)?(?: so)?|abschicken|absenden|raus damit|(?:send(?:e|en)?|schick(?:e|en)?|verschick(?:e|en)?)(?: das| es| die mail| die e-mail)?(?: jetzt)?(?: ab)?|freigeben|bestätigen|genehmigen)(?: bitte)?$/iu;
+const NEGATION = /(?:^|[^\p{L}])(?:nicht|nein|ne|nö|kein\p{L}*|warte\p{L}*|stopp?|abbrechen|lass\p{L}*|später|zurück|niemals|nie|widersprech\p{L}*|ablehn\p{L}*|widerruf\p{L}*|falls|wenn|erst|außer|vielleicht|bevor|ob|aber|nur|ohne|eventuell|verboten|verhindern)(?!\p{L})/iu;
 
-/*
- * Alles, was aus einer Zustimmung eine Ablehnung macht. Ohne diese Prüfung
- * enthielt "Nein, schick das noch NICHT ab" das Wort "schick" — und galt damit
- * als Freigabe. Genau der Satz, mit dem man einen Versand stoppen will.
- */
-const NEGATION =
-  /\b(nicht|nein|ne|nö|kein|keine|keinen|noch nicht|warte|stopp|stop|abbrechen|lass|lieber nicht|erstmal nicht|später)\b/i;
-
-/**
- * Ist das eine echte, eindeutige Zustimmung? Im Zweifel nein.
- */
-/*
- * Wie lang eine Zustimmung hoechstens sein darf.
- *
- * Der Rest der Pruefung ist eng: es muss eine offene Anfrage fuer GENAU diese
- * Argumente geben, sie gilt einmal, und R3 ist ausgeschlossen. Was blieb, war
- * die Breite der Nachricht selbst — "Ja, und schreib bitte noch Herrn Meier
- * wegen des Termins" enthaelt "ja" und "schreib" und wuerde als Freigabe fuer
- * die offene Mail gelten, obwohl Betreiber gerade von etwas ganz anderem redet.
- *
- * Eine echte Bestaetigung ist kurz. "Ja, schick ab" sind zwoelf Zeichen; wer
- * einen Absatz schreibt, beauftragt etwas Neues und bestaetigt nicht das
- * Alte. 120 Zeichen lassen jede natuerliche Zustimmung durch und schneiden
- * die Absaetze ab.
- */
-const ZUSTIMMUNG_HOECHSTLAENGE = 120;
-
-/**
- * Ist das eine echte, eindeutige Zustimmung? Im Zweifel nein.
- *
- * Die Freigabe-Nummer ist der zuverlaessige Weg: steht sie in der Nachricht,
- * ist die Sache eindeutig, unabhaengig davon, wie der Satz formuliert ist.
- * Der Weg ueber Woerter bleibt daneben bestehen — er ist der bequeme, und
- * ihn zu streichen hiesse, die Bequemlichkeit gegen eine Gefahr einzutauschen,
- * die durch Hash und Einmaligkeit ohnehin schon eng ist.
- */
 export function isAffirmation(message: string, approvalId?: number): boolean {
-  const text = message.trim();
-  if (!text) return false;
-  if (NEGATION.test(text)) return false;
-  // Eine Frage ist keine Zustimmung: "Kannst du das senden?" fragt danach,
-  // ob es ginge — es beauftragt es nicht.
-  if (text.endsWith("?")) return false;
-
-  /*
-   * Die ausdrueckliche Nummer schlaegt alles. "Freigabe 42" oder "#42" ist
-   * eine Aussage ueber GENAU diese Anfrage und nicht ueber irgendetwas, das
-   * zufaellig danebensteht — deshalb gilt hier auch die Laengengrenze nicht.
-   */
-  if (approvalId !== undefined && new RegExp(`(^|[^0-9])#?${approvalId}([^0-9]|$)`).test(text)) {
-    return true;
+  const text = message.trim().normalize("NFC");
+  if (!text || text.length > 512 || /[?？\r\n"'„“”«»\x60]/u.test(text) || NEGATION.test(text)) return false;
+  const normal = text.replace(/[ \t]+/g, " ").replace(/[.!]+$/u, "");
+  if (/\p{N}/u.test(normal)) {
+    if (!Number.isSafeInteger(approvalId) || !approvalId || approvalId < 1) return false;
+    const numbers = normal.match(/\p{N}+/gu);
+    if (numbers?.length !== 1 || numbers[0] !== String(approvalId)) return false;
+    // A longer message may explicitly reference and redeem one approval.
+    // A ticket number, an amount or a bare number is never permission.
+    return /^(?:freigabe *#? *|#)\d+$/iu.test(normal) ||
+      /(?:^|, *)(?:(?:ja|ok(?:ay)?)[ ,]+)?(?:bitte )?freigabe *#? *\d+ (?:bitte )?(?:einlösen|freigeben|bestätigen|genehmigen)(?: und danach .+)?$/iu.test(normal);
   }
+  return text.length <= 120 && (SHORT_CONFIRMATION.test(normal) || SHORT_ACTION.test(normal));
+}
 
-  if (text.length > ZUSTIMMUNG_HOECHSTLAENGE) return false;
-  return AFFIRMATION.test(text);
+async function chatConsent(
+  raw: string,
+  id: number,
+  conversationId: number | undefined,
+  now: Date,
+): Promise<boolean> {
+  if (!conversationId || conversationId < 1 || !isAffirmation(raw, id)) return false;
+  if (/\d/.test(raw)) return true;
+  // A single short reply cannot choose between two pending drafts. Only
+  // select IDs here since previews can contain private recipient details.
+  const pending = await db.select({ id: approvals.id }).from(approvals)
+    .where(and(eq(approvals.conversationId, conversationId),
+      eq(approvals.status, "pending"), gt(approvals.expiresAt, now)))
+    .limit(2);
+  return pending.length === 1 && pending[0]!.id === id;
 }
 
 /*
@@ -587,6 +604,7 @@ function preview(tool: string, input: Record<string, unknown>): string {
   }
 
   const text = JSON.stringify(input, null, 2);
+  if (tool === "browser_do") return text;
   return text.length > 2000 ? text.slice(0, 2000) + "\n… (gekürzt)" : text;
 }
 
@@ -605,11 +623,19 @@ export async function checkPolicy(
   input: Record<string, unknown>,
   conversationId?: number,
   rawUserMessage?: string,
+  progressKey?: string,
+  turnStartedAt?: number,
 ): Promise<PolicyDecision> {
-  const tier = escalate(riskFor(tool, input, conversationId ?? null), tool, input);
+  const afterSource = await requiresSourceApproval(tool, conversationId, progressKey);
+  const tier = escalate(afterSource ? "R2" : riskFor(tool, input, conversationId ?? null), tool, input);
   if (!needsApproval(tier)) return { allow: true };
 
-  const hash = hashArguments(tool, input);
+  // Bind one-off approvals to the real conversation or durable job. Existing
+  // unscoped grants must not be silently promoted to this stronger contract.
+  const hash = hashArguments(tool, {
+    scope: durableSourceScope(conversationId, progressKey) ?? zugSchluessel(conversationId),
+    afterSource, tier, plan: input,
+  });
   const now = new Date();
 
   /*
@@ -629,7 +655,7 @@ export async function checkPolicy(
    *   - Gezaehlt und befristet, damit sie sich nicht unbemerkt in die naechste
    *     Woche schleppt.
    */
-  if (tier !== "R3" && conversationId !== undefined && conversationId !== null) {
+  if (!afterSource && tier !== "R3" && tool !== "mcp_call" && conversationId !== undefined && conversationId > 0) {
     const [auftrag] = await db
       .update(approvals)
       .set({ verbleibend: sql`${approvals.verbleibend} - 1` })
@@ -672,6 +698,7 @@ export async function checkPolicy(
       and(
         eq(approvals.argumentsHash, hash),
         eq(approvals.status, "allowed"),
+        eq(approvals.geltung, "einmal"),
         gt(approvals.expiresAt, now),
       ),
     )
@@ -716,16 +743,17 @@ export async function checkPolicy(
    */
   if (
     pending &&
+    (turnStartedAt === undefined || pending.createdAt.getTime() < turnStartedAt) &&
     tier === "R2" &&
     darfImChatZustimmen(tool) &&
     rawUserMessage &&
-    isAffirmation(rawUserMessage, pending.id)
+    (await chatConsent(rawUserMessage, pending.id, conversationId, now))
   ) {
     /*
      * Wie weit die Zustimmung im Chat reicht, haengt vom Werkzeug ab — und der
      * Unterschied ist keine Feinheit.
      *
-     * BEI MCP wird daraus eine AUFTRAGSfreigabe. "Ja, mach" bezieht sich auf
+     * BEI NAMENTLICHEM MCP wird daraus eine AUFTRAGSfreigabe. "Ja, mach" bezieht sich auf
      * die Aufgabe, ueber die gerade geredet wird, nicht auf genau diesen einen
      * Aufruf. Wer das anders auslegt, fragt beim zweiten Clip erneut, und Betreiber
      * hat den Eindruck, seine Antwort sei nicht angekommen.
@@ -739,7 +767,9 @@ export async function checkPolicy(
      * Aenderung haette aus einer Bestaetigung fuer einen Entwurf eine
      * Sammelfreigabe fuer alle Mails gemacht.
      */
-    const alsAuftrag = tool === "mcp_call" || tool.startsWith("mcp__");
+    // The generic dispatcher has no stable tool identity. A confirmation
+    // only covers the exact server, tool and arguments shown to the user.
+    const alsAuftrag = tool.startsWith("mcp__") && !!conversationId && conversationId > 0;
     const [confirmed] = await db
       .update(approvals)
       .set(
@@ -753,17 +783,29 @@ export async function checkPolicy(
             }
           : { status: "used", decidedAt: now },
       )
-      .where(and(eq(approvals.id, pending.id), eq(approvals.status, "pending")))
+      .where(and(eq(approvals.id, pending.id), eq(approvals.status, "pending"),
+        eq(approvals.argumentsHash, hash), gt(approvals.expiresAt, new Date())))
       .returning();
     if (confirmed) {
       logger.info(
-        { tool, approvalId: confirmed.id },
-        "Freigabe durch Bestätigung im Chat — gilt für den Auftrag",
+        { tool, approvalId: confirmed.id, alsAuftrag },
+        "Freigabe durch Bestätigung im Chat",
       );
       return { allow: true };
     }
   }
 
+  // A delayed sibling may arrive after redemption. An affirmative reply
+  // to a used draft must never mint another pending copy for a later sibling.
+  if (!pending && rawUserMessage && isAffirmation(rawUserMessage) && tier === "R2") {
+    const [consumed] = await db.select({ id: approvals.id }).from(approvals)
+      .where(and(eq(approvals.argumentsHash, hash), eq(approvals.status, "used"), gt(approvals.expiresAt, now)))
+      .limit(1);
+    if (consumed) return {
+      allow: false, approvalId: consumed.id,
+      message: "Diese Freigabe wurde bereits verwendet. Für eine Wiederholung ist ein neuer Auftrag nötig.",
+    };
+  }
   const row =
     pending ??
     (

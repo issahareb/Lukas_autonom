@@ -108,9 +108,22 @@ export async function finishWorkStep(call: Call, result: string, failed: boolean
   await work.save();
 }
 
+/*
+ * Zusaetzlich eine Sperre im Prozess. Auf echtem Postgres ist sie doppelt
+ * gemoppelt; auf PGlite (lib/db/pglite.mjs) teilen sich alle Verbindungen eine
+ * Sitzung, dort schliesst das Advisory Lock zwei Zuege im selben Prozess nicht aus.
+ */
+const laufendeScopes = new Set<string>();
+
 /** A connection-scoped lock also protects overlapping deploys and releases on crash. */
 export async function withWorkProgress<T>(scope: string | undefined, task: string, fn: () => Promise<T>): Promise<T> {
   if (!scope || !process.env.DATABASE_URL || process.env.LUKAS_WORK_PROGRESS === "false" || isToolFreeTask(task)) return current.exit(fn);
+  if (laufendeScopes.has(scope)) throw new Error("Dieser Auftrag wird bereits bearbeitet. Bitte den laufenden Zug abwarten.");
+  laufendeScopes.add(scope);
+  try { return await mitDbSperre(scope, task, fn); } finally { laufendeScopes.delete(scope); }
+}
+
+async function mitDbSperre<T>(scope: string, task: string, fn: () => Promise<T>): Promise<T> {
   const { default: pg } = await import("pg");
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10_000, keepAlive: true });
   let held = false;

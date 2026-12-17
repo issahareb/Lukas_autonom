@@ -12,7 +12,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
-import { AGENTS, AGENT_IDS, allowed, executeSource } from "./sources.mjs";
+import { AGENTS, AGENT_IDS, allowed, graphConfigured, executeSource } from "./sources.mjs";
 import { enterpriseTurn, maxModelRounds, mitAktionsbuch, aktionsFingerabdruck } from "./dist/enterprise-runtime.mjs";
 import { schema as actionsSchema, createActions, KINDS, kindForAgent } from "./actions.mjs";
 if (process.env.ENTERPRISE_ISOLATED_DB !== "true" || !process.env.DATABASE_URL)
@@ -412,7 +412,7 @@ async function run(
       history,
       propose: (() => {
         const kind = kindForAgent(agent);
-        if (!kind || !config.ENTERPRISE_CLICKUP_TOKEN) return undefined;
+        if (!kind || graphConfigured(config, "project") || !config.ENTERPRISE_CLICKUP_TOKEN) return undefined;
         return {
           ...KINDS[kind].tool,
           run: async (args) => {

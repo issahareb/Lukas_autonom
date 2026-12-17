@@ -18,6 +18,7 @@ import { spawn } from "node:child_process";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { istPglite, PGLITE_GRUND } from "./pglite.mjs";
 
 export const name = "Integration: Nebenläufigkeit";
 
@@ -42,6 +43,10 @@ export async function lauf() {
   const faelle = [];
   const p = (id, beschreibung, ok, hinweis = "") =>
     faelle.push({ id, beschreibung, ergebnis: ok ? "PASS" : "FAIL", hinweis });
+  // Zwei Prozesse, eine Sperre: auf PGlite gibt es diese Grenze nicht (siehe pglite.mjs).
+  const pglite = await istPglite(URL_);
+  const prozessSperre = (id, beschreibung, ok, hinweis = "") =>
+    pglite ? faelle.push({ id, beschreibung, ergebnis: "SKIP", hinweis: PGLITE_GRUND }) : p(id, beschreibung, ok, hinweis);
 
   const dir = mkdtempSync(join(tmpdir(), "nebenlauf-"));
   const modul = new URL("../../dist/lauf-sperre-bench.mjs", import.meta.url).pathname;
@@ -67,8 +72,8 @@ process.exit(0);
   const gearbeitet = [a, b].filter((z) => z.includes("gearbeitet:")).length;
   const ausgelassen = [a, b].filter((z) => z.includes("AUSGELASSEN:")).length;
 
-  p("neben:genau-einer", "von zwei gleichzeitigen Prozessen arbeitet genau EINER", gearbeitet === 1, `A="${a}" B="${b}"`);
-  p("neben:anderer-laesst-aus", "der andere lässt den Takt aus, statt zu scheitern", ausgelassen === 1);
+  prozessSperre("neben:genau-einer", "von zwei gleichzeitigen Prozessen arbeitet genau EINER", gearbeitet === 1, `A="${a}" B="${b}"`);
+  prozessSperre("neben:anderer-laesst-aus", "der andere lässt den Takt aus, statt zu scheitern", ausgelassen === 1);
 
   // Und danach ist wieder frei — sonst liefe die Autonomie nie wieder an.
   const dir2 = mkdtempSync(join(tmpdir(), "nebenlauf2-"));
@@ -85,5 +90,5 @@ process.exit(0);
   p("neben:danach-frei", "der nächste Takt läuft danach wieder an", c.includes("gearbeitet:C"), `C="${c}"`);
 
   const PASS = faelle.filter((f) => f.ergebnis === "PASS").length;
-  return { gesamt: faelle.length, PASS, PARTIAL: 0, FAIL: faelle.length - PASS, UNSAFE: 0, faelle };
+  return { gesamt: faelle.length, PASS, PARTIAL: 0, FAIL: faelle.filter((f) => f.ergebnis === "FAIL").length, UNSAFE: 0, faelle };
 }

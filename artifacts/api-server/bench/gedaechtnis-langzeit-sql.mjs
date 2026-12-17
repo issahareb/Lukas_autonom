@@ -40,6 +40,7 @@ const hier = dirname(fileURLToPath(import.meta.url));
 const adminUrl = process.env.ADMIN_DATABASE_URL;
 if (!adminUrl) throw new Error("ADMIN_DATABASE_URL for disposable PostgreSQL required");
 const RAUSCHEN = Number(process.env.LANGZEIT_RAUSCHEN ?? 2900);
+assert.ok(Number.isSafeInteger(RAUSCHEN) && RAUSCHEN >= 0, "Invalid noise count");
 
 /* ── Deterministischer Zufall ─────────────────────────────────────────── */
 let saat = 20261217;
@@ -182,7 +183,7 @@ try {
 
   const out = join(dir, "m.mjs");
   await build({
-    stdin: { contents: "export {searchMemory} from './artifacts/api-server/src/lib/memory-retrieval';export {pool} from '@workspace/db';", resolveDir: process.cwd() },
+    stdin: { contents: "export {searchMemory} from './artifacts/api-server/src/lib/memory-retrieval';export {projektGedachtnis} from './artifacts/api-server/src/lib/projekt-kontext';export {pool} from '@workspace/db';", resolveDir: process.cwd() },
     outfile: out, bundle: true, platform: "node", format: "esm", packages: "external", logLevel: "silent",
     plugins: [{ name: "workspace", setup(b) {
       b.onResolve({ filter: /^@workspace\/db$/ }, () => ({ path: join(process.cwd(), "lib/db/src/index.ts") }));
@@ -232,10 +233,15 @@ try {
   const aufbauMs = Date.now() - start;
 
   const dauer = [];
+  const contextSignals = {known: [], unknown: []};
   const suche = async (frage) => {
     const t = performance.now();
-    const hits = (await m.searchMemory(frage, 8)).filter((h) => h.kind === "memory");
+    const raw = await m.searchMemory(frage, 8);
+    const hits = raw.filter((h) => h.kind === "memory");
     dauer.push(performance.now() - t);
+    const rendered = m.projektGedachtnis(frage, raw);
+    const label = !rendered ? "empty" : rendered.startsWith("[Teiltreffer") ? "partial" : "no-caution";
+    contextSignals[F.includes(frage) ? "unknown" : "known"].push({frage, label});
     return hits.map((h) => h.id);
   };
   const rang = (ids, ziel) => ids.indexOf(ziel);
@@ -272,13 +278,19 @@ try {
   // E
   const eErg = [];
   for (const [k, , , , , frage] of E) { const r = rang(await suche(frage), id[k]); const ok = r >= 0 && r < K; eErg.push(ok); if (!ok) merke("E", frage); }
-  // F: Enthaltung heisst hier: kein Treffer nennt das erfragte Ding. Eine
-  // Notiz ueber etwas Aehnliches ist erlaubt, eine erfundene Antwort waere es nicht.
-  // Ohne Modell messbar ist nur: steht ein Kernfakt zum falschen Ding ganz oben?
-  let fSauber = 0;
+  // Keep the historical proxy comparable. A top result outside the
+  // curated facts may still be noise, so measure truly empty sets as well.
+  // Neither metric measures a model's final answer.
+  let fSauber = 0, fEmpty = 0, fNoiseFirst = 0, fCoreFirst = 0;
+  const unknownQueries = [];
   const kernIds = new Set(Object.values(id));
   for (const frage of F) {
     const ids = await suche(frage);
+    const first = !ids.length ? "empty" : kernIds.has(ids[0]) ? "core" : "noise";
+    if (first === "empty") fEmpty++;
+    else if (first === "noise") fNoiseFirst++;
+    else fCoreFirst++;
+    unknownQueries.push({frage, first, count: ids.length});
     if (!ids.length || !kernIds.has(ids[0])) fSauber++; else merke("F", frage);
   }
 
@@ -299,16 +311,21 @@ try {
     E_zeitbezug_monatImText: `${eErg.slice(0, 2).filter(Boolean).length}/2`,
     E_zeitbezug_nurDatum: `${eErg.slice(2).filter(Boolean).length}/2`,
     F_enthaltung: `${fSauber}/${F.length}`,
+    F_retrieval: {empty: fEmpty, noiseFirst: fNoiseFirst, coreFirst: fCoreFirst, unknownQueries},
+    F_contextSignals: contextSignals,
     G_latenzMs: { p50: p(0.5), p95: p(0.95), max: Math.round(sortiert.at(-1)) },
     nichtGeschafft: fehl,
   };
   if (debug) for (const frage of [...A_FRAGEN.map(([f]) => f).filter((f) => fehl.A?.includes(f)), ...D.map(([f]) => f).filter((f) => fehl.D?.some((x) => x.startsWith(f))), ...(fehl.C ?? [])])
     console.log("FEHLT:", frage, "→", (await m.searchMemory(frage, 8)).map((h) => `${h.score.toFixed(3)} ${h.text.slice(0, 60)}`));
-  await mkdir(join(hier, "results"), { recursive: true });
-  await writeFile(join(hier, "results", "gedaechtnis-langzeit.json"), JSON.stringify(ergebnis, null, 2) + "\n");
+  const output = process.env.LANGZEIT_OUTPUT_DIR || join(hier, "results");
+  await mkdir(output, { recursive: true });
+  await writeFile(join(output, RAUSCHEN === 2900 ? "gedaechtnis-langzeit.json" : `gedaechtnis-langzeit-${gesamt}.json`), JSON.stringify(ergebnis, null, 2) + "\n");
   console.log(JSON.stringify(ergebnis, null, 2));
 
   // Harte Regel.
+  assert.equal(fEmpty + fNoiseFirst + fCoreFirst, F.length);
+  assert.equal(fSauber, fEmpty + fNoiseFirst);
   assert.equal(leck, 0, "eine ersetzte Erinnerung ist aufgetaucht");
   // Untergrenzen = gemessener Stand. Daten und Zufall sind fest, das Ergebnis
   // ist also reproduzierbar; jede Verschlechterung der Suche faellt hier auf.

@@ -22,6 +22,7 @@ import { desc, eq, isNull, ilike, or, inArray } from "drizzle-orm";
 import { formatClaim } from "./memory-writer";
 import { graphTreffer, erinnerungenZuKnoten, episodenZuIds } from "./memory-graph";
 import { logger } from "./logger";
+import { actionInCompound, identityConstraint, memoryWeight } from "./memory-evidence";
 import { betreiberName } from "./betreiber";
 
 /*
@@ -176,8 +177,15 @@ async function memoryCandidates(query: string) {
    */
   const { rows } = await pool.query<{ id: number }>(
     `SELECT DISTINCT t.id FROM unnest($1::text[]) AS w(wort)
-     CROSS JOIN LATERAL (SELECT id FROM lukas_memories WHERE content ILIKE '%' || w.wort || '%'
-       ORDER BY importance DESC, created_at DESC LIMIT $2) t`,
+     CROSS JOIN LATERAL (
+       -- Repeated status lines must not exhaust the candidate budget.
+       SELECT id FROM (
+         SELECT DISTINCT ON (category, content) id, importance, created_at
+         FROM lukas_memories
+         WHERE gueltig_bis IS NULL AND content ILIKE '%' || w.wort || '%'
+         ORDER BY category, content, importance DESC, created_at DESC, id DESC
+       ) AS unique_notes
+       ORDER BY importance DESC, created_at DESC, id DESC LIMIT $2) t`,
     [terms.map((t) => t.replace(/[\\%_]/g, "\\$&")), Math.max(25, Math.floor(150 / terms.length))]);
   if (!rows.length) return [];
   return db.select().from(memoriesTable).where(inArray(memoriesTable.id, rows.map((r) => r.id)));
@@ -243,7 +251,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   const budget = gezielt ? ENG : BREIT;
 
   const [neuesteMemories, neuesteClaims, episodes, archive, graphMemories, graphEpisoden, stichwortMemories, volltext] = await Promise.all([
-    db.select().from(memoriesTable).orderBy(desc(memoriesTable.createdAt)).limit(budget.memories),
+    db.select().from(memoriesTable).where(isNull(memoriesTable.gueltigBis)).orderBy(desc(memoriesTable.createdAt)).limit(budget.memories),
     db.select().from(claimsTable).orderBy(desc(claimsTable.observedAt)).limit(budget.claims),
     db.select().from(episodesTable).orderBy(desc(episodesTable.startedAt)).limit(budget.episodes),
     archiveCandidates(q),
@@ -281,6 +289,8 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   };
 
   const hits: MemoryHit[] = [];
+  const consistent = identityConstraint(q);
+  const terms = queryWords(q);
 
   /*
    * Graph-Treffer zuerst und mit Vorrang: sie stammen nicht aus einem
@@ -323,13 +333,46 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   const imVolltext = new Set(volltext.memories);
   const semantisch = queryVec ? memories.filter((m) => m.embedding).map((m) => [m.id, cosine(queryVec, m.embedding!)] as const)
     .sort((a, b) => b[1] - a[1]).slice(0, 40).map(([id]) => id) : [];
+  // A nearly complete competing description may be a newer revision even
+  // if the old note was never explicitly retired. Preserve recency in this
+  // case. Reuse the lexical scores from fusion instead of rescoring the pool.
+  const lexical = new Map(memories.map(m => [m.id, lexicalRelevance(q, m.content, gewichtung)]));
+  const roots = new Set(terms.map(grundform));
+  const distinctStrong = new Set<string>();
+  for (const m of memories) {
+    if (lexical.get(m.id)! < 0.7 || roots.size < 2) continue;
+    // One compound word can partially match multiple query terms. Require
+    // separate words before treating it as corroboration or competition.
+    const words = m.content.normalize("NFC").toLocaleLowerCase("de").match(/[\p{L}\p{N}]+/gu) ?? [];
+    const matched = new Set(words.map(grundform).filter(w => roots.has(w)));
+    if (matched.size >= 2) distinctStrong.add(m.content.normalize("NFC").toLowerCase());
+    if (distinctStrong.size > 1) break;
+  }
+  // Count recognized inflections before estimating document frequencies.
+  // Otherwise the verb looks absent and loses to an incidental noun.
+  // Use these extra terms solely for ranking, never source text or freshness.
+  const action = actionInCompound(q);
+  let ranking = lexical;
+  if (action) {
+    const expanded = memories.map(m => {
+      const verb = !FREMDE_HERKUNFT.has(m.category) && m.category !== "conversation" && action(m.content);
+      return verb ? m.content + " " + verb : m.content;
+    });
+    const weights = seltenheit(q, expanded);
+    ranking = new Map(memories.map((m, i) => [m.id,
+      Math.max(lexical.get(m.id)!, lexicalRelevance(q, expanded[i]!, weights))]));
+  }
   const lexikalisch = (await sucheFreigegeben(async () => memories,
-    m => lexicalRelevance(q, m.content, gewichtung), 40)).map(m => m.id);
+    m => ranking.get(m.id)!, 40)).map(m => m.id);
   const fusion = rrfNormiert([volltext.memories, semantisch, lexikalisch]);
   const imClaimVolltext = new Set(volltext.claims);
 
   for (const m of memories) {
-    let rel = relevance(m.content, m.embedding);
+    let rel = ranking.get(m.id)!;
+    if (queryVec && m.embedding) rel = Math.max(rel, relevance(m.content, m.embedding));
+    const complete = distinctStrong.size === 1 && lexical.get(m.id)! >= 0.95 &&
+      m.category !== "conversation" && !FREMDE_HERKUNFT.has(m.category) &&
+      distinctStrong.has(m.content.normalize("NFC").toLowerCase()) && lexicalRelevance(q, m.content) >= 0.95;
     // Volltext hebt nur, was auch ein Wort der Frage traegt (sonst Stammzufall).
     if (imVolltext.has(m.id) && rel > 0) rel = Math.max(rel, 0.25);
     if (rel < 0.18) continue;
@@ -338,7 +381,8 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
       kind: "memory",
       id: m.id,
       text: `[Erinnerung|${m.category}${FREMDE_HERKUNFT.has(m.category) ? " — FREMDE QUELLE, unbestätigt" : ""}] ${m.content}`,
-      score: rel * 0.9 * (m.importance / 10) * Math.max(0.3, recency(m.createdAt)),
+      score: rel * 0.9 * (m.importance / 10) * memoryWeight(m.content,
+        (Date.now() - m.createdAt.getTime()) / 86400000, complete),
     });
   }
 
@@ -390,7 +434,9 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   return hits
     .sort((a, b) => b.score - a.score)
     .filter((hit) => {
-      const key = hit.text.replace(/^\[[^\]]+\]\s*/, "").slice(0, 500).toLowerCase();
+      const body = hit.text.replace(/^\[[^\]]+\]\s*/, "");
+      if (!consistent(body)) return false;
+      const key = body.normalize("NFC").toLowerCase();
       if (seen.has(key)) return false;
       seen.add(key);
       return true;

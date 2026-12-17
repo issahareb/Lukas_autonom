@@ -183,7 +183,7 @@ try {
   }
   if (process.env.ENTERPRISE_BROWSER_TEST === "1") {
     const { chromium } = await import("playwright");
-    const browser = await chromium.launch();
+    const browser = await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE_PATH});
     try {
       for (const width of [390, 1440]) {
         const page = await browser.newPage({ viewport: { width, height: 844 } });
@@ -720,16 +720,15 @@ try {
         "PASS mobile Chromium three provider guides, links and field isolation",
       );
       await page.click('[data-jump="ops"]');
-      await page.fill("#flowBuilder input", "Test");
-      await page
-        .locator("#flowBuilder button")
-        .filter({ hasText: "+ Company Brain" })
-        .click();
-      await page
-        .locator("#flowBuilder button")
-        .filter({ hasText: "+ Analyse" })
-        .click();
-      await page.fill("#flowBuilder textarea", "Test");
+      for (const [label, expected] of [["Kundenanfrage", /menschlichen Freigabe/], ["Angebotsentwurf", /Preisen/], ["Rechnungseingang", /Keine Buchung oder Zahlung/]]) {
+        if (label !== "Kundenanfrage") page.once("dialog", dialog => dialog.accept());
+        await page.getByRole("button", {name: label, exact: true}).click();
+        assert.equal(await page.inputValue("#flowBuilder input"), label);
+        assert.match(await page.inputValue("#flowBuilder textarea"), expected);
+        assert.equal(await page.locator("#flowBuilder button").filter({hasText:"+ Texter"}).count(),0);
+      }
+      const task = await page.inputValue("#flowBuilder textarea");
+      await page.fill("#flowBuilder textarea", task + " Test");
       await page.getByText("Speichern & starten", { exact: true }).click();
       await page
         .locator("#flowBuilder [role=status]")

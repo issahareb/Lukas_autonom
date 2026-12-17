@@ -75,6 +75,11 @@ try {
     await assert.rejects(actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "x", assignee: 5 }, config), /Unbekanntes Feld/);
     await assert.rejects(actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "x", due_date: "morgen" }, config), /Datum/);
     await assert.rejects(actions.propose(mia, "mail", "clickup_task", { list_id: "111", name: "x" }, config), /nicht erlaubt/);
+    for (const due_date of ["2026-02-29", "2026-04-31", "2026-03-01x", null, 123]) {
+      await assert.rejects(actions.propose(mia, "project", "clickup_task", {list_id:"111",name:"QA",due_date},config), /Datum/);
+    }
+    await assert.rejects(actions.propose(mia,"project","clickup_task",{list_id:"1".repeat(23),name:"QA"},
+      {...config,ENTERPRISE_CLICKUP_LIST_IDS:"1".repeat(22)}), /Liste/);
     assert.equal(clickup.length, 0, "ein Vorschlag ruft ClickUp nie auf");
   });
   let a1;

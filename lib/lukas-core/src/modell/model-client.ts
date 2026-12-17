@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { lokaleNachricht, merkeFortsetzung } from "./fortsetzung";
+import { hatMedien, medienFuerRoute, MedienFehler, nurTextModell, unzulaessigeMedien } from "./medien";
 import { filtereAufruf } from "../prompt-filter";
 import { usageBeleg } from "../verbrauch/methodik";
 import { merkeProviderBeleg, hatAufrufMessung, bucheEinzelBeleg, merkeAufrufUsage, merkeToolSchema, messeModellAufruf, hatAktivenAuftrag, mitVerbrauchsAuftrag } from "../verbrauch/auftrag";
@@ -14,6 +15,7 @@ import type { ModelRoute } from "./model-router";
 import { fallbackRoutes, localApiKey, localBaseUrl, providerAvailable } from "./model-router";
 import { verdichteWerkzeugErgebnisse } from "./verdichten";
 import { CACHE_TRENNER, ohneTrenner, systemBloecke } from "./cache-marke";
+import { checkRoute } from "./route-policy";
 import { reserveModelAttempt } from "../verbrauch/reservierung";
 import { tagesbudgetHaken } from "../haken";
 import { leseAnthropicStrom, leseChatStrom, sicher, type OnDelta } from "./strom";
@@ -47,6 +49,8 @@ export type LukasModelResult = {
   kostenUsd?: number;
   /** Die harte Fenstergrenze hat fuer diesen Aufruf alte Nachrichten weggelassen. */
   kontextVoll?: boolean;
+  /** Tool images explicitly marked as unavailable in this request. */
+  ausgelasseneWerkzeugbilder?: number;
 };
 
 type CallInput = {
@@ -57,6 +61,7 @@ type CallInput = {
   providerKey?: string;
   /** Strikte Anbietertrennung, besonders fuer On-Premises-Kunden. */
   allowFallback?: boolean;
+  dataCategory?: "enterprise" | "enterprise-review";
   quelle?: VerbrauchsQuelle;
   route: ModelRoute;
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[];
@@ -505,9 +510,34 @@ export function verbrauchsUebersicht(): Array<{
     .sort((a, b) => b.rein + b.raus - (a.rein + a.raus));
 }
 
+/*
+ * Ausgabegrenzen pro Profil. Sie kosten nichts, solange sie nicht ausgeschoepft
+ * werden: bezahlt wird, was das Modell schreibt, nicht die Grenze.
+ *
+ * Frueher lagen general/vision bei 4096. Fuer einen Agenten, der Dateien
+ * schreibt, ist das zu knapp: ein Werkzeugaufruf mit einer groesseren Datei
+ * (Bericht, SVG, Skript) wurde mitten im JSON abgeschnitten und war damit
+ * unbrauchbar. Deshalb hoeher — und wer trotzdem an die Grenze stoesst,
+ * bekommt einmal automatisch Nachschlag (siehe callLukasModel).
+ */
 const OUTPUT_LIMITS: Record<ModelRoute["profile"], number> = {
-  fast: 2048, general: 4096, vision: 4096, reasoning: 16384, code: 16384, long_context: 16384,
+  fast: 4096, general: 16384, vision: 16384, reasoning: 32000, code: 32000, long_context: 32000,
 };
+
+/** Abgeschnitten wegen Ausgabegrenze — egal welcher Anbieter es meldet. */
+const ABGESCHNITTEN = new Set(["length", "max_tokens", "max_output_tokens"]);
+export function istAbgeschnitten(result: { finishReason: string | null }): boolean {
+  return ABGESCHNITTEN.has(String(result.finishReason ?? ""));
+}
+/** Grenze fuer den einen Nachschlag: deutlich mehr, aber gedeckelt. */
+export function nachschlagGrenze(bisher: number): number {
+  const deckel = positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG) ?? 64000;
+  return Math.min(Math.max(bisher * 4, 32000), deckel);
+}
+/** Responses-API: leer und "incomplete" wegen max_output_tokens. */
+export class AusgabeAbgeschnitten extends Error {
+  constructor(message: string) { super(message); this.name = "AusgabeAbgeschnitten"; }
+}
 function positiveInteger(value: unknown): number | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   const n = Number(value);
@@ -613,7 +643,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
    */
   if (!content && toolCalls.length === 0) {
     const grund = response.incomplete_details?.reason ?? response.status ?? "unbekannt";
-    throw new Error(
+    throw new (grund === "max_output_tokens" ? AusgabeAbgeschnitten : Error)(
       `Modell ${input.route.model} hat nichts geliefert (Status: ${grund}). ` +
         `Bei "max_output_tokens" hilft ein groesseres Budget ueber LUKAS_MAX_OUTPUT_TOKENS.`,
     );
@@ -622,7 +652,8 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   return {
     content,
     toolCalls,
-    finishReason: toolCalls.length ? "tool_calls" : String(response.status ?? "stop"),
+    // "incomplete" hat Vorrang: ein halber Werkzeugaufruf ist kein fertiger.
+    finishReason: response.status === "incomplete" ? (response.incomplete_details?.reason === "max_output_tokens" ? "max_output_tokens" : "incomplete") : toolCalls.length ? "tool_calls" : String(response.status ?? "stop"),
     route: input.route,
     usage: verbraucht,
   };
@@ -799,6 +830,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   const base = localBaseUrl();
   if (!base) throw new Error("LUKAS_LOCAL_BASE_URL ist nicht gesetzt");
 
+  checkRoute(input.route, input.dataCategory ?? input.quelle ?? "sonstige", base);
   const url = `${base.replace(/\/+$/, "")}/chat/completions`;
   const key = localApiKey();
 
@@ -827,14 +859,17 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
     signal: modelRequestSignal(input, Number(process.env.LUKAS_LOCAL_TIMEOUT_MS ?? 300000)),
   });
 
-  // Manche Server kennen stream_options nicht: dann einmal ohne Stream.
-  if (input.onDelta && response.status === 400) return callLocal({ ...input, onDelta: undefined });
   let data: any;
   if (input.onDelta && response.ok) {
     data = chatStromAlsAntwort(await leseChatStrom(response.body, sicher(input.onDelta)));
   } else {
     const raw = await response.text();
     if (!response.ok) {
+      if (hatMedien(input.messages) && unzulaessigeMedien(raw)) throw new MedienFehler();
+      // Some local servers lack streaming support. Replaying a rejected
+      // image as non-streaming sends the identical unsupported input twice.
+      if (process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400)
+        return callLocal({ ...input, onDelta: undefined });
       throw new Error(`Lokales Modell ${response.status}: ${raw.slice(0, 500)}`);
     }
     try {
@@ -892,7 +927,7 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
     signal: modelRequestSignal(input, 180000),
   });
 
-  if (input.onDelta && response.status === 400) return callGoogle({ ...input, onDelta: undefined });
+  if (process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400 && !hatMedien(input.messages)) return callGoogle({ ...input, onDelta: undefined });
   if (!response.ok) throw new Error(`Gemini ${response.status}: ${(await response.text()).slice(0, 1000)}`);
   const data = (input.onDelta
     ? chatStromAlsAntwort(await leseChatStrom(response.body, sicher(input.onDelta)))
@@ -938,7 +973,8 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   if (!hatAktivenAuftrag()) return mitVerbrauchsAuftrag(input.quelle ?? "sonstige", undefined, () => callLukasModel(input));
   input.signal?.throwIfAborted();
   // Platzhalter wie {{BETREIBER}} gehen nie offen an einen Anbieter.
-  const gefiltert = filtereAufruf(input.messages, input.tools);
+  const media = medienFuerRoute(input.route, input.messages);
+  const gefiltert = filtereAufruf(media.messages, input.tools);
   input = { ...input, messages: gefiltert.messages, tools: gefiltert.tools };
   const canRetrieve = input.tools?.some(t => t.type === "function" && t.function.name === "lies_ergebnis") ?? false;
   const gepasst = passeKontextAn(verdichteWerkzeugErgebnisse(input.messages, canRetrieve, input.kontext), input.kontext?.faktor);
@@ -948,17 +984,26 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       ? { ...m, content: ohneTrenner(m.content) } : m,
   );
   const hinten = wechselndenTeilHinterVerlauf(messages, CACHE_TRENNER);
-  const routes = input.providerKey || input.allowFallback === false ? [input.route] : [input.route, ...fallbackRoutes(input.route)];
+  const routes = input.providerKey || input.allowFallback === false || media.omitted
+    ? [input.route]
+    : [input.route, ...fallbackRoutes(input.route).filter(r => !media.hasMedia || !nurTextModell(r))];
   let lastError: unknown = new Error("Kein konfiguriertes, erreichbares Modell fuer " + input.route.profile);
   // Der Fehler des eigentlichen Modells zaehlt: scheitert danach nur der
   // Ersatz (etwa weil er nicht eingerichtet ist), verdeckt das sonst die Ursache.
   let primaryError: unknown;
   let versuche = 0;
+  // Hat der Aufrufer selbst eine Grenze gesetzt, bleibt es dabei (kein Nachschlag).
+  const ownLimit = positiveInteger(input.maxTokens) ?? positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS);
+  const retryCap = process.env.LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG?.trim();
   for (const route of routes) {
     input.signal?.throwIfAborted();
+    checkRoute(route, input.dataCategory ?? input.quelle ?? "sonstige", route.provider === "local" ? localBaseUrl() : undefined);
     if (!input.providerKey && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
     // Ein Ersatzmodell beginnt von vorn: angezeigter Teiltext wird verworfen.
-    if (versuche++ > 0) sicher(input.onDelta)({ art: "neu" });
+    if (versuche++ > 0) {
+      logger.info({ from: input.route.provider, to: route.provider, model: route.model }, "Modellersatz");
+      sicher(input.onDelta)({ art: "neu" });
+    }
     const prepared = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? hinten : clean };
     // Refusal must not trigger fallback. Each permitted fallback pays its own reservation.
     if (process.env.LUKAS_SPEND_ACCOUNT !== undefined) {
@@ -966,15 +1011,45 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       await reserveModelAttempt(route, prepared.maxTokens);
       input.signal?.throwIfAborted();
     }
-    try {
+    const rufe = (p: CallInput, phase: string) =>
       // Der Kundenschluessel gehoert nicht in die Messung.
-      const result = await messeModellAufruf({ ...prepared, providerKey: undefined } as CallInput, route !== input.route ? "fallback" : !input.tools?.length ? "antwort" : input.messages.some(m => m.role === "tool") ? "werkzeugfortsetzung" : "start", async () => route.provider === "anthropic" ? await callAnthropic(prepared)
-        : route.provider === "google" ? await callGoogle(prepared)
-        : route.provider === "local" ? await callLocal(prepared)
-        : await callOpenAI(prepared));
+      messeModellAufruf({ ...p, providerKey: undefined } as CallInput, phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
+        : route.provider === "google" ? await callGoogle(p)
+        : route.provider === "local" ? await callLocal(p)
+        : await callOpenAI(p));
+    const previous = outputLimit(prepared);
+    const increased = nachschlagGrenze(previous);
+    const canRetry = !ownLimit && !positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + route.profile.toUpperCase()])
+      && (!retryCap || positiveInteger(retryCap) !== undefined) && increased > previous;
+    let retrying = false;
+    try {
+      let result: LukasModelResult | undefined;
+      try {
+        result = await rufe(prepared, route !== input.route ? "fallback" : !input.tools?.length ? "antwort" : input.messages.some(m => m.role === "tool") ? "werkzeugfortsetzung" : "start");
+      } catch (err) {
+        if (!(err instanceof AusgabeAbgeschnitten) || !canRetry) throw err;
+      }
       input.signal?.throwIfAborted();
-      return gepasst.weggelassen > 0 ? { ...result, kontextVoll: true } : result;
+      // Empty responses and partial responses share one retry, including failures.
+      if (!result || (canRetry && istAbgeschnitten(result))) {
+        retrying = true;
+        await reserveModelAttempt(route, increased);
+        input.signal?.throwIfAborted();
+        logger.warn({ ...route, previous, increased }, "Ausgabe abgeschnitten, einmalige Wiederholung");
+        sicher(input.onDelta)({ art: "neu" });
+        result = await rufe({ ...prepared, maxTokens: increased }, "nachschlag");
+        input.signal?.throwIfAborted();
+      }
+      if (result.toolCalls.length && (istAbgeschnitten(result) || result.finishReason === "incomplete" || result.finishReason === "content_filter")) {
+        throw new AusgabeAbgeschnitten("Unvollständiger Werkzeugaufruf verworfen");
+      }
+      // Keep object identity for provider-bound reasoning continuation.
+      if (gepasst.weggelassen > 0) result.kontextVoll = true;
+      if (media.omitted) result.ausgelasseneWerkzeugbilder = media.omitted;
+      return result;
     } catch (err) {
+      if (media.hasMedia && unzulaessigeMedien(err)) throw new MedienFehler();
+      if (retrying || err instanceof AusgabeAbgeschnitten) throw err;
       // Cancellation must never trigger another paid provider request.
       input.signal?.throwIfAborted();
       if (err instanceof Error && err.name === "AbortError") throw err;

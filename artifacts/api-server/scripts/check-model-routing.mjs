@@ -13,7 +13,8 @@ writeFileSync(stub, [
   "export const openai = { responses: { create: async (r, options) => { globalThis.__requests.push(r); return globalThis.__reply(r, options); } } };",
 ].join("\n"));
 writeFileSync(entry, ["model-router", "model-client", "context-window", "voice-renderer"]
-  .map((n) => 'export * from "../src/lib/ai/' + n + '.ts";').join("\n"));
+  .map((n) => 'export * from "../src/lib/ai/' + n + '.ts";')
+  .concat('export {checkRoute} from "../../../lib/lukas-core/src/modell/route-policy.ts";').join("\n"));
 await build({
   entryPoints: [entry], outfile: join(dir, "test.mjs"), bundle: true, format: "esm", platform: "node",
   alias: { "@workspace/integrations-openai-ai": stub },
@@ -21,7 +22,7 @@ await build({
     b.onResolve({ filter: /(^|\/)(logger|tagesbudget)$/ }, () => ({ path: stub }));
   } }], logLevel: "silent",
 });
-const { routeLukasModel, previousRoutingTask, directRoute, callLukasModel, fitLukasContext, renderLukasVoice, isModelBroken } =
+const { checkRoute, routeLukasModel, previousRoutingTask, directRoute, callLukasModel, fitLukasContext, renderLukasVoice, isModelBroken } =
   await import(pathToFileURL(join(dir, "test.mjs")));
 const savedEnv = { ...process.env };
 let checks = 0;
@@ -36,6 +37,18 @@ const messages = [{ role: "system", content: "Lukas <<<LUKAS_CACHE_TRENNER>>> Ko
 const call = (profile = "fast", extra = {}) => callLukasModel({ route: directRoute(profile), messages, ...extra });
 try {
   reset();
+  const local = {provider:"local",model:"fixture"};
+  const base = "http://127.0.0.1:8081/v1";
+  process.env.LUKAS_ROUTE_POLICY = JSON.stringify({"*":["openai:fixture"], private:[["local:fixture",base]]});
+  checkRoute(local, "private", base);
+  checkRoute({provider:"openai",model:"fixture"}, "other");
+  for (const endpoint of [undefined, base+"/extra", "https://example.org/v1", "http://user@127.0.0.1:8081/v1"]) {
+    assert.throws(() => checkRoute(local,"private",endpoint));
+  }
+  assert.throws(() => checkRoute({provider:"openai",model:"fixture"}, "private"));
+  process.env.LUKAS_ROUTE_POLICY = '{"private":[],"private":["openai:fixture"]}';
+  assert.throws(() => checkRoute({provider:"openai",model:"fixture"}, "private"));
+  delete process.env.LUKAS_ROUTE_POLICY;
   for (const f of JSON.parse(readFileSync("bench/fixtures/routing.json", "utf8"))) {
     const actual = routeLukasModel({ userText: f.text, ...f }).profile;
     ok("Bestehender Fall: " + f.text.slice(0, 90) + " -> " + actual, [f.soll, ...(f.auchOk ?? [])].includes(actual));
@@ -63,13 +76,13 @@ try {
   process.env.LUKAS_PUBLIC_MODEL = "public-only";
   equal("Oeffentlicher Chat steuert FAST nicht", directRoute("fast").model, "gpt-6-luna");
   reset();
-  for (const [profile, limit, effort] of [["fast", 2048, "low"], ["general", 4096, "low"], ["vision", 4096, "low"], ["code", 16384, "medium"], ["reasoning", 16384, "medium"], ["long_context", 16384, "medium"]]) {
+  for (const [profile, limit, effort] of [["fast", 4096, "low"], ["general", 16384, "low"], ["vision", 16384, "low"], ["code", 32000, "medium"], ["reasoning", 32000, "medium"], ["long_context", 32000, "medium"]]) {
     await call(profile);
     equal("Ausgabelimit " + profile, globalThis.__requests.at(-1).max_output_tokens, limit);
     equal("Denkaufwand " + profile, globalThis.__requests.at(-1).reasoning?.effort, effort);
   }
   process.env.LUKAS_MAX_OUTPUT_TOKENS = "NaN"; process.env.LUKAS_MAX_OUTPUT_TOKENS_FAST = "-9";
-  await call(); equal("Ungueltige Limits", globalThis.__requests.at(-1).max_output_tokens, 2048);
+  await call(); equal("Ungueltige Limits", globalThis.__requests.at(-1).max_output_tokens, 4096);
   process.env.LUKAS_MAX_OUTPUT_TOKENS = "5000"; process.env.LUKAS_MAX_OUTPUT_TOKENS_FAST = "3000";
   await call(); equal("Profil vor global", globalThis.__requests.at(-1).max_output_tokens, 3000);
   await call("fast", { maxTokens: 1400 }); equal("Aufruf vor Profil", globalThis.__requests.at(-1).max_output_tokens, 1400);
@@ -99,8 +112,12 @@ try {
     ok("Kein Modelldefekt bei " + status, !isModelBroken("gpt-6-luna"));
   }
   reset(); process.env.LUKAS_MODEL_FAST = "anthropic:missing-key"; delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.LUKAS_CROSS_PROVIDER;
+  equal("Kein Wechsel vor dem Versand", directRoute("fast").provider, "anthropic");
+  process.env.LUKAS_CROSS_PROVIDER = "true";
   equal("Fehlender Provider: billiger Ersatz", directRoute("fast").model, "gpt-4.1-mini");
   equal("Fehlender Provider: gleiches Profil", directRoute("fast").profile, "fast");
+  delete process.env.LUKAS_CROSS_PROVIDER;
   reset(); process.env.LUKAS_MODEL_FAST = "unavailable-primary"; process.env.LUKAS_MODEL_FALLBACK_FAST = "unavailable-secondary";
   globalThis.__reply = async () => { throw Object.assign(new Error("model not found"), { status: 404 }); };
   await assert.rejects(call()); equal("Kein Retry-Kreis", globalThis.__requests.length, 2);
@@ -160,6 +177,7 @@ try {
     await build({
       stdin: {
         contents: [
+          'const currentPlan = () => globalThis.__testGoal;',
           'const MCP_TOOL_PREFIX = "mcp__";',
           'const checkPolicy = (...args) => globalThis.__abortPolicy(...args);',
           'const markiereFremdinhalt = () => {};',
@@ -176,6 +194,13 @@ try {
     let policyCalls = 0, effects = 0;
     globalThis.__abortExecute = async () => { effects++; return "executed"; };
     globalThis.__abortPolicy = async () => { policyCalls++; return { allow: true }; };
+    globalThis.__testGoal = { goalId: 9 };
+    try {
+      for (const [name, input] of [["create_goal", {}], ["update_goal", { id: 8 }]]) {
+        await assert.rejects(executeLukasTool(name, input, { conversationId: 1 }), /freigegebene Ziel/);
+      }
+      equal("Geplante Aufträge bleiben vor der Policy an ihr Ziel gebunden", policyCalls, 0);
+    } finally { delete globalThis.__testGoal; }
     const cancelled = new AbortController(); cancelled.abort();
     await assert.rejects(executeLukasTool("execute_command", { command: "test-only" }, {
       conversationId: 1, signal: cancelled.signal,

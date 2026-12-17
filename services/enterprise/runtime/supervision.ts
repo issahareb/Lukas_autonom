@@ -129,7 +129,7 @@ export async function checkDraft(input: {
       profile: "general",
       reason: "Independent task review",
     },
-    allowFallback: false,
+    allowFallback: false, dataCategory: "enterprise-review",
     tools: [],
     maxTokens: 900,
     signal: AbortSignal.any([

@@ -176,6 +176,13 @@
       "when": 1797517921140,
       "tag": "0024_tagesbericht",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797539531857,
+      "tag": "0025_source_marks",
+      "breakpoints": true
     }
   ]
 }

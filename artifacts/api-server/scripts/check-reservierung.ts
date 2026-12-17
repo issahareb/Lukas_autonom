@@ -18,7 +18,7 @@ let requests = 0;
 const server = createServer((req, res) => {
   req.resume();
   requests++;
-  res.writeHead(503);
+  res.writeHead(400);
   res.end("controlled failure");
 });
 server.listen(0, "127.0.0.1");
@@ -42,7 +42,12 @@ try {
   await pool.query("UPDATE lukas_spend_accounts SET active=true");
   await assert.rejects(reserveModelAttempt(route, 11), /Budget/);
   await assert.rejects(reserveModelAttempt({ ...route, model: "unknown" }, 1), /Budget/);
-  await assert.rejects(call);
+  process.env.LUKAS_ROUTE_POLICY = '{"*":[]}';
+  await assert.rejects(call, /Modellrichtlinie/);
+  assert.equal(requests, 0);
+  process.env.LUKAS_ROUTE_POLICY = JSON.stringify({"*":[["local:fixture", process.env.LUKAS_LOCAL_BASE_URL]]});
+  await assert.rejects(() => callLukasModel({route, onDelta: () => {}, allowFallback:false, maxTokens:10,
+    messages:[{role:"user",content:"QA"}]}));
   assert.equal(requests, 1);
   const attempts = await Promise.allSettled(Array.from({ length: 48 }, () => reserveModelAttempt(route, 10)));
   assert.equal(attempts.filter(x => x.status === "fulfilled").length, 9);

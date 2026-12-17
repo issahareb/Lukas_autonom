@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { planCharge } from "./goal-budget.ts";
 import type { ModelRoute } from "../modell/model-router";
+import { debitDelegationHold } from "./delegation-budget";
 
 /**
  * Optional operator-provisioned spending envelope shared across processes.
@@ -8,6 +10,8 @@ import type { ModelRoute } from "../modell/model-router";
  * failures. Never trust a model, response or caller to refund this money.
  */
 export async function reserveModelAttempt(route: ModelRoute, maxOutput: number): Promise<void> {
+  if (await debitDelegationHold(route, maxOutput)) return;
+  const plan = planCharge(false);
   const account = process.env.LUKAS_SPEND_ACCOUNT;
   if (account === undefined) return;
   if (!/^[a-zA-Z0-9_-]{1,80}$/.test(account) || !Number.isSafeInteger(maxOutput) || maxOutput < 1)
@@ -25,9 +29,9 @@ export async function reserveModelAttempt(route: ModelRoute, maxOutput: number):
           AND r.maximum_microusd <= a.limit_microusd - a.reserved_microusd
        RETURNING a.id, r.maximum_microusd
      )
-     INSERT INTO lukas_spend_attempts(account_id, provider, model, reserved_microusd)
-     SELECT id, $2, $3, maximum_microusd FROM debit`,
-    [account, route.provider, route.model, maxOutput],
+     INSERT INTO lukas_spend_attempts(account_id, provider, model, reserved_microusd${plan.column})
+     SELECT id, $2, $3, maximum_microusd${plan.charge} FROM debit`,
+    [account, route.provider, route.model, maxOutput, ...plan.params],
   );
   if (result.rowCount !== 1) throw Error("Modellaufruf ohne ausreichendes freigegebenes Budget gesperrt");
 }

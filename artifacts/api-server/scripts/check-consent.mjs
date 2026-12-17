@@ -44,6 +44,18 @@ const CASES = [
   ["Soll ich das senden?", false],
   ["Wie verschickt man sowas?", false],
 
+  // A condition, unrelated instruction, reported speech or hesitation
+  // never authorises delivery, even with one pending draft.
+  ["Ja, und zeig mir die letzte Rechnung", false],
+  ["Ich habe nur ja zitiert.", false],
+  ["Ja, wenn der Preis stimmt.", false],
+  ["Ja, aber später", false],
+  ["Nö, schick ab", false],
+  ["Ja? Ich überlege noch.", false],
+  ["Schick mir den Entwurf zur Ansicht", false],
+  ["Schick die Mail jetzt ab!", true],
+  ["Okay, bitte abschicken.", true],
+
   // Weder noch.
   ["", false],
   ["   ", false],
@@ -145,6 +157,11 @@ try {
 
   setMcpRiskTiers([{ slug: "higgsfield", riskTier: "R1" }]);
   pruefe("mcp_call bei harmlosen Servern frei", riskFor("mcp_call"), "R1");
+  pruefe("known MCP target", riskFor("mcp_call", {tool:"mcp__higgsfield__look"}), "R1");
+  pruefe("unknown MCP target", riskFor("mcp_call", {tool:"mcp__missing__look"}), "R2");
+  pruefe("unknown server argument", riskFor("mcp_call", {server:"missing",tool:"look"}), "R2");
+  setMcpRiskTiers([{ slug: "test",riskTier: "invalid" },{ slug:"green",riskTier:"R1" }]);
+  pruefe("invalid tier is never a grant", riskFor("mcp_call"), "R2");
 
   setMcpRiskTiers([
     { slug: "higgsfield", riskTier: "R1" },
@@ -157,8 +174,10 @@ try {
     { slug: "wallet", riskTier: "R3" },
   ]);
   pruefe("mcp_call folgt dem strengsten Server (R3)", riskFor("mcp_call"), "R3");
+  pruefe("unknown target cannot lower a stricter tier", riskFor("mcp_call",{server:"missing"}), "R3");
 
   setMcpRiskTiers([]);
+  pruefe("empty MCP catalog", riskFor("mcp_call"), "R2");
 
   /*
    * ── Der Freigabepfad selbst ────────────────────────────────────────────
@@ -212,7 +231,7 @@ export const db = {
   insert: () => ({
     values: (werte) => ({
       returning: async () => {
-        const zeile = { id: naechsteId++, ...werte };
+        const zeile = { id: naechsteId++, geltung: "einmal", ...werte };
         globalThis.__zeilen.push(zeile);
         return [zeile];
       },
@@ -357,6 +376,20 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
    * laufen, sondern nur über den Klick im Dashboard, wo der genaue Befehl vor
    * Augen steht.
    */
+  const plan = { sitzung: "portal", schritte: [{art:"klicke",wahl:"Absenden"}] };
+  globalThis.__zeilen = [];
+  pruefe("browser: one approval per plan", (await checkPolicy("browser_do",plan,1)).allow,false);
+  const grant = globalThis.__zeilen[0];
+  pruefe("browser: individual approval",grant.riskTier,"R3");
+  grant.expiresAt = gueltigBis();
+  pruefe("browser: no chat shortcut", (await checkPolicy("browser_do",plan,1,"Ja, mach")).allow,false);
+  grant.status="allowed";
+  pruefe("browser: different conversation", (await checkPolicy("browser_do",plan,2)).allow,false);
+  pruefe("browser: different session", (await checkPolicy("browser_do",{...plan,sitzung:"other"},1)).allow,false);
+  pruefe("browser: changed plan", (await checkPolicy("browser_do",{...plan,schritte:[{art:"taste",taste:"Enter"}]},1)).allow,false);
+  pruefe("browser: approved plan", (await checkPolicy("browser_do",plan,1)).allow,true);
+  pruefe("browser: cannot replay", (await checkPolicy("browser_do",plan,1)).allow,false);
+
   process.env.LUKAS_HOST_APPROVAL = "true";
   const befehl = { command: "rm -rf /var/www" };
   globalThis.__zeilen = [];

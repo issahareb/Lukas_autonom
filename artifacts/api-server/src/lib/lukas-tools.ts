@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { currentPlan } from "@workspace/lukas-core/verbrauch/goal-budget";
 import { webSearch } from "./web-search";
 import { waehleWerkzeuge, stabilerWerkzeugsatz } from "./werkzeug-auswahl";
 import type OpenAI from "openai";
@@ -286,7 +287,7 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
   return disclaimer + data.items.slice(0, 15).map((it) => `- ${it.path}`).join("\n");
 }
 
-type WerkzeugKontext = { rawUserMessage?: string; conversationId?: number; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+type WerkzeugKontext = { rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
@@ -310,13 +311,17 @@ export async function executeLukasTool(
    * damit Lukas erklaeren kann, was los ist.
    */
   if (notstoppAktiv() && riskFor(name, input, ctx.conversationId) !== "R0") return notstoppMeldung(name);
-  const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage);
+  const plan = currentPlan();
+  if (plan && (name === "create_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
+    throw Error("Dieser Durchlauf ist an das freigegebene Ziel gebunden");
+  const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage, ctx.progressKey, ctx.turnStartedAt);
   // A session can close while the policy/database lookup is still pending.
   ctx.signal?.throwIfAborted();
   if (!decision.allow) return decision.message;
   // Ab hier steht fremder Text im Kontext — Werkzeuge mit grosser Wirkung
   // brauchen danach eine Freigabe (siehe policy.ts, FREMDINHALT).
-  markiereFremdinhalt(ctx.conversationId, name);
+  await markiereFremdinhalt(ctx.conversationId, name, ctx.progressKey);
+  ctx.signal?.throwIfAborted();
   // Aussenwirkung: vorher reservieren, nachher abschliessen (siehe aktionsbuch.ts).
   if (brauchtAktionsbuch(name)) {
     leseCacheLeeren();
@@ -334,7 +339,7 @@ export async function executeLukasTool(
 async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, ctx: WerkzeugKontext): Promise<string> {
   // Werkzeuge fremder MCP-Server. Erst NACH dem Policy-Gate — sie sind kein
   // Sonderfall, der daran vorbeigeht, sondern laufen durch dieselbe Pruefung.
-  if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input);
+  if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input, ctx.conversationId);
 
   switch (name) {
     case 'frage_betreiber': {
@@ -612,6 +617,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
         String(input.tool ?? ""),
         (input.args ?? {}) as Record<string, unknown>,
         typeof input.server === "string" ? input.server : undefined,
+        ctx.conversationId,
       );
     case "list_subagents":
       return await subagentUebersicht();
@@ -784,7 +790,7 @@ function splitMcpToolName(name: string): { slug: string; tool: string } {
   return { slug: rest.slice(0, sep), tool: rest.slice(sep + 2) };
 }
 
-async function runMcpTool(name: string, input: Record<string, unknown>): Promise<string> {
+async function runMcpTool(name: string, input: Record<string, unknown>, conversationId?: number): Promise<string> {
   const { slug, tool } = splitMcpToolName(name);
   const servers = await activeServers();
   const server = servers.find((s) => s.slug === slug);
@@ -793,7 +799,7 @@ async function runMcpTool(name: string, input: Record<string, unknown>): Promise
       `Kein verbundener MCP-Server mit dem Kürzel "${slug}". Er wurde entfernt, ist deaktiviert oder die Anmeldung ist abgelaufen — {{BETREIBER}} kann das im Dashboard unter "MCP" prüfen.`,
     );
   }
-  return await callMcpTool(server.id, tool, input);
+  return await callMcpTool(server.id, tool, input, conversationId);
 }
 
 /*
@@ -861,8 +867,9 @@ export async function mcpCallByName(
   toolName: string,
   args: Record<string, unknown>,
   slug?: string,
+  conversationId?: number,
 ): Promise<string> {
-  if (/^mcp__[a-zA-Z0-9_-]+__[a-zA-Z0-9_-]+$/.test(toolName.trim())) return runMcpTool(toolName.trim(), args);
+  if (/^mcp__[a-zA-Z0-9_-]+__[a-zA-Z0-9_-]+$/.test(toolName.trim())) return runMcpTool(toolName.trim(), args, conversationId);
   const name = toolName.trim().replace(/^mcp__/, "");
   if (!name) throw new Error("Ohne Werkzeugnamen geht nichts — nutze zuerst mcp_find_tool.");
 
@@ -883,7 +890,7 @@ export async function mcpCallByName(
     );
   }
 
-  return await callMcpTool(passende[0].id, name, args);
+  return await callMcpTool(passende[0].id, name, args, conversationId);
 }
 
 /**
@@ -949,6 +956,7 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
     // Preserve fresh policy tiers, even when no MCP schemas enter the prompt.
     setMcpRiskTiers(servers);
   } catch (err) {
+    setMcpRiskTiers([]);
     logger.warn({ err }, "MCP-Katalog nicht verfuegbar; eigene Werkzeuge bleiben nutzbar");
     // Unknown external servers remain fail-closed in riskFor().
   }

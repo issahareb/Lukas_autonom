@@ -281,6 +281,23 @@ globalThis.__zeilen = [];
   pruefe("die nächste Mail wird wieder angefragt", zweite.allow === false);
 }
 
+// A dispatcher is not a named tool. Its next call could involve an entirely
+// different service. Even old batch grants must fail on this path.
+globalThis.__zeilen = [];
+{
+  const input = { server: "higgsfield", tool: "generate_video", args: { prompt: "Clip A" } };
+  const one = await checkPolicy("mcp_call", input, 7);
+  pruefe("dispatcher asks before use", !one.allow);
+  const yes = await checkPolicy("mcp_call", input, 7, "Ja");
+  pruefe("dispatcher confirmation can be redeemed once", yes.allow && globalThis.__zeilen[0].status === "used");
+  pruefe("another tool requires another approval", !(await checkPolicy("mcp_call", { ...input, tool:"publish_video" }, 7)).allow);
+  const hash = globalThis.__zeilen[0].argumentsHash;
+  globalThis.__zeilen = [auftrag({tool:"mcp_call",argumentsHash:hash})];
+  pruefe("legacy dispatcher batches cannot be consumed even for the first arguments",
+    !(await checkPolicy("mcp_call", input, 7)).allow);
+  pruefe("legacy batch never debited", globalThis.__zeilen[0].verbleibend === 25);
+}
+
 if (fehler > 0) process.exit(1);
 console.log(
   "OK — Auftragsfreigabe: deckt den Auftrag, nie R3, nie ohne Unterhaltung, nie ein anderes Werkzeug, gezählt und befristet.",

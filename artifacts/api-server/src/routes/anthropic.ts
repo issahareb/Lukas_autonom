@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { FailedAttempts, runToolBatch, validateToolCall } from "../lib/tool-batch";
+import { runTeamBatch as runToolBatch } from "../lib/team-batch";
+import { abschlussNachrichten, gestoppteAntwort, ohneScheinaufrufe } from "../lib/abschluss-verlauf";
+import { FailedAttempts, validateToolCall } from "../lib/tool-batch";
 import { unbelegteErfolge, pruefeEndantwort, korrekturHinweis, waehleEndantwort, type WerkzeugAusgang } from "../lib/erfolgsbeleg";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { istMisserfolg } from "../lib/werkzeug-ergebnis";
@@ -14,7 +16,8 @@ import { conversations, messages, attachments as attachmentsTable } from "@works
 import { eq, desc, asc, and, isNull } from "drizzle-orm";
 import { allLukasTools, executeLukasTool } from "../lib/lukas-tools";
 import { ownerCallGrantFromMessage } from "../lib/owner-call-grant";
-import { nimmBilder, entwerteAlteBilder, BILD_MARKE } from "../lib/bildablage";
+import { nimmBilder, entwerteAlteBilder } from "../lib/bildablage";
+import { BILD_HINWEIS, werkzeugbildNachricht } from "../../../../lib/lukas-core/src/modell/medien";
 import { merkeErfahrung, merkeBewertung } from "../lib/lernen";
 import { abnahmeAusChatBewertung } from "../lib/verbrauch-fallstudie";
 import { fuehleWerkzeug } from "../lib/emotion-engine";
@@ -283,6 +286,7 @@ async function buildAttachmentParts(
 // ist er providerunabhaengig. Spezialmodell-Ausgaben werden NICHT direkt an die
 // UI gestreamt; sichtbar ist nur die einheitliche Lukas-Ausgabeschicht.
 router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerbrauchsAuftrag("chat", Number(req.params.id), async () => {
+  const turnStartedAt = Date.now();
   /*
    * Lebenszeichen auf der Leitung.
    *
@@ -462,10 +466,12 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
      * keine Bremse — siehe lib/arbeitsschleife.ts.
      */
     let nochAmArbeiten = true;
+    let unterbrochen: string | undefined;
     // Wird wahr, sobald ein Werkzeug ein Bild geliefert hat — ab dann muss der
     // Router ein Modell mit Augen waehlen, auch wenn Betreiber selbst nichts
     // angehaengt hat.
     let bilderGesehen = false;
+    let bildFehlt = false;
     const schleife = new Arbeitsschleife();
     const failedAttempts = new FailedAttempts();
     let angeboteneTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}` });
@@ -504,11 +510,18 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         onDelta,
       });
       const genutzt = result.route ?? rundenRoute;
+      if (result.ausgelasseneWerkzeugbilder) bildFehlt = true;
       sende({ modell: `${genutzt.provider}:${genutzt.model}` });
 
       schleife.verbucht(result.usage);
       if (result.toolCalls.length === 0) {
         const unbelegt = belegGeprueft ? [] : unbelegteErfolge(result.content, ausgaenge);
+        unterbrochen = gestoppteAntwort(result);
+        if (unterbrochen) {
+          workProgressStatus("interrupted");
+          break;
+        }
+        if (!result.content?.trim()) break;
         if (unbelegt.length && schleife.darfWeiter() && !gestoppt()) {
           // One correction round. Validate the final wording again before sending.
           belegGeprueft = true;
@@ -576,6 +589,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         try {
           const toolResult = await executeLukasTool(toolCall.name, input, {
             rawUserMessage: String(content),
+            turnStartedAt,
             conversationId: convId,
             ownerCallGrant,
           });
@@ -669,13 +683,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       if (neueBilder.length) entwerteAlteBilder(convo);
       for (const bild of neueBilder) {
         bilderGesehen = true;
-        convo.push({
-          role: "user",
-          content: [
-            { type: "text", text: `${bild.quelle} — so sieht die Seite gerade aus.${BILD_MARKE}` },
-            { type: "image_url", image_url: { url: bild.datenUrl } },
-          ],
-        } as OpenAI.Chat.Completions.ChatCompletionMessageParam);
+        convo.push(werkzeugbildNachricht(bild));
       }
 
       convo.push(...hinweise);
@@ -722,8 +730,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
      * Fall bei "fetch_url, web_search, execute_command × 6": acht Runden
      * Arbeit, und der Chat bekam nichts.
      */
-    let abschluss = draft;
-    if (nochAmArbeiten) {
+    let abschluss = nochAmArbeiten ? "" : draft;
+    if (nochAmArbeiten && !unterbrochen) {
       workProgressStatus("interrupted");
       logger.info(
         { conversationId: convId, usedTools, runden: schleife.rundenZahl },
@@ -731,29 +739,22 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       );
       try {
         const letzte = await callLukasModel({
-      quelle: "chat",
-        cacheKey: `lukas-${convId}`,
+          quelle: "chat",
+          cacheKey: `lukas-${convId}`,
           route: routeLukasModel({
             userText: routingInput,
-        previousUserText: routingTask,
+            previousUserText: routingTask,
             hasAttachments: pendingAttachments.length > 0 || bilderGesehen,
             attachmentKinds: bilderGesehen ? [...attachmentKinds, "image"] : attachmentKinds,
             usedTools,
             iteration: schleife.rundenZahl,
           }),
-          messages: [
-            ...convo,
-            {
-              role: "system",
-              content:
-                "Du hast dein Werkzeug-Budget für diesen Zug aufgebraucht. Antworte JETZT in Worten: " +
-                "was hast du herausgefunden, was ist offen, was schlägst du als nächstes vor. " +
-                "Keine weiteren Werkzeuge — die stehen dir in diesem Zug nicht mehr zur Verfügung.",
-            },
-          ],
+          messages: abschlussNachrichten(convo),
         });
         schleife.verbucht(letzte.usage);
-        if (letzte.content) abschluss = `${draft}\n\n${letzte.content}`.trim();
+        if (letzte.ausgelasseneWerkzeugbilder) bildFehlt = true;
+        unterbrochen = gestoppteAntwort(letzte);
+        if (!unterbrochen && !letzte.toolCalls.length) abschluss = ohneScheinaufrufe(letzte.content || "");
       } catch (err) {
         logger.warn({ err, conversationId: convId }, "Abschlussrunde fehlgeschlagen");
       }
@@ -767,7 +768,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
      * ungeschliffen. Dass ein Formulierungsschritt eine fertige Antwort
      * verschlucken kann, war der Konstruktionsfehler dahinter.
      */
-    let fullResponse = "";
+    let fullResponse = unterbrochen ? pruefeEndantwort(unterbrochen, ausgaenge) : "";
     if (abschluss) {
       try {
         fullResponse = await renderLukasVoice({
@@ -791,6 +792,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
      * ohne Antwort — ohne jeden Hinweis, dass ueberhaupt etwas passiert ist.
      * Lieber ehrlich sagen, dass nichts herauskam.
      */
+    if (bildFehlt && fullResponse) fullResponse = BILD_HINWEIS + "\n\n" + fullResponse;
     const antwort =
       fullResponse ||
       "Ich habe für diese Nachricht keine Antwort zustande gebracht. Das ist ein Fehler auf " +

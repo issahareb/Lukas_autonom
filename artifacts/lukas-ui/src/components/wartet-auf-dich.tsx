@@ -216,7 +216,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
                   meint: er hat einen Auftrag gegeben, nicht einen Aufruf
                   einzeln erlaubt. Bei R3 gibt es sie nicht — Geld,
                   Zugangsdaten und Unumkehrbares bleiben einzeln. */}
-              {f.riskTier !== "R3" && (
+              {f.riskTier !== "R3" && f.tool !== "mcp_call" && (
                 <Button
                   size="sm"
                   variant="secondary"

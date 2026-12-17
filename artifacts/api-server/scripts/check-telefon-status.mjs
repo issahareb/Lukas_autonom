@@ -155,7 +155,8 @@ try {
 } finally {
   if (pool) await pool.end();
   if (restartPool) await restartPool.end();
-  if (client) { if (schema) await client.query(`DROP SCHEMA ${schema} CASCADE`); await client.end(); }
+  // RESET: auf PGlite teilen sich alle Verbindungen eine Sitzung (lib/db/pglite.mjs).
+  if (client) { if (schema) { await client.query(`DROP SCHEMA ${schema} CASCADE`); await client.query("RESET search_path"); } await client.end(); }
   if (oldUrl == null) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = oldUrl;
   rmSync(dir, { recursive: true, force: true });
 }

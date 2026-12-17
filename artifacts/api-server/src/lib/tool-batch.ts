@@ -76,7 +76,7 @@ export function isParallelRead(name: string): boolean { return PARALLEL_READS.ha
 /** Results retain call order, even if reads finish in reverse order. */
 export async function runToolBatch<C extends { name: string }, R>(
   calls: C[], execute: (call: C) => Promise<R>,
-  opts: { signal?: AbortSignal; stopped?: () => boolean; concurrency?: number } = {},
+  opts: { signal?: AbortSignal; stopped?: () => boolean; concurrency?: number; budgetedReader?: (c:C) => boolean } = {},
 ): Promise<R[]> {
   const configured = Number(opts.concurrency ?? process.env.LUKAS_TOOL_CONCURRENCY ?? 4);
   const limit = Number.isFinite(configured) ? Math.min(8, Math.max(1, Math.floor(configured))) : 4;
@@ -88,6 +88,9 @@ export async function runToolBatch<C extends { name: string }, R>(
     const batch: C[] = [calls[index++]];
     if (isParallelRead(batch[0].name)) {
       while (index < calls.length && batch.length < limit && isParallelRead(calls[index].name)) batch.push(calls[index++]);
+    } else if (opts.budgetedReader?.(batch[0])) {
+      while (index < calls.length && batch.length < Math.min(3, limit) &&
+          opts.budgetedReader(calls[index])) batch.push(calls[index++]);
     }
     // Drain siblings before propagating failure; no background callback can
     // mutate a conversation after its caller has closed the turn.

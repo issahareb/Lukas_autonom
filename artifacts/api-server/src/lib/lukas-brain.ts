@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
 import { agentenRunden } from "../../../../lib/lukas-core/src/agent/runden";
-import { FailedAttempts, runToolBatch, validateToolCall } from "./tool-batch";
+import { runTeamBatch as runToolBatch } from "./team-batch";
+import { FailedAttempts, validateToolCall } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
 import { pruefeEndantwort, type WerkzeugAusgang } from "./erfolgsbeleg";
 import { istMisserfolg } from "./werkzeug-ergebnis";
@@ -11,7 +12,8 @@ import { zugangsFehler, werkzeugeNachFehler, gesperrteWerkzeugNamen, discoveredT
 import { randomInt } from "node:crypto";
 import type OpenAI from "openai";
 import { allLukasTools, executeLukasTool } from "./lukas-tools";
-import { nimmBilder, entwerteAlteBilder, BILD_MARKE } from "./bildablage";
+import { nimmBilder, entwerteAlteBilder } from "./bildablage";
+import { BILD_HINWEIS, werkzeugbildNachricht } from "../../../../lib/lukas-core/src/modell/medien";
 import { merkeErfahrung } from "./lernen";
 import { buildSystemPrompt } from "./system-prompt";
 import { verdichteWerkzeugErgebnisse, ersparnis } from "./ai/verdichten";
@@ -29,6 +31,7 @@ import { Arbeitsschleife } from "./arbeitsschleife";
 import type { OwnerCallGrant } from "./owner-call-grant";
 import type { ToolStep } from "@workspace/db";
 import { toolStep } from "./tool-step";
+import { abschlussNachrichten, gestoppteAntwort, ohneScheinaufrufe } from "./abschluss-verlauf";
 
 /*
  * Ein Lukas-Durchlauf ohne Streaming — fuer Kanaele wie WhatsApp.
@@ -105,6 +108,7 @@ export async function runLukasTurn(opts: {
    */
   ohneZieleUndTagebuch?: boolean;
 }): Promise<string> {
+  const turnStartedAt = Date.now();
   const observe = (result: LukasModelResult, outputs: string[]) => {
     if (!opts.scopedExecutor || !opts.onScopedRound) return;
     const { content, toolCalls, usage, finishReason } = result;
@@ -147,12 +151,13 @@ export async function runLukasTurn(opts: {
     ...opts.history,
   ];
 
-  const textPieces: string[] = [];
+  let draft = "";
   const receipts: WerkzeugAusgang[] = [];
   const usedTools: string[] = [];
   const blockedTools = new Set<string>();
   const discoveredNames = new Set<string>();
   let hasAttachments = historyHasMultimodal(opts.history);
+  let bildFehlt = false;
 
   /*
    * Keine feste Rundenzahl mehr. Er arbeitet, solange er vorankommt; wenn er
@@ -171,6 +176,7 @@ export async function runLukasTurn(opts: {
   // schweren Aufgabe, der naechste Zug beginnt wieder klein (kontext-stufe.ts).
   const kontext = new KontextRegler();
   let fensterVoll = false;
+  let finalAnswerReceived = false;
   const runden = agentenRunden(schleife, async (i) => {
     const route = fixedRoute ?? (opts.profil
       ? { ...directRoute(opts.profil), profile: opts.profil }
@@ -226,8 +232,20 @@ export async function runLukasTurn(opts: {
     opts.signal?.throwIfAborted();
     opts.onModelUsed?.(result.route.provider+":"+result.route.model);
     fensterVoll = result.kontextVoll === true;
-    if (result.content) textPieces.push(result.content);
-    if (!assistant) { observe(result, []); break; }
+    if (result.ausgelasseneWerkzeugbilder) bildFehlt = true;
+    if (!assistant) {
+      observe(result, []);
+      const stopped = gestoppteAntwort(result);
+      if (stopped) {
+        workProgressStatus("interrupted");
+        return pruefeEndantwort(stopped, receipts);
+      }
+      // Text attached to a tool call is progress. It remains in the history
+      // for synthesis, but can never stand in for the final model turn.
+      draft = result.content?.trim() ?? "";
+      finalAnswerReceived = Boolean(draft);
+      break;
+    }
     convo.push(assistant);
     // Hinweise erst nach allen zugehörigen Werkzeugergebnissen einfügen.
     await planWorkBatch(result.toolCalls);
@@ -250,6 +268,8 @@ export async function runLukasTurn(opts: {
           ? await opts.scopedExecutor(tc.name, input)
           : await executeLukasTool(tc.name, input, {
           rawUserMessage: opts.userText,
+          turnStartedAt,
+          progressKey: opts.progressKey,
           telefonOwnerContactId: opts.telefonOwnerContactId,
           ownerCallGrant: opts.ownerCallGrant,
           conversationId,
@@ -388,20 +408,15 @@ export async function runLukasTurn(opts: {
     if (neueBilder.length) entwerteAlteBilder(convo);
     for (const bild of neueBilder) {
       hasAttachments = true;
-      convo.push({
-        role: "user",
-        content: [
-          { type: "text", text: `${bild.quelle} — so sieht die Seite gerade aus.${BILD_MARKE}` },
-          { type: "image_url", image_url: { url: bild.datenUrl } },
-        ],
-      } as OpenAI.Chat.Completions.ChatCompletionMessageParam);
+      convo.push(werkzeugbildNachricht(bild));
     }
 
     convo.push(...hinweise);
   }
 
   opts.signal?.throwIfAborted();
-  const abbruch = schleife.abbruchGrund();
+  // Finishing on the last allowed round is still a normal completion.
+  const abbruch = finalAnswerReceived ? null : schleife.abbruchGrund();
   if (abbruch) {
     workProgressStatus("interrupted");
     logger.warn(
@@ -422,7 +437,6 @@ export async function runLukasTurn(opts: {
    * Also eine letzte Runde OHNE Werkzeuge. Ohne Werkzeuge bleibt ihm nichts,
    * als zu formulieren, was er herausgefunden hat.
    */
-  let draft = textPieces.join("\n\n").trim();
   /* Warum die Abschlussrunde scheiterte — fuer die Ersatzantwort unten. */
   let abschlussFehler: unknown = null;
 
@@ -430,7 +444,7 @@ export async function runLukasTurn(opts: {
     logger.info({ usedTools }, "Durchlauf ohne Text — Abschlussrunde ohne Werkzeuge");
     try {
       const letzte = await callLukasModel({
-      quelle: opts.quelle ?? "sonstige",
+        quelle: opts.quelle ?? "sonstige",
         signal: opts.signal,
         allowFallback: !fixedRoute,
         cacheKey: `lukas-${opts.conversationId ?? "ohne"}`,
@@ -441,22 +455,18 @@ export async function runLukasTurn(opts: {
           usedTools,
           iteration: schleife.rundenZahl,
         })),
-        messages: [
-          ...convo,
-          {
-            role: "system",
-            content:
-              "Für diesen Zug stehen dir keine Werkzeuge mehr zur Verfügung. Antworte JETZT in " +
-              "Worten: was hast du getan, was ist dabei herausgekommen, was hat nicht " +
-              "funktioniert und woran lag es. Ein ehrliches „das ging nicht, weil X“ ist " +
-              "brauchbar — gar nichts zu sagen ist es nicht.",
-          },
-        ],
+        messages: abschlussNachrichten(convo),
       });
       opts.onModelUsed?.(letzte.route.provider+":"+letzte.route.model);
       observe(letzte, []);
+      if (letzte.ausgelasseneWerkzeugbilder) bildFehlt = true;
       schleife.verbucht(letzte.usage);
-      draft = (letzte.content || "").trim();
+      const stopped = gestoppteAntwort(letzte);
+      if (stopped) {
+        workProgressStatus("interrupted");
+        return pruefeEndantwort(stopped, receipts);
+      }
+      if (!letzte.toolCalls.length) draft = ohneScheinaufrufe(letzte.content || "");
     } catch (err) {
       opts.signal?.throwIfAborted();
       if (err instanceof Error && err.name === "AbortError") throw err;
@@ -534,6 +544,7 @@ export async function runLukasTurn(opts: {
   }
 
   opts.signal?.throwIfAborted();
+  if (bildFehlt) return BILD_HINWEIS + "\n\n" + pruefeEndantwort(draft, receipts);
   if (fixedRoute) return draft;
   const rendered = await renderLukasVoice({ systemPrompt, conversation: convo, draft, signal: opts.signal });
   return pruefeEndantwort(rendered, receipts, draft);

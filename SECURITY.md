@@ -33,6 +33,8 @@ untrusted-content tainting, emergency stop, action ledger — is documented in
 [docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md) (German). Known residual
 risks are tracked but deliberately not published as a how-to.
 
+Read the [OWASP risk review, test instructions and installed npm inventory scope](docs/engineering/SECURITY-REVIEW.md).
+
 ## Supported versions
 
 Only the latest state of the default branch receives fixes.
@@ -71,6 +73,8 @@ Das Sicherheitsmodell — Vertrauensgrenzen, Risikostufen R0–R3, Fail-closed,
 Markierung fremder Inhalte, Not-Stopp, Aktionsbuch — steht in
 [docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md). Bekannte Restrisiken
 werden verfolgt, aber bewusst nicht als Anleitung veröffentlicht.
+
+Die [OWASP-Selbstprüfung](docs/engineering/SECURITY-REVIEW.md) erläutert die Tests, die Abhängigkeitsliste und die Grenzen der Prüfung.
 
 ## Unterstützte Versionen
 

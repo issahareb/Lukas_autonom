@@ -4,7 +4,9 @@
  * Reine Logik des Skill-Lernens (ohne Datenbank, ohne Modell) — damit die
  * Abnahme ohne Postgres laeuft. Erklaerung des Ganzen: skill-lernen.ts.
  */
-export type Schritt = { tool: string; input?: string; ok: boolean };
+import { createHash } from "node:crypto";
+
+export type Schritt = { tool: string; input?: string; result?: string; ok: boolean };
 export type Lauf = {
   messageId: number;
   conversationId: number;
@@ -24,7 +26,12 @@ const PROBE_ERFOLGE = 2;
 const PROBE_FEHLSCHLAEGE = 2;
 
 export function erfolgreich(l: Lauf): boolean {
-  if (l.bewertung === true) return true;
+  return l.bewertung === true;
+}
+
+// Operational traces can suggest a draft. They never certify an outcome.
+function draftCandidate(l: Lauf): boolean {
+  if (erfolgreich(l)) return true;
   if (l.bewertung === false || l.schritte.length < 3) return false;
   const fehl = l.schritte.filter((s) => !s.ok).length;
   return l.schritte[l.schritte.length - 1].ok && fehl / l.schritte.length <= 0.3;
@@ -48,11 +55,11 @@ export function gelesenSkills(l: Lauf): string[] {
 
 export type Gruppe = { signatur: string; laeufe: Lauf[] };
 
-/** Erfolgreiche Laeufe mit gleicher Werkzeugsignatur, ab drei Stueck. */
+/** Potential patterns, never promoted from the trace alone. */
 export function gruppen(laeufe: Lauf[], bekannt: Set<string> = new Set()): Gruppe[] {
   const nach = new Map<string, Lauf[]>();
   for (const l of laeufe) {
-    if (!erfolgreich(l)) continue;
+    if (!draftCandidate(l)) continue;
     const sig = signatur(l);
     if (sig.split("+").filter(Boolean).length < MIN_WERKZEUGE || bekannt.has(sig)) continue;
     nach.set(sig, [...(nach.get(sig) ?? []), l]);
@@ -65,15 +72,47 @@ export function gruppen(laeufe: Lauf[], bekannt: Set<string> = new Set()): Grupp
 
 export type Bilanz = { erfolge: number; fehlschlaege: number };
 
-export function bilanzen(laeufe: Lauf[]): Map<string, Bilanz> {
+// A smooth tool trace is useful for proposing a draft. Promotion requires
+// feedback on distinct tasks and an actual read of exactly one revision.
+// Only retain a digest of the normalized, bounded task for source exclusion.
+// This detects exact repeats, not paraphrases. It is not anonymization.
+export function taskFingerprint(text: string): string {
+  const task = text.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ").slice(0, 400);
+  return task ? createHash("sha256").update(task).digest("hex") : "";
+}
+
+export function sourceExampleKeys(source: Record<string, unknown>): ReadonlySet<string> | null {
+  const keys = source.trainingTaskHashes;
+  const ids = source.laeufe;
+  if (!Array.isArray(ids) || !Array.isArray(keys) ||
+      ids.length < 3 || keys.length !== Math.min(ids.length, 5) ||
+      !keys.every(key => typeof key === "string" && /^[a-f0-9]{64}$/.test(key))) return null;
+  return new Set(keys);
+}
+
+export function bilanzen(laeufe: Lauf[], exclusions: ReadonlyMap<string, ReadonlySet<string> | null> = new Map()): Map<string, Bilanz> {
   const b = new Map<string, Bilanz>();
+  const credited = new Set<string>();
   for (const l of laeufe) {
-    const ok = erfolgreich(l);
-    for (const name of gelesenSkills(l)) {
-      const x = b.get(name) ?? { erfolge: 0, fehlschlaege: 0 };
-      if (ok) x.erfolge++; else x.fehlschlaege++;
-      b.set(name, x);
+    if (typeof l.bewertung !== "boolean") continue;
+    const task = taskFingerprint(l.aufgabe);
+    if (!task) continue;
+    const reads = l.schritte.filter(s => s.tool === "skill_lesen" && s.ok);
+    const ids = new Set(reads.map(s =>
+      /^SKILL [^\n]+? \(v\d+\) \[(\d+:[a-f0-9-]+)\]/.exec(s.result ?? "")?.[1]));
+    if (ids.size !== 1) continue;
+    const [key] = ids;
+    if (!key) continue;
+    const x = b.get(key) ?? { erfolge: 0, fehlschlaege: 0 };
+    if (!l.bewertung) x.fehlschlaege++;
+    else if (!credited.has(key + ":" + task)) {
+      const training = exclusions.get(key);
+      // A legacy distilled draft with no verifiable provenance needs manual review.
+      if (training === null || training?.has(task)) continue;
+      x.erfolge++;
+      credited.add(key + ":" + task);
     }
+    b.set(key, x);
   }
   return b;
 }

@@ -4,6 +4,7 @@ import type OpenAI from "openai";
 import { callLukasModel } from "./model-client";
 import { routeLukasVoiceModel } from "./model-router";
 import { logger } from "../logger";
+import { hatMedien } from "../../../../../lib/lukas-core/src/modell/medien";
 
 const VOICE_RULES = `
 INTERNE LUKAS-AUSGABESCHICHT:
@@ -34,6 +35,8 @@ export async function renderLukasVoice(opts: {
   if (!draft) return "";
   // Die Arbeitsrunde kennt Lukas bereits; eine zweite Tokenrechnung ist optional.
   if (process.env.LUKAS_VOICE_POLISH?.trim().toLowerCase() !== "true") return draft;
+  // Polishing prose never justifies forwarding an attachment to a second route.
+  if (hatMedien(opts.conversation)) return draft;
 
   const route = routeLukasVoiceModel();
 

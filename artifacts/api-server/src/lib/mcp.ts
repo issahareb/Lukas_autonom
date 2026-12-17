@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { mcpOutput } from "./mcp-images";
 import crypto from "node:crypto";
 import { db } from "@workspace/db";
 import { mcpServers, type McpServer, type McpToolSpec } from "@workspace/db";
@@ -287,6 +288,7 @@ export async function callMcpTool(
   serverId: number,
   toolName: string,
   args: Record<string, unknown>,
+  conversationId?: number,
 ): Promise<string> {
   const row = await getRow(serverId);
   if (!row.enabled) throw new Error(`Der MCP-Server "${row.name}" ist im Dashboard deaktiviert.`);
@@ -296,15 +298,7 @@ export async function callMcpTool(
     const adaptedArgs = adaptArgsToToolSchema(row, toolName, args);
     const result = await client.callTool({ name: toolName, arguments: adaptedArgs });
 
-    // MCP-Antworten sind eine Liste von Inhaltsteilen. Fuer Lukas' Kontext
-    // zaehlt der Text; Bilder o.ae. werden benannt statt roh eingefuegt.
-    const content = Array.isArray(result.content) ? result.content : [];
-    const parts = content.map((c: { type?: string; text?: string }) =>
-      c?.type === "text" && typeof c.text === "string" ? c.text : `[${c?.type ?? "unbekannt"}]`,
-    );
-    const text = parts.join("\n").trim() || "(leere Antwort)";
-    if (result.isError) throw new Error("FEHLER vom MCP-Server: " + text.slice(0, 12000));
-    return text.slice(0, 12000);
+    return mcpOutput({ content: result.content, isError: result.isError }, row.url, toolName, conversationId);
   } finally {
     await client.close().catch(() => {});
   }

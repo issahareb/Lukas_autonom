@@ -20,7 +20,12 @@ let server;
 const state = { calls: [], modelCalls: 0, rows: [], statuses: [] };
 globalThis.__chatAccessCheck = state;
 const names = ['email_search', 'email_read', 'email_send', 'execute_on_host', 'query_memory'];
-state.tools = names.map(name => ({ type: 'function', function: { name, parameters: { type: 'object', properties: {} } } }));
+const fields = name => ({
+  email_search: {limit:{type:"integer"}},
+  execute_on_host: {command:{type:"string"}},
+  mcp_find_tool: {query:{type:"string"}}
+})[name] ?? {};
+state.tools = names.map(name => ({ type: 'function', function: { name, parameters: { type: 'object', properties: fields(name) } } }));
 state.model = async ({ tools, messages }) => {
   const n = state.modelCalls++;
   const available = (tools ?? []).map(t => t.function.name);
@@ -134,7 +139,7 @@ try {
 
   const fixtureNames=['github_read_path','github_search_code','execute_command','email_search','email_send',
     'telefon_kontakte','ruf_an','lese_anfragen','mcp_find_tool','mcp_call','query_memory'];
-  state.tools=fixtureNames.map(name=>({type:'function',function:{name,parameters:{type:'object',properties:{}}}}));
+  state.tools=fixtureNames.map(name=>({type:'function',function:{name,parameters:{type:'object',properties:fields(name)}}}));
   state.filterTools=true;
   let offered;
   state.model=async input=>{offered=input;return {content:'Antwort.',toolCalls:[]};};
@@ -267,7 +272,7 @@ try {
   // dashboard/brain/owner-phone loops, tool selection and routing stay real.
   const failures=[];
   const verify=(label,check)=>{try{check();console.log('PASS PR39 '+label);}catch(error){failures.push(label+': '+error.message);console.log('FAIL PR39 '+label+': '+error.message);}};
-  state.tools=fixtureNames.map(name=>({type:'function',function:{name,parameters:{type:'object',properties:{}}}}));
+  state.tools=fixtureNames.map(name=>({type:'function',function:{name,parameters:{type:'object',properties:fields(name)}}}));
   for(const channel of ['dashboard','brain','owner-phone']){
     const offers=[];
     state.execute=async name=>{if(name==='email_search')throw new Error('EMAIL_USER fehlt');return '■ email_send [Eigenes Werkzeug]\nSchema: to required';};
@@ -301,6 +306,49 @@ try {
   if(savedDatabaseUrl===undefined)delete process.env.DATABASE_URL;else process.env.DATABASE_URL=savedDatabaseUrl;
   if(savedProgressFlag===undefined)delete process.env.LUKAS_WORK_PROGRESS;else process.env.LUKAS_WORK_PROGRESS=savedProgressFlag;
   delete state.progressJournal;
+  // Only actual tool results may inform a conclusion. A sentence preceding
+  // a tool call is progress, even if the run hits a budget boundary there.
+  for (const channel of ['brain','dashboard','owner-phone']) {
+    for (const mode of ['budget','empty','empty-summary','failed-summary','filtered','truncated','complete']) {
+      state.calls=[];
+      state.execute=async ()=>'Rechnungsbetrag 32 EUR';
+      const progress="I'll start by checking the invoice.";
+      const summary='Der Rechnungsbetrag beträgt 32 EUR.';
+      const attempts=[];
+      state.model=async ({tools,messages})=>{
+        const n=state.modelCalls++;
+        attempts.push({tools, messages:[...messages]});
+        if(n===0)return {
+          content:progress,toolCalls:[{id:'one',name:'email_search',arguments:'{}'}],
+          usage:{rein:mode==='budget'?500000:100,raus:10},finishReason:'tool_calls',
+        };
+        if(tools?.length){
+          if(mode==='filtered')return {content:'',toolCalls:[],finishReason:'content_filter'};
+          if(mode==='truncated')return {content:'Angefangener Satz',toolCalls:[],finishReason:'length'};
+          return {content:mode==='complete'?summary:'   ',toolCalls:[],finishReason:'stop'};
+        }
+        if(mode==='failed-summary')throw Error('Anbieter nicht erreichbar');
+        return {content:mode==='empty-summary'?'[tool call a: pretend({})]':summary,toolCalls:[],finishReason:'stop'};
+      };
+      const result=await turn(channel,'Lies mein E-Mail-Postfach');
+      const answer=channel==='dashboard'?state.rows.filter(row=>row.role==='assistant').at(-1)?.content:result;
+      const label=channel+' '+mode;
+      assert.equal(state.calls.length,1,label+' must never retry the tool');
+      assert.equal(attempts.length,['empty','empty-summary','failed-summary'].includes(mode)?3:2,label);
+      assert.ok(answer?.trim() && !answer.includes('[tool call'),label+' requires a real response');
+      if(mode!=='complete')assert.ok(!answer.includes(progress),label+' leaked progress as final');
+      if(['complete','budget','empty'].includes(mode)) assert.ok(answer.includes(summary),label);
+      else if(mode==='truncated') assert.match(answer,/unvollständig|abgeschnitten/i,label);
+      else assert.ok(!answer.includes(summary),label);
+      if(!['filtered','complete','truncated'].includes(mode)) {
+        const last=attempts.at(-1);
+        assert.ok(!last.tools?.length,label);
+        assert.ok(!last.messages.some(m=>m.role==='tool'||m.tool_calls),label);
+        assert.ok(last.messages.some(m=>String(m.content).includes('Rechnungsbetrag 32 EUR')),label);
+      }
+    }
+  }
+  console.log('PASS 21 interrupted, filtered, truncated and successful turns with actual server loops');
   if(failures.length){console.log('PR39 FAILURES '+JSON.stringify(failures));process.exitCode=1;}
 
 } finally {

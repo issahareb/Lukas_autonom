@@ -23,7 +23,7 @@ type Skill = {
 const HERKUNFT: Record<string, string> = { destilliert: "aus eigener Arbeit", import: "importiert", manuell: "von Lukas notiert" };
 const ABSCHNITTE: { status: Status; titel: string; hinweis: string }[] = [
   { status: "entwurf", titel: "Zu prüfen", hinweis: "Entwürfe sieht Lukas nicht. Erst erproben oder freigeben." },
-  { status: "probe", titel: "In Probe", hinweis: "Lukas nutzt sie markiert. Nach 2 erfolgreichen Läufen werden sie aktiv, nach 2 gescheiterten wieder Entwurf." },
+  { status: "probe", titel: "In Probe", hinweis: "Zwei verschiedene, positiv bewertete Aufgaben können die getestete Version aktivieren. Eigene Lernbeispiele zählen dafür nicht. Zwei negative Bewertungen setzen sie auf Entwurf zurück." },
   { status: "aktiv", titel: "Aktiv", hinweis: "Stehen mit Name und einem Satz in Lukas' Kontext; die Anleitung holt er bei Bedarf." },
   { status: "archiviert", titel: "Archiviert", hinweis: "Ältere Versionen und verworfene Entwürfe." },
 ];
@@ -167,7 +167,7 @@ export default function Skills() {
                     {k.herkunft && <Chip ton={k.herkunft === "destilliert" ? "akzent" : k.herkunft === "import" ? "info" : "neutral"}>{HERKUNFT[k.herkunft]}</Chip>}
                     {(k.erfolge ?? 0) + (k.fehlschlaege ?? 0) > 0 && (
                       <Chip ton={(k.fehlschlaege ?? 0) > (k.erfolge ?? 0) ? "schlecht" : "gut"}>
-                        {k.erfolge} von {(k.erfolge ?? 0) + (k.fehlschlaege ?? 0)} Läufen erfolgreich
+                        {k.erfolge} von {(k.erfolge ?? 0) + (k.fehlschlaege ?? 0)} gewerteten Läufen positiv
                       </Chip>
                     )}
                     {k.nutzungen > 0 && <span className="text-xs text-muted-foreground">{k.nutzungen}× gelesen</span>}

@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { plannedMode, plannedBrief, type GoalBrief } from "./goal-planner";
+import { withinPlan } from "@workspace/lukas-core/verbrauch/goal-budget";
 import { routineFor, submitReview, startReviews, processReview } from "./autonomy-review";
 import { backgroundPaused, supervised, goalEventsOnly, pauseKonfiguriert, goalEventsKonfiguriert } from "./background-pause";
 import { db } from "@workspace/db";
@@ -51,7 +53,8 @@ function enabled(): boolean {
 }
 
 /** Was Lukas in diesem Lauf vor sich sieht. */
-async function briefing(): Promise<{text:string; reviewTask:string} | null> {
+async function briefing(): Promise<GoalBrief | null> {
+  if (plannedMode()) return plannedBrief();
   const goals = await db
     .select()
     .from(goalsTable)
@@ -281,7 +284,7 @@ export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = fals
    * angefangen und nie abgeschlossen wurde. Unten haette er zwischen Zielen
    * und Freigaben gestanden und waere untergegangen.
    */
-  const auftrag = unterbrechung ? `${unterbrechung}\n\n${brief.text}` : brief.text;
+  const auftrag = unterbrechung && !brief.plan ? `${unterbrechung}\n\n${brief.text}` : brief.text;
 
   const review = supervised();
   const routine = review ? await routineFor(brief.reviewTask) : "";
@@ -290,9 +293,9 @@ export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = fals
   const episode = await openEpisode("autonomer_lauf");
   let schritt = 0;
   try {
-    const result = await runLukasTurn({
+    const result = await withinPlan(brief.plan, () => runLukasTurn({
       quelle: "autonomie",
-      progressKey: "autonomie",
+      progressKey: brief.plan ? "autonomie:" + brief.plan.contractId : "autonomie",
       history: [{ role: "user", content: routine ? auftrag+"\n"+routine : auftrag }],
       onModelUsed: review ? name=>authors.add(name):undefined,
       /*
@@ -307,7 +310,7 @@ export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = fals
       userText: auftrag,
       // Ziele und Tagebuch stehen oben im Auftrag — nicht noch einmal.
       ohneZieleUndTagebuch: true,
-    });
+    }));
 
     const summary = (result || "").trim();
     logger.info({ laenge: summary.length }, "Autonomer Lauf abgeschlossen");
