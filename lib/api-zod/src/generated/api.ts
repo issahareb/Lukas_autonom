@@ -142,6 +142,68 @@ export const UpdateLukasModellwahlResponse = zod.unknown()
 
 
 /**
+ * @summary KI-Zugänge (verbunden, Quelle Hoster/Dashboard, maskierter Schlüssel), Endpunkt-Vorlagen, Tresor bereit
+ */
+export const GetLukasKiZugaengeResponse = zod.unknown()
+
+
+/**
+ * @summary KI verbinden — Schlüssel bzw. Endpunkt wird vor dem Speichern beim Anbieter geprüft und nur verschlüsselt abgelegt
+ */
+export const ConnectLukasKiZugangParams = zod.object({
+  "id": zod.enum(['openai', 'anthropic', 'google', 'openrouter', 'endpunkt'])
+})
+
+export const ConnectLukasKiZugangBody = zod.looseObject({
+
+}).describe('schluessel?, basisUrl? (nur endpunkt), bezeichnung?')
+
+export const ConnectLukasKiZugangResponse = zod.unknown()
+
+
+/**
+ * @summary Im Dashboard verbundenen KI-Zugang trennen (Hoster-Variablen bleiben)
+ */
+export const DisconnectLukasKiZugangParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const DisconnectLukasKiZugangResponse = zod.unknown()
+
+
+/**
+ * @summary Sucht lokale KI-Server (Ollama, LM Studio, llama.cpp, vLLM, Jan) an den üblichen Adressen
+ */
+export const FindLukasLokaleModelleResponse = zod.unknown()
+
+
+/**
+ * @summary OpenRouter-Anmeldung abschließen (OAuth PKCE) — Code gegen Schlüssel tauschen und verschlüsselt speichern
+ */
+export const LoginLukasOpenrouterBody = zod.looseObject({
+
+}).describe('code, verifier')
+
+export const LoginLukasOpenrouterResponse = zod.unknown()
+
+
+/**
+ * @summary Herzschlag, Ruhetakt und Premium-Eskalation (Einstellung, was gilt, nächster Herzschlag, Premium-Kandidaten)
+ */
+export const GetLukasBetriebResponse = zod.unknown()
+
+
+/**
+ * @summary Betriebseinstellungen speichern (herzschlagMin 0 = aus, 10–1440; ruhetaktMin 0 = nur bei Anlass; premiumErlaubt)
+ */
+export const UpdateLukasBetriebBody = zod.looseObject({
+
+}).describe('herzschlagMin?, ruhetaktMin?, premiumErlaubt?')
+
+export const UpdateLukasBetriebResponse = zod.unknown()
+
+
+/**
  * @summary Firmenwissen-Einträge, optional nach Bereich gefiltert
  */
 export const listFirmenwissenQueryBereichMax = 40;
