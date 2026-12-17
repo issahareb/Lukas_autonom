@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { runTeamBatch as runToolBatch } from "../lib/team-batch";
+import { abschlussNachrichten, gestoppteAntwort, ohneScheinaufrufe } from "../lib/abschluss-verlauf";
 import { FailedAttempts, validateToolCall } from "../lib/tool-batch";
 import { unbelegteErfolge, pruefeEndantwort, korrekturHinweis, waehleEndantwort, type WerkzeugAusgang } from "../lib/erfolgsbeleg";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
@@ -464,6 +465,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
      * keine Bremse — siehe lib/arbeitsschleife.ts.
      */
     let nochAmArbeiten = true;
+    let unterbrochen: string | undefined;
     // Wird wahr, sobald ein Werkzeug ein Bild geliefert hat — ab dann muss der
     // Router ein Modell mit Augen waehlen, auch wenn Betreiber selbst nichts
     // angehaengt hat.
@@ -510,6 +512,12 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
 
       schleife.verbucht(result.usage);
       if (result.toolCalls.length === 0) {
+        unterbrochen = gestoppteAntwort(result);
+        if (unterbrochen) {
+          workProgressStatus("interrupted");
+          break;
+        }
+        if (!result.content?.trim()) break;
         const unbelegt = belegGeprueft ? [] : unbelegteErfolge(result.content, ausgaenge);
         if (unbelegt.length && schleife.darfWeiter() && !gestoppt()) {
           // One correction round. Validate the final wording again before sending.
@@ -725,8 +733,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
      * Fall bei "fetch_url, web_search, execute_command × 6": acht Runden
      * Arbeit, und der Chat bekam nichts.
      */
-    let abschluss = draft;
-    if (nochAmArbeiten) {
+    let abschluss = nochAmArbeiten ? "" : draft;
+    if (nochAmArbeiten && !unterbrochen) {
       workProgressStatus("interrupted");
       logger.info(
         { conversationId: convId, usedTools, runden: schleife.rundenZahl },
@@ -734,29 +742,21 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       );
       try {
         const letzte = await callLukasModel({
-      quelle: "chat",
-        cacheKey: `lukas-${convId}`,
+          quelle: "chat",
+          cacheKey: `lukas-${convId}`,
           route: routeLukasModel({
             userText: routingInput,
-        previousUserText: routingTask,
+            previousUserText: routingTask,
             hasAttachments: pendingAttachments.length > 0 || bilderGesehen,
             attachmentKinds: bilderGesehen ? [...attachmentKinds, "image"] : attachmentKinds,
             usedTools,
             iteration: schleife.rundenZahl,
           }),
-          messages: [
-            ...convo,
-            {
-              role: "system",
-              content:
-                "Du hast dein Werkzeug-Budget für diesen Zug aufgebraucht. Antworte JETZT in Worten: " +
-                "was hast du herausgefunden, was ist offen, was schlägst du als nächstes vor. " +
-                "Keine weiteren Werkzeuge — die stehen dir in diesem Zug nicht mehr zur Verfügung.",
-            },
-          ],
+          messages: abschlussNachrichten(convo),
         });
         schleife.verbucht(letzte.usage);
-        if (letzte.content) abschluss = `${draft}\n\n${letzte.content}`.trim();
+        unterbrochen = gestoppteAntwort(letzte);
+        if (!unterbrochen && !letzte.toolCalls.length) abschluss = ohneScheinaufrufe(letzte.content || "");
       } catch (err) {
         logger.warn({ err, conversationId: convId }, "Abschlussrunde fehlgeschlagen");
       }
@@ -770,7 +770,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
      * ungeschliffen. Dass ein Formulierungsschritt eine fertige Antwort
      * verschlucken kann, war der Konstruktionsfehler dahinter.
      */
-    let fullResponse = "";
+    let fullResponse = unterbrochen ? pruefeEndantwort(unterbrochen, ausgaenge) : "";
     if (abschluss) {
       try {
         fullResponse = await renderLukasVoice({
