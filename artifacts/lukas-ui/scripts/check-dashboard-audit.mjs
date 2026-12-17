@@ -81,8 +81,33 @@ try{
     }finally{await f.context.close();}});
   }
   await check('memory create/search/delete (synthetic)',async()=>{const f=await fixture({width:390,height:844});try{
-    await f.page.goto(base+'/memory');await f.page.getByRole('button',{name:'Neue Erinnerung'}).click();await f.page.getByPlaceholder('Was soll Lukas wissen?').fill('AUDIT synthetic memory');await f.page.getByRole('button',{name:'Speichern',exact:true}).click();await f.page.getByText('AUDIT synthetic memory',{exact:true}).waitFor();
-    await f.page.getByLabel('Erinnerungen durchsuchen',{exact:true}).fill('unmatched');await f.page.getByText('Nichts gefunden',{exact:true}).waitFor();await f.page.getByLabel('Erinnerungen durchsuchen',{exact:true}).fill('');await f.page.getByRole('button',{name:'Erinnerung löschen'}).click();await f.page.getByText('AUDIT synthetic memory',{exact:true}).waitFor({state:'hidden'});assert.equal(f.writes.filter(w=>w.method==='POST').length,1);
+    const page=f.page;
+    await page.goto(base+'/memory');
+    await page.getByRole('button',{name:'Neue Erinnerung'}).click();
+    const dialog=page.locator('[role="dialog"]');
+    await dialog.getByPlaceholder('Was soll Lukas wissen?').fill('AUDIT synthetic memory');
+    await dialog.getByRole('button',{name:'Speichern',exact:true}).click();
+    // The text also matches the open editor. Its focus trap can intercept
+    // fill() while it animates out. Wait for removal, not a fixed delay.
+    await dialog.waitFor({state:'detached'});
+    const saved=page.getByText('AUDIT synthetic memory',{exact:true});
+    await saved.waitFor();
+    const search=page.getByLabel('Erinnerungen durchsuchen',{exact:true});
+    const filtered=page.waitForResponse(r=>{
+      const u=new URL(r.url());
+      return u.pathname==='/api/lukas/memories' && u.searchParams.get('search')==='unmatched';
+    });
+    await search.fill('unmatched');
+    assert.equal((await filtered).status(),200);
+    await page.getByText('Nichts gefunden',{exact:true}).waitFor();
+    assert.equal(await saved.count(),0);
+    await search.fill('');
+    await saved.waitFor();
+    await page.getByRole('button',{name:'Erinnerung löschen'}).click();
+    await saved.waitFor({state:'hidden'});
+    assert.equal(f.writes.filter(w=>w.method==='POST').length,1);
+    assert.equal(f.writes.filter(w=>w.method==='DELETE').length,1);
+    assert.deepEqual(f.errors,[]);
   }finally{await f.context.close();}});
   await check('goal create/complete/delete (synthetic)',async()=>{const f=await fixture({width:1440,height:1000});try{
     await f.page.goto(base+'/goals');await f.page.getByRole('button',{name:'Neues Ziel'}).click();await f.page.getByPlaceholder('Worum geht es?').fill('AUDIT synthetic goal');await f.page.getByPlaceholder('Was genau ist das Ziel? Warum ist es wichtig?').fill('Only fixture data');await f.page.getByRole('button',{name:'Ziel setzen',exact:true}).click();await f.page.getByRole('heading',{name:'AUDIT synthetic goal'}).waitFor();
