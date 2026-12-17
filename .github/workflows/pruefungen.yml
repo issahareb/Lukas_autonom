@@ -54,6 +54,16 @@ jobs:
       # npm ci statt install: baut exakt das, was in package-lock.json steht.
       - run: npm ci
 
+      - name: Installed npm inventory (CycloneDX)
+        run: node scripts/npm-inventory.mjs "$RUNNER_TEMP/lukas-inventory"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installed-npm-inventory
+          path: ${{ runner.temp }}/lukas-inventory/*.cdx.json
+          if-no-files-found: error
+          retention-days: 14
+
       # Generierter API-Client und Zod-Schemas muessen zur openapi.yaml passen:
       # codegen neu ausfuehren, jede Abweichung im generierten Code ist ein Fehler.
       - name: API-Client aktuell (codegen ohne Abweichung)
