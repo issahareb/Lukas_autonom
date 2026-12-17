@@ -20,7 +20,12 @@ let server;
 const state = { calls: [], modelCalls: 0, rows: [], statuses: [] };
 globalThis.__chatAccessCheck = state;
 const names = ['email_search', 'email_read', 'email_send', 'execute_on_host', 'query_memory'];
-state.tools = names.map(name => ({ type: 'function', function: { name, parameters: { type: 'object', properties: {} } } }));
+const fields = name => ({
+  email_search: {limit:{type:"integer"}},
+  execute_on_host: {command:{type:"string"}},
+  mcp_find_tool: {query:{type:"string"}}
+})[name] ?? {};
+state.tools = names.map(name => ({ type: 'function', function: { name, parameters: { type: 'object', properties: fields(name) } } }));
 state.model = async ({ tools, messages }) => {
   const n = state.modelCalls++;
   const available = (tools ?? []).map(t => t.function.name);
@@ -134,7 +139,7 @@ try {
 
   const fixtureNames=['github_read_path','github_search_code','execute_command','email_search','email_send',
     'telefon_kontakte','ruf_an','lese_anfragen','mcp_find_tool','mcp_call','query_memory'];
-  state.tools=fixtureNames.map(name=>({type:'function',function:{name,parameters:{type:'object',properties:{}}}}));
+  state.tools=fixtureNames.map(name=>({type:'function',function:{name,parameters:{type:'object',properties:fields(name)}}}));
   state.filterTools=true;
   let offered;
   state.model=async input=>{offered=input;return {content:'Antwort.',toolCalls:[]};};
@@ -267,7 +272,7 @@ try {
   // dashboard/brain/owner-phone loops, tool selection and routing stay real.
   const failures=[];
   const verify=(label,check)=>{try{check();console.log('PASS PR39 '+label);}catch(error){failures.push(label+': '+error.message);console.log('FAIL PR39 '+label+': '+error.message);}};
-  state.tools=fixtureNames.map(name=>({type:'function',function:{name,parameters:{type:'object',properties:{}}}}));
+  state.tools=fixtureNames.map(name=>({type:'function',function:{name,parameters:{type:'object',properties:fields(name)}}}));
   for(const channel of ['dashboard','brain','owner-phone']){
     const offers=[];
     state.execute=async name=>{if(name==='email_search')throw new Error('EMAIL_USER fehlt');return '■ email_send [Eigenes Werkzeug]\nSchema: to required';};

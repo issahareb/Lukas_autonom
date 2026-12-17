@@ -172,7 +172,7 @@ export async function enterpriseTurn(input: {
     const budget = new Arbeitsschleife();
     const loop = agentenRunden(budget, i => callLukasModel({
         route,
-        allowFallback: false,
+        allowFallback: false, dataCategory: "enterprise",
         providerKey: input.providerKey,
         maxTokens: Math.floor(output * 3 / Math.max(3, cap)),
         tools: i < toolRounds ? tools : [],

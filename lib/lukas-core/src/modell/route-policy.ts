@@ -1,0 +1,28 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import { parseStrictJson } from "../agent/strict-json";
+import type { ModelRoute } from "./model-router";
+
+// Only trusted application code assigns a category. User prompts cannot relax it.
+export function checkRoute(route: Pick<ModelRoute, "model" | "provider">, category: string, base?: string) {
+  const raw = process.env.LUKAS_ROUTE_POLICY;
+  if (raw === undefined) return;
+  const denied = () => new Error("Modellrichtlinie verweigert diese Route");
+  const parsed = parseStrictJson(raw);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw denied();
+  const rules = parsed as Record<string, unknown>;
+  const entries = Object.hasOwn(rules, category) ? rules[category] : rules["*"];
+  if (!Array.isArray(entries) || !entries.every(item => typeof item === "string" || (Array.isArray(item) && item.length === 2 && item.every(v => typeof v === "string")))) throw denied();
+  // "local" is also used for remote compatible APIs. Pin their exact endpoint.
+  const key = route.provider + ":" + route.model;
+  if (route.provider !== "local") {
+    if (!entries.includes(key)) throw denied();
+    return;
+  }
+  if (!base) throw denied();
+  const url = new URL(base);
+  if (url.username || url.password || url.search || url.hash ||
+      (url.protocol !== "https:" && !(url.protocol === "http:" &&
+        ["127.0.0.1", "[::1]"].includes(url.hostname)))) throw denied();
+  if (!entries.some(item => Array.isArray(item) && item[0] === key && item[1] === url.href)) throw denied();
+}

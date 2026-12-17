@@ -69,11 +69,17 @@ try {
   equal("Dashboard schlaegt alten LUKAS_CORE_MODEL", spec(m.directRoute("code")), "anthropic:claude-opus-5");
   delete process.env.LUKAS_CORE_MODEL;
 
+  delete process.env.LUKAS_CROSS_PROVIDER;
+  ok("Standard bleibt beim Anbieter trotz abweichendem Hauptmodell", m.fallbackRoutes({
+    provider:"openai", model:"gpt-6.3-astra", profile:"reasoning", reason:"t"
+  }).every(route=>route.provider==="openai"));
+  process.env.LUKAS_CROSS_PROVIDER="true";
   const ersatz = m.fallbackRoutes({ provider: "openai", model: "gpt-6.3-astra", profile: "reasoning", reason: "t" }).map(spec);
   equal("Erster Ersatz ist das gewaehlte Hauptmodell", ersatz[0], "anthropic:claude-opus-5");
 
   delete process.env.ANTHROPIC_API_KEY;
   ok("Nicht verbundener Anbieter wird ersetzt statt stumm zu scheitern", m.directRoute("code").provider === "openai");
+  delete process.env.LUKAS_CROSS_PROVIDER;
   ok("anbieterVerbunden erkennt fehlenden Schluessel", !m.anbieterVerbunden("anthropic:claude-opus-5"));
   ok("anbieterVerbunden erkennt OpenAI", m.anbieterVerbunden("openai:gpt-6.3-luna"));
 

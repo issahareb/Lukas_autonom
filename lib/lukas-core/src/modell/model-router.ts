@@ -102,6 +102,7 @@ export function fallbackRoutes(route: ModelRoute): ModelRoute[] {
   return specs.map((spec) => parseModelSpec(spec, route.profile, "Ersatz fuer " + route.provider + ":" + route.model))
     .filter((r) => {
       const key = r.provider + ":" + r.model;
+      if (r.provider !== route.provider && process.env.LUKAS_CROSS_PROVIDER !== "true") return false;
       if (seen.has(key) || !providerAvailable(r.provider)) return false;
       seen.add(key);
       return true;
