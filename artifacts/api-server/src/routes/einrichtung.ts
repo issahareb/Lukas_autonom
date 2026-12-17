@@ -9,7 +9,7 @@ import express, { Router, type Request, type Response } from "express";
 import { URHEBER, URHEBER_ZEILE } from "../../../../lib/lukas-core/src/urheber";
 import { profilJetzt } from "../lib/betreiber";
 import {
-  BEREICHE, aendereWissen, ladeWissen, legeWissenAn, loescheWissen, speichereModellWahl, speichereProfil, wissenJetzt,
+  BEREICHE, aendereWissen, ladeWissen, legeWissenAn, loescheWissen, speichereBetrieb, speichereModellWahl, speichereProfil, wissenJetzt,
   type ProfilEingabe, type WissensEingabe,
 } from "../lib/profil";
 import { ANBIETER, speichereErinnerungen, zerlegeErinnerungen } from "../lib/erinnerungs-import";
@@ -19,6 +19,8 @@ import {
   type ImportAuswahl,
 } from "../lib/sicherung";
 import { logger } from "../lib/logger";
+import { betriebUebersicht } from "../lib/betrieb";
+import { ZugangsFehler, kiZugaengeUebersicht, openrouterAnmeldung, sucheLokal, trenneKi, verbindeKi } from "../lib/ki-zugaenge";
 import { anbieterVerbunden, modellKatalog, modellPlaetze } from "../lib/modell-katalog";
 import { WAHL_PLAETZE, istModellSpec, modellWahlJetzt } from "../../../../lib/lukas-core/src/modell/modellwahl";
 
@@ -62,6 +64,74 @@ router.put("/lukas/modellwahl", async (req, res) => {
     }
     const gespeichert = await speichereModellWahl(wahl);
     res.json({ wahl: gespeichert, plaetze: modellPlaetze() });
+  } catch (err) { fehler(res, err); }
+});
+
+/* ---------- KI verbinden: Schluessel, Anmeldung, lokal ---------- */
+
+router.get("/lukas/ki/zugaenge", (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(kiZugaengeUebersicht());
+});
+
+router.put("/lukas/ki/zugaenge/:id", async (req, res) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const { modelle } = await verbindeKi({ id: String(req.params.id), schluessel: body.schluessel, basisUrl: body.basisUrl, bezeichnung: body.bezeichnung });
+    await modellKatalog(true).catch(() => undefined);
+    res.json({ ...kiZugaengeUebersicht(), modelle });
+  } catch (err) {
+    if (err instanceof ZugangsFehler) return void res.status(400).json({ error: err.message });
+    fehler(res, err, 500);
+  }
+});
+
+router.delete("/lukas/ki/zugaenge/:id", async (req, res) => {
+  try {
+    const weg = await trenneKi(String(req.params.id));
+    if (!weg) return void res.status(404).json({ error: "Nicht verbunden" });
+    await modellKatalog(true).catch(() => undefined);
+    res.json(kiZugaengeUebersicht());
+  } catch (err) { fehler(res, err, 500); }
+});
+
+router.get("/lukas/ki/lokal", async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  try { res.json({ gefunden: await sucheLokal() }); }
+  catch (err) { fehler(res, err, 500); }
+});
+
+router.post("/lukas/ki/openrouter/code", async (req, res) => {
+  try {
+    const { modelle } = await openrouterAnmeldung(req.body?.code, req.body?.verifier);
+    await modellKatalog(true).catch(() => undefined);
+    res.json({ ...kiZugaengeUebersicht(), modelle });
+  } catch (err) {
+    if (err instanceof ZugangsFehler) return void res.status(400).json({ error: err.message });
+    fehler(res, err, 500);
+  }
+});
+
+/* ---------- Betrieb: Herzschlag, Ruhetakt, Premium-Eskalation ---------- */
+
+router.get("/lukas/betrieb", async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(betriebUebersicht());
+});
+
+router.put("/lukas/betrieb", async (req, res) => {
+  try {
+    const roh = req.body ?? {};
+    if (typeof roh !== "object" || Array.isArray(roh)) throw new Error("Erwartet ein Objekt");
+    for (const k of Object.keys(roh)) {
+      if (!["herzschlagMin", "ruhetaktMin", "premiumErlaubt"].includes(k)) throw new Error(`Unbekannte Einstellung: ${k}`);
+    }
+    if ("premiumErlaubt" in roh && typeof roh.premiumErlaubt !== "boolean") throw new Error("premiumErlaubt muss true oder false sein");
+    for (const k of ["herzschlagMin", "ruhetaktMin"] as const) {
+      if (k in roh && !(typeof roh[k] === "number" && Number.isFinite(roh[k]) && roh[k] >= 0)) throw new Error(`${k} muss eine Zahl ab 0 sein`);
+    }
+    await speichereBetrieb(roh);
+    res.json(betriebUebersicht());
   } catch (err) { fehler(res, err); }
 });
 

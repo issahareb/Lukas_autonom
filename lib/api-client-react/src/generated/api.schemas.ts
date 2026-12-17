@@ -754,6 +754,21 @@ export const GetLukasModelleNeu = {
  */
 export type UpdateLukasModellwahlBody = { [key: string]: unknown };
 
+/**
+ * schluessel?, basisUrl? (nur endpunkt), bezeichnung?
+ */
+export type ConnectLukasKiZugangBody = { [key: string]: unknown };
+
+/**
+ * code, verifier
+ */
+export type LoginLukasOpenrouterBody = { [key: string]: unknown };
+
+/**
+ * herzschlagMin?, ruhetaktMin?, premiumErlaubt?
+ */
+export type UpdateLukasBetriebBody = { [key: string]: unknown };
+
 export type ListFirmenwissenParams = {
 /**
  * @maxLength 40

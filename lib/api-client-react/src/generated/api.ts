@@ -36,6 +36,7 @@ import type {
   ClosePublicLiveSessionBody,
   CodeProposal,
   ConfirmOpenaiGuthabenBody,
+  ConnectLukasKiZugangBody,
   ConnectMcpServer200,
   CreateDauerauftragBody,
   CreateFirmenwissenBody,
@@ -102,6 +103,7 @@ import type {
   ListSkills200Item,
   ListSms200,
   ListTradesParams,
+  LoginLukasOpenrouterBody,
   LukasDashboard,
   LukasStatus,
   McpServer,
@@ -142,6 +144,7 @@ import type {
   TradesResponse,
   TradesSummary,
   UpdateFirmenwissenBody,
+  UpdateLukasBetriebBody,
   UpdateLukasModellwahlBody,
   UpdateLukasProfilBody,
   UpdateMcpServerBody,
@@ -1225,6 +1228,576 @@ export const useUpdateLukasModellwahl = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getUpdateLukasModellwahlMutationOptions(options));
+    }
+
+export const getGetLukasKiZugaengeUrl = () => {
+
+
+
+
+  return `/api/lukas/ki/zugaenge`
+}
+
+/**
+ * @summary KI-Zugänge (verbunden, Quelle Hoster/Dashboard, maskierter Schlüssel), Endpunkt-Vorlagen, Tresor bereit
+ */
+export const getLukasKiZugaenge = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetLukasKiZugaengeUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetLukasKiZugaengeQueryKey = () => {
+    return [
+    `/api/lukas/ki/zugaenge`
+    ] as const;
+    }
+
+
+export const getGetLukasKiZugaengeQueryOptions = <TData = Awaited<ReturnType<typeof getLukasKiZugaenge>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLukasKiZugaenge>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLukasKiZugaengeQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLukasKiZugaenge>>> = ({ signal }) => getLukasKiZugaenge({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLukasKiZugaenge>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetLukasKiZugaengeQueryResult = NonNullable<Awaited<ReturnType<typeof getLukasKiZugaenge>>>
+export type GetLukasKiZugaengeQueryError = ErrorType<void>
+
+
+/**
+ * @summary KI-Zugänge (verbunden, Quelle Hoster/Dashboard, maskierter Schlüssel), Endpunkt-Vorlagen, Tresor bereit
+ */
+
+export function useGetLukasKiZugaenge<TData = Awaited<ReturnType<typeof getLukasKiZugaenge>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLukasKiZugaenge>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetLukasKiZugaengeQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getConnectLukasKiZugangUrl = (id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt',) => {
+
+
+
+
+  return `/api/lukas/ki/zugaenge/${id}`
+}
+
+/**
+ * @summary KI verbinden — Schlüssel bzw. Endpunkt wird vor dem Speichern beim Anbieter geprüft und nur verschlüsselt abgelegt
+ */
+export const connectLukasKiZugang = async (id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt',
+    connectLukasKiZugangBody: ConnectLukasKiZugangBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getConnectLukasKiZugangUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(connectLukasKiZugangBody)
+  }
+);}
+
+
+
+
+
+export const getConnectLukasKiZugangMutationKey = () => ['connectLukasKiZugang'] as const;
+
+export const getConnectLukasKiZugangMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof connectLukasKiZugang>>, TError,ConnectLukasKiZugangMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof connectLukasKiZugang>>, TError,ConnectLukasKiZugangMutationVariables, TContext> => {
+
+const mutationKey = getConnectLukasKiZugangMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof connectLukasKiZugang>>, ConnectLukasKiZugangMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  connectLukasKiZugang(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConnectLukasKiZugangMutationResult = NonNullable<Awaited<ReturnType<typeof connectLukasKiZugang>>>
+    export type ConnectLukasKiZugangMutationBody = BodyType<ConnectLukasKiZugangBody>
+    export type ConnectLukasKiZugangMutationError = ErrorType<void>
+    export type ConnectLukasKiZugangMutationVariables = {id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt';data: BodyType<ConnectLukasKiZugangBody>}
+
+    /**
+ * @summary KI verbinden — Schlüssel bzw. Endpunkt wird vor dem Speichern beim Anbieter geprüft und nur verschlüsselt abgelegt
+ */
+export const useConnectLukasKiZugang = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof connectLukasKiZugang>>, TError,ConnectLukasKiZugangMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof connectLukasKiZugang>>,
+        TError,
+        ConnectLukasKiZugangMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConnectLukasKiZugangMutationOptions(options));
+    }
+
+export const getDisconnectLukasKiZugangUrl = (id: string,) => {
+
+
+
+
+  return `/api/lukas/ki/zugaenge/${id}`
+}
+
+/**
+ * @summary Im Dashboard verbundenen KI-Zugang trennen (Hoster-Variablen bleiben)
+ */
+export const disconnectLukasKiZugang = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDisconnectLukasKiZugangUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDisconnectLukasKiZugangMutationKey = () => ['disconnectLukasKiZugang'] as const;
+
+export const getDisconnectLukasKiZugangMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectLukasKiZugang>>, TError,DisconnectLukasKiZugangMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof disconnectLukasKiZugang>>, TError,DisconnectLukasKiZugangMutationVariables, TContext> => {
+
+const mutationKey = getDisconnectLukasKiZugangMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof disconnectLukasKiZugang>>, DisconnectLukasKiZugangMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  disconnectLukasKiZugang(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DisconnectLukasKiZugangMutationResult = NonNullable<Awaited<ReturnType<typeof disconnectLukasKiZugang>>>
+
+    export type DisconnectLukasKiZugangMutationError = ErrorType<void>
+    export type DisconnectLukasKiZugangMutationVariables = {id: string}
+
+    /**
+ * @summary Im Dashboard verbundenen KI-Zugang trennen (Hoster-Variablen bleiben)
+ */
+export const useDisconnectLukasKiZugang = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectLukasKiZugang>>, TError,DisconnectLukasKiZugangMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof disconnectLukasKiZugang>>,
+        TError,
+        DisconnectLukasKiZugangMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDisconnectLukasKiZugangMutationOptions(options));
+    }
+
+export const getFindLukasLokaleModelleUrl = () => {
+
+
+
+
+  return `/api/lukas/ki/lokal`
+}
+
+/**
+ * @summary Sucht lokale KI-Server (Ollama, LM Studio, llama.cpp, vLLM, Jan) an den üblichen Adressen
+ */
+export const findLukasLokaleModelle = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getFindLukasLokaleModelleUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getFindLukasLokaleModelleQueryKey = () => {
+    return [
+    `/api/lukas/ki/lokal`
+    ] as const;
+    }
+
+
+export const getFindLukasLokaleModelleQueryOptions = <TData = Awaited<ReturnType<typeof findLukasLokaleModelle>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof findLukasLokaleModelle>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getFindLukasLokaleModelleQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof findLukasLokaleModelle>>> = ({ signal }) => findLukasLokaleModelle({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof findLukasLokaleModelle>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type FindLukasLokaleModelleQueryResult = NonNullable<Awaited<ReturnType<typeof findLukasLokaleModelle>>>
+export type FindLukasLokaleModelleQueryError = ErrorType<void>
+
+
+/**
+ * @summary Sucht lokale KI-Server (Ollama, LM Studio, llama.cpp, vLLM, Jan) an den üblichen Adressen
+ */
+
+export function useFindLukasLokaleModelle<TData = Awaited<ReturnType<typeof findLukasLokaleModelle>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof findLukasLokaleModelle>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getFindLukasLokaleModelleQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getLoginLukasOpenrouterUrl = () => {
+
+
+
+
+  return `/api/lukas/ki/openrouter/code`
+}
+
+/**
+ * @summary OpenRouter-Anmeldung abschließen (OAuth PKCE) — Code gegen Schlüssel tauschen und verschlüsselt speichern
+ */
+export const loginLukasOpenrouter = async (loginLukasOpenrouterBody: LoginLukasOpenrouterBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getLoginLukasOpenrouterUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(loginLukasOpenrouterBody)
+  }
+);}
+
+
+
+
+
+export const getLoginLukasOpenrouterMutationKey = () => ['loginLukasOpenrouter'] as const;
+
+export const getLoginLukasOpenrouterMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof loginLukasOpenrouter>>, TError,LoginLukasOpenrouterMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof loginLukasOpenrouter>>, TError,LoginLukasOpenrouterMutationVariables, TContext> => {
+
+const mutationKey = getLoginLukasOpenrouterMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof loginLukasOpenrouter>>, LoginLukasOpenrouterMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  loginLukasOpenrouter(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LoginLukasOpenrouterMutationResult = NonNullable<Awaited<ReturnType<typeof loginLukasOpenrouter>>>
+    export type LoginLukasOpenrouterMutationBody = BodyType<LoginLukasOpenrouterBody>
+    export type LoginLukasOpenrouterMutationError = ErrorType<void>
+    export type LoginLukasOpenrouterMutationVariables = {data: BodyType<LoginLukasOpenrouterBody>}
+
+    /**
+ * @summary OpenRouter-Anmeldung abschließen (OAuth PKCE) — Code gegen Schlüssel tauschen und verschlüsselt speichern
+ */
+export const useLoginLukasOpenrouter = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof loginLukasOpenrouter>>, TError,LoginLukasOpenrouterMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof loginLukasOpenrouter>>,
+        TError,
+        LoginLukasOpenrouterMutationVariables,
+        TContext
+      > => {
+      return useMutation(getLoginLukasOpenrouterMutationOptions(options));
+    }
+
+export const getGetLukasBetriebUrl = () => {
+
+
+
+
+  return `/api/lukas/betrieb`
+}
+
+/**
+ * @summary Herzschlag, Ruhetakt und Premium-Eskalation (Einstellung, was gilt, nächster Herzschlag, Premium-Kandidaten)
+ */
+export const getLukasBetrieb = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetLukasBetriebUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetLukasBetriebQueryKey = () => {
+    return [
+    `/api/lukas/betrieb`
+    ] as const;
+    }
+
+
+export const getGetLukasBetriebQueryOptions = <TData = Awaited<ReturnType<typeof getLukasBetrieb>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLukasBetrieb>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLukasBetriebQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLukasBetrieb>>> = ({ signal }) => getLukasBetrieb({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLukasBetrieb>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetLukasBetriebQueryResult = NonNullable<Awaited<ReturnType<typeof getLukasBetrieb>>>
+export type GetLukasBetriebQueryError = ErrorType<void>
+
+
+/**
+ * @summary Herzschlag, Ruhetakt und Premium-Eskalation (Einstellung, was gilt, nächster Herzschlag, Premium-Kandidaten)
+ */
+
+export function useGetLukasBetrieb<TData = Awaited<ReturnType<typeof getLukasBetrieb>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLukasBetrieb>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetLukasBetriebQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateLukasBetriebUrl = () => {
+
+
+
+
+  return `/api/lukas/betrieb`
+}
+
+/**
+ * @summary Betriebseinstellungen speichern (herzschlagMin 0 = aus, 10–1440; ruhetaktMin 0 = nur bei Anlass; premiumErlaubt)
+ */
+export const updateLukasBetrieb = async (updateLukasBetriebBody: UpdateLukasBetriebBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getUpdateLukasBetriebUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateLukasBetriebBody)
+  }
+);}
+
+
+
+
+
+export const getUpdateLukasBetriebMutationKey = () => ['updateLukasBetrieb'] as const;
+
+export const getUpdateLukasBetriebMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateLukasBetrieb>>, TError,UpdateLukasBetriebMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateLukasBetrieb>>, TError,UpdateLukasBetriebMutationVariables, TContext> => {
+
+const mutationKey = getUpdateLukasBetriebMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateLukasBetrieb>>, UpdateLukasBetriebMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateLukasBetrieb(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateLukasBetriebMutationResult = NonNullable<Awaited<ReturnType<typeof updateLukasBetrieb>>>
+    export type UpdateLukasBetriebMutationBody = BodyType<UpdateLukasBetriebBody>
+    export type UpdateLukasBetriebMutationError = ErrorType<void>
+    export type UpdateLukasBetriebMutationVariables = {data: BodyType<UpdateLukasBetriebBody>}
+
+    /**
+ * @summary Betriebseinstellungen speichern (herzschlagMin 0 = aus, 10–1440; ruhetaktMin 0 = nur bei Anlass; premiumErlaubt)
+ */
+export const useUpdateLukasBetrieb = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateLukasBetrieb>>, TError,UpdateLukasBetriebMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateLukasBetrieb>>,
+        TError,
+        UpdateLukasBetriebMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateLukasBetriebMutationOptions(options));
     }
 
 export const getListFirmenwissenUrl = (params?: ListFirmenwissenParams,) => {

@@ -28,12 +28,11 @@
 @media (prefers-reduced-motion: reduce) { .einrichtung-licht span { animation: none; } }
 
 .einrichtung-rahmen { position: relative; width: min(640px, 100%); display: flex; flex-direction: column; gap: 18px; }
-.einrichtung-fortschritt { display: flex; gap: 6px; padding: 0 6px; }
-.einrichtung-fortschritt span { flex: 1; height: 4px; border-radius: 99px; background: color-mix(in oklch, var(--hd-ink) 10%, transparent); overflow: hidden; position: relative; }
-.einrichtung-fortschritt span::after { content: ""; position: absolute; inset: 0; background: var(--hd-olive); transform: scaleX(0); transform-origin: left; transition: transform .5s var(--ease-out, ease-out); }
-.einrichtung-fortschritt span[data-erreicht]::after { transform: scaleX(1); }
+.einrichtung-fortschritt { height: 4px; margin: 0 8px; border-radius: 99px; background: color-mix(in oklch, var(--hd-ink) 10%, transparent); overflow: hidden; }
+.einrichtung-fortschritt-balken { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--hd-olive), color-mix(in oklch, var(--hd-lime) 70%, var(--hd-olive))); transform-origin: left; }
 
 .einrichtung-karte {
+  overflow-x: hidden;
   background: color-mix(in oklch, var(--hd-card) 86%, transparent);
   backdrop-filter: blur(18px) saturate(1.2);
   border: 1px solid var(--hd-line);
@@ -49,11 +48,22 @@
 .einrichtung-schritt { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--hd-olive); }
 .einrichtung-mitte { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 16px; padding: 12px 0; }
 .einrichtung-avatar { width: 112px; height: 112px; }
+.einrichtung-lukas-gross { display: block; width: 116px; height: 116px; }
+.einrichtung-lukas-gross > .lukas-avatar, .einrichtung-lukas-klein > .lukas-avatar { width: 100%; height: 100%; display: block; }
+.einrichtung-lukas-klein { display: block; width: 34px; height: 34px; flex-shrink: 0; }
+.einrichtung-kopf { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.einrichtung-buehne { position: relative; }
+.einrichtung-inhalt { width: 100%; }
+.einrichtung-hinweis { font-size: 13px; color: var(--hd-muted); }
+.einrichtung-sprache { position: absolute; top: 16px; right: 16px; z-index: 2; display: inline-flex; align-items: center; gap: 2px; padding: 3px 3px 3px 10px; border-radius: 999px; background: color-mix(in oklch, var(--hd-card) 80%, transparent); backdrop-filter: blur(12px); border: 1px solid var(--hd-line); color: var(--hd-muted); font-size: 12.5px; }
+.einrichtung-sprache button { position: relative; padding: 5px 10px; border-radius: 999px; font-weight: 600; color: var(--hd-muted); transition: color .2s; }
+.einrichtung-sprache button[aria-pressed="true"] { color: var(--hd-ink); }
+.einrichtung-sprache-hg { position: absolute; inset: 0; border-radius: 999px; background: var(--hd-raised); box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
 .einrichtung-form { display: flex; flex-direction: column; gap: 14px; }
 .einrichtung-gross { height: 56px; font-size: 20px; border-radius: 16px; padding: 0 18px; }
 .einrichtung-gruss { display: inline-flex; align-items: center; gap: 6px; color: var(--hd-olive); font-weight: 600; }
 .einrichtung-los { border-radius: 999px; padding-inline: 26px; }
-.einrichtung-nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.einrichtung-nav { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 22px; }
 .einrichtung-nav--mitte { justify-content: center; }
 
 .einrichtung-wahl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -116,3 +126,63 @@
 .ki-ok { display: inline-flex; align-items: center; gap: 6px; border-radius: 12px; background: var(--ok-soft); color: var(--ok); padding: 10px 14px; font-size: 14px; font-weight: 600; }
 .ki-ablauf .segmente > button[aria-selected="true"] { background: var(--hd-lime); }
 .ki-ablauf > button { width: fit-content; }
+
+/* ---------- Betrieb: gleitende Segmente (Herzschlag, Ruhetakt) ---------- */
+.betrieb-segmente { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 14px; background: var(--hd-sunken, hsl(var(--muted))); border: 1px solid var(--hd-line, hsl(var(--border))); }
+.betrieb-segment { position: relative; padding: 6px 11px; border-radius: 11px; font-size: 13px; color: hsl(var(--muted-foreground)); transition: color .2s ease; white-space: nowrap; }
+.betrieb-segment:hover:not(:disabled) { color: hsl(var(--foreground)); }
+.betrieb-segment.is-aktiv { color: hsl(var(--foreground)); font-weight: 600; }
+.betrieb-segment:disabled { cursor: not-allowed; opacity: .55; }
+.betrieb-segment:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
+.betrieb-segment-hg { position: absolute; inset: 0; border-radius: 11px; background: var(--hd-raised, hsl(var(--background))); box-shadow: 0 1px 2px rgb(0 0 0 / .08), 0 2px 8px rgb(0 0 0 / .06); }
+.betrieb-automatisch { padding: 12px 14px; border-radius: 16px; background: var(--hd-sunken, hsl(var(--muted))); }
+.ki-karte { position: relative; }
+.ki-karte--fertig { cursor: default; box-shadow: none; background: transparent; }
+.ki-karte--fertig > .ki-logo, .ki-karte--fertig > .ki-name { opacity: .45; filter: grayscale(1); }
+.ki-karte--fertig:hover { border-color: var(--hd-line); box-shadow: none; }
+.ki-karte-haken { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 999px; background: var(--ok); color: #fff; }
+.ki-nochmal { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--hd-line); border-radius: 16px; background: var(--hd-raised); padding: 14px; }
+.ki-fortschritt { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--hd-line); border-radius: 16px; background: var(--hd-raised); padding: 14px; }
+.ki-balken { height: 8px; border-radius: 999px; background: var(--hd-line); overflow: hidden; }
+.ki-balken > span { display: block; height: 100%; border-radius: inherit; background: var(--ok); transition: width .6s ease; }
+@media (prefers-reduced-motion: reduce) { .ki-balken > span { transition: none; } }
+
+/* ---------- KI verbinden ---------- */
+.kiv { display: flex; flex-direction: column; gap: 14px; }
+.kiv-verbunden { display: flex; flex-wrap: wrap; gap: 8px; overflow: hidden; }
+.kiv-verbunden li { display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px 6px 6px; border-radius: 999px; background: var(--ok-soft); border: 1px solid color-mix(in oklch, var(--ok) 30%, transparent); font-size: 13px; }
+.kiv-logo { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 999px; background: var(--hd-raised); }
+.kiv-name { font-weight: 700; }
+.kiv-quelle { color: var(--hd-muted); font-variant-numeric: tabular-nums; }
+.kiv-trennen { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; color: var(--hd-muted); transition: background .2s, color .2s; }
+.kiv-trennen:hover { background: var(--bad-soft); color: var(--bad); }
+.kiv-wege { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 4px; border-radius: 16px; background: color-mix(in oklch, var(--hd-ink) 6%, transparent); }
+.kiv-weg { position: relative; padding: 9px 6px; border-radius: 12px; font-size: 13.5px; font-weight: 600; color: var(--hd-muted); transition: color .2s; display: flex; justify-content: center; }
+.kiv-weg.is-aktiv { color: var(--hd-ink); }
+.kiv-weg-hg { position: absolute; inset: 0; border-radius: 12px; background: var(--hd-raised); box-shadow: 0 1px 2px rgb(0 0 0 / .08), 0 4px 12px -4px rgb(0 0 0 / .12); }
+.kiv-flaeche { position: relative; overflow: hidden; border-radius: 20px; border: 1px solid var(--hd-line); background: var(--hd-raised); padding: 16px; }
+.kiv-text { color: var(--hd-muted); font-size: 14px; line-height: 1.55; }
+.kiv-klein { display: flex; gap: 6px; align-items: flex-start; color: var(--hd-faint); font-size: 12.5px; line-height: 1.5; margin-top: 10px; }
+.kiv-klein svg { flex-shrink: 0; margin-top: 2px; }
+.kiv-anmelden { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.kiv-schluessel, .kiv-lokal { display: flex; flex-direction: column; gap: 12px; }
+.kiv-anbieter { display: flex; flex-wrap: wrap; gap: 6px; }
+.kiv-anbieter-knopf { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--hd-line); background: var(--hd-paper); font-size: 13.5px; font-weight: 600; transition: border-color .2s, box-shadow .2s, background .2s, transform .15s; }
+.kiv-anbieter-knopf:hover { border-color: var(--hd-line-strong); }
+.kiv-anbieter-knopf.is-aktiv { border-color: var(--hd-olive); background: var(--hd-lime-soft); box-shadow: 0 0 0 3px color-mix(in oklch, var(--hd-lime) 30%, transparent); }
+.kiv-weitere { appearance: none; padding-right: 14px; cursor: pointer; }
+.kiv-feldzeile { display: flex; gap: 8px; align-items: center; }
+.kiv-feldzeile > input { flex: 1; min-width: 0; height: 40px; border-radius: 12px; }
+.kiv-warnung { font-size: 13px; color: var(--warn, #b26b00); overflow: hidden; }
+.kiv-link { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--hd-olive); width: fit-content; }
+.kiv-link:hover { text-decoration: underline; }
+.kiv-neu { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 999px; color: var(--hd-muted); flex-shrink: 0; }
+.kiv-neu:hover { background: var(--hd-hover); color: var(--hd-ink); }
+.kiv-suche { display: flex; align-items: center; gap: 8px; color: var(--hd-muted); font-size: 14px; }
+.kiv-suche-lupe { animation: kiv-lupe 1.6s ease-in-out infinite; }
+@keyframes kiv-lupe { 0%, 100% { transform: translate(0, 0) } 25% { transform: translate(3px, -2px) } 50% { transform: translate(0, -3px) } 75% { transform: translate(-3px, -1px) } }
+@media (prefers-reduced-motion: reduce) { .kiv-suche-lupe { animation: none; } }
+.kiv-gefunden { display: flex; flex-direction: column; gap: 8px; }
+.kiv-gefunden li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--hd-line); background: var(--hd-paper); }
+.kiv-modelle { font-size: 12.5px; color: var(--hd-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 520px) { .kiv-feldzeile { flex-direction: column; align-items: stretch; } }

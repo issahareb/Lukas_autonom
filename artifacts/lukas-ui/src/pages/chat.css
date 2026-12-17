@@ -335,3 +335,21 @@
 .chat-page .chat-author .lukas-avatar { width:36px; height:36px; }
 .chat-page .chat-thread-avatar { width:52px; height:52px; }
 @media(max-width:767px) { .chat-page .chat-thread-avatar { width:48px; height:48px; } }
+
+/* Arbeitsverlauf (components/arbeitsverlauf.tsx): eine Zeile, aufklappbar zur Zeitleiste. */
+.arbeitsverlauf-kopf { display: inline-flex; max-width: 100%; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted-foreground); padding: 2px 0; }
+.arbeitsverlauf-kopf:hover { color: var(--foreground); }
+.arbeitsverlauf-zahl { flex-shrink: 0; opacity: .8; }
+.arbeitsverlauf-fehler { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; color: var(--destructive); }
+.arbeitsverlauf-liste { position: relative; margin: 8px 0 4px 6px; padding-left: 16px; border-left: 1.5px solid var(--border); display: flex; flex-direction: column; gap: 10px; max-height: 420px; overflow-y: auto; }
+.arbeitsverlauf-liste > li { position: relative; }
+.arbeitsverlauf-liste > li::before { content: ""; position: absolute; left: -20.5px; top: .62em; width: 7px; height: 7px; border-radius: 999px; background: var(--background); border: 1.5px solid var(--muted-foreground); }
+.arbeitsverlauf-gedanke { font-size: 13.5px; line-height: 1.6; color: var(--muted-foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
+.arbeitsverlauf-schritt { display: flex; width: 100%; min-width: 0; align-items: center; gap: 8px; font-size: 13px; text-align: left; color: var(--foreground); border-radius: 8px; }
+.arbeitsverlauf-schritt:hover { color: var(--primary-foreground, inherit); text-decoration: underline; text-underline-offset: 3px; }
+.arbeitsverlauf-schritt.is-fehler { color: var(--destructive); }
+.arbeitsverlauf-schritt.is-laeuft { font-size: 13px; }
+.arbeitsverlauf-ende { font-size: 13px; color: var(--muted-foreground); }
+.text-schimmer { background: linear-gradient(90deg, var(--muted-foreground) 0%, var(--muted-foreground) 35%, var(--foreground) 50%, var(--muted-foreground) 65%, var(--muted-foreground) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: text-schimmer 2.2s linear infinite; }
+@keyframes text-schimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+@media (prefers-reduced-motion: reduce) { .text-schimmer { animation: none; color: var(--muted-foreground); background: none; } }

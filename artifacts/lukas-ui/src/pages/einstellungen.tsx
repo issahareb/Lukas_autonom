@@ -7,6 +7,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Seite, Karte, Fehler } from "@/components/seite";
 import { ErinnerungsImport } from "@/components/erinnerungs-import";
 import { Modellwahl } from "@/components/modellwahl";
+import { KiVerbinden } from "@/components/ki-verbinden";
+import { useSprache } from "@/lib/i18n";
+import { HerzschlagEinstellung, PremiumSchalter } from "@/components/betrieb-einstellungen";
 import { useEinrichtung } from "@/components/einrichtungs-gate";
 import { api, ladeExportHerunter, type Profil } from "@/lib/lukas-api";
 import "./einrichtung.css";
@@ -112,8 +115,15 @@ export default function Einstellungen() {
           </div>
         </Karte>
 
+        <KiVerbindungenKarte />
+
         <Karte>
           <Modellwahl />
+          <PremiumSchalter />
+        </Karte>
+
+        <Karte>
+          <HerzschlagEinstellung />
         </Karte>
 
         <Karte>
@@ -171,5 +181,17 @@ export default function Einstellungen() {
         </p>
       </div>
     </Seite>
+  );
+}
+
+/** Anbieter verbinden/trennen — derselbe Baustein wie im Einrichtungsassistenten. */
+function KiVerbindungenKarte() {
+  const { t } = useSprache();
+  return (
+    <Karte>
+      <p className="font-semibold flex items-center gap-2"><Wand2 size={16} /> {t("KI-Verbindungen")}</p>
+      <p className="mb-4 text-sm text-muted-foreground">{t("Per Anmeldung, mit eigenem Schlüssel oder lokal. Schlüssel werden geprüft und nur verschlüsselt gespeichert.")}</p>
+      <KiVerbinden kompakt />
+    </Karte>
   );
 }

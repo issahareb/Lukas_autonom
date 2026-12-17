@@ -2,6 +2,7 @@ import { FailedAttempts, runToolBatch, validateToolCall } from "../lib/tool-batc
 import { unbelegteErfolge, pruefeEndantwort, korrekturHinweis, waehleEndantwort, type WerkzeugAusgang } from "../lib/erfolgsbeleg";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { istMisserfolg } from "../lib/werkzeug-ergebnis";
+import { eskalierteRoute } from "../../../../lib/lukas-core/src/modell/eskalation";
 import { aktuellerAuftragId, markiereAuftrag, mitVerbrauchsAuftrag, auftragsStatus } from "../lib/verbrauch-auftrag";
 import { zugangsFehler, werkzeugeNachFehler, gesperrteWerkzeugNamen, discoveredToolNames, mergeDiscoveredTools } from "../lib/werkzeug-auswahl";
 import { Router } from "express";
@@ -24,6 +25,9 @@ import { extractVideoFrames } from "../lib/video-frames";
 import { rememberAssistantMessage, rememberUserMessage } from "../lib/conversation-memory";
 import { routeLukasModel, previousRoutingTask, activeRoutingTask } from "../lib/ai/model-router";
 import { callLukasModel } from "../lib/ai/model-client";
+import type { StromDelta } from "../../../../lib/lukas-core/src/modell/strom";
+import { selbstbild } from "../lib/selbstbild";
+import { MAX_WEITER_HINWEISE, WEITER_HINWEIS, wirktUnfertig } from "../lib/weiterarbeiten";
 import { renderLukasVoice } from "../lib/ai/voice-renderer";
 import type { ToolStep } from "@workspace/db";
 import type { Response } from "express";
@@ -379,7 +383,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       try { const result = JSON.parse(step.result); if (result.ok === true && result.surface === "lukas-web-chat" && ["neutral","happy","sad","angry","frustrated","surprised","curious","sleepy","wink"].includes(result.expression)) expression = result.expression; } catch {}
     }
     const convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-      { role: "system", content: systemPrompt + `\nAktueller sichtbarer Gesichtsausdruck dieses Webchats: ${expression}.` },
+      { role: "system", content: systemPrompt + `\n${selbstbild(routeLukasModel({ userText: routingInput, previousUserText: routingTask, hasAttachments: pendingAttachments.length > 0, attachmentKinds: pendingAttachments.map((a) => attachmentKind(a.mimeType, a.filename)), usedTools: [], iteration: 1 }))}\nAktueller sichtbarer Gesichtsausdruck dieses Webchats: ${expression}.` },
       ...history.map((m) => ({ role: m.role as "user" | "assistant", content: mitRueckfrageKontext(m, convId) })),
     ];
 
@@ -394,6 +398,10 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     const ausgaenge: WerkzeugAusgang[] = [];
     let letzteRunde = "";
     let belegGeprueft = false;
+    let weiterHinweise = 0;
+    // Schwierigkeit dieses Zuges fuer die optionale Premium-Eskalation (eskalation.ts).
+    let fehlrunden = 0;
+    let eskaliertAuf: string | null = null;
     const usedTools: string[] = [];
     const blockedTools = new Set<string>();
     const discoveredNames = new Set<string>();
@@ -427,6 +435,26 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     };
 
     /*
+     * Live mitlesen: Antworttext Token fuer Token (delta), Denkweg des Modells
+     * (denken), Neubeginn bei Ersatzmodell oder Korrekturrunde (neustart).
+     * Text einer Runde, die mit Werkzeugen weitergeht, wird zum
+     * Zwischenschritt (zwischen). Gedanken einer Runde werden als Schritt
+     * "gedanke" VOR deren Werkzeugschritten abgelegt — so bleibt der
+     * Arbeitsverlauf auch nach dem Neuladen in der richtigen Reihenfolge.
+     */
+    let rundenGedanken: string[] = [];
+    const onDelta = (d: StromDelta) => {
+      if (d.art === "neu") sende({ neustart: true });
+      else if (d.art === "denken") { if (d.text) { rundenGedanken.push(d.text); sende({ denken: d.text }); } }
+      else if (d.text) sende({ delta: d.text });
+    };
+    const gedankenAblegen = (zwischentext?: string) => {
+      const text = [rundenGedanken.join("").trim(), zwischentext?.trim() ?? ""].filter(Boolean).join("\n\n");
+      rundenGedanken = [];
+      if (text) schritte.push({ tool: "gedanke", input: "", result: text.length > 8000 ? text.slice(0, 8000) + "\n\n[…]" : text, ok: true, ms: 0 });
+    };
+
+    /*
      * Keine feste Rundenzahl. Braucht er 15 Seiten oder 20 Befehle, macht er
      * 15 Seiten und 20 Befehle. Gegen Im-Kreis-Laufen hilft ihm ein Hinweis,
      * keine Bremse — siehe lib/arbeitsschleife.ts.
@@ -449,16 +477,32 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         usedTools,
         iteration,
       });
+      // Schwere Aufgabe und vom Betreiber erlaubt: fuer den Rest des Zuges das staerkste Modell.
+      const premium = eskalierteRoute(route, { fehlrunden, weiterHinweise, runde: iteration });
+      if (premium) {
+        const spec = `${premium.provider}:${premium.model}`;
+        if (eskaliertAuf !== spec) {
+          eskaliertAuf = spec;
+          logger.info({ conversationId: convId, von: `${route.provider}:${route.model}`, auf: spec, grund: premium.reason }, "Eskalation auf Premium-Modell");
+          schritte.push({ tool: "gedanke", input: "", result: `Schwere Aufgabe (${premium.reason.replace(/^Eskalation \(|\)$/g, "")}) — ich wechsle auf ${spec}.`, ok: true, ms: 0 });
+          sende({ denken: `Wechsle auf ${spec} — die Aufgabe ist schwer.` });
+        }
+      }
+      const rundenRoute = premium ?? route;
 
       // Ohne festen Deckel: das Budget kommt aus dem Modell-Client, damit die
       // Denk-Tokens der Reasoning-Modelle die Antwort nicht auffressen.
+      sende({ runde: iteration });
       const result = await callLukasModel({
       quelle: "chat",
         cacheKey: `lukas-${convId}`,
-        route,
+        route: rundenRoute,
         tools: angeboteneTools,
         messages: convo,
+        onDelta,
       });
+      const genutzt = result.route ?? rundenRoute;
+      sende({ modell: `${genutzt.provider}:${genutzt.model}` });
 
       schleife.verbucht(result.usage);
       if (result.toolCalls.length === 0) {
@@ -466,10 +510,21 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         if (unbelegt.length && schleife.darfWeiter() && !gestoppt()) {
           // One correction round. Validate the final wording again before sending.
           belegGeprueft = true;
+          sende({ neustart: true });
           logger.warn({ conversationId: convId, unbelegt, usedTools }, "Erfolgsmeldung ohne Werkzeugbeleg — Korrekturrunde");
           recordDebugEvent("erfolgsbeleg", `Unbelegt: ${unbelegt.join(", ")}`);
           convo.push({ role: "assistant", content: result.content });
           convo.push({ role: "system", content: korrekturHinweis(unbelegt) });
+          continue;
+        }
+        // Klingt nach "noch nicht fertig, als Naechstes …": im selben Zug weiter (lib/weiterarbeiten.ts).
+        if (weiterHinweise < MAX_WEITER_HINWEISE && schleife.darfWeiter() && !gestoppt() && wirktUnfertig(result.content)) {
+          weiterHinweise++;
+          logger.info({ conversationId: convId, weiterHinweise }, "Antwort klingt unfertig — weiterarbeiten");
+          sende({ zwischen: true });
+          gedankenAblegen(result.content);
+          convo.push({ role: "assistant", content: result.content });
+          convo.push({ role: "system", content: WEITER_HINWEIS });
           continue;
         }
         if (result.content) internalDraftPieces.push(result.content);
@@ -478,6 +533,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         break;
       }
       if (result.content) internalDraftPieces.push(result.content);
+      if (result.content?.trim()) sende({ zwischen: true });
+      gedankenAblegen(result.content);
 
       convo.push({
         role: "assistant",
@@ -591,6 +648,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       convo.push(...toolMessages);
       hinweise.push(...failedAttempts.record(result.toolCalls,
         toolMessages.map(message => istMisserfolg(String(message.content ?? "")))));
+      fehlrunden = toolMessages.length > 0 && toolMessages.every((m) => istMisserfolg(String((m as { content?: unknown }).content ?? ""))) ? fehlrunden + 1 : 0;
       if (result.toolCalls.some(call => call.name === "mcp_find_tool")) {
         const ids = new Set(result.toolCalls.filter(call => call.name === "mcp_find_tool").map(call => call.id));
         for (const message of toolMessages) if (message.role === "tool" && ids.has(message.tool_call_id)) {
@@ -744,6 +802,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     }
 
     sende({ content: antwort });
+    gedankenAblegen();
     await db.insert(messages).values({
       conversationId: convId,
       role: "assistant",

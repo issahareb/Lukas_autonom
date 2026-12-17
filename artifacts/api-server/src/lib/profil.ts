@@ -16,6 +16,8 @@ import { BEREICHE, EINTRAG_GRENZE, QUELLEN, setzeWissen, wissenJetzt, type Berei
 export * from "./profil-stand";
 import { logger } from "./logger";
 import { starteAutoWahl } from "./modell-katalog";
+import { ladeKiZugaenge } from "./ki-zugaenge";
+import { bereinigeBetrieb, betriebJetzt, setzeBetrieb, type Betrieb } from "./betrieb";
 import { bereinigeModellWahl, setzeModellWahl, type ModellWahl } from "../../../../lib/lukas-core/src/modell/modellwahl";
 
 
@@ -46,6 +48,7 @@ export async function ladeProfil(): Promise<ProfilStand | null> {
   try {
     const [row] = await db.select().from(profilTable).where(eq(profilTable.id, 1)).limit(1);
     setzeModellWahl(row?.modellwahl ?? {});
+    setzeBetrieb(row?.betrieb ?? {});
     setzeProfilStand(
       row
         ? {
@@ -84,8 +87,8 @@ let takt: NodeJS.Timeout | null = null;
 export async function starteProfilTakt(): Promise<void> {
   if (takt) return;
   await wendeStartImportAn().catch((err) => logger.warn({ err }, "LUKAS_EINRICHTUNG_IMPORT nicht angewendet"));
-  await Promise.all([ladeProfil(), ladeWissen()]);
-  takt = setInterval(() => void Promise.all([ladeProfil(), ladeWissen()]), 60_000);
+  await Promise.all([ladeProfil(), ladeWissen(), ladeKiZugaenge()]);
+  takt = setInterval(() => void Promise.all([ladeProfil(), ladeWissen(), ladeKiZugaenge()]), 60_000);
   takt.unref();
   starteAutoWahl();
 }
@@ -130,6 +133,15 @@ export async function speichereModellWahl(roh: unknown): Promise<ModellWahl> {
     .onConflictDoUpdate({ target: profilTable.id, set: werte });
   await ladeProfil();
   return wahl;
+}
+
+export async function speichereBetrieb(roh: unknown): Promise<Betrieb> {
+  const neu = bereinigeBetrieb(roh, betriebJetzt());
+  const werte = { betrieb: neu, updatedAt: new Date() };
+  await db.insert(profilTable).values({ id: 1, ...werte })
+    .onConflictDoUpdate({ target: profilTable.id, set: werte });
+  setzeBetrieb(neu);
+  return neu;
 }
 
 /* ---------- Firmenwissen ---------- */

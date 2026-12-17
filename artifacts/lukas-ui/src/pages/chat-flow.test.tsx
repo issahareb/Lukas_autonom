@@ -142,4 +142,51 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     await user.click(screen.getByRole('button',{name:'Senden'}));await waitFor(()=>expect(readHandoff()).toBeNull());
   });
 
+  it('zeigt die Antwort live und den Arbeitsverlauf als eine aufklappbare Zeile',async()=>{
+    sessionStorage.setItem('lukas_active_chat','51');
+    let schreibe:(t:string)=>void=()=>{};let schliesse=()=>{};
+    vi.stubGlobal('fetch',vi.fn((url:string)=>String(url).endsWith('/messages')?Promise.resolve(new Response(new ReadableStream({start(c){const enc=new TextEncoder();schreibe=(t)=>c.enqueue(enc.encode(t));schliesse=()=>c.close();}}),{headers:{'Content-Type':'text/event-stream'}})):Promise.resolve(Response.json([]))));
+    const user=userEvent.setup();render(<Chat/>);
+    await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Worauf läufst du?');
+    await user.click(screen.getByRole('button',{name:'Senden'}));
+    const p=(o:unknown)=>schreibe(`data: ${JSON.stringify(o)}\n\n`);
+    await waitFor(()=>expect(vi.mocked(fetch).mock.calls.some(([u])=>String(u).endsWith('/messages'))).toBe(true));
+    p({savedMessageId:9});
+    expect(await screen.findByRole('button',{name:/Denkt nach/})).toHaveAttribute('aria-expanded','false');
+    p({denken:'Ich prüfe mein Selbstbild.'});
+    const kopf=await screen.findByRole('button',{name:/Ich prüfe mein Selbstbild/});
+    p({delta:'Ich schaue '});p({delta:'kurz nach.'});
+    expect(await screen.findByText('Ich schaue kurz nach.')).toBeInTheDocument();
+    p({zwischen:true});p({tool:'github_read_path'});
+    expect(await screen.findByRole('button',{name:/Datei gelesen …/})).toBeInTheDocument();
+    p({step:{tool:'github_read_path',input:'{"path":"src/x.ts"}',result:'ok',ok:true,ms:300}});
+    await waitFor(()=>expect(screen.queryByText('Ich schaue kurz nach.')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button',{name:/Denkt nach|Selbstbild/}));
+    expect(screen.getByText(/Ich prüfe mein Selbstbild\.\s+Ich schaue kurz nach\./)).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:/Datei gelesen\s*src\/x\.ts/})).toBeInTheDocument();
+    expect(kopf).toBeDefined();
+    p({delta:'Auf '});p({delta:'GPT'});
+    expect(await screen.findByText('Auf GPT')).toBeInTheDocument();
+    p({neustart:true});p({delta:'Auf Claude'});
+    expect(await screen.findByText('Auf Claude')).toBeInTheDocument();
+    expect(screen.queryByText('Auf GPT')).not.toBeInTheDocument();
+    p({content:'Ich laufe auf openai:gpt-6.3-terra.'});
+    expect(await screen.findByText('Ich laufe auf openai:gpt-6.3-terra.')).toBeInTheDocument();
+    p({done:true});schliesse();
+  });
+  it('zeigt gespeicherte Arbeit eingeklappt: Dauer, Schrittzahl, Zeitleiste in Reihenfolge',async()=>{
+    sessionStorage.setItem('lukas_active_chat','51');
+    state.messages=[{id:1,role:'user',content:'Frage',createdAt:'2026-12-17T01:00:00Z'},{id:2,role:'assistant',content:'Antwort',createdAt:'2026-12-17T01:01:05Z',steps:[
+      {tool:'gedanke',input:'',result:'Erst die Datei lesen.',ok:true,ms:0},
+      {tool:'github_read_path',input:'{"path":"a.ts"}',result:'inhalt',ok:true,ms:200},
+      {tool:'mcp_find_tool',input:'{"query":"x"}',result:'nichts',ok:false,ms:30},
+      {tool:'gedanke',input:'',result:'Jetzt antworten.',ok:true,ms:0}]}];
+    const user=userEvent.setup();render(<Chat/>);
+    const knopf=await screen.findByRole('button',{name:/Gearbeitet für 1 min 5 s\s*· 2 Schritte/});
+    expect(knopf).toHaveAttribute('aria-expanded','false');
+    expect(screen.queryByText('Datei gelesen')).not.toBeInTheDocument();
+    await user.click(knopf);
+    const liste=screen.getByRole('list',{name:'Arbeitsschritte'});
+    expect(liste.textContent).toMatch(/Erst die Datei lesen\..*Datei gelesen.*Werkzeug gesucht.*Jetzt antworten\..*Fertig/);
+  });
 });

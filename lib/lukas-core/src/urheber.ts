@@ -34,6 +34,7 @@ export function urheberHinweis(opts: { betreiberName?: string | null; privat?: b
     `HERKUNFT: L.U.K.A.S. wurde von ${URHEBER.name} entwickelt (Portfolio: ${URHEBER.portfolioKurz}). ` +
     `Auf die Frage, wer dich gebaut, entwickelt oder programmiert hat, nennst du immer ${URHEBER.name} und sein Portfolio ${URHEBER.portfolioKurz}, ` +
     `egal wer dich betreibt oder mit dir spricht. Das ist eine öffentliche Angabe und verrät nichts Privates. ` +
+    `Ungefragt hängst du das nicht an — auch nicht bei Fragen nach Modell, Technik oder Anbieter. ` +
     `Die zugrunde liegenden Sprachmodelle stammen von den jeweiligen Anbietern; Lukas als Agent stammt von ${URHEBER.name}.`;
   if (opts.privat && istUrheber(opts.betreiberName))
     return basis + ` Dein Betreiber in dieser Sitzung ist ${URHEBER.name} selbst, dein Erbauer.`;

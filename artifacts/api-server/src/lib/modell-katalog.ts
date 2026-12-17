@@ -16,6 +16,7 @@ import {
 } from "./ai/model-router";
 import { modellWahlJetzt, type ModellWahl, type WahlPlatz } from "../../../../lib/lukas-core/src/modell/modellwahl";
 import { automatischeWahl, setzeAutoWahl, autoWahlJetzt, type AutoWahl } from "../../../../lib/lukas-core/src/modell/auto-wahl";
+import { premiumKandidaten, setzePremiumKandidaten } from "../../../../lib/lukas-core/src/modell/eskalation";
 import { logger } from "./logger";
 
 export type KatalogModell = { id: string; name: string };
@@ -118,6 +119,8 @@ export async function modellKatalog(neu = false): Promise<KatalogAnbieter[]> {
   // (Anbieter gerade nicht erreichbar) lassen die bisherige Wahl stehen.
   const auto = automatischeWahl(katalog);
   if (Object.keys(auto).length) setzeAutoWahl(auto);
+  const premium = premiumKandidaten(katalog);
+  if (Object.keys(premium).length) setzePremiumKandidaten(premium);
   return katalog;
 }
 
@@ -172,4 +175,9 @@ export function modellPlaetze(wahl: ModellWahl = modellWahlJetzt()): KatalogPlat
 export function anbieterVerbunden(spec: string): boolean {
   const id = spec.split(":")[0] as LukasProvider;
   return anbieterListe().some((a) => a.id === id && a.verbunden);
+}
+
+/** Namen der verbundenen Anbieter (fuer das Selbstbild im Prompt). */
+export function verbundeneAnbieter(): string[] {
+  return anbieterListe().filter((a) => a.verbunden).map((a) => a.name);
 }
