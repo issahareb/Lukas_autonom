@@ -505,9 +505,34 @@ export function verbrauchsUebersicht(): Array<{
     .sort((a, b) => b.rein + b.raus - (a.rein + a.raus));
 }
 
+/*
+ * Ausgabegrenzen pro Profil. Sie kosten nichts, solange sie nicht ausgeschoepft
+ * werden: bezahlt wird, was das Modell schreibt, nicht die Grenze.
+ *
+ * Frueher lagen general/vision bei 4096. Fuer einen Agenten, der Dateien
+ * schreibt, ist das zu knapp: ein Werkzeugaufruf mit einer groesseren Datei
+ * (Bericht, SVG, Skript) wurde mitten im JSON abgeschnitten und war damit
+ * unbrauchbar. Deshalb hoeher — und wer trotzdem an die Grenze stoesst,
+ * bekommt einmal automatisch Nachschlag (siehe callLukasModel).
+ */
 const OUTPUT_LIMITS: Record<ModelRoute["profile"], number> = {
-  fast: 2048, general: 4096, vision: 4096, reasoning: 16384, code: 16384, long_context: 16384,
+  fast: 4096, general: 16384, vision: 16384, reasoning: 32000, code: 32000, long_context: 32000,
 };
+
+/** Abgeschnitten wegen Ausgabegrenze — egal welcher Anbieter es meldet. */
+const ABGESCHNITTEN = new Set(["length", "max_tokens", "max_output_tokens", "incomplete"]);
+export function istAbgeschnitten(result: { finishReason: string | null }): boolean {
+  return ABGESCHNITTEN.has(String(result.finishReason ?? ""));
+}
+/** Grenze fuer den einen Nachschlag: deutlich mehr, aber gedeckelt. */
+export function nachschlagGrenze(bisher: number): number {
+  const deckel = positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG) ?? 64000;
+  return Math.min(Math.max(bisher * 4, 32000), deckel);
+}
+/** Responses-API: leer und "incomplete" wegen max_output_tokens. */
+export class AusgabeAbgeschnitten extends Error {
+  constructor(message: string) { super(message); this.name = "AusgabeAbgeschnitten"; }
+}
 function positiveInteger(value: unknown): number | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   const n = Number(value);
@@ -613,7 +638,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
    */
   if (!content && toolCalls.length === 0) {
     const grund = response.incomplete_details?.reason ?? response.status ?? "unbekannt";
-    throw new Error(
+    throw new (grund === "max_output_tokens" ? AusgabeAbgeschnitten : Error)(
       `Modell ${input.route.model} hat nichts geliefert (Status: ${grund}). ` +
         `Bei "max_output_tokens" hilft ein groesseres Budget ueber LUKAS_MAX_OUTPUT_TOKENS.`,
     );
@@ -622,7 +647,8 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   return {
     content,
     toolCalls,
-    finishReason: toolCalls.length ? "tool_calls" : String(response.status ?? "stop"),
+    // "incomplete" hat Vorrang: ein halber Werkzeugaufruf ist kein fertiger.
+    finishReason: response.status === "incomplete" ? "incomplete" : toolCalls.length ? "tool_calls" : String(response.status ?? "stop"),
     route: input.route,
     usage: verbraucht,
   };
@@ -954,6 +980,8 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   // Ersatz (etwa weil er nicht eingerichtet ist), verdeckt das sonst die Ursache.
   let primaryError: unknown;
   let versuche = 0;
+  // Hat der Aufrufer selbst eine Grenze gesetzt, bleibt es dabei (kein Nachschlag).
+  const eigeneGrenze = positiveInteger(input.maxTokens) !== undefined;
   for (const route of routes) {
     input.signal?.throwIfAborted();
     if (!input.providerKey && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
@@ -966,13 +994,41 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       await reserveModelAttempt(route, prepared.maxTokens);
       input.signal?.throwIfAborted();
     }
-    try {
+    const rufe = (p: CallInput, phase: string) =>
       // Der Kundenschluessel gehoert nicht in die Messung.
-      const result = await messeModellAufruf({ ...prepared, providerKey: undefined } as CallInput, route !== input.route ? "fallback" : !input.tools?.length ? "antwort" : input.messages.some(m => m.role === "tool") ? "werkzeugfortsetzung" : "start", async () => route.provider === "anthropic" ? await callAnthropic(prepared)
-        : route.provider === "google" ? await callGoogle(prepared)
-        : route.provider === "local" ? await callLocal(prepared)
-        : await callOpenAI(prepared));
+      messeModellAufruf({ ...p, providerKey: undefined } as CallInput, phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
+        : route.provider === "google" ? await callGoogle(p)
+        : route.provider === "local" ? await callLocal(p)
+        : await callOpenAI(p));
+    /*
+     * Nachschlag: stoesst eine Antwort an die Ausgabegrenze, ist sie
+     * abgeschnitten — bei einem Werkzeugaufruf mitten im JSON. Statt das als
+     * kaputten Aufruf weiterzureichen, wird derselbe Aufruf EINMAL mit
+     * groesserer Grenze wiederholt. Nur wenn der Aufrufer keine eigene Grenze
+     * gesetzt hat: wer bewusst knapp haelt (Titel, Klassifikation), bekommt
+     * das Knappe.
+     */
+    const nachschlag = async (grund: string): Promise<LukasModelResult> => {
+      const grenze = nachschlagGrenze(outputLimit(prepared));
+      logger.warn({ ...route, bisher: outputLimit(prepared), grenze, grund }, "Ausgabe abgeschnitten; einmal Nachschlag mit groesserer Grenze");
+      if (process.env.LUKAS_SPEND_ACCOUNT !== undefined) await reserveModelAttempt(route, grenze);
       input.signal?.throwIfAborted();
+      sicher(input.onDelta)({ art: "neu" });
+      return rufe({ ...prepared, maxTokens: grenze }, "nachschlag");
+    };
+    try {
+      let result: LukasModelResult;
+      try {
+        result = await rufe(prepared, route !== input.route ? "fallback" : !input.tools?.length ? "antwort" : input.messages.some(m => m.role === "tool") ? "werkzeugfortsetzung" : "start");
+      } catch (err) {
+        if (!(err instanceof AusgabeAbgeschnitten) || eigeneGrenze) throw err;
+        result = await nachschlag("leer");
+      }
+      input.signal?.throwIfAborted();
+      if (istAbgeschnitten(result) && !eigeneGrenze) {
+        result = await nachschlag(String(result.finishReason));
+        input.signal?.throwIfAborted();
+      }
       return gepasst.weggelassen > 0 ? { ...result, kontextVoll: true } : result;
     } catch (err) {
       // Cancellation must never trigger another paid provider request.

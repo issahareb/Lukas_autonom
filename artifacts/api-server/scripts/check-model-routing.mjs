@@ -63,13 +63,13 @@ try {
   process.env.LUKAS_PUBLIC_MODEL = "public-only";
   equal("Oeffentlicher Chat steuert FAST nicht", directRoute("fast").model, "gpt-6-luna");
   reset();
-  for (const [profile, limit, effort] of [["fast", 2048, "low"], ["general", 4096, "low"], ["vision", 4096, "low"], ["code", 16384, "medium"], ["reasoning", 16384, "medium"], ["long_context", 16384, "medium"]]) {
+  for (const [profile, limit, effort] of [["fast", 4096, "low"], ["general", 16384, "low"], ["vision", 16384, "low"], ["code", 32000, "medium"], ["reasoning", 32000, "medium"], ["long_context", 32000, "medium"]]) {
     await call(profile);
     equal("Ausgabelimit " + profile, globalThis.__requests.at(-1).max_output_tokens, limit);
     equal("Denkaufwand " + profile, globalThis.__requests.at(-1).reasoning?.effort, effort);
   }
   process.env.LUKAS_MAX_OUTPUT_TOKENS = "NaN"; process.env.LUKAS_MAX_OUTPUT_TOKENS_FAST = "-9";
-  await call(); equal("Ungueltige Limits", globalThis.__requests.at(-1).max_output_tokens, 2048);
+  await call(); equal("Ungueltige Limits", globalThis.__requests.at(-1).max_output_tokens, 4096);
   process.env.LUKAS_MAX_OUTPUT_TOKENS = "5000"; process.env.LUKAS_MAX_OUTPUT_TOKENS_FAST = "3000";
   await call(); equal("Profil vor global", globalThis.__requests.at(-1).max_output_tokens, 3000);
   await call("fast", { maxTokens: 1400 }); equal("Aufruf vor Profil", globalThis.__requests.at(-1).max_output_tokens, 1400);
