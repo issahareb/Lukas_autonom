@@ -99,6 +99,27 @@ try {
   assert.deepEqual(erg2.zurueck, ["lead-recherche"]);
   assert.equal((await client.query("SELECT status FROM lukas_skills WHERE id=$1", [zweit])).rows[0].status, "entwurf");
 
+  // Training examples do not validate their own draft, including after a trial reset.
+  const training = ["Alpha","Beta","Gamma"].map(m.taskFingerprint);
+  const staged = (await client.query("INSERT INTO lukas_skills(name,beschreibung,anleitung,status,herkunft,quelle) VALUES ('trial-validation','x','Text','entwurf','destilliert',$1) RETURNING id",
+    [JSON.stringify({laeufe:[10,11,12], trainingTaskHashes:training})])).rows[0].id;
+  await m.setzeSkillStatus(staged,"probe");
+  await laufMit("trial-validation",true,"  ALPHA  ",true);
+  await laufMit("trial-validation",true,"Beta",true);
+  await laufMit("trial-validation",true,"Unseen A",true);
+  const recent = (await m.ladeLaeufe(30,1))[0];
+  assert.equal(recent.aufgabe, "Unseen A", "latest user turn, even with many preceding messages");
+  await client.query("INSERT INTO lukas_erfahrungen(werkzeug,kontext,gelungen,grund,conversation_id) VALUES ('antwort',$1,false,'',$2)",
+    ["nachricht:"+recent.messageId,conv+100]);
+  assert.equal((await m.ladeLaeufe(30,1))[0].bewertung,true,"feedback isolated by conversation");
+  assert.deepEqual((await m.skillPflege({hoechstensNeu:0})).befoerdert,[]);
+  assert.equal((await client.query("SELECT erfolge FROM lukas_skills WHERE id=$1",[staged])).rows[0].erfolge,1);
+  await laufMit("trial-validation",true,"Unseen B",true);
+  assert.deepEqual((await m.skillPflege({hoechstensNeu:0})).befoerdert,["trial-validation"]);
+  const legacy = (await client.query("INSERT INTO lukas_skills(name,beschreibung,anleitung,status,herkunft) VALUES ('missing-evidence','x','Text','probe','destilliert') RETURNING id")).rows[0].id;
+  for (const task of ["Foo","Bar"]) await laufMit("missing-evidence",true,task,true);
+  assert.deepEqual((await m.skillPflege({hoechstensNeu:0})).befoerdert,[]);
+  assert.equal((await client.query("SELECT status FROM lukas_skills WHERE id=$1",[legacy])).rows[0].status,"probe");
   await m.pool.end();
   console.log("PASS Skill-Lernen (PostgreSQL): Import mit Warnung, Probe im Prompt, Promotion nach 2 Erfolgen mit Archivierung, Rückstufung nach 2 Fehlschlägen");
 } catch (e) {

@@ -23,7 +23,7 @@ type Skill = {
 const HERKUNFT: Record<string, string> = { destilliert: "aus eigener Arbeit", import: "importiert", manuell: "von Lukas notiert" };
 const ABSCHNITTE: { status: Status; titel: string; hinweis: string }[] = [
   { status: "entwurf", titel: "Zu prüfen", hinweis: "Entwürfe sieht Lukas nicht. Erst erproben oder freigeben." },
-  { status: "probe", titel: "In Probe", hinweis: "Zwei positiv bewertete, unterschiedliche Aufgaben aktivieren die getestete Version. Zwei negative Bewertungen setzen sie auf Entwurf zurück." },
+  { status: "probe", titel: "In Probe", hinweis: "Zwei verschiedene, positiv bewertete Aufgaben können die getestete Version aktivieren. Eigene Lernbeispiele zählen dafür nicht. Zwei negative Bewertungen setzen sie auf Entwurf zurück." },
   { status: "aktiv", titel: "Aktiv", hinweis: "Stehen mit Name und einem Satz in Lukas' Kontext; die Anleitung holt er bei Bedarf." },
   { status: "archiviert", titel: "Archiviert", hinweis: "Ältere Versionen und verworfene Entwürfe." },
 ];

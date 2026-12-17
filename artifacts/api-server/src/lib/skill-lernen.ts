@@ -11,7 +11,7 @@
  * nie von selbst in jeden Zug wandern):
  *
  *  1. DESTILLATION (Roadmap LRN-03). Die Konsolidierung sieht taeglich die
- *     Chat-Laeufe der letzten 30 Tage durch. Wo mindestens drei erfolgreiche
+ *     Chat-Laeufe der letzten 30 Tage durch. Wo mindestens drei vergleichbare
  *     Laeufe dieselben Werkzeuge gebraucht haben, macht ein Modellaufruf
  *     daraus eine Anleitung: wann, Eingaben, Voraussetzungen, Ablauf,
  *     Ergebnis, Fehlerfaelle. Nur Werkzeuge, die wirklich benutzt wurden.
@@ -23,13 +23,13 @@
  * Draft discovery may use tool traces. Trial decisions use the latest
  * owner feedback for the actual skill revision. Unrated runs stay neutral.
  */
-import { db, messages, erfahrungenTable, skillsTable, pool } from "@workspace/db";
-import { and, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
+import { db, type ToolStep, skillsTable, pool } from "@workspace/db";
+import { and, eq, sql } from "drizzle-orm";
 import { logger } from "./logger";
 
 import {
   anleitungAusJson, bilanzen, gruppen, naechsterStatus, ohneGeheimnisse, parseSkillMd, pruefeAnleitung, rohUrl, schwach,
-  type Gruppe, type Lauf,
+  taskFingerprint, sourceExampleKeys, type Gruppe, type Lauf,
 } from "./skill-lernen-kern";
 export * from "./skill-lernen-kern";
 
@@ -74,25 +74,32 @@ export async function skillImportieren(input: { text?: unknown; url?: unknown })
 /** Chat-Laeufe der letzten Tage: Antworten mit Werkzeugschritten + die Bitte davor. */
 export async function ladeLaeufe(tage = 30, grenze = 1500): Promise<Lauf[]> {
   const seit = new Date(Date.now() - tage * 24 * 3600 * 1000);
-  const antworten = await db.select().from(messages)
-    .where(and(eq(messages.role, "assistant"), isNotNull(messages.steps), gte(messages.createdAt, seit)))
-    .orderBy(desc(messages.createdAt)).limit(grenze);
-  if (!antworten.length) return [];
-  const bitten = await db.select({ id: messages.id, conversationId: messages.conversationId, content: messages.content })
-    .from(messages).where(and(eq(messages.role, "user"), gte(messages.createdAt, seit))).orderBy(messages.id).limit(grenze * 2);
-  const bewertungen = await db.select({ kontext: erfahrungenTable.kontext, gelungen: erfahrungenTable.gelungen })
-    .from(erfahrungenTable).where(and(eq(erfahrungenTable.werkzeug, "antwort"), gte(erfahrungenTable.createdAt, seit))).orderBy(desc(erfahrungenTable.id)).limit(5000);
-  const urteil = new Map(bewertungen.reverse().map((b) => [Number(b.kontext.replace("nachricht:", "")), b.gelungen]));
-  // Gedanken (Arbeitsverlauf im Chat) sind keine Werkzeugschritte.
-  const werkzeugSchritte = (a: (typeof antworten)[number]) => (a.steps ?? []).filter((s) => s.tool !== "gedanke" && s.tool !== "gedankengang");
-  return antworten.filter((a) => werkzeugSchritte(a).length > 0).map((a) => {
-    const davor = bitten.filter((b) => b.conversationId === a.conversationId && b.id < a.id).pop();
-    return {
-      messageId: a.id, conversationId: a.conversationId,
-      aufgabe: (davor?.content ?? "").slice(0, 600),
-      schritte: werkzeugSchritte(a).map((s) => ({ tool: s.tool, input: s.input, result: s.tool === "skill_lesen" ? s.result : undefined, ok: s.ok })),
-      bewertung: urteil.get(a.id),
-    };
+  // Bind each answer to its own closest preceding user turn. Independent
+  // limits on user messages can otherwise pair a recent answer with an old task.
+  const { rows } = await pool.query<{
+    id: number; conversation_id: number; steps: ToolStep[]; task: string | null; rating: boolean | null;
+  }>(`WITH recent AS (
+    SELECT id,conversation_id,steps,created_at FROM lukas_messages
+    WHERE role='assistant' AND steps IS NOT NULL AND created_at >= $1
+    ORDER BY created_at DESC, id DESC LIMIT $2
+  )
+  SELECT a.id, a.conversation_id, a.steps,
+    (SELECT left(m.content,600) FROM lukas_messages m
+     WHERE m.role='user' AND m.conversation_id=a.conversation_id AND m.id<a.id
+     AND m.created_at >= $1 ORDER BY m.id DESC LIMIT 1) AS task,
+    (SELECT f.gelungen FROM lukas_erfahrungen f
+     WHERE f.werkzeug='antwort' AND f.kontext='nachricht:'||a.id::text
+       AND f.conversation_id=a.conversation_id AND f.created_at >= $1
+     ORDER BY f.id DESC LIMIT 1) AS rating
+  FROM recent a ORDER BY a.created_at DESC, a.id DESC`, [seit, grenze]);
+  return rows.flatMap(a => {
+    const tools = a.steps.filter(s => s.tool !== "gedanke" && s.tool !== "gedankengang");
+    if (!tools.length) return [];
+    return [{
+      messageId: a.id, conversationId: a.conversation_id, aufgabe: a.task ?? "",
+      schritte: tools.map(s => ({ tool: s.tool, input: s.input, result: s.tool === "skill_lesen" ? s.result : undefined, ok: s.ok })),
+      bewertung: a.rating ?? undefined,
+    }];
   });
 }
 
@@ -100,7 +107,7 @@ function destillPrompt(g: Gruppe): string {
   const beispiele = g.laeufe.slice(0, 5).map((l, i) =>
     `Lauf ${i + 1}\nAufgabe: ${ohneGeheimnisse(l.aufgabe).slice(0, 400)}\nSchritte: ` +
     l.schritte.slice(0, 25).map((s) => `${s.tool}${s.ok ? "" : " (fehlgeschlagen)"}`).join(" → ")).join("\n\n");
-  return `Du verdichtest wiederholte, erfolgreiche Arbeitsabläufe eines Assistenten zu einem wiederverwendbaren Skill.
+  return `Du entwirfst aus wiederkehrenden Schritten eine Anleitung zur Prüfung. Ein gelungener Werkzeugaufruf belegt keinen Aufgabenerfolg.
 Benutzte Werkzeuge: ${g.signatur.replace(/\+/g, ", ")}
 
 ${beispiele}
@@ -120,7 +127,10 @@ async function destilliere(g: Gruppe): Promise<string | null> {
   try { j = JSON.parse(m[0]); } catch { return null; }
   const a = anleitungAusJson(j);
   if (!a || !a.beschreibung) return null;
-  const s = await legeEntwurfAn({ ...a, herkunft: "destilliert", quelle: { signatur: g.signatur, laeufe: g.laeufe.map((l) => l.messageId).slice(0, 20) } });
+  const s = await legeEntwurfAn({ ...a, herkunft: "destilliert", quelle: {
+    signatur: g.signatur, laeufe: g.laeufe.map(l => l.messageId).slice(0, 20),
+    trainingTaskHashes: g.laeufe.slice(0, 5).map(l => taskFingerprint(l.aufgabe)),
+  } });
   return s.name;
 }
 
@@ -133,7 +143,13 @@ export async function skillPflege(opts: { hoechstensNeu?: number } = {}): Promis
   const alle = await db.select().from(skillsTable).limit(500);
 
   // 1. Bilanz, Probe, Verfall
-  const b = bilanzen(laeufe);
+  const excluded = new Map<string, ReadonlySet<string> | null>();
+  for (const s of alle) {
+    if (s.herkunft === "destilliert" && s.status === "probe") {
+      excluded.set(`${s.id}:${s.quelle?.trialId ?? "0"}`, sourceExampleKeys(s.quelle));
+    }
+  }
+  const b = bilanzen(laeufe, excluded);
   for (const s of alle) {
     if (s.status !== "aktiv" && s.status !== "probe") continue;
     const x = b.get(`${s.id}:${s.quelle?.trialId ?? "0"}`) ?? { erfolge: 0, fehlschlaege: 0 };

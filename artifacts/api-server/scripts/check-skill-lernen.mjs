@@ -26,7 +26,7 @@ try {
   const audit = (id, b) => lauf(id, [s("fetch_url"), s("query_memory"), s("browse_page"), s("email_send")], b);
 
   // Erfolg
-  assert.equal(k.erfolgreich(audit(1)), true);
+  assert.equal(k.erfolgreich(audit(1)), false, "tool traces alone are not task success");
   assert.equal(k.erfolgreich(audit(2, false)), false, "Daumen runter ist nie Erfolg");
   assert.equal(k.erfolgreich(lauf(3, [s("a", false)], true)), true, "Daumen hoch ist immer Erfolg");
   assert.equal(k.erfolgreich(lauf(4, [s("a"), s("b"), s("c", false)])), false, "letzter Schritt gescheitert");
@@ -55,6 +55,16 @@ try {
   assert.deepEqual(scores.get("12:abc"), { erfolge: 2, fehlschlaege: 1 });
   assert.deepEqual(scores.get("12:def"), { erfolge: 1, fehlschlaege: 0 });
   assert.equal(scores.size,2);
+  const old = k.taskFingerprint("  AUFGABE   1  ");
+  assert.equal(old, k.taskFingerprint("Aufgabe １"));
+  const keys = k.sourceExampleKeys({laeufe:[1,2,3], trainingTaskHashes:[old,old,old]});
+  assert(keys.has(old));
+  for (const bad of [{}, {laeufe:[1,2,3],trainingTaskHashes:[old]}, {laeufe:[1,2,3],trainingTaskHashes:[old,old,null]}]) {
+    assert.equal(k.sourceExampleKeys(bad), null);
+  }
+  assert.deepEqual(k.bilanzen([mit(1,true),mit(2,true),mit(1,false)],
+    new Map([["12:abc",keys]])).get("12:abc"),{erfolge:1,fehlschlaege:1});
+  assert.equal(k.bilanzen([mit(1,true),mit(2,true)], new Map([["12:abc",null]])).size,0);
   assert.equal(k.naechsterStatus("probe", { erfolge: 2, fehlschlaege: 0 }), "aktiv");
   assert.equal(k.naechsterStatus("probe", { erfolge: 3, fehlschlaege: 2 }), "entwurf", "zwei Fehlschlaege wiegen schwerer");
   assert.equal(k.naechsterStatus("probe", { erfolge: 1, fehlschlaege: 1 }), null);
