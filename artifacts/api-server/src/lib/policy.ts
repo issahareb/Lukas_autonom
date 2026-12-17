@@ -293,11 +293,8 @@ export function hatFremdinhalt(conversationId?: number | null): boolean {
  * Der Cache wird von allLukasTools() aufgefrischt, das ohnehin bei jedem Zug
  * die verbundenen Server liest.
  *
- * Ist ein Server im Cache nicht bekannt, gilt R1 — er laeuft. Betreiber hat den
- * Server selbst verbunden UND im Dashboard ausgewaehlt, welche Werkzeuge Lukas
- * ueberhaupt sieht; das IST die Entscheidung. Zusaetzlich bei jedem Aufruf zu
- * fragen, machte die Anbindung praktisch unbenutzbar. Wer einem Server
- * misstraut, stellt ihn dort auf R2 oder R3.
+ * Only an explicit, known tier can authorize a server without a prompt.
+ * The generic dispatcher can select a different server or tool on each call.
  */
 const mcpRiskBySlug = new Map<string, RiskTier>();
 
@@ -306,12 +303,20 @@ export function setMcpRiskTiers(servers: Array<{ slug: string; riskTier: string 
   for (const s of servers) {
     if (s.riskTier === "R1" || s.riskTier === "R2" || s.riskTier === "R3") {
       mcpRiskBySlug.set(s.slug, s.riskTier);
+    } else {
+      mcpRiskBySlug.set(s.slug, DEFAULT_RISK);
     }
   }
 }
 
-export function riskFor(tool: string, _input: Record<string, unknown> = {}, conversationId?: number | null): RiskTier {
+export function riskFor(tool: string, input: Record<string, unknown> = {}, conversationId?: number | null): RiskTier {
   const basis = basisStufe(tool);
+  if (tool === "mcp_call" && basis === "R1") {
+    const target = typeof input.tool === "string" ? input.tool.trim() : "";
+    const embedded = /^mcp__([a-zA-Z0-9_-]+?)__/.exec(target)?.[1];
+    if (embedded && !mcpRiskBySlug.has(embedded)) return DEFAULT_RISK;
+    if (typeof input.server === "string" && input.server && !mcpRiskBySlug.has(input.server)) return DEFAULT_RISK;
+  }
   if (conversationId !== undefined && FREMDINHALT_ZIELE.has(tool) && basis === "R1" && hatFremdinhalt(conversationId)) {
     // execute_command im isolierten Container sieht keine Secrets — dort reicht R1.
     if (tool !== "execute_command" || !isIsolatedBackend()) return "R2";
@@ -333,6 +338,7 @@ function basisStufe(tool: string): RiskTier {
    * bewusst gesetzt hat.
    */
   if (tool === "mcp_call") {
+    if (!mcpRiskBySlug.size) return DEFAULT_RISK;
     let hoechste: RiskTier = "R1";
     for (const stufe of mcpRiskBySlug.values()) {
       if (stufe === "R3") return "R3";
@@ -649,7 +655,7 @@ export async function checkPolicy(
    *   - Gezaehlt und befristet, damit sie sich nicht unbemerkt in die naechste
    *     Woche schleppt.
    */
-  if (!afterSource && tier !== "R3" && conversationId !== undefined && conversationId > 0) {
+  if (!afterSource && tier !== "R3" && tool !== "mcp_call" && conversationId !== undefined && conversationId > 0) {
     const [auftrag] = await db
       .update(approvals)
       .set({ verbleibend: sql`${approvals.verbleibend} - 1` })
@@ -692,6 +698,7 @@ export async function checkPolicy(
       and(
         eq(approvals.argumentsHash, hash),
         eq(approvals.status, "allowed"),
+        eq(approvals.geltung, "einmal"),
         gt(approvals.expiresAt, now),
       ),
     )
@@ -746,7 +753,7 @@ export async function checkPolicy(
      * Wie weit die Zustimmung im Chat reicht, haengt vom Werkzeug ab — und der
      * Unterschied ist keine Feinheit.
      *
-     * BEI MCP wird daraus eine AUFTRAGSfreigabe. "Ja, mach" bezieht sich auf
+     * BEI NAMENTLICHEM MCP wird daraus eine AUFTRAGSfreigabe. "Ja, mach" bezieht sich auf
      * die Aufgabe, ueber die gerade geredet wird, nicht auf genau diesen einen
      * Aufruf. Wer das anders auslegt, fragt beim zweiten Clip erneut, und Betreiber
      * hat den Eindruck, seine Antwort sei nicht angekommen.
@@ -760,7 +767,9 @@ export async function checkPolicy(
      * Aenderung haette aus einer Bestaetigung fuer einen Entwurf eine
      * Sammelfreigabe fuer alle Mails gemacht.
      */
-    const alsAuftrag = tool === "mcp_call" || tool.startsWith("mcp__");
+    // The generic dispatcher has no stable tool identity. A confirmation
+    // only covers the exact server, tool and arguments shown to the user.
+    const alsAuftrag = tool.startsWith("mcp__") && !!conversationId && conversationId > 0;
     const [confirmed] = await db
       .update(approvals)
       .set(
@@ -779,8 +788,8 @@ export async function checkPolicy(
       .returning();
     if (confirmed) {
       logger.info(
-        { tool, approvalId: confirmed.id },
-        "Freigabe durch Bestätigung im Chat — gilt für den Auftrag",
+        { tool, approvalId: confirmed.id, alsAuftrag },
+        "Freigabe durch Bestätigung im Chat",
       );
       return { allow: true };
     }

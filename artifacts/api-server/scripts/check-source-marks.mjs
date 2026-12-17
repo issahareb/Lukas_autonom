@@ -26,7 +26,7 @@ if(!mode){
   try{
     exec(["lib/db/deploy.mjs"]);
     for(const phase of ["save","check","expired","failure"])exec(["--import","tsx",self,phase]);
-    console.log("PASS PostgreSQL source marks: 11 channels, restart, job scope, expiry, consent isolation, cleanup and DB failure");
+    console.log("PASS PostgreSQL source marks: 11 channels, restart, job scope, expiry, consent isolation, dashboard dispatcher scope, cleanup and DB failure");
   }finally{
     await admin.query("DROP DATABASE "+dbName+" WITH (FORCE)");
     await admin.end();
@@ -35,7 +35,7 @@ if(!mode){
   const path=new URL(process.env.DATABASE_URL).pathname;
   assert.match(path,/^\/source_check_[a-f0-9]{32}$/);
   const {pool}=await import("@workspace/db");
-  const {markiereFremdinhalt,checkPolicy,hatFremdinhalt,isAffirmation}=await import("../src/lib/policy.ts");
+  const {markiereFremdinhalt,checkPolicy,hatFremdinhalt,isAffirmation,setMcpRiskTiers}=await import("../src/lib/policy.ts");
   const query=(sql,args)=>pool.query(sql,args);
   try {
     if(mode==="save"){
@@ -81,6 +81,37 @@ if(!mode){
       assert.equal(concurrent.filter(x=>x.allow).length,1);
       assert.equal((await checkPolicy("email_send",mail,99,"Ja")).allow,false);
       assert.equal((await query("SELECT 1 FROM lukas_approvals WHERE conversation_id=99 AND status='pending'")).rowCount,0);
+      // Exercise the actual dashboard endpoint as well as the chat path. Even
+      // an old client asking for a batch gets one exact dispatcher grant.
+      const {default:express}=await import("express");
+      const {default:router}=await import("../src/routes/approvals.ts");
+      const {once}=await import("node:events");
+      const server=express().use(router).listen(0,"127.0.0.1");
+      try {
+        await once(server,"listening");
+        const allow=async(id)=>{
+          const response=await fetch("http://127.0.0.1:"+server.address().port+"/lukas/approvals/"+id+"/allow-auftrag",{method:"POST"});
+          assert.equal(response.status,200);
+          return response.json();
+        };
+        const args={tool:"lookup",server:"mock",args:{value:"example"}};
+        const pending=await checkPolicy("mcp_call",args,99);
+        assert.equal(pending.allow,false);
+        assert.equal((await allow(pending.approvalId)).geltung,"einmal");
+        for(const change of [{server:"new"},{tool:"new"},{args:{value:"new"}}]){
+          assert.equal((await checkPolicy("mcp_call",{...args,...change},99)).allow,false);
+        }
+        const claimed=await Promise.all(Array.from({length:8},()=>checkPolicy("mcp_call",args,99)));
+        assert.equal(claimed.filter(x=>x.allow).length,1);
+        assert.equal((await checkPolicy("mcp_call",args,99)).allow,false);
+        setMcpRiskTiers([{slug:"mock",riskTier:"R2"}]);
+        const named=await checkPolicy("mcp__mock__lookup",args.args,99);
+        assert.equal(named.allow,false);
+        assert.equal((await allow(named.approvalId)).geltung,"auftrag");
+        assert.equal((await checkPolicy("mcp__mock__lookup",{value:"alternate"},99)).allow,true);
+      }finally{
+        await new Promise(resolve=>server.close(resolve));
+      }
       assert.equal((await checkPolicy("email_send",mail,1)).allow,false);
       await query("UPDATE lukas_source_marks SET last_read = clock_timestamp() - interval '31 minutes'");
       await query("DELETE FROM lukas_conversations WHERE id=2");

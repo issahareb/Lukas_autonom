@@ -157,6 +157,11 @@ try {
 
   setMcpRiskTiers([{ slug: "higgsfield", riskTier: "R1" }]);
   pruefe("mcp_call bei harmlosen Servern frei", riskFor("mcp_call"), "R1");
+  pruefe("known MCP target", riskFor("mcp_call", {tool:"mcp__higgsfield__look"}), "R1");
+  pruefe("unknown MCP target", riskFor("mcp_call", {tool:"mcp__missing__look"}), "R2");
+  pruefe("unknown server argument", riskFor("mcp_call", {server:"missing",tool:"look"}), "R2");
+  setMcpRiskTiers([{ slug: "test",riskTier: "invalid" },{ slug:"green",riskTier:"R1" }]);
+  pruefe("invalid tier is never a grant", riskFor("mcp_call"), "R2");
 
   setMcpRiskTiers([
     { slug: "higgsfield", riskTier: "R1" },
@@ -169,8 +174,10 @@ try {
     { slug: "wallet", riskTier: "R3" },
   ]);
   pruefe("mcp_call folgt dem strengsten Server (R3)", riskFor("mcp_call"), "R3");
+  pruefe("unknown target cannot lower a stricter tier", riskFor("mcp_call",{server:"missing"}), "R3");
 
   setMcpRiskTiers([]);
+  pruefe("empty MCP catalog", riskFor("mcp_call"), "R2");
 
   /*
    * ── Der Freigabepfad selbst ────────────────────────────────────────────
@@ -224,7 +231,7 @@ export const db = {
   insert: () => ({
     values: (werte) => ({
       returning: async () => {
-        const zeile = { id: naechsteId++, ...werte };
+        const zeile = { id: naechsteId++, geltung: "einmal", ...werte };
         globalThis.__zeilen.push(zeile);
         return [zeile];
       },

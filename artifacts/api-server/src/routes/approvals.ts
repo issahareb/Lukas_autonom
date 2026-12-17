@@ -47,7 +47,8 @@ async function decide(
   const now = new Date();
 
   /*
-   * "Fuer diese Aufgabe" braucht zweierlei, sonst wird daraus ein Freibrief:
+   * Batch permission requires a positive chat ID and a stable tool identity.
+   * The generic mcp_call dispatcher can target a different service every time.
    *
    *   - eine Unterhaltung. Ohne sie waere die Freigabe an nichts gebunden und
    *     wuerde auch autonome Laeufe decken.
@@ -62,6 +63,8 @@ async function decide(
     fuerAuftrag &&
     status === "allowed" &&
     vorhanden?.conversationId != null &&
+    vorhanden.conversationId > 0 &&
+    vorhanden.tool !== "mcp_call" &&
     vorhanden?.riskTier !== "R3";
 
   const werte = alsAuftrag
@@ -111,7 +114,7 @@ router.post("/lukas/approvals/:id/allow-auftrag", async (req, res) => {
     }
     logger.info(
       { approvalId: row.id, tool: row.tool, geltung: row.geltung },
-      "Freigabe erteilt — für den Auftrag",
+      "Freigabe erteilt",
     );
     res.json(serialize(row));
   } catch (err) {

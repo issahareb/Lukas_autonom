@@ -956,6 +956,7 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
     // Preserve fresh policy tiers, even when no MCP schemas enter the prompt.
     setMcpRiskTiers(servers);
   } catch (err) {
+    setMcpRiskTiers([]);
     logger.warn({ err }, "MCP-Katalog nicht verfuegbar; eigene Werkzeuge bleiben nutzbar");
     // Unknown external servers remain fail-closed in riskFor().
   }

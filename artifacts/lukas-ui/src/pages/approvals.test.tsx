@@ -50,6 +50,13 @@ const offen = {
 };
 
 describe("Freigaben", () => {
+  it("bietet für mcp_call nur eine Einzelentscheidung an", async () => {
+    mitFreigaben([{ ...offen, tool: "mcp_call", riskTier: "R2" }]);
+    render(<Approvals />);
+    await screen.findByText("mcp_call");
+    expect(screen.queryByRole("button", { name: /Für die Aufgabe/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Erlauben/ })).toBeInTheDocument();
+  });
   it("zeigt die offene Freigabe mit Werkzeug, Stufe und den echten Argumenten", async () => {
     mitFreigaben([offen]);
     render(<Approvals />);

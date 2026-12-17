@@ -117,7 +117,7 @@ hergibt (und umgekehrt).
 | Ins eigene Gedächtnis / Ziele / Tagebuch schreiben | R1 | ✅ | — | umkehrbar, alles in einer eigenen Datenbank |
 | Befehl in der **Container-Sandbox** | R1 | ✅ | — | Container ohne Produktions-Secrets, per `reset_sandbox` wegwerfbar |
 | Subagent fragen / einstellen | R1 | ✅ | — | Subagenten haben nur lesende Werkzeuge, jedes einzeln durchs Gate |
-| Anrufen (`ruf_an`) | R1 | ✅ | — | Nur Nummern aus Annas Freigabeliste; **Lukas kann die Liste nicht ändern** |
+| Anrufen (`ruf_an`) | R1 mit eigener Zielprüfung | nur bei hinterlegter Erlaubnis | Neue Nummern brauchen einen einmaligen Auftrag aus dem authentifizierten Dashboard-Chat | Die Erlaubnis ist an die Zielnummer gebunden. Gesperrte Kontakte bleiben gesperrt. |
 | Sich bei Anna melden | R1 | ✅ | — | geht nur an Anna |
 | Codeänderung vorschlagen | R1 | ✅ | — | schreibt nur in die eigene Datenbank; geschrieben wird erst nach Klick |
 | **E-Mail versenden** | R2 | ❌ | Dashboard **oder** Annas eindeutige Zustimmung im laufenden Zug | Raus ist raus, und der Absender ist Anna |
@@ -141,6 +141,12 @@ Schutz während der Sitzung. Die Frist ersetzt keine Herkunftsprüfung von
 Einmalfreigaben sind an Kontext, Aktion, Risikostufe und Parameter gebunden.
 Nach dem Upgrade müssen offene Einmalfreigaben neu angefordert werden.
 Eine gewöhnliche Zahl in einem Text gilt nicht als Freigabenummer.
+Bei `mcp_call` kann sich das Ziel mit jedem Aufruf ändern. Wenn eine
+Freigabe erforderlich ist, gilt sie nur für einen Aufruf mit den gezeigten
+Argumenten. Alte Auftragsfreigaben für `mcp_call` verfallen für die Ausführung.
+Für namentlich angegebene MCP-Werkzeuge können befristete Auftragsfreigaben
+weiterhin gelten. Bei einem leeren oder nicht lesbaren Katalog verlangt der
+allgemeine Aufruf mindestens R2. Die Stufe R3 hat weiterhin Vorrang.
 Die Prüfungen in `check-source-marks.mjs` verwenden getrennte Prozesse,
 eine frische PostgreSQL-Datenbank und elf Quellenarten.
 

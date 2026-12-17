@@ -210,7 +210,7 @@ export default function Approvals() {
                 </button>
                 {/* Bei R3 bewusst nicht: Geld, Zugangsdaten und
                     Unumkehrbares bleiben Einzelentscheidungen. */}
-                {r.riskTier !== "R3" && (
+                {r.riskTier !== "R3" && r.tool !== "mcp_call" && (r.conversationId ?? 0) > 0 && (
                   <button
                     type="button"
                     disabled={busy !== null}
@@ -235,7 +235,7 @@ export default function Approvals() {
                 <strong className="font-medium text-foreground/80">Erlauben</strong> gilt nur für
                 genau diese Argumente und nur einmal — ändert Lukas ein Zeichen, braucht es eine
                 neue Freigabe.{" "}
-                {r.riskTier !== "R3" && (
+                {r.riskTier !== "R3" && r.tool !== "mcp_call" && (r.conversationId ?? 0) > 0 && (
                   <>
                     <strong className="font-medium text-foreground/80">Für die Aufgabe</strong>{" "}
                     gilt für dieses Werkzeug in dieser Unterhaltung, 30 Minuten lang und höchstens

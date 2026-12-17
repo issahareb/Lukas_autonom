@@ -53,6 +53,13 @@ function mitAntwort(daten: unknown): Ruf[] {
 }
 
 describe("Wartet auf dich", () => {
+  it("gibt mcp_call nur für den angezeigten Aufruf frei", async () => {
+    mitAntwort({ meldungen: [], freigaben: [{ ...freigabe, tool: "mcp_call" }], gesamt: { meldungen: 0, freigaben: 1 } });
+    render(<WartetAufDich />);
+    await screen.findByText("mcp_call");
+    expect(screen.queryByRole("button", { name: /Für die Aufgabe/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Erlauben/ })).toBeInTheDocument();
+  });
   it("zeigt Meldung und Freigabe mit dem, worauf es ankommt", async () => {
     mitAntwort({
       meldungen: [meldung],
