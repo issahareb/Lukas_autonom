@@ -287,7 +287,8 @@ Dashboards im echten Browser auf fünf Breiten und Browser-Abläufe in CI.
 |---|---|---|
 | Testabdeckung Server | 71,4 % Zeilen, 79,0 % Funktionen; 42 von 203 Dateien noch ohne Prüfung | `npm run abdeckung -w @workspace/api-server`: die ganze Prüfkette unter V8-Abdeckung, über Sourcemaps auf `src/` zurückgerechnet; unberührte Dateien zählen mit 0 % |
 | Testabdeckung Dashboard | 54,0 % Zeilen (195 Tests) | `npm run test:abdeckung -w @workspace/lukas-ui` |
-| Gedächtnisabruf | Trefferquote@5 100 %, MRR 0,96, 0 veraltete Fakten, enthält sich bei 3 von 4 Fragen ohne Wissen | `bench/gedaechtnis-eval-sql.mjs` gegen echtes Postgres, ohne Embeddings (Untergrenze); vor der Grundform-Verbesserung: 72 %, MRR 0,64, 1 von 4 |
+| Gedächtnisabruf | Trefferquote@5 100 %, MRR 0,96, 0 veraltete Fakten, enthält sich bei 4 von 4 Fragen ohne Wissen | `bench/gedaechtnis-eval-sql.mjs` gegen echtes Postgres, ohne Embeddings (Untergrenze); vor der Grundform-Verbesserung: 72 %, MRR 0,64, 1 von 4 |
+| Langzeitgedächtnis (simuliertes Jahr) | 2.958 Notizen über 365 Tage: 11 von 12 Fakten von vor 10–12 Monaten unter den ersten 5, 6 von 6 versionierte Änderungen ohne eine veraltete Version, neuere Version oben bei 5 von 6 unmarkierten Änderungen, 9 von 12 Notizen bei Fragen, die drei davon brauchen, Suche p95 unter 50 ms. Was fehlt, sind Synonyme („allergisch“ gegen „keine Nüsse“), dafür braucht es Embeddings | `bench/gedaechtnis-langzeit-sql.mjs` gegen echtes Postgres, deterministisch, ohne Embeddings (Untergrenze); vor der Gewichtung seltener Wörter: 10 von 12 und 8 von 12 |
 | API-Doku | 114 Operationen, 0 undokumentierte Routen | `scripts/check-openapi.mjs`, Ratsche auf 0 |
 
 Der Gedächtnis-Satz ist klein (23 Erinnerungen, 18 Fragen plus 10 nach dem

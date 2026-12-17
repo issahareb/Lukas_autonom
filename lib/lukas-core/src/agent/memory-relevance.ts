@@ -4,7 +4,7 @@ type Identitaeten = (text: string) => { id: string; titel: string; aliases: stri
 
 // Generic instructions are not search terms. Personal names remain useful
 // for personal questions; named-project queries enforce an identity check.
-const STOP = new Set(`aber alle alles als also auch auf aus bei bitte das dass dem dann warum wieso weshalb wem wen welchem welchen man ihr ihre hatte hatten dein deine deinen deinem deiner den denn der des die dies diese diesen diesem dieser doch dort durch ein eine einem einen einer eines er es etwas für fuer gebe gibt habe haben hast hat hier ich ihm ihn im in ist ja kann keine kein mach mein meine meinem meinen meiner mit nach nicht noch nur oder ohne schon sein seine sich sie sind so soll suche suchen gespeicherten gedächtnis gedaechtnis über ueber und uns unser unsere unseren unserem unserer vom von vor war was welche welcher welches wenn wer wie wir wissen wo zu zum zur zusammen projekt projekte information informationen belege belegten nenne originalauszüge fakten bekannte website webseite domain repository`.split(/\s+/));
+const STOP = new Set(`aber alle alles als also auch auf aus bei bitte das dass dem dann warum wieso weshalb wem wen welchem welchen man ihr ihre ihren ihrem ihrer seinen seinem seiner gab hatte hatten dein deine deinen deinem deiner den denn der des die dies diese diesen diesem dieser doch dort durch ein eine einem einen einer eines er es etwas für fuer gebe gibt habe haben hast hat hier ich ihm ihn im in ist ja kann keine kein mach mein meine meinem meinen meiner mit nach nicht noch nur oder ohne schon sein seine sich sie sind so soll suche suchen gespeicherten gedächtnis gedaechtnis über ueber und uns unser unsere unseren unserem unserer vom von vor war was welche welcher welches wenn wer wie wir wissen wo zu zum zur zusammen projekt projekte information informationen belege belegten nenne originalauszüge fakten bekannte website webseite domain repository`.split(/\s+/));
 
 export function queryWords(query: string): string[] {
   return [...new Set(query.normalize("NFC").toLocaleLowerCase("de").split(/[^\p{L}\p{N}]+/u)
@@ -43,12 +43,36 @@ function wortTreffer(w: string, tokens: Set<string>, formen: Set<string>): numbe
   return 0;
 }
 
-export function lexicalRelevance(query: string, text: string, projekteImText: Identitaeten = () => []): number {
-  const words = queryWords(query);
+const zerlege = (text: string) => {
   const tokens = new Set(text.normalize("NFC").toLocaleLowerCase("de").split(/[^\p{L}\p{N}]+/u).filter(Boolean));
-  const formen = new Set([...tokens].map(grundform));
+  return { tokens, formen: new Set([...tokens].map(grundform)) };
+};
+
+/*
+ * SELTENHEIT (wie IDF bei BM25).
+ *
+ * Ohne sie zaehlt "Anna" in "Wann trifft Anna ihren Mentor?" so viel wie
+ * "Mentor". Nach einem Jahr steht "Anna" aber in hundert Notizen und "Mentor"
+ * in einer; die Notiz ueber den Mentor ging im Alltagsrauschen unter. Die
+ * Gewichte werden pro Frage aus den Kandidaten berechnet, die die Suche
+ * ohnehin geladen hat — kein Index, kein globaler Zustand.
+ */
+export function seltenheit(query: string, texte: readonly string[]): (wort: string) => number {
+  const words = queryWords(query);
+  const df = new Map(words.map(w => [w, 0]));
+  for (const text of texte) {
+    const { tokens, formen } = zerlege(text);
+    for (const w of words) if (wortTreffer(w, tokens, formen) > 0) df.set(w, df.get(w)! + 1);
+  }
+  const n = texte.length;
+  return (w: string) => (df.has(w) ? Math.log((n + 1) / (df.get(w)! + 1)) + 1 : 1);
+}
+
+export function lexicalRelevance(query: string, text: string, projekteImText: Identitaeten = () => [], gewichtung?: (wort: string) => number): number {
+  const words = queryWords(query);
+  const { tokens, formen } = zerlege(text);
   const treffer = new Map(words.map(w => [w, wortTreffer(w, tokens, formen)] as const));
-  const gewicht = (w: string) => (GENERISCH.has(w) ? 0.5 : 1);
+  const gewicht = (w: string) => (GENERISCH.has(w) ? 0.5 : 1) * (gewichtung?.(w) ?? 1);
   const inhalt = words.filter(w => !GENERISCH.has(w));
   // Short keyword searches often pair an entity with a requested property.
   // A single shared term is insufficient evidence in such a conjunction.

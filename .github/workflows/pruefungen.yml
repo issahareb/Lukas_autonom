@@ -124,6 +124,10 @@ jobs:
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node artifacts/api-server/bench/gedaechtnis-eval-sql.mjs
+      - name: Langzeitgedächtnis (simuliertes Betriebsjahr, ~3000 Erinnerungen)
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: node artifacts/api-server/bench/gedaechtnis-langzeit-sql.mjs
 
       - name: Testabdeckung des Servers (gemessen, Untergrenze 70 % Zeilen)
         env:

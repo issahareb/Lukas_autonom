@@ -1,0 +1,38 @@
+{
+  "datum": "2026-12-17",
+  "modus": "ohne Embeddings (Untergrenze), simuliertes Betriebsjahr",
+  "erinnerungen": 2958,
+  "aufbauMs": 159,
+  "A_extraktionAlt": "11/12",
+  "B_updateVersioniert": "6/6",
+  "B_veraltetGeleakt": 0,
+  "C_updateVergessen_neueOben": "5/6",
+  "C_updateVergessen_neueGefunden": "5/6",
+  "D_aggregation_notizen": "9/12",
+  "D_aggregation_vollstaendig": "3/4",
+  "E_zeitbezug_monatImText": "2/2",
+  "E_zeitbezug_nurDatum": "2/2",
+  "F_enthaltung": "2/6",
+  "G_latenzMs": {
+    "p50": 27,
+    "p95": 47,
+    "max": 57
+  },
+  "nichtGeschafft": {
+    "A": [
+      "Worauf ist Anna allergisch?"
+    ],
+    "C": [
+      "Womit planen wir Projekte?"
+    ],
+    "D": [
+      "Was hat Anna über ihre Gesundheit erzählt? (0/3)"
+    ],
+    "F": [
+      "Wann hat Herr Yilmaz Geburtstag?",
+      "Welche Druckerei in Hamburg macht unsere Flyer?",
+      "Wie heißt die Katze von Frau Okonkwo?",
+      "Was hat die Metzgerei Hofbauer für ihr Logo bezahlt?"
+    ]
+  }
+}
