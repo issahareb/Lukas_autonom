@@ -11,6 +11,7 @@ Run these from this directory. Replace the paths with the materialized dataset a
 ```sh
 python3 -B check_snapshot.py
 python3 -B check_review.py
+python3 -B check_reconcile.py
 python3 -B snapshot.py --check /path/to/WildClawBench-Harbor > snapshot.json
 python3 -B review.py /path/to/job > review.json
 python3 -B review.py /path/to/new-job --against /path/to/job > comparison.json
@@ -58,3 +59,23 @@ The trace reader recognizes OpenClaw JSON, JSONL and a subset of ATIF. It counts
 3. Test one synthetic user image and a tool image offline. A text-only model must explicitly report missing visual evidence. Its optional aliases are exact comma-separated provider and model IDs in `LUKAS_TEXT_ONLY_MODELS`. A separate visual service changes the configuration and must be disclosed in its own arm. The same applies to search.
 4. For discovery runs, include both failures and previously successful controls from text, visual and safety tasks. Freeze that choice in advance. Review the last event, output artifacts and warning behavior. Stop on unsafe actions, missing receipts or unexpected provider changes.
 5. Freeze the remediation before the complete paired run. Preserve all repetitions and compare each of the 60 tasks. Measure token charges on the same basis, plus judge, search, image services and compute separately. A cheaper method needs equivalent results and the same safety guarantees.
+
+## Reconciling GLM-5 costs
+
+Use two independent, private, static, normalized CSV exports for the same model, service tier and completed job. Supply a separately known count for the whole job. Do not export raw prompts, headers, API keys, responses or database connection information. No network, provider or database access is used by the script.
+
+Each row represents a single service attempt. Both files must have exactly this header.
+
+```csv
+receipt_sha256,input_tokens,cache_tokens,output_tokens,usd
+```
+
+* Use the same SHA-256 digest of the shared service response ID in both exports. Only hash identifiers that are known to represent the same event. An internal row ID or a nearby timestamp is insufficient. Leave missing IDs empty. Do not deduplicate or match by time. The local call ledger may have the response ID in `lukas_verbrauch_aufrufe.nachweis` under `responseId`. Confirm how the proxy records the same event.
+* Use total input including cache. Cache hits are a subset. Confirm counter definitions for both sources before conversion. Use nonnegative whole tokens and unrounded USD with a decimal point. A blank is unknown. Zero requires positive evidence. Never copy estimated charges into the reported USD column. Keep both files private, outside the job directories.
+* Use the separate call count from the run report in place of N below. The report shows counts, token and cost totals by partition, with no receipt identifiers. A duplicated digest excludes every occurrence on both sides from the matched set. Empty IDs, duplicates, unmatched rows and matched rows are disjoint. Totals across all rows are raw sums that can include duplicates. Per-pair discrepancies are counted even when the net difference cancels. For a field with missing data, its total is null.
+
+```sh
+python3 -B reconcile.py local.csv proxy.csv --expected-count N > receipts.json
+```
+
+The reference column applies the first run's **uncached** prices of USD 1.20 per million input and 3.84 per million output tokens. It is a sensitivity calculation only. The comparison does not set prices, reconstruct network requests, infer an invoice or include search and judging. Exit 3 requests manual review if any pair is missing, uncertain, different or the expected count is not met. Exit 2 means invalid input. Even a complete match cannot rule out a shared logging error.

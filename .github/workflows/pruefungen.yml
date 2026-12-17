@@ -126,6 +126,7 @@ jobs:
           node artifacts/api-server/scripts/check-memory-robustness.mjs --context
           python3 -B artifacts/api-server/bench/wild/check_snapshot.py
           python3 -B artifacts/api-server/bench/wild/check_review.py
+          python3 -B artifacts/api-server/bench/wild/check_reconcile.py
 
       - name: Verbrauchsfallstudie (echte PostgreSQL-Persistenz)
         env:
