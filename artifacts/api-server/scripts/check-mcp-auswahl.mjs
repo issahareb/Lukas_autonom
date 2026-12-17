@@ -127,3 +127,6 @@ if (ordneMcpWerkzeuge(klein).length !== 3) {
 
 if (fehler > 0) process.exit(1);
 console.log(`OK — MCP-Auswahl: alle ${muss.length} wichtigen Werkzeuge kommen durch (alte Logik: 0).`);
+
+// Keep the full MCP boundary under the same regression command.
+await import("./check-mcp-bilder.mjs");

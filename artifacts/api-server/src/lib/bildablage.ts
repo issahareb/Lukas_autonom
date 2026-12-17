@@ -54,7 +54,7 @@ export function bildschirmfotoErlaubt(url: string | undefined): boolean {
   return !sperre.some((d) => host === d || host.endsWith("." + d));
 }
 
-export function merkeBild(conversationId: number | undefined, quelle: string, base64: string): void {
+export function merkeBild(conversationId: number | undefined, quelle: string, base64: string, mimeType = "image/jpeg"): void {
   if (conversationId === undefined || !base64) return;
   const jetzt = Date.now();
   for (const [id, liste] of bildAblage) {
@@ -63,7 +63,8 @@ export function merkeBild(conversationId: number | undefined, quelle: string, ba
     else bildAblage.delete(id);
   }
   const liste = bildAblage.get(conversationId) ?? [];
-  liste.push({ quelle, datenUrl: `data:image/jpeg;base64,${base64}`, wann: jetzt });
+  const typ = /^image\/(png|jpeg|gif|webp)$/.test(mimeType) ? mimeType : "image/jpeg";
+  liste.push({ quelle, datenUrl: `data:${typ};base64,${base64}`, wann: jetzt });
   bildAblage.set(conversationId, liste.slice(-BILDER_PRO_RUNDE));
 }
 
