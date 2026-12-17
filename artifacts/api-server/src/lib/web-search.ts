@@ -28,15 +28,19 @@ export function parseLiteTreffer(html: string): SearchResult[] {
 }
 
 /*
- * Drei Wege zu DuckDuckGo, der Reihe nach.
+ * Mehrere Wege zu DuckDuckGo, der Reihe nach.
  *
- * DuckDuckGo drosselt einzelne Zugaenge pro IP: dann liefert der GET auf
- * html.duckduckgo.com eine Pruefseite (Status 202, keine Treffer), waehrend
- * derselbe Zugang per POST und die Lite-Seite weiter antworten. Bisher hiess
- * eine solche Drosselung "Websuche fehlgeschlagen", obwohl die Suche nur einen
- * Umweg gebraucht haette.
+ * DuckDuckGo drosselt einzelne Zugaenge pro IP getrennt: dann liefert z. B.
+ * der GET auf /html/ (mit Schraegstrich) nur eine Pruefseite (Status 202,
+ * keine Treffer), waehrend /html ohne Schraegstrich, POST oder die Lite-Seite
+ * weiter antworten. Beobachtet auf einem Server: /html/ und Lite gedrosselt,
+ * /html liefert; Nodes fetch wird bei POST mit 403 abgewiesen, curl nicht.
+ * Bisher hiess eine solche Drosselung "Websuche fehlgeschlagen", obwohl die
+ * Suche nur einen Umweg gebraucht haette.
  */
 const WEGE: Array<{ hole: (q: string) => Promise<Response>; parse: (html: string) => SearchResult[] }> = [
+  { hole: q => fetch(`https://html.duckduckgo.com/html?q=${encodeURIComponent(q)}&kp=-1`, {
+      headers: { "User-Agent": UA }, signal: AbortSignal.timeout(10000) }), parse: parseHtmlTreffer },
   { hole: q => fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`, {
       headers: { "User-Agent": UA }, signal: AbortSignal.timeout(10000) }), parse: parseHtmlTreffer },
   { hole: q => fetch("https://html.duckduckgo.com/html/", { method: "POST", body: new URLSearchParams({ q }),

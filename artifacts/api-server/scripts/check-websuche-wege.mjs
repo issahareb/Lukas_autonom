@@ -43,17 +43,19 @@ try {
     return (opt?.method === 'POST') ? new Response(HTML, { status: 200 }) : new Response(PRUEFSEITE, { status: 202 });
   };
   assert.match(await webSearch('新能源汽车'), /Titel A/);
-  assert.deepEqual(aufrufe.map(a => a[1]), ['GET', 'POST']);
-  assert.equal(new URLSearchParams(aufrufe[1][2]).get('q'), '新能源汽车');
+  assert.deepEqual(aufrufe.map(a => a[1]), ['GET', 'GET', 'POST']);
+  assert.match(aufrufe[0][0], /duckduckgo\.com\/html\?q=/);
+  assert.match(aufrufe[1][0], /duckduckgo\.com\/html\/\?q=/);
+  assert.equal(new URLSearchParams(aufrufe[2][2]).get('q'), '新能源汽车');
 
-  // 3. GET und POST gedrosselt, Lite liefert
+  // 3. beide GET und POST gedrosselt, Lite liefert
   aufrufe = [];
   globalThis.fetch = async (url) => {
     aufrufe.push(String(url));
     return String(url).includes('lite.duckduckgo.com') ? new Response(LITE, { status: 200 }) : new Response(PRUEFSEITE, { status: 202 });
   };
   assert.match(await webSearch('test'), /Titel B/);
-  assert.equal(aufrufe.length, 3);
+  assert.equal(aufrufe.length, 4);
 
   // 4. Alles gedrosselt, kein Browser: ehrliche Fehlermeldung statt "keine Treffer"
   globalThis.fetch = async () => new Response(PRUEFSEITE, { status: 202 });
