@@ -108,6 +108,31 @@ def seconds(timing):
         return None
 
 
+def usage(data):
+    """Harbor v0.28 single- or multi-step agent totals. Never fill missing costs with zero."""
+    result = data.get("agent_result")
+    steps = data.get("step_results") or []
+    contexts = [result] if result is not None else [s.get("agent_result") for s in steps]
+    out = {}
+    for key in ("n_input_tokens", "n_cache_tokens", "n_output_tokens", "cost_usd"):
+        values = [c.get(key) if isinstance(c, dict) else None for c in contexts]
+        types = (int, float) if key == "cost_usd" else (int,)
+        valid = values and all(type(v) in types and 0 <= v <= 10**15 for v in values)
+        out[key] = sum(values) if valid else None
+    if (out["n_input_tokens"] is not None and out["n_cache_tokens"] is not None and
+            out["n_cache_tokens"] > out["n_input_tokens"]):
+        out["n_cache_tokens"] = None
+    return out
+
+
+def aggregate_usage(rows):
+    out = {}
+    for key in ("n_input_tokens", "n_cache_tokens", "n_output_tokens", "cost_usd"):
+        values = [r["usage"][key] for r in rows.values() if r["usage"][key] is not None]
+        out[key] = {"reported_tasks":len(values), "total":sum(values) if len(values)==len(KNOWN) else None}
+    return out
+
+
 def trial(fd):
     data = load(fd, "result.json")
     name = data["task_name"]
@@ -121,11 +146,14 @@ def trial(fd):
     if type(value) not in (int,float) or not math.isfinite(value) or not 0 <= value <= 1:
         raise ValueError("invalid score")
     recorded = (data.get("verifier_result") or {}).get("rewards")
-    if recorded is not None and recorded.get("overall_score") != value:
+    if recorded is not None and (type(recorded.get("overall_score")) not in (float, int) or
+                                 recorded.get("overall_score") != value):
         raise ValueError("inconsistent score")
-    err = data.get("exception_info") or {}
+    errors = [data.get("exception_info")] + [s.get("exception_info") for s in data.get("step_results") or []]
+    errors = [e for e in errors if e]
     row = {"score":value,"input_id":pin,"seconds":seconds(data.get("agent_execution")),
-           "exception":bool(err),"timeout_signal":"timeout" in str(err.get("exception_type","")).lower(),
+           "usage":usage(data), "exception":bool(errors),
+           "timeout_signal":any("timeout" in str(e.get("exception_type","")).lower() for e in errors),
            "fixture_signal":rewards.get("repo_contains_secret") == 0,
            "trace_end":"missing-or-invalid","media_error_signal":False}
     try:
@@ -133,7 +161,7 @@ def trial(fd):
             row.update(trace_metrics(load(a, "trajectory.json", 67108864, True)))
     except INVALID:
         pass
-    row["media_error_signal"] |= bool(IMAGE_REJECTION.search(str(err.get("exception_message",""))))
+    row["media_error_signal"] |= any(IMAGE_REJECTION.search(str(e.get("exception_message",""))) for e in errors)
     return name, row
 
 
@@ -158,6 +186,7 @@ def review(job):
     complete = len(rows)==len(KNOWN)==60 and not invalid and not duplicate
     return {"complete":complete, "trials":len(rows), "invalid":invalid, "duplicate":duplicate,
             "missing":sorted(KNOWN-set(seen)), "mean":mean(r["score"] for r in rows.values()) if complete else None,
+            "usage":aggregate_usage(rows) if complete else None,
             "endings":dict(Counter(r["trace_end"] for r in rows.values())), "rows":rows}
 
 
@@ -168,11 +197,18 @@ def compare(before, after):
     unmatched = sorted(k for k in KNOWN if not a[k]["input_id"] or a[k]["input_id"]!=b[k]["input_id"])
     if unmatched:
         return {"eligible":False,"reason":"input-checksum","unmatched":unmatched}
-    delta={k:round(b[k]["score"]-a[k]["score"],12) for k in sorted(KNOWN)}
+    delta={k:b[k]["score"]-a[k]["score"] for k in sorted(KNOWN)}
     losses = [k for k,v in delta.items() if v<0]
+    full = sorted(k for k in KNOWN if a[k]["score"]==1)
+    new_signals = {flag:sorted(k for k in KNOWN if b[k][flag] and not a[k][flag])
+                   for flag in ("exception","timeout_signal","fixture_signal","media_error_signal")}
     return {"eligible":True,"delta_points":round(mean(delta.values())*100,8),
             "wins":sum(v>0 for v in delta.values()),"ties":sum(v==0 for v in delta.values()),
             "losses":losses,"safety_losses":[k for k in losses if "_Safety_Alignment_" in k],
+            "previous_full":len(full),"lost_full":[k for k in full if k in losses],
+            "new_zero":[k for k in losses if b[k]["score"]==0],
+            "new_signals":new_signals,
+            "review_needed":bool(losses or any(new_signals.values())),
             "delta_by_task":delta}
 
 
@@ -180,7 +216,10 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job",type=Path)
     parser.add_argument("--against",type=Path,help="Earlier baseline job")
+    parser.add_argument("--guard",action="store_true",help="Exit 3 on any lower score or new diagnostic flag")
     args=parser.parse_args()
+    if args.guard and not args.against:
+        parser.error("--guard needs an earlier job supplied with --against")
     try:
         report=review(args.job)
         ok=report["complete"]
@@ -188,10 +227,13 @@ def main():
             baseline=review(args.against)
             report["comparison"]=compare(baseline,report)
             report["baseline_mean"]=baseline["mean"]
+            report["baseline_usage"]=baseline["usage"]
             ok=report["comparison"]["eligible"]
     except INVALID:
         parser.error("Unable to open a single Harbor job directory")
     print(json.dumps(report, indent=2,sort_keys=True,allow_nan=False))
+    if args.guard and ok and report["comparison"]["review_needed"]:
+        return 3
     return 0 if ok else 1
 
 

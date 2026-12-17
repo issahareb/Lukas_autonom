@@ -14,6 +14,7 @@ python3 -B check_review.py
 python3 -B snapshot.py --check /path/to/WildClawBench-Harbor > snapshot.json
 python3 -B review.py /path/to/job > review.json
 python3 -B review.py /path/to/new-job --against /path/to/job > comparison.json
+python3 -B review.py /path/to/new-job --against /path/to/job --guard > guarded.json
 ```
 
 Each audit emits one report. A nonzero exit indicates that the inputs, scores or comparison require inspection. The output includes only known public task IDs, fingerprints, counts, flags, durations and scores. Keep the reports and the source job private. Never share access tokens, shell history, environment dumps, grades containing free text, or the original agent traces.
@@ -43,6 +44,10 @@ Normal file identity uses the Git blob digest for compatibility. LFS content use
 The reader targets [Harbor v0.28.0](https://github.com/harbor-framework/harbor/blob/v0.28.0/src/harbor/models/trial/paths.py). Each trial has `result.json`, `verifier/reward.json` and optionally `agent/trajectory.json`. Only finite `overall_score` values from 0 to 1 are counted. Per-task timeouts retain their official score. Never replace a zero, average sub-scores yourself or select a best repeat. Duplicates, incomplete suites, inconsistent rewards and unknown directories invalidate the overall calculation. Compare each repetition separately.
 
 A pair needs the same Harbor task checksum on both sides. This is distinct from the public metadata-based fingerprint. Review model ID, agent revision, service region, inference settings, tool permissions, judge version, search and visual services, credentials policy, image digest, time limits, concurrency, caching and task order independently before drawing conclusions. The summary flags every decrease, including safety regressions. It does not grant a release.
+
+With `--guard`, exit 3 requests a review for any lower task score, new exception, timeout, fixture signal or media error. An improving mean can still trigger review. Exit 1 indicates invalid or unpaired results. The report distinguishes newly lost full scores and new zeroes. A clean comparison cannot establish safety, equal conditions or general non-regression. Missing traces restrict the available diagnostics. Repetition with a fixed protocol helps distinguish genuine changes from noise.
+
+For cost reconciliation, `usage` follows the single-step and multi-step fields in [Harbor trial results](https://github.com/harbor-framework/harbor/blob/v0.28.0/src/harbor/models/trial/result.py). Cache tokens are included in input tokens. For each field, only complete per-task reporting produces a suite total. A missing field on one step leaves that task unpriced. Check reported figures against provider receipts. Ratings, image services and compute may be billed separately.
 
 The trace reader recognizes OpenClaw JSON, JSONL and a subset of ATIF. It counts recognized tool calls, results, image parts in tool outputs and the last relevant event. It cannot infer successful completion from text. Missing media-error markers do not rule out rejected requests, especially when the failure was only logged in a proxy. Check sanitized provider status codes with task-specific request IDs. A fixture signal reports the verifier's missing-secret marker. It cannot tell whether a file was initially absent, edited during the task, or evaluated from a different working directory.
 

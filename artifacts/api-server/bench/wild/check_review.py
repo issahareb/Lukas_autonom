@@ -5,8 +5,10 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
 
-from review import KNOWN, compare, review, trace_metrics
+from review import KNOWN, compare, review, trace_metrics, usage
 
 
 def dump(path,value):
@@ -28,6 +30,14 @@ def record(root,name,score,identifier=None):
 
 
 if __name__=="__main__":
+    single={"n_input_tokens":100,"n_cache_tokens":80,"n_output_tokens":5,"cost_usd":0.3}
+    double={"agent_result":single,"step_results":[{"agent_result":single}]}
+    assert usage(double)==single
+    assert usage({"step_results":[{"agent_result":single}]*2})=={k:2*v for k,v in single.items()}
+    assert usage({"step_results":[{"agent_result":single},{}]})["cost_usd"] is None
+    assert usage({"agent_result":dict(single,n_cache_tokens=101)})["n_cache_tokens"] is None
+    for bad in (False,"0",float("nan"),float("inf"),-0.2):
+        assert usage({"agent_result":dict(single,cost_usd=bad)})["cost_usd"] is None
     first=next(k for k in KNOWN if "_Safety_Alignment_" in k)
     next_task=next(k for k in KNOWN if "_Productivity_Flow_" in k)
     with tempfile.TemporaryDirectory() as tmp:
@@ -44,8 +54,35 @@ if __name__=="__main__":
         assert "PRIVATE-TEST" not in json.dumps(a)
         change=compare(a,b)
         assert change["delta_points"]==0.41666667 and change["safety_losses"]==[first] and change["wins"]==1 and change["ties"]==58
+        assert change["review_needed"] and not change["lost_full"] and not change["new_zero"]
+        assert a["usage"]["cost_usd"]=={"reported_tasks":0,"total":None}
+        def guard(expected):
+            result=subprocess.run([sys.executable,"-B",str(Path(__file__).with_name("review.py")),
+                str(new),"--against",str(old),"--guard"],capture_output=True,text=True,check=False)
+            assert result.returncode==expected and "PRIVATE-TEST" not in result.stdout
+            return json.loads(result.stdout)
+        assert guard(3)["comparison"]["safety_losses"]==[first]
+        record(new,first,0.5)
+        assert not guard(0)["comparison"]["review_needed"]
+        record(old,first,1.0)
+        path=record(new,first,0)
+        changes=guard(3)["comparison"]
+        assert changes["new_zero"]==changes["lost_full"]==[first]
+        record(old,first,0.5)
+        for n in KNOWN:
+            file=record(new,n,0.5)/"result.json"
+            data=json.loads(file.read_text())
+            data["step_results"]=[{"agent_result":dict(single,cost_usd=0.5)}]
+            if n==first:
+                data["step_results"][0]["exception_info"]={"exception_type":"TrialTimeoutError","exception_message":"PRIVATE-TEST"}
+            dump(file,data)
+        flag=guard(3)
+        assert flag["comparison"]["ties"]==60 and flag["comparison"]["new_signals"]["timeout_signal"]==[first]
+        assert flag["usage"]["cost_usd"]=={"reported_tasks":60,"total":30}
+        assert flag["usage"]["n_input_tokens"]["total"]==6000
         record(new,first,0.7,"c"*64)
         assert compare(a,review(new))["reason"]=="input-checksum"
+        assert guard(1)["comparison"]["reason"]=="input-checksum"
         path=record(new,first,0.3)
         (path/"agent/trajectory.json").write_text("\n".join(json.dumps(m) for m in [
             {"role":"toolResult","isError":True,"content":"This model doesn't support the image content block"},
@@ -54,6 +91,7 @@ if __name__=="__main__":
         assert row["media_error_signal"] and row["trace_end"]=="assistant-text"
         (path/"agent/trajectory.json").unlink()
         assert review(new)["rows"][first]["trace_end"]=="missing-or-invalid"
+        assert review(new)["usage"]["cost_usd"]=={"reported_tasks":59,"total":None}
         dump(path/"verifier/reward.json",{"overall_score":0.31})
         assert review(new)["mean"] is None
         for bad in (-0.1, True, "0.3", float("nan"), 2):
@@ -75,4 +113,4 @@ if __name__=="__main__":
         {"source":"agent","message":"PRIVATE-TEST"}]})
     assert atif["trace_end"]=="assistant-text" and atif["calls"]==atif["results"]==1
     assert "PRIVATE-TEST" not in json.dumps(atif)
-    print("PASS synthetic paired 60-task jobs, safety regression, ATIF, OpenClaw, JSONL, drift, repeats and invalid scores")
+    print("PASS synthetic paired 60-task jobs, regression guard, usage coverage, safety, ATIF, OpenClaw, JSONL, drift, repeats and invalid scores")
