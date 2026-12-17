@@ -89,15 +89,16 @@ export default function Skills() {
     <Seite
       icon={GraduationCap}
       titel="Skills"
-      unterzeile="Was Lukas gelernt hat. Neues bleibt Entwurf, bis du es erprobst oder freigibst."
+      unterzeile="Was Lukas gelernt hat. Neues bleibt Entwurf, bis du es erprobst oder freigibst. „Aus Erledigtem lernen“ macht aus Abläufen, die er schon dreimal erfolgreich erledigt hat, einen Skill-Entwurf."
       aktionen={
         <button
           type="button"
           onClick={jetztLernen}
           disabled={lernen.isPending}
+          title="Lukas sieht sich seine Chats der letzten Zeit an. Hat er denselben Ablauf mindestens dreimal erfolgreich erledigt, legt er daraus einen Skill-Entwurf an. Erprobte Skills mit guter Quote werden freigegeben, schwache gehen zurück in den Entwurf."
           className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03] disabled:opacity-40 disabled:hover:scale-100"
         >
-          <Sparkles className="h-4 w-4" /> {lernen.isPending ? "Lernt…" : "Jetzt lernen"}
+          <Sparkles className="h-4 w-4" /> {lernen.isPending ? "Schaut sich die Arbeit an…" : "Aus Erledigtem lernen"}
         </button>
       }
     >

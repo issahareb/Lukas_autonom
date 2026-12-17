@@ -26,6 +26,7 @@ import { routeLukasModel, previousRoutingTask, activeRoutingTask } from "../lib/
 import { callLukasModel } from "../lib/ai/model-client";
 import type { StromDelta } from "../../../../lib/lukas-core/src/modell/strom";
 import { selbstbild } from "../lib/selbstbild";
+import { MAX_WEITER_HINWEISE, WEITER_HINWEIS, wirktUnfertig } from "../lib/weiterarbeiten";
 import { renderLukasVoice } from "../lib/ai/voice-renderer";
 import type { ToolStep } from "@workspace/db";
 import type { Response } from "express";
@@ -396,6 +397,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     const ausgaenge: WerkzeugAusgang[] = [];
     let letzteRunde = "";
     let belegGeprueft = false;
+    let weiterHinweise = 0;
     const usedTools: string[] = [];
     const blockedTools = new Set<string>();
     const discoveredNames = new Set<string>();
@@ -432,18 +434,20 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
      * Live mitlesen: Antworttext Token fuer Token (delta), Denkweg des Modells
      * (denken), Neubeginn bei Ersatzmodell oder Korrekturrunde (neustart).
      * Text einer Runde, die mit Werkzeugen weitergeht, wird zum
-     * Zwischenschritt (zwischen) und wandert in den Gedankengang. Der
-     * Gedankengang wird mit der Antwort gespeichert (Schritt "gedankengang").
+     * Zwischenschritt (zwischen). Gedanken einer Runde werden als Schritt
+     * "gedanke" VOR deren Werkzeugschritten abgelegt — so bleibt der
+     * Arbeitsverlauf auch nach dem Neuladen in der richtigen Reihenfolge.
      */
-    const gedanken: string[] = [];
-    const denkBeginn = Date.now();
+    let rundenGedanken: string[] = [];
     const onDelta = (d: StromDelta) => {
       if (d.art === "neu") sende({ neustart: true });
-      else if (d.art === "denken") { if (d.text) { gedanken.push(d.text); sende({ denken: d.text }); } }
+      else if (d.art === "denken") { if (d.text) { rundenGedanken.push(d.text); sende({ denken: d.text }); } }
       else if (d.text) sende({ delta: d.text });
     };
-    const gedankenAbsatz = () => {
-      if (gedanken.length && !/\n\n$/.test(gedanken[gedanken.length - 1])) gedanken.push("\n\n");
+    const gedankenAblegen = (zwischentext?: string) => {
+      const text = [rundenGedanken.join("").trim(), zwischentext?.trim() ?? ""].filter(Boolean).join("\n\n");
+      rundenGedanken = [];
+      if (text) schritte.push({ tool: "gedanke", input: "", result: text.length > 8000 ? text.slice(0, 8000) + "\n\n[…]" : text, ok: true, ms: 0 });
     };
 
     /*
@@ -497,18 +501,24 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
           convo.push({ role: "system", content: korrekturHinweis(unbelegt) });
           continue;
         }
+        // Klingt nach "noch nicht fertig, als Naechstes …": im selben Zug weiter (lib/weiterarbeiten.ts).
+        if (weiterHinweise < MAX_WEITER_HINWEISE && schleife.darfWeiter() && !gestoppt() && wirktUnfertig(result.content)) {
+          weiterHinweise++;
+          logger.info({ conversationId: convId, weiterHinweise }, "Antwort klingt unfertig — weiterarbeiten");
+          sende({ zwischen: true });
+          gedankenAblegen(result.content);
+          convo.push({ role: "assistant", content: result.content });
+          convo.push({ role: "system", content: WEITER_HINWEIS });
+          continue;
+        }
         if (result.content) internalDraftPieces.push(result.content);
         letzteRunde = result.content;
         nochAmArbeiten = false;
         break;
       }
       if (result.content) internalDraftPieces.push(result.content);
-      if (result.content?.trim()) {
-        gedankenAbsatz();
-        gedanken.push(result.content.trim());
-        gedankenAbsatz();
-        sende({ zwischen: true });
-      }
+      if (result.content?.trim()) sende({ zwischen: true });
+      gedankenAblegen(result.content);
 
       convo.push({
         role: "assistant",
@@ -775,8 +785,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     }
 
     sende({ content: antwort });
-    const gedankengang = gedanken.join("").trim();
-    if (gedankengang) schritte.unshift({ tool: "gedankengang", input: "", result: gedankengang.length > 20000 ? gedankengang.slice(0, 20000) + "\n\n[…]" : gedankengang, ok: true, ms: Date.now() - denkBeginn });
+    gedankenAblegen();
     await db.insert(messages).values({
       conversationId: convId,
       role: "assistant",

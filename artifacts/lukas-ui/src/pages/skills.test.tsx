@@ -75,7 +75,7 @@ describe("Skills", () => {
   it("stößt das Lernen an und fasst das Ergebnis zusammen", async () => {
     mitServer([], { "/lukas/skills/lernen": { body: { laeufe: 12, neu: ["rechnung-pruefen"], befoerdert: [], zurueck: [], schwach: [] } } });
     zeige();
-    await userEvent.click(await screen.findByRole("button", { name: /Jetzt lernen/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /Aus Erledigtem lernen/ }));
     await screen.findByText(/12 Läufe angesehen · neu: rechnung-pruefen/);
   });
 });
