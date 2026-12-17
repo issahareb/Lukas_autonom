@@ -29,12 +29,12 @@ export function skillName(name: unknown): string {
 }
 
 /** Zeile fuer den Prompt; gedeckelt, damit viele Skills den Prompt nicht aufblaehen. */
-export function skillUebersicht(skills: (Pick<Skill, "name" | "beschreibung"> & { status?: string })[], deckel = PROMPT_DECKEL): string {
+export function skillUebersicht(skills: (Pick<Skill, "name" | "beschreibung"> & { status?: string; id?: number })[], deckel = PROMPT_DECKEL): string {
   if (!skills.length) return "";
   const kopf = "SKILLS (Anleitung bei Bedarf mit skill_lesen holen):\n";
   let text = kopf;
   for (const s of skills) {
-    const probe = s.status === "probe" ? " (Probe: nach dem Lauf zählt, ob es geklappt hat)" : "";
+    const probe = s.status === "probe" ? ` (Probe: gezielt mit ${s.name}#${s.id} lesen)` : "";
     const zeile = `- ${s.name}${probe}: ${s.beschreibung.slice(0, 140)}\n`;
     if (text.length + zeile.length > deckel) { text += `- … weitere mit skill_lesen("?")\n`; break; }
     text += zeile;
@@ -45,7 +45,7 @@ export function skillUebersicht(skills: (Pick<Skill, "name" | "beschreibung"> & 
 export async function skillPromptText(): Promise<string> {
   if (cache && cache.bis > Date.now()) return cache.text;
   try {
-    const { rows } = await pool.query<Skill>("SELECT name, beschreibung, status FROM lukas_skills WHERE status IN ('aktiv','probe') ORDER BY (status='aktiv') DESC, nutzungen DESC, name LIMIT 40");
+    const { rows } = await pool.query<Skill>("SELECT id, name, beschreibung, status FROM lukas_skills WHERE status IN ('aktiv','probe') ORDER BY (status='aktiv') DESC, nutzungen DESC, name LIMIT 40");
     cache = { text: skillUebersicht(rows), bis: Date.now() + 60_000 };
   } catch { cache = { text: "", bis: Date.now() + 60_000 }; }
   return cache.text;
@@ -53,15 +53,17 @@ export async function skillPromptText(): Promise<string> {
 
 export async function skillLesen(name: unknown): Promise<string> {
   if (String(name ?? "").trim() === "?") {
-    const { rows } = await pool.query<Skill>("SELECT name, beschreibung FROM lukas_skills WHERE status IN ('aktiv','probe') ORDER BY name LIMIT 200");
-    return rows.length ? rows.map(r => `- ${r.name}: ${r.beschreibung}`).join("\n") : "Es gibt noch keine aktiven Skills.";
+    const { rows } = await pool.query<Skill>("SELECT id, name, beschreibung, status FROM lukas_skills WHERE status IN ('aktiv','probe') ORDER BY name LIMIT 200");
+    return rows.length ? rows.map(r => `- ${r.name}${r.status === "probe" ? "#" + r.id + " (Probe)" : ""}: ${r.beschreibung}`).join("\n") : "Es gibt noch keine aktiven Skills.";
   }
-  const n = skillName(name);
+  const selected = /^(.+)#([1-9]\d{0,9})$/.exec(String(name ?? "").trim());
+  const n = skillName(selected?.[1] ?? name);
   const { rows } = await pool.query<Skill>(`UPDATE lukas_skills SET nutzungen = nutzungen + 1
-    WHERE id = (SELECT id FROM lukas_skills WHERE name=$1 AND status IN ('aktiv','probe') ORDER BY (status='aktiv') DESC, version DESC LIMIT 1) RETURNING *`, [n]);
+    WHERE status IN ('aktiv','probe') AND id = (SELECT id FROM lukas_skills WHERE name=$1 AND status IN ('aktiv','probe')
+      AND ($2::bigint IS NULL OR id=$2) ORDER BY (status='aktiv') DESC, version DESC LIMIT 1) RETURNING *`, [n, selected?.[2] ?? null]);
   if (!rows[0]) return `Kein aktiver Skill "${n}". skill_lesen("?") listet alle.`;
   const probe = rows[0].status === "probe" ? " — PROBE: prüfe jeden Schritt, der Skill ist noch nicht bewährt" : "";
-  return `SKILL ${rows[0].name} (v${rows[0].version})${probe}\n${rows[0].anleitung}`;
+  return `SKILL ${rows[0].name} (v${rows[0].version}) [${rows[0].id}:${rows[0].quelle?.trialId ?? "0"}]${probe}\n${rows[0].anleitung}`;
 }
 
 export async function skillEntwerfen(input: { name: unknown; beschreibung: unknown; anleitung: unknown }): Promise<string> {
@@ -92,7 +94,7 @@ export async function setzeSkillStatus(id: number, status: SkillStatus): Promise
     const { rows } = await client.query<Skill>("SELECT * FROM lukas_skills WHERE id=$1 FOR UPDATE", [id]);
     if (!rows[0]) { await client.query("ROLLBACK"); return false; }
     if (status === "aktiv") await client.query("UPDATE lukas_skills SET status='archiviert', updated_at=now() WHERE name=$1 AND status='aktiv' AND id<>$2", [rows[0].name, id]);
-    await client.query("UPDATE lukas_skills SET status=$2, updated_at=now() WHERE id=$1", [id, status]);
+    await client.query("UPDATE lukas_skills SET status=$2, updated_at=now(), quelle=CASE WHEN $2='probe' THEN quelle || jsonb_build_object('trialId', gen_random_uuid()::text) ELSE quelle END WHERE id=$1", [id, status]);
     await client.query("COMMIT");
     cache = null;
     return true;

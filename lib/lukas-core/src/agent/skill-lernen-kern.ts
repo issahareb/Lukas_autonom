@@ -4,7 +4,7 @@
  * Reine Logik des Skill-Lernens (ohne Datenbank, ohne Modell) — damit die
  * Abnahme ohne Postgres laeuft. Erklaerung des Ganzen: skill-lernen.ts.
  */
-export type Schritt = { tool: string; input?: string; ok: boolean };
+export type Schritt = { tool: string; input?: string; result?: string; ok: boolean };
 export type Lauf = {
   messageId: number;
   conversationId: number;
@@ -65,15 +65,28 @@ export function gruppen(laeufe: Lauf[], bekannt: Set<string> = new Set()): Grupp
 
 export type Bilanz = { erfolge: number; fehlschlaege: number };
 
+// A smooth tool trace is useful for proposing a draft. Promotion requires
+// feedback on distinct tasks and an actual read of exactly one revision.
 export function bilanzen(laeufe: Lauf[]): Map<string, Bilanz> {
   const b = new Map<string, Bilanz>();
+  const credited = new Set<string>();
   for (const l of laeufe) {
-    const ok = erfolgreich(l);
-    for (const name of gelesenSkills(l)) {
-      const x = b.get(name) ?? { erfolge: 0, fehlschlaege: 0 };
-      if (ok) x.erfolge++; else x.fehlschlaege++;
-      b.set(name, x);
+    if (typeof l.bewertung !== "boolean") continue;
+    const task = l.aufgabe.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+    if (!task) continue;
+    const reads = l.schritte.filter(s => s.tool === "skill_lesen" && s.ok);
+    const ids = new Set(reads.map(s =>
+      /^SKILL [^\n]+? \(v\d+\) \[(\d+:[a-f0-9-]+)\]/.exec(s.result ?? "")?.[1]));
+    if (ids.size !== 1) continue;
+    const [key] = ids;
+    if (!key) continue;
+    const x = b.get(key) ?? { erfolge: 0, fehlschlaege: 0 };
+    if (!l.bewertung) x.fehlschlaege++;
+    else if (!credited.has(key + ":" + task)) {
+      x.erfolge++;
+      credited.add(key + ":" + task);
     }
+    b.set(key, x);
   }
   return b;
 }

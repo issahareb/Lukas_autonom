@@ -20,19 +20,11 @@
  *     URL. Lukas kann das selbst anstossen ("lerne den Skill unter …").
  *  3. Wie bisher: skill_entwerfen.
  *
- * PROBE STATT BLINDER FREIGABE (Abnahme LRN-03: "zwei neue Varianten
- * bestehen vor Promotion"). Betreiber schaltet einen Entwurf auf "probe": Lukas
- * sieht ihn dann, als Probe markiert. Nach zwei erfolgreichen Laeufen mit dem
- * Skill wird er von selbst aktiv, nach zwei gescheiterten faellt er in den
- * Entwurf zurueck. Aktive Skills mit schlechter Quote werden markiert
- * (Verfall, LRN-05) — archiviert wird nicht automatisch.
- *
- * WAS ALS ERFOLG GILT. Kein Modellurteil, nur was ohnehin anfaellt: kein
- * Daumen runter, letzter Werkzeugschritt gelungen, hoechstens 30 % Fehlschlaege.
- * Ein Daumen hoch zaehlt immer als Erfolg.
+ * Draft discovery may use tool traces. Trial decisions use the latest
+ * owner feedback for the actual skill revision. Unrated runs stay neutral.
  */
 import { db, messages, erfahrungenTable, skillsTable, pool } from "@workspace/db";
-import { and, desc, eq, gte, isNotNull } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { logger } from "./logger";
 
 import {
@@ -89,8 +81,8 @@ export async function ladeLaeufe(tage = 30, grenze = 1500): Promise<Lauf[]> {
   const bitten = await db.select({ id: messages.id, conversationId: messages.conversationId, content: messages.content })
     .from(messages).where(and(eq(messages.role, "user"), gte(messages.createdAt, seit))).orderBy(messages.id).limit(grenze * 2);
   const bewertungen = await db.select({ kontext: erfahrungenTable.kontext, gelungen: erfahrungenTable.gelungen })
-    .from(erfahrungenTable).where(and(eq(erfahrungenTable.werkzeug, "antwort"), gte(erfahrungenTable.createdAt, seit))).limit(5000);
-  const urteil = new Map(bewertungen.map((b) => [Number(b.kontext.replace("nachricht:", "")), b.gelungen]));
+    .from(erfahrungenTable).where(and(eq(erfahrungenTable.werkzeug, "antwort"), gte(erfahrungenTable.createdAt, seit))).orderBy(desc(erfahrungenTable.id)).limit(5000);
+  const urteil = new Map(bewertungen.reverse().map((b) => [Number(b.kontext.replace("nachricht:", "")), b.gelungen]));
   // Gedanken (Arbeitsverlauf im Chat) sind keine Werkzeugschritte.
   const werkzeugSchritte = (a: (typeof antworten)[number]) => (a.steps ?? []).filter((s) => s.tool !== "gedanke" && s.tool !== "gedankengang");
   return antworten.filter((a) => werkzeugSchritte(a).length > 0).map((a) => {
@@ -98,7 +90,7 @@ export async function ladeLaeufe(tage = 30, grenze = 1500): Promise<Lauf[]> {
     return {
       messageId: a.id, conversationId: a.conversationId,
       aufgabe: (davor?.content ?? "").slice(0, 600),
-      schritte: werkzeugSchritte(a).map((s) => ({ tool: s.tool, input: s.input, ok: s.ok })),
+      schritte: werkzeugSchritte(a).map((s) => ({ tool: s.tool, input: s.input, result: s.tool === "skill_lesen" ? s.result : undefined, ok: s.ok })),
       bewertung: urteil.get(a.id),
     };
   });
@@ -144,16 +136,24 @@ export async function skillPflege(opts: { hoechstensNeu?: number } = {}): Promis
   const b = bilanzen(laeufe);
   for (const s of alle) {
     if (s.status !== "aktiv" && s.status !== "probe") continue;
-    const x = b.get(s.name) ?? { erfolge: 0, fehlschlaege: 0 };
+    const x = b.get(`${s.id}:${s.quelle?.trialId ?? "0"}`) ?? { erfolge: 0, fehlschlaege: 0 };
     const naechst = naechsterStatus(s.status, x);
     const markiert = s.status === "aktiv" && schwach(x);
-    await db.update(skillsTable).set({
-      erfolge: x.erfolge, fehlschlaege: x.fehlschlaege, updatedAt: new Date(),
-      ...(naechst ? { status: naechst } : {}),
-      ...(markiert ? { warnungen: [...new Set([...(s.warnungen ?? []), "schwache Erfolgsquote"])] } : {}),
-    }).where(eq(skillsTable.id, s.id));
+    const changed = await db.transaction(async tx => {
+      const updated = await tx.update(skillsTable).set({
+        erfolge: x.erfolge, fehlschlaege: x.fehlschlaege, updatedAt: new Date(),
+        ...(naechst ? { status: naechst } : {}),
+        ...(markiert ? { warnungen: [...new Set([...(s.warnungen ?? []), "schwache Erfolgsquote"])] } : {}),
+      }).where(and(eq(skillsTable.id, s.id), eq(skillsTable.status, s.status),
+        eq(skillsTable.quelle, s.quelle))).returning({id:skillsTable.id});
+      if (!updated.length) return false;
+      if (naechst === "aktiv") {
+        await tx.execute(sql`UPDATE lukas_skills SET status='archiviert' WHERE name=${s.name} AND status='aktiv' AND id<>${s.id}`);
+      }
+      return true;
+    });
+    if (!changed) continue;
     if (naechst === "aktiv") {
-      await pool.query("UPDATE lukas_skills SET status='archiviert' WHERE name=$1 AND status='aktiv' AND id<>$2", [s.name, s.id]);
       erg.befoerdert.push(s.name);
     } else if (naechst === "entwurf") erg.zurueck.push(s.name);
     if (markiert) erg.schwach.push(s.name);

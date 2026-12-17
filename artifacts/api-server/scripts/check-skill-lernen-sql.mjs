@@ -61,19 +61,31 @@ try {
   const alt = (await client.query("INSERT INTO lukas_skills(name,beschreibung,anleitung,status,version) VALUES ('seo-check','alt','alte Anleitung mit Text','aktiv',0) RETURNING id")).rows[0].id;
 
   const conv = (await client.query("INSERT INTO lukas_conversations(title) VALUES ('t') RETURNING id")).rows[0].id;
-  const laufMit = async (skill, ok) => {
-    await client.query("INSERT INTO lukas_messages(conversation_id,role,content) VALUES ($1,'user','Prüf bitte die Seite')", [conv]);
+  const laufMit = async (skill, ok, task="Prüf bitte die Seite", rating) => {
+    await client.query("INSERT INTO lukas_messages(conversation_id,role,content) VALUES ($1,'user',$2)", [conv,task]);
     const steps = [
-      { tool: "skill_lesen", input: JSON.stringify({ name: skill }), result: "", ok: true, ms: 1 },
+      { tool: "skill_lesen", input: JSON.stringify({ name: skill }), result: await m.skillLesen(skill), ok: true, ms: 1 },
       { tool: "fetch_url", input: "{}", result: "", ok: true, ms: 1 },
       { tool: "browse_page", input: "{}", result: "", ok, ms: 1 },
     ];
-    await client.query("INSERT INTO lukas_messages(conversation_id,role,content,steps) VALUES ($1,'assistant','fertig',$2)", [conv, JSON.stringify(steps)]);
+    const insert = await client.query("INSERT INTO lukas_messages(conversation_id,role,content,steps) VALUES ($1,'assistant','fertig',$2) RETURNING id", [conv, JSON.stringify(steps)]);
+    if (rating !== undefined) await client.query("INSERT INTO lukas_erfahrungen(werkzeug,kontext,gelungen,grund,conversation_id) VALUES ('antwort',$1,$2,'',$3)", ["nachricht:"+insert.rows[0].id,rating,conv]);
   };
   await laufMit("seo-check", true); await laufMit("seo-check", true);
   const laeufe = await m.ladeLaeufe();
   assert.equal(laeufe.length, 2); assert.equal(laeufe[0].aufgabe, "Prüf bitte die Seite");
 
+  const trial = "seo-check#" + imp.id;
+  await laufMit(trial,true,"Unrated one");
+  await laufMit(trial,true,"Unrated two");
+  await laufMit("seo-check",true,"Old version",true);
+  await laufMit(trial,true,"One",true);
+  await laufMit(trial,true,"One",true);
+  assert.deepEqual((await m.skillPflege({hoechstensNeu:0})).befoerdert,[]);
+  await m.setzeSkillStatus(imp.id,"probe");
+  await laufMit(trial,true,"Two",true);
+  assert.deepEqual((await m.skillPflege({hoechstensNeu:0})).befoerdert,[]);
+  await laufMit(trial,true,"Three",true);
   const erg = await m.skillPflege({ hoechstensNeu: 0 });
   assert.deepEqual(erg.befoerdert, ["seo-check"]);
   const st = Object.fromEntries((await client.query("SELECT id,status,erfolge FROM lukas_skills WHERE name='seo-check'")).rows.map((r) => [r.id, r]));
@@ -82,7 +94,7 @@ try {
 
   // Zurueckstufen
   const zweit = (await client.query("INSERT INTO lukas_skills(name,beschreibung,anleitung,status) VALUES ('lead-recherche','x','Anleitung mit genug Text','probe') RETURNING id")).rows[0].id;
-  await laufMit("lead-recherche", false); await laufMit("lead-recherche", false);
+  await laufMit("lead-recherche", false,"First",false); await laufMit("lead-recherche", false,"Second",false);
   const erg2 = await m.skillPflege({ hoechstensNeu: 0 });
   assert.deepEqual(erg2.zurueck, ["lead-recherche"]);
   assert.equal((await client.query("SELECT status FROM lukas_skills WHERE id=$1", [zweit])).rows[0].status, "entwurf");
