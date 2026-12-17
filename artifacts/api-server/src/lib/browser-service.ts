@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Railway browser RPC. This URL is operator configuration, never model input. */
 export function browserServiceConfigured(): boolean {
   return Boolean(process.env.LUKAS_BROWSER_URL?.trim());

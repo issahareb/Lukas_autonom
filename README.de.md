@@ -64,6 +64,19 @@ raus" ohne erfolgreichen Versand wird korrigiert. Mit `LUKAS_SUPERVISION=true`
 prüft zusätzlich ein **anderes** Modell das Ergebnis autonomer Läufe, bevor es
 als erledigt gilt (`lib/autonomy-review.ts`, `lib/supervision.ts`).
 
+**Zahlen an Kunden brauchen eine Quelle.** Website-Chat und Telefon sprechen
+ohne Freigabe pro Nachricht mit Fremden. Jeder Satz mit Preis, Prozent oder
+Frist wird geprüft, bevor er hinausgeht: Jede Zahl muss im freigegebenen
+Firmenwissen oder in den Worten des Besuchers stehen, sonst ersetzt ein
+ehrlicher Satz die Zusage (`lib/faktenpruefung.ts`). Am Telefon ist der Satz
+schon gesprochen; dort wird er zur Nachkontrolle markiert.
+
+**Ein Tagesbericht aus Datenbankzeilen, nicht aus einem Modell.** Jeden Morgen
+liegt im Posteingang des Dashboards ein kurzer Bericht über den Vortag: Aktionen
+mit Wirkung nach außen und ihr Ausgang, Freigaben, wie viele Kundengespräche ohne
+Freigabe liefen, was die Faktenprüfung abgefangen hat, und der Modellverbrauch
+(`lib/tagesbericht.ts`). Die Idee kam aus einem Leserkommentar.
+
 **Er sieht, was er tut.** `browser_do` bedient Seiten in einer dauerhaft
 angemeldeten Browser-Sitzung und schickt ein Bildschirmfoto zurück — der Text
 einer Seite verrät nicht, ob ein Cookie-Banner über dem Knopf liegt.
@@ -123,7 +136,7 @@ bleibt und was an Restrisiko übrig ist — steht in
 **[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md)**. Eine Schwachstelle
 melden: **[SECURITY.md](SECURITY.md)**.
 
-Der Aufbau mit Diagrammen: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**.
+Der Aufbau mit Diagrammen: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**. Alle Dokumente: **[docs/README.md](docs/README.md)**.
 
 ---
 
@@ -132,13 +145,17 @@ Der Aufbau mit Diagrammen: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**.
 Monorepo mit npm-Workspaces:
 
 ```
-artifacts/api-server      Express 5, als ein ESM-Bündel gebaut (esbuild)
-artifacts/lukas-ui        Dashboard — React 19, Vite, Tailwind v4, wouter, framer-motion
-artifacts/landing-page    die öffentliche Seite
-artifacts/mockup-sandbox  Entwürfe für Oberflächen
-services/browser          eigener Browser-Dienst (Playwright) auf Railway
-lib/db                    Drizzle-Schema, versionierte Migrationen, Postgres-Pool
-lib/api-spec, lib/api-zod OpenAPI-Spezifikation und die Formen, die beide Seiten teilen
+artifacts/api-server        Express 5, als ein ESM-Bündel gebaut (esbuild)
+artifacts/api-server/bench  Benchmarks und Evals (SWE, Werkzeugwahl, Gedächtnis, Vertrieb)
+artifacts/lukas-ui          Dashboard — React 19, Vite, Tailwind v4, wouter, framer-motion
+artifacts/landing-page      die öffentliche Seite
+services/browser            eigener Browser-Dienst (Playwright) auf Railway
+services/enterprise         Mehrbenutzer-Ausbau zur Erprobung (siehe unten)
+lib/lukas-core              gemeinsamer Kern: Modell-Client, Kontextfenster, Verdichtung
+lib/db                      Drizzle-Schema, versionierte Migrationen, Postgres-Pool
+lib/api-spec, lib/api-zod   OpenAPI-Spezifikation und die Formen, die beide Seiten teilen
+scripts/                    Einrichtungshilfen (Telefonie, Code-Sandbox, Fallstudie)
+docs/                       Architektur, Sicherheitsmodell, Benchmarks, Entscheidungen
 ```
 
 **Enterprise (Evaluation, kein fertiges Produkt).** `services/enterprise` liegt
@@ -150,9 +167,9 @@ Stand heute:
 |---|---|
 | Mandanten | eine Organisation pro Installation (eine Instanz pro Kunde) |
 | Konten | höchstens 11 aktive Konten |
-| Anmeldung | persönliche Zugangsschlüssel, Testschlüssel für 48 Stunden oder 14 Tage; **kein SSO** (ein Entra-Login liegt auf der nicht gemergten Linie `feature/enterprise-maintenance`) |
+| Anmeldung | persönliche Zugangsschlüssel (Testschlüssel für 48 Stunden oder 14 Tage) oder Microsoft Entra ID (OIDC mit PKCE); kein SAML, kein Gruppenabgleich |
 | Rollen | Geschäftsführung: alles · Admin: legt Mitarbeiterkonten an und bearbeitet sie, nur mit Agenten, die er selbst hat · Mitarbeiter: die freigegebenen Agenten |
-| Anschlüsse | Datenquellen nur lesend (IMAP, ClickUp, Fathom, Markdown/Obsidian); Slack und Teams als Chat-Kanäle |
+| Anschlüsse | Datenquellen nur lesend (IMAP, ClickUp, Fathom, Markdown/Obsidian); in Enterprise ClickUp-Aufgaben anlegen nach Freigabe durch die Person; Slack und Teams als Chat-Kanäle |
 | Grenzen | 40 Aufträge pro Tag und Installation, 10 pro Person, 3 gleichzeitig |
 | Backups | Aufgabe des Betreibers (Datenbanksicherung); kontrollierte Backups gibt es nur auf der nicht gemergten Wartungslinie |
 
@@ -163,6 +180,38 @@ zeitlich begrenzte Schlüssel für Geschäftsführung und Mitarbeiter. Details:
 ---
 
 ## Betrieb
+
+**Eine Zeile, beliebiger Linux-Server** (installiert Docker bei Bedarf, erzeugt
+alle Geheimnisse, startet Lukas mit eigener Postgres):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh | bash
+# mit eigener Domain + automatischem HTTPS:
+curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh | LUKAS_DOMAIN=lukas.example.com bash
+```
+
+Am Ende steht die Dashboard-Adresse da, bei der Erstinstallation auch der
+Login-Token. Der Einrichtungs-Assistent fragt dann nach dem KI-Anbieter —
+Schlüssel werden verschlüsselt gespeichert, Modelle im Dashboard gewählt.
+
+Updates sind fest und umkehrbar: Erneut ausführen löst den Branch auf einen
+Commit auf, lädt genau dieses Image (`:sha-<commit>`) und hält seine Prüfsumme
+fest; ist `cosign` installiert, wird auch die Signatur geprüft. Vor dem Update
+werden Datenbank und Datenordner nach `./sicherungen` gesichert (die letzten 5
+bleiben). `LUKAS_ZURUECK=1 bash install.sh` geht auf die vorherige Version samt
+Datenbankstand zurück. Eigene Einstellungen gehören in `lukas.env`, die kein
+Update anfasst.
+
+**Docker Compose** (dasselbe von Hand): `docker compose up -d` im Checkout.
+Nötig ist nur `DATABASE_URL` (setzt Compose). Fehlen `LUKAS_API_TOKEN` oder
+`LUKAS_TRESOR_SCHLUESSEL` und zeigt `LUKAS_DATEN_DIR` auf ein dauerhaftes Volume
+(im Image `/daten`), erzeugt Lukas sie beim ersten Start in
+`/daten/geheimnisse.json` — Token lesen mit
+`docker compose exec lukas cat /daten/geheimnisse.json`. Ohne dauerhaften Ordner
+wird nichts erzeugt: ein Tresorschlüssel in einem Wegwerf-Container nähme beim
+nächsten Deploy jeden gespeicherten KI-Schlüssel mit.
+
+**Aus dem Quellcode:**
 
 ```bash
 npm ci
@@ -189,8 +238,10 @@ aus `lib/db/migrations`). Schlägt es fehl, startet der Server **nicht** — ein
 Server auf einem Schema, das er nicht kennt, scheitert sonst später und an
 unklarer Stelle.
 
-**Mindestens nötig:** `DATABASE_URL`, `AI_INTEGRATIONS_OPENAI_API_KEY`,
-`LUKAS_API_TOKEN`, `PORT`. Ohne den Token bleibt die private API **geschlossen**
+**Mindestens nötig:** `DATABASE_URL`, `PORT`, dazu `LUKAS_API_TOKEN` und
+`LUKAS_TRESOR_SCHLUESSEL` (selbst setzen oder über `LUKAS_DATEN_DIR` erzeugen
+lassen). KI-Anbieter werden im Dashboard verbunden; ein Anbieter-Key in der
+Umgebung (z. B. `OPENAI_API_KEY`) ist optional. Ohne den Token bleibt die private API **geschlossen**
 (503), außer bei ausdrücklichem `NODE_ENV=development`.
 
 **Schalter für den Hintergrundbetrieb:**
@@ -212,6 +263,7 @@ unklarer Stelle.
 | `LUKAS_TAGESBUDGET_WARNUNG` / `_STOPP` | Token-Tagesgrenzen; Stopp 0 heißt aus |
 | `LUKAS_STABILE_WERKZEUGE_MAX` | Obergrenze des cache-stabilen Werkzeugsatzes pro Unterhaltung (Standard 24) |
 | `LUKAS_ALARM_EMAIL` | feste Adresse für Alarm-Mails bei dringenden Meldungen; leer = keine |
+| `LUKAS_TAGESBERICHT_EMAIL`, `LUKAS_TAGESBERICHT_STUNDE`, `LUKAS_TAGESBERICHT` | Tagesbericht zusätzlich per Mail an diese feste Adresse; Stunde in deutscher Zeit (Standard 7); `aus` schaltet ihn ab |
 | `LUKAS_LESE_CACHE_TTL_MS` | Lebensdauer des Lese-Caches (Standard 300000, 0 = aus) |
 | `LUKAS_BROWSER_BILDER` / `LUKAS_BROWSER_BILDER_SPERRE` | `aus` schickt keine Browser-Bildschirmfotos ans Modell; eine Komma-Liste von Domains sperrt sie nur dort |
 
@@ -235,7 +287,8 @@ Dashboards im echten Browser auf fünf Breiten und Browser-Abläufe in CI.
 |---|---|---|
 | Testabdeckung Server | 71,4 % Zeilen, 79,0 % Funktionen; 42 von 203 Dateien noch ohne Prüfung | `npm run abdeckung -w @workspace/api-server`: die ganze Prüfkette unter V8-Abdeckung, über Sourcemaps auf `src/` zurückgerechnet; unberührte Dateien zählen mit 0 % |
 | Testabdeckung Dashboard | 54,0 % Zeilen (195 Tests) | `npm run test:abdeckung -w @workspace/lukas-ui` |
-| Gedächtnisabruf | Trefferquote@5 100 %, MRR 0,96, 0 veraltete Fakten, enthält sich bei 3 von 4 Fragen ohne Wissen | `bench/gedaechtnis-eval-sql.mjs` gegen echtes Postgres, ohne Embeddings (Untergrenze); vor der Grundform-Verbesserung: 72 %, MRR 0,64, 1 von 4 |
+| Gedächtnisabruf | Trefferquote@5 100 %, MRR 0,96, 0 veraltete Fakten, enthält sich bei 4 von 4 Fragen ohne Wissen | `bench/gedaechtnis-eval-sql.mjs` gegen echtes Postgres, ohne Embeddings (Untergrenze); vor der Grundform-Verbesserung: 72 %, MRR 0,64, 1 von 4 |
+| Langzeitgedächtnis (simuliertes Jahr) | 2.958 Notizen über 365 Tage: 11 von 12 Fakten von vor 10–12 Monaten unter den ersten 5, 6 von 6 versionierte Änderungen ohne eine veraltete Version, neuere Version oben bei 5 von 6 unmarkierten Änderungen, 10 von 12 Notizen bei Fragen, die drei davon brauchen, Suche p95 unter 50 ms. Was fehlt, sind Synonyme („allergisch“ gegen „keine Nüsse“), dafür braucht es Embeddings | `bench/gedaechtnis-langzeit-sql.mjs` gegen echtes Postgres, deterministisch, ohne Embeddings (Untergrenze); vor der Gewichtung seltener Wörter: 10 von 12 und 8 von 12 |
 | API-Doku | 114 Operationen, 0 undokumentierte Routen | `scripts/check-openapi.mjs`, Ratsche auf 0 |
 
 Der Gedächtnis-Satz ist klein (23 Erinnerungen, 18 Fragen plus 10 nach dem

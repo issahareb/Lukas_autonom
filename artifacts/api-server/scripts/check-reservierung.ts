@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 // Run only against the private Unix-socket cluster created by bench/paw/database.py.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";

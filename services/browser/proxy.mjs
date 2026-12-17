@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import http from 'node:http';
 import net from 'node:net';
 import { lookup } from 'node:dns/promises';

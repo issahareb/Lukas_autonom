@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 // Fehlerprotokoll fuer die oeffentlichen/kritischen Routen — im Dashboard
 // einsehbar (GET /api/lukas/debug-log), damit Fehlerursachen (z.B. beim
 // ElevenLabs Custom-LLM-Test) ohne Railway-Log-Zugriff sichtbar sind.

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { motion } from "framer-motion";
 import { MessageSquare, PhoneCall } from "lucide-react";
 import { useLocation } from "wouter";

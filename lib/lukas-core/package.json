@@ -1,6 +1,7 @@
 {
   "name": "@workspace/lukas-core",
   "version": "0.0.0",
+  "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
   "description": "Gemeinsamer L.U.K.A.S.-Kern: Modellschicht, Verbrauchsmessung und Anschlusspunkte fuer beide Produkte (Lukas persoenlich und Enterprise).",

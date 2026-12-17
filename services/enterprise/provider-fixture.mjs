@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 // Loaded exclusively via --import in the disposable loopback regression process.
 import assert from "node:assert/strict";
 assert.equal(process.env.AI_INTEGRATIONS_OPENAI_API_KEY, "fixture");

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Prueft, dass die OpenAPI-Spezifikation und der Server sich nicht
  * widersprechen — und dass der Abstand zwischen beiden nicht waechst.

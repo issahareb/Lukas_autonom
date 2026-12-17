@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { projektSchluessel, projekteImText, aliasSchluessel } from "./projekt-aliasse";
 /*
  * Gezielter Zugriff aufs Gedaechtnis ueber den Graphen — statt alles zu lesen.

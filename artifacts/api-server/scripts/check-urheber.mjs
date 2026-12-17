@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Die Urhebernennung ist fester Bestandteil jeder Installation (NOTICE,
  * AGPL-3.0 Abschnitt 7 b). Diese Pruefung schlaegt fehl, sobald sie aus einem

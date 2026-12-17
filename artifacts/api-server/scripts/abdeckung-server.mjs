@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Testabdeckung des Servers, gemessen statt geschaetzt.
  *
@@ -43,6 +45,7 @@ const zusatz = process.env.ADMIN_DATABASE_URL ? [
   "node scripts/check-skill-lernen-sql.mjs",
   "node scripts/check-instanz-bus-sql.mjs",
   "node scripts/check-einrichtung-sql.mjs",
+  "node scripts/check-tagesbericht-sql.mjs",
   "node bench/gedaechtnis-eval-sql.mjs",
 ] : [];
 

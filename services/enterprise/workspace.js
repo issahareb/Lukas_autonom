@@ -1,5 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 const $ = (id) => document.getElementById(id);
 let token = "",
+  sso = false,
   state = null,
   agent = null;
 const el = (tag, text, cls) => {
@@ -20,7 +23,10 @@ async function api(path, data) {
   const r = await fetch(path, {
     method: data === undefined ? "GET" : "POST",
     headers: {
-      authorization: "Bearer " + token,
+      // Mit Entra traegt das Cookie die Sitzung; der eigene Kopf schuetzt
+      // schreibende Anfragen vor fremden Seiten.
+      ...(token ? { authorization: "Bearer " + token } : {}),
+      "x-lukas-request": "1",
       ...(data === undefined ? {} : { "content-type": "application/json" }),
     },
     body: data === undefined ? undefined : JSON.stringify(data),
@@ -145,6 +151,62 @@ function render() {
       ].join(" | "),
     );
   if (!state.runs.length) add($("runs"), "p", "Noch keine Aufträge.", "notice");
+  // Nur die Geschäftsführung sieht den Sicherungsstand. Älter als 26 Stunden
+  // heißt: die tägliche Sicherung läuft nicht.
+  $("backupState").hidden = !state.backups;
+  if (state.backups) {
+    const b = state.backups,
+      at = (x) => (x ? new Date(x).toLocaleString("de-DE") : "nie");
+    const stale = !b.last || Date.now() - new Date(b.last) > 26 * 3600e3;
+    $("backupLine").textContent =
+      "Letzte Sicherung: " + at(b.last) +
+      " · geprüft: " + at(b.verified) +
+      " · Probe-Wiederherstellung: " + at(b.restored) +
+      " · " + b.count + " aufbewahrt" +
+      (stale ? " · Achtung: keine Sicherung in den letzten 26 Stunden" : "");
+    $("backupLine").className = stale ? "error" : "notice";
+  }
+  empty($("actions"));
+  const STATUS = {
+    vorgeschlagen: "wartet auf Freigabe",
+    abgelehnt: "abgelehnt",
+    reserviert: "läuft",
+    erfolgreich: "ausgeführt",
+    fehlgeschlagen: "fehlgeschlagen",
+    unklar: "unklar: Stand prüfen",
+    geklaert: "geklärt",
+  };
+  for (const a of state.actions ?? []) {
+    const d = entry(
+      $("actions"),
+      "#" + a.id + " " + a.summary,
+      [
+        STATUS[a.status] ?? a.status,
+        a.user_id === state.user.id ? "Dein Vorschlag" : "von " + a.user_id,
+        new Date(a.created_at).toLocaleString("de-DE"),
+      ].join(" · "),
+    );
+    d.dataset.status = a.status;
+    const row = add(d, "div", undefined, "row");
+    if (a.status === "vorgeschlagen" && a.user_id === state.user.id)
+      button(row, "Freigeben und ausführen", async () => {
+        const r = await api("/api/actions/decide", { id: a.id, approve: true });
+        notify("Aktion #" + a.id + ": " + (STATUS[r.status] ?? r.status));
+        await load();
+      });
+    if (a.status === "vorgeschlagen" && (a.user_id === state.user.id || state.user.role === "owner"))
+      button(row, "Ablehnen", async () => {
+        await api("/api/actions/decide", { id: a.id, approve: false });
+        await load();
+      }, true);
+    if (a.status === "unklar" && state.user.role === "owner")
+      button(row, "Als geklärt markieren", async () => {
+        await api("/api/actions/resolve", { id: a.id });
+        await load();
+      }, true);
+  }
+  if (!(state.actions ?? []).length)
+    add($("actions"), "p", "Keine Vorschläge.", "notice");
   empty($("events"));
   for (const e of state.events)
     entry(
@@ -231,11 +293,14 @@ $("invite").onclick = () =>
   act(async () => {
     const r = await api("/api/users", {
       name: $("personName").value,
-      trial48h: $("trialTerm").value === "48",
+      trial48h: !sso && $("trialTerm").value === "48",
+      ...(sso ? { entraId: $("personEntra").value.trim() } : {}),
       role: $("personRole").value,
       agents: selected($("newGrants")),
     });
-    $("tokenOut").textContent = "Persönlicher Testschlüssel: " + r.token;
+    $("tokenOut").textContent = r.token
+      ? "Persönlicher Testschlüssel: " + r.token
+      : "Konto angelegt. Die Person meldet sich mit ihrem Microsoft-Konto an.";
     await load();
   });
 $("importDocs").onclick = () =>
@@ -390,11 +455,41 @@ $("access").onsubmit = async (e) => {
     $("signin").textContent = "Anmelden";
   }
 };
-$("logout").onclick = () => {
+$("logout").onclick = async () => {
+  if (sso) await api("/api/logout", {}).catch(() => {});
   token = "";
   state = null;
   location.reload();
 };
+function signedIn() {
+  $("login").hidden = true;
+  $("workspace").hidden = false;
+  $("logout").classList.remove("hidden");
+}
+// Mit Entra: Schlüsselformular aus, Microsoft-Anmeldung an, und eine
+// bestehende Sitzung (Cookie) gleich verwenden.
+void (async () => {
+  try {
+    const h = await (await fetch("/health", { cache: "no-store" })).json();
+    sso = h.sso === true;
+    if (!sso) return;
+    $("access").hidden = true;
+    $("entraLogin").hidden = false;
+    for (const x of document.querySelectorAll(".key-only")) x.hidden = true;
+    $("personEntra").hidden = false;
+    if (new URLSearchParams(location.search).has("anmeldung"))
+      $("entraError").textContent =
+        "Anmeldung nicht möglich. Dein Microsoft-Konto ist keinem aktiven Zugang zugeordnet.";
+    try {
+      await load();
+      signedIn();
+    } catch {
+      /* keine Sitzung: Anmeldeknopf bleibt sichtbar */
+    }
+  } catch {
+    /* ohne Statusabfrage bleibt die Schlüsselanmeldung */
+  }
+})();
 $("refresh").onclick = () => act(load);
 try {
   document.documentElement.dataset.theme =

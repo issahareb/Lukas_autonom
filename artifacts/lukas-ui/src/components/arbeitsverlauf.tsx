@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, AlertTriangle } from "lucide-react";
 import { beschrifte, dauer, kernAus, SchrittDetails, type ToolStep } from "@/components/tool-steps";

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Baut Lukas' Coding-Agenten als eine Datei: bench/swe/dist/lukas-coder.mjs.
  * Die Datenbank wird durch eine Attrappe ersetzt — im Benchmark gibt es keine,

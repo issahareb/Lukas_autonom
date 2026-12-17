@@ -61,6 +61,19 @@ without a successful send gets corrected. With `LUKAS_SUPERVISION=true`, a
 **different** model reviews the result of autonomous runs before it counts as
 done (`lib/autonomy-review.ts`, `lib/supervision.ts`).
 
+**Figures to customers need a source.** Website chat and phone talk to
+strangers without per-message approval. Every sentence with a price, percentage
+or deadline is checked before it goes out: each number must appear in the
+approved company facts or in the visitor's own words, otherwise the sentence is
+replaced by an honest "I can't confirm that here" (`lib/faktenpruefung.ts`). On
+the phone the sentence is already spoken, so it is flagged for review instead.
+
+**A daily report, built from rows, not from a model.** Every morning the
+dashboard inbox gets a short report of the previous day: actions with external
+effect and their outcome, approvals, how many customer conversations ran without
+approval, what the fact check caught, and model usage (`lib/tagesbericht.ts`).
+The idea came from a reader's comment.
+
 **It can always be stopped.** A global emergency stop lives in the database,
 survives restarts and deploys, and is one click on the dashboard home page. It
 blocks every tool with an effect and all self-started work; reading stays
@@ -123,7 +136,7 @@ phone enquiries, approvals, notifications, credentials, light and dark mode.
 
 The full picture — trust boundaries, attacks, what is deliberately left open and
 the remaining risk — is in **[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md)**
-(German). Reporting a vulnerability: **[SECURITY.md](SECURITY.md)**. Architecture with diagrams: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**.
+(German). Reporting a vulnerability: **[SECURITY.md](SECURITY.md)**. Architecture with diagrams: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**. All documents: **[docs/README.md](docs/README.md)**.
 
 ---
 
@@ -132,13 +145,17 @@ the remaining risk — is in **[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODEL
 Monorepo with npm workspaces:
 
 ```
-artifacts/api-server      Express 5, built as a single ESM bundle (esbuild)
-artifacts/lukas-ui        Dashboard — React 19, Vite, Tailwind v4, wouter, framer-motion
-artifacts/landing-page    the public page
-artifacts/mockup-sandbox  UI drafts
-services/browser          dedicated browser service (Playwright) on Railway
-lib/db                    Drizzle schema, versioned migrations, Postgres pool
-lib/api-spec, lib/api-zod OpenAPI spec and the shapes both sides share
+artifacts/api-server        Express 5, built as a single ESM bundle (esbuild)
+artifacts/api-server/bench  benchmarks and evals (SWE, tool routing, memory, sales)
+artifacts/lukas-ui          Dashboard — React 19, Vite, Tailwind v4, wouter, framer-motion
+artifacts/landing-page      the public page
+services/browser            dedicated browser service (Playwright) on Railway
+services/enterprise         multi-user evaluation build (see below)
+lib/lukas-core              shared core: model client, context window, compaction
+lib/db                      Drizzle schema, versioned migrations, Postgres pool
+lib/api-spec, lib/api-zod   OpenAPI spec and the shapes both sides share
+scripts/                    setup helpers (telephony, code sandbox, case study)
+docs/                       architecture, security model, benchmarks, decisions
 ```
 
 **Enterprise (evaluation, not a finished product).** `services/enterprise` is in
@@ -149,9 +166,9 @@ own empty database. CI runs its regression on every change. What it is today:
 |---|---|
 | Tenancy | one organisation per installation (one instance per customer) |
 | Accounts | at most 11 active accounts |
-| Login | personal access keys, 48-hour or 14-day trial keys; **no SSO** (an Entra login exists on the unmerged `feature/enterprise-maintenance` line) |
+| Login | personal access keys (48-hour or 14-day trial keys) or Microsoft Entra ID sign-in (OIDC with PKCE); no SAML, no group sync |
 | Roles | management: everything · admin: creates and edits employee accounts, only with agents the admin holds · employee: the agents granted to them |
-| Integrations | data sources read-only (IMAP, ClickUp, Fathom, Markdown/Obsidian); Slack and Teams as chat channels |
+| Integrations | data sources read-only (IMAP, ClickUp, Fathom, Markdown/Obsidian); in Enterprise, ClickUp tasks can be created after a person approves them; Slack and Teams as chat channels |
 | Limits | 40 jobs per day per installation, 10 per person, 3 at a time |
 | Backups | operator's job (database backups); controlled backups exist only on the unmerged maintenance line |
 
@@ -162,6 +179,37 @@ time-limited keys for management and employees. Details:
 ---
 
 ## Running it
+
+**One line, any Linux server** (installs Docker if missing, generates all
+secrets, starts Lukas with its own Postgres):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh | bash
+# with your own domain + automatic HTTPS:
+curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh | LUKAS_DOMAIN=lukas.example.com bash
+```
+
+It prints the dashboard URL and, on first install only, the login token. The
+setup wizard then asks for an AI provider — keys are stored encrypted, models are
+picked in the dashboard.
+
+Updates are pinned and reversible: running the installer again resolves the
+branch to one commit, pulls exactly that image (`:sha-<commit>`) and records its
+digest; with `cosign` installed it also verifies the image signature. Before
+updating it backs up the database and the data folder to `./sicherungen` (last 5
+kept). `LUKAS_ZURUECK=1 bash install.sh` returns to the previous version and its
+database state. Your own settings go into `lukas.env`, which updates never touch.
+
+**Docker Compose** (same thing by hand): `docker compose up -d` in a checkout.
+Only `DATABASE_URL` is required (compose sets it). If `LUKAS_API_TOKEN` or
+`LUKAS_TRESOR_SCHLUESSEL` are missing and `LUKAS_DATEN_DIR` points to a
+persistent volume (the image uses `/daten`), Lukas generates them on first start
+and keeps them in `/daten/geheimnisse.json` — read the token with
+`docker compose exec lukas cat /daten/geheimnisse.json`. Without a persistent
+directory nothing is generated: a vault key in a throwaway container would take
+every stored AI key with it on the next deploy.
+
+**From source:**
 
 ```bash
 npm ci
@@ -187,8 +235,10 @@ runs `db:deploy` (versioned migrations from `lib/db/migrations`) before
 starting. If that fails, the server does **not** start — a server on a schema it
 does not know fails later and somewhere unclear.
 
-**Minimum required:** `DATABASE_URL`, `AI_INTEGRATIONS_OPENAI_API_KEY`,
-`LUKAS_API_TOKEN`, `PORT`. Without the token the private API stays **closed**
+**Minimum required:** `DATABASE_URL`, `PORT`, plus `LUKAS_API_TOKEN` and
+`LUKAS_TRESOR_SCHLUESSEL` (set them, or let Lukas generate them via
+`LUKAS_DATEN_DIR`). AI providers are connected in the dashboard; a provider key
+in the environment (e.g. `OPENAI_API_KEY`) is optional. Without the token the private API stays **closed**
 (503), unless `NODE_ENV=development` is set explicitly.
 
 **Background switches:**
@@ -210,6 +260,7 @@ does not know fails later and somewhere unclear.
 | `LUKAS_TAGESBUDGET_WARNUNG` / `_STOPP` | daily token limits; stop 0 means off |
 | `LUKAS_STABILE_WERKZEUGE_MAX` | cap of the cache-stable tool set per conversation (default 24) |
 | `LUKAS_ALARM_EMAIL` | fixed address for urgent-notification emails; unset = no alarm mails |
+| `LUKAS_TAGESBERICHT_EMAIL`, `LUKAS_TAGESBERICHT_STUNDE`, `LUKAS_TAGESBERICHT` | daily report also by mail to this fixed address; hour in German time (default 7); `aus` turns it off |
 | `LUKAS_LESE_CACHE_TTL_MS` | lifetime of the read cache (default 300000, 0 = off) |
 | `LUKAS_BROWSER_BILDER` / `LUKAS_BROWSER_BILDER_SPERRE` | `aus` sends no browser screenshots to the model; a comma list of domains blocks them only there |
 
@@ -234,7 +285,8 @@ against a real Postgres 16.
 |---|---|---|
 | Server test coverage | 71.4 % lines, 79.0 % functions; 42 of 203 files still untested | `npm run abdeckung -w @workspace/api-server`: the whole check chain under V8 coverage, mapped back to `src/` via sourcemaps; untouched files count as 0 % |
 | Dashboard test coverage | 54.0 % lines (195 tests) | `npm run test:abdeckung -w @workspace/lukas-ui` |
-| Memory retrieval | recall@5 100 %, MRR 0.96, 0 superseded facts leaked, abstains on 3 of 4 questions it has no knowledge for | `bench/gedaechtnis-eval-sql.mjs` against real Postgres, without embeddings (lower bound); before the stemming fix: 72 %, MRR 0.64, 1 of 4 |
+| Memory retrieval | recall@5 100 %, MRR 0.96, 0 superseded facts leaked, abstains on 4 of 4 questions it has no knowledge for | `bench/gedaechtnis-eval-sql.mjs` against real Postgres, without embeddings (lower bound); before the stemming fix: 72 %, MRR 0.64, 1 of 4 |
+| Long-term memory (simulated year) | 2,958 notes over 365 days: 11 of 12 facts from 10–12 months ago found in the top 5, 6 of 6 versioned updates with 0 superseded versions leaked, newer version on top in 5 of 6 unmarked updates, 10 of 12 notes for questions that need three of them, search p95 under 50 ms. Misses are synonyms ("allergic" vs "no nuts"), which need embeddings | `bench/gedaechtnis-langzeit-sql.mjs` against real Postgres, deterministic, without embeddings (lower bound); before weighting rare words: 10 of 12 and 8 of 12 |
 | API documentation | 114 operations, 0 undocumented routes | `scripts/check-openapi.mjs`, ratchet at 0 |
 
 The memory set is small (23 memories, 18 questions plus 10 held-out ones written

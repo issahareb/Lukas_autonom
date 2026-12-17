@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Prueft den Weg einer EINGEHENDEN SMS — durch den echten Webhook, nicht nur
  * durch die Bibliothek darunter.

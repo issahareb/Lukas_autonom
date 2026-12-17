@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """Summarises a Lukas Claw-SWE-Bench run from the official harness reports.
 
     python3 auswertung.py <run_id> <instance_file> [--bench DIR] [--work DIR] [--out DIR]

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { LukasProvider, ModelRoute } from "./model-router";
 import { stufe, version, type AutoKatalog } from "./auto-wahl";
 
@@ -13,9 +15,21 @@ import { stufe, version, type AutoKatalog } from "./auto-wahl";
  *
  * Gewechselt wird nur fuer den Rest DIESES Zuges; der naechste beginnt wieder
  * beim normalen Modell. Der Wechsel ist im Arbeitsverlauf sichtbar.
+ *
+ * ANBIETER BLEIBT: Standardmaessig bleibt die Eskalation beim Anbieter des
+ * normalen Modells. Daten gehen damit nie an einen Anbieter, den der Betreiber
+ * fuer diese Aufgabe nicht gewaehlt hat (Datenschutz, Auftragsverarbeitung).
+ * Hat dieser Anbieter kein staerkeres Modell, wird nicht gewechselt. Den
+ * Wechsel zu einem anderen verbundenen Anbieter muss der Betreiber eigens
+ * erlauben.
+ *
+ * PROTOKOLL: Jeder Wechsel wird mit Zeit, Grund, altem und neuem Modell
+ * festgehalten (letzte 100, im Dashboard sichtbar). Dieselbe Eskalation in
+ * aufeinanderfolgenden Runden zaehlt einmal.
  */
 
 let erlaubt = false;
+let anbieterWechselErlaubt = false;
 let kandidaten: Partial<Record<LukasProvider, string>> = {};
 
 export function setzeEskalationErlaubt(wert: unknown): void {
@@ -23,6 +37,40 @@ export function setzeEskalationErlaubt(wert: unknown): void {
 }
 export function eskalationErlaubt(): boolean {
   return erlaubt;
+}
+export function setzeAnbieterWechselErlaubt(wert: unknown): void {
+  anbieterWechselErlaubt = wert === true;
+}
+export function anbieterWechselIstErlaubt(): boolean {
+  return anbieterWechselErlaubt;
+}
+
+export type ModellWechsel = { zeit: string; von: string; nach: string; grund: string; anbieterGewechselt: boolean };
+const PROTOKOLL_MAX = 100;
+const GLEICH_FENSTER_MS = 10 * 60_000;
+let protokoll: ModellWechsel[] = [];
+let beobachter: ((w: ModellWechsel) => void) | null = null;
+
+/** Letzte Modellwechsel, neueste zuerst. */
+export function modellWechselProtokoll(): readonly ModellWechsel[] {
+  return [...protokoll].reverse();
+}
+/** Zusaetzlich nach aussen melden (z. B. ins Server-Log). */
+export function beiModellWechsel(f: ((w: ModellWechsel) => void) | null): void {
+  beobachter = f;
+}
+export function leereModellWechselProtokoll(): void {
+  protokoll = [];
+}
+
+function protokolliere(von: ModelRoute, nach: ModelRoute, grund: string, jetzt = Date.now()): void {
+  const v = `${von.provider}:${von.model}`, z = `${nach.provider}:${nach.model}`;
+  const letzter = protokoll[protokoll.length - 1];
+  if (letzter && letzter.von === v && letzter.nach === z && jetzt - Date.parse(letzter.zeit) < GLEICH_FENSTER_MS) return;
+  const w: ModellWechsel = { zeit: new Date(jetzt).toISOString(), von: v, nach: z, grund, anbieterGewechselt: von.provider !== nach.provider };
+  protokoll.push(w);
+  if (protokoll.length > PROTOKOLL_MAX) protokoll = protokoll.slice(-PROTOKOLL_MAX);
+  try { beobachter?.(w); } catch { /* Melden darf die Antwort nie aufhalten */ }
 }
 
 const NICHT_CHAT = /(embed|tts|whisper|transcribe|audio|realtime|dall-e|image|imagen|moderation|search|deep-research|live|computer-use|robotics|guard|rerank|ocr|instruct|aqa|veo|lyria)/i;
@@ -83,8 +131,9 @@ export function eskalationsGrund(s: Schwierigkeit): string | null {
 }
 
 /**
- * Premium-Route fuer eine schwer wirkende Aufgabe. Gleicher Anbieter zuerst
- * (gleiches Werkzeugformat, gleicher Cache), sonst irgendein verbundener.
+ * Premium-Route fuer eine schwer wirkende Aufgabe. Gleicher Anbieter (gleiches
+ * Werkzeugformat, gleicher Cache, kein neuer Datenempfaenger); ein anderer
+ * verbundener nur, wenn der Betreiber den Anbieterwechsel erlaubt hat.
  * null: nicht erlaubt, kein Grund, kein Kandidat oder schon Premium.
  */
 export function eskalierteRoute(route: ModelRoute, s: Schwierigkeit): ModelRoute | null {
@@ -92,11 +141,14 @@ export function eskalierteRoute(route: ModelRoute, s: Schwierigkeit): ModelRoute
   const grund = eskalationsGrund(s);
   if (!grund) return null;
   if (stufe(route.model) === "premium") return null;
-  const spec = kandidaten[route.provider] ?? Object.values(kandidaten)[0];
+  const spec = kandidaten[route.provider] ?? (anbieterWechselErlaubt ? Object.values(kandidaten)[0] : undefined);
   if (!spec) return null;
   const i = spec.indexOf(":");
   const provider = spec.slice(0, i) as LukasProvider;
   const model = spec.slice(i + 1);
   if (provider === route.provider && model === route.model) return null;
-  return { provider, model, profile: route.profile, reason: `Eskalation (${grund})` };
+  if (provider !== route.provider && !anbieterWechselErlaubt) return null;
+  const neu: ModelRoute = { provider, model, profile: route.profile, reason: `Eskalation (${grund})` };
+  protokolliere(route, neu, grund);
+  return neu;
 }

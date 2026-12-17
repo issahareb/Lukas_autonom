@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """Integration test against a disposable migrated cluster and local HTTP fixture."""
 import os
 import subprocess

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """Export published PawBench v1.0 results from a pinned, unmodified checkout."""
 import csv
 import json

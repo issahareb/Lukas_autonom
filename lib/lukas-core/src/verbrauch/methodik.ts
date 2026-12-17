@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /** No model call and no prompt text is persisted by this classifier. Labels are descriptive, never a proof of equal difficulty. */
 export const MESSVERSION = 2;
 export function messRevision(): string | null {

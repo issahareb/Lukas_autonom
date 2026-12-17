@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """Two reviewed offline tasks. Never load arbitrary graders from a checkout."""
 import fcntl
 import json

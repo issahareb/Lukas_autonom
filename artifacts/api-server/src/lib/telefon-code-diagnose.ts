@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { githubRequest, ownRepoRef, resolveGithubOwner } from "./github";
 
 /** Read-only startup check of the same repository/ref used by github_read_path. */

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { spawn } from "node:child_process";
 import { Client } from "ssh2";
 import { ausgefallen, merkeAusfall, merkeErfolg } from "./ausfall";

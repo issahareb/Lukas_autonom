@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Gedaechtnisqualitaet, gemessen (Roadmap EVA-02) — gegen ein echtes PostgreSQL
  * mit den Migrationen des Deploys und dem Abruf, den Lukas im Betrieb benutzt

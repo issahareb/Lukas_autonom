@@ -1,4 +1,6 @@
-import { merkeBild } from "./bildablage";
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import { mcpOutput } from "./mcp-images";
 import crypto from "node:crypto";
 import { db } from "@workspace/db";
 import { mcpServers, type McpServer, type McpToolSpec } from "@workspace/db";
@@ -296,22 +298,7 @@ export async function callMcpTool(
     const adaptedArgs = adaptArgsToToolSchema(row, toolName, args);
     const result = await client.callTool({ name: toolName, arguments: adaptedArgs });
 
-    // MCP-Antworten sind eine Liste von Inhaltsteilen. Text geht direkt in
-    // den Kontext. Bilder gehen in dieselbe Ablage wie Bildschirmfotos des
-    // Browsers: die Schleife haengt sie nach der Werkzeugrunde als echte
-    // Bildnachricht an, damit Lukas sie SIEHT statt nur "[image]" zu lesen.
-    const content = Array.isArray(result.content) ? result.content : [];
-    const parts = content.map((c: { type?: string; text?: string; data?: string; mimeType?: string }) => {
-      if (c?.type === "text" && typeof c.text === "string") return c.text;
-      if (c?.type === "image" && typeof c.data === "string" && c.data && conversationId !== undefined) {
-        merkeBild(conversationId, `Bild von ${row.name}/${toolName}`, c.data, c.mimeType);
-        return `[Bild (${c.mimeType ?? "image"}) — wird dir gleich als Bild gezeigt]`;
-      }
-      return `[${c?.type ?? "unbekannt"}]`;
-    });
-    const text = parts.join("\n").trim() || "(leere Antwort)";
-    if (result.isError) throw new Error("FEHLER vom MCP-Server: " + text.slice(0, 12000));
-    return text.slice(0, 12000);
+    return mcpOutput({ content: result.content, isError: result.isError }, row.url, toolName, conversationId);
   } finally {
     await client.close().catch(() => {});
   }

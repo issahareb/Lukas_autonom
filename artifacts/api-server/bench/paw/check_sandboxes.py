@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """Offline workspace acceptance for every pinned task. No agent or grader."""
 import argparse
 from collections import Counter

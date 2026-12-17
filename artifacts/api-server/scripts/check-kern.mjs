@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Gemeinsamer L.U.K.A.S.-Kern (lib/lukas-core): Grenzen und Enterprise-Pfade.
  *

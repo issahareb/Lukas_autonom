@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 # Ein Befehl: Datenbank hoch, Schema hinein, Bündel bauen, messen, aufräumen.
 #
 # Das Aufräumen steht in einem trap — bricht der Lauf mitten drin ab, bleibt

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Firmenwissen nachtraeglich einlesen: aus eingefuegtem Text, einer Datei
  * (Text, Markdown, JSON — der Browser liest sie und schickt den Inhalt) oder

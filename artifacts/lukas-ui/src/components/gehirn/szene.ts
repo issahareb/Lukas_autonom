@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import * as THREE from "three";
 import { neuronSteuerung } from "./steuerung";
 import { BEREICHE, hash, istHub, type Gehirn, type Raum } from "./modell";

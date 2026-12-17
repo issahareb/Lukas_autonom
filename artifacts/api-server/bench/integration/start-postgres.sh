@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 # Startet ein wegwerfbares Postgres für den Integrationslauf.
 #
 # Kein Docker, keine externe Abhängigkeit: initdb legt ein Datenverzeichnis

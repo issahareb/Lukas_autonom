@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """Re-grade a private copy of a completed run. Prohibit inference in this test."""
 import fcntl
 import json

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { callLukasModel } from "@workspace/lukas-core/modell/model-client";
 import type { LukasProvider } from "@workspace/lukas-core/modell/model-router";
 

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { merkeVerbrauch } from "../lib/ai/model-client";
 import { Router } from "express";
 import type { Request, Response } from "express";
@@ -13,7 +15,9 @@ import { gleicherToken } from "../middlewares/schutz";
 import { recordDebugEvent } from "../lib/debug-log";
 import { createLiveWebRtcSession, closeLiveSession } from "../lib/ai/live-session";
 import { erstelleRateLimiter } from "../lib/client-ip";
-import { websiteChatPrompt, KONTAKTKARTE_TOOL, bereinigeKontaktkarte } from "../lib/vertrieb";
+import { websiteChatPrompt, angebotAbschnitt, KONTAKTKARTE_TOOL, bereinigeKontaktkarte } from "../lib/vertrieb";
+import { faktenFilter } from "../lib/faktenpruefung";
+import { merkeFund, zaehleAntwort } from "../lib/tagesbericht";
 
 const router = Router();
 
@@ -205,21 +209,37 @@ router.post("/public/chat", async (req, res) => {
       stream = await anfrage(PUBLIC_FALLBACK_MODEL);
     }
 
+    /*
+     * Faktenpruefung: Saetze gehen erst hinaus, wenn sie vollstaendig sind und
+     * jede Zahl mit Preis-, Prozent- oder Fristbezug eine Quelle hat
+     * (freigegebenes Wissen oder die Worte des Besuchers). Sonst ersetzt ein
+     * ehrlicher Satz die Zusage. Siehe faktenpruefung.ts.
+     */
+    // Im Verkaufs-Chat zaehlt nur das Firmenwissen als Quelle, nicht der
+    // Leitfaden: dessen Beispielzahlen ("5 Minuten") sind keine Zusagen.
+    const filter = faktenFilter(
+      [vertriebsChat ? angebotAbschnitt("web") : systemPrompt, ...convo.filter((m) => m.role === "user").map((m) => String(m.content))],
+      (fund) => merkeFund("web", fund, true),
+    );
     let full = "";
     let werkzeugArgumente = "";
     let werkzeugName = "";
+    const sende = (text: string) => {
+      if (!text) return;
+      full += text;
+      res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
+    };
     for await (const chunk of stream) {
       if (chunk.usage) merkeVerbrauch(verwendet, chunk.usage, "openai", quelle);
       const delta = chunk.choices[0]?.delta;
-      if (delta?.content) {
-        full += delta.content;
-        res.write(`data: ${JSON.stringify({ content: delta.content })}\n\n`);
-      }
+      if (delta?.content) sende(filter.push(delta.content));
       for (const call of delta?.tool_calls ?? []) {
         if (call.function?.name) werkzeugName = call.function.name;
         if (call.function?.arguments) werkzeugArgumente += call.function.arguments;
       }
     }
+    sende(filter.ende());
+    if (full.trim()) zaehleAntwort("web");
 
     // Die Karte hat keine Wirkung auf dem Server — das Widget zeigt sie, der
     // Besucher schickt sie selbst ueber das Kontaktformular der Website ab.

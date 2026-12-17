@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { db } from "@workspace/db";
 import { episodesTable, laufSchritteTable } from "@workspace/db";
 import { and, asc, eq, inArray, isNull, lt } from "drizzle-orm";

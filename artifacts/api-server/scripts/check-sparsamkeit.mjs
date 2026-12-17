@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Prueft die drei Stellen, an denen gespart wird — und die Gegenrichtung, an
  * der Sparen zu Schaden wird.

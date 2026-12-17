@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Logos der KI-Anbieter (einfarbig, currentColor).
  * Quelle: Lobe Icons (@lobehub/icons-static-svg), MIT-Lizenz,

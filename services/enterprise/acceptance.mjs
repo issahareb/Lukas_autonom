@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 // Real HTTP acceptance test, run inside the deployment on loopback before serving customers.
 // No fake model responses, no production accounts, no outgoing Slack messages.
 // Temporary identities and document copies are removed after the test.

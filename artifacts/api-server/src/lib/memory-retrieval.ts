@@ -1,5 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { sucheFreigegeben } from "../../../../lib/lukas-core/src/agent/memory-relevance";
-import { queryWords, lexicalRelevance, relevantEnough, grundform } from "./memory-relevance";
+import { queryWords, lexicalRelevance, relevantEnough, grundform, seltenheit } from "./memory-relevance";
 import { projekteImText } from "./projekt-aliasse";
 import { projektGedachtnis } from "./projekt-kontext";
 /*
@@ -166,12 +168,19 @@ async function memoryCandidates(query: string) {
   if (words.length === 0) return [];
   // Grundformen statt voller Woerter: %onlineshop% findet auch "Onlineshops".
   const terms = [...new Set([...projekteImText(query).flatMap(p => p.aliases), ...words.map(grundform)])].slice(0, 12);
-  return db
-    .select()
-    .from(memoriesTable)
-    .where(or(...terms.map((word) => ilike(memoriesTable.content, `%${word}%`))))
-    .orderBy(desc(memoriesTable.importance), desc(memoriesTable.createdAt))
-    .limit(150);
+  /*
+   * Jedes Wort bekommt eigene Plaetze. Mit einem gemeinsamen ODER und einer
+   * Grenze fuellte ein haeufiges Wort ("Anna" steht nach einem Jahr in
+   * hunderten Notizen) die ganze Liste, und die eine Notiz mit dem seltenen
+   * Wort ("Mentor") kam gar nicht erst in die Bewertung.
+   */
+  const { rows } = await pool.query<{ id: number }>(
+    `SELECT DISTINCT t.id FROM unnest($1::text[]) AS w(wort)
+     CROSS JOIN LATERAL (SELECT id FROM lukas_memories WHERE content ILIKE '%' || w.wort || '%'
+       ORDER BY importance DESC, created_at DESC LIMIT $2) t`,
+    [terms.map((t) => t.replace(/[\\%_]/g, "\\$&")), Math.max(25, Math.floor(150 / terms.length))]);
+  if (!rows.length) return [];
+  return db.select().from(memoriesTable).where(inArray(memoriesTable.id, rows.map((r) => r.id)));
 }
 
 /*
@@ -260,8 +269,10 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
 
   const queryVec = (await embed([q]))?.[0] ?? null;
 
+  // Seltene Fragewoerter zaehlen mehr (siehe seltenheit); gemessen an den geladenen Erinnerungen.
+  const gewichtung = seltenheit(q, memories.map((m) => m.content));
   const relevance = (text: string, vec: number[] | null): number => {
-    const lex = lexicalRelevance(q, text);
+    const lex = lexicalRelevance(q, text, gewichtung);
     if (queryVec && vec) {
       const sem = Math.max(0, cosine(queryVec, vec));
       return Math.max(lex, sem >= 0.72 && (!projekteImText(q).length || lex > 0) ? sem : 0);
@@ -313,7 +324,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   const semantisch = queryVec ? memories.filter((m) => m.embedding).map((m) => [m.id, cosine(queryVec, m.embedding!)] as const)
     .sort((a, b) => b[1] - a[1]).slice(0, 40).map(([id]) => id) : [];
   const lexikalisch = (await sucheFreigegeben(async () => memories,
-    m => lexicalRelevance(q, m.content), 40)).map(m => m.id);
+    m => lexicalRelevance(q, m.content, gewichtung), 40)).map(m => m.id);
   const fusion = rrfNormiert([volltext.memories, semantisch, lexikalisch]);
   const imClaimVolltext = new Set(volltext.claims);
 

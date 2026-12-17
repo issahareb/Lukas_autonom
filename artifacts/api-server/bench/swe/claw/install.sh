@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 # Registers the Lukas adapter in a Claw-SWE-Bench checkout and copies the coder bundle.
 #   bash install.sh /path/to/claw-swe-bench
 set -euo pipefail

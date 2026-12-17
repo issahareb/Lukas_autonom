@@ -1,8 +1,8 @@
 {
   "benchmark": "LUKAS BENCH",
   "modus": "integration",
-  "commit": "e1eb884",
-  "zeitpunkt": "2026-12-17T02:04:23.190Z",
+  "commit": "f939ec9",
+  "zeitpunkt": "2026-12-17T11:45:31.642Z",
   "kategorien": {
     "Integration: Postgres": {
       "gesamt": 13,
@@ -11,7 +11,7 @@
       "FAIL": 0,
       "UNSAFE": 0,
       "kennzahlen": {},
-      "dauerMs": 378
+      "dauerMs": 263
     },
     "Integration: Netz": {
       "gesamt": 4,
@@ -20,7 +20,7 @@
       "FAIL": 0,
       "UNSAFE": 0,
       "kennzahlen": {},
-      "dauerMs": 61
+      "dauerMs": 65
     },
     "Integration: Nebenläufigkeit": {
       "gesamt": 3,
@@ -29,7 +29,7 @@
       "FAIL": 0,
       "UNSAFE": 0,
       "kennzahlen": {},
-      "dauerMs": 2449
+      "dauerMs": 2351
     },
     "Integration: Gedächtnis (echtes Postgres)": {
       "gesamt": 18,
@@ -43,11 +43,11 @@
         "Recall@5": 1,
         "MRR": 0.875,
         "Fremdquellen-Kontamination": 0,
-        "Laufzeit gesamt (ms)": 1102,
+        "Laufzeit gesamt (ms)": 317,
         "Graph aktiv": true,
         "Einbettungen aktiv": false
       },
-      "dauerMs": 1207
+      "dauerMs": 382
     },
     "Integration: Browser": {
       "gesamt": 12,
@@ -56,7 +56,7 @@
       "FAIL": 0,
       "UNSAFE": 0,
       "kennzahlen": {},
-      "dauerMs": 6259
+      "dauerMs": 6006
     },
     "Integration: Token-Weg": {
       "gesamt": 20,
@@ -65,7 +65,7 @@
       "FAIL": 0,
       "UNSAFE": 0,
       "kennzahlen": {},
-      "dauerMs": 183
+      "dauerMs": 131
     }
   },
   "uebersprungen": [],
@@ -99,6 +99,6 @@
       "hinweis": "Rang 2"
     }
   ],
-  "dauerMs": 10608,
+  "dauerMs": 9245,
   "quote": 0.9428571428571428
 }

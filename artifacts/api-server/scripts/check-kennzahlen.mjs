@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Prueft die Kennzahlen — vor allem die Stellen, an denen eine Ueberwachung
  * normalerweise Unsinn meldet und danach niemand mehr hinsieht:

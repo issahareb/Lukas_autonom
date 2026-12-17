@@ -4,6 +4,8 @@
  * Api
  * Lukas AI Agent + Higgsfield API
  * OpenAPI spec version: 0.1.0
+ * SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+ * SPDX-License-Identifier: AGPL-3.0-only
  */
 export interface OkAntwort {
   ok: boolean;
@@ -765,7 +767,7 @@ export type ConnectLukasKiZugangBody = { [key: string]: unknown };
 export type LoginLukasOpenrouterBody = { [key: string]: unknown };
 
 /**
- * herzschlagMin?, ruhetaktMin?, premiumErlaubt?
+ * herzschlagMin?, ruhetaktMin?, premiumErlaubt?, anbieterWechselErlaubt?
  */
 export type UpdateLukasBetriebBody = { [key: string]: unknown };
 

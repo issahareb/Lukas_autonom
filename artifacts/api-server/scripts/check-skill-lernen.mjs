@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Skill-Lernen (Roadmap LRN-03, SKL-01/02, LRN-05), ohne Datenbank:
  *   - aus drei aehnlichen erfolgreichen Laeufen entsteht genau eine Gruppe;

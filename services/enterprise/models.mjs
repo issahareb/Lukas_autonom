@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { seal, open, writable } from "./plugins.mjs";
 const apiBase = (
   process.env.AI_INTEGRATIONS_OPENAI_BASE_URL || "https://api.openai.com/v1"
