@@ -1,0 +1,70 @@
+// Websuche: gedrosselter DuckDuckGo-Zugang darf keine "fehlgeschlagen"-Antwort ausloesen,
+// solange ein anderer Weg (POST, Lite-Seite) Treffer liefert.
+import { build } from 'esbuild';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import assert from 'node:assert/strict';
+
+const dir = mkdtempSync(join(process.cwd(), '.websuche-wege-check-'));
+const stub = join(dir, 'stub.mjs');
+const output = join(dir, 'entry.mjs');
+writeFileSync(stub, 'export const browserServiceConfigured=()=>false;export const browserServiceCall=()=>{throw Error("BROWSER MUST NOT RUN")};');
+await build({
+  stdin: { contents: 'export { webSearch, parseHtmlTreffer, parseLiteTreffer } from "./src/lib/web-search";', resolveDir: process.cwd(), loader: 'ts' },
+  bundle: true, platform: 'node', format: 'esm', outfile: output,
+  plugins: [{ name: 'stub', setup(b) { b.onResolve({ filter: /browser-service$/ }, () => ({ path: stub })); } }],
+});
+
+const HTML = '<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa&amp;rut=x">Titel A</a>'
+  + '<a class="result__snippet" href="x">Ausschnitt A</a>';
+const LITE = `<a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fb&amp;rut=y" class='result-link'>Titel B</a>`
+  + `<td class='result-snippet'>Ausschnitt B</td>`;
+const PRUEFSEITE = '<html><body>anomaly</body></html>';
+
+const alt = globalThis.fetch;
+try {
+  const { webSearch, parseHtmlTreffer, parseLiteTreffer } = await import(output);
+
+  // Parser
+  assert.deepEqual(parseHtmlTreffer(HTML), [{ url: 'https://example.com/a', title: 'Titel A', snippet: 'Ausschnitt A' }]);
+  assert.deepEqual(parseLiteTreffer(LITE), [{ url: 'https://example.org/b', title: 'Titel B', snippet: 'Ausschnitt B' }]);
+  assert.deepEqual(parseHtmlTreffer(PRUEFSEITE), []);
+
+  // 1. GET klappt: kein weiterer Aufruf
+  let aufrufe = [];
+  globalThis.fetch = async (url, opt) => { aufrufe.push([String(url), opt?.method ?? 'GET']); return new Response(HTML, { status: 200 }); };
+  assert.match(await webSearch('test'), /Titel A/);
+  assert.equal(aufrufe.length, 1);
+
+  // 2. GET gedrosselt (202 + Pruefseite), POST liefert
+  aufrufe = [];
+  globalThis.fetch = async (url, opt) => {
+    aufrufe.push([String(url), opt?.method ?? 'GET', opt?.body ? String(opt.body) : '']);
+    return (opt?.method === 'POST') ? new Response(HTML, { status: 200 }) : new Response(PRUEFSEITE, { status: 202 });
+  };
+  assert.match(await webSearch('新能源汽车'), /Titel A/);
+  assert.deepEqual(aufrufe.map(a => a[1]), ['GET', 'POST']);
+  assert.equal(new URLSearchParams(aufrufe[1][2]).get('q'), '新能源汽车');
+
+  // 3. GET und POST gedrosselt, Lite liefert
+  aufrufe = [];
+  globalThis.fetch = async (url) => {
+    aufrufe.push(String(url));
+    return String(url).includes('lite.duckduckgo.com') ? new Response(LITE, { status: 200 }) : new Response(PRUEFSEITE, { status: 202 });
+  };
+  assert.match(await webSearch('test'), /Titel B/);
+  assert.equal(aufrufe.length, 3);
+
+  // 4. Alles gedrosselt, kein Browser: ehrliche Fehlermeldung statt "keine Treffer"
+  globalThis.fetch = async () => new Response(PRUEFSEITE, { status: 202 });
+  assert.match(await webSearch('test'), /keine Suchergebnisse verifiziert/);
+
+  // 5. Netzfehler auf allen Wegen
+  globalThis.fetch = async () => { throw Error('fetch failed'); };
+  assert.match(await webSearch('test'), /keine Suchergebnisse verifiziert/);
+
+  console.log('check-websuche-wege: 5 Faelle ok');
+} finally {
+  globalThis.fetch = alt;
+  rmSync(dir, { recursive: true, force: true });
+}
