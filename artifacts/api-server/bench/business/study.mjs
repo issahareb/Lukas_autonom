@@ -33,6 +33,7 @@ const tools=[
 ].map(([name,description])=>({type:"function",function:{name,description,parameters:{type:"object",properties:{id:{type:"string"}},required:["id"],additionalProperties:false}}}));
 const A="direct",B="lukas",C="prepared";
 const orders=[[A,B,C],[C,B,A],[B,C,A],[A,C,B],[C,A,B],[B,A,C]];
+if(process.env.GROK_REVERSE_PAIR==="1")for(const order of orders)order.reverse();
 const sha=x=>createHash("sha256").update(x).digest("hex");
 const out=openSync(process.argv[2],"wx",0o600);
 function record(e){writeSync(out,JSON.stringify(e)+"\n");fsyncSync(out);}

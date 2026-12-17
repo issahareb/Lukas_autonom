@@ -20,8 +20,6 @@ parser.add_argument("--portfolio", action="store_true", help="Run the separate l
 args = parser.parse_args()
 env = dict(PATH=os.environ["PATH"], TZ="UTC", NODE_ENV="production")
 if args.reverse:
-    if args.portfolio:
-        parser.error("The portfolio uses a balanced three-arm design")
     env["GROK_REVERSE_PAIR"] = "1"
 if args.allow_paid:
     # Keep managed HTTP secret substitution and TLS trust in the controller only.
