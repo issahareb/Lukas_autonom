@@ -22,6 +22,7 @@ names used in the code. Start with the architecture, then the security model.
 | [modellrouting.md](modellrouting.md) | Model routing and cost |
 | [lokale-modelle.md](lokale-modelle.md) | Local and open models |
 | [prompting-optimierung.md](prompting-optimierung.md) | Tool and context optimisation |
+| [engineering/BRANCHES.md](engineering/BRANCHES.md) | Branch rules: `main` is the base; open lines not yet merged |
 | [engineering/BUDGET.md](engineering/BUDGET.md) | Spending control in the shared model client |
 | [fallstudie/](fallstudie/README.md) | Case study: verifiable token efficiency |
 
