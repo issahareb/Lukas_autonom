@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { routineFor, submitReview, startReviews, processReview } from "./autonomy-review";
 import { backgroundPaused, supervised, goalEventsOnly, pauseKonfiguriert, goalEventsKonfiguriert } from "./background-pause";
 import { db } from "@workspace/db";

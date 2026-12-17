@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Render the production UI against isolated example responses.
  * Checks responsive overflow, chat selection/search, draft handoff and keyboard

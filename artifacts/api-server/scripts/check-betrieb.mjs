@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Prueft zwei Dinge, die man erst merkt, wenn sie fehlen — und dann teuer.
  *

@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
 .lukas-avatar { --robot-accent: #d4ed8a; display:inline-flex; width:36px; height:36px; flex-shrink:0; background:transparent !important; overflow:visible; border:0; box-shadow:none !important; }
 .lukas-avatar svg { display:block; width:100%; height:100%; overflow:visible; }
 .lukas-head { transform-origin:40px 43px; animation:lukas-bob 7s ease-in-out infinite; }

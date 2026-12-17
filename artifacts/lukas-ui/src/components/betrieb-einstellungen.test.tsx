@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
@@ -37,6 +39,27 @@ describe("Premium-Schalter", () => {
     await waitFor(() => expect(schalter).toHaveAttribute("aria-checked", "true"));
     expect(rufe.find((r) => r.methode === "PUT")?.body).toEqual({ premiumErlaubt: true });
     expect(await screen.findByText(/Würde wechseln auf: openai:gpt-6.3-astra/)).toBeInTheDocument();
+  });
+
+  it("Anbieterwechsel ist aus, eigener Schalter, und die letzten Wechsel stehen darunter", async () => {
+    const wechsel = [{ zeit: new Date().toISOString(), von: "local:llama-4", nach: "openai:gpt-6.3-astra", grund: "2 Runden in Folge gescheitert", anbieterGewechselt: true }];
+    const rufe = server(stand({ premiumErlaubt: true }, { modellWechsel: wechsel }));
+    render(<PremiumSchalter />);
+    const fremd = await screen.findByRole("switch", { name: /anderen Anbieter/ });
+    await waitFor(() => expect(fremd).not.toBeDisabled());
+    expect(fremd).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByText(/Letzte Modellwechsel \(1\)/)).toBeInTheDocument();
+    expect(screen.getByText(/local:llama-4 → openai:gpt-6.3-astra \(anderer Anbieter\)/)).toBeInTheDocument();
+    await userEvent.click(fremd);
+    await waitFor(() => expect(rufe.find((r) => r.methode === "PUT")?.body).toEqual({ anbieterWechselErlaubt: true }));
+    await waitFor(() => expect(fremd).toHaveAttribute("aria-checked", "true"));
+  });
+
+  it("ohne Premium-Freigabe gibt es keinen Anbieter-Schalter", async () => {
+    server(stand());
+    render(<PremiumSchalter />);
+    await screen.findByRole("switch", { name: /Premium-Modelle wechseln/ });
+    expect(screen.queryByRole("switch", { name: /anderen Anbieter/ })).toBeNull();
   });
 });
 

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronDown, Cpu, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";

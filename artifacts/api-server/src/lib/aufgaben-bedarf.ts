@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * A text deliverable is not an instruction to operate the systems mentioned
  * inside it. Keep this gate conservative: ambiguous or combined action requests

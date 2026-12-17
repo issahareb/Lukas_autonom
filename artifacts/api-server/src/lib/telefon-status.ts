@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { randomUUID } from "node:crypto";
 import { db, telefonAnrufe, messages, conversations, type TelefonAnruf } from "@workspace/db";
 import { and, desc, eq, gte, ilike, lt, or, sql } from "drizzle-orm";

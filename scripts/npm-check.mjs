@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 const major = Number(process.versions.node.split('.')[0]);
 if (major < 20) {
   console.error('LUKAS benötigt Node.js 20 oder neuer.');

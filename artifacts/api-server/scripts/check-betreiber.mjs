@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Betreibername in den Prompts:
  *   - im Code steht kein Name, nur {{BETREIBER}}, {{BETREIBERS}}, {{BETREIBER_GROSS}}

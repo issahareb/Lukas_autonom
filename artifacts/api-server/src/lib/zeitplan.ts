@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Dauerauftraege: Betreiber sagt einmal "werktags um 8:30 den Posteingang sichten",
  * Lukas tut es dann von selbst. Gespeichert in lukas_dauerauftraege.

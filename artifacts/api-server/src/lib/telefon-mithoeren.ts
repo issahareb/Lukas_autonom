@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { randomBytes } from "node:crypto";
 import type { Server } from "node:http";
 import type { Request, Response } from "express";

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import type OpenAI from "openai";
 import { logger } from "../logger";
 import { BILD_MARKE } from "./bild-marke";

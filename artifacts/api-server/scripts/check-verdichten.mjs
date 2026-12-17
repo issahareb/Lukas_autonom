@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Prueft, dass alte Werkzeug-Ergebnisse eingedampft werden — und dass dabei
  * nichts weggeht, was Lukas gerade braucht.

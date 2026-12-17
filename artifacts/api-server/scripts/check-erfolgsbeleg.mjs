@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Erfolgsbeleg: "ist raus" nur mit erfolgreichem Werkzeug im selben Zug,
  * und die Endantwort ist die letzte Runde statt aller Zwischenstaende.

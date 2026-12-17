@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { pgTable, text, timestamp, jsonb, primaryKey, index } from 'drizzle-orm/pg-core';
 export const websiteEvents = pgTable('lukas_website_events', {
   site: text('site').notNull(), id: text('id').notNull(), session: text('session').notNull(),

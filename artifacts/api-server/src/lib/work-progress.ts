@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isTaskContinuation } from "./ai/model-router";
 import { istMisserfolg } from "./werkzeug-ergebnis";

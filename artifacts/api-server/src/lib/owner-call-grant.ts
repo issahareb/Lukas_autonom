@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Server-created, one-use capability. Never expose this in a tool schema. */
 export type OwnerCallGrant = (nummer: string) => boolean;
 const PHONE = String.raw`(?<![\p{L}\p{N}])(?:\+|00)[1-9][0-9 ()/.-]*[0-9]`;

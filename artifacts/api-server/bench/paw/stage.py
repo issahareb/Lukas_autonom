@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """One private workspace per task, populated by the pinned PawBench backend."""
 import asyncio
 from contextlib import contextmanager

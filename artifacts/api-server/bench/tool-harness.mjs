@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { build } from 'esbuild';
 import ts from 'typescript';
 import { execFileSync } from 'node:child_process';

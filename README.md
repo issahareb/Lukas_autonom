@@ -123,7 +123,7 @@ phone enquiries, approvals, notifications, credentials, light and dark mode.
 
 The full picture — trust boundaries, attacks, what is deliberately left open and
 the remaining risk — is in **[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md)**
-(German). Reporting a vulnerability: **[SECURITY.md](SECURITY.md)**. Architecture with diagrams: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**.
+(German). Reporting a vulnerability: **[SECURITY.md](SECURITY.md)**. Architecture with diagrams: **[docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md)**. All documents: **[docs/README.md](docs/README.md)**.
 
 ---
 
@@ -132,13 +132,17 @@ the remaining risk — is in **[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODEL
 Monorepo with npm workspaces:
 
 ```
-artifacts/api-server      Express 5, built as a single ESM bundle (esbuild)
-artifacts/lukas-ui        Dashboard — React 19, Vite, Tailwind v4, wouter, framer-motion
-artifacts/landing-page    the public page
-artifacts/mockup-sandbox  UI drafts
-services/browser          dedicated browser service (Playwright) on Railway
-lib/db                    Drizzle schema, versioned migrations, Postgres pool
-lib/api-spec, lib/api-zod OpenAPI spec and the shapes both sides share
+artifacts/api-server        Express 5, built as a single ESM bundle (esbuild)
+artifacts/api-server/bench  benchmarks and evals (SWE, tool routing, memory, sales)
+artifacts/lukas-ui          Dashboard — React 19, Vite, Tailwind v4, wouter, framer-motion
+artifacts/landing-page      the public page
+services/browser            dedicated browser service (Playwright) on Railway
+services/enterprise         multi-user evaluation build (see below)
+lib/lukas-core              shared core: model client, context window, compaction
+lib/db                      Drizzle schema, versioned migrations, Postgres pool
+lib/api-spec, lib/api-zod   OpenAPI spec and the shapes both sides share
+scripts/                    setup helpers (telephony, code sandbox, case study)
+docs/                       architecture, security model, benchmarks, decisions
 ```
 
 **Enterprise (evaluation, not a finished product).** `services/enterprise` is in
@@ -149,9 +153,9 @@ own empty database. CI runs its regression on every change. What it is today:
 |---|---|
 | Tenancy | one organisation per installation (one instance per customer) |
 | Accounts | at most 11 active accounts |
-| Login | personal access keys, 48-hour or 14-day trial keys; **no SSO** (an Entra login exists on the unmerged `feature/enterprise-maintenance` line) |
+| Login | personal access keys (48-hour or 14-day trial keys) or Microsoft Entra ID sign-in (OIDC with PKCE); no SAML, no group sync |
 | Roles | management: everything · admin: creates and edits employee accounts, only with agents the admin holds · employee: the agents granted to them |
-| Integrations | data sources read-only (IMAP, ClickUp, Fathom, Markdown/Obsidian); Slack and Teams as chat channels |
+| Integrations | data sources read-only (IMAP, ClickUp, Fathom, Markdown/Obsidian); in Enterprise, ClickUp tasks can be created after a person approves them; Slack and Teams as chat channels |
 | Limits | 40 jobs per day per installation, 10 per person, 3 at a time |
 | Backups | operator's job (database backups); controlled backups exist only on the unmerged maintenance line |
 
@@ -162,6 +166,37 @@ time-limited keys for management and employees. Details:
 ---
 
 ## Running it
+
+**One line, any Linux server** (installs Docker if missing, generates all
+secrets, starts Lukas with its own Postgres):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh | bash
+# with your own domain + automatic HTTPS:
+curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh | LUKAS_DOMAIN=lukas.example.com bash
+```
+
+It prints the dashboard URL and, on first install only, the login token. The
+setup wizard then asks for an AI provider — keys are stored encrypted, models are
+picked in the dashboard.
+
+Updates are pinned and reversible: running the installer again resolves the
+branch to one commit, pulls exactly that image (`:sha-<commit>`) and records its
+digest; with `cosign` installed it also verifies the image signature. Before
+updating it backs up the database and the data folder to `./sicherungen` (last 5
+kept). `LUKAS_ZURUECK=1 bash install.sh` returns to the previous version and its
+database state. Your own settings go into `lukas.env`, which updates never touch.
+
+**Docker Compose** (same thing by hand): `docker compose up -d` in a checkout.
+Only `DATABASE_URL` is required (compose sets it). If `LUKAS_API_TOKEN` or
+`LUKAS_TRESOR_SCHLUESSEL` are missing and `LUKAS_DATEN_DIR` points to a
+persistent volume (the image uses `/daten`), Lukas generates them on first start
+and keeps them in `/daten/geheimnisse.json` — read the token with
+`docker compose exec lukas cat /daten/geheimnisse.json`. Without a persistent
+directory nothing is generated: a vault key in a throwaway container would take
+every stored AI key with it on the next deploy.
+
+**From source:**
 
 ```bash
 npm ci
@@ -187,8 +222,10 @@ runs `db:deploy` (versioned migrations from `lib/db/migrations`) before
 starting. If that fails, the server does **not** start — a server on a schema it
 does not know fails later and somewhere unclear.
 
-**Minimum required:** `DATABASE_URL`, `AI_INTEGRATIONS_OPENAI_API_KEY`,
-`LUKAS_API_TOKEN`, `PORT`. Without the token the private API stays **closed**
+**Minimum required:** `DATABASE_URL`, `PORT`, plus `LUKAS_API_TOKEN` and
+`LUKAS_TRESOR_SCHLUESSEL` (set them, or let Lukas generate them via
+`LUKAS_DATEN_DIR`). AI providers are connected in the dashboard; a provider key
+in the environment (e.g. `OPENAI_API_KEY`) is optional. Without the token the private API stays **closed**
 (503), unless `NODE_ENV=development` is set explicitly.
 
 **Background switches:**

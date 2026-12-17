@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { backgroundPaused, pauseKonfiguriert } from "./background-pause";
 import { fehlerGruppen, recordDebugEvent, type Fehlergruppe } from "./debug-log";
 import { fixError } from "./subagents";

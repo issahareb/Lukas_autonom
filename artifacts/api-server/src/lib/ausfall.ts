@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Wenn ein ganzer Bereich tot ist, nicht vierzig Mal dagegenlaufen.
  *

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { describe,it,expect } from "vitest";
 import { expressionFromSteps, expressions } from "./expression";
 const step = (expression: string, ok = true) => ({ tool:"set_expression", input:"{}", result:JSON.stringify({ok:true,expression,surface:"lukas-web-chat"}),ok,ms:1 });

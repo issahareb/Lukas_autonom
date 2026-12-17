@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 // Synthetische Kontrollakten. Pro Lauf nur ein Satz in einer leeren Testdatenbank.
 import assert from "node:assert/strict";
 

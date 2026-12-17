@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """Claw-SWE-Bench adapter for L.U.K.A.S.
 
 Lukas' agent loop (model routing, prompt cache, result compaction, loop

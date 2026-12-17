@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { pgTable, serial, integer, text, boolean, timestamp, index, jsonb } from "drizzle-orm/pg-core";
 
 /*
@@ -35,9 +37,9 @@ export const profilTable = pgTable("lukas_profil", {
   modellwahl: jsonb("modellwahl").$type<Record<string, string>>(),
   /**
    * Betriebseinstellungen aus dem Dashboard:
-   * { herzschlagMin, ruhetaktMin, premiumErlaubt } (api-server lib/betrieb.ts).
+   * { herzschlagMin, ruhetaktMin, premiumErlaubt, anbieterWechselErlaubt } (api-server lib/betrieb.ts).
    */
-  betrieb: jsonb("betrieb").$type<{ herzschlagMin?: number; ruhetaktMin?: number; premiumErlaubt?: boolean }>(),
+  betrieb: jsonb("betrieb").$type<{ herzschlagMin?: number; ruhetaktMin?: number; premiumErlaubt?: boolean; anbieterWechselErlaubt?: boolean }>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 

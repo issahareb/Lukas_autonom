@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+// Muss zuerst laden: erzeugt fehlende Geheimnisse, bevor ein anderes Modul process.env liest.
+import { geheimnisStand, GEHEIMNIS_DATEI } from "./lib/geheimnisse";
 import {reviewProbe} from "./lib/review-probe";
 import {initReviews} from "./lib/autonomy-review";
 import { sperreSelbststart } from "./lib/notstopp-zustand";
@@ -100,9 +104,18 @@ const server = app.listen(port, (err) => {
     ].map((k) => [k, process.env[k] ? "gesetzt" : "FEHLT"]),
   );
   logger.info(envStatus, "Env-Status");
+  if (geheimnisStand.erzeugt.length) {
+    logger.warn(
+      { erzeugt: geheimnisStand.erzeugt, datei: `${geheimnisStand.verzeichnis}/${GEHEIMNIS_DATEI}` },
+      "Erster Start: fehlende Geheimnisse erzeugt und im Datenordner gespeichert (Werte stehen nur in der Datei)",
+    );
+  }
+  if (geheimnisStand.fehler) {
+    logger.error({ fehler: geheimnisStand.fehler }, "Geheimnisse im Datenordner nicht lesbar/schreibbar");
+  }
   if (!process.env.AI_INTEGRATIONS_OPENAI_API_KEY) {
     logger.warn(
-      "AI_INTEGRATIONS_OPENAI_API_KEY fehlt — Server läuft, aber Lukas kann nicht denken (Chat/Reflexion/Moltbook liefern Fehler), bis der Key gesetzt ist.",
+      "Kein KI-Schlüssel in der Umgebung — normal bei neuer Installation: KI-Anbieter im Dashboard verbinden (Einrichtung → KI verbinden).",
     );
   }
   if (!process.env.LUKAS_API_TOKEN) {

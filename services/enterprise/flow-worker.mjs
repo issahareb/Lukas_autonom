@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { reviewEvidence } from "./review-evidence.mjs";
 import { randomUUID } from "node:crypto";
 import { allowed } from "./sources.mjs";

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { ToolStep } from "@workspace/db";
 const MAX = 4000;
 const bounded = (value: string) => value.length > MAX ? `${value.slice(0, MAX)}\n\n[… ${value.length - MAX} weitere Zeichen]` : value;

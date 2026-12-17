@@ -1,6 +1,6 @@
 # L.U.K.A.S. Enterprise — reale Evaluation
 
-Diese isolierte Instanz verwendet den vorhandenen L.U.K.A.S.-Modellclient, das Modellrouting, die Provider-Auswahl und die Verbrauchsmessung. Sie verwendet **keine private Owner-Memory, keine produktiven Tools und keine fiktiven Antworten**. Alle externen Integrationen sind lesend. Der Dienst liegt in `main` (`services/enterprise`), baut auf `@workspace/lukas-core` auf und wird als eigener Railway-Dienst mit eigener Datenbank betrieben. Status: Evaluation, kein fertiges Produkt (eine Organisation pro Installation, höchstens 11 aktive Konten, Anmeldung per persönlichem Schlüssel ohne SSO, 40 Aufträge pro Tag).
+Diese isolierte Instanz verwendet den vorhandenen L.U.K.A.S.-Modellclient, das Modellrouting, die Provider-Auswahl und die Verbrauchsmessung. Sie verwendet **keine private Owner-Memory, keine produktiven Tools und keine fiktiven Antworten**. Alle externen Integrationen sind lesend. Der Dienst liegt in `main` (`services/enterprise`), baut auf `@workspace/lukas-core` auf und wird als eigener Railway-Dienst mit eigener Datenbank betrieben. Status: Evaluation, kein fertiges Produkt (eine Organisation pro Installation, höchstens 11 aktive Konten, Anmeldung per persönlichem Schlüssel oder über Microsoft Entra ID, 40 Aufträge pro Tag).
 
 ## Rollen
 - **Geschäftsführung**: alle Konten, Wissen, Plugins, Modelle und das gesamte Audit.
@@ -21,6 +21,26 @@ Node 22+, eigene leere PostgreSQL-Datenbank. Niemals die produktive L.U.K.A.S.-D
 - ClickUp: `ENTERPRISE_CLICKUP_TOKEN`, `ENTERPRISE_CLICKUP_LIST_IDS` (Komma-getrennt).
 - Fathom: `ENTERPRISE_FATHOM_KEY`, `ENTERPRISE_FATHOM_MEETING_IDS` (Komma-getrennt, nur explizit freigegebene Aufzeichnungen).
 
+### Anmeldung über Microsoft Entra ID (optional)
+Ist Entra konfiguriert, gibt es keine Schlüsselanmeldung mehr. Wer sich anmeldet, braucht ein aktives Konto, dem seine Entra-Objekt-ID zugeordnet ist; der Mandant muss passen. Ablauf: OpenID Connect, Authorization Code mit PKCE, Nonce und einmaligem Zustand. Die Sitzung liegt als Hash in der Datenbank, im Browser als `__Host-`-Cookie (HttpOnly, Secure, SameSite=Strict, 12 Stunden). Schreibende Anfragen brauchen zusätzlich den Kopf `x-lukas-request`. Deaktivieren beendet die Sitzung sofort.
+- App-Registrierung in Entra: Web-Plattform, Umleitungs-URI `https://<dein-host>/oidc/callback`, ein Client-Geheimnis.
+- `ENTERPRISE_ENTRA_TENANT` (Verzeichnis-ID), `ENTERPRISE_ENTRA_CLIENT` (Anwendungs-ID), `ENTERPRISE_ENTRA_SECRET`, `ENTERPRISE_ENTRA_OWNER` (Objekt-ID der Geschäftsführung), `ENTERPRISE_URL` (https-Ursprung ohne Pfad). Fehlt eins davon, startet der Dienst nicht.
+- Neue Konten legt die Geschäftsführung mit der Entra-Objekt-ID an (Entra → Benutzer → Übersicht). Es wird kein Schlüssel ausgegeben. Der 48-Stunden-Testzugang und `ENTERPRISE_TRIAL_SHA256` gibt es nur mit Schlüsselanmeldung.
+- Wird Entra wieder abgeschaltet, gilt der Bootstrap-Schlüssel, und alle Entra-Sitzungen werden beim Start verworfen.
+
+### Freigaben (Schreibaktionen)
+
+Der Projekt-Agent kann eine neue ClickUp-Aufgabe nur **vorschlagen** (`propose_clickup_task`, höchstens ein Vorschlag pro Auftrag, nur in Listen aus `ENTERPRISE_CLICKUP_LIST_IDS`). Der Vorschlag erscheint unter *Freigaben*; ausgeführt wird er erst, wenn die Person, die ihn veranlasst hat, ihn bestätigt. Die Geschäftsführung kann ablehnen, aber nicht für andere ausführen. Vor der Ausführung werden Rechte und Liste erneut geprüft.
+
+Die Ausführung läuft über das Aktionsbuch aus dem gemeinsamen Kern (`lib/lukas-core/src/agent/aktionsbuch.ts`), dasselbe wie im Einzelbetrieb: erst reservieren, dann ausführen, dann abschließen (`erfolgreich`, `fehlgeschlagen`, `unklar`). Bricht die Verbindung nach dem Absenden ab oder antwortet ClickUp mit 5xx, gilt die Aktion als `unklar`; dieselbe Aufgabe bleibt gesperrt, bis die Geschäftsführung sie nach Prüfung in ClickUp als geklärt markiert. Ist das Aktionsbuch nicht erreichbar, wird nichts ausgeführt. Reservierungen eines abgebrochenen Prozesses werden beim Start zu `unklar`. Jeder Schritt steht im Audit (`action_proposed`, `action_run`, `action_rejected`, `action_resolved`). Geprüft in `actions.test.mjs` und `sso-server.test.mjs`.
+
+### Sicherung
+`services/enterprise/backup.mjs` ist ein Betreiberwerkzeug, das der Webserver nie lädt. Es erstellt einen `pg_dump`, verschlüsselt ihn mit AES-256-GCM (Datenbank und Sicherungs-ID sind gebunden) und führt einen Katalog mit Größe und SHA-256.
+- Umgebung: `DATABASE_URL`, `ENTERPRISE_ISOLATED_DB=true`, `ENTERPRISE_BACKUP_DIR` (absolut, `chmod 700`), `ENTERPRISE_BACKUP_KEY` (32 Byte hex, nicht der Plugin-Schlüssel, getrennt von den Sicherungen aufbewahren), optional `ENTERPRISE_BACKUP_KEEP` (Standard 14). `pg_dump`/`pg_restore` in genau der Hauptversion des Servers; ein anderes Verzeichnis gibt `ENTERPRISE_PG_BIN` an (z. B. `/usr/lib/postgresql/16/bin`).
+- `create` legt eine Sicherung an, `verify <id>` entschlüsselt und prüft sie mit `pg_restore --list`, `drill <id>` spielt sie in eine Wegwerf-Datenbank zurück und zählt Konten, Dokumente und Audit, `list` zeigt den Katalog.
+- Täglich zum Beispiel per cron: `15 3 * * * node services/enterprise/backup.mjs create`, wöchentlich `drill` auf die neueste ID. Die Geschäftsführung sieht unter Mission Control, wann zuletzt gesichert, geprüft und zurückgespielt wurde; älter als 26 Stunden wird rot.
+- Ohne Schlüssel ist keine Sicherung lesbar. Wer den Schlüssel verliert, verliert die Sicherungen.
+
 Start: `npm ci --include=dev`, `node services/enterprise/build.mjs`, `npm run db:deploy`, `node services/enterprise/server.mjs`. Railway verwendet den separaten Dockerfile. Mac mini: dieselben Befehle mit eigenem PostgreSQL, optional lokalem OpenAI-kompatiblen Modellserver und `launchd` für den Prozess. TLS über Reverse-Proxy bzw. privaten VPN-Zugang, Backups, Firewall und Neustarttests gehören zur Übergabe. On-prem-Modellpfade müssen explizit in die Allowlist; kein stiller Provider-Fallback.
 
 ## Testablauf
@@ -29,7 +49,7 @@ Owner anmelden; persönliche Mitarbeiterkonten anlegen; Wissensrechte und Agente
 Obsidian: manuell im Web importieren oder `ENTERPRISE_URL=... ENTERPRISE_OWNER_TOKEN=... node services/enterprise/import-vault.mjs /pfad/zum/vault`. Importiert echte Markdown-Dateien als getrennte Quellen, standardmäßig nur für Owner. Kein automatischer Löschabgleich.
 
 ## Grenzen
-Evaluation, kein produktionsreifes IAM: persönliche zufällige Schlüssel statt SSO, 48 Stunden ab erster Anmeldung oder 14 Tage ab Anlage, höchstens 11 aktive Konten, eine Organisation, eine explizit freigegebene Mailbox je Nutzer, keine Schreibaktionen, begrenzte Quellenabfragen und Modellrunden. Skills werden als persönliche Textanweisungen installiert. API-Zugänge und Slack-Installation sind notwendige Voraussetzungen für echte externe Integrationstests. Mac-Dauerbetrieb muss auf der Zielhardware getestet werden. Kein Zugriff auf produktive Konten oder private Erinnerungen. Der Gesamtverbrauch pro Aufgabe wird anhand der Provider-Nutzung erfasst, unbekannte Usage bleibt null. Dokumentänderungen verwerfen davon abhängige Kontexte. Rechteentzug betrifft den jeweiligen Benutzer.
+Evaluation, kein vollständiges IAM: persönliche zufällige Schlüssel oder Entra-Anmeldung ohne Gruppenabgleich (Konten werden einzeln zugeordnet), 48 Stunden ab erster Anmeldung oder 14 Tage ab Anlage, höchstens 11 aktive Konten, eine Organisation, eine explizit freigegebene Mailbox je Nutzer, als einzige Schreibaktion das Anlegen einer ClickUp-Aufgabe nach Freigabe (siehe Freigaben), begrenzte Quellenabfragen und Modellrunden. Skills werden als persönliche Textanweisungen installiert. API-Zugänge und Slack-Installation sind notwendige Voraussetzungen für echte externe Integrationstests. Mac-Dauerbetrieb muss auf der Zielhardware getestet werden. Kein Zugriff auf produktive Konten oder private Erinnerungen. Der Gesamtverbrauch pro Aufgabe wird anhand der Provider-Nutzung erfasst, unbekannte Usage bleibt null. Dokumentänderungen verwerfen davon abhängige Kontexte. Rechteentzug betrifft den jeweiligen Benutzer.
 
 ## Gruppen, Skills und Integrationen
 
@@ -37,7 +57,7 @@ Der Webclient und Slack verwenden dieselben Freigaben. Unter Agenten einen Agent
 
 Der Agent Builder erstellt persönliche Arbeitsprofile für vorhandene Agenten. Im Installer eine SKILL.md auswählen oder Anweisungen einfügen, Zielagent und Inhalt prüfen und installieren. Die Aktivierung erfolgt gesondert. Ein aktives Profil pro Agent. Keine Skripte, Dateianhänge oder automatischen zusätzlichen Rechte. Die Anweisungen erreichen den gewählten Modellanbieter.
 
-Für OAuth-pflichtige Postfächer ist ein separater OAuth-Adapter erforderlich. Bei IMAP ein persönliches freigegebenes Testpostfach mit App-Passwort und IMAP über TLS (993) verwenden. Weitere zulässige Server nur durch den Betreiber in ENTERPRISE_MAIL_HOSTS freigeben. Die Mailansicht liest höchstens acht Treffer aus INBOX. Für ClickUp und Fathom werden die freigegebenen IDs geprüft, jeweils nur die erste Ergebnisseite. Kein Versand und keine Änderungen durch den Agenten. Die UI speichert persönliche Verbindungen mit AES-256-GCM. ENTERPRISE_PLUGIN_KEY muss ein separater zufälliger 32-Byte-Schlüssel in Hex sein und darf bei der Rotation der Anmeldeschlüssel nicht ersetzt werden. Vor Schlüsselverlust die Verbindungen neu einrichten. Betreiberkonfiguration aus der Umgebung ist nur für den Owner verfügbar.
+Für OAuth-pflichtige Postfächer ist ein separater OAuth-Adapter erforderlich. Bei IMAP ein persönliches freigegebenes Testpostfach mit App-Passwort und IMAP über TLS (993) verwenden. Weitere zulässige Server nur durch den Betreiber in ENTERPRISE_MAIL_HOSTS freigeben. Die Mailansicht liest höchstens acht Treffer aus INBOX. Für ClickUp und Fathom werden die freigegebenen IDs geprüft, jeweils nur die erste Ergebnisseite. Kein Versand und keine Änderungen durch den Agenten; einzige Ausnahme ist die freigegebene ClickUp-Aufgabe (siehe Freigaben). Die UI speichert persönliche Verbindungen mit AES-256-GCM. ENTERPRISE_PLUGIN_KEY muss ein separater zufälliger 32-Byte-Schlüssel in Hex sein und darf bei der Rotation der Anmeldeschlüssel nicht ersetzt werden. Vor Schlüsselverlust die Verbindungen neu einrichten. Betreiberkonfiguration aus der Umgebung ist nur für den Owner verfügbar.
 
 ### Slack
 

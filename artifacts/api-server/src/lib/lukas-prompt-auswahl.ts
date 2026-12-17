@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { LUKAS_SOUL } from "./lukas-soul";
 import { istAntwortEntwurf, ANTWORT_ENTWURF_REGEL } from "./aufgaben-bedarf";
 

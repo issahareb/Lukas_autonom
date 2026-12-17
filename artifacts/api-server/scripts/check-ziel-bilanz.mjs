@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Zielbilanz: Aufwand je Ziel ist gemessen, der Nutzen eine Angabe — und beides
  * kommt bei Lukas an (Werkzeugantwort und Autonomie-Briefing).

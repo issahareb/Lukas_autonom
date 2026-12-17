@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 // Run through the candidate HTTP stack on loopback. No customer accounts,
 // connector credentials, documents or public schema in the fixture.
 import { fork } from "node:child_process";

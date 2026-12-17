@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 # Pulls prebuilt SWE-bench eval images and tags them under both names the
 # Claw-SWE-Bench workspace and the official harness look for.
 #   bash bilder.sh instances.txt            pull every instance in the file

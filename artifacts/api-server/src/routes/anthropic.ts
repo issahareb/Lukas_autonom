@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { FailedAttempts, runToolBatch, validateToolCall } from "../lib/tool-batch";
 import { unbelegteErfolge, pruefeEndantwort, korrekturHinweis, waehleEndantwort, type WerkzeugAusgang } from "../lib/erfolgsbeleg";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
@@ -579,7 +581,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
           });
           await finishWorkStep(toolCall, toolResult);
           ausgaenge.push({ name: toolCall.name, ergebnis: String(toolResult) });
-          message = { role: "tool", tool_call_id: toolCall.id, content: toolResult };
+          message = { role: "tool", tool_call_id: toolCall.id, content: checked.hinweis ? `${toolResult}\n\n${checked.hinweis}` : toolResult };
           // Ausgang merken — siehe lib/lernen.ts. Kein Modellaufruf, keine
           // Deutung, nur was passiert ist.
           void merkeErfahrung({

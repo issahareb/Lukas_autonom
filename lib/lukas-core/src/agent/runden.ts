@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { LukasModelResult } from "../modell/model-client";
 import { mitFortsetzung } from "../modell/fortsetzung";
 import type { Arbeitsschleife } from "./arbeitsschleife";

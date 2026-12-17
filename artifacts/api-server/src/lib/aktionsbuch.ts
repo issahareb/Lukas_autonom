@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Aktionsbuch: jede Aktion mit Aussenwirkung wird vorher reserviert und
  * nachher abgeschlossen.
@@ -24,12 +26,13 @@
  * Reservierung koennte ein Absturz eine Aktion hinterlassen, von der niemand
  * weiss.
  */
-import { istMisserfolg } from "./werkzeug-ergebnis";
 import { randomUUID } from "node:crypto";
 import { db, pool, aktionenTable } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { fingerabdruck } from "./versandsperre";
+import { mitAktionsbuch as mitBuch, type Buch } from "@workspace/lukas-core/agent/aktionsbuch";
 import { logger } from "./logger";
+// Die Regeln stehen im gemeinsamen Kern; hier nur das Buch in lukas_aktionen.
+export { stabil, wirkungUnklar, type Buch } from "@workspace/lukas-core/agent/aktionsbuch";
 
 /** Werkzeuge, deren Wirkung ausserhalb von Lukas' eigener Datenbank landet. */
 const MIT_AUSSENWIRKUNG = new Set(["ruf_an", "telefon_hinweis", "browser_do", "execute_on_host", "mcp_call"]);
@@ -39,28 +42,6 @@ export function brauchtAktionsbuch(werkzeug: string): boolean {
 
 /** Pro Prozessstart neu: offene Reservierungen frueherer Prozesse sind unklar. */
 export const PROZESS = randomUUID();
-
-/** Schluessel unabhaengig von der Reihenfolge der Argumente. */
-export function stabil(wert: unknown): string {
-  if (Array.isArray(wert)) return `[${wert.map(stabil).join(",")}]`;
-  if (wert && typeof wert === "object") {
-    return `{${Object.keys(wert as object).sort().map(k => `${JSON.stringify(k)}:${stabil((wert as Record<string, unknown>)[k])}`).join(",")}}`;
-  }
-  return JSON.stringify(wert ?? null);
-}
-
-/** Fehler, bei denen die Aktion beim Gegenueber trotzdem angekommen sein kann. */
-export function wirkungUnklar(err: unknown): boolean {
-  const e = err as { name?: string; code?: string; message?: string } | null;
-  const text = `${e?.name ?? ""} ${e?.code ?? ""} ${e?.message ?? String(err)}`;
-  return /AbortError|TimeoutError|ETIMEDOUT|ECONNRESET|EPIPE|socket hang up|fetch failed|network|timed? ?out|Zeitlimit/i.test(text);
-}
-
-export type Buch = {
-  offeneUnklare(werkzeug: string, fp: string): Promise<{ id: number }[]>;
-  reserviere(werkzeug: string, fp: string, unterhaltung: number | undefined): Promise<number | null>;
-  schliesse(id: number, status: "erfolgreich" | "fehlgeschlagen" | "unklar", ergebnis: string): Promise<void>;
-};
 
 const sqlBuch: Buch = {
   async offeneUnklare(werkzeug, fp) {
@@ -103,34 +84,7 @@ export async function mitAktionsbuch(
   werkzeug: string, input: Record<string, unknown>, unterhaltung: number | undefined,
   arbeit: () => Promise<string>, buch: Buch = sqlBuch,
 ): Promise<string> {
-  const fp = fingerabdruck(werkzeug, stabil(input));
-  let id: number;
-  try {
-    if ((await buch.offeneUnklare(werkzeug, fp)).length) {
-      return `NICHT AUSGEFUEHRT: Ein frueherer Versuch genau dieser Aktion (${werkzeug}) hat keinen Abschluss — ob er beim Gegenueber angekommen ist, ist unklar. ` +
-        "Nicht wiederholen und keinen Umweg suchen. Sag {{BETREIBER}}, dass er den Stand pruefen und die Aktion im Dashboard unter Aktionen als geklaert markieren muss.";
-    }
-    const reserved = await buch.reserviere(werkzeug, fp, unterhaltung);
-    if (reserved === null)
-      return "NICHT AUSGEFUEHRT: Identische Aktion läuft bereits oder ihr Ergebnis ist unklar. Stand prüfen und nicht erneut ausführen.";
-    id = reserved;
-  } catch (err) {
-    logger.error({ err, werkzeug }, "Aktionsbuch nicht erreichbar; Aktion mit Aussenwirkung wird nicht ausgefuehrt");
-    return `NICHT AUSGEFUEHRT: Das Aktionsbuch ist gerade nicht erreichbar, deshalb laeuft "${werkzeug}" nicht (sonst koennte die Aktion unbemerkt doppelt passieren). Sag das ehrlich.`;
-  }
-  try {
-    const ergebnis = await arbeit();
-    let uncertain = false;
-    try { uncertain = ["uncertain", "unklar"].includes(JSON.parse(ergebnis)?.status); }
-    catch { /* Legacy text result. */ }
-    const status = uncertain ? "unklar" : istMisserfolg(ergebnis) ? "fehlgeschlagen" : "erfolgreich";
-    await buch.schliesse(id, status, ergebnis).catch(() => logger.warn({ id }, "Aktionsbuch: Abschluss nicht gespeichert"));
-    return ergebnis;
-  } catch (err) {
-    const status = wirkungUnklar(err) ? "unklar" : "fehlgeschlagen";
-    await buch.schliesse(id, status, err instanceof Error ? err.message : String(err)).catch(() => {});
-    throw err;
-  }
+  return mitBuch(werkzeug, input, unterhaltung, arbeit, buch, { log: logger });
 }
 
 /** Beim Start: was ein frueherer Prozess offen gelassen hat, ist unklar — und Betreiber erfaehrt es. */

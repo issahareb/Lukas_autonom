@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """Count unresolved inputs without exposing filenames, prompts or file contents."""
 import argparse
 from collections import Counter

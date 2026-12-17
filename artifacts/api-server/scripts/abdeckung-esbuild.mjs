@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Huelle um esbuild, eingesetzt von abdeckung-preload.mjs. Die Pruefungen
  * buendeln den Servercode mit esbuild in Wegwerfdateien und loeschen sie am

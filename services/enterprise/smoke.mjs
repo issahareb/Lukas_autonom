@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 // Startup verification uses no customer documents, identities or chat history.
 // Probe each explicitly requested model at most once per check identifier.
 import pg from "pg";

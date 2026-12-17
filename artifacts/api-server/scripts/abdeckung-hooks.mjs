@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 // Loader-Hook fuer die Abdeckungsmessung, siehe abdeckung-preload.mjs.
 const HUELLE = new URL("./abdeckung-esbuild.mjs", import.meta.url).href;
 

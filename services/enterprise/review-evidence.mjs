@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 // Keep evidence as data. Bound each source and mark all omissions explicitly.
 function excerpt(text, limit) {
   const end = Math.min(text.length, limit);

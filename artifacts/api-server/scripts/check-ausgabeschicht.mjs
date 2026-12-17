@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Prueft die Stelle, an der Lukas' Antworten verschwunden sind, und dass die
  * reine Ausgabeschicht den privaten Vollkontext nicht ein zweites Mal sendet.

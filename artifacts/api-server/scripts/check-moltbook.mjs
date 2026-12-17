@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Prueft den Teil von Lukas, der ohne Rueckfrage OEFFENTLICH handelt — und
  * dabei fremden Text ins Langzeitgedaechtnis schreibt.

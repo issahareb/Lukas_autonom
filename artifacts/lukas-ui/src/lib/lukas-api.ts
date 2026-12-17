@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Kleiner gemeinsamer Abrufhelfer fuer die privaten Endpunkte. Der Token
  * liegt dort, wo AuthGate ihn ablegt.

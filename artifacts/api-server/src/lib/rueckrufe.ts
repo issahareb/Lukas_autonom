@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Durable user-requested calls. No model runs in the scheduler. */
 import { notstoppAktiv } from "./notstopp-zustand";
 import { randomUUID } from "node:crypto";

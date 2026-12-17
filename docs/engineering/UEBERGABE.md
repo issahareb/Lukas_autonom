@@ -1,6 +1,6 @@
 # L.U.K.A.S. – technische Übergabe vom 16.12.2026
 
-**Stand für die nächste Sitzung** · Nur auf `claude/youthful-feynman-1wpewc` arbeiten. Vor Änderungen `git status -sb` und `git log -8 --oneline` prüfen. Start war der saubere, mit origin identische Commit `76a70b793edc8ee000bdee467a5a5bdd1013f88b`. Keine bezahlten Modellaufrufe, Deployments, Änderungen an Zugängen, Merges oder destruktiven Aktionen ohne separate Freigabe. SWE bleibt zurückgestellt.
+**Hinweis 17.12.2026:** Grundlage ist jetzt `main`, nicht mehr ein Sitzungsbranch. Regeln und offene Linien: [BRANCHES.md](BRANCHES.md). Der folgende Text ist der Stand vom 16.12.2026.
 
 ## Dateiwerkzeuge und gemeinsame Eingabeprüfung am 16.12.2026
 

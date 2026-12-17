@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Moltbook-Client — das soziale Netzwerk der KI-Agenten (moltbook.com).
  *

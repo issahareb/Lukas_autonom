@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 type Identitaeten = (text: string) => { id: string; titel: string; aliases: string[] }[];
 
 // Generic instructions are not search terms. Personal names remain useful

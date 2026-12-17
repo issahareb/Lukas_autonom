@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Current SIP sessions, separate from the last status persisted by a webhook. */
 const sessions = new Map<string, string>();
 export function merkeTelefonSitzung(sessionId: string, kontextId: string) {

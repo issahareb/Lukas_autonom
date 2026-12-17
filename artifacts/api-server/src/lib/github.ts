@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Schmaler GitHub-Zugang. Liegt bewusst eigenstaendig, damit sowohl Lukas'
  * Tools als auch die Vorschlags-Verwaltung ihn nutzen koennen, ohne sich
@@ -106,7 +108,7 @@ export function selfBranch(): string | null {
  * Der Hintergrund, warum das ueberhaupt noetig ist: GitHubs Contents-API und
  * Code-Search-API lesen ohne "ref" IMMER den Default-Branch. Der
  * Default-Branch von Lukas_autonom ist ein alter Replit-Ausgangsstand ohne
- * README, docs/, vps/ — der gesamte tatsaechliche Code lebt auf einem
+ * README und docs/ — der gesamte tatsaechliche Code lebt auf einem
  * Feature-Branch. Ohne diese Funktion liest github_read_path also nicht
  * "Lukas' eigenen Code", sondern ein Fossil, das mit dem laufenden System
  * nichts mehr zu tun hat. Genau das ist am 10.08. passiert: eine Suche nach

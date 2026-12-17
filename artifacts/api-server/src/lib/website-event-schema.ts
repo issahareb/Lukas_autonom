@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { z } from 'zod';
 const key=z.string().max(160).regex(/^[a-zA-Z0-9_-]*$/);
 const number=z.number().finite().min(0).max(10000000);

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Mehrere Instanzen gegen ein echtes PostgreSQL (OPS-01/OPS-02):
  *   - zwei unabhaengige Modulinstanzen (= zwei Prozesse) teilen eine Datenbank
@@ -36,6 +38,8 @@ try {
   // Zwei Importe mit verschiedenem Suffix = zwei getrennte Modulzustaende, wie zwei Prozesse.
   a = await import(out + "?instanz=a");
   b = await import(out + "?instanz=b");
+  // DROP ... WITH (FORCE) beim Aufraeumen darf ruhende Verbindungen nicht zum Absturz machen.
+  a.pool.on("error", () => {}); b.pool.on("error", () => {});
   assert.notEqual(a.INSTANZ_ID, b.INSTANZ_ID);
 
   const empfaenger = (m) => ({ notstopp: () => m.ladeNotstopp(), stopp: (id) => m.stopConversationWork(id) });

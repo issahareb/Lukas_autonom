@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """Vertragstests mit isolierten Eingabedateien, ohne Benchmark-Aufrufe."""
 import json
 from pathlib import Path

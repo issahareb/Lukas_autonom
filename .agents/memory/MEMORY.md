@@ -1,1 +1,0 @@
-- [Lukas System Architecture](lukas-system.md) — Full-stack autonomous AI agent in pnpm monorepo; Express API + React Vite frontend + PostgreSQL

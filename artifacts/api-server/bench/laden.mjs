@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Module aus dem echten Quelltext laden — Attrappen nur dort, wo es sonst
  * Geld kostet oder ein Netz braucht.

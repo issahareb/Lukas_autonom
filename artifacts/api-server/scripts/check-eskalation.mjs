@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Betriebseinstellungen: Herzschlag/Ruhetakt-Grenzen (lib/betrieb.ts) und die
  * optionale Premium-Eskalation (lib/lukas-core/src/modell/eskalation.ts).
@@ -17,7 +19,7 @@ const dir = mkdtempSync(join(process.cwd(), ".eskalation-check-"));
 const eintrag = join(dir, "eintrag.ts");
 writeFileSync(eintrag, `
 export * from "${process.cwd()}/../../lib/lukas-core/src/modell/eskalation";
-export { bereinigeBetrieb, HERZSCHLAG_STANDARD } from "${process.cwd()}/src/lib/betrieb";
+export { bereinigeBetrieb, setzeBetrieb, HERZSCHLAG_STANDARD } from "${process.cwd()}/src/lib/betrieb";
 `);
 await build({
   entryPoints: [eintrag], outfile: join(dir, "b.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent",
@@ -64,8 +66,31 @@ ok(/Eskalation/.test(e?.reason ?? "") && e?.profile === "general", "Grund ist be
 ok(m.eskalierteRoute(route, { weiterHinweise: 1 })?.model === "gpt-6.3-astra", "Unfertige Antwort: Wechsel");
 ok(m.eskalierteRoute(route, { runde: 25 })?.model === "gpt-6.3-astra", "Lange Arbeit (25 Runden): Wechsel");
 ok(m.eskalierteRoute({ ...route, model: "gpt-6.3-astra" }, schwer) === null, "Schon Premium: kein Wechsel");
-const fremd = m.eskalierteRoute({ provider: "local", model: "llama-4", profile: "code", reason: "t" }, schwer);
-ok(fremd?.provider === "openai", "Anbieter ohne Kandidat: weicht auf einen verbundenen aus");
+const lokal = { provider: "local", model: "llama-4", profile: "code", reason: "t" };
+ok(m.eskalierteRoute(lokal, schwer) === null, "Anbieter ohne Kandidat: kein Wechsel zu einem anderen Anbieter (Standard)");
+m.setzeAnbieterWechselErlaubt("true");
+ok(m.anbieterWechselIstErlaubt() === false, "Anbieterwechsel nur mit echtem true");
+m.setzeAnbieterWechselErlaubt(true);
+const fremd = m.eskalierteRoute(lokal, schwer);
+ok(fremd?.provider === "openai", "Mit erlaubtem Anbieterwechsel: weicht auf einen verbundenen aus");
+ok(m.eskalierteRoute(route, schwer)?.provider === "openai", "Eigener Anbieter hat Kandidat: bleibt auch mit Erlaubnis dort");
+m.setzeAnbieterWechselErlaubt(false);
+
+// --- Protokoll ---
+const prot = m.modellWechselProtokoll();
+ok(prot.length >= 2, "Jeder Wechsel steht im Protokoll");
+ok(prot[0].von === "openai:gpt-6.3-terra" && prot[1].von === "local:llama-4", "Neuester zuerst");
+ok(prot[1].nach === "openai:gpt-6.3-astra" && prot[1].anbieterGewechselt === true, "Anbieterwechsel markiert");
+ok(prot.some((w) => w.von === "openai:gpt-6.3-terra" && w.anbieterGewechselt === false), "Wechsel beim selben Anbieter ohne Markierung");
+m.leereModellWechselProtokoll();
+let gemeldet = 0;
+m.beiModellWechsel(() => { gemeldet++; });
+m.eskalierteRoute(route, schwer); m.eskalierteRoute(route, { fehlrunden: 3 }); m.eskalierteRoute(route, { runde: 30 });
+ok(m.modellWechselProtokoll().length === 1 && gemeldet === 1, "Dieselbe Eskalation in Folgerunden zaehlt einmal");
+m.beiModellWechsel(() => { throw new Error("kaputt"); });
+m.leereModellWechselProtokoll();
+ok(m.eskalierteRoute(route, schwer)?.model === "gpt-6.3-astra", "Fehler beim Melden haelt den Wechsel nicht auf");
+m.beiModellWechsel(null);
 m.setzePremiumKandidaten({});
 ok(m.eskalierteRoute(route, schwer) === null, "Kein Kandidat bekannt: kein Wechsel");
 m.setzeEskalationErlaubt(false);
@@ -73,13 +98,19 @@ m.setzeEskalationErlaubt(false);
 // --- Betrieb bereinigen ---
 const b = m.bereinigeBetrieb({});
 ok(b.herzschlagMin === m.HERZSCHLAG_STANDARD && b.premiumErlaubt === false, "Leer: Standard-Herzschlag, Premium aus");
+ok(b.anbieterWechselErlaubt === false, "Leer: Anbieterwechsel aus");
+ok(m.bereinigeBetrieb({ anbieterWechselErlaubt: "ja" }).anbieterWechselErlaubt === false, "anbieterWechselErlaubt nur als echtes boolean");
+m.setzeBetrieb({ premiumErlaubt: true, anbieterWechselErlaubt: true });
+ok(m.anbieterWechselIstErlaubt() === true && m.eskalationErlaubt() === true, "setzeBetrieb schaltet beide Freigaben im Kern");
+m.setzeBetrieb({});
+ok(m.anbieterWechselIstErlaubt() === false, "setzeBetrieb ohne Angabe: Anbieterwechsel wieder aus");
 ok(m.bereinigeBetrieb({ herzschlagMin: 1 }).herzschlagMin === 10, "Herzschlag unter 10 min wird auf 10 angehoben");
 ok(m.bereinigeBetrieb({ herzschlagMin: 99999 }).herzschlagMin === 1440, "Herzschlag hoechstens 24 h");
 ok(m.bereinigeBetrieb({ herzschlagMin: 0 }).herzschlagMin === 0, "Herzschlag 0 = aus bleibt erhalten");
 ok(m.bereinigeBetrieb({ herzschlagMin: 120, ruhetaktMin: 30 }).ruhetaktMin === 120, "Ruhetakt nie kuerzer als der Herzschlag");
 ok(m.bereinigeBetrieb({ herzschlagMin: 120, ruhetaktMin: 0 }).ruhetaktMin === 0, "Ruhetakt 0 = nur bei Anlass");
 ok(m.bereinigeBetrieb({ premiumErlaubt: "ja" }).premiumErlaubt === false, "premiumErlaubt nur als echtes boolean");
-ok(m.bereinigeBetrieb({ herzschlagMin: 60 }, { herzschlagMin: 30, ruhetaktMin: 300, premiumErlaubt: true }).premiumErlaubt === true, "Teilaenderung behaelt die uebrigen Werte");
+ok(m.bereinigeBetrieb({ herzschlagMin: 60 }, { herzschlagMin: 30, ruhetaktMin: 300, premiumErlaubt: true, anbieterWechselErlaubt: false }).premiumErlaubt === true, "Teilaenderung behaelt die uebrigen Werte");
 ok(!("fremd" in m.bereinigeBetrieb({ fremd: 1 })), "Unbekannte Felder fallen weg");
 
 console.log(`OK — Betrieb & Premium-Eskalation: ${n} Prüfungen`);

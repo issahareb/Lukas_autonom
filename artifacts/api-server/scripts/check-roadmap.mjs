@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Prueft die reinen Teile der Roadmap-Bausteine ohne Datenbank:
  *   - Zeitplan: naechster Lauf in der Zone des Auftrags, auch ueber die Zeitumstellung

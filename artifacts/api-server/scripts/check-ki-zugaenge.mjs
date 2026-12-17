@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * KI verbinden (lib/ki-zugaenge.ts): Platzhalter und vertauschte Schluessel
  * werden abgefangen, bevor irgendetwas gespeichert wird; gespeichert wird nur

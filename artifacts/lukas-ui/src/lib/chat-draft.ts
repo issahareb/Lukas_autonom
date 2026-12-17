@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 export type ChatHandoff = { id: string; content: string; mode: 'send' | 'draft'; conversationId?: number; attempted?: boolean };
 const HANDOFF = 'lukas_chat_handoff';
 let fallback: ChatHandoff | null = null;

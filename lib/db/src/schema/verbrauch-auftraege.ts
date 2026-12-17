@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 import { pgTable, text, timestamp, integer, jsonb, index } from "drizzle-orm/pg-core";
 
 export const verbrauchAuftraege = pgTable("lukas_verbrauch_auftraege", {

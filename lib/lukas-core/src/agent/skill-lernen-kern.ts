@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Reine Logik des Skill-Lernens (ohne Datenbank, ohne Modell) — damit die
  * Abnahme ohne Postgres laeuft. Erklaerung des Ganzen: skill-lernen.ts.
