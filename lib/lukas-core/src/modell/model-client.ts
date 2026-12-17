@@ -11,11 +11,12 @@ import { verbrauchSchreiben, type VerbrauchsQuelle } from "../verbrauch/quelle";
 import { passeKontextAn, wechselndenTeilHinterVerlauf } from "./context-window";
 import type { KontextEinstellung } from "./kontext-stufe";
 import type { ModelRoute } from "./model-router";
-import { fallbackRoutes, localBaseUrl, providerAvailable } from "./model-router";
+import { fallbackRoutes, localApiKey, localBaseUrl, providerAvailable } from "./model-router";
 import { verdichteWerkzeugErgebnisse } from "./verdichten";
 import { CACHE_TRENNER, ohneTrenner, systemBloecke } from "./cache-marke";
 import { reserveModelAttempt } from "../verbrauch/reservierung";
 import { tagesbudgetHaken } from "../haken";
+import { leseAnthropicStrom, leseChatStrom, sicher, type OnDelta } from "./strom";
 
 export type LukasToolCall = {
   id: string;
@@ -80,6 +81,11 @@ type CallInput = {
    * weniger Kuerzung alter Werkzeugausgaben. Ohne Angabe Stufe 0.
    */
   kontext?: Pick<KontextEinstellung, "faktor" | "geschont" | "abZeichen">;
+  /**
+   * Token fuer Token mitlesen (Chat): Antworttext und, wo der Anbieter ihn
+   * liefert, der Denkweg. Ohne onDelta bleibt es beim Einzelaufruf (strom.ts).
+   */
+  onDelta?: OnDelta;
 };
 
 function modelRequestSignal(input: CallInput, timeoutMs: number): AbortSignal {
@@ -564,10 +570,13 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     apiKey: input.providerKey, baseURL: "https://api.openai.com/v1", maxRetries: 0,
     fetch: (url, init) => fetch(url, { ...init, redirect: "error" }),
   }) : openai;
-  const response: any = await client.responses.create(request, {
+  const optionen = {
     signal: input.signal,
     ...(process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
-  });
+  };
+  const response: any = input.onDelta
+    ? await openaiStrom(client, request, optionen, input)
+    : await client.responses.create(request, optionen);
   merkeProviderBeleg({ responseId: response.id, gemeldetesModell: response.model });
   const toolCalls: LukasToolCall[] = [];
   for (const item of response.output ?? []) {
@@ -617,6 +626,54 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     route: input.route,
     usage: verbraucht,
   };
+}
+
+/*
+ * Responses-API mit stream:true. Mit Denkstufe wird die Zusammenfassung des
+ * Denkwegs angefordert (summary "auto"); verlangt OpenAI dafuer eine
+ * verifizierte Organisation, geht es ohne weiter. Scheitert der Stream, bevor
+ * etwas angekommen ist (z. B. ein Proxy ohne Streaming), folgt einmal der
+ * normale Einzelaufruf.
+ */
+let ohneDenkZusammenfassung = false;
+async function openaiStrom(client: any, request: any, optionen: any, input: CallInput): Promise<any> {
+  const melde = sicher(input.onDelta);
+  const mitZusammenfassung = Boolean(request.reasoning) && !ohneDenkZusammenfassung;
+  const anfrage = { ...request, stream: true, ...(mitZusammenfassung ? { reasoning: { ...request.reasoning, summary: "auto" } } : {}) };
+  let begonnen = false;
+  try {
+    const strom: any = await client.responses.create(anfrage, optionen);
+    let fertig: any;
+    for await (const e of strom) {
+      begonnen = true;
+      if (e.type === "response.output_text.delta") melde({ art: "text", text: String(e.delta ?? "") });
+      else if (e.type === "response.reasoning_summary_text.delta") melde({ art: "denken", text: String(e.delta ?? "") });
+      else if (e.type === "response.reasoning_summary_part.done") melde({ art: "denken", text: "\n\n" });
+      else if (e.type === "response.completed" || e.type === "response.incomplete" || e.type === "response.failed") fertig = e.response;
+      else if (e.type === "error") throw new Error(String(e.message ?? e.error?.message ?? "Stream-Fehler"));
+    }
+    if (!fertig) throw new Error("Stream ohne Abschluss");
+    if (fertig.status === "failed") throw new Error(String(fertig.error?.message ?? "Antwort fehlgeschlagen"));
+    if (fertig.output_text == null) {
+      fertig.output_text = (fertig.output ?? [])
+        .filter((o: any) => o?.type === "message")
+        .flatMap((o: any) => o.content ?? [])
+        .filter((c: any) => c?.type === "output_text")
+        .map((c: any) => String(c.text ?? ""))
+        .join("");
+    }
+    return fertig;
+  } catch (err) {
+    input.signal?.throwIfAborted();
+    if (begonnen) throw err;
+    const text = String((err as Error)?.message ?? "");
+    if (mitZusammenfassung && /summar|verif/i.test(text)) {
+      ohneDenkZusammenfassung = true;
+      return openaiStrom(client, request, optionen, input);
+    }
+    logger.warn({ err, model: request.model }, "Stream nicht moeglich — Einzelaufruf");
+    return client.responses.create(request, optionen);
+  }
 }
 
 async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
@@ -680,6 +737,7 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
     body.tools = tools;
     body.tool_choice = { type: "auto" };
   }
+  if (input.onDelta) body.stream = true;
 
   const response = await fetch("https://api.anthropic.com/v1/messages", {
     redirect: "error",
@@ -693,9 +751,10 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
     signal: modelRequestSignal(input, 180000),
   });
 
-  const raw = await response.text();
-  if (!response.ok) throw new Error(`Anthropic ${response.status}: ${raw.slice(0, 1000)}`);
-  const data = JSON.parse(raw) as any;
+  if (!response.ok) throw new Error(`Anthropic ${response.status}: ${(await response.text()).slice(0, 1000)}`);
+  const data = (input.onDelta
+    ? await leseAnthropicStrom(response.body, sicher(input.onDelta))
+    : JSON.parse(await response.text())) as any;
   merkeProviderBeleg({ responseId: typeof data.id === "string" ? data.id : undefined, gemeldetesModell: typeof data.model === "string" ? data.model : undefined });
   const verbraucht = merkeVerbrauch(input.route.model, data.usage, input.route.provider, input.quelle);
   const text: string[] = [];
@@ -741,13 +800,14 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   if (!base) throw new Error("LUKAS_LOCAL_BASE_URL ist nicht gesetzt");
 
   const url = `${base.replace(/\/+$/, "")}/chat/completions`;
-  const key = process.env.LUKAS_LOCAL_API_KEY?.trim();
+  const key = localApiKey();
 
   const body: any = {
     model: input.route.model,
     messages: input.messages.map(m => lokaleNachricht(m, input.route.model, base)),
     max_tokens: outputLimit(input),
-    stream: false,
+    stream: Boolean(input.onDelta),
+    ...(input.onDelta ? { stream_options: { include_usage: true } } : {}),
   };
   // OpenRouter nutzt reasoning.effort. Andere kompatible Server lehnen
   // unbekannte Felder teils ab und behalten deshalb ihren bisherigen Vertrag.
@@ -767,16 +827,21 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
     signal: modelRequestSignal(input, Number(process.env.LUKAS_LOCAL_TIMEOUT_MS ?? 300000)),
   });
 
-  const raw = await response.text();
-  if (!response.ok) {
-    throw new Error(`Lokales Modell ${response.status}: ${raw.slice(0, 500)}`);
-  }
-
+  // Manche Server kennen stream_options nicht: dann einmal ohne Stream.
+  if (input.onDelta && response.status === 400) return callLocal({ ...input, onDelta: undefined });
   let data: any;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    throw new Error(`Lokales Modell hat kein JSON geliefert: ${raw.slice(0, 300)}`);
+  if (input.onDelta && response.ok) {
+    data = chatStromAlsAntwort(await leseChatStrom(response.body, sicher(input.onDelta)));
+  } else {
+    const raw = await response.text();
+    if (!response.ok) {
+      throw new Error(`Lokales Modell ${response.status}: ${raw.slice(0, 500)}`);
+    }
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      throw new Error(`Lokales Modell hat kein JSON geliefert: ${raw.slice(0, 300)}`);
+    }
   }
 
   merkeProviderBeleg({ responseId: typeof data.id === "string" ? data.id : undefined, gemeldetesModell: typeof data.model === "string" ? data.model : undefined });
@@ -811,7 +876,8 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
     model: input.route.model,
     max_tokens: outputLimit(input),
     messages: input.messages,
-    stream: false,
+    stream: Boolean(input.onDelta),
+    ...(input.onDelta ? { stream_options: { include_usage: true } } : {}),
   };
   if (input.tools?.length) body.tools = input.tools;
 
@@ -826,9 +892,11 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
     signal: modelRequestSignal(input, 180000),
   });
 
-  const raw = await response.text();
-  if (!response.ok) throw new Error(`Gemini ${response.status}: ${raw.slice(0, 1000)}`);
-  const data = JSON.parse(raw) as any;
+  if (input.onDelta && response.status === 400) return callGoogle({ ...input, onDelta: undefined });
+  if (!response.ok) throw new Error(`Gemini ${response.status}: ${(await response.text()).slice(0, 1000)}`);
+  const data = (input.onDelta
+    ? chatStromAlsAntwort(await leseChatStrom(response.body, sicher(input.onDelta)))
+    : JSON.parse(await response.text())) as any;
   merkeProviderBeleg({ responseId: typeof data.id === "string" ? data.id : undefined, gemeldetesModell: typeof data.model === "string" ? data.model : undefined });
   const verbraucht = merkeVerbrauch(input.route.model, data.usage, input.route.provider, input.quelle);
   const choice = data.choices?.[0];
@@ -847,6 +915,21 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
     finishReason: String(choice?.finish_reason ?? "stop"),
     route: input.route,
     usage: verbraucht,
+  };
+}
+
+/** Gestreamtes chat/completions in die Form der Einzelantwort bringen. */
+function chatStromAlsAntwort(s: Awaited<ReturnType<typeof leseChatStrom>>): any {
+  return {
+    id: s.id, model: s.model, usage: s.usage,
+    choices: [{
+      finish_reason: s.finishReason,
+      message: {
+        content: s.content,
+        tool_calls: s.toolCalls.map((t) => ({ id: t.id, type: "function", function: { name: t.name, arguments: t.arguments } })),
+        ...(s.reasoningDetails ? { reasoning_details: s.reasoningDetails } : {}),
+      },
+    }],
   };
 }
 
@@ -870,9 +953,12 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   // Der Fehler des eigentlichen Modells zaehlt: scheitert danach nur der
   // Ersatz (etwa weil er nicht eingerichtet ist), verdeckt das sonst die Ursache.
   let primaryError: unknown;
+  let versuche = 0;
   for (const route of routes) {
     input.signal?.throwIfAborted();
     if (!input.providerKey && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
+    // Ein Ersatzmodell beginnt von vorn: angezeigter Teiltext wird verworfen.
+    if (versuche++ > 0) sicher(input.onDelta)({ art: "neu" });
     const prepared = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? hinten : clean };
     // Refusal must not trigger fallback. Each permitted fallback pays its own reservation.
     if (process.env.LUKAS_SPEND_ACCOUNT !== undefined) {

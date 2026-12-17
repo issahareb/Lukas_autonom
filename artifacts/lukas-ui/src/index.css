@@ -395,3 +395,16 @@
     .orb__bild { transform: none; }
   }
 }
+
+/* ---------- Morph-Knopf: Breite und Inhalt gleiten statt zu springen ---------- */
+.morph-knopf { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 18px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; transition: background-color .25s ease, color .25s ease, box-shadow .25s ease, opacity .2s ease; will-change: transform; }
+.morph-knopf--gross { height: 50px; padding: 0 26px; font-size: 15.5px; }
+.morph-knopf--haupt { background: var(--hd-ink, hsl(var(--primary))); color: var(--hd-paper, hsl(var(--primary-foreground))); box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 6px 18px -6px rgb(0 0 0 / .35); }
+.morph-knopf--haupt:hover:not(:disabled) { box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 10px 26px -8px rgb(0 0 0 / .4); }
+.morph-knopf--umriss { border: 1px solid var(--hd-line-strong, hsl(var(--border))); background: var(--hd-raised, transparent); color: inherit; }
+.morph-knopf--leise { background: transparent; color: var(--hd-muted, hsl(var(--muted-foreground))); }
+.morph-knopf--leise:hover:not(:disabled) { color: var(--hd-ink, hsl(var(--foreground))); background: var(--hd-hover, hsl(var(--muted))); }
+.morph-knopf.is-ok { background: var(--ok, #2f9e44); color: #fff; }
+.morph-knopf:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
+.morph-knopf:focus-visible { outline: 2px solid var(--hd-olive, hsl(var(--ring))); outline-offset: 3px; }
+.morph-knopf-inhalt { display: inline-flex; align-items: center; gap: 8px; }

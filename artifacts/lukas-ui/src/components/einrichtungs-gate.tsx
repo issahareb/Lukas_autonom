@@ -4,6 +4,7 @@ import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useS
 import { api, type EinrichtungsStand } from "@/lib/lukas-api";
 
 const Einrichtung = lazy(() => import("@/pages/einrichtung"));
+const Uebergabe = lazy(() => import("@/components/uebergabe").then((m) => ({ default: m.Uebergabe })));
 
 type EinrichtungsKontext = { stand: EinrichtungsStand | null; neuLaden: () => Promise<void>; oeffnen: () => void };
 const Kontext = createContext<EinrichtungsKontext>({ stand: null, neuLaden: async () => {}, oeffnen: () => {} });
@@ -20,6 +21,8 @@ export function EinrichtungsGate({ children }: { children: ReactNode }) {
   const [stand, setStand] = useState<EinrichtungsStand | null>(null);
   const [geprueft, setGeprueft] = useState(false);
   const [offen, setOffen] = useState(false);
+  // Nach dem Abschluss: Dashboard rendert schon (laedt im Hintergrund), die Uebergabe liegt darueber.
+  const [uebergabe, setUebergabe] = useState<{ vorname: string } | null>(null);
 
   const neuLaden = useCallback(async () => {
     try {
@@ -41,9 +44,18 @@ export function EinrichtungsGate({ children }: { children: ReactNode }) {
     <Kontext.Provider value={{ stand, neuLaden, oeffnen: () => setOffen(true) }}>
       {offen && stand ? (
         <Suspense fallback={<div className="seite-laedt" aria-label="Lädt" />}>
-          <Einrichtung stand={stand} onFertig={() => { setOffen(false); void neuLaden(); }} />
+          <Einrichtung stand={stand} onFertig={(info) => { setUebergabe({ vorname: info?.vorname ?? "" }); setOffen(false); void neuLaden(); }} />
         </Suspense>
-      ) : children}
+      ) : (
+        <>
+          {children}
+          {uebergabe && (
+            <Suspense fallback={null}>
+              <Uebergabe vorname={uebergabe.vorname} onEnde={() => setUebergabe(null)} />
+            </Suspense>
+          )}
+        </>
+      )}
     </Kontext.Provider>
   );
 }

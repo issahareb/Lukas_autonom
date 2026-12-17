@@ -1,14 +1,14 @@
 {
-  "datum": "2026-12-16",
-  "pruefungen": 97,
+  "datum": "2026-12-17",
+  "pruefungen": 105,
   "fehlgeschlagen": [],
   "gesamt": {
-    "lines": 71.39,
-    "statements": 71.39,
-    "functions": 79.03,
-    "branches": 80.21
+    "lines": 72.3,
+    "statements": 72.3,
+    "functions": 79.57,
+    "branches": 80.59
   },
-  "dateien": 203,
+  "dateien": 214,
   "ohneAbdeckung": 42,
   "groessteLuecken": [
     {
@@ -19,7 +19,7 @@
     {
       "datei": "bench/swe-coder.ts",
       "zeilen": 0,
-      "gesamt": 381
+      "gesamt": 403
     },
     {
       "datei": "lib/mcp.ts",

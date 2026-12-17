@@ -118,7 +118,10 @@ describe("Chat-Stream: Ende ist nicht Abschluss", () => {
     );
     expect(quelle).toMatch(/let abschlussGesehen = false/);
     expect(quelle).toMatch(/abschlussGesehen = true/);
-    expect(quelle).toMatch(/if \(!abschlussGesehen && !controller\.signal\.aborted\)/);
+    expect(quelle).toMatch(/if \(!abschlussGesehen && \(!controller\.signal\.aborted \|\| stillstand\)\)/);
+    // Haengende Leitung (App im Hintergrund, Funkloch) wird erkannt statt ewig zu warten.
+    expect(quelle).toMatch(/visibilitychange/);
+    expect(quelle).toMatch(/stillstand = true/);
     expect(quelle).toMatch(/setWartetAufNachzuegler\(true\)/);
 
     /*

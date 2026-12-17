@@ -91,12 +91,14 @@ export async function ladeLaeufe(tage = 30, grenze = 1500): Promise<Lauf[]> {
   const bewertungen = await db.select({ kontext: erfahrungenTable.kontext, gelungen: erfahrungenTable.gelungen })
     .from(erfahrungenTable).where(and(eq(erfahrungenTable.werkzeug, "antwort"), gte(erfahrungenTable.createdAt, seit))).limit(5000);
   const urteil = new Map(bewertungen.map((b) => [Number(b.kontext.replace("nachricht:", "")), b.gelungen]));
-  return antworten.filter((a) => (a.steps ?? []).length > 0).map((a) => {
+  // Gedanken (Arbeitsverlauf im Chat) sind keine Werkzeugschritte.
+  const werkzeugSchritte = (a: (typeof antworten)[number]) => (a.steps ?? []).filter((s) => s.tool !== "gedanke" && s.tool !== "gedankengang");
+  return antworten.filter((a) => werkzeugSchritte(a).length > 0).map((a) => {
     const davor = bitten.filter((b) => b.conversationId === a.conversationId && b.id < a.id).pop();
     return {
       messageId: a.id, conversationId: a.conversationId,
       aufgabe: (davor?.content ?? "").slice(0, 600),
-      schritte: (a.steps ?? []).map((s) => ({ tool: s.tool, input: s.input, ok: s.ok })),
+      schritte: werkzeugSchritte(a).map((s) => ({ tool: s.tool, input: s.input, ok: s.ok })),
       bewertung: urteil.get(a.id),
     };
   });

@@ -151,7 +151,7 @@ export default function Dashboard() {
   return (
     <div className="home-page cockpit">
       <section className={"cockpit-kopf home-conversation " + (sprache.aktiv ? "is-active" : "")} aria-label="Mit Lukas sprechen oder schreiben">
-        <div className="home-character" role="img" aria-label={mood === "speaking" ? "Lukas spricht" : mood === "listening" ? "Lukas hört zu" : mood === "thinking" ? "Lukas verbindet" : "Lukas wartet"}><HomeCharacter mood={mood} /></div>
+        <div className="home-character" data-lukas-landeplatz="" role="img" aria-label={mood === "speaking" ? "Lukas spricht" : mood === "listening" ? "Lukas hört zu" : mood === "thinking" ? "Lukas verbindet" : "Lukas wartet"}><HomeCharacter mood={mood} /></div>
         <div className="cockpit-kopf-text">
           <p className="cockpit-gruss">{gruss(einrichtung.stand?.profil?.name)}</p>
           <h1>{sprache.aktiv ? "Ich bin ganz Ohr." : <>Was bewegen wir heute<span>?</span></>}</h1>

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { pgTable, serial, integer, text, boolean, timestamp, index } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, boolean, timestamp, index, jsonb } from "drizzle-orm/pg-core";
 
 /*
  * Wer Lukas betreibt — eine Zeile, angelegt im Einrichtungsassistenten.
@@ -29,6 +29,17 @@ export const profilTable = pgTable("lukas_profil", {
   /** Freitext: was Lukas ueber seinen Betreiber wissen soll. */
   ueber: text("ueber"),
   eingerichtetAm: timestamp("eingerichtet_am", { withTimezone: true }),
+  /**
+   * Im Dashboard gewaehlte Modelle je Aufgabe, z. B.
+   * { haupt: "anthropic:claude-opus-5", fast: "openai:gpt-6.3-luna" }.
+   * Die API-Schluessel stehen NICHT hier, sondern beim Hoster.
+   */
+  modellwahl: jsonb("modellwahl").$type<Record<string, string>>(),
+  /**
+   * Betriebseinstellungen aus dem Dashboard:
+   * { herzschlagMin, ruhetaktMin, premiumErlaubt } (api-server lib/betrieb.ts).
+   */
+  betrieb: jsonb("betrieb").$type<{ herzschlagMin?: number; ruhetaktMin?: number; premiumErlaubt?: boolean }>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -63,3 +74,25 @@ export const firmenwissenTable = pgTable(
 );
 
 export type Firmenwissen = typeof firmenwissenTable.$inferSelect;
+
+/*
+ * KI-Zugaenge, die im Dashboard bzw. im Einrichtungsassistenten verbunden
+ * wurden: eigener Schluessel, Anmeldung (OpenRouter) oder lokaler Endpunkt.
+ *
+ * Der Schluessel liegt NUR verschluesselt hier (tresor.ts, AES-256-GCM).
+ * Eine beim Hoster gesetzte Variable gewinnt immer; dann wird diese Zeile
+ * nicht angewendet.
+ *
+ * id: "openai" | "anthropic" | "google" | "openrouter" | "endpunkt"
+ */
+export const kiZugaengeTable = pgTable("lukas_ki_zugaenge", {
+  id: text("id").primaryKey(),
+  /** "schluessel" | "anmeldung" | "lokal" */
+  art: text("art").notNull(),
+  geheim: text("geheim"),
+  basisUrl: text("basis_url"),
+  bezeichnung: text("bezeichnung"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+export type KiZugang = typeof kiZugaengeTable.$inferSelect;

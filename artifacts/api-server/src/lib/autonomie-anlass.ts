@@ -4,6 +4,7 @@ import { db } from "@workspace/db";
 import { goalsTable, approvals, meldungen, debugLogTable, autonomieStandTable } from "@workspace/db";
 import { eq, inArray, gte, desc } from "drizzle-orm";
 import { logger } from "./logger";
+import { ruhetakt } from "./betrieb";
 
 /*
  * Muss dieser autonome Lauf ueberhaupt stattfinden?
@@ -73,11 +74,6 @@ async function ladeStand(): Promise<void> {
   }
 }
 
-function minuten(name: string, standard: number): number {
-  const wert = Number(process.env[name] ?? standard);
-  return Number.isFinite(wert) && wert > 0 ? wert : standard;
-}
-
 /**
  * Ein Fingerabdruck dessen, was Lukas' Arbeit beeinflusst. Aendert er sich,
  * ist etwas passiert, das einen Lauf verdient.
@@ -139,7 +135,8 @@ export async function anlass(): Promise<{ starten: boolean; grund: string }> {
    * Beide Voreinstellungen stehen deshalb auf 270: ohne Anlass arbeitet er
    * bei jedem Herzschlag weiter, mit Anlass frueher.
    */
-  const grundtakt = minuten("LUKAS_AUTONOMY_MIN_PAUSE_MIN", 270) * 60 * 1000;
+  // Ruhetakt aus dem Dashboard (oder LUKAS_AUTONOMY_MIN_PAUSE_MIN), betrieb.ts. 0 = nur bei Anlass.
+  const grundtakt = ruhetakt().minuten * 60 * 1000;
 
   const { signatur } = await weltbild();
 
@@ -184,6 +181,10 @@ export async function anlass(): Promise<{ starten: boolean; grund: string }> {
   const fehler = await neueFehler(new Date(letzterLauf));
   if (fehler >= 3) {
     return { starten: true, grund: `${fehler} verschiedene neue Fehler seit dem letzten Lauf` };
+  }
+
+  if (grundtakt === 0) {
+    return { starten: false, grund: "nichts bewegt — eingestellt: nur bei Anlass arbeiten" };
   }
 
   if (jetzt - letzterLauf >= grundtakt) {

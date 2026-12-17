@@ -182,7 +182,14 @@ export async function claimWake() {
     )
   ).rowCount;
 }
-export function startReviews(run: () => Promise<boolean>) {
+/**
+ * Ereignis-Arbeiter: Ziel angelegt/geaendert, Freigabe erteilt, Rueckfrage
+ * beantwortet → DB-Trigger → NOTIFY → Lauf (gedrosselt auf hoechstens alle
+ * 5 Minuten, claimWake). Mit Aufsicht arbeitet er zusaetzlich die Pruefungen
+ * ab; ohne (`nurWecken`) weckt er nur — damit Lukas auf solche Anlaesse nicht
+ * bis zum naechsten Herzschlag (Standard 4,5 h) wartet.
+ */
+export function startReviews(run: () => Promise<boolean>, opts: { nurWecken?: boolean } = {}) {
   let stopped = false,
     busy = false,
     immediate: ReturnType<typeof setTimeout> | undefined;
@@ -192,12 +199,12 @@ export function startReviews(run: () => Promise<boolean>) {
       stopped ||
       busy ||
       (backgroundPaused() && !goalEventsOnly()) ||
-      !supervised()
+      (!supervised() && !opts.nurWecken)
     )
       return;
     busy = true;
     try {
-      await processReview();
+      if (supervised()) await processReview();
       if (await claimWake()) {
         try {
           if (!(await run())) await q("UPDATE lukas_wake SET pending=true");

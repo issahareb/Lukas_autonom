@@ -3,6 +3,7 @@
 import { Suspense, lazy, useEffect } from "react";
 import { ThemeProvider } from "next-themes";
 import { MotionConfig } from "framer-motion";
+import { SprachProvider } from "@/lib/i18n";
 import { registriereVorlader, useUebergangsOrt } from "@/lib/uebergang";
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -99,6 +100,7 @@ function App() {
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="lukas_design" disableTransitionOnChange>
     <MotionConfig reducedMotion="user">
+    <SprachProvider>
     <AuthGate>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
@@ -111,6 +113,7 @@ function App() {
         </TooltipProvider>
       </QueryClientProvider>
     </AuthGate>
+    </SprachProvider>
     </MotionConfig>
     </ThemeProvider>
   );

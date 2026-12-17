@@ -18,7 +18,8 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 import { takeCompleteLines, parseSseData } from "@/lib/sse";
 import { warteSchritt, GEDULD_MS } from "@/lib/geduld";
-import { ToolSteps, type ToolStep } from "@/components/tool-steps";
+import { type ToolStep } from "@/components/tool-steps";
+import { Arbeitsverlauf, verlaufAusSchritten, type VerlaufEintrag } from "@/components/arbeitsverlauf";
 import { ChatContent } from "@/components/chat-content";
 import { LukasAvatar } from "@/components/lukas-avatar";
 import { useSprachsitzung } from "@/hooks/use-sprachsitzung";
@@ -153,42 +154,12 @@ function Bubble({
   );
 }
 
-/*
- * Was Lukas gerade tut, statt drei hüpfender Punkte.
- *
- * Die Punkte sagen "es passiert etwas" — mehr nicht. Wenn er zwei Minuten
- * recherchiert, will man wissen, WAS gerade laeuft. Der Name des aktuellen
- * Werkzeugs steht deshalb dabei.
- */
-function Denkt({ tool }: { tool: string | null }) {
-  const text = tool ? TOOL_TEXT[tool] ?? "arbeitet" : "denkt nach";
-  return (
-    <div className="flex items-center gap-2.5 py-1" aria-live="polite">
-      <span className="relative flex w-2.5 h-2.5 shrink-0">
-        <span className="absolute inline-flex h-full w-full rounded-full bg-primary/50 animate-ping" />
-        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-primary" />
-      </span>
-      <span className="text-sm bg-gradient-to-r from-muted-foreground via-foreground to-muted-foreground bg-[length:200%_100%] bg-clip-text text-transparent animate-[shimmer_2s_linear_infinite]">
-        Lukas {text}…
-      </span>
-    </div>
-  );
+/** Gedankentext an den letzten Gedanken haengen oder einen neuen beginnen. */
+function mitGedanke(v: VerlaufEintrag[], text: string): VerlaufEintrag[] {
+  const letzter = v[v.length - 1];
+  if (letzter?.art === "gedanke") return [...v.slice(0, -1), { art: "gedanke", text: letzter.text + text }];
+  return [...v, { art: "gedanke", text: text.replace(/^\s+/, "") }];
 }
-
-/** Werkzeugname → was das für den Betreiber bedeutet, im Verlaufsform. */
-const TOOL_TEXT: Record<string, string> = {
-  execute_command: "führt einen Befehl aus",
-  execute_on_host: "arbeitet auf dem Server",
-  ask_subagent: "fragt sein Team",
-  fetch_url: "liest eine Seite",
-  web_search: "sucht im Netz",
-  query_memory: "sucht in seinem Gedächtnis",
-  remember: "merkt sich etwas",
-  email_search: "durchsucht das Postfach",
-  email_read: "liest eine Mail",
-  email_send: "schreibt eine Mail",
-  feel: "sortiert seine Gefühle",
-};
 
 export default function Chat() {
   const qc = useQueryClient();
@@ -225,6 +196,9 @@ export default function Chat() {
   const [liveTool, setLiveTool] = useState<string | null>(null);
   /** Fertige Schritte dieses Zuges, damit man beim Zuschauen schon klicken kann. */
   const [liveSteps, setLiveSteps] = useState<ToolStep[]>([]);
+  // Arbeitsverlauf live: Gedanken und Schritte in Reihenfolge (components/arbeitsverlauf.tsx).
+  const [liveVerlauf, setLiveVerlauf] = useState<VerlaufEintrag[]>([]);
+  const liveTextRef = useRef("");
   const [sentAttachments, setSentAttachments] = useState<Attachment[]>([]);
   const [atBottom, setAtBottom] = useState(true);
 
@@ -490,6 +464,27 @@ export default function Chat() {
     abortRef.current?.abort();
     abortRef.current = controller;
 
+    /*
+     * Haengende Leitung erkennen.
+     *
+     * Wechselt man auf dem Handy die App, kappt das System die Verbindung oft,
+     * ohne dass der Lesevorgang je endet: kein Fehler, kein Ende, nur Stille.
+     * Dann stand ewig "denkt nach", obwohl die Antwort laengst gespeichert war.
+     * Der Server schickt alle 10 s ein Lebenszeichen; bleibt es aus (oder ist
+     * man nach einer Pause zurueck), wird die Leitung beendet und auf die
+     * gespeicherte Antwort gewartet. Der Server arbeitet dabei weiter.
+     */
+    let letzteDaten = Date.now();
+    let stillstand = false;
+    const beendeHaengendeLeitung = (grenzeMs: number) => {
+      if (stillstand || controller.signal.aborted || Date.now() - letzteDaten < grenzeMs) return;
+      stillstand = true;
+      controller.abort();
+    };
+    const waechter = setInterval(() => beendeHaengendeLeitung(30000), 5000);
+    const beimZurueckkommen = () => { if (document.visibilityState === "visible") beendeHaengendeLeitung(12000); };
+    document.addEventListener("visibilitychange", beimZurueckkommen);
+
     const confirmSaved = () => {
       if (confirmed) return;
       confirmed = true;
@@ -514,6 +509,8 @@ export default function Chat() {
     setWartetAufNachzuegler(false);
     setLiveTool(null);
     setLiveSteps([]);
+    setLiveVerlauf([]);
+    liveTextRef.current = "";
     setAtBottom(true);
 
     try {
@@ -556,6 +553,7 @@ export default function Chat() {
       let abschlussGesehen = false;
       while (!done && !controller.signal.aborted) {
         const { value, done: streamDone } = await reader.read();
+        letzteDaten = Date.now();
         if (streamDone) done = true;
         if (value) puffer += decoder.decode(value, { stream: true });
 
@@ -565,8 +563,18 @@ export default function Chat() {
         for (const zeile of zeilen) {
           const parsed = parseSseData(zeile);
           if (!parsed) continue;
-          if (parsed.savedMessageId || parsed.content || parsed.tool || parsed.step || parsed.done) confirmSaved();
-          if (parsed.content) setStreamContent((prev) => prev + String(parsed.content));
+          if (parsed.savedMessageId || parsed.content || parsed.delta || parsed.denken || parsed.tool || parsed.step || parsed.done) confirmSaved();
+          // Antwort entsteht Token fuer Token; "content" ist die geprüfte Endfassung und ersetzt sie.
+          if (parsed.delta) { liveTextRef.current += String(parsed.delta); setStreamContent(liveTextRef.current); }
+          if (parsed.neustart) { liveTextRef.current = ""; setStreamContent(""); }
+          if (parsed.denken) setLiveVerlauf((v) => mitGedanke(v, String(parsed.denken)));
+          if (parsed.zwischen) {
+            // Text einer Runde, nach der Werkzeuge folgen, ist ein Zwischenschritt.
+            const zwischen = liveTextRef.current.trim();
+            if (zwischen) setLiveVerlauf((v) => mitGedanke(v, "\n\n" + zwischen));
+            liveTextRef.current = ""; setStreamContent("");
+          }
+          if (parsed.content) { liveTextRef.current = String(parsed.content); setStreamContent(liveTextRef.current); }
           // Werkzeuge stehen nicht mehr als "[⚙ name]" im Text — sie sind
           // eigene, anklickbare Schritte.
           if (parsed.tool) setLiveTool(String(parsed.tool));
@@ -577,6 +585,7 @@ export default function Chat() {
               try { if (JSON.parse(step.result).surface === "lukas-web-chat") setFaceOverride({ id: activeId, expression: selected }); } catch {}
             }
             setLiveSteps((prev) => [...prev, parsed.step as ToolStep]);
+            setLiveVerlauf((v) => [...v, { art: "schritt", schritt: parsed.step as ToolStep }]);
             setLiveTool(null);
           }
           // Ein Fehler gehört sichtbar in den Chat, nicht in die Konsole.
@@ -605,7 +614,7 @@ export default function Chat() {
        * falsch.
        */
       if (!confirmed && !controller.signal.aborted && !abschlussGesehen) throw new Error("Die Speicherung deiner Nachricht konnte nicht bestätigt werden. Prüfe vor erneutem Senden den Verlauf.");
-      if (!abschlussGesehen && !controller.signal.aborted) {
+      if (!abschlussGesehen && (!controller.signal.aborted || stillstand)) {
         setStreamError(null);
         setWartetAufNachzuegler(true);
       }
@@ -614,7 +623,11 @@ export default function Chat() {
         if (!preserveDraft) setInput(text);
         setPending(pending);
       }
-      if (err instanceof DOMException && err.name === "AbortError") {
+      if (stillstand) {
+        // Haengende Leitung beendet: auf die gespeicherte Antwort warten.
+        if (confirmed) { setStreamError(null); setWartetAufNachzuegler(true); }
+        else setStreamError("Die Verbindung ist abgerissen, bevor deine Nachricht bestätigt war. Prüfe den Verlauf, bevor du sie erneut sendest.");
+      } else if (err instanceof DOMException && err.name === "AbortError") {
         // Vom Stopp-Knopf — kein Fehler.
       } else {
         /*
@@ -631,6 +644,8 @@ export default function Chat() {
         }
       }
     } finally {
+      clearInterval(waechter);
+      document.removeEventListener("visibilitychange", beimZurueckkommen);
       sendLock.current = false;
       if (abortRef.current === controller) abortRef.current = null;
       setStreaming(false);
@@ -640,6 +655,8 @@ export default function Chat() {
       // Die Schritte haengen jetzt an der gespeicherten Nachricht — die lokale
       // Kopie darf weg, sonst stuenden sie doppelt da.
       setLiveSteps([]);
+      setLiveVerlauf([]);
+      liveTextRef.current = "";
       qc.invalidateQueries({ queryKey: getGetAnthropicConversationQueryKey(activeId) });
     }
     return confirmed;
@@ -758,12 +775,16 @@ export default function Chat() {
                     {allMessages.map((m, index) => {
                       const own = m.role === "user";
                       const files = sentAttachments.filter((a) => a.messageId === m.id);
-                      const steps = (m as { steps?: ToolStep[] | null }).steps ?? [];
+                      const alleSchritte = (m as { steps?: ToolStep[] | null }).steps ?? [];
+                      const steps = alleSchritte.filter((st) => st.tool !== "gedanke" && st.tool !== "gedankengang");
+                      const vorher = allMessages[index - 1];
+                      const arbeitMs = !own && vorher?.role === "user" ? new Date(m.createdAt).getTime() - new Date(vorher.createdAt).getTime() : undefined;
                       return (
                         <Fragment key={m.id}>
                         {(index === 0 || new Date(m.createdAt).toDateString() !== new Date(allMessages[index - 1].createdAt).toDateString()) && <div className="chat-date-divider"><span>{relativeDay(m.createdAt)}</span></div>}
                         <Bubble own={own} zeit={chatTime(m.createdAt)} copyText={m.content} expression={expressionFromSteps(steps)}
                           onBewerten={!own && typeof m.id === "number" && activeId ? (gut, notiz) => bewerteAntwort(m.id as number, gut, notiz) : undefined}>
+                          {!own && alleSchritte.length > 0 && <Arbeitsverlauf eintraege={verlaufAusSchritten(alleSchritte)} dauerMs={arbeitMs && arbeitMs > 0 ? arbeitMs : undefined} />}
                           {own ? <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">{renderWithLinks(m.content)}</div> : <ChatContent text={m.content} />}
                           {files.length > 0 && (
                             <div className="mt-3 flex flex-wrap gap-2">
@@ -793,7 +814,6 @@ export default function Chat() {
                               })}
                             </div>
                           )}
-                          {!own && steps.length > 0 && <ToolSteps steps={steps} />}
                         </Bubble>
                         </Fragment>
                       );
@@ -809,15 +829,13 @@ export default function Chat() {
 
                     {streaming && (
                       <Bubble own={false} expression={face}>
-                        {streamContent ? (
+                        <Arbeitsverlauf eintraege={liveVerlauf} live aktuellesWerkzeug={liveTool} />
+                        {streamContent && (
                           <div className="chat-streaming-content">
                             <ChatContent text={streamContent} />
                             <span className="inline-block w-[3px] h-[1.1em] align-[-0.15em] ml-0.5 bg-primary animate-pulse rounded-full" />
                           </div>
-                        ) : (
-                          <Denkt tool={liveTool} />
                         )}
-                        {liveSteps.length > 0 && <ToolSteps steps={liveSteps} />}
                       </Bubble>
                     )}
 

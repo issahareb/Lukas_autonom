@@ -148,6 +148,27 @@
       "when": 1797430280166,
       "tag": "0020_ziel_arbeit",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797466708002,
+      "tag": "0021_profil_modellwahl",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797470325130,
+      "tag": "0022_profil_betrieb",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797470913776,
+      "tag": "0023_ki_zugaenge",
+      "breakpoints": true
     }
   ]
 }

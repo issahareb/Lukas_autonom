@@ -8,13 +8,17 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Seite, Karte, Fehler } from "@/components/seite";
 import { ErinnerungsImport } from "@/components/erinnerungs-import";
+import { Modellwahl } from "@/components/modellwahl";
+import { KiVerbinden } from "@/components/ki-verbinden";
+import { useSprache } from "@/lib/i18n";
+import { HerzschlagEinstellung, PremiumSchalter } from "@/components/betrieb-einstellungen";
 import { useEinrichtung } from "@/components/einrichtungs-gate";
 import { api, ladeExportHerunter, type Profil } from "@/lib/lukas-api";
 import "./einrichtung.css";
 import { URHEBER, URHEBER_ZEILE } from "@/lib/urheber";
 
 /*
- * Einstellungen: Profil, Erinnerungen mitbringen, Export, Zuruecksetzen.
+ * Einstellungen: Profil, Modelle, Erinnerungen mitbringen, Export, Zuruecksetzen.
  *
  * Zuruecksetzen loescht nur Persoenliches (Gespraeche, Erinnerungen, Ziele,
  * Tagebuch, Gelerntes, Skills). Telefonkontakte, Anfragen, Belege,
@@ -79,7 +83,7 @@ export default function Einstellungen() {
   const persoenlichSumme = zaehler ? Object.values(zaehler).reduce((a, b) => a + b, 0) : null;
 
   return (
-    <Seite icon={SlidersHorizontal} titel="Einstellungen" unterzeile="Dein Profil, Erinnerungen mitbringen, Sicherung und Neustart.">
+    <Seite icon={SlidersHorizontal} titel="Einstellungen" unterzeile="Dein Profil, die KI-Modelle, Erinnerungen mitbringen, Sicherung und Neustart.">
       <div className="grid gap-5">
         {fehler && <Fehler text={fehler} />}
 
@@ -111,6 +115,17 @@ export default function Einstellungen() {
             <Button onClick={speichern} disabled={laedt === "profil" || !(profil.name ?? "").trim()}>{laedt === "profil" ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />} Speichern</Button>
             <AnimatePresence>{gespeichert && <motion.span className="text-sm text-[color:var(--ok)]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>Gespeichert</motion.span>}</AnimatePresence>
           </div>
+        </Karte>
+
+        <KiVerbindungenKarte />
+
+        <Karte>
+          <Modellwahl />
+          <PremiumSchalter />
+        </Karte>
+
+        <Karte>
+          <HerzschlagEinstellung />
         </Karte>
 
         <Karte>
@@ -168,5 +183,17 @@ export default function Einstellungen() {
         </p>
       </div>
     </Seite>
+  );
+}
+
+/** Anbieter verbinden/trennen — derselbe Baustein wie im Einrichtungsassistenten. */
+function KiVerbindungenKarte() {
+  const { t } = useSprache();
+  return (
+    <Karte>
+      <p className="font-semibold flex items-center gap-2"><Wand2 size={16} /> {t("KI-Verbindungen")}</p>
+      <p className="mb-4 text-sm text-muted-foreground">{t("Per Anmeldung, mit eigenem Schlüssel oder lokal. Schlüssel werden geprüft und nur verschlüsselt gespeichert.")}</p>
+      <KiVerbinden kompakt />
+    </Karte>
   );
 }

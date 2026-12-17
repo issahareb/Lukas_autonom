@@ -20,6 +20,8 @@ import {
   Check,
   AlertTriangle,
   Wrench,
+  FileText,
+  Target,
   type LucideIcon,
 } from "lucide-react";
 
@@ -53,13 +55,22 @@ const NAMEN: Record<string, { label: string; icon: LucideIcon }> = {
   generate_video: { label: "Video erzeugt", icon: ImageIcon },
   feel: { label: "Gefühlt", icon: Heart },
   set_expression: { label: "Gesichtsausdruck geändert", icon: Heart },
+  github_read_path: { label: "Datei gelesen", icon: FileText },
+  github_search_code: { label: "Code durchsucht", icon: Search },
+  mcp_find_tool: { label: "Werkzeug gesucht", icon: Search },
+  mcp_call: { label: "Werkzeug benutzt", icon: Wrench },
+  create_goal: { label: "Ziel angelegt", icon: Target },
+  update_goal: { label: "Ziel aktualisiert", icon: Target },
+  save_memory: { label: "Gemerkt", icon: Brain },
+  read_diagnostics: { label: "Diagnose gelesen", icon: Wrench },
+  browse_page: { label: "Seite geöffnet", icon: Globe },
 };
 
-function beschrifte(tool: string) {
+export function beschrifte(tool: string) {
   return NAMEN[tool] ?? { label: tool.replace(/^mcp__/, "").replace(/_/g, " "), icon: Wrench };
 }
 
-function dauer(ms: number): string {
+export function dauer(ms: number): string {
   if (ms < 1000) return `${ms} ms`;
   if (ms < 60000) return `${(ms / 1000).toFixed(1)} s`;
   return `${Math.round(ms / 60000)} min`;
@@ -73,10 +84,10 @@ function dauer(ms: number): string {
  * Aufklappen — man sieht auf einen Blick, WAS er getan hat, nicht nur DASS er
  * etwas getan hat.
  */
-function kernAus(input: string): string | null {
+export function kernAus(input: string): string | null {
   try {
     const werte = JSON.parse(input) as Record<string, unknown>;
-    for (const schluessel of ["command", "cmd", "frage", "question", "task", "url", "query", "prompt"]) {
+    for (const schluessel of ["command", "cmd", "frage", "question", "task", "url", "query", "prompt", "path", "title", "titel", "name"]) {
       const wert = werte[schluessel];
       if (typeof wert === "string" && wert.trim()) return wert.trim();
     }
@@ -145,8 +156,6 @@ export function ToolSteps({ steps }: { steps: ToolStep[] }) {
   const [offen, setOffen] = useState<ToolStep | null>(null);
   if (steps.length === 0) return null;
 
-  const info = offen ? beschrifte(offen.tool) : null;
-
   return (
     <>
       <div className="flex flex-wrap gap-1.5 mt-2.5">
@@ -182,50 +191,58 @@ export function ToolSteps({ steps }: { steps: ToolStep[] }) {
         })}
       </div>
 
-      <Sheet open={offen !== null} onOpenChange={(o) => !o && setOffen(null)}>
-        <SheetContent
-          side="bottom"
-          className="rounded-t-3xl border-border max-h-[85vh] overflow-y-auto p-5 sm:p-6"
-        >
-          {/* Griff wie bei einem echten Bottom Sheet. */}
-          <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-border" />
-          {offen && info && (
-            <>
-              <SheetHeader className="text-left space-y-1.5">
-                <SheetTitle className="flex items-center gap-2.5 text-base">
-                  <span
-                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                      offen.ok ? "bg-primary/15 text-foreground" : "bg-destructive/15 text-destructive"
-                    }`}
-                  >
-                    <info.icon className="w-4 h-4" />
-                  </span>
-                  {info.label}
-                </SheetTitle>
-                <SheetDescription className="flex items-center gap-2 text-xs">
-                  <span className="font-mono">{offen.tool}</span>
-                  <span>·</span>
-                  <span>{dauer(offen.ms)}</span>
-                  <span>·</span>
-                  <span
-                    className={`inline-flex items-center gap-1 ${
-                      offen.ok ? "text-[color:var(--ok)]" : "text-destructive"
-                    }`}
-                  >
-                    {offen.ok ? <Check className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
-                    {offen.ok ? "erfolgreich" : "fehlgeschlagen"}
-                  </span>
-                </SheetDescription>
-              </SheetHeader>
-
-              <div className="space-y-4 mt-5">
-                <Argumente input={offen.input} />
-                <Block titel="Was zurückkam" text={offen.result} />
-              </div>
-            </>
-          )}
-        </SheetContent>
-      </Sheet>
+      <SchrittDetails schritt={offen} onClose={() => setOffen(null)} />
     </>
+  );
+}
+
+/** Details eines Schritts als Bottom Sheet (Argumente und Ergebnis). */
+export function SchrittDetails({ schritt: offen, onClose }: { schritt: ToolStep | null; onClose: () => void }) {
+  const info = offen ? beschrifte(offen.tool) : null;
+  return (
+    <Sheet open={offen !== null} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent
+        side="bottom"
+        className="rounded-t-3xl border-border max-h-[85vh] overflow-y-auto p-5 sm:p-6"
+      >
+        {/* Griff wie bei einem echten Bottom Sheet. */}
+        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-border" />
+        {offen && info && (
+          <>
+            <SheetHeader className="text-left space-y-1.5">
+              <SheetTitle className="flex items-center gap-2.5 text-base">
+                <span
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                    offen.ok ? "bg-primary/15 text-foreground" : "bg-destructive/15 text-destructive"
+                  }`}
+                >
+                  <info.icon className="w-4 h-4" />
+                </span>
+                {info.label}
+              </SheetTitle>
+              <SheetDescription className="flex items-center gap-2 text-xs">
+                <span className="font-mono">{offen.tool}</span>
+                <span>·</span>
+                <span>{dauer(offen.ms)}</span>
+                <span>·</span>
+                <span
+                  className={`inline-flex items-center gap-1 ${
+                    offen.ok ? "text-[color:var(--ok)]" : "text-destructive"
+                  }`}
+                >
+                  {offen.ok ? <Check className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+                  {offen.ok ? "erfolgreich" : "fehlgeschlagen"}
+                </span>
+              </SheetDescription>
+            </SheetHeader>
+
+            <div className="space-y-4 mt-5">
+              <Argumente input={offen.input} />
+              <Block titel="Was zurückkam" text={offen.result} />
+            </div>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
   );
 }

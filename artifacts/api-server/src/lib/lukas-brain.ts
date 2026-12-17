@@ -16,6 +16,7 @@ import { merkeErfahrung } from "./lernen";
 import { buildSystemPrompt } from "./system-prompt";
 import { verdichteWerkzeugErgebnisse, ersparnis } from "./ai/verdichten";
 import { KontextRegler, kontextSignaleDerRunde } from "@workspace/lukas-core/modell/kontext-stufe";
+import { eskalierteRoute } from "../../../../lib/lukas-core/src/modell/eskalation";
 import { fuehleWerkzeug } from "./emotion-engine";
 import { logger } from "./logger";
 import { fehlerText, netzDiagnose } from "./fehlertext";
@@ -206,11 +207,14 @@ export async function runLukasTurn(opts: {
       }
     }
 
+    // Optional: schwere Aufgabe -> Premium-Modell (nur mit Freigabe im Dashboard, nie bei festem Profil).
+    const premium = fixedRoute || opts.profil ? null : eskalierteRoute(route, { fehlrunden, runde: i });
+    if (premium) logger.info({ runde: i, auf: `${premium.provider}:${premium.model}`, grund: premium.reason }, "Eskalation auf Premium-Modell");
     return callLukasModel({
       quelle: opts.quelle ?? "sonstige",
       allowFallback: !fixedRoute,
       cacheKey: `lukas-${opts.conversationId ?? "ohne"}`,
-      route,
+      route: premium ?? route,
       tools,
       messages: fuerModell,
       signal: opts.signal,

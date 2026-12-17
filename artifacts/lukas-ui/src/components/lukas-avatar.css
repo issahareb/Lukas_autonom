@@ -17,3 +17,27 @@
 @keyframes lukas-think { 0%,100% {transform:translate(-2px,-2px)} 50% {transform:translate(2px,-2px)} }
 @keyframes lukas-talk { from {transform:scale(1,.35)} to {transform:scale(.8,1.2)} }
 @media (prefers-reduced-motion:reduce) { .lukas-avatar * {animation:none !important} }
+
+/* ---------- Uebergabe nach der Einrichtung ---------- */
+.uebergabe { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; overflow: hidden; color: var(--hd-ink); cursor: pointer; }
+.uebergabe-grund { position: absolute; inset: 0; background: var(--hd-paper, #f6f5ef); }
+.uebergabe--geht { pointer-events: none; }
+.uebergabe-avatar { transition: filter .9s ease; }
+.uebergabe-avatar--fliegt { filter: drop-shadow(0 8px 14px rgb(0 0 0 / .12)); }
+/* Bis Lukas gelandet ist, gibt es ihn im Dashboard nicht doppelt. */
+html[data-lukas-ankunft="unterwegs"] [data-lukas-landeplatz] { opacity: 0; }
+html[data-lukas-ankunft] [data-lukas-landeplatz] { transition: opacity .18s ease; }
+.uebergabe-licht { position: absolute; inset: 0; overflow: hidden; }
+.uebergabe-licht span { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; filter: blur(90px); opacity: .5; }
+.uebergabe-licht span:nth-child(1) { background: var(--hd-lime, #d7f36b); top: -30vmax; left: -20vmax; animation: einrichtung-treiben 14s ease-in-out infinite alternate; }
+.uebergabe-licht span:nth-child(2) { background: color-mix(in oklch, var(--hd-olive, #6b7a2a) 40%, transparent); bottom: -34vmax; right: -24vmax; animation: einrichtung-treiben 16s ease-in-out infinite alternate-reverse; }
+.uebergabe-mitte { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4vh; padding: 24px; text-align: center; }
+.uebergabe-buehne { position: relative; display: grid; place-items: center; width: min(56vmin, 460px); height: min(56vmin, 460px); }
+.uebergabe-lukas { position: relative; width: 100%; height: 100%; display: grid; place-items: center; }
+.uebergabe-avatar { width: min(48vmin, 400px) !important; height: min(48vmin, 400px) !important; filter: drop-shadow(0 30px 50px rgb(0 0 0 / .18)); }
+.uebergabe-welle { position: absolute; inset: 12%; border-radius: 50%; border: 2px solid var(--robot-accent, #c4f042); pointer-events: none; }
+.uebergabe-funke { position: absolute; left: 50%; top: 50%; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--robot-accent, #c4f042); box-shadow: 0 0 12px 3px color-mix(in oklch, var(--robot-accent, #c4f042) 70%, transparent); pointer-events: none; }
+.uebergabe-satz { max-width: 22ch; min-height: 2.6em; font-size: clamp(22px, 3.6vw, 40px); font-weight: 700; letter-spacing: -.02em; line-height: 1.2; text-wrap: balance; }
+.uebergabe-satz span { display: inline-block; white-space: pre; }
+.uebergabe-laedt { font-size: 13px; color: var(--hd-muted); }
+@media (prefers-reduced-motion: reduce) { .uebergabe-licht span { animation: none; } }
