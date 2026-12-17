@@ -138,7 +138,7 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
             {!willkommen && (
               <motion.div className="einrichtung-kopf" layout="position">
                 <motion.span layoutId="einrichtung-lukas" className="einrichtung-lukas-klein" transition={FEDER}>
-                  <LukasAvatar mood={knopf === "laedt" ? "thinking" : "idle"} expression={schritt === "fertig" ? "happy" : "neutral"} />
+                  <LukasAvatar mood={knopf === "laedt" ? "thinking" : "idle"} expression="happy" />
                 </motion.span>
                 <AnimatePresence mode="popLayout" initial={false}>
                   <motion.p key={schritt} className="einrichtung-schritt" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
@@ -161,7 +161,7 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
                     <div className="einrichtung-mitte">
                       <motion.span layoutId="einrichtung-lukas" className="einrichtung-lukas-gross" transition={FEDER}
                         initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
-                        <LukasAvatar mood="speaking" />
+                        <LukasAvatar expression="happy" />
                       </motion.span>
                       <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>{t("Hallo. Ich bin Lukas.")}</motion.h1>
                       <motion.p className="einrichtung-text" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.45 }}>
