@@ -11,17 +11,28 @@ const active = new AsyncLocalStorage<Slot>();
 /** One DB debit for all proposed helpers, before starting the first helper.
  * No refunds for attempted inferences. Release only the demonstrably unused
  * remainder after every sibling has stopped. A crash leaves its hold intact. */
-export async function withDelegationHolds<T>(count: number, work: (
-  within: <R>(index: number, fn: () => Promise<R>) => Promise<R>
-) => Promise<T>): Promise<T> {
+export async function withDelegationHolds<T>(
+  count: number,
+  work: (
+    within: <R>(index: number, fn: () => Promise<R>) => Promise<R>,
+  ) => Promise<T>,
+): Promise<T> {
   const account = process.env.LUKAS_SPEND_ACCOUNT;
   const amount = Number(process.env.LUKAS_SUBAGENT_RESERVE_MICROUSD);
-  if (!account || !/^[a-zA-Z0-9_-]{1,80}$/.test(account) || active.getStore() ||
-      !Number.isSafeInteger(count) || count < 1 || count > 128 ||
-      !Number.isSafeInteger(amount) || amount <= 0 || !Number.isSafeInteger(count * amount))
+  if (
+    !account ||
+    !/^[a-zA-Z0-9_-]{1,80}$/.test(account) ||
+    active.getStore() ||
+    !Number.isSafeInteger(count) ||
+    count < 1 ||
+    count > 128 ||
+    !Number.isSafeInteger(amount) ||
+    amount <= 0 ||
+    !Number.isSafeInteger(count * amount)
+  )
     throw Error("Ungültiges Budget für das Team");
   const { pool } = await import("@workspace/db");
-  const ids = Array.from({length:count}, () => randomUUID());
+  const ids = Array.from({ length: count }, () => randomUUID());
   const held = await pool.query(
     `WITH debit AS (
        UPDATE lukas_spend_accounts SET reserved_microusd=reserved_microusd+$2::bigint
@@ -31,20 +42,30 @@ export async function withDelegationHolds<T>(count: number, work: (
      ) INSERT INTO lukas_delegation_holds(id, account_id, original_microusd, remaining_microusd)
        SELECT child, debit.id, $4::bigint, $4::bigint
        FROM debit CROSS JOIN unnest($3::uuid[]) AS u(child)`,
-    [account,count * amount,ids,amount],
+    [account, count * amount, ids, amount],
   );
-  if (held.rowCount !== count) throw Error("Gesamtbudget für alle geplanten Agenten reicht nicht aus");
+  if (held.rowCount !== count)
+    throw Error("Gesamtbudget für alle geplanten Agenten reicht nicht aus");
   const started = new Set<number>();
   const inflight: Promise<unknown>[] = [];
   let accepting = true;
   try {
-    return await work(<R>(index:number, fn:()=>Promise<R>):Promise<R> => {
-      if (!accepting || !Number.isInteger(index) || !ids[index] || started.has(index))
+    return await work(<R>(index: number, fn: () => Promise<R>): Promise<R> => {
+      if (
+        !accepting ||
+        !Number.isInteger(index) ||
+        !ids[index] ||
+        started.has(index)
+      )
         throw Error("Ungültige oder bereits verwendete Teilreservierung");
       started.add(index);
-      const slot = { id:ids[index], account, closed:false };
+      const slot = { id: ids[index], account, closed: false };
       const child = active.run(slot, async () => {
-        try { return await fn(); } finally { slot.closed = true; }
+        try {
+          return await fn();
+        } finally {
+          slot.closed = true;
+        }
       });
       inflight.push(child);
       return child;
@@ -59,17 +80,26 @@ export async function withDelegationHolds<T>(count: number, work: (
        ) UPDATE lukas_spend_accounts
          SET reserved_microusd=reserved_microusd-(SELECT sum(remaining_microusd)::bigint FROM unused)
          WHERE id=$2 AND (SELECT count(*) FROM unused)=$3`,
-      [ids,account,count],
+      [ids, account, count],
     );
-    if (released.rowCount !== 1) throw Error("Teilreservierungen müssen manuell abgeglichen werden");
+    if (released.rowCount !== 1)
+      throw Error("Teilreservierungen müssen manuell abgeglichen werden");
   }
 }
 
-export async function debitDelegationHold(route: ModelRoute,maxOutput:number):Promise<boolean>{
+export async function debitDelegationHold(
+  route: ModelRoute,
+  maxOutput: number,
+): Promise<boolean> {
   const slot = active.getStore();
   if (!slot) return false;
-  if (slot.closed || slot.account !== process.env.LUKAS_SPEND_ACCOUNT ||
-      !Number.isSafeInteger(maxOutput) || maxOutput < 1) throw Error("Ungültige Teilreservierung");
+  if (
+    slot.closed ||
+    slot.account !== process.env.LUKAS_SPEND_ACCOUNT ||
+    !Number.isSafeInteger(maxOutput) ||
+    maxOutput < 1
+  )
+    throw Error("Ungültige Teilreservierung");
   const { pool } = await import("@workspace/db");
   const debit = await pool.query(
     `WITH charge AS (
@@ -82,8 +112,9 @@ export async function debitDelegationHold(route: ModelRoute,maxOutput:number):Pr
        RETURNING h.account_id, r.maximum_microusd
      ) INSERT INTO lukas_spend_attempts(account_id,provider,model,reserved_microusd)
        SELECT account_id,$3,$4,maximum_microusd FROM charge`,
-    [slot.id,slot.account,route.provider,route.model,maxOutput],
+    [slot.id, slot.account, route.provider, route.model, maxOutput],
   );
-  if (debit.rowCount !== 1) throw Error("Modellaufruf ohne ausreichendes Teilbudget gesperrt");
+  if (debit.rowCount !== 1)
+    throw Error("Modellaufruf ohne ausreichendes Teilbudget gesperrt");
   return true;
 }

@@ -48,3 +48,11 @@ Keep separate machines or isolated containers for shell jobs from different
 requests. The limits do not cover direct third-party API usage, external
 infrastructure, dynamically created future plans or several tenants sharing
 one account. Run the new PostgreSQL CI checks on a private test server.
+
+A repair chain (`fix_error`) reserves three separate slots for diagnosis,
+implementation and review. The same rule applies through `mcp_call` and to
+standalone self-healing runs. In a mixed batch the reservation covers all
+direct helpers and all three stages of every repair before any helper starts.
+A rejected action leaves its unused slots available after the batch drains.
+Custom helpers cannot invoke delegation or discovery wrappers, including
+through a tool list stored before this restriction was introduced.
