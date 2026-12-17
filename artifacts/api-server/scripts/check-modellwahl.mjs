@@ -19,6 +19,7 @@ writeFileSync(entry, [
   'export * from "../../../lib/lukas-core/src/modell/modellwahl.ts";',
   'export * from "../src/lib/modell-katalog.ts";',
   'export * from "../../../lib/lukas-core/src/modell/auto-wahl.ts";',
+  'export * from "../src/lib/selbstbild.ts";',
 ].join("\n"));
 await build({
   entryPoints: [entry], outfile: join(dir, "test.mjs"), bundle: true, format: "esm", platform: "node",
@@ -167,6 +168,18 @@ try {
   reset(); m.setzeAutoWahl({ fast: "openai:gpt-7-luna" });
   await m.modellKatalog(true);
   equal("Ausfall laesst letzte Automatik stehen", m.profilAngabe("fast").spec, "openai:gpt-7-luna");
+
+  // --- Selbstbild: Lukas sieht, worauf er laeuft ---
+  reset();
+  m.setzeAutoWahl({ general: "openai:gpt-7-terra" });
+  process.env.ANTHROPIC_API_KEY = "sk-ant-GEHEIM";
+  const bild = m.selbstbild({ provider: "openai", model: "gpt-7-terra", profile: "general" });
+  ok("Selbstbild nennt aktuelles Modell", bild.includes("Diese Antwort schreibst du mit openai:gpt-7-terra (Aufgabe: Allgemein)"));
+  ok("Selbstbild nennt Quelle der Wahl", /Allgemein: openai:gpt-7-terra \(automatisch/.test(bild));
+  ok("Selbstbild nennt verbundene Anbieter", bild.includes("OpenAI, Anthropic (Claude)"));
+  ok("Selbstbild ohne Schluessel", !/GEHEIM/.test(bild));
+  m.setzeModellWahl({ haupt: "anthropic:claude-opus-5" });
+  ok("Selbstbild folgt Dashboard", m.selbstbild().includes("Allgemein: anthropic:claude-opus-5 (Hauptmodell aus dem Dashboard)"));
 
   console.log("OK — " + checks + " Modellwahl-Pruefungen: Vorrang Variable > Dashboard > Standard, Ersatz ohne OpenAI-Zwang, OpenRouter, Katalog ohne Schluessel.");
 } finally {

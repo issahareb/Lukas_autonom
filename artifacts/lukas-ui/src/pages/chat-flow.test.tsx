@@ -142,4 +142,40 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     await user.click(screen.getByRole('button',{name:'Senden'}));await waitFor(()=>expect(readHandoff()).toBeNull());
   });
 
+  it('zeigt die Antwort Token für Token und den Gedankengang, Zwischenschritte wandern hinein',async()=>{
+    sessionStorage.setItem('lukas_active_chat','51');
+    let schreibe:(t:string)=>void=()=>{};let schliesse=()=>{};
+    vi.stubGlobal('fetch',vi.fn((url:string)=>String(url).endsWith('/messages')?Promise.resolve(new Response(new ReadableStream({start(c){const enc=new TextEncoder();schreibe=(t)=>c.enqueue(enc.encode(t));schliesse=()=>c.close();}}),{headers:{'Content-Type':'text/event-stream'}})):Promise.resolve(Response.json([]))));
+    const user=userEvent.setup();render(<Chat/>);
+    await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Worauf läufst du?');
+    await user.click(screen.getByRole('button',{name:'Senden'}));
+    const p=(o:unknown)=>schreibe(`data: ${JSON.stringify(o)}\n\n`);
+    await waitFor(()=>expect(vi.mocked(fetch).mock.calls.some(([u])=>String(u).endsWith('/messages'))).toBe(true));
+    p({savedMessageId:9});p({denken:'Ich prüfe mein Selbstbild.'});
+    expect(await screen.findByText(/Ich prüfe mein Selbstbild/)).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:/Denkt nach/})).toHaveAttribute('aria-expanded','true');
+    p({delta:'Ich schaue '});p({delta:'kurz nach.'});
+    expect(await screen.findByText('Ich schaue kurz nach.')).toBeInTheDocument();
+    p({zwischen:true});
+    await waitFor(()=>expect(screen.getByText(/Ich prüfe mein Selbstbild\.\s+Ich schaue kurz nach\./)).toBeInTheDocument());
+    p({delta:'Auf '});p({delta:'GPT'});
+    expect(await screen.findByText('Auf GPT')).toBeInTheDocument();
+    p({neustart:true});p({delta:'Auf Claude'});
+    expect(await screen.findByText('Auf Claude')).toBeInTheDocument();
+    expect(screen.queryByText('Auf GPT')).not.toBeInTheDocument();
+    p({content:'Ich laufe auf openai:gpt-6.3-terra.'});
+    expect(await screen.findByText('Ich laufe auf openai:gpt-6.3-terra.')).toBeInTheDocument();
+    p({done:true});schliesse();
+  });
+  it('zeigt den gespeicherten Gedankengang eingeklappt an der Antwort',async()=>{
+    sessionStorage.setItem('lukas_active_chat','51');
+    state.messages=[{id:1,role:'user',content:'Frage',createdAt:'2026-12-17T01:00:00Z'},{id:2,role:'assistant',content:'Antwort',createdAt:'2026-12-17T01:00:05Z',steps:[{tool:'gedankengang',input:'',result:'Erst nachdenken, dann antworten.',ok:true,ms:4000}]}];
+    const user=userEvent.setup();render(<Chat/>);
+    const knopf=await screen.findByRole('button',{name:/Gedankengang · 4 s/});
+    expect(knopf).toHaveAttribute('aria-expanded','false');
+    expect(screen.queryByText('Erst nachdenken, dann antworten.')).not.toBeInTheDocument();
+    await user.click(knopf);
+    expect(screen.getByText('Erst nachdenken, dann antworten.')).toBeInTheDocument();
+    expect(screen.queryByText(/gedankengang/)).not.toBeInTheDocument();
+  });
 });

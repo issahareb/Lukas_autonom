@@ -24,6 +24,8 @@ import { extractVideoFrames } from "../lib/video-frames";
 import { rememberAssistantMessage, rememberUserMessage } from "../lib/conversation-memory";
 import { routeLukasModel, previousRoutingTask, activeRoutingTask } from "../lib/ai/model-router";
 import { callLukasModel } from "../lib/ai/model-client";
+import type { StromDelta } from "../../../../lib/lukas-core/src/modell/strom";
+import { selbstbild } from "../lib/selbstbild";
 import { renderLukasVoice } from "../lib/ai/voice-renderer";
 import type { ToolStep } from "@workspace/db";
 import type { Response } from "express";
@@ -379,7 +381,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       try { const result = JSON.parse(step.result); if (result.ok === true && result.surface === "lukas-web-chat" && ["neutral","happy","sad","angry","frustrated","surprised","curious","sleepy","wink"].includes(result.expression)) expression = result.expression; } catch {}
     }
     const convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-      { role: "system", content: systemPrompt + `\nAktueller sichtbarer Gesichtsausdruck dieses Webchats: ${expression}.` },
+      { role: "system", content: systemPrompt + `\n${selbstbild(routeLukasModel({ userText: routingInput, previousUserText: routingTask, hasAttachments: pendingAttachments.length > 0, attachmentKinds: pendingAttachments.map((a) => attachmentKind(a.mimeType, a.filename)), usedTools: [], iteration: 1 }))}\nAktueller sichtbarer Gesichtsausdruck dieses Webchats: ${expression}.` },
       ...history.map((m) => ({ role: m.role as "user" | "assistant", content: mitRueckfrageKontext(m, convId) })),
     ];
 
@@ -427,6 +429,24 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     };
 
     /*
+     * Live mitlesen: Antworttext Token fuer Token (delta), Denkweg des Modells
+     * (denken), Neubeginn bei Ersatzmodell oder Korrekturrunde (neustart).
+     * Text einer Runde, die mit Werkzeugen weitergeht, wird zum
+     * Zwischenschritt (zwischen) und wandert in den Gedankengang. Der
+     * Gedankengang wird mit der Antwort gespeichert (Schritt "gedankengang").
+     */
+    const gedanken: string[] = [];
+    const denkBeginn = Date.now();
+    const onDelta = (d: StromDelta) => {
+      if (d.art === "neu") sende({ neustart: true });
+      else if (d.art === "denken") { if (d.text) { gedanken.push(d.text); sende({ denken: d.text }); } }
+      else if (d.text) sende({ delta: d.text });
+    };
+    const gedankenAbsatz = () => {
+      if (gedanken.length && !/\n\n$/.test(gedanken[gedanken.length - 1])) gedanken.push("\n\n");
+    };
+
+    /*
      * Keine feste Rundenzahl. Braucht er 15 Seiten oder 20 Befehle, macht er
      * 15 Seiten und 20 Befehle. Gegen Im-Kreis-Laufen hilft ihm ein Hinweis,
      * keine Bremse — siehe lib/arbeitsschleife.ts.
@@ -452,13 +472,17 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
 
       // Ohne festen Deckel: das Budget kommt aus dem Modell-Client, damit die
       // Denk-Tokens der Reasoning-Modelle die Antwort nicht auffressen.
+      sende({ runde: iteration });
       const result = await callLukasModel({
       quelle: "chat",
         cacheKey: `lukas-${convId}`,
         route,
         tools: angeboteneTools,
         messages: convo,
+        onDelta,
       });
+      const genutzt = result.route ?? route;
+      sende({ modell: `${genutzt.provider}:${genutzt.model}` });
 
       schleife.verbucht(result.usage);
       if (result.toolCalls.length === 0) {
@@ -466,6 +490,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         if (unbelegt.length && schleife.darfWeiter() && !gestoppt()) {
           // One correction round. Validate the final wording again before sending.
           belegGeprueft = true;
+          sende({ neustart: true });
           logger.warn({ conversationId: convId, unbelegt, usedTools }, "Erfolgsmeldung ohne Werkzeugbeleg — Korrekturrunde");
           recordDebugEvent("erfolgsbeleg", `Unbelegt: ${unbelegt.join(", ")}`);
           convo.push({ role: "assistant", content: result.content });
@@ -478,6 +503,12 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         break;
       }
       if (result.content) internalDraftPieces.push(result.content);
+      if (result.content?.trim()) {
+        gedankenAbsatz();
+        gedanken.push(result.content.trim());
+        gedankenAbsatz();
+        sende({ zwischen: true });
+      }
 
       convo.push({
         role: "assistant",
@@ -744,6 +775,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     }
 
     sende({ content: antwort });
+    const gedankengang = gedanken.join("").trim();
+    if (gedankengang) schritte.unshift({ tool: "gedankengang", input: "", result: gedankengang.length > 20000 ? gedankengang.slice(0, 20000) + "\n\n[…]" : gedankengang, ok: true, ms: Date.now() - denkBeginn });
     await db.insert(messages).values({
       conversationId: convId,
       role: "assistant",

@@ -17,6 +17,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { takeCompleteLines, parseSseData } from "@/lib/sse";
 import { warteSchritt, GEDULD_MS } from "@/lib/geduld";
 import { ToolSteps, type ToolStep } from "@/components/tool-steps";
+import { Gedankengang } from "@/components/gedankengang";
 import { ChatContent } from "@/components/chat-content";
 import { LukasAvatar } from "@/components/lukas-avatar";
 import { useSprachsitzung } from "@/hooks/use-sprachsitzung";
@@ -223,6 +224,9 @@ export default function Chat() {
   const [liveTool, setLiveTool] = useState<string | null>(null);
   /** Fertige Schritte dieses Zuges, damit man beim Zuschauen schon klicken kann. */
   const [liveSteps, setLiveSteps] = useState<ToolStep[]>([]);
+  // Gedankengang live: Denk-Zusammenfassung und Zwischenschritte (siehe components/gedankengang.tsx).
+  const [liveGedanken, setLiveGedanken] = useState("");
+  const liveTextRef = useRef("");
   const [sentAttachments, setSentAttachments] = useState<Attachment[]>([]);
   const [atBottom, setAtBottom] = useState(true);
 
@@ -512,6 +516,8 @@ export default function Chat() {
     setWartetAufNachzuegler(false);
     setLiveTool(null);
     setLiveSteps([]);
+    setLiveGedanken("");
+    liveTextRef.current = "";
     setAtBottom(true);
 
     try {
@@ -563,8 +569,18 @@ export default function Chat() {
         for (const zeile of zeilen) {
           const parsed = parseSseData(zeile);
           if (!parsed) continue;
-          if (parsed.savedMessageId || parsed.content || parsed.tool || parsed.step || parsed.done) confirmSaved();
-          if (parsed.content) setStreamContent((prev) => prev + String(parsed.content));
+          if (parsed.savedMessageId || parsed.content || parsed.delta || parsed.denken || parsed.tool || parsed.step || parsed.done) confirmSaved();
+          // Antwort entsteht Token fuer Token; "content" ist die geprüfte Endfassung und ersetzt sie.
+          if (parsed.delta) { liveTextRef.current += String(parsed.delta); setStreamContent(liveTextRef.current); }
+          if (parsed.neustart) { liveTextRef.current = ""; setStreamContent(""); }
+          if (parsed.denken) setLiveGedanken((g) => g + String(parsed.denken));
+          if (parsed.zwischen) {
+            // Text einer Runde, nach der Werkzeuge folgen, ist ein Zwischenschritt.
+            const zwischen = liveTextRef.current.trim();
+            if (zwischen) setLiveGedanken((g) => (g.trim() ? g.replace(/\s*$/, "\n\n") : "") + zwischen + "\n\n");
+            liveTextRef.current = ""; setStreamContent("");
+          }
+          if (parsed.content) { liveTextRef.current = String(parsed.content); setStreamContent(liveTextRef.current); }
           // Werkzeuge stehen nicht mehr als "[⚙ name]" im Text — sie sind
           // eigene, anklickbare Schritte.
           if (parsed.tool) setLiveTool(String(parsed.tool));
@@ -638,6 +654,8 @@ export default function Chat() {
       // Die Schritte haengen jetzt an der gespeicherten Nachricht — die lokale
       // Kopie darf weg, sonst stuenden sie doppelt da.
       setLiveSteps([]);
+      setLiveGedanken("");
+      liveTextRef.current = "";
       qc.invalidateQueries({ queryKey: getGetAnthropicConversationQueryKey(activeId) });
     }
     return confirmed;
@@ -756,12 +774,15 @@ export default function Chat() {
                     {allMessages.map((m, index) => {
                       const own = m.role === "user";
                       const files = sentAttachments.filter((a) => a.messageId === m.id);
-                      const steps = (m as { steps?: ToolStep[] | null }).steps ?? [];
+                      const alleSchritte = (m as { steps?: ToolStep[] | null }).steps ?? [];
+                      const gedanke = alleSchritte.find((st) => st.tool === "gedankengang");
+                      const steps = alleSchritte.filter((st) => st.tool !== "gedankengang");
                       return (
                         <Fragment key={m.id}>
                         {(index === 0 || new Date(m.createdAt).toDateString() !== new Date(allMessages[index - 1].createdAt).toDateString()) && <div className="chat-date-divider"><span>{relativeDay(m.createdAt)}</span></div>}
                         <Bubble own={own} zeit={chatTime(m.createdAt)} copyText={m.content} expression={expressionFromSteps(steps)}
                           onBewerten={!own && typeof m.id === "number" && activeId ? (gut, notiz) => bewerteAntwort(m.id as number, gut, notiz) : undefined}>
+                          {!own && gedanke && <Gedankengang text={gedanke.result} ms={gedanke.ms} />}
                           {own ? <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">{renderWithLinks(m.content)}</div> : <ChatContent text={m.content} />}
                           {files.length > 0 && (
                             <div className="mt-3 flex flex-wrap gap-2">
@@ -807,6 +828,7 @@ export default function Chat() {
 
                     {streaming && (
                       <Bubble own={false} expression={face}>
+                        <Gedankengang text={liveGedanken} live />
                         {streamContent ? (
                           <div className="chat-streaming-content">
                             <ChatContent text={streamContent} />

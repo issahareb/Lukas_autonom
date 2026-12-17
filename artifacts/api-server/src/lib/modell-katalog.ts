@@ -173,3 +173,8 @@ export function anbieterVerbunden(spec: string): boolean {
   const id = spec.split(":")[0] as LukasProvider;
   return anbieterListe().some((a) => a.id === id && a.verbunden);
 }
+
+/** Namen der verbundenen Anbieter (fuer das Selbstbild im Prompt). */
+export function verbundeneAnbieter(): string[] {
+  return anbieterListe().filter((a) => a.verbunden).map((a) => a.name);
+}
