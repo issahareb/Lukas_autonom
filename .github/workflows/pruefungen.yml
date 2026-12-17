@@ -118,6 +118,7 @@ jobs:
         run: |
           node artifacts/api-server/scripts/check-source-marks.mjs
           node artifacts/api-server/scripts/check-team-budget.mjs
+          node artifacts/api-server/scripts/check-memory-robustness.mjs
 
       - name: Verbrauchsfallstudie (echte PostgreSQL-Persistenz)
         env:

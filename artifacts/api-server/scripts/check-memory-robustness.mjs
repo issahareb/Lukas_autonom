@@ -36,7 +36,6 @@ if (process.argv[2] !== "--check") {
       DATABASE_URL: test.href,
       NODE_ENV: "production",
       QA_OUTPUT: process.env.QA_OUTPUT,
-      QA_OBSERVE_ONLY: process.env.QA_OBSERVE_ONLY,
     };
     for (const args of [
       ["lib/db/deploy.mjs"],
@@ -47,7 +46,7 @@ if (process.argv[2] !== "--check") {
         timeout: 120_000,
         encoding: "utf8",
       });
-      if (args.includes("--check")) console.log(r.stdout?.slice(-550));
+      if (args.includes("--check")) console.log(r.stdout?.slice(-1200));
       assert.ifError(r.error);
       assert.equal(
         r.status,
@@ -66,6 +65,24 @@ if (process.argv[2] !== "--check") {
   );
   const { pool } = await import("@workspace/db");
   const { searchMemory } = await import("../src/lib/memory-retrieval.ts");
+  const { identityConstraint } = await import("../src/lib/memory-evidence.ts");
+  assert.ok(
+    identityConstraint("Termin von Frau O’Connor?")("Termin von O'Connor"),
+  );
+  assert.ok(
+    !identityConstraint("Termin von Frau O’Connor?")("Termin von Connor"),
+  );
+  assert.ok(!identityConstraint("Frau Dr. Zöllner")("Herr Zöllner-Schmitt"));
+  assert.ok(
+    identityConstraint("Was steht in RE-2026-1234?")(
+      "Dokument re-2026-1234.pdf",
+    ),
+  );
+  assert.ok(
+    !identityConstraint("Was steht in RE-2026-1234?")(
+      "Dokument RE-2026-1234-X",
+    ),
+  );
   const results = [];
   const set = async (list) => {
     await pool.query("DELETE FROM lukas_memories");
@@ -182,7 +199,7 @@ if (process.argv[2] !== "--check") {
         { flag: "wx", mode: 0o600 },
       );
     assert.equal(results.length, 64);
-    if (process.env.QA_OBSERVE_ONLY !== "baseline") assert.deepEqual(fail, []);
+    assert.deepEqual(fail, []);
   } finally {
     await pool.end();
   }

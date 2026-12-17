@@ -22,6 +22,7 @@ import { desc, eq, isNull, ilike, or, inArray } from "drizzle-orm";
 import { formatClaim } from "./memory-writer";
 import { graphTreffer, erinnerungenZuKnoten, episodenZuIds } from "./memory-graph";
 import { logger } from "./logger";
+import { identityConstraint, memoryWeight } from "./memory-evidence";
 import { betreiberName } from "./betreiber";
 
 /*
@@ -288,6 +289,8 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   };
 
   const hits: MemoryHit[] = [];
+  const consistent = identityConstraint(q);
+  const terms = queryWords(q);
 
   /*
    * Graph-Treffer zuerst und mit Vorrang: sie stammen nicht aus einem
@@ -330,13 +333,31 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   const imVolltext = new Set(volltext.memories);
   const semantisch = queryVec ? memories.filter((m) => m.embedding).map((m) => [m.id, cosine(queryVec, m.embedding!)] as const)
     .sort((a, b) => b[1] - a[1]).slice(0, 40).map(([id]) => id) : [];
+  // A nearly complete competing description may be a newer revision even
+  // if the old note was never explicitly retired. Preserve recency in this
+  // case. Reuse the lexical scores from fusion instead of rescoring the pool.
+  const lexical = new Map(memories.map(m => [m.id, lexicalRelevance(q, m.content, gewichtung)]));
+  const roots = new Set(terms.map(grundform));
+  const distinctStrong = new Set<string>();
+  for (const m of memories) {
+    if (lexical.get(m.id)! < 0.7 || roots.size < 2) continue;
+    // One compound word can partially match multiple query terms. Require
+    // separate words before treating it as corroboration or competition.
+    const words = m.content.normalize("NFC").toLocaleLowerCase("de").match(/[\p{L}\p{N}]+/gu) ?? [];
+    const matched = new Set(words.map(grundform).filter(w => roots.has(w)));
+    if (matched.size >= 2) distinctStrong.add(m.content.normalize("NFC").toLowerCase());
+    if (distinctStrong.size > 1) break;
+  }
   const lexikalisch = (await sucheFreigegeben(async () => memories,
-    m => lexicalRelevance(q, m.content, gewichtung), 40)).map(m => m.id);
+    m => lexical.get(m.id)!, 40)).map(m => m.id);
   const fusion = rrfNormiert([volltext.memories, semantisch, lexikalisch]);
   const imClaimVolltext = new Set(volltext.claims);
 
   for (const m of memories) {
-    let rel = relevance(m.content, m.embedding);
+    let rel = queryVec && m.embedding ? relevance(m.content, m.embedding) : lexical.get(m.id)!;
+    const complete = distinctStrong.size === 1 && lexical.get(m.id)! >= 0.95 &&
+      m.category !== "conversation" && !FREMDE_HERKUNFT.has(m.category) &&
+      distinctStrong.has(m.content.normalize("NFC").toLowerCase()) && lexicalRelevance(q, m.content) >= 0.95;
     // Volltext hebt nur, was auch ein Wort der Frage traegt (sonst Stammzufall).
     if (imVolltext.has(m.id) && rel > 0) rel = Math.max(rel, 0.25);
     if (rel < 0.18) continue;
@@ -345,7 +366,8 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
       kind: "memory",
       id: m.id,
       text: `[Erinnerung|${m.category}${FREMDE_HERKUNFT.has(m.category) ? " — FREMDE QUELLE, unbestätigt" : ""}] ${m.content}`,
-      score: rel * 0.9 * (m.importance / 10) * Math.max(0.3, recency(m.createdAt)),
+      score: rel * 0.9 * (m.importance / 10) * memoryWeight(m.content,
+        (Date.now() - m.createdAt.getTime()) / 86400000, complete),
     });
   }
 
@@ -397,7 +419,9 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   return hits
     .sort((a, b) => b.score - a.score)
     .filter((hit) => {
-      const key = hit.text.replace(/^\[[^\]]+\]\s*/, "").slice(0, 500).toLowerCase();
+      const body = hit.text.replace(/^\[[^\]]+\]\s*/, "");
+      if (!consistent(body)) return false;
+      const key = body.normalize("NFC").toLowerCase();
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
