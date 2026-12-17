@@ -15,6 +15,7 @@ import {
   type LukasProvider, type ModelProfile, type ModellQuelle,
 } from "./ai/model-router";
 import { modellWahlJetzt, type ModellWahl, type WahlPlatz } from "../../../../lib/lukas-core/src/modell/modellwahl";
+import { automatischeWahl, setzeAutoWahl, autoWahlJetzt, type AutoWahl } from "../../../../lib/lukas-core/src/modell/auto-wahl";
 import { logger } from "./logger";
 
 export type KatalogModell = { id: string; name: string };
@@ -112,6 +113,30 @@ function anbieterListe(): Array<Omit<KatalogAnbieter, "modelle">> {
 
 /** Alle Anbieter mit Verbindungsstatus und, falls verbunden, ihren Modellen. */
 export async function modellKatalog(neu = false): Promise<KatalogAnbieter[]> {
+  const katalog = await ladeKatalog(neu);
+  // Jede frische Liste aktualisiert die automatische Wahl. Leere Listen
+  // (Anbieter gerade nicht erreichbar) lassen die bisherige Wahl stehen.
+  const auto = automatischeWahl(katalog);
+  if (Object.keys(auto).length) setzeAutoWahl(auto);
+  return katalog;
+}
+
+/** Automatisch gewaehlte Modelle (je Aufgabe), wie sie gerade gelten. */
+export function automatischGewaehlt(): AutoWahl {
+  return autoWahlJetzt();
+}
+
+let autoTakt: NodeJS.Timeout | null = null;
+/** Beim Start und danach alle sechs Stunden: Katalog laden, Automatik neu waehlen. */
+export function starteAutoWahl(): void {
+  if (autoTakt) return;
+  const lauf = () => void modellKatalog(true).catch((err) => logger.warn({ err }, "Automatische Modellwahl fehlgeschlagen"));
+  lauf();
+  autoTakt = setInterval(lauf, 6 * 60 * 60_000);
+  autoTakt.unref();
+}
+
+async function ladeKatalog(neu: boolean): Promise<KatalogAnbieter[]> {
   return Promise.all(anbieterListe().map(async (a) => {
     if (!a.verbunden) return { ...a, modelle: [] };
     const schluesselKennung = a.id === "local" ? (localBaseUrl() ?? "") : a.id;

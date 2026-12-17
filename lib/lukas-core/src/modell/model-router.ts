@@ -1,5 +1,6 @@
 import { logger } from "../logger";
 import { modellWahlJetzt } from "./modellwahl";
+import { autoWahlJetzt } from "./auto-wahl";
 
 export type LukasProvider = "openai" | "anthropic" | "google" | "local";
 export type ModelProfile = "fast" | "general" | "reasoning" | "code" | "vision" | "long_context";
@@ -14,6 +15,8 @@ export type RouteInput = {
   previousUserText?: string;
 };
 const PROFILES: ModelProfile[] = ["fast", "general", "reasoning", "code", "vision", "long_context"];
+// Letzter Rueckfall, solange kein Modellkatalog geladen ist (Start, Anbieter
+// nicht erreichbar). Im Betrieb waehlt auto-wahl.ts aus der Live-Liste.
 // Offizielle SDK-IDs; die Freischaltung ist weiterhin accountabhaengig.
 // Astra ist kein Standard, aber per LUKAS_MODEL_REASONING explizit waehlbar.
 export const MODEL_DEFAULTS: Record<ModelProfile, string> = {
@@ -33,7 +36,7 @@ function parseModelSpec(spec: string, profile: ModelProfile, reason: string): Mo
     ? { provider: match[1].toLowerCase() as LukasProvider, model: match[2].trim(), profile, reason }
     : { provider: "openai", model: spec.trim(), profile, reason };
 }
-export type ModellQuelle = "variable" | "dashboard" | "dashboard_haupt" | "variable_core" | "standard";
+export type ModellQuelle = "variable" | "dashboard" | "dashboard_haupt" | "variable_core" | "automatisch" | "standard";
 /** Welche Angabe fuer ein Profil gilt und woher sie kommt (siehe Vorrang in modellwahl.ts). */
 export function profilAngabe(profile: ModelProfile): { spec: string; quelle: ModellQuelle } {
   const explicit = nonEmpty(process.env["LUKAS_MODEL_" + profile.toUpperCase()]);
@@ -50,6 +53,9 @@ export function profilAngabe(profile: ModelProfile): { spec: string; quelle: Mod
         process.env.LUKAS_MODEL_GENERAL, core,
       ) : undefined;
   if (inherited) return { spec: inherited, quelle: "variable_core" };
+  // Neuestes passendes Modell aus dem Live-Katalog des verbundenen Anbieters (auto-wahl.ts).
+  const auto = autoWahlJetzt()[profile];
+  if (auto) return { spec: auto, quelle: "automatisch" };
   return { spec: MODEL_DEFAULTS[profile], quelle: "standard" };
 }
 /** Angabe fuer die optionale Ausgabepolitur (Stimme). */

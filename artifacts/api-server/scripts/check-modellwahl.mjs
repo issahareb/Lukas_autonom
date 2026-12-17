@@ -18,6 +18,7 @@ writeFileSync(entry, [
   'export * from "../src/lib/ai/model-router.ts";',
   'export * from "../../../lib/lukas-core/src/modell/modellwahl.ts";',
   'export * from "../src/lib/modell-katalog.ts";',
+  'export * from "../../../lib/lukas-core/src/modell/auto-wahl.ts";',
 ].join("\n"));
 await build({
   entryPoints: [entry], outfile: join(dir, "test.mjs"), bundle: true, format: "esm", platform: "node",
@@ -34,6 +35,7 @@ function reset() {
   for (const k of Object.keys(process.env)) if (/^LUKAS_(MODEL|CORE_MODEL|FAST_MODEL|LOCAL)/.test(k) || SCHLUESSEL.includes(k)) delete process.env[k];
   process.env.AI_INTEGRATIONS_OPENAI_API_KEY = "sk-openai-GEHEIM";
   m.setzeModellWahl({});
+  m.setzeAutoWahl({});
 }
 const spec = (r) => r.provider + ":" + r.model;
 
@@ -123,6 +125,48 @@ try {
   const plaetze = m.modellPlaetze();
   equal("Plaetze: Haupt, sechs Profile, Stimme", plaetze.map((p) => p.platz), ["haupt", "fast", "general", "reasoning", "code", "vision", "long_context", "voice"]);
   equal("Platz zeigt aktive Route", plaetze.find((p) => p.platz === "general").aktiv, "anthropic:claude-opus-5");
+
+  // --- Automatische Wahl aus dem Live-Katalog ---
+  reset();
+  const kat = (id, ids) => [{ id, verbunden: true, modelle: ids.map((x) => ({ id: x })) }];
+  const oa = m.automatischeWahl(kat("openai", [
+    "gpt-6.3-luna", "gpt-6.3-terra", "gpt-6.3-sol", "gpt-6.3-astra", "gpt-6-luna", "gpt-6.1-sol",
+    "gpt-6.3-sol-2026-11-01", "gpt-6.4-sol-preview", "text-embedding-3-large", "gpt-realtime", "o3",
+  ]));
+  equal("Auto OpenAI fast: neuestes kleines", oa.fast, "openai:gpt-6.3-luna");
+  equal("Auto OpenAI general: neuestes mittleres", oa.general, "openai:gpt-6.3-terra");
+  equal("Auto OpenAI reasoning: neuestes stabiles grosses, keine Vorschau", oa.reasoning, "openai:gpt-6.3-sol");
+  ok("Auto nie Premium (Astra)", !Object.values(oa).some((v) => /astra/.test(v)));
+  ok("Auto nie Embedding/Realtime", !Object.values(oa).some((v) => /embedding|realtime/.test(v)));
+  const oa2 = m.automatischeWahl(kat("openai", ["gpt-6.3-sol", "gpt-6.3-sol-2026-11-01"]));
+  equal("Stabiler Alias schlaegt datierten Schnappschuss", oa2.code, "openai:gpt-6.3-sol");
+  const an = m.automatischeWahl([{ id: "openai", verbunden: false, modelle: [] }, ...kat("anthropic", [
+    "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-4-6", "claude-3-5-sonnet-20241022",
+  ])]);
+  equal("Auto Claude", [an.fast, an.general, an.reasoning], ["anthropic:claude-haiku-5-5", "anthropic:claude-sonnet-5-5", "anthropic:claude-opus-5-5"]);
+  const go = m.automatischeWahl(kat("google", ["gemini-3.1-pro", "gemini-3.1-flash", "gemini-3.1-flash-lite", "gemini-2.5-pro", "gemini-3.2-pro-preview"]));
+  equal("Auto Gemini fast", go.fast, "google:gemini-3.1-flash");
+  equal("Auto Gemini reasoning: stabil vor Vorschau", go.reasoning, "google:gemini-3.1-pro");
+  ok("Gemini nicht als mini erkannt", m.stufe("gemini-3.1-pro") === "gross");
+  equal("Ohne verbundenen Anbieter: nichts", m.automatischeWahl([{ id: "openai", verbunden: false, modelle: [] }]), {});
+
+  m.setzeAutoWahl(oa);
+  equal("Router nutzt Automatik vor Standard", m.profilAngabe("general"), { spec: "openai:gpt-6.3-terra", quelle: "automatisch" });
+  m.setzeModellWahl({ haupt: "anthropic:claude-opus-5" });
+  equal("Dashboard schlaegt Automatik", m.profilAngabe("general").quelle, "dashboard_haupt");
+  m.setzeModellWahl({});
+  process.env.LUKAS_MODEL_GENERAL = "openai:gpt-x";
+  equal("Variable schlaegt Automatik", m.profilAngabe("general").quelle, "variable");
+  reset();
+  equal("Ohne Katalog: Standard im Code", m.profilAngabe("general").quelle, "standard");
+
+  globalThis.fetch = async (url) => new Response(JSON.stringify({ data: [{ id: "gpt-7-luna" }, { id: "gpt-7-terra" }, { id: "gpt-7-sol" }] }), { status: 200 });
+  await m.modellKatalog(true);
+  equal("Katalogabruf setzt Automatik", m.profilAngabe("fast"), { spec: "openai:gpt-7-luna", quelle: "automatisch" });
+  globalThis.fetch = async () => new Response("nein", { status: 500 });
+  reset(); m.setzeAutoWahl({ fast: "openai:gpt-7-luna" });
+  await m.modellKatalog(true);
+  equal("Ausfall laesst letzte Automatik stehen", m.profilAngabe("fast").spec, "openai:gpt-7-luna");
 
   console.log("OK — " + checks + " Modellwahl-Pruefungen: Vorrang Variable > Dashboard > Standard, Ersatz ohne OpenAI-Zwang, OpenRouter, Katalog ohne Schluessel.");
 } finally {

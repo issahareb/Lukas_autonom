@@ -15,6 +15,7 @@ import { BEREICHE, EINTRAG_GRENZE, QUELLEN, setzeWissen, wissenJetzt, type Berei
 
 export * from "./profil-stand";
 import { logger } from "./logger";
+import { starteAutoWahl } from "./modell-katalog";
 import { bereinigeModellWahl, setzeModellWahl, type ModellWahl } from "../../../../lib/lukas-core/src/modell/modellwahl";
 
 
@@ -86,6 +87,7 @@ export async function starteProfilTakt(): Promise<void> {
   await Promise.all([ladeProfil(), ladeWissen()]);
   takt = setInterval(() => void Promise.all([ladeProfil(), ladeWissen()]), 60_000);
   takt.unref();
+  starteAutoWahl();
 }
 
 /* ---------- Profil ---------- */

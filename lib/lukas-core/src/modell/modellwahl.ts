@@ -17,7 +17,9 @@
  *   2. Dashboard: Modell fuer genau diese Aufgabe.
  *   3. Dashboard: Hauptmodell.
  *   4. Umgebungsvariable LUKAS_CORE_MODEL (alter Weg).
- *   5. Standard im Code.
+ *   5. Automatisch: neuestes passendes Modell aus dem Live-Katalog des
+ *      verbundenen Anbieters (auto-wahl.ts).
+ *   6. Standard im Code (nur solange kein Katalog geladen ist).
  */
 
 export const WAHL_PLAETZE = ["haupt", "fast", "general", "reasoning", "code", "vision", "long_context", "voice"] as const;

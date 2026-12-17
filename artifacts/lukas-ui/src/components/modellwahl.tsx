@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Fehler } from "@/components/seite";
 import { api } from "@/lib/lukas-api";
+import { KiLogo } from "@/components/ki-logo";
 
 /*
  * Modellwahl: welche KI Lukas fuer welche Aufgabe nutzt.
@@ -52,6 +53,7 @@ export function Modellwahl() {
 
   const anbieter = daten?.anbieter ?? [];
   const plaetze = useMemo(() => new Map((daten?.plaetze ?? []).map((p) => [p.platz, p])), [daten?.plaetze]);
+  const autoAllgemein = plaetze.get("general")?.quelle === "automatisch" ? plaetze.get("general")?.gilt : undefined;
   const optionen = useMemo(
     () => anbieter.filter((a) => a.verbunden).flatMap((a) => a.modelle.map((m) => ({ wert: `${a.id}:${m.id}`, label: `${m.name} · ${a.name}` }))),
     [anbieter],
@@ -93,7 +95,7 @@ export function Modellwahl() {
         {anbieter.map((a) => (
           <li key={a.id} className={`rounded-full border px-3 py-1 text-xs ${a.verbunden ? "border-[color:var(--ok)]/40 text-[color:var(--ok)]" : "text-muted-foreground"}`}
             title={a.verbunden ? a.fehler ?? `${a.modelle.length} Modelle` : `Nicht verbunden: Variable ${a.schluessel} beim Hoster setzen`}>
-            {a.verbunden ? <Check size={12} className="mr-1 inline" /> : null}{a.name}
+            <KiLogo id={a.id === "local" ? "openrouter" : a.id} groesse={13} className="mr-1 inline align-[-2px]" />{a.name}{a.verbunden ? <Check size={12} className="ml-1 inline" /> : null}
             {!a.verbunden && <span> · {a.schluessel} fehlt</span>}
             {a.verbunden && a.fehler && <span> · Liste nicht abrufbar</span>}
           </li>
@@ -107,8 +109,8 @@ export function Modellwahl() {
 
       <label className="grid gap-1 text-sm">
         <span className="font-medium">Hauptmodell</span>
-        {feld("haupt", "Standard (im Code festgelegt)")}
-        <span className="text-xs text-muted-foreground">Gilt für alle Aufgaben ohne eigene Wahl. Format: anbieter:modell, z. B. anthropic:claude-opus-5</span>
+        {feld("haupt", autoAllgemein ? `Automatisch: ${autoAllgemein}` : "Automatisch (sobald ein Anbieter verbunden ist)")}
+        <span className="text-xs text-muted-foreground">Gilt für alle Aufgaben ohne eigene Wahl. Leer lassen: Lukas nimmt je Aufgabe automatisch das neueste passende Modell deines Anbieters. Format: anbieter:modell, z. B. anthropic:claude-opus-5</span>
       </label>
 
       <button type="button" className="flex items-center gap-1 text-sm font-medium" aria-expanded={offen} onClick={() => setOffen((o) => !o)}>
@@ -123,7 +125,7 @@ export function Modellwahl() {
             return (
               <label key={a.platz} className="grid gap-1 text-sm">
                 <span className="font-medium">{a.name} <span className="font-normal text-muted-foreground">· {a.hilfe}</span></span>
-                {feld(a.platz, wahl.haupt?.trim() ? "wie Hauptmodell" : p?.gilt ? `Standard: ${p.gilt}` : "Standard", perVariable)}
+                {feld(a.platz, wahl.haupt?.trim() ? "wie Hauptmodell" : p?.gilt ? `${p.quelle === "automatisch" ? "Automatisch" : "Standard"}: ${p.gilt}` : "Automatisch", perVariable)}
                 {perVariable && <span className="text-xs text-muted-foreground">Per Variable beim Hoster festgelegt: {p?.gilt}</span>}
                 {ersetzt && <span className="text-xs text-[color:var(--warn)]">Läuft gerade auf {p?.aktiv}, weil der Anbieter von {p?.gilt} nicht verbunden ist.</span>}
               </label>

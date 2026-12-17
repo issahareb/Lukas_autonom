@@ -16,9 +16,21 @@ Welche KI Lukas nutzt, entscheidet der Betreiber unter **Einstellungen → Model
 
 Die Modelllisten fragt Lukas live beim Anbieter ab (10 Minuten zwischengespeichert), neue Modelle erscheinen ohne Update. Jede Modell-ID kann auch frei eingetragen werden. Gewaehlt wird ein **Hauptmodell** und auf Wunsch ein eigenes Modell je Aufgabe (schnell, allgemein, Denken, Code, Bilder, lange Texte, Stimme). Gespeichert wird in `lukas_profil.modellwahl`; Schluessel stehen nie in der Datenbank und erreichen nie die Oberflaeche.
 
-Vorrang (hoechster zuerst): `LUKAS_MODEL_<PROFIL>` beim Hoster → Dashboard-Wahl fuer die Aufgabe → Dashboard-Hauptmodell → `LUKAS_CORE_MODEL` → Standard unten. Ist der Anbieter einer Wahl nicht (mehr) verbunden, nutzt Lukas den Ersatz und das Dashboard zeigt das an. Das gewaehlte Hauptmodell ist auch der erste Ersatz bei Ausfaellen, damit niemand ohne OpenAI auf OpenAI landet.
+Vorrang (hoechster zuerst): `LUKAS_MODEL_<PROFIL>` beim Hoster → Dashboard-Wahl fuer die Aufgabe → Dashboard-Hauptmodell → `LUKAS_CORE_MODEL` → **automatisch** → Standard unten. Ist der Anbieter einer Wahl nicht (mehr) verbunden, nutzt Lukas den Ersatz und das Dashboard zeigt das an. Das gewaehlte Hauptmodell ist auch der erste Ersatz bei Ausfaellen, damit niemand ohne OpenAI auf OpenAI landet.
 
-Ohne jede Wahl gelten die Standards im Code:
+### Automatisch: neuestes passendes Modell
+
+Ohne Wahl im Dashboard nimmt Lukas keine fest eingetragenen Modellnamen, sondern waehlt aus der Live-Liste des ersten verbundenen Anbieters (OpenAI, dann Anthropic, Google, OpenRouter/eigener Endpunkt), beim Start und danach alle sechs Stunden:
+
+| Aufgabe | Regel | Beispiel OpenAI | Beispiel Claude |
+|---|---|---|---|
+| fast | neuestes kleines Modell (mini, nano, haiku, flash, luna) | gpt-6.3-luna | claude-haiku-… |
+| general, vision | neuestes mittleres Modell | gpt-6.3-terra | claude-sonnet-… |
+| reasoning, code, long_context | neuestes Spitzenmodell (opus, pro, sol) | gpt-6.3-sol | claude-opus-… |
+
+Premium-Stufen (Astra, Fable, Ultra, Deep Think) waehlt die Automatik nie, Vorschau-/Experimentalmodelle nur, wenn es in der Stufe nichts Stabiles gibt. Das Dashboard und der Abschluss des Einrichtungsassistenten zeigen, welches Modell automatisch gewaehlt ist (Regeln: `lib/lukas-core/src/modell/auto-wahl.ts`).
+
+Solange noch keine Liste geladen ist (erste Sekunden nach dem Start, Anbieter nicht erreichbar), gelten die Standards im Code:
 
 | Aufgabe | Profil | Standard | Ausgabe inkl. Denken |
 |---|---|---|---:|
