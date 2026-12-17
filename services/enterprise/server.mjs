@@ -939,6 +939,16 @@ const server = http.createServer(async (req, res) => {
           [own, user.id],
         )
       ).rows;
+      // Sicherungsstand nur für die Geschäftsführung; die Tabelle legt erst
+      // das Betreiberwerkzeug backup.mjs an.
+      const backups =
+        own && (await q("SELECT to_regclass('enterprise_snapshots') AS t")).rows[0].t
+          ? (
+              await q(
+                "SELECT max(created_at) AS last, max(verified_at) AS verified, max(restored_at) AS restored, count(*)::int AS count FROM enterprise_snapshots",
+              )
+            ).rows[0]
+          : null;
       if (user.trial && !user.activatedAt) {
         // Compare-and-set. Concurrent logins see the same deadline, even
         // across replicas. Renewals and reactivation never change the clock.
@@ -959,6 +969,7 @@ const server = http.createServer(async (req, res) => {
         users,
         runs,
         events,
+        backups,
         ...status(),
         ...info,
       });

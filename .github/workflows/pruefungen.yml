@@ -139,6 +139,7 @@ jobs:
           node services/enterprise/regression.mjs
           node services/enterprise/identity.test.mjs
           ENTERPRISE_BROWSER_TEST=1 node services/enterprise/sso-server.test.mjs
+          ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres node services/enterprise/backup.test.mjs
 
       - name: Telefon-Gedächtnis (echte PostgreSQL-Persistenz)
         env:

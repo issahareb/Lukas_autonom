@@ -148,6 +148,14 @@ try {
     assert.equal(r.status, 200);
     assert.equal((await r.json()).user.id, "owner");
   });
+  await check("Sicherungsstand nur für die Geschäftsführung", async () => {
+    assert.equal((await (await call("/api/state", { cookie: owner })).json()).backups, null);
+    await q("CREATE TABLE enterprise_snapshots (id uuid PRIMARY KEY, bytes bigint NOT NULL, digest text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), verified_at timestamptz, restored_at timestamptz)");
+    await q("INSERT INTO enterprise_snapshots(id,bytes,digest,verified_at) VALUES($1,10,'x',now())", [crypto.randomUUID()]);
+    const b = (await (await call("/api/state", { cookie: owner })).json()).backups;
+    assert.equal(b.count, 1);
+    assert.ok(b.last && b.verified && !b.restored);
+  });
   await check("schreibende Anfrage ohne eigenen Kopf wird abgelehnt", async () => {
     const r = await call("/api/history/clear", { cookie: owner, data: { agent: "knowledge" }, header: false });
     assert.equal(r.status, 401);
@@ -173,7 +181,9 @@ try {
   });
   await check("Deaktivieren beendet die Sitzung sofort", async () => {
     const staff = await session(staffId);
-    assert.equal((await call("/api/state", { cookie: staff })).status, 200);
+    const seen = await call("/api/state", { cookie: staff });
+    assert.equal(seen.status, 200);
+    assert.equal((await seen.json()).backups, null, "Mitarbeiter sehen keinen Sicherungsstand");
     const r = await call("/api/users/update", { cookie: owner, data: { id: staffId, role: "employee", agents: ["knowledge"], active: false } });
     assert.equal(r.status, 200);
     assert.equal((await call("/api/state", { cookie: staff })).status, 401);

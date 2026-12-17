@@ -151,6 +151,21 @@ function render() {
       ].join(" | "),
     );
   if (!state.runs.length) add($("runs"), "p", "Noch keine Aufträge.", "notice");
+  // Nur die Geschäftsführung sieht den Sicherungsstand. Älter als 26 Stunden
+  // heißt: die tägliche Sicherung läuft nicht.
+  $("backupState").hidden = !state.backups;
+  if (state.backups) {
+    const b = state.backups,
+      at = (x) => (x ? new Date(x).toLocaleString("de-DE") : "nie");
+    const stale = !b.last || Date.now() - new Date(b.last) > 26 * 3600e3;
+    $("backupLine").textContent =
+      "Letzte Sicherung: " + at(b.last) +
+      " · geprüft: " + at(b.verified) +
+      " · Probe-Wiederherstellung: " + at(b.restored) +
+      " · " + b.count + " aufbewahrt" +
+      (stale ? " · Achtung: keine Sicherung in den letzten 26 Stunden" : "");
+    $("backupLine").className = stale ? "error" : "notice";
+  }
   empty($("events"));
   for (const e of state.events)
     entry(

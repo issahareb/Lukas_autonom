@@ -28,6 +28,13 @@ Ist Entra konfiguriert, gibt es keine Schlüsselanmeldung mehr. Wer sich anmelde
 - Neue Konten legt die Geschäftsführung mit der Entra-Objekt-ID an (Entra → Benutzer → Übersicht). Es wird kein Schlüssel ausgegeben. Der 48-Stunden-Testzugang und `ENTERPRISE_TRIAL_SHA256` gibt es nur mit Schlüsselanmeldung.
 - Wird Entra wieder abgeschaltet, gilt der Bootstrap-Schlüssel, und alle Entra-Sitzungen werden beim Start verworfen.
 
+### Sicherung
+`services/enterprise/backup.mjs` ist ein Betreiberwerkzeug, das der Webserver nie lädt. Es erstellt einen `pg_dump`, verschlüsselt ihn mit AES-256-GCM (Datenbank und Sicherungs-ID sind gebunden) und führt einen Katalog mit Größe und SHA-256.
+- Umgebung: `DATABASE_URL`, `ENTERPRISE_ISOLATED_DB=true`, `ENTERPRISE_BACKUP_DIR` (absolut, `chmod 700`), `ENTERPRISE_BACKUP_KEY` (32 Byte hex, nicht der Plugin-Schlüssel, getrennt von den Sicherungen aufbewahren), optional `ENTERPRISE_BACKUP_KEEP` (Standard 14). `pg_dump`/`pg_restore` mindestens in der Version des Servers.
+- `create` legt eine Sicherung an, `verify <id>` entschlüsselt und prüft sie mit `pg_restore --list`, `drill <id>` spielt sie in eine Wegwerf-Datenbank zurück und zählt Konten, Dokumente und Audit, `list` zeigt den Katalog.
+- Täglich zum Beispiel per cron: `15 3 * * * node services/enterprise/backup.mjs create`, wöchentlich `drill` auf die neueste ID. Die Geschäftsführung sieht unter Mission Control, wann zuletzt gesichert, geprüft und zurückgespielt wurde; älter als 26 Stunden wird rot.
+- Ohne Schlüssel ist keine Sicherung lesbar. Wer den Schlüssel verliert, verliert die Sicherungen.
+
 Start: `npm ci --include=dev`, `node services/enterprise/build.mjs`, `npm run db:deploy`, `node services/enterprise/server.mjs`. Railway verwendet den separaten Dockerfile. Mac mini: dieselben Befehle mit eigenem PostgreSQL, optional lokalem OpenAI-kompatiblen Modellserver und `launchd` für den Prozess. TLS über Reverse-Proxy bzw. privaten VPN-Zugang, Backups, Firewall und Neustarttests gehören zur Übergabe. On-prem-Modellpfade müssen explizit in die Allowlist; kein stiller Provider-Fallback.
 
 ## Testablauf

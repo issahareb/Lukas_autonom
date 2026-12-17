@@ -18,7 +18,7 @@ Stand 17.12.2026. Gilt für alle, die am Repository arbeiten (Menschen, Claude, 
 | `feat/docker-installer` (PR #91) | Docker-Image, Ein-Zeilen-Installer | Version statt `latest`, Token nicht ausgeben, Sicherung vor Update, dann mergen |
 | `fix/werkzeug-ergebnisse-aufloesen` (PR #92) | Werkzeugergebnisse: IDs → Namen, keine ungefragten Felder (Prompt) | zusätzlich im Werkzeug erzwingen |
 | `feat/modellwahl-dashboard` | Modellwahl je Aufgabe im Dashboard | Eigentümer klärt Stand, dann PR |
-| `feature/enterprise-maintenance` | Entra-Login, kontrollierte Backups, Upgrade/Rollback, Nutzungsgrenzen | auf `services/enterprise` von `main` übertragen |
+| `feature/enterprise-maintenance` | Entra-Login, kontrollierte Backups, Upgrade/Rollback, Nutzungsgrenzen | Entra-Login und Sicherung (`backup.mjs`) sind auf `services/enterprise` übertragen. Offen: freigegebene Updates/Rollback über Compose, Nutzungsgrenzen, Warteschlange. Die Linie hat ein eigenes Schema (`enterprise_workspace`, `enterprise_changes`) und wird nicht als Ganzes gemergt. |
 | `feature/enterprise-runtime` | Vorstufe von `enterprise-maintenance` (in ihr enthalten) | mit obiger Linie erledigt |
 | `enterprise-demo` | ältere Demo-Linie unter `services/enterprise-demo` (Teams-Adapter, Gruppenchats, Workflows) | einzelne Teile gezielt übernehmen, Rest archivieren |
 
