@@ -81,12 +81,24 @@ export function SprachProvider({ children, start }: { children: ReactNode; start
   return <SprachKontext.Provider value={wert}>{children}</SprachKontext.Provider>;
 }
 
-/** Ohne Provider (Tests einzelner Bausteine): Systemsprache, keine Umschaltung. */
+/*
+ * Ohne Provider (Tests einzelner Bausteine): Systemsprache, keine Umschaltung.
+ * Der Kontext ist je Sprache EIN festes Objekt — sonst bekaeme `t` bei jedem
+ * Render eine neue Identitaet und jedes useCallback/useEffect mit [t] liefe
+ * in einer Schleife.
+ */
+const OHNE_PROVIDER: Partial<Record<Sprache, Kontext>> = {};
+function kontextOhneProvider(sprache: Sprache): Kontext {
+  return (OHNE_PROVIDER[sprache] ??= {
+    sprache, wahl: "auto", setzeWahl: () => {},
+    t: (text, werte) => uebersetze(sprache, text, werte),
+    locale: sprache === "de" ? "de-DE" : "en-US",
+  });
+}
+
 export function useSprache(): Kontext {
   const k = useContext(SprachKontext);
-  if (k) return k;
-  const sprache = aktiveSprache();
-  return { sprache, wahl: "auto", setzeWahl: () => {}, t: (text, werte) => uebersetze(sprache, text, werte), locale: sprache === "de" ? "de-DE" : "en-US" };
+  return k ?? kontextOhneProvider(aktiveSprache());
 }
 
 export function useT() {

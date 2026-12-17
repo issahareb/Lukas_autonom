@@ -52,6 +52,9 @@ describe("Einrichtung", () => {
     await userEvent.type(screen.getByPlaceholderText("Website (optional)"), "https://berg.de");
     await weiter();
 
+    expect(await screen.findByText("Womit soll ich denken?")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: /Später verbinden/ }));
+
     await screen.findByText("Erinnerungen mitbringen?");
     const put = rufe.find((r) => r.methode === "PUT")!;
     expect(put.pfad).toBe("/lukas/profil");
@@ -70,7 +73,7 @@ describe("Einrichtung", () => {
     expect(screen.getByText("1 Einträge Firmenwissen")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Zu Lukas/ }));
     await waitFor(() => expect(fertig).toHaveBeenCalled());
-    expect(rufe.at(-1)).toMatchObject({ methode: "POST", pfad: "/lukas/einrichtung/abschliessen", body: { name: "Anna Berg" } });
+    expect(rufe.find((r) => r.pfad === "/lukas/einrichtung/abschliessen")).toMatchObject({ methode: "POST", body: { name: "Anna Berg" } });
   });
 
   it("fragt Privatleute nicht nach Firmenwissen und gibt die App bei Ablehnung nicht frei", async () => {
@@ -84,6 +87,7 @@ describe("Einrichtung", () => {
     expect(screen.getByRole("button", { name: /Privatperson/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByPlaceholderText("Firma (optional)")).not.toBeInTheDocument();
     await weiter();
+    await userEvent.click(await screen.findByRole("button", { name: /Später verbinden/ }));
     await screen.findByText("Erinnerungen mitbringen?");
     await userEvent.click(screen.getByRole("button", { name: /Überspringen/ }));
 
@@ -95,6 +99,8 @@ describe("Einrichtung", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /Zurück/ }));
     expect(await screen.findByText("Erinnerungen mitbringen?")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Zurück/ }));
+    expect(await screen.findByText("Womit soll ich denken?")).toBeInTheDocument();
   });
 
   it("bleibt beim Schritt, wenn das Profil nicht gespeichert werden kann", async () => {
@@ -123,6 +129,7 @@ describe("Einrichtung", () => {
     await weiter();
     await screen.findByText("Wie bist du unterwegs?");
     await weiter();
+    await userEvent.click(await screen.findByRole("button", { name: /Später verbinden/ }));
     await screen.findByText("Erinnerungen mitbringen?");
     await userEvent.click(screen.getByText("ChatGPT"));
     expect(screen.getByRole("button", { name: /Überspringen/ })).toBeInTheDocument();

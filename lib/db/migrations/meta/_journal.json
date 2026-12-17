@@ -162,6 +162,13 @@
       "when": 1797470325130,
       "tag": "0022_profil_betrieb",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797470913776,
+      "tag": "0023_ki_zugaenge",
+      "breakpoints": true
     }
   ]
 }

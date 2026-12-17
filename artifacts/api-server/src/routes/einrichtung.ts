@@ -20,6 +20,7 @@ import {
 } from "../lib/sicherung";
 import { logger } from "../lib/logger";
 import { betriebUebersicht } from "../lib/betrieb";
+import { ZugangsFehler, kiZugaengeUebersicht, openrouterAnmeldung, sucheLokal, trenneKi, verbindeKi } from "../lib/ki-zugaenge";
 import { anbieterVerbunden, modellKatalog, modellPlaetze } from "../lib/modell-katalog";
 import { WAHL_PLAETZE, istModellSpec, modellWahlJetzt } from "../../../../lib/lukas-core/src/modell/modellwahl";
 
@@ -64,6 +65,51 @@ router.put("/lukas/modellwahl", async (req, res) => {
     const gespeichert = await speichereModellWahl(wahl);
     res.json({ wahl: gespeichert, plaetze: modellPlaetze() });
   } catch (err) { fehler(res, err); }
+});
+
+/* ---------- KI verbinden: Schluessel, Anmeldung, lokal ---------- */
+
+router.get("/lukas/ki/zugaenge", (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(kiZugaengeUebersicht());
+});
+
+router.put("/lukas/ki/zugaenge/:id", async (req, res) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const { modelle } = await verbindeKi({ id: String(req.params.id), schluessel: body.schluessel, basisUrl: body.basisUrl, bezeichnung: body.bezeichnung });
+    await modellKatalog(true).catch(() => undefined);
+    res.json({ ...kiZugaengeUebersicht(), modelle });
+  } catch (err) {
+    if (err instanceof ZugangsFehler) return void res.status(400).json({ error: err.message });
+    fehler(res, err, 500);
+  }
+});
+
+router.delete("/lukas/ki/zugaenge/:id", async (req, res) => {
+  try {
+    const weg = await trenneKi(String(req.params.id));
+    if (!weg) return void res.status(404).json({ error: "Nicht verbunden" });
+    await modellKatalog(true).catch(() => undefined);
+    res.json(kiZugaengeUebersicht());
+  } catch (err) { fehler(res, err, 500); }
+});
+
+router.get("/lukas/ki/lokal", async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  try { res.json({ gefunden: await sucheLokal() }); }
+  catch (err) { fehler(res, err, 500); }
+});
+
+router.post("/lukas/ki/openrouter/code", async (req, res) => {
+  try {
+    const { modelle } = await openrouterAnmeldung(req.body?.code, req.body?.verifier);
+    await modellKatalog(true).catch(() => undefined);
+    res.json({ ...kiZugaengeUebersicht(), modelle });
+  } catch (err) {
+    if (err instanceof ZugangsFehler) return void res.status(400).json({ error: err.message });
+    fehler(res, err, 500);
+  }
 });
 
 /* ---------- Betrieb: Herzschlag, Ruhetakt, Premium-Eskalation ---------- */

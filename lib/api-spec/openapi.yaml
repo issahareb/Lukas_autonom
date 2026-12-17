@@ -236,6 +236,78 @@ paths:
         "200": { description: 'Gespeicherte Wahl und gültige Plätze' }
         "400": { description: 'Ungültige Angabe oder Anbieter nicht verbunden' }
         "401": { description: 'Anmeldung erforderlich' }
+  /lukas/ki/zugaenge:
+    get:
+      operationId: getLukasKiZugaenge
+      tags: [lukas]
+      summary: KI-Zugänge (verbunden, Quelle Hoster/Dashboard, maskierter Schlüssel), Endpunkt-Vorlagen, Tresor bereit
+      security:
+        - LukasBearer: []
+      responses:
+        "200": { description: 'zugaenge, vorlagen, tresor' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/ki/zugaenge/{id}:
+    put:
+      operationId: connectLukasKiZugang
+      tags: [lukas]
+      summary: KI verbinden — Schlüssel bzw. Endpunkt wird vor dem Speichern beim Anbieter geprüft und nur verschlüsselt abgelegt
+      security:
+        - LukasBearer: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, enum: [openai, anthropic, google, openrouter, endpunkt] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'schluessel?, basisUrl? (nur endpunkt), bezeichnung?' }
+      responses:
+        "200": { description: 'Übersicht wie GET plus modelle (Anzahl)' }
+        "400": { description: 'Platzhalter, falscher Anbieter, vom Anbieter abgelehnt, Tresor fehlt' }
+        "401": { description: 'Anmeldung erforderlich' }
+    delete:
+      operationId: disconnectLukasKiZugang
+      tags: [lukas]
+      summary: Im Dashboard verbundenen KI-Zugang trennen (Hoster-Variablen bleiben)
+      security:
+        - LukasBearer: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: 'Übersicht wie GET' }
+        "404": { description: 'Nicht verbunden' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/ki/lokal:
+    get:
+      operationId: findLukasLokaleModelle
+      tags: [lukas]
+      summary: Sucht lokale KI-Server (Ollama, LM Studio, llama.cpp, vLLM, Jan) an den üblichen Adressen
+      security:
+        - LukasBearer: []
+      responses:
+        "200": { description: 'gefunden: [{ id, name, basisUrl, modelle }]' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/ki/openrouter/code:
+    post:
+      operationId: loginLukasOpenrouter
+      tags: [lukas]
+      summary: OpenRouter-Anmeldung abschließen (OAuth PKCE) — Code gegen Schlüssel tauschen und verschlüsselt speichern
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'code, verifier' }
+      responses:
+        "200": { description: 'Übersicht wie GET plus modelle' }
+        "400": { description: 'Code abgelehnt oder ungültig' }
+        "401": { description: 'Anmeldung erforderlich' }
   /lukas/betrieb:
     get:
       operationId: getLukasBetrieb

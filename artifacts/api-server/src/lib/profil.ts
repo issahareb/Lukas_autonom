@@ -16,6 +16,7 @@ import { BEREICHE, EINTRAG_GRENZE, QUELLEN, setzeWissen, wissenJetzt, type Berei
 export * from "./profil-stand";
 import { logger } from "./logger";
 import { starteAutoWahl } from "./modell-katalog";
+import { ladeKiZugaenge } from "./ki-zugaenge";
 import { bereinigeBetrieb, betriebJetzt, setzeBetrieb, type Betrieb } from "./betrieb";
 import { bereinigeModellWahl, setzeModellWahl, type ModellWahl } from "../../../../lib/lukas-core/src/modell/modellwahl";
 
@@ -86,8 +87,8 @@ let takt: NodeJS.Timeout | null = null;
 export async function starteProfilTakt(): Promise<void> {
   if (takt) return;
   await wendeStartImportAn().catch((err) => logger.warn({ err }, "LUKAS_EINRICHTUNG_IMPORT nicht angewendet"));
-  await Promise.all([ladeProfil(), ladeWissen()]);
-  takt = setInterval(() => void Promise.all([ladeProfil(), ladeWissen()]), 60_000);
+  await Promise.all([ladeProfil(), ladeWissen(), ladeKiZugaenge()]);
+  takt = setInterval(() => void Promise.all([ladeProfil(), ladeWissen(), ladeKiZugaenge()]), 60_000);
   takt.unref();
   starteAutoWahl();
 }

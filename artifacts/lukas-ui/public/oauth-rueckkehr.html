@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lukas</title>
+<meta name="referrer" content="no-referrer">
+<style>body{font:15px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#f6f5ef;color:#1d1f1b}</style></head>
+<body>
+<p id="t">Anmeldung abgeschlossen. Dieses Fenster schließt sich gleich …</p>
+<script>
+/* Rueckkehr von der OpenRouter-Anmeldung (OAuth PKCE). Den Code bekommt nur das
+   Lukas-Fenster derselben Herkunft; im Fenster selbst wird nichts gespeichert. */
+(function () {
+  var q = new URLSearchParams(location.search);
+  var code = q.get("code");
+  if (!/^(de)/i.test(navigator.language || "")) document.getElementById("t").textContent = "Signed in. This window will close shortly …";
+  if (window.opener && code) {
+    window.opener.postMessage({ lukasOauth: "openrouter", code: code }, location.origin);
+    setTimeout(function () { window.close(); }, 400);
+  } else if (code) {
+    /* Kein Popup (blockiert): zurueck in den Assistenten, dort geht es weiter. */
+    sessionStorage.setItem("lukas_oauth_code", code);
+    location.replace(location.pathname.replace(/oauth-rueckkehr\.html$/, ""));
+  }
+})();
+</script>
+</body></html>
