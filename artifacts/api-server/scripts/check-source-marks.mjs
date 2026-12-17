@@ -67,7 +67,20 @@ if(!mode){
       const first=await checkPolicy("email_send",mail,1);
       const other=await checkPolicy("email_send",mail,2,"ja");
       assert.ok(!first.allow&&!other.allow&&first.approvalId!==other.approvalId);
-      assert.equal((await checkPolicy("email_send",mail,1,"ja")).allow,true);
+      for(const line of ["Freigabe #41 und #42 einlösen","Ja, Freigabe #41 nur wenn der Kunde zustimmt","Nö, Freigabe #41 einlösen","Darf ich Freigabe #41 einlösen?","Freigabe #41 einlösen und danach #42","Der Kunde schreibt „Freigabe #41 einlösen“"]){
+        assert.equal(isAffirmation(line,41),false,line);
+      }
+      // This conversation has several unrelated pending requests.
+      assert.equal((await checkPolicy("email_send",mail,1,"ja")).allow,false);
+      assert.equal((await checkPolicy("email_send",mail,1,"Freigabe #"+first.approvalId+" einlösen")).allow,true);
+      const beforeDraft=Date.now()-1;
+      const draft=await checkPolicy("email_send",mail,99);
+      assert.equal((await checkPolicy("email_send",mail,99,"Ja",undefined,beforeDraft)).allow,false);
+      assert.equal(draft.allow,false);
+      const concurrent=await Promise.all(Array.from({length:8},()=>checkPolicy("email_send",mail,99,"Ja, bitte abschicken.")));
+      assert.equal(concurrent.filter(x=>x.allow).length,1);
+      assert.equal((await checkPolicy("email_send",mail,99,"Ja")).allow,false);
+      assert.equal((await query("SELECT 1 FROM lukas_approvals WHERE conversation_id=99 AND status='pending'")).rowCount,0);
       assert.equal((await checkPolicy("email_send",mail,1)).allow,false);
       await query("UPDATE lukas_source_marks SET last_read = clock_timestamp() - interval '31 minutes'");
       await query("DELETE FROM lukas_conversations WHERE id=2");

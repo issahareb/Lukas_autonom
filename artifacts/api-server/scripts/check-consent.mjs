@@ -44,6 +44,18 @@ const CASES = [
   ["Soll ich das senden?", false],
   ["Wie verschickt man sowas?", false],
 
+  // A condition, unrelated instruction, reported speech or hesitation
+  // never authorises delivery, even with one pending draft.
+  ["Ja, und zeig mir die letzte Rechnung", false],
+  ["Ich habe nur ja zitiert.", false],
+  ["Ja, wenn der Preis stimmt.", false],
+  ["Ja, aber später", false],
+  ["Nö, schick ab", false],
+  ["Ja? Ich überlege noch.", false],
+  ["Schick mir den Entwurf zur Ansicht", false],
+  ["Schick die Mail jetzt ab!", true],
+  ["Okay, bitte abschicken.", true],
+
   // Weder noch.
   ["", false],
   ["   ", false],

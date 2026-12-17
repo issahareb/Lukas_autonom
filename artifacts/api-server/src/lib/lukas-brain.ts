@@ -107,6 +107,7 @@ export async function runLukasTurn(opts: {
    */
   ohneZieleUndTagebuch?: boolean;
 }): Promise<string> {
+  const turnStartedAt = Date.now();
   const observe = (result: LukasModelResult, outputs: string[]) => {
     if (!opts.scopedExecutor || !opts.onScopedRound) return;
     const { content, toolCalls, usage, finishReason } = result;
@@ -258,6 +259,7 @@ export async function runLukasTurn(opts: {
           ? await opts.scopedExecutor(tc.name, input)
           : await executeLukasTool(tc.name, input, {
           rawUserMessage: opts.userText,
+          turnStartedAt,
           progressKey: opts.progressKey,
           telefonOwnerContactId: opts.telefonOwnerContactId,
           ownerCallGrant: opts.ownerCallGrant,

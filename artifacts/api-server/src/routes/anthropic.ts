@@ -284,6 +284,7 @@ async function buildAttachmentParts(
 // ist er providerunabhaengig. Spezialmodell-Ausgaben werden NICHT direkt an die
 // UI gestreamt; sichtbar ist nur die einheitliche Lukas-Ausgabeschicht.
 router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerbrauchsAuftrag("chat", Number(req.params.id), async () => {
+  const turnStartedAt = Date.now();
   /*
    * Lebenszeichen auf der Leitung.
    *
@@ -577,6 +578,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         try {
           const toolResult = await executeLukasTool(toolCall.name, input, {
             rawUserMessage: String(content),
+            turnStartedAt,
             conversationId: convId,
             ownerCallGrant,
           });

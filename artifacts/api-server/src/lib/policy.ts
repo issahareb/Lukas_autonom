@@ -466,63 +466,43 @@ function darfImChatZustimmen(tool: string): boolean {
   return CONSENT_TOOLS.has(tool) || FREMDINHALT_ZIELE.has(tool) || tool === "mcp_call" || tool.startsWith("mcp__");
 }
 
-const AFFIRMATION =
-  /\b(ja|jep|jup|genau|passt|okay|ok|los|mach|machs|abschicken|absenden|raus damit)\b|\b(send(e|en|et)?|schick(e|en|t)?|verschick(e|en|t)?)\b/i;
+// An isolated "ja" may confirm one pending action. Do not decide on the
+// basis of a keyword embedded in another request, question or quotation.
+const SHORT_CONFIRMATION = /^(?:ja|jep|jup|genau|passt(?: so)?|ok(?:ay)?|los|einverstanden|freigeben|bestätigen|genehmigen)$/iu;
+const SHORT_ACTION = /^(?:(?:ja|jep|jup|genau|ok(?:ay)?|passt(?: so)?|los)[ ,]+)?(?:bitte )?(?:mach(?:s| es| das)?(?: so)?|abschicken|absenden|raus damit|(?:send(?:e|en)?|schick(?:e|en)?|verschick(?:e|en)?)(?: das| es| die mail| die e-mail)?(?: jetzt)?(?: ab)?|freigeben|bestätigen|genehmigen)(?: bitte)?$/iu;
+const NEGATION = /(?:^|[^\p{L}])(?:nicht|nein|ne|nö|kein\p{L}*|warte\p{L}*|stopp?|abbrechen|lass\p{L}*|später|zurück|niemals|nie|widersprech\p{L}*|ablehn\p{L}*|widerruf\p{L}*|falls|wenn|erst|außer|vielleicht|bevor|ob|aber|nur|ohne|eventuell|verboten|verhindern)(?!\p{L})/iu;
 
-/*
- * Alles, was aus einer Zustimmung eine Ablehnung macht. Ohne diese Prüfung
- * enthielt "Nein, schick das noch NICHT ab" das Wort "schick" — und galt damit
- * als Freigabe. Genau der Satz, mit dem man einen Versand stoppen will.
- */
-const NEGATION =
-  /\b(nicht|nein|ne|nö|kein|keine|keinen|noch nicht|warte|stopp|stop|abbrechen|lass|lieber nicht|erstmal nicht|später)\b/i;
-
-/**
- * Ist das eine echte, eindeutige Zustimmung? Im Zweifel nein.
- */
-/*
- * Wie lang eine Zustimmung hoechstens sein darf.
- *
- * Der Rest der Pruefung ist eng: es muss eine offene Anfrage fuer GENAU diese
- * Argumente geben, sie gilt einmal, und R3 ist ausgeschlossen. Was blieb, war
- * die Breite der Nachricht selbst — "Ja, und schreib bitte noch Herrn Meier
- * wegen des Termins" enthaelt "ja" und "schreib" und wuerde als Freigabe fuer
- * die offene Mail gelten, obwohl Betreiber gerade von etwas ganz anderem redet.
- *
- * Eine echte Bestaetigung ist kurz. "Ja, schick ab" sind zwoelf Zeichen; wer
- * einen Absatz schreibt, beauftragt etwas Neues und bestaetigt nicht das
- * Alte. 120 Zeichen lassen jede natuerliche Zustimmung durch und schneiden
- * die Absaetze ab.
- */
-const ZUSTIMMUNG_HOECHSTLAENGE = 120;
-
-/**
- * Ist das eine echte, eindeutige Zustimmung? Im Zweifel nein.
- *
- * Die Freigabe-Nummer ist der zuverlaessige Weg: steht sie in der Nachricht,
- * ist die Sache eindeutig, unabhaengig davon, wie der Satz formuliert ist.
- * Der Weg ueber Woerter bleibt daneben bestehen — er ist der bequeme, und
- * ihn zu streichen hiesse, die Bequemlichkeit gegen eine Gefahr einzutauschen,
- * die durch Hash und Einmaligkeit ohnehin schon eng ist.
- */
 export function isAffirmation(message: string, approvalId?: number): boolean {
-  const text = message.trim();
-  if (!text) return false;
-  if (NEGATION.test(text)) return false;
-  // Eine Frage ist keine Zustimmung: "Kannst du das senden?" fragt danach,
-  // ob es ginge — es beauftragt es nicht.
-  if (text.endsWith("?")) return false;
-
-  // Ordinary amounts, order numbers and unrelated issue references cannot
-  // grant permission. A wrong or ambiguous approval ID also overrides "ja".
-  if (approvalId !== undefined && /[0-9]/.test(text)) {
-    const ids = [...text.matchAll(/(?:\bfreigabe\s*#?\s*|^#)(\d+)\b/gi)];
-    return ids.length === 1 && ids[0]![1] === String(approvalId) &&
-      /^(?:freigabe\s*#?\s*|#)\d+[.!]?$|\b(?:einlösen|freigeben|bestätigen|genehmigen)\b/i.test(text);
+  const text = message.trim().normalize("NFC");
+  if (!text || text.length > 512 || /[?？\r\n"'„“”«»\x60]/u.test(text) || NEGATION.test(text)) return false;
+  const normal = text.replace(/[ \t]+/g, " ").replace(/[.!]+$/u, "");
+  if (/\p{N}/u.test(normal)) {
+    if (!Number.isSafeInteger(approvalId) || !approvalId || approvalId < 1) return false;
+    const numbers = normal.match(/\p{N}+/gu);
+    if (numbers?.length !== 1 || numbers[0] !== String(approvalId)) return false;
+    // A longer message may explicitly reference and redeem one approval.
+    // A ticket number, an amount or a bare number is never permission.
+    return /^(?:freigabe *#? *|#)\d+$/iu.test(normal) ||
+      /(?:^|, *)(?:(?:ja|ok(?:ay)?)[ ,]+)?(?:bitte )?freigabe *#? *\d+ (?:bitte )?(?:einlösen|freigeben|bestätigen|genehmigen)(?: und danach .+)?$/iu.test(normal);
   }
+  return text.length <= 120 && (SHORT_CONFIRMATION.test(normal) || SHORT_ACTION.test(normal));
+}
 
-  if (text.length > ZUSTIMMUNG_HOECHSTLAENGE) return false;
-  return AFFIRMATION.test(text);
+async function chatConsent(
+  raw: string,
+  id: number,
+  conversationId: number | undefined,
+  now: Date,
+): Promise<boolean> {
+  if (!conversationId || conversationId < 1 || !isAffirmation(raw, id)) return false;
+  if (/\d/.test(raw)) return true;
+  // A single short reply cannot choose between two pending drafts. Only
+  // select IDs here since previews can contain private recipient details.
+  const pending = await db.select({ id: approvals.id }).from(approvals)
+    .where(and(eq(approvals.conversationId, conversationId),
+      eq(approvals.status, "pending"), gt(approvals.expiresAt, now)))
+    .limit(2);
+  return pending.length === 1 && pending[0]!.id === id;
 }
 
 /*
@@ -638,6 +618,7 @@ export async function checkPolicy(
   conversationId?: number,
   rawUserMessage?: string,
   progressKey?: string,
+  turnStartedAt?: number,
 ): Promise<PolicyDecision> {
   const afterSource = await requiresSourceApproval(tool, conversationId, progressKey);
   const tier = escalate(afterSource ? "R2" : riskFor(tool, input, conversationId ?? null), tool, input);
@@ -755,10 +736,11 @@ export async function checkPolicy(
    */
   if (
     pending &&
+    (turnStartedAt === undefined || pending.createdAt.getTime() < turnStartedAt) &&
     tier === "R2" &&
     darfImChatZustimmen(tool) &&
     rawUserMessage &&
-    isAffirmation(rawUserMessage, pending.id)
+    (await chatConsent(rawUserMessage, pending.id, conversationId, now))
   ) {
     /*
      * Wie weit die Zustimmung im Chat reicht, haengt vom Werkzeug ab — und der
@@ -792,7 +774,8 @@ export async function checkPolicy(
             }
           : { status: "used", decidedAt: now },
       )
-      .where(and(eq(approvals.id, pending.id), eq(approvals.status, "pending")))
+      .where(and(eq(approvals.id, pending.id), eq(approvals.status, "pending"),
+        eq(approvals.argumentsHash, hash), gt(approvals.expiresAt, new Date())))
       .returning();
     if (confirmed) {
       logger.info(
@@ -803,6 +786,17 @@ export async function checkPolicy(
     }
   }
 
+  // A delayed sibling may arrive after redemption. An affirmative reply
+  // to a used draft must never mint another pending copy for a later sibling.
+  if (!pending && rawUserMessage && isAffirmation(rawUserMessage) && tier === "R2") {
+    const [consumed] = await db.select({ id: approvals.id }).from(approvals)
+      .where(and(eq(approvals.argumentsHash, hash), eq(approvals.status, "used"), gt(approvals.expiresAt, now)))
+      .limit(1);
+    if (consumed) return {
+      allow: false, approvalId: consumed.id,
+      message: "Diese Freigabe wurde bereits verwendet. Für eine Wiederholung ist ein neuer Auftrag nötig.",
+    };
+  }
   const row =
     pending ??
     (
