@@ -233,6 +233,14 @@ Sperren gelten also nur in diesem Prozess. Für mehrere Instanzen oder viele
 gleichzeitige Nutzer `DATABASE_URL` auf ein echtes Postgres setzen (das macht der
 Installer oben).
 
+Ohne DATABASE_URL hört die API auf 127.0.0.1, standardmäßig auf Port 5000 (änderbar über PORT).
+Die Zugangsdaten liegen beim ersten Start in `.lukas-daten/postgres.zugang/geheimnisse.json`
+oder `<LUKAS_DATENORDNER>.zugang/geheimnisse.json`. Mit `LUKAS_DATEN_DIR` lässt sich der
+Zugangsordner festlegen. Nur auf einem privaten Einzelplatzrechner verwenden. Eigene
+Datenordner außerhalb des Projekts ablegen und zusammen mit dem Zugangsordner bei
+gestopptem Lukas sichern. Nach dem Build prüft `node scripts/check-start-lokal.mjs`
+Start, Sperre, API-Zugriff und Neustart mit temporären Daten. Port 5000 muss frei sein.
+
 **Prüfungen** (dieselben wie in CI):
 
 ```bash

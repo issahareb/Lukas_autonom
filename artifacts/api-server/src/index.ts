@@ -82,7 +82,8 @@ await Promise.race([
 starteInstanzBus({ notstopp: () => ladeNotstopp(), stopp: (id) => stopConversationWork(id) });
 void markiereVerwaisteAktionen().then(n => { if (n) logger.warn({ anzahl: n }, "Unterbrochene Aktionen als unklar markiert"); })
   .catch(() => logger.warn("Aktionsbuch beim Start nicht pruefbar"));
-const server = app.listen(port, (err) => {
+const bind = process.env.LUKAS_DATENBANK === "pglite" ? { port, host: "127.0.0.1" } : { port };
+const server = app.listen(bind, (err) => {
   if (err) {
     logger.error({ err }, "Error listening on port");
     process.exit(1);

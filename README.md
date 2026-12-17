@@ -230,6 +230,14 @@ folder), and all connections share one session, so locks only hold within that
 process. For several instances or many concurrent users, set `DATABASE_URL` to a
 real Postgres (the installer above does that).
 
+With no DATABASE_URL, the API listens on 127.0.0.1 (port 5000 unless PORT is set).
+On first start it creates private credentials in `.lukas-daten/postgres.zugang/geheimnisse.json`
+or `<LUKAS_DATENORDNER>.zugang/geheimnisse.json`. Set `LUKAS_DATEN_DIR` to override the
+credential directory. Use a private single-user machine. Keep custom data paths outside
+the checkout and back up the credentials and database together while stopped.
+After building, `node scripts/check-start-lokal.mjs` verifies startup, locking, API access
+and restart on a temporary database. It needs port 5000 free.
+
 **Checks** (the same as in CI):
 
 ```bash
