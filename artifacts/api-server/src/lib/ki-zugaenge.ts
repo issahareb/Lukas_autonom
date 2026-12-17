@@ -243,7 +243,7 @@ export async function verbindeKi(input: { id: string; schluessel?: unknown; basi
     if (anders) throw new ZugangsFehler(`Das ist ein Schlüssel von ${KI_DEFINITIONEN.find((d) => d.id === anders)!.name}, nicht von ${def.name}.`);
   }
   if ((schluessel || def.id !== "endpunkt") && !tresorBereit()) {
-    throw new ZugangsFehler("Schlüssel können erst gespeichert werden, wenn beim Hoster LUKAS_TRESOR_SCHLUESSEL gesetzt ist (eine lange, zufällige Passphrase). Das Desktop-Programm erledigt das von selbst.");
+    throw new ZugangsFehler("Schlüssel können erst gespeichert werden, wenn LUKAS_TRESOR_SCHLUESSEL gesetzt ist (eine lange, zufällige Passphrase) — oder LUKAS_DATEN_DIR auf einen dauerhaften Ordner zeigt, dann erzeugt Lukas ihn selbst. Docker-Image, Installer und Desktop-Programm erledigen das automatisch.");
   }
 
   let modelle: number;

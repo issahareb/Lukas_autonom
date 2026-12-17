@@ -1,0 +1,66 @@
+# Lukas mit eigener Datenbank.
+#
+#   docker compose up -d
+#
+# Erreichbar unter http://127.0.0.1:8080 (nur dieser Rechner). Für Zugriff von
+# außen: LUKAS_BIND=0.0.0.0 in .env setzen — besser: eine Domain mit HTTPS über
+# das Profil "https" (Caddy holt das Zertifikat selbst):
+#
+#   LUKAS_DOMAIN=lukas.example.com docker compose --profile https up -d
+#
+# Das Login-Token steht nach dem ersten Start in
+#   docker compose exec lukas cat /daten/geheimnisse.json
+# (oder in .env, wenn der Installer es dort gesetzt hat).
+
+services:
+  lukas:
+    image: ${LUKAS_IMAGE:-ghcr.io/issahareb/lukas_autonom:latest}
+    build: .
+    restart: unless-stopped
+    depends_on:
+      datenbank:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://lukas:${POSTGRES_PASSWORD:-lukas}@datenbank:5432/lukas
+      LUKAS_API_TOKEN: ${LUKAS_API_TOKEN:-}
+      LUKAS_TRESOR_SCHLUESSEL: ${LUKAS_TRESOR_SCHLUESSEL:-}
+      LUKAS_PUBLIC_URL: ${LUKAS_PUBLIC_URL:-}
+    env_file:
+      - path: ./lukas.env
+        required: false
+    ports:
+      - "${LUKAS_BIND:-127.0.0.1}:${LUKAS_PORT:-8080}:8080"
+    volumes:
+      - lukas-daten:/daten
+
+  datenbank:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: lukas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lukas}
+      POSTGRES_DB: lukas
+    volumes:
+      - lukas-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lukas -d lukas"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  https:
+    profiles: ["https"]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [lukas]
+    command: caddy reverse-proxy --from ${LUKAS_DOMAIN:-localhost} --to lukas:8080
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-daten:/data
+
+volumes:
+  lukas-daten:
+  lukas-db:
+  caddy-daten:

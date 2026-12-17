@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/.git
+.git
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+vps
+docs
+**/.spar-check-*
+**/.wecken-check-*
+**/.geheimnis-check-*
