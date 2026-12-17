@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
+import { pruefeArgumente, schemaHinweis } from "@workspace/lukas-core/agent/argument-schema";
 import type OpenAI from "openai";
 
 type Attempt = { name: string; arguments: string };
@@ -45,14 +46,20 @@ export function validateToolCall(
   call: { name: string; arguments: string },
   tools: readonly OpenAI.Chat.Completions.ChatCompletionTool[],
   attempts?: FailedAttempts,
-): { input: Record<string, unknown> } | { error: string } {
-  if (!tools.some(t => t.type === "function" && t.function.name === call.name))
+): { input: Record<string, unknown>; hinweis?: string } | { error: string } {
+  const tool = tools.find(t => t.type === "function" && t.function.name === call.name);
+  if (!tool || tool.type !== "function")
     return { error: "Fehler: Werkzeug in dieser Runde nicht freigegeben." };
   if (attempts?.blocked(call))
     return { error: "Fehler: identischer Aufruf nach zwei Fehlrunden nicht erneut ausgeführt." };
   const input = toolArguments(call.arguments);
-  if (input) return { input };
-  return { error: "Fehler: Werkzeugargumente müssen ein gültiges JSON-Objekt mit eindeutigen Schlüsseln und endlichen Zahlen sein." };
+  if (!input) return { error: "Fehler: Werkzeugargumente müssen ein gültiges JSON-Objekt mit eindeutigen Schlüsseln und endlichen Zahlen sein." };
+  // Schema erzwingen: unbekannte Felder erreichen das Werkzeug nicht,
+  // falsche Typen, fremde Statuswerte und Namen in Kennungsfeldern stoppen es.
+  const geprueft = pruefeArgumente(input, tool.function.parameters);
+  const hinweis = schemaHinweis(geprueft);
+  if (geprueft.fehler.length) return { error: hinweis! };
+  return hinweis ? { input: geprueft.input, hinweis } : { input: geprueft.input };
 }
 
 /** Only audited, stateless reads may overlap. Unknown tools are write barriers. */

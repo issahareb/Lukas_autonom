@@ -259,7 +259,7 @@ export async function runLukasTurn(opts: {
         // to another tool or model call after the session has ended.
         opts.signal?.throwIfAborted();
         await finishWorkStep(tc, toolResult);
-        message = { role: "tool", tool_call_id: tc.id, content: toolResult };
+        message = { role: "tool", tool_call_id: tc.id, content: checked.hinweis ? `${toolResult}\n\n${checked.hinweis}` : toolResult };
         /*
          * Und der Ausgang wird gemerkt. Das ist die ganze Lernschleife: was er
          * getan hat und ob es funktioniert hat. Kostet keinen Modellaufruf, und

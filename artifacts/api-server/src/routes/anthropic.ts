@@ -581,7 +581,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
           });
           await finishWorkStep(toolCall, toolResult);
           ausgaenge.push({ name: toolCall.name, ergebnis: String(toolResult) });
-          message = { role: "tool", tool_call_id: toolCall.id, content: toolResult };
+          message = { role: "tool", tool_call_id: toolCall.id, content: checked.hinweis ? `${toolResult}\n\n${checked.hinweis}` : toolResult };
           // Ausgang merken — siehe lib/lernen.ts. Kein Modellaufruf, keine
           // Deutung, nur was passiert ist.
           void merkeErfahrung({
