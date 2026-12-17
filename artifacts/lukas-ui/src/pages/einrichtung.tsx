@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { LukasAvatar } from "@/components/lukas-avatar";
 import { ErinnerungsImport } from "@/components/erinnerungs-import";
 import { FirmenwissenImport } from "@/components/firmenwissen-import";
+import { KiLogo } from "@/components/ki-logo";
 import { api, type EinrichtungsStand, type Profil } from "@/lib/lukas-api";
 import "./einrichtung.css";
 import { URHEBER, URHEBER_ZEILE } from "@/lib/urheber";
@@ -203,6 +204,7 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
                   <li>{profil.art === "selbststaendig" ? `Selbstständig${profil.firma ? ` · ${profil.firma}` : ""}` : "Privat"}</li>
                   {mitgebracht > 0 && <li>{mitgebracht} Erinnerungen mitgebracht</li>}
                   {wissen > 0 && <li>{wissen} Einträge Firmenwissen</li>}
+                  <KiZeile />
                 </ul>
                 <p className="einrichtung-text">Frag mich einfach etwas. Telefon, Website-Chat und weitere Verbindungen richten wir zusammen ein, wenn du so weit bist.</p>
                 {fehler && <p role="alert" className="ki-fehler">{fehler}</p>}
@@ -237,5 +239,32 @@ function Navigation({ zurueck, weiter, weiterText = "Weiter", weiterAus, laedt, 
         {laedt ? <Loader2 className="animate-spin" size={16} /> : null} {weiterText} <ArrowRight size={16} />
       </Button>
     </div>
+  );
+}
+
+/* Welche KI Lukas nutzt: verbundener Anbieter und das automatisch gewaehlte
+   Modell. Aenderbar in den Einstellungen unter "Modellwahl". */
+type ModellStand = {
+  anbieter: Array<{ id: string; name: string; verbunden: boolean }>;
+  plaetze: Array<{ platz: string; gilt?: string; quelle?: string; aktiv?: string }>;
+};
+function KiZeile() {
+  const [stand, setStand] = useState<ModellStand | null>(null);
+  useEffect(() => {
+    let aktiv = true;
+    api<ModellStand>("/lukas/modelle").then((d) => { if (aktiv) setStand(d); }).catch(() => {});
+    return () => { aktiv = false; };
+  }, []);
+  const allgemein = stand?.plaetze?.find((p) => p.platz === "general");
+  const spec = allgemein?.aktiv ?? allgemein?.gilt;
+  if (!spec) return null;
+  const [id, ...rest] = spec.split(":");
+  const name = stand?.anbieter?.find((a) => a.id === id)?.name ?? id;
+  return (
+    <li>
+      <KiLogo id={id === "local" ? "openrouter" : id} groesse={14} className="mr-1 inline align-[-2px]" />
+      KI: {name} · {rest.join(":")}
+      {allgemein?.quelle === "automatisch" ? " (automatisch gewählt, in den Einstellungen änderbar)" : ""}
+    </li>
   );
 }

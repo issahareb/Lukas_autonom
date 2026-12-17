@@ -9,7 +9,7 @@ import express, { Router, type Request, type Response } from "express";
 import { URHEBER, URHEBER_ZEILE } from "../../../../lib/lukas-core/src/urheber";
 import { profilJetzt } from "../lib/betreiber";
 import {
-  BEREICHE, aendereWissen, ladeWissen, legeWissenAn, loescheWissen, speichereProfil, wissenJetzt,
+  BEREICHE, aendereWissen, ladeWissen, legeWissenAn, loescheWissen, speichereModellWahl, speichereProfil, wissenJetzt,
   type ProfilEingabe, type WissensEingabe,
 } from "../lib/profil";
 import { ANBIETER, speichereErinnerungen, zerlegeErinnerungen } from "../lib/erinnerungs-import";
@@ -19,6 +19,8 @@ import {
   type ImportAuswahl,
 } from "../lib/sicherung";
 import { logger } from "../lib/logger";
+import { anbieterVerbunden, modellKatalog, modellPlaetze } from "../lib/modell-katalog";
+import { WAHL_PLAETZE, istModellSpec, modellWahlJetzt } from "../../../../lib/lukas-core/src/modell/modellwahl";
 
 const router = Router();
 const gross = express.json({ limit: "30mb" });
@@ -35,6 +37,33 @@ function telefonEingerichtet(): boolean {
     : ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_NUMMER"];
   return noetig.every((n) => !!process.env[n]?.trim());
 }
+
+/* ---------- Modellwahl ---------- */
+
+router.get("/lukas/modelle", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    const anbieter = await modellKatalog(req.query.neu === "1");
+    res.json({ anbieter, wahl: modellWahlJetzt(), plaetze: modellPlaetze() });
+  } catch (err) { fehler(res, err, 500); }
+});
+
+router.put("/lukas/modellwahl", async (req, res) => {
+  try {
+    const roh = (req.body?.wahl ?? {}) as Record<string, unknown>;
+    if (typeof roh !== "object" || Array.isArray(roh)) throw new Error("wahl muss ein Objekt sein");
+    const wahl: Record<string, string> = {};
+    for (const [platz, wert] of Object.entries(roh)) {
+      if (!(WAHL_PLAETZE as readonly string[]).includes(platz)) throw new Error(`Unbekannte Aufgabe: ${platz}`);
+      if (wert === null || wert === undefined || wert === "") continue;
+      if (!istModellSpec(wert)) throw new Error(`Ungültige Modellangabe für ${platz}: erwartet "anbieter:modell"`);
+      if (!anbieterVerbunden(wert)) throw new Error(`Anbieter für ${platz} ist nicht verbunden. Schlüssel beim Hoster hinterlegen.`);
+      wahl[platz] = wert.trim();
+    }
+    const gespeichert = await speichereModellWahl(wahl);
+    res.json({ wahl: gespeichert, plaetze: modellPlaetze() });
+  } catch (err) { fehler(res, err); }
+});
 
 /* ---------- Einrichtung / Profil ---------- */
 

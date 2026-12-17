@@ -9,6 +9,8 @@ export type KiAnbieter = {
   name: string;
   farbe: string;
   kuerzel: string;
+  /** Schluessel in KI_LOGO_PFADE (components/ki-logo.tsx); ohne Logo: Symbol bzw. Kuerzel. */
+  logo?: string;
   hinweis: string;
   prompt: string;
   datei?: boolean;
@@ -25,32 +27,32 @@ Regeln:
 
 export const KI_ANBIETER: KiAnbieter[] = [
   {
-    id: "chatgpt", name: "ChatGPT", farbe: "#10a37f", kuerzel: "GPT",
+    id: "chatgpt", name: "ChatGPT", farbe: "#10a37f", kuerzel: "GPT", logo: "openai",
     hinweis: "Öffne einen neuen Chat mit eingeschalteten Erinnerungen und schick den Prompt ab. Die gespeicherten Erinnerungen findest du außerdem in den Einstellungen unter Personalisierung — die Liste kannst du auch direkt hier einfügen.",
     prompt: KERN,
   },
   {
-    id: "claude", name: "Claude", farbe: "#d97757", kuerzel: "C",
+    id: "claude", name: "Claude", farbe: "#d97757", kuerzel: "C", logo: "claude",
     hinweis: "Starte einen neuen Chat (mit Erinnerung bzw. Suche in früheren Chats, falls aktiviert) und schick den Prompt ab. Nutzt du Projekte, kannst du auch deren Anweisungen und Wissen einfügen.",
     prompt: `${KERN}\n- Wenn du frühere Chats durchsuchen kannst, nutze das, bevor du antwortest.`,
   },
   {
-    id: "gemini", name: "Gemini", farbe: "#4285f4", kuerzel: "G",
+    id: "gemini", name: "Gemini", farbe: "#4285f4", kuerzel: "G", logo: "gemini",
     hinweis: "Neuer Chat, Prompt abschicken. Was du Gemini ausdrücklich gemerkt hast, steht zusätzlich in den Einstellungen unter den gespeicherten Infos — das kannst du ebenfalls einfügen.",
     prompt: KERN,
   },
   {
-    id: "copilot", name: "Copilot", farbe: "#0078d4", kuerzel: "Co",
+    id: "copilot", name: "Copilot", farbe: "#0078d4", kuerzel: "Co", logo: "copilot",
     hinweis: "Neuer Chat mit eingeschalteter Personalisierung, dann den Prompt abschicken.",
     prompt: KERN,
   },
   {
-    id: "perplexity", name: "Perplexity", farbe: "#20808d", kuerzel: "P",
+    id: "perplexity", name: "Perplexity", farbe: "#20808d", kuerzel: "P", logo: "perplexity",
     hinweis: "Neuer Thread, Prompt abschicken. Gespeicherte Erinnerungen und dein Profil findest du auch in den Einstellungen.",
     prompt: KERN,
   },
   {
-    id: "grok", name: "Grok", farbe: "#111111", kuerzel: "X",
+    id: "grok", name: "Grok", farbe: "#111111", kuerzel: "X", logo: "grok",
     hinweis: "Neuer Chat mit eingeschalteter Erinnerung, dann den Prompt abschicken.",
     prompt: KERN,
   },

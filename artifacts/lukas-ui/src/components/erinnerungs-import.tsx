@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, ClipboardCopy, FileUp, Loader2, Sparkles, ArrowLeft } from "lucide-react";
+import { Check, ClipboardCopy, FileUp, Loader2, Sparkles, ArrowLeft, FileJson, MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { KI_ANBIETER, type KiAnbieter } from "@/lib/ki-anbieter";
+import { KiLogo } from "@/components/ki-logo";
 import { api, leseDatei, type ErinnerungsVorschlag } from "@/lib/lukas-api";
 
 /*
@@ -105,7 +106,7 @@ export function ErinnerungsImport({ onFertig }: { onFertig?: (anzahl: number) =>
             whileHover={{ y: -3 }} whileTap={{ scale: 0.97 }}
             onClick={() => { setAnbieter(a); setErgebnis(null); }}
           >
-            <span className="ki-logo" style={{ background: a.farbe }} aria-hidden="true">{a.kuerzel}</span>
+            <AnbieterLogo a={a} />
             <span className="ki-name">{a.name}</span>
           </motion.button>
         ))}
@@ -117,7 +118,7 @@ export function ErinnerungsImport({ onFertig }: { onFertig?: (anzahl: number) =>
     <motion.div className="ki-ablauf" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }}>
       <button type="button" className="ki-zurueck" onClick={zurueck}><ArrowLeft size={15} aria-hidden="true" /> Andere App wählen</button>
       <div className="ki-kopf">
-        <span className="ki-logo" style={{ background: anbieter.farbe }} aria-hidden="true">{anbieter.kuerzel}</span>
+        <AnbieterLogo a={anbieter} />
         <div>
           <p className="ki-titel">{anbieter.name}</p>
           <p className="ki-hinweis">{anbieter.hinweis}</p>
@@ -191,5 +192,16 @@ export function ErinnerungsImport({ onFertig }: { onFertig?: (anzahl: number) =>
         {ergebnis && <motion.p key="e" role="status" className="ki-ok" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}><Check size={15} /> {ergebnis}</motion.p>}
       </AnimatePresence>
     </motion.div>
+  );
+}
+
+function AnbieterLogo({ a }: { a: KiAnbieter }) {
+  return (
+    <span className="ki-logo" style={{ background: a.farbe }} aria-hidden="true">
+      {a.logo ? <KiLogo id={a.logo} groesse={22} />
+        : a.datei ? <FileJson size={20} />
+        : a.id === "sonstige" ? <MoreHorizontal size={20} />
+        : a.kuerzel}
+    </span>
   );
 }

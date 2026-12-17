@@ -9,7 +9,7 @@ import { verbrauchSchreiben, type VerbrauchsQuelle } from "../verbrauch/quelle";
 import { passeKontextAn, wechselndenTeilHinterVerlauf } from "./context-window";
 import type { KontextEinstellung } from "./kontext-stufe";
 import type { ModelRoute } from "./model-router";
-import { fallbackRoutes, localBaseUrl, providerAvailable } from "./model-router";
+import { fallbackRoutes, localApiKey, localBaseUrl, providerAvailable } from "./model-router";
 import { verdichteWerkzeugErgebnisse } from "./verdichten";
 import { CACHE_TRENNER, ohneTrenner, systemBloecke } from "./cache-marke";
 import { reserveModelAttempt } from "../verbrauch/reservierung";
@@ -739,7 +739,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   if (!base) throw new Error("LUKAS_LOCAL_BASE_URL ist nicht gesetzt");
 
   const url = `${base.replace(/\/+$/, "")}/chat/completions`;
-  const key = process.env.LUKAS_LOCAL_API_KEY?.trim();
+  const key = localApiKey();
 
   const body: any = {
     model: input.route.model,

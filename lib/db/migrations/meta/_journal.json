@@ -148,6 +148,13 @@
       "when": 1797430280166,
       "tag": "0020_ziel_arbeit",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797466708002,
+      "tag": "0021_profil_modellwahl",
+      "breakpoints": true
     }
   ]
 }

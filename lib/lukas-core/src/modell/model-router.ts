@@ -1,4 +1,6 @@
 import { logger } from "../logger";
+import { modellWahlJetzt } from "./modellwahl";
+import { autoWahlJetzt } from "./auto-wahl";
 
 export type LukasProvider = "openai" | "anthropic" | "google" | "local";
 export type ModelProfile = "fast" | "general" | "reasoning" | "code" | "vision" | "long_context";
@@ -13,6 +15,8 @@ export type RouteInput = {
   previousUserText?: string;
 };
 const PROFILES: ModelProfile[] = ["fast", "general", "reasoning", "code", "vision", "long_context"];
+// Letzter Rueckfall, solange kein Modellkatalog geladen ist (Start, Anbieter
+// nicht erreichbar). Im Betrieb waehlt auto-wahl.ts aus der Live-Liste.
 // Offizielle SDK-IDs; die Freischaltung ist weiterhin accountabhaengig.
 // Astra ist kein Standard, aber per LUKAS_MODEL_REASONING explizit waehlbar.
 export const MODEL_DEFAULTS: Record<ModelProfile, string> = {
@@ -32,20 +36,47 @@ function parseModelSpec(spec: string, profile: ModelProfile, reason: string): Mo
     ? { provider: match[1].toLowerCase() as LukasProvider, model: match[2].trim(), profile, reason }
     : { provider: "openai", model: spec.trim(), profile, reason };
 }
-function configured(profile: ModelProfile, reason: string): ModelRoute {
-  const core = nonEmpty(process.env.LUKAS_CORE_MODEL);
+export type ModellQuelle = "variable" | "dashboard" | "dashboard_haupt" | "variable_core" | "automatisch" | "standard";
+/** Welche Angabe fuer ein Profil gilt und woher sie kommt (siehe Vorrang in modellwahl.ts). */
+export function profilAngabe(profile: ModelProfile): { spec: string; quelle: ModellQuelle } {
   const explicit = nonEmpty(process.env["LUKAS_MODEL_" + profile.toUpperCase()]);
   // LUKAS_PUBLIC_MODEL gehoert allein dem oeffentlichen Portfolio-Widget.
   const legacyFast = profile === "fast" ? nonEmpty(process.env.LUKAS_FAST_MODEL) : undefined;
+  if (explicit ?? legacyFast) return { spec: (explicit ?? legacyFast)!, quelle: "variable" };
+  const wahl = modellWahlJetzt();
+  if (wahl[profile]) return { spec: wahl[profile]!, quelle: "dashboard" };
+  if (wahl.haupt) return { spec: wahl.haupt, quelle: "dashboard_haupt" };
+  const core = nonEmpty(process.env.LUKAS_CORE_MODEL);
   const inherited = core && profile !== "fast"
     ? nonEmpty(
         (profile === "code" || profile === "long_context") ? process.env.LUKAS_MODEL_REASONING : undefined,
         process.env.LUKAS_MODEL_GENERAL, core,
       ) : undefined;
-  return parseModelSpec(explicit ?? legacyFast ?? inherited ?? MODEL_DEFAULTS[profile], profile, reason);
+  if (inherited) return { spec: inherited, quelle: "variable_core" };
+  // Neuestes passendes Modell aus dem Live-Katalog des verbundenen Anbieters (auto-wahl.ts).
+  const auto = autoWahlJetzt()[profile];
+  if (auto) return { spec: auto, quelle: "automatisch" };
+  return { spec: MODEL_DEFAULTS[profile], quelle: "standard" };
 }
+/** Angabe fuer die optionale Ausgabepolitur (Stimme). */
+export function stimmAngabe(): { spec: string; quelle: ModellQuelle } {
+  const explicit = nonEmpty(process.env.LUKAS_MODEL_VOICE);
+  if (explicit) return { spec: explicit, quelle: "variable" };
+  const wahl = modellWahlJetzt();
+  if (wahl.voice) return { spec: wahl.voice, quelle: "dashboard" };
+  return profilAngabe("fast");
+}
+function configured(profile: ModelProfile, reason: string): ModelRoute {
+  return parseModelSpec(profilAngabe(profile).spec, profile, reason);
+}
+export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+/** Eigener OpenAI-kompatibler Endpunkt; ohne eigenen Endpunkt, aber mit OpenRouter-Schluessel: OpenRouter. */
 export function localBaseUrl(): string | undefined {
-  return nonEmpty(process.env.LUKAS_LOCAL_BASE_URL);
+  return nonEmpty(process.env.LUKAS_LOCAL_BASE_URL) ?? (nonEmpty(process.env.OPENROUTER_API_KEY) ? OPENROUTER_BASE_URL : undefined);
+}
+export function localApiKey(): string | undefined {
+  return nonEmpty(process.env.LUKAS_LOCAL_API_KEY) ??
+    (localBaseUrl() === OPENROUTER_BASE_URL || /openrouter\.ai/i.test(localBaseUrl() ?? "") ? nonEmpty(process.env.OPENROUTER_API_KEY) : undefined);
 }
 export function providerAvailable(provider: LukasProvider): boolean {
   if (provider === "openai") return true;
@@ -57,7 +88,11 @@ export function providerAvailable(provider: LukasProvider): boolean {
 export function fallbackRoutes(route: ModelRoute): ModelRoute[] {
   const cheap = ["fast", "general", "vision"].includes(route.profile);
   const explicit = nonEmpty(process.env["LUKAS_MODEL_FALLBACK_" + route.profile.toUpperCase()]);
+  // Ein im Dashboard gewaehltes Hauptmodell ist der erste Ersatz: wer kein
+  // OpenAI nutzt, soll beim Ausfall nicht auf OpenAI landen.
+  const haupt = modellWahlJetzt().haupt;
   const specs = explicit ? [explicit] : [
+    ...(haupt ? [haupt] : []),
     ...(cheap ? [] : [nonEmpty(process.env.LUKAS_CORE_MODEL)].filter((s): s is string => Boolean(s))),
     cheap ? "openai:gpt-4.1-mini" : "openai:gpt-4.1",
   ];
@@ -137,7 +172,7 @@ export function routeLukasModel(input: RouteInput): ModelRoute {
   return route;
 }
 export function routeLukasVoiceModel(): ModelRoute {
-  return resolve(parseModelSpec(nonEmpty(process.env.LUKAS_MODEL_VOICE) ?? MODEL_DEFAULTS.fast, "fast", "optionale Ausgabepolitur"));
+  return resolve(parseModelSpec(stimmAngabe().spec, "fast", "optionale Ausgabepolitur"));
 }
 export function directRoute(profile: ModelProfile): ModelRoute {
   return resolve(configured(profile, "feste Rolle: " + profile));

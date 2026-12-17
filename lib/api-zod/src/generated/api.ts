@@ -122,6 +122,26 @@ export const UpdateLukasProfilResponse = zod.unknown()
 
 
 /**
+ * @summary Verbundene KI-Anbieter, ihre Modelle (live abgefragt) und die aktuelle Modellwahl je Aufgabe
+ */
+export const GetLukasModelleQueryParams = zod.object({
+  "neu": zod.enum(['1']).optional().describe('"1" lädt die Modelllisten neu statt aus dem 10-Minuten-Zwischenspeicher')
+})
+
+export const GetLukasModelleResponse = zod.unknown()
+
+
+/**
+ * @summary Modellwahl speichern (anbieter:modell je Aufgabe; leer = Standard)
+ */
+export const UpdateLukasModellwahlBody = zod.looseObject({
+
+}).describe('wahl: { haupt?, fast?, general?, reasoning?, code?, vision?, long_context?, voice? } mit Werten wie "anthropic:claude-opus-5"')
+
+export const UpdateLukasModellwahlResponse = zod.unknown()
+
+
+/**
  * @summary Firmenwissen-Einträge, optional nach Bereich gefiltert
  */
 export const listFirmenwissenQueryBereichMax = 40;

@@ -205,6 +205,37 @@ paths:
         "200": { description: 'Gespeichertes Profil' }
         "400": { description: 'Ungültige Angaben' }
         "401": { description: 'Anmeldung erforderlich' }
+  /lukas/modelle:
+    get:
+      operationId: getLukasModelle
+      tags: [lukas]
+      summary: Verbundene KI-Anbieter, ihre Modelle (live abgefragt) und die aktuelle Modellwahl je Aufgabe
+      security:
+        - LukasBearer: []
+      parameters:
+        - in: query
+          name: neu
+          description: '"1" lädt die Modelllisten neu statt aus dem 10-Minuten-Zwischenspeicher'
+          schema: { type: string, enum: ["1"] }
+      responses:
+        "200": { description: 'anbieter (id, name, verbunden, schluessel, modelle, fehler?), wahl, plaetze (platz, gewaehlt, gilt, quelle, aktiv)' }
+        "401": { description: 'Anmeldung erforderlich' }
+  /lukas/modellwahl:
+    put:
+      operationId: updateLukasModellwahl
+      tags: [lukas]
+      summary: Modellwahl speichern (anbieter:modell je Aufgabe; leer = Standard)
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'wahl: { haupt?, fast?, general?, reasoning?, code?, vision?, long_context?, voice? } mit Werten wie "anthropic:claude-opus-5"' }
+      responses:
+        "200": { description: 'Gespeicherte Wahl und gültige Plätze' }
+        "400": { description: 'Ungültige Angabe oder Anbieter nicht verbunden' }
+        "401": { description: 'Anmeldung erforderlich' }
   /lukas/firmenwissen:
     get:
       operationId: listFirmenwissen
