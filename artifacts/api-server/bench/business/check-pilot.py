@@ -51,6 +51,9 @@ globalThis.fetch = async (url, init) => {
             assert result.returncode and sum(e["event"] == "reserve" for e in events) == 1
             continue
         assert result.returncode == 0, result.stderr.decode()[-800:]
+        assert b"Zug wurde beendet, bevor Lukas fertig war" not in result.stdout + result.stderr, (
+            "A complete answer on round two was marked interrupted"
+        )
         summary = events[-1]
         pairs = 12 if mode == "normal" else 1
         assert summary["pairs"] == pairs and summary["complete"] == (pairs == 12)

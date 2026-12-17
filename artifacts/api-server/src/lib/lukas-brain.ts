@@ -171,6 +171,7 @@ export async function runLukasTurn(opts: {
   // schweren Aufgabe, der naechste Zug beginnt wieder klein (kontext-stufe.ts).
   const kontext = new KontextRegler();
   let fensterVoll = false;
+  let finalAnswerReceived = false;
   const runden = agentenRunden(schleife, async (i) => {
     const route = fixedRoute ?? (opts.profil
       ? { ...directRoute(opts.profil), profile: opts.profil }
@@ -227,7 +228,12 @@ export async function runLukasTurn(opts: {
     opts.onModelUsed?.(result.route.provider+":"+result.route.model);
     fensterVoll = result.kontextVoll === true;
     if (result.content) textPieces.push(result.content);
-    if (!assistant) { observe(result, []); break; }
+    if (!assistant) {
+      finalAnswerReceived = Boolean(result.content?.trim()) &&
+        ["stop", "completed", "end_turn"].includes(result.finishReason ?? "");
+      observe(result, []);
+      break;
+    }
     convo.push(assistant);
     // Hinweise erst nach allen zugehörigen Werkzeugergebnissen einfügen.
     await planWorkBatch(result.toolCalls);
@@ -401,7 +407,8 @@ export async function runLukasTurn(opts: {
   }
 
   opts.signal?.throwIfAborted();
-  const abbruch = schleife.abbruchGrund();
+  // Finishing on the last allowed round is still a normal completion.
+  const abbruch = finalAnswerReceived ? null : schleife.abbruchGrund();
   if (abbruch) {
     workProgressStatus("interrupted");
     logger.warn(
