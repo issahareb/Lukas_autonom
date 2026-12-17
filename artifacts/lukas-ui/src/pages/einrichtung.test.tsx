@@ -110,4 +110,29 @@ describe("Einrichtung", () => {
     await userEvent.click(screen.getByRole("button", { name: /Zurück/ }));
     expect(await screen.findByText("Wie heißt du?")).toBeInTheDocument();
   });
+
+  it("macht aus Überspringen ein Weiter, sobald Erinnerungen eingefügt sind", async () => {
+    const rufe = serverAttrappe((r) => {
+      if (r.pfad === "/lukas/erinnerungen/vorschau") return { body: { vorschlaege: [{ inhalt: "Heißt Ben", kategorie: "personal", wichtigkeit: 8 }] } };
+      if (r.pfad === "/lukas/erinnerungen/import") return { body: { gespeichert: 1 } };
+      return { body: {} };
+    });
+    render(<Einrichtung stand={{ ...stand, profil: { name: "Ben", art: "privat", firma: null, branche: null, website: null, ort: null, kontaktEmail: null, telefonOeffentlich: null, ueber: null, eingerichtet: false } }} onFertig={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: /Los geht/ }));
+    expect(await screen.findByPlaceholderText("Dein Name")).toHaveValue("Ben");
+    await weiter();
+    await screen.findByText("Wie bist du unterwegs?");
+    await weiter();
+    await screen.findByText("Erinnerungen mitbringen?");
+    await userEvent.click(screen.getByText("ChatGPT"));
+    expect(screen.getByRole("button", { name: /Überspringen/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /In Erinnerungen aufteilen/ })).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/Antwort hier einfügen/), "- Heißt Ben");
+    await weiter();
+    await userEvent.click(await screen.findByRole("button", { name: /1 übernehmen/ }));
+    expect(rufe.some((r) => r.pfad === "/lukas/erinnerungen/import")).toBe(true);
+    await userEvent.click(await screen.findByRole("button", { name: /Nein, weiter/ }));
+    expect(await screen.findByText("Alles bereit, Ben.")).toBeInTheDocument();
+    expect(screen.getByText("1 Erinnerungen mitgebracht")).toBeInTheDocument();
+  });
 });
