@@ -18,6 +18,12 @@ parser.add_argument("--allow-paid", action="store_true")
 args = parser.parse_args()
 env = dict(PATH=os.environ["PATH"], TZ="UTC", NODE_ENV="production")
 if args.allow_paid:
+    # Keep managed HTTP secret substitution and TLS trust in the controller only.
+    for key in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY",
+                "no_proxy", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"):
+        if key in os.environ:
+            env[key] = os.environ[key]
+    env["NODE_USE_ENV_PROXY"] = "1"
     for key in ("XAI_API_KEY", "GROK_BUDGET_MICROUSD"):
         if not os.environ.get(key):
             parser.error("Missing " + key)

@@ -180,9 +180,22 @@ async function dispatch(body, signal) {
       body: JSON.stringify(payload),
       signal,
     });
-    if (!response.ok) fail();
+    if (!response.ok) {
+      record({event:"http_error", id:row.id, arm:row.arm, status:response.status});
+      fail();
+    }
     const data = await response.json();
-    const ticks = verifyUsage(data, model);
+    let ticks;
+    try {
+      ticks = verifyUsage(data, model);
+    } catch {
+      const meter = {};
+      for (const k of ["input_tokens","output_tokens","total_tokens","cost_in_usd_ticks","cost_in_nano_usd","num_server_side_tools_used"]) {
+        if (Number.isSafeInteger(data?.usage?.[k])) meter[k] = data.usage[k];
+      }
+      record({event:"unverified", id:row.id, arm:row.arm, modelMatch:data?.model === model, meter});
+      fail();
+    }
     const charge = Math.ceil(ticks / ticksPerMicroUsd);
     const u = data.usage;
     spent -= ceiling - charge;
