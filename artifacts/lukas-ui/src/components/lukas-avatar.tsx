@@ -12,7 +12,7 @@ const faces = {
   surprised:  { eyes: [1.1, 1.1], brows: "M24 30Q29 26 34 29M46 29Q51 26 56 30", mouth: "M41 49C46 49 46 58 41 58S36 49 41 49Z" },
   curious:    { eyes: [.75, 1.05], brows: "M24 32L34 32M46 30Q51 25 56 29", mouth: "M36 53Q43 55 47 51" },
   sleepy:     { eyes: [.23, .23], brows: "", mouth: "M37 54Q41 53 45 54" },
-  wink:       { eyes: [1, .13], brows: "M46 31Q51 28 55 31", mouth: "M34 52Q42 58 49 49" },
+  wink:       { eyes: [1, .13], brows: "M46 31Q51 28 55 31", mouth: "M32 50Q40 62 49 49Q42 53 32 50Z" },
 } satisfies Record<Expression, { eyes: [number, number]; brows: string; mouth: string }>;
 
 /** Live vector character: a tiny lime-eyed robot, never a video or GIF. */
