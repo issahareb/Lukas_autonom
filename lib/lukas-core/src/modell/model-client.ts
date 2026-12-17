@@ -520,7 +520,7 @@ const OUTPUT_LIMITS: Record<ModelRoute["profile"], number> = {
 };
 
 /** Abgeschnitten wegen Ausgabegrenze — egal welcher Anbieter es meldet. */
-const ABGESCHNITTEN = new Set(["length", "max_tokens", "max_output_tokens", "incomplete"]);
+const ABGESCHNITTEN = new Set(["length", "max_tokens", "max_output_tokens"]);
 export function istAbgeschnitten(result: { finishReason: string | null }): boolean {
   return ABGESCHNITTEN.has(String(result.finishReason ?? ""));
 }
@@ -648,7 +648,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     content,
     toolCalls,
     // "incomplete" hat Vorrang: ein halber Werkzeugaufruf ist kein fertiger.
-    finishReason: response.status === "incomplete" ? "incomplete" : toolCalls.length ? "tool_calls" : String(response.status ?? "stop"),
+    finishReason: response.status === "incomplete" ? (response.incomplete_details?.reason === "max_output_tokens" ? "max_output_tokens" : "incomplete") : toolCalls.length ? "tool_calls" : String(response.status ?? "stop"),
     route: input.route,
     usage: verbraucht,
   };
@@ -854,7 +854,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   });
 
   // Manche Server kennen stream_options nicht: dann einmal ohne Stream.
-  if (input.onDelta && response.status === 400) return callLocal({ ...input, onDelta: undefined });
+  if (process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400) return callLocal({ ...input, onDelta: undefined });
   let data: any;
   if (input.onDelta && response.ok) {
     data = chatStromAlsAntwort(await leseChatStrom(response.body, sicher(input.onDelta)));
@@ -918,7 +918,7 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
     signal: modelRequestSignal(input, 180000),
   });
 
-  if (input.onDelta && response.status === 400) return callGoogle({ ...input, onDelta: undefined });
+  if (process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400) return callGoogle({ ...input, onDelta: undefined });
   if (!response.ok) throw new Error(`Gemini ${response.status}: ${(await response.text()).slice(0, 1000)}`);
   const data = (input.onDelta
     ? chatStromAlsAntwort(await leseChatStrom(response.body, sicher(input.onDelta)))
@@ -981,7 +981,8 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   let primaryError: unknown;
   let versuche = 0;
   // Hat der Aufrufer selbst eine Grenze gesetzt, bleibt es dabei (kein Nachschlag).
-  const eigeneGrenze = positiveInteger(input.maxTokens) !== undefined;
+  const ownLimit = positiveInteger(input.maxTokens) ?? positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS);
+  const retryCap = process.env.LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG?.trim();
   for (const route of routes) {
     input.signal?.throwIfAborted();
     if (!input.providerKey && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
@@ -1000,37 +1001,35 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
         : route.provider === "google" ? await callGoogle(p)
         : route.provider === "local" ? await callLocal(p)
         : await callOpenAI(p));
-    /*
-     * Nachschlag: stoesst eine Antwort an die Ausgabegrenze, ist sie
-     * abgeschnitten — bei einem Werkzeugaufruf mitten im JSON. Statt das als
-     * kaputten Aufruf weiterzureichen, wird derselbe Aufruf EINMAL mit
-     * groesserer Grenze wiederholt. Nur wenn der Aufrufer keine eigene Grenze
-     * gesetzt hat: wer bewusst knapp haelt (Titel, Klassifikation), bekommt
-     * das Knappe.
-     */
-    const nachschlag = async (grund: string): Promise<LukasModelResult> => {
-      const grenze = nachschlagGrenze(outputLimit(prepared));
-      logger.warn({ ...route, bisher: outputLimit(prepared), grenze, grund }, "Ausgabe abgeschnitten; einmal Nachschlag mit groesserer Grenze");
-      if (process.env.LUKAS_SPEND_ACCOUNT !== undefined) await reserveModelAttempt(route, grenze);
-      input.signal?.throwIfAborted();
-      sicher(input.onDelta)({ art: "neu" });
-      return rufe({ ...prepared, maxTokens: grenze }, "nachschlag");
-    };
+    const previous = outputLimit(prepared);
+    const increased = nachschlagGrenze(previous);
+    const canRetry = !ownLimit && !positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + route.profile.toUpperCase()])
+      && (!retryCap || positiveInteger(retryCap) !== undefined) && increased > previous;
+    let retrying = false;
     try {
-      let result: LukasModelResult;
+      let result: LukasModelResult | undefined;
       try {
         result = await rufe(prepared, route !== input.route ? "fallback" : !input.tools?.length ? "antwort" : input.messages.some(m => m.role === "tool") ? "werkzeugfortsetzung" : "start");
       } catch (err) {
-        if (!(err instanceof AusgabeAbgeschnitten) || eigeneGrenze) throw err;
-        result = await nachschlag("leer");
+        if (!(err instanceof AusgabeAbgeschnitten) || !canRetry) throw err;
       }
       input.signal?.throwIfAborted();
-      if (istAbgeschnitten(result) && !eigeneGrenze) {
-        result = await nachschlag(String(result.finishReason));
+      // Empty responses and partial responses share one retry, including failures.
+      if (!result || (canRetry && istAbgeschnitten(result))) {
+        retrying = true;
+        await reserveModelAttempt(route, increased);
         input.signal?.throwIfAborted();
+        logger.warn({ ...route, previous, increased }, "Ausgabe abgeschnitten, einmalige Wiederholung");
+        sicher(input.onDelta)({ art: "neu" });
+        result = await rufe({ ...prepared, maxTokens: increased }, "nachschlag");
+        input.signal?.throwIfAborted();
+      }
+      if (result.toolCalls.length && (istAbgeschnitten(result) || result.finishReason === "incomplete" || result.finishReason === "content_filter")) {
+        throw new AusgabeAbgeschnitten("Unvollständiger Werkzeugaufruf verworfen");
       }
       return gepasst.weggelassen > 0 ? { ...result, kontextVoll: true } : result;
     } catch (err) {
+      if (retrying || err instanceof AusgabeAbgeschnitten) throw err;
       // Cancellation must never trigger another paid provider request.
       input.signal?.throwIfAborted();
       if (err instanceof Error && err.name === "AbortError") throw err;

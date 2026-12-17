@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Abgeschnittene Antworten: stoesst ein Modell an die Ausgabegrenze, wird der
  * Aufruf EINMAL mit groesserer Grenze wiederholt (lokaler Server und
@@ -16,6 +18,7 @@ writeFileSync(attrappe, `
 globalThis.__oa = [];
 export const openai = { responses: { create: async (req) => {
   globalThis.__oa.push(req);
+  if (globalThis.__queue) return globalThis.__queue.shift();
   if (globalThis.__oa.length === 1) return { output: [], output_text: "", status: "incomplete", incomplete_details: { reason: "max_output_tokens" } };
   return { output: [], output_text: "fertig", status: "completed" };
 } } };
@@ -50,7 +53,7 @@ try {
   // Hilfsfunktionen
   assert.equal(istAbgeschnitten({ finishReason: "length" }), true);
   assert.equal(istAbgeschnitten({ finishReason: "max_tokens" }), true);
-  assert.equal(istAbgeschnitten({ finishReason: "incomplete" }), true);
+  assert.equal(istAbgeschnitten({ finishReason: "incomplete" }), false);
   assert.equal(istAbgeschnitten({ finishReason: "stop" }), false);
   assert.equal(istAbgeschnitten({ finishReason: "tool_calls" }), false);
   assert.equal(nachschlagGrenze(4096), 32000);
@@ -91,7 +94,31 @@ try {
   assert.equal(globalThis.__oa[0].max_output_tokens, 16384);
   assert.equal(globalThis.__oa[1].max_output_tokens, 64000);
 
-  console.log("check-ausgabe-nachschlag: 5 Faelle ok");
+  const open = () => callLukasModel({route:{provider:"openai",model:"gpt-6-luna",profile:"general",reason:"Test"},messages:msg});
+  const partial = { output: [], output_text: "partial", status: "incomplete", incomplete_details: {reason:"max_output_tokens"} };
+  const empty = { ...partial, output_text:"" };
+  const tool = { ...partial, output:[{type:"function_call",name:"write",arguments:"{}"}] };
+  globalThis.__oa = [];
+  globalThis.__queue = [empty, partial];
+  assert.equal((await open()).content,"partial");
+  assert.equal(globalThis.__oa.length,2);
+  globalThis.__oa = [];
+  globalThis.__queue = [tool, tool];
+  await assert.rejects(open(), /Unvollständiger Werkzeugaufruf/);
+  assert.equal(globalThis.__oa.length,2);
+  globalThis.__oa = [];
+  globalThis.__queue = [{...partial,incomplete_details:{reason:"content_filter"}}];
+  assert.equal((await open()).finishReason,"incomplete");
+  assert.equal(globalThis.__oa.length,1);
+  for (const [key,value] of [["LUKAS_MAX_OUTPUT_TOKENS","512"],["LUKAS_MAX_OUTPUT_TOKENS_GENERAL","512"],["LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG","8"],["LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG","0"]]) {
+    process.env[key]=value;
+    globalThis.__oa=[];
+    globalThis.__queue=[tool];
+    await assert.rejects(open(), /Unvollständiger Werkzeugaufruf/);
+    assert.equal(globalThis.__oa.length,1);
+    delete process.env[key];
+  }
+  console.log("PASS output limits, single retry, incomplete tools, content filters and operator caps");
 } finally {
   await new Promise((r) => server.close(r));
 }
