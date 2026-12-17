@@ -126,3 +126,13 @@
 .betrieb-segment:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
 .betrieb-segment-hg { position: absolute; inset: 0; border-radius: 11px; background: var(--hd-raised, hsl(var(--background))); box-shadow: 0 1px 2px rgb(0 0 0 / .08), 0 2px 8px rgb(0 0 0 / .06); }
 .betrieb-automatisch { padding: 12px 14px; border-radius: 16px; background: var(--hd-sunken, hsl(var(--muted))); }
+.ki-karte { position: relative; }
+.ki-karte--fertig { cursor: default; box-shadow: none; background: transparent; }
+.ki-karte--fertig > .ki-logo, .ki-karte--fertig > .ki-name { opacity: .45; filter: grayscale(1); }
+.ki-karte--fertig:hover { border-color: var(--hd-line); box-shadow: none; }
+.ki-karte-haken { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 999px; background: var(--ok); color: #fff; }
+.ki-nochmal { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--hd-line); border-radius: 16px; background: var(--hd-raised); padding: 14px; }
+.ki-fortschritt { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--hd-line); border-radius: 16px; background: var(--hd-raised); padding: 14px; }
+.ki-balken { height: 8px; border-radius: 999px; background: var(--hd-line); overflow: hidden; }
+.ki-balken > span { display: block; height: 100%; border-radius: inherit; background: var(--ok); transition: width .6s ease; }
+@media (prefers-reduced-motion: reduce) { .ki-balken > span { transition: none; } }

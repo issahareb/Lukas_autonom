@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Briefcase, Check, Loader2, Sparkles, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LukasAvatar } from "@/components/lukas-avatar";
-import { ErinnerungsImport } from "@/components/erinnerungs-import";
+import { ErinnerungsImport, type ImportSteuerung, type ImportZustand } from "@/components/erinnerungs-import";
 import { FirmenwissenImport } from "@/components/firmenwissen-import";
 import { KiLogo } from "@/components/ki-logo";
 import { api, type EinrichtungsStand, type Profil } from "@/lib/lukas-api";
@@ -35,6 +35,10 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
   const [speichert, setSpeichert] = useState(false);
   const [fehler, setFehler] = useState<string | null>(null);
   const ruhig = useReducedMotion();
+  // Der Erinnerungs-Import meldet, was der Weiter-Knopf gerade tun soll
+  // (aufteilen, uebernehmen) — sonst heisst er "Ueberspringen" bzw. "Weiter".
+  const importSteuerung = useRef<ImportSteuerung>(null);
+  const [importZustand, setImportZustand] = useState<ImportZustand>({ aktion: null, laedt: false });
 
   const schritte: Schritt[] = useMemo(
     () => ["willkommen", "name", "art", "erinnerungen", ...(profil.art === "selbststaendig" ? (["firmenwissen"] as const) : []), "fertig"],
@@ -179,8 +183,17 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
                 <p className="einrichtung-schritt">Schritt 3 · optional</p>
                 <h2>Erinnerungen mitbringen?</h2>
                 <p className="einrichtung-text">Nutzt du schon eine andere KI? Hol dir, was sie über dich weiß — dann muss ich nicht bei null anfangen. Du siehst vorher genau, was übernommen wird.</p>
-                <ErinnerungsImport onFertig={(n) => setMitgebracht((m) => m + n)} />
-                <Navigation zurueck={zurueck} weiter={weiter} weiterText={mitgebracht ? "Weiter" : "Überspringen"} />
+                <ErinnerungsImport
+                  steuerung={importSteuerung} onZustand={setImportZustand} onAbschluss={weiter}
+                  onFertig={(n) => setMitgebracht((m) => m + n)}
+                />
+                <Navigation
+                  zurueck={zurueck}
+                  weiter={importZustand.aktion ? () => importSteuerung.current?.weiter() : weiter}
+                  weiterText={importZustand.aktion?.text ?? (mitgebracht ? "Weiter" : "Überspringen")}
+                  weiterAus={importZustand.aktion?.aus}
+                  laedt={importZustand.laedt}
+                />
               </div>
             )}
 

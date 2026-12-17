@@ -9,7 +9,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { ErinnerungsImport } from "./erinnerungs-import";
+import { ErinnerungsImport, teileText } from "./erinnerungs-import";
 import { serverAttrappe } from "@/test/server-attrappe";
 
 const vorschlaege = [
@@ -30,10 +30,10 @@ describe("ErinnerungsImport", () => {
 
     await userEvent.click(screen.getByText("ChatGPT"));
     expect(screen.getByText(/Personalisierung/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Vorschau erstellen/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /In Erinnerungen aufteilen/ })).toBeDisabled();
 
     await userEvent.type(screen.getByLabelText(/Antwort hier einfügen/), "- Heißt Anna");
-    await userEvent.click(screen.getByRole("button", { name: /Vorschau erstellen/ }));
+    await userEvent.click(screen.getByRole("button", { name: /In Erinnerungen aufteilen/ }));
     await screen.findByText("3 von 3 ausgewählt");
     expect(rufe[0].body).toEqual({ text: "- Heißt Anna", anbieter: "chatgpt" });
 
@@ -41,7 +41,7 @@ describe("ErinnerungsImport", () => {
     expect(screen.getByText("2 von 3 ausgewählt")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /2 übernehmen/ }));
 
-    await screen.findByText(/2 Erinnerungen übernommen/);
+    await screen.findByText(/2 Erinnerungen aus ChatGPT übernommen/);
     const post = rufe.find((r) => r.pfad === "/lukas/erinnerungen/import")!;
     expect((post.body as { eintraege: unknown[] }).eintraege).toEqual(vorschlaege.slice(0, 2));
     expect(fertig).toHaveBeenCalledWith(2);
@@ -53,14 +53,14 @@ describe("ErinnerungsImport", () => {
     await userEvent.click(screen.getByText("Claude"));
     expect(screen.getByText(/frühere Chats durchsuchen/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText(/Antwort hier einfügen/), "x");
-    await userEvent.click(screen.getByRole("button", { name: /Vorschau erstellen/ }));
+    await userEvent.click(screen.getByRole("button", { name: /In Erinnerungen aufteilen/ }));
     await screen.findByText("3 von 3 ausgewählt");
     await userEvent.click(screen.getByRole("button", { name: "Keine" }));
     expect(screen.getByText("0 von 3 ausgewählt")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /0 übernehmen/ })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Alle" }));
     expect(screen.getByText("3 von 3 ausgewählt")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Zurück" }));
+    await userEvent.click(screen.getByRole("button", { name: "Text ändern" }));
     expect(screen.getByLabelText(/Antwort hier einfügen/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Andere App wählen/ }));
     expect(screen.getByText("Gemini")).toBeInTheDocument();
@@ -72,11 +72,11 @@ describe("ErinnerungsImport", () => {
     render(<ErinnerungsImport />);
     await userEvent.click(screen.getByText("Sonstige"));
     await userEvent.type(screen.getByLabelText(/Antwort hier einfügen/), "Hallo");
-    await userEvent.click(screen.getByRole("button", { name: /Vorschau erstellen/ }));
+    await userEvent.click(screen.getByRole("button", { name: /In Erinnerungen aufteilen/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("keine Erinnerungen gefunden");
-    await userEvent.click(screen.getByRole("button", { name: "Zurück" }));
+    await userEvent.click(screen.getByRole("button", { name: "Text ändern" }));
     leer = false;
-    await userEvent.click(screen.getByRole("button", { name: /Vorschau erstellen/ }));
+    await userEvent.click(screen.getByRole("button", { name: /In Erinnerungen aufteilen/ }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Modell nicht erreichbar"));
   });
 
@@ -126,5 +126,60 @@ describe("ErinnerungsImport", () => {
     const feld = container.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(feld, { target: { files: [new File(["{kaputt"], "x.json")] } });
     expect(await screen.findByRole("alert")).toHaveTextContent("kein gültiges JSON");
+  });
+
+  it("fragt nach weiteren KIs und sperrt bereits übernommene", async () => {
+    serverAttrappe((r) => {
+      if (r.pfad === "/lukas/erinnerungen/vorschau") return { body: { vorschlaege: vorschlaege.slice(0, 1) } };
+      if (r.pfad === "/lukas/erinnerungen/import") return { body: { gespeichert: 1 } };
+      return undefined;
+    });
+    const abschluss = vi.fn();
+    render(<ErinnerungsImport onAbschluss={abschluss} />);
+    await userEvent.click(screen.getByText("ChatGPT"));
+    await userEvent.type(screen.getByLabelText(/Antwort hier einfügen/), "- Heißt Anna");
+    await userEvent.click(screen.getByRole("button", { name: /In Erinnerungen aufteilen/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /1 übernehmen/ }));
+    expect(await screen.findByText(/noch eine andere KI/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Ja, weitere KI/ }));
+    const chatgpt = screen.getByRole("listitem", { name: /ChatGPT: bereits übernommen/ });
+    expect(chatgpt).toBeDisabled();
+    expect(screen.getByRole("listitem", { name: "Claude" })).toBeEnabled();
+
+    await userEvent.click(screen.getByText("Claude"));
+    await userEvent.type(screen.getByLabelText(/Antwort hier einfügen/), "- x");
+    await userEvent.click(screen.getByRole("button", { name: /In Erinnerungen aufteilen/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /1 übernehmen/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /Nein, weiter/ }));
+    expect(abschluss).toHaveBeenCalled();
+  });
+
+  it("liest lange Texte in Teilen, zeigt den Fortschritt und entfernt Doppelte", async () => {
+    let auf: (() => void) | null = null;
+    const rufe = serverAttrappe(async (r) => {
+      if (r.pfad !== "/lukas/erinnerungen/vorschau") return undefined;
+      const teil = String((r.body as { text: string }).text);
+      if (teil.startsWith("- B")) await new Promise<void>((ok) => { auf = ok; });
+      return { body: { vorschlaege: [{ inhalt: teil.slice(0, 3), kategorie: "personal", wichtigkeit: 5 }, { inhalt: "Heißt Anna", kategorie: "personal", wichtigkeit: 8 }] } };
+    });
+    render(<ErinnerungsImport />);
+    await userEvent.click(screen.getByText("Gemini"));
+    const lang = ["- A" + "a".repeat(4990), "- B" + "b".repeat(4990)].join("\n");
+    fireEvent.change(screen.getByLabelText(/Antwort hier einfügen/), { target: { value: lang } });
+    await userEvent.click(screen.getByRole("button", { name: /In Erinnerungen aufteilen/ }));
+    expect(await screen.findByText(/Lese Teil 2 von 2/)).toBeInTheDocument();
+    expect(screen.getByText(/2 Erinnerungen gefunden/)).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "75");
+    await waitFor(() => expect(auf).not.toBeNull());
+    auf!();
+    await screen.findByText("3 von 3 ausgewählt");
+    expect(rufe.filter((r) => r.pfad === "/lukas/erinnerungen/vorschau")).toHaveLength(2);
+  });
+
+  it("teilt Text an Zeilengrenzen", () => {
+    expect(teileText("a\nb\nc", 3)).toEqual(["a\nb", "c"]);
+    expect(teileText("kurz")).toEqual(["kurz"]);
+    expect(teileText("x".repeat(7), 3)).toEqual(["xxx", "xxx", "x"]);
   });
 });
