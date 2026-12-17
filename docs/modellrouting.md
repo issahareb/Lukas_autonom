@@ -2,6 +2,24 @@
 
 Die Auswahl erfolgt lokal, ohne zusaetzlichen Modellaufruf.
 
+## Modellwahl im Dashboard
+
+Welche KI Lukas nutzt, entscheidet der Betreiber unter **Einstellungen → Modelle**. Beim Hoster (Railway, VPS) liegt nur der API-Schluessel des jeweiligen Anbieters; daran erkennt Lukas, welche Anbieter verbunden sind:
+
+| Anbieter | Variable mit dem Schluessel | Angabe im Dashboard |
+|---|---|---|
+| OpenAI | AI_INTEGRATIONS_OPENAI_API_KEY | `openai:gpt-6.3-luna` |
+| Anthropic (Claude) | ANTHROPIC_API_KEY | `anthropic:claude-opus-5` |
+| Google (Gemini) | GEMINI_API_KEY | `google:gemini-…` |
+| OpenRouter (viele Anbieter) | OPENROUTER_API_KEY | `local:moonshotai/kimi-k3` |
+| Eigener OpenAI-kompatibler Endpunkt | LUKAS_LOCAL_BASE_URL (+ LUKAS_LOCAL_API_KEY) | `local:<modell>` |
+
+Die Modelllisten fragt Lukas live beim Anbieter ab (10 Minuten zwischengespeichert), neue Modelle erscheinen ohne Update. Jede Modell-ID kann auch frei eingetragen werden. Gewaehlt wird ein **Hauptmodell** und auf Wunsch ein eigenes Modell je Aufgabe (schnell, allgemein, Denken, Code, Bilder, lange Texte, Stimme). Gespeichert wird in `lukas_profil.modellwahl`; Schluessel stehen nie in der Datenbank und erreichen nie die Oberflaeche.
+
+Vorrang (hoechster zuerst): `LUKAS_MODEL_<PROFIL>` beim Hoster → Dashboard-Wahl fuer die Aufgabe → Dashboard-Hauptmodell → `LUKAS_CORE_MODEL` → Standard unten. Ist der Anbieter einer Wahl nicht (mehr) verbunden, nutzt Lukas den Ersatz und das Dashboard zeigt das an. Das gewaehlte Hauptmodell ist auch der erste Ersatz bei Ausfaellen, damit niemand ohne OpenAI auf OpenAI landet.
+
+Ohne jede Wahl gelten die Standards im Code:
+
 | Aufgabe | Profil | Standard | Ausgabe inkl. Denken |
 |---|---|---|---:|
 | Kurze Fragen und Definitionen | fast | gpt-6-luna | 2048 |

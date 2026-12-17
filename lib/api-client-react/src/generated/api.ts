@@ -64,6 +64,7 @@ import type {
   GetExterneWebsiteAnalyticsParams,
   GetHiggsfieldModels200,
   GetKennzahlen200,
+  GetLukasModelleParams,
   GetMemoriesParams,
   GetPublicVoiceSession200,
   GetPublicVoiceSessionParams,
@@ -141,6 +142,7 @@ import type {
   TradesResponse,
   TradesSummary,
   UpdateFirmenwissenBody,
+  UpdateLukasModellwahlBody,
   UpdateLukasProfilBody,
   UpdateMcpServerBody,
   UpdateTelefonAnfrage200,
@@ -1051,6 +1053,178 @@ export const useUpdateLukasProfil = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getUpdateLukasProfilMutationOptions(options));
+    }
+
+export const getGetLukasModelleUrl = (params?: GetLukasModelleParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/lukas/modelle?${stringifiedParams}` : `/api/lukas/modelle`
+}
+
+/**
+ * @summary Verbundene KI-Anbieter, ihre Modelle (live abgefragt) und die aktuelle Modellwahl je Aufgabe
+ */
+export const getLukasModelle = async (params?: GetLukasModelleParams, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetLukasModelleUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetLukasModelleQueryKey = (params?: GetLukasModelleParams,) => {
+    return [
+    `/api/lukas/modelle`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetLukasModelleQueryOptions = <TData = Awaited<ReturnType<typeof getLukasModelle>>, TError = ErrorType<void>>(params?: GetLukasModelleParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLukasModelle>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLukasModelleQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLukasModelle>>> = ({ signal }) => getLukasModelle(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLukasModelle>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetLukasModelleQueryResult = NonNullable<Awaited<ReturnType<typeof getLukasModelle>>>
+export type GetLukasModelleQueryError = ErrorType<void>
+
+
+/**
+ * @summary Verbundene KI-Anbieter, ihre Modelle (live abgefragt) und die aktuelle Modellwahl je Aufgabe
+ */
+
+export function useGetLukasModelle<TData = Awaited<ReturnType<typeof getLukasModelle>>, TError = ErrorType<void>>(
+ params?: GetLukasModelleParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getLukasModelle>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetLukasModelleQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateLukasModellwahlUrl = () => {
+
+
+
+
+  return `/api/lukas/modellwahl`
+}
+
+/**
+ * @summary Modellwahl speichern (anbieter:modell je Aufgabe; leer = Standard)
+ */
+export const updateLukasModellwahl = async (updateLukasModellwahlBody: UpdateLukasModellwahlBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getUpdateLukasModellwahlUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateLukasModellwahlBody)
+  }
+);}
+
+
+
+
+
+export const getUpdateLukasModellwahlMutationKey = () => ['updateLukasModellwahl'] as const;
+
+export const getUpdateLukasModellwahlMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateLukasModellwahl>>, TError,UpdateLukasModellwahlMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateLukasModellwahl>>, TError,UpdateLukasModellwahlMutationVariables, TContext> => {
+
+const mutationKey = getUpdateLukasModellwahlMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateLukasModellwahl>>, UpdateLukasModellwahlMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateLukasModellwahl(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateLukasModellwahlMutationResult = NonNullable<Awaited<ReturnType<typeof updateLukasModellwahl>>>
+    export type UpdateLukasModellwahlMutationBody = BodyType<UpdateLukasModellwahlBody>
+    export type UpdateLukasModellwahlMutationError = ErrorType<void>
+    export type UpdateLukasModellwahlMutationVariables = {data: BodyType<UpdateLukasModellwahlBody>}
+
+    /**
+ * @summary Modellwahl speichern (anbieter:modell je Aufgabe; leer = Standard)
+ */
+export const useUpdateLukasModellwahl = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateLukasModellwahl>>, TError,UpdateLukasModellwahlMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateLukasModellwahl>>,
+        TError,
+        UpdateLukasModellwahlMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateLukasModellwahlMutationOptions(options));
     }
 
 export const getListFirmenwissenUrl = (params?: ListFirmenwissenParams,) => {

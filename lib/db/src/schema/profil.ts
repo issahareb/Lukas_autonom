@@ -1,4 +1,4 @@
-import { pgTable, serial, integer, text, boolean, timestamp, index } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, boolean, timestamp, index, jsonb } from "drizzle-orm/pg-core";
 
 /*
  * Wer Lukas betreibt — eine Zeile, angelegt im Einrichtungsassistenten.
@@ -27,6 +27,12 @@ export const profilTable = pgTable("lukas_profil", {
   /** Freitext: was Lukas ueber seinen Betreiber wissen soll. */
   ueber: text("ueber"),
   eingerichtetAm: timestamp("eingerichtet_am", { withTimezone: true }),
+  /**
+   * Im Dashboard gewaehlte Modelle je Aufgabe, z. B.
+   * { haupt: "anthropic:claude-opus-5", fast: "openai:gpt-6.3-luna" }.
+   * Die API-Schluessel stehen NICHT hier, sondern beim Hoster.
+   */
+  modellwahl: jsonb("modellwahl").$type<Record<string, string>>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 

@@ -735,6 +735,25 @@ export const GetExterneWebsiteAnalyticsDays = {
  */
 export type UpdateLukasProfilBody = { [key: string]: unknown };
 
+export type GetLukasModelleParams = {
+/**
+ * "1" lädt die Modelllisten neu statt aus dem 10-Minuten-Zwischenspeicher
+ */
+neu?: GetLukasModelleNeu;
+};
+
+export type GetLukasModelleNeu = typeof GetLukasModelleNeu[keyof typeof GetLukasModelleNeu];
+
+
+export const GetLukasModelleNeu = {
+  NUMBER_1: '1',
+} as const;
+
+/**
+ * wahl: { haupt?, fast?, general?, reasoning?, code?, vision?, long_context?, voice? } mit Werten wie "anthropic:claude-opus-5"
+ */
+export type UpdateLukasModellwahlBody = { [key: string]: unknown };
+
 export type ListFirmenwissenParams = {
 /**
  * @maxLength 40

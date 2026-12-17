@@ -15,6 +15,7 @@ import { BEREICHE, EINTRAG_GRENZE, QUELLEN, setzeWissen, wissenJetzt, type Berei
 
 export * from "./profil-stand";
 import { logger } from "./logger";
+import { bereinigeModellWahl, setzeModellWahl, type ModellWahl } from "../../../../lib/lukas-core/src/modell/modellwahl";
 
 
 
@@ -43,6 +44,7 @@ function zeile(r: typeof firmenwissenTable.$inferSelect): WissensEintrag {
 export async function ladeProfil(): Promise<ProfilStand | null> {
   try {
     const [row] = await db.select().from(profilTable).where(eq(profilTable.id, 1)).limit(1);
+    setzeModellWahl(row?.modellwahl ?? {});
     setzeProfilStand(
       row
         ? {
@@ -114,6 +116,18 @@ export async function speichereProfil(e: ProfilEingabe): Promise<ProfilStand | n
   await db.insert(profilTable).values({ id: 1, ...werte })
     .onConflictDoUpdate({ target: profilTable.id, set: werte });
   return ladeProfil();
+}
+
+/* ---------- Modellwahl ---------- */
+
+/** Speichert die Modellwahl aus dem Dashboard; ungueltige Angaben fallen weg. */
+export async function speichereModellWahl(roh: unknown): Promise<ModellWahl> {
+  const wahl = bereinigeModellWahl(roh);
+  const werte = { modellwahl: wahl, updatedAt: new Date() };
+  await db.insert(profilTable).values({ id: 1, ...werte })
+    .onConflictDoUpdate({ target: profilTable.id, set: werte });
+  await ladeProfil();
+  return wahl;
 }
 
 /* ---------- Firmenwissen ---------- */
