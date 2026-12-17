@@ -1,90 +1,90 @@
 {
   "datum": "2026-12-17",
-  "pruefungen": 105,
+  "pruefungen": 109,
   "fehlgeschlagen": [],
   "gesamt": {
-    "lines": 72.3,
-    "statements": 72.3,
-    "functions": 79.57,
-    "branches": 80.59
+    "lines": 72.85,
+    "statements": 72.85,
+    "functions": 79.67,
+    "branches": 81.12
   },
-  "dateien": 214,
+  "dateien": 219,
   "ohneAbdeckung": 42,
   "groessteLuecken": [
     {
       "datei": "index.ts",
       "zeilen": 0,
-      "gesamt": 204
+      "gesamt": 220
     },
     {
       "datei": "bench/swe-coder.ts",
       "zeilen": 0,
-      "gesamt": 403
+      "gesamt": 405
     },
     {
       "datei": "lib/mcp.ts",
       "zeilen": 0,
-      "gesamt": 430
+      "gesamt": 432
     },
     {
       "datei": "lib/subagents.ts",
       "zeilen": 0,
-      "gesamt": 508
+      "gesamt": 510
     },
     {
       "datei": "lib/system-prompt.ts",
       "zeilen": 0,
-      "gesamt": 174
+      "gesamt": 176
     },
     {
       "datei": "lib/video-frames.ts",
       "zeilen": 0,
-      "gesamt": 160
+      "gesamt": 162
     },
     {
       "datei": "lib/web-lesen.ts",
       "zeilen": 0,
-      "gesamt": 220
+      "gesamt": 222
     },
     {
       "datei": "routes/approvals.ts",
       "zeilen": 0,
-      "gesamt": 153
+      "gesamt": 155
     },
     {
       "datei": "routes/attachments.ts",
       "zeilen": 0,
-      "gesamt": 168
+      "gesamt": 170
     },
     {
       "datei": "routes/higgsfield.ts",
       "zeilen": 0,
-      "gesamt": 472
+      "gesamt": 474
     },
     {
       "datei": "routes/mcp.ts",
       "zeilen": 0,
-      "gesamt": 206
+      "gesamt": 208
     },
     {
       "datei": "routes/trades.ts",
       "zeilen": 0,
-      "gesamt": 233
+      "gesamt": 235
     },
     {
       "datei": "routes/whatsapp.ts",
       "zeilen": 0,
-      "gesamt": 222
+      "gesamt": 224
     },
     {
       "datei": "routes/lukas.ts",
-      "zeilen": 30.64,
-      "gesamt": 682
+      "zeilen": 30.84,
+      "gesamt": 684
     },
     {
       "datei": "lib/lukas-tools.ts",
-      "zeilen": 32.43,
-      "gesamt": 968
+      "zeilen": 32.57,
+      "gesamt": 970
     }
   ]
 }

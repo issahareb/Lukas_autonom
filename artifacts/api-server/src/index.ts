@@ -26,6 +26,7 @@ import { startMoltbookWorker, stopMoltbookWorker } from "./lib/moltbook-worker";
 import { startAutonomy, stopAutonomy } from "./lib/autonomy";
 import { starteZeitplan, stopZeitplan } from "./lib/zeitplan";
 import { starteAlarme, stopAlarme } from "./lib/alarm";
+import { starteTagesbericht, stoppeTagesbericht } from "./lib/tagesbericht";
 import { startSelbstheilung, stopSelbstheilung } from "./lib/selbstheilung";
 import { startSandboxCleanup, stopSandboxCleanup } from "./lib/code-sandbox";
 import { startConsolidationWorker, stopConsolidationWorker } from "./lib/consolidation-worker";
@@ -192,6 +193,7 @@ const server = app.listen(port, (err) => {
     startSandboxCleanup();
     starteZeitplan();
     starteAlarme();
+    starteTagesbericht();
   } else {
     logger.info({ rolle: lukasRolle() }, "Rolle web: keine Hintergrundarbeit in dieser Instanz");
   }
@@ -212,6 +214,7 @@ const server = app.listen(port, (err) => {
     stopSandboxCleanup();
     stopZeitplan();
     stopAlarme();
+    stoppeTagesbericht();
     return Promise.all([stopRueckrufe(), shutdownLiveSessions(), stoppeInstanzBus()]).then(() => {});
   });
 });

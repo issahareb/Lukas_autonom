@@ -61,6 +61,19 @@ without a successful send gets corrected. With `LUKAS_SUPERVISION=true`, a
 **different** model reviews the result of autonomous runs before it counts as
 done (`lib/autonomy-review.ts`, `lib/supervision.ts`).
 
+**Figures to customers need a source.** Website chat and phone talk to
+strangers without per-message approval. Every sentence with a price, percentage
+or deadline is checked before it goes out: each number must appear in the
+approved company facts or in the visitor's own words, otherwise the sentence is
+replaced by an honest "I can't confirm that here" (`lib/faktenpruefung.ts`). On
+the phone the sentence is already spoken, so it is flagged for review instead.
+
+**A daily report, built from rows, not from a model.** Every morning the
+dashboard inbox gets a short report of the previous day: actions with external
+effect and their outcome, approvals, how many customer conversations ran without
+approval, what the fact check caught, and model usage (`lib/tagesbericht.ts`).
+The idea came from a reader's comment.
+
 **It can always be stopped.** A global emergency stop lives in the database,
 survives restarts and deploys, and is one click on the dashboard home page. It
 blocks every tool with an effect and all self-started work; reading stays
@@ -247,6 +260,7 @@ in the environment (e.g. `OPENAI_API_KEY`) is optional. Without the token the pr
 | `LUKAS_TAGESBUDGET_WARNUNG` / `_STOPP` | daily token limits; stop 0 means off |
 | `LUKAS_STABILE_WERKZEUGE_MAX` | cap of the cache-stable tool set per conversation (default 24) |
 | `LUKAS_ALARM_EMAIL` | fixed address for urgent-notification emails; unset = no alarm mails |
+| `LUKAS_TAGESBERICHT_EMAIL`, `LUKAS_TAGESBERICHT_STUNDE`, `LUKAS_TAGESBERICHT` | daily report also by mail to this fixed address; hour in German time (default 7); `aus` turns it off |
 | `LUKAS_LESE_CACHE_TTL_MS` | lifetime of the read cache (default 300000, 0 = off) |
 | `LUKAS_BROWSER_BILDER` / `LUKAS_BROWSER_BILDER_SPERRE` | `aus` sends no browser screenshots to the model; a comma list of domains blocks them only there |
 
@@ -271,7 +285,8 @@ against a real Postgres 16.
 |---|---|---|
 | Server test coverage | 71.4 % lines, 79.0 % functions; 42 of 203 files still untested | `npm run abdeckung -w @workspace/api-server`: the whole check chain under V8 coverage, mapped back to `src/` via sourcemaps; untouched files count as 0 % |
 | Dashboard test coverage | 54.0 % lines (195 tests) | `npm run test:abdeckung -w @workspace/lukas-ui` |
-| Memory retrieval | recall@5 100 %, MRR 0.96, 0 superseded facts leaked, abstains on 3 of 4 questions it has no knowledge for | `bench/gedaechtnis-eval-sql.mjs` against real Postgres, without embeddings (lower bound); before the stemming fix: 72 %, MRR 0.64, 1 of 4 |
+| Memory retrieval | recall@5 100 %, MRR 0.96, 0 superseded facts leaked, abstains on 4 of 4 questions it has no knowledge for | `bench/gedaechtnis-eval-sql.mjs` against real Postgres, without embeddings (lower bound); before the stemming fix: 72 %, MRR 0.64, 1 of 4 |
+| Long-term memory (simulated year) | 2,958 notes over 365 days: 11 of 12 facts from 10–12 months ago found in the top 5, 6 of 6 versioned updates with 0 superseded versions leaked, newer version on top in 5 of 6 unmarked updates, 10 of 12 notes for questions that need three of them, search p95 under 50 ms. Misses are synonyms ("allergic" vs "no nuts"), which need embeddings | `bench/gedaechtnis-langzeit-sql.mjs` against real Postgres, deterministic, without embeddings (lower bound); before weighting rare words: 10 of 12 and 8 of 12 |
 | API documentation | 114 operations, 0 undocumented routes | `scripts/check-openapi.mjs`, ratchet at 0 |
 
 The memory set is small (23 memories, 18 questions plus 10 held-out ones written

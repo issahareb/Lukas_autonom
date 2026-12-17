@@ -40,6 +40,7 @@ export type LiveWebRtcSession = {
   sdp: string; sessionId: string; closeToken: string; model: string; voice: string;
 };
 import { LiveSessionError } from "./live-error";
+import { faktenBeobachter } from "../faktenpruefung";
 export { LiveSessionError } from "./live-error";
 type Transcript = { role: "user" | "assistant"; text: string; endMs: number };
 type Work = { id: string; messages: Message[]; userText: string };
@@ -54,6 +55,8 @@ type ManagedSession = {
   phone?: TelefonGespraech;
   phoneMemory?: PhoneMemory;
   phoneEnquiry?: PhoneEnquiry;
+  /** Nur bei Kundengespraechen: markiert gesprochene Zahlen ohne Quelle fuer den Tagesbericht. */
+  faktenpruefung?: ReturnType<typeof faktenBeobachter>;
   phoneSpeechObserved?: boolean;
   outputAudio?: LiveOutputAudio;
   phoneGreetingTimer?: ReturnType<typeof setTimeout>;
@@ -566,6 +569,7 @@ function observe(state: ManagedSession, event: Json) {
     state.phone?.observe(role, event.delta);
     state.phoneMemory?.observe({ role, text: event.delta, startMs: event.start_ms, endMs: event.end_ms });
     state.phoneEnquiry?.observe({ role, text: event.delta, startMs: event.start_ms, endMs: event.end_ms });
+    state.faktenpruefung?.observe(role, event.delta);
     state.transcript.push({ role, text: event.delta, endMs: event.end_ms });
     if (role === "user") state.userCharacters += event.delta.length;
     if (role === "user" && /^(?:(?:hallo|hey|lukas)[\s,.!?]*)*(?:(?:bist du|sind sie) (?:noch )?da[\s,.!?]*)?$/i.test(event.delta.trim()) && event.delta.trim()) {
@@ -702,6 +706,10 @@ function finishSession(state: ManagedSession, reason: string) {
       void write.catch(() => logger.error({ phase: "status_write_failed" }, "Telefon-Endstatus nicht gespeichert"))
         .finally(() => phoneMemoryWrites.delete(write));
     }
+  }
+  if (state.faktenpruefung) {
+    try { state.faktenpruefung.ende(); } catch { /* Bericht ist Nebensache, das Auflegen nicht */ }
+    state.faktenpruefung = undefined;
   }
   if (state.phoneEnquiry) {
     const write = state.phoneEnquiry.close();
@@ -882,16 +890,23 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
             });
         } catch { logger.error({ phase: "enquiry_prepare_failed" }, "Telefonanfragen-Speicher nicht verfügbar"); }
       }
+      const acceptSession = sessionConfig(config, false, [...telefonStartInput(options.initialCommentary), ...(phoneMemory?.input ?? [])], ownerSession ? "\n\n" + OWNER_PHONE_INSTRUCTIONS : businessReception ? "\n\n" + telefonGeschaeftPrompt() + "\n" + telefonRueckrufKontext(options.telefonPeer?.nummer ?? "") + (!phoneEnquiry ? anfragenspeicherFehlt() : "") : "");
       await apiRequest(connection, "/live/sessions/" + encodeURIComponent(options.sessionId) + "/accept", {
         // Startup context is available before the first generated phoneme.
         // Runtime thinking appends arrive gradually and must not carry the initial brief.
-        session: sessionConfig(config, false, [...telefonStartInput(options.initialCommentary), ...(phoneMemory?.input ?? [])], ownerSession ? "\n\n" + OWNER_PHONE_INSTRUCTIONS : businessReception ? "\n\n" + telefonGeschaeftPrompt() + "\n" + telefonRueckrufKontext(options.telefonPeer?.nummer ?? "") + (!phoneEnquiry ? anfragenspeicherFehlt() : "") : ""),
+        session: acceptSession,
       });
       accepted = true; rememberAcceptedSip(options.sessionId);
       state = startManaged(options.sessionId, options, connection, config, "sip");
       logger.info({ ownerTools: state.options.allowTools === true, businessReception: Boolean(businessReception) }, "Telefon-Zugriffsmodus gesetzt");
       state.phoneMemory = phoneMemory;
       state.phoneEnquiry = phoneEnquiry;
+      if (businessReception) {
+        // Quelle ist alles, was Lukas fuer dieses Gespraech mitbekommen hat (Anweisungen, Firmenwissen, Gedaechtnis).
+        state.faktenpruefung = faktenBeobachter([JSON.stringify(acceptSession)], (fund) => {
+          void import("../tagesbericht").then(({ merkeFund }) => merkeFund("telefon", fund, false)).catch(() => {});
+        });
+      }
       reservations.delete(reservation);
       if (shuttingDown) throw new LiveSessionError("Der Sprachdienst startet gerade neu.", true);
       await attachSideband(state);

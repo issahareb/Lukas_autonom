@@ -85,7 +85,7 @@ try {
     name: 'fakes', setup(b) {
       b.onResolve({ filter: /^@workspace\/integrations-openai-ai$/ }, () => ({ path: 'openai', namespace: 'fake' }));
       b.onResolve({ filter: /^@workspace\/db$/ }, () => ({ path: 'db', namespace: 'fake' }));
-      b.onResolve({ filter: /lib\/(public-prompt|melden|debug-log|logger)$|ai\/(model-client|live-session)$|middlewares\/schutz$/ }, a => ({ path: a.path, namespace: 'fake' }));
+      b.onResolve({ filter: /lib\/(public-prompt|melden|debug-log|logger|tagesbericht)$|ai\/(model-client|live-session)$|middlewares\/schutz$/ }, a => ({ path: a.path, namespace: 'fake' }));
       b.onLoad({ filter: /.*/, namespace: 'fake' }, a => {
         if (a.path === 'openai') return { contents: `export const openai = { chat: { completions: { create: async (body) => globalThis.__fakeCreate(body) } } };` };
         if (a.path === 'db') return { contents: `export const db = {}; export const memoriesTable = {};` };
@@ -96,15 +96,22 @@ try {
           export const logger = { info(){}, warn(){}, error(){} };
           export const merkeVerbrauch = () => ({ rein: 0, raus: 0 });
           export const createLiveWebRtcSession = async () => ({}); export const closeLiveSession = () => {};
-          export const gleicherToken = () => false;` };
+          export const gleicherToken = () => false;
+          export const zaehleAntwort = (k) => globalThis.__bericht.push(['antwort', k]);
+          export const merkeFund = (k, f, ersetzt) => globalThis.__bericht.push(['fund', k, f.fehlend, ersetzt]);` };
       });
     },
   };
+  globalThis.__bericht = [];
   globalThis.__fakeCreate = async (body) => {
     aufrufe.push(body);
     if (modus === 'fehler') throw new Error('provider says: model gpt-geheim not found at /v1/internal');
     if (modus === 'ersatz' && body.model !== 'gpt-4o-mini') throw new Error('unknown model');
     async function* stream() {
+      if (body.stream && modus === 'erfunden') {
+        for (const t of ['Ein Shop ist gut machbar. Für dich nur 1.', '299 € statt regulär, und fertig in 5 Tagen. ', 'Sollen wir starten?']) yield { choices: [{ delta: { content: t } }] };
+        return;
+      }
       if (body.stream && modus !== 'karte') { yield { choices: [{ delta: { content: 'Hallo!' } }] }; return; }
       if (body.stream) {
         yield { choices: [{ delta: { tool_calls: [{ index: 0, function: { name: 'kontaktkarte', arguments: '{"leistung":"Onlineshop","zusammenfassung":"Fahrradladen will online verkaufen.",' } }] } }] };
@@ -149,9 +156,19 @@ try {
     const fehler = await post('https://agentur.example', '203.0.113.23');
     assert.equal(fehler.text.includes('gpt-geheim') || fehler.text.includes('/v1/internal'), false, 'no internal error text to visitors');
 
+    // Faktenpruefung im echten Strom: erfundener Preis und Frist erreichen den Besucher nicht.
+    modus = 'erfunden'; globalThis.__bericht = [];
+    const erfunden = await post('https://agentur.example', '203.0.113.25');
+    const gesendet = [...erfunden.text.matchAll(/"content":"((?:[^"\\]|\\.)*)"/g)].map(m => JSON.parse('"' + m[1] + '"')).join('');
+    assert.ok(gesendet.startsWith('Ein Shop ist gut machbar. '), gesendet);
+    assert.ok(!gesendet.includes('1.299') && !gesendet.includes('5 Tagen'), 'invented price and deadline must not reach the visitor: ' + gesendet);
+    assert.match(gesendet, /nicht verbindlich nennen/);
+    assert.ok(gesendet.endsWith('Sollen wir starten?'));
+    assert.deepEqual(globalThis.__bericht, [['fund', 'web', ['1299', '5'], true], ['antwort', 'web']]);
+
     const fremd = await post('https://evil.example', '203.0.113.24');
     assert.equal(fremd.status, 403);
   } finally { server.close(); }
 
-  console.log('PASS Vertrieb: spoof-resistant rate limit, knowledge-based offer (public only) and playbook, effect-free contact card, tool-free portfolio widget, fallback model, sanitized errors.');
+  console.log('PASS Vertrieb: spoof-resistant rate limit, invented figures replaced before they stream, knowledge-based offer (public only) and playbook, effect-free contact card, tool-free portfolio widget, fallback model, sanitized errors.');
 } finally { await rm(dir, { recursive: true, force: true }); }

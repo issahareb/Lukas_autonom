@@ -45,6 +45,7 @@ const zusatz = process.env.ADMIN_DATABASE_URL ? [
   "node scripts/check-skill-lernen-sql.mjs",
   "node scripts/check-instanz-bus-sql.mjs",
   "node scripts/check-einrichtung-sql.mjs",
+  "node scripts/check-tagesbericht-sql.mjs",
   "node bench/gedaechtnis-eval-sql.mjs",
 ] : [];
 
