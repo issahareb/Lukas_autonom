@@ -40,9 +40,6 @@ export const EN: Record<string, string> = {
   "Festgelegt beim Hoster (LUKAS_AUTONOMY_MIN_PAUSE_MIN).": "Set by your host (LUKAS_AUTONOMY_MIN_PAUSE_MIN).",
   "Automatische Aufwachpunkte": "Automatic wake-ups",
   "Unabhängig vom Herzschlag wird Lukas früher aktiv, wenn:": "Regardless of the heartbeat, Lukas wakes up earlier when:",
-  "du ihm antwortest oder eine Freigabe erteilst": "you reply to him or grant an approval",
-  "sich ein Ziel ändert": "a goal changes",
-  "mehrere verschiedene neue Fehler auftreten": "several different new errors occur",
   "ein Dauerauftrag fällig ist (z. B. „werktags um 8:30 Posteingang sichten“)": "a scheduled task is due (e.g. “check the inbox on weekdays at 8:30”)",
 
   // Einrichtung
@@ -137,4 +134,7 @@ export const EN: Record<string, string> = {
   "Adresse des Endpunkts": "Endpoint address",
   "KI-Verbindungen": "AI connections",
   "Per Anmeldung, mit eigenem Schlüssel oder lokal. Schlüssel werden geprüft und nur verschlüsselt gespeichert.": "By signing in, with your own key or locally. Keys are verified and stored encrypted only.",
+  "ein Ziel neu ist oder sich ändert — innerhalb von Sekunden": "a goal is created or changes — within seconds",
+  "du eine Rückfrage beantwortest oder eine Freigabe erteilst — innerhalb von Sekunden": "you answer a question or grant an approval — within seconds",
+  "Zwischen zwei solchen Starts liegen mindestens 5 Minuten. Häufen sich verschiedene Fehler, arbeitet er beim nächsten Herzschlag auch dann, wenn der Ruhetakt noch nicht um ist.": "There are at least 5 minutes between two such starts. If different errors pile up, he works at the next heartbeat even if the rest interval isn't over yet.",
 };

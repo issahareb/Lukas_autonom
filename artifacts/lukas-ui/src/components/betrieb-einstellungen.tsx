@@ -184,11 +184,11 @@ export function HerzschlagEinstellung() {
         <p className="flex items-center gap-2 text-sm font-medium"><Zap size={14} /> {t("Automatische Aufwachpunkte")}</p>
         <p className="text-sm text-muted-foreground">{t("Unabhängig vom Herzschlag wird Lukas früher aktiv, wenn:")}</p>
         <ul className="mt-1 list-disc pl-5 text-sm text-muted-foreground">
-          <li>{t("du ihm antwortest oder eine Freigabe erteilst")}</li>
-          <li>{t("sich ein Ziel ändert")}</li>
-          <li>{t("mehrere verschiedene neue Fehler auftreten")}</li>
+          <li>{t("ein Ziel neu ist oder sich ändert — innerhalb von Sekunden")}</li>
+          <li>{t("du eine Rückfrage beantwortest oder eine Freigabe erteilst — innerhalb von Sekunden")}</li>
           <li>{t("ein Dauerauftrag fällig ist (z. B. „werktags um 8:30 Posteingang sichten“)")}</li>
         </ul>
+        <p className="mt-2 text-xs text-muted-foreground">{t("Zwischen zwei solchen Starts liegen mindestens 5 Minuten. Häufen sich verschiedene Fehler, arbeitet er beim nächsten Herzschlag auch dann, wenn der Ruhetakt noch nicht um ist.")}</p>
       </div>
       {fehler && <Fehler text={fehler} />}
     </div>

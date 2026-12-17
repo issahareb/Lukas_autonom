@@ -403,6 +403,19 @@ export function startAutonomy(): void {
   // Nicht sofort beim Start: erst soll das Deployment stehen.
   startupTimer = setTimeout(() => {
     startupTimer = null;
+    /*
+     * Ohne Aufsicht trotzdem auf Ereignisse hoeren: neues/geaendertes Ziel,
+     * erteilte Freigabe, beantwortete Rueckfrage wecken Lukas innerhalb von
+     * Sekunden statt erst beim naechsten Herzschlag. Der Lauf selbst prueft
+     * weiter anlass() — was er durch eigene Arbeit ausloest, verpufft dort
+     * kostenlos (Momentaufnahme nach dem Lauf).
+     */
+    if (!endReviews) {
+      endReviews = startReviews(async () => (await mitSperre("autonomie", async () => {
+        await runAutonomyCycle(true);
+        return true;
+      })) === true, { nurWecken: true });
+    }
     // Vor dem ersten eigenen Lauf: ist ein Lauf des alten Prozesses noch zu
     // jung, um als abgerissen zu gelten, genau dann nachpruefen, wenn er es
     // ist — statt erst im naechsten regulaeren Takt (Stunden spaeter).
