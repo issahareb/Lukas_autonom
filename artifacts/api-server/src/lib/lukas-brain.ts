@@ -256,6 +256,7 @@ export async function runLukasTurn(opts: {
           ? await opts.scopedExecutor(tc.name, input)
           : await executeLukasTool(tc.name, input, {
           rawUserMessage: opts.userText,
+          progressKey: opts.progressKey,
           telefonOwnerContactId: opts.telefonOwnerContactId,
           ownerCallGrant: opts.ownerCallGrant,
           conversationId,

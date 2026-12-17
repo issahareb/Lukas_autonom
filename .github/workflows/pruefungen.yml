@@ -95,6 +95,18 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node lib/db/check-migrationen.mjs
 
+      - name: Linked decision contracts and offline business checks
+        run: |
+          node --import tsx artifacts/api-server/scripts/check-linked-decision.mjs
+          node artifacts/api-server/bench/business/check.mjs
+          node --input-type=module -e 'import {portfolio} from "./artifacts/api-server/bench/business/portfolio.mjs"; console.log(JSON.stringify(portfolio))' > "$RUNNER_TEMP/tasks.json"
+          python3 -B artifacts/api-server/bench/business/check-gold.py "$RUNNER_TEMP/tasks.json"
+
+      - name: Untrusted sources, approval scopes and restart isolation
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: node artifacts/api-server/scripts/check-source-marks.mjs
+
       - name: Verbrauchsfallstudie (echte PostgreSQL-Persistenz)
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres

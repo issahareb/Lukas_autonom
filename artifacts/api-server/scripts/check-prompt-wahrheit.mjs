@@ -38,20 +38,20 @@ try {
   await build({ entryPoints: ['src/lib/policy.ts'], outfile: out, bundle: true, platform: 'node', format: 'esm', logLevel: 'error',
     plugins: [{ name: 'stubs', setup(b) {
       b.onResolve({ filter: /^@workspace\/db$|\/logger$|\/mcp$|\/code-sandbox$|\/email$/ }, a => ({ path: a.path, namespace: 'stub' }));
-      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const db = {}; export const approvalsTable = {}; export const approvals = {}; export const isLinkFromEmail = () => false; export const logger = { info(){}, warn(){}, error(){} }; export const mcpServerRisiko = () => undefined; export const isIsolatedBackend = () => false; export default {};' }));
+      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const db = { execute: async () => ({rows:[]}) }; export const approvalsTable = {}; export const approvals = {}; export const isLinkFromEmail = () => false; export const logger = { info(){}, warn(){}, error(){} }; export const mcpServerRisiko = () => undefined; export const isIsolatedBackend = () => false; export default {};' }));
     } }], external: ['drizzle-orm'] });
   const policy = await import(pathToFileURL(out).href);
   const ohne = policy.riskFor('execute_on_host', {});
   pruefe(`Host ohne fremde Inhalte = R1 wie im Prompt (ist ${ohne})`, ohne === 'R1');
   if (typeof policy.markiereFremdinhalt === 'function') {
     pruefe('ohne Fremdinhalt bleibt der Host frei', policy.riskFor('execute_on_host', {}, 4711) === 'R1');
-    policy.markiereFremdinhalt(4711, 'memory_search');
+    await policy.markiereFremdinhalt(4711, 'memory_search');
     pruefe('eigenes Gedaechtnis gilt nicht als fremd', policy.riskFor('execute_on_host', {}, 4711) === 'R1');
-    policy.markiereFremdinhalt(4711, 'web_search');
+    await policy.markiereFremdinhalt(4711, 'web_search');
     pruefe('Host nach fremden Inhalten braucht Freigabe', policy.needsApproval(policy.riskFor('execute_on_host', {}, 4711)));
     pruefe('Anruf nach fremden Inhalten braucht Freigabe', policy.needsApproval(policy.riskFor('ruf_an', {}, 4711)));
     pruefe('andere Unterhaltung bleibt unberuehrt', policy.riskFor('execute_on_host', {}, 4712) === 'R1');
-    policy.markiereFremdinhalt(4713, 'mcp__github__get_issue');
+    await policy.markiereFremdinhalt(4713, 'mcp__github__get_issue');
     pruefe('fremde MCP-Werkzeuge zaehlen als Fremdinhalt', policy.riskFor('propose_code_change', {}, 4713) !== 'R1' || policy.riskFor('propose_code_change', {}) !== 'R1');
     pruefe('Lesewerkzeuge selbst steigen nicht', policy.riskFor('web_search', {}, 4711) === policy.riskFor('web_search', {}));
   } else {

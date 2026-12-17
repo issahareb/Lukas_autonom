@@ -218,10 +218,13 @@ export const DEFAULT_RISK: RiskTier = "R2";
  * nichts — der Normalbetrieb bleibt so frei wie bisher.
  */
 // 0 schaltet die Regel ab (Date.now() - t < 0 ist nie wahr).
-const FREMD_MINUTEN = Number(process.env.LUKAS_FREMDINHALT_MINUTEN ?? 30);
+const configuredMinutes = process.env.LUKAS_FREMDINHALT_MINUTEN?.trim();
+const windowMinutes = configuredMinutes ? Number(configuredMinutes) : 30;
+const FREMD_MINUTEN = Number.isFinite(windowMinutes) && windowMinutes >= 0 ? windowMinutes : 30;
 export const FREMDINHALT_QUELLEN = new Set([
   "web_search", "fetch_url", "browse_page", "browser_do", "email_search", "email_read",
   "lese_anfragen", "get_moltbook_activity", "ask_subagent", "mcp_call",
+  "github_read_path", "github_search_code", "github_list_repos",
 ]);
 export const FREMDINHALT_ZIELE = new Set([
   "execute_on_host", "execute_command", "ruf_an", "plane_rueckruf", "propose_code_change", "create_subagent",
@@ -234,13 +237,46 @@ export function istFremdinhaltQuelle(tool: string): boolean {
   return FREMDINHALT_QUELLEN.has(tool) || tool.startsWith("mcp__");
 }
 
-export function markiereFremdinhalt(conversationId: number | null | undefined, tool: string): void {
-  if (!istFremdinhaltQuelle(tool)) return;
+function durableSourceScope(conversationId?: number | null, progressKey?: string) {
+  if (conversationId && conversationId > 0) return "chat:" + conversationId;
+  if (progressKey) return "job:" + crypto.createHash("sha256").update(progressKey).digest("hex");
+  return null;
+}
+
+/** Await this before releasing untrusted contents, including on cache hits.
+ * The application clock only drives the additional short-lived process cache.
+ * The durable marker uses database time across workers. */
+export async function markiereFremdinhalt(conversationId: number | null | undefined, tool: string, progressKey?: string): Promise<void> {
+  if (!FREMD_MINUTEN || !istFremdinhaltQuelle(tool)) return;
   fremdinhaltSeit.set(zugSchluessel(conversationId), Date.now());
   if (fremdinhaltSeit.size > 2000) {
     const grenze = Date.now() - FREMD_MINUTEN * 60_000;
     for (const [k, t] of fremdinhaltSeit) if (t < grenze) fremdinhaltSeit.delete(k);
   }
+  const scope = durableSourceScope(conversationId, progressKey);
+  if (!scope) return;
+  const chat = conversationId && conversationId > 0 ? conversationId : null;
+  await db.execute(sql`
+    INSERT INTO lukas_source_marks(scope, conversation_id, last_read)
+    VALUES (${scope}, ${chat}, clock_timestamp())
+    ON CONFLICT(scope) DO UPDATE SET last_read =
+      greatest(lukas_source_marks.last_read, EXCLUDED.last_read)
+  `);
+}
+
+async function requiresSourceApproval(tool: string, id?: number, progressKey?: string) {
+  if (!FREMD_MINUTEN || !FREMDINHALT_ZIELE.has(tool) || basisStufe(tool) !== "R1" ||
+      (tool === "execute_command" && isIsolatedBackend())) return false;
+  if (hatFremdinhalt(id)) return true;
+  const scope = durableSourceScope(id, progressKey);
+  if (!scope) return false;
+  // Authorisation must never use a stale negative cache. Let storage errors
+  // interrupt the action instead of silently assuming the context is clean.
+  const marker = await db.execute(sql`
+    SELECT 1 FROM lukas_source_marks WHERE scope = ${scope}
+    AND last_read > clock_timestamp() - (${FREMD_MINUTEN}::double precision * interval '1 minute')
+  `);
+  return marker.rows.length > 0;
 }
 
 export function hatFremdinhalt(conversationId?: number | null): boolean {
@@ -477,13 +513,12 @@ export function isAffirmation(message: string, approvalId?: number): boolean {
   // ob es ginge — es beauftragt es nicht.
   if (text.endsWith("?")) return false;
 
-  /*
-   * Die ausdrueckliche Nummer schlaegt alles. "Freigabe 42" oder "#42" ist
-   * eine Aussage ueber GENAU diese Anfrage und nicht ueber irgendetwas, das
-   * zufaellig danebensteht — deshalb gilt hier auch die Laengengrenze nicht.
-   */
-  if (approvalId !== undefined && new RegExp(`(^|[^0-9])#?${approvalId}([^0-9]|$)`).test(text)) {
-    return true;
+  // Ordinary amounts, order numbers and unrelated issue references cannot
+  // grant permission. A wrong or ambiguous approval ID also overrides "ja".
+  if (approvalId !== undefined && /[0-9]/.test(text)) {
+    const ids = [...text.matchAll(/(?:\bfreigabe\s*#?\s*|^#)(\d+)\b/gi)];
+    return ids.length === 1 && ids[0]![1] === String(approvalId) &&
+      /^(?:freigabe\s*#?\s*|#)\d+[.!]?$|\b(?:einlösen|freigeben|bestätigen|genehmigen)\b/i.test(text);
   }
 
   if (text.length > ZUSTIMMUNG_HOECHSTLAENGE) return false;
@@ -602,15 +637,18 @@ export async function checkPolicy(
   input: Record<string, unknown>,
   conversationId?: number,
   rawUserMessage?: string,
+  progressKey?: string,
 ): Promise<PolicyDecision> {
-  const tier = escalate(riskFor(tool, input, conversationId ?? null), tool, input);
+  const afterSource = await requiresSourceApproval(tool, conversationId, progressKey);
+  const tier = escalate(afterSource ? "R2" : riskFor(tool, input, conversationId ?? null), tool, input);
   if (!needsApproval(tier)) return { allow: true };
 
-  // Do not reuse the same browser plan across conversations or redeem
-  // a prior, broader approval after the policy change.
-  const hash = tool === "browser_do"
-    ? hashArguments(tool, { conversationId: conversationId ?? null, plan: input })
-    : hashArguments(tool, input);
+  // Bind one-off approvals to the real conversation or durable job. Existing
+  // unscoped grants must not be silently promoted to this stronger contract.
+  const hash = hashArguments(tool, {
+    scope: durableSourceScope(conversationId, progressKey) ?? zugSchluessel(conversationId),
+    afterSource, tier, plan: input,
+  });
   const now = new Date();
 
   /*
@@ -630,7 +668,7 @@ export async function checkPolicy(
    *   - Gezaehlt und befristet, damit sie sich nicht unbemerkt in die naechste
    *     Woche schleppt.
    */
-  if (tier !== "R3" && conversationId !== undefined && conversationId !== null) {
+  if (!afterSource && tier !== "R3" && conversationId !== undefined && conversationId > 0) {
     const [auftrag] = await db
       .update(approvals)
       .set({ verbleibend: sql`${approvals.verbleibend} - 1` })

@@ -127,7 +127,22 @@ hergibt (und umgekehrt).
 | Befehl **direkt auf dem Droplet** | R1 | ✅ | nur mit `LUKAS_HOST_APPROVAL=true` → R3 | Annas ausdrückliche Entscheidung: der Droplet gehört ihm, Lukas hat dort root |
 | `execute_command`, wenn die Isolation **aus** ist | → wie Host | | | Die Einstufung hängt an der **Betriebsart**, nicht an einer Zusage: wer die Isolation abschaltet, schaltet nicht versehentlich die Freigabepflicht mit ab |
 | Unbekanntes / neues Werkzeug | **R2** | ❌ | Dashboard | *Fail closed* — wer eine Einstufung vergisst, bekommt eine Freigabepflicht, keine freie Fahrt |
-| Werkzeug eines fremden MCP-Servers | die Stufe, die Anna dem Server gab (sonst R1) | | | `mcp_call` ist nie lockerer als der **strengste** verbundene Server |
+| Werkzeug eines fremden MCP-Servers | die Stufe, die Anna dem Server gab (unbekannter Server R2) | | | `mcp_call` ist nie lockerer als der **strengste** verbundene Server |
+
+**Dauerhafte Quellenmarkierung.** Für gespeicherte Chats und interne Aufgaben
+mit festem Schlüssel wird vor dem Zugriff auf externe Quellen die Datenbankzeit
+gespeichert. Dazu gehören auch GitHub-Inhalte. Die Tabelle
+`lukas_source_marks` enthält keine gelesenen Texte. Der Chat hat eine
+Löschverknüpfung. Bei einem Speicherfehler bricht der betroffene Zugriff ab.
+Bei kurzlebigen Sitzungen ohne dauerhaften Schlüssel greift der lokale
+Schutz während der Sitzung. Die Frist ersetzt keine Herkunftsprüfung von
+älteren Dokumenten. Ein Inhaltsfilter kann keine Freigabe erteilen.
+
+Einmalfreigaben sind an Kontext, Aktion, Risikostufe und Parameter gebunden.
+Nach dem Upgrade müssen offene Einmalfreigaben neu angefordert werden.
+Eine gewöhnliche Zahl in einem Text gilt nicht als Freigabenummer.
+Die Prüfungen in `check-source-marks.mjs` verwenden getrennte Prozesse,
+eine frische PostgreSQL-Datenbank und elf Quellenarten.
 
 **Im autonomen Lauf** greift die Abkürzung "Zustimmung im Chat" nicht — es
 läuft ja kein Nutzerzug. Ein Agent, der nachts allein arbeitet, darf damit

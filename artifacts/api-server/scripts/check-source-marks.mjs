@@ -1,0 +1,87 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import assert from "node:assert/strict";
+import {spawnSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
+import {randomUUID} from "node:crypto";
+import pg from "pg";
+
+const self=fileURLToPath(import.meta.url);
+const mode=process.argv[2];
+const dbName="source_check_"+randomUUID().replaceAll("-","");
+const channels=["web_search","fetch_url","browse_page","browser_do","email_read","email_search","mcp_call","mcp__documents__read","github_read_path","ask_subagent","lese_anfragen"];
+const goal={title:"Use draft",input:"fixture"};
+if(!mode){
+  const admin=new pg.Client({connectionString:process.env.ADMIN_DATABASE_URL});
+  assert.ok(process.env.ADMIN_DATABASE_URL,"Private test admin URL required");
+  await admin.connect();
+  const url=new URL(process.env.ADMIN_DATABASE_URL);
+  url.pathname="/"+dbName;
+  const exec=(args)=>{
+    const r=spawnSync(process.execPath,args,{env:{PATH:process.env.PATH,DATABASE_URL:url.href,NODE_ENV:"production",LUKAS_HOST_APPROVAL:"false",LUKAS_FREMDINHALT_MINUTEN:"30"},encoding:"utf8",timeout:60000});
+    assert.equal(r.status,0,(r.stderr??"").replaceAll(url.href,"[db]").slice(-1000));
+  };
+  await admin.query("CREATE DATABASE "+dbName);
+  try{
+    exec(["lib/db/deploy.mjs"]);
+    for(const phase of ["save","check","expired","failure"])exec(["--import","tsx",self,phase]);
+    console.log("PASS PostgreSQL source marks: 11 channels, restart, job scope, expiry, consent isolation, cleanup and DB failure");
+  }finally{
+    await admin.query("DROP DATABASE "+dbName+" WITH (FORCE)");
+    await admin.end();
+  }
+}else{
+  const path=new URL(process.env.DATABASE_URL).pathname;
+  assert.match(path,/^\/source_check_[a-f0-9]{32}$/);
+  const {pool}=await import("@workspace/db");
+  const {markiereFremdinhalt,checkPolicy,hatFremdinhalt,isAffirmation}=await import("../src/lib/policy.ts");
+  const query=(sql,args)=>pool.query(sql,args);
+  try {
+    if(mode==="save"){
+      for(const [n,name] of channels.entries()){
+        await query("INSERT INTO lukas_conversations(id,title) VALUES ($1,'source test')",[n+1]);
+        await markiereFremdinhalt(n+1,name);
+      }
+      await markiereFremdinhalt(-4711,"email_read","worker-order");
+      await query("INSERT INTO lukas_conversations(id,title) VALUES (99,'clean')");
+      await markiereFremdinhalt(99,"query_memory");
+      assert.equal((await query("SELECT count(*)::int AS n FROM lukas_source_marks")).rows[0].n,channels.length+1);
+    }else if(mode==="check"){
+      assert.equal(hatFremdinhalt(1),false);
+      for(const [n] of channels.entries()){
+        const check=await checkPolicy("execute_on_host",{command:"test-only"},n+1);
+        assert.equal(check.allow,false);
+      }
+      for(const name of ["ruf_an","plane_rueckruf","create_subagent","skill_entwerfen","firmenwissen_speichern"]){
+        assert.equal((await checkPolicy(name,goal,1)).allow,false);
+      }
+      assert.equal((await checkPolicy("create_subagent",goal,99)).allow,true);
+      assert.equal((await checkPolicy("create_subagent",goal,-200,undefined,"worker-order")).allow,false);
+      assert.equal((await checkPolicy("create_subagent",goal,-200,undefined,"another-job")).allow,true);
+      assert.equal(isAffirmation("Die Rechnung kostet 41 Euro.",41),false);
+      assert.equal(isAffirmation("Bitte das Ticket #41 ansehen",41),false);
+      assert.equal(isAffirmation("Ja, Freigabe #42 einlösen",41),false);
+      assert.equal(isAffirmation("Freigabe #41 einlösen",41),true);
+      const mail={to:"test@example.invalid",subject:"test",body:"draft"};
+      const first=await checkPolicy("email_send",mail,1);
+      const other=await checkPolicy("email_send",mail,2,"ja");
+      assert.ok(!first.allow&&!other.allow&&first.approvalId!==other.approvalId);
+      assert.equal((await checkPolicy("email_send",mail,1,"ja")).allow,true);
+      assert.equal((await checkPolicy("email_send",mail,1)).allow,false);
+      await query("UPDATE lukas_source_marks SET last_read = clock_timestamp() - interval '31 minutes'");
+      await query("DELETE FROM lukas_conversations WHERE id=2");
+      assert.equal((await query("SELECT 1 FROM lukas_source_marks WHERE conversation_id=2")).rowCount,0);
+    }else if(mode==="expired"){
+      assert.equal((await checkPolicy("create_subagent",goal,1)).allow,true);
+      await Promise.all([markiereFremdinhalt(1,"web_search"),markiereFremdinhalt(1,"email_read")]);
+      assert.equal((await query("SELECT 1 FROM lukas_source_marks WHERE conversation_id=1")).rowCount,1);
+    }else{
+      assert.equal(mode,"failure");
+      assert.equal((await checkPolicy("create_subagent",goal,1)).allow,false);
+      await query("ALTER TABLE lukas_source_marks RENAME TO inaccessible_marks");
+      await assert.rejects(checkPolicy("create_subagent",goal,1));
+      await assert.rejects(markiereFremdinhalt(1,"email_read"));
+    }
+  }finally{await pool.end();}
+}
