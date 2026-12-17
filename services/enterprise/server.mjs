@@ -7,6 +7,7 @@ import { catalogs } from "./models.mjs";
 import { preflight } from "./preflight.mjs";
 import { workspace, schema, invalidate } from "./workspace.mjs";
 import { pluginStore } from "./plugins.mjs";
+import { entraConfig, createEntra, schema as identitySchema, guid } from "./identity.mjs";
 import http from "node:http";
 import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -49,9 +50,15 @@ if (process.env.ENTERPRISE_MODEL_CHECK) {
   )
     models = models.filter((m) => !/^openai:gpt-4[.]1(-mini)?$/.test(m));
 }
+// Mit Entra-SSO gibt es keine Schlüsselanmeldung; ohne SSO ist der
+// Bootstrap-Schlüssel der einzige Weg zum Geschäftsführungskonto.
+const entraCfg = entraConfig();
+const sso = !!entraCfg;
 const bootstrap = process.env.ENTERPRISE_BOOTSTRAP_TOKEN;
-if (!bootstrap || bootstrap.length < 32)
+if (!sso && (!bootstrap || bootstrap.length < 32))
   throw Error("Strong bootstrap credential required");
+if (sso && process.env.ENTERPRISE_TRIAL_SHA256)
+  throw Error("Trial keys need key sign-in; remove ENTERPRISE_TRIAL_SHA256 when Entra is configured");
 const hash = (x) => crypto.createHash("sha256").update(x).digest("hex");
 const safeEqual = (a, b) => {
   if (typeof a !== "string" || typeof b !== "string") return false;
@@ -79,6 +86,7 @@ const asUser = (r) =>
         trial: r.trial_48h,
         activatedAt: r.activated_at,
         expiresAt: r.expires_at,
+        entraId: r.entra_id ?? null,
       }
     : null;
 await q(
@@ -107,10 +115,23 @@ await q(
   "CREATE TABLE IF NOT EXISTS enterprise_policy (id integer PRIMARY KEY,version bigint NOT NULL)",
 );
 await q("INSERT INTO enterprise_policy VALUES(1,1) ON CONFLICT DO NOTHING");
-await q(
-  "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at) VALUES('owner','Geschäftsführung','owner',$1,$2,now()+interval '14 days') ON CONFLICT(id) DO UPDATE SET token_hash=EXCLUDED.token_hash, agents=EXCLUDED.agents, expires_at=CASE WHEN enterprise_users.token_hash<>EXCLUDED.token_hash THEN EXCLUDED.expires_at ELSE enterprise_users.expires_at END",
-  [hash(bootstrap), AGENT_IDS],
-);
+await q(identitySchema);
+if (sso) {
+  // Das Konto hat einen zufälligen, nie ausgegebenen Schlüssel; anmelden geht
+  // nur über die zugeordnete Entra-Objekt-ID. Die Laufzeit läuft wie bisher.
+  await q(
+    "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at,entra_id) VALUES('owner','Geschäftsführung','owner',$1,$2,now()+interval '14 days',$3) ON CONFLICT(id) DO UPDATE SET agents=EXCLUDED.agents, entra_id=EXCLUDED.entra_id",
+    [hash(crypto.randomBytes(32).toString("base64url")), AGENT_IDS, entraCfg.owner],
+  );
+} else {
+  await q(
+    "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at) VALUES('owner','Geschäftsführung','owner',$1,$2,now()+interval '14 days') ON CONFLICT(id) DO UPDATE SET token_hash=EXCLUDED.token_hash, agents=EXCLUDED.agents, expires_at=CASE WHEN enterprise_users.token_hash<>EXCLUDED.token_hash THEN EXCLUDED.expires_at ELSE enterprise_users.expires_at END",
+    [hash(bootstrap), AGENT_IDS],
+  );
+  // Schlüsselanmeldung: Entra-Sitzungen aus einem früheren Betrieb gelten nicht.
+  await q("DELETE FROM enterprise_sessions");
+}
+const entra = sso ? createEntra(entraCfg, q, hash) : null;
 // A pending invitation is already expired for all standard authorization
 // checks. Only a successful browser sign-in may start its non-renewable term.
 await q(
@@ -147,6 +168,12 @@ const audit = (user, agent, event) =>
     event,
   ]);
 const tokenAuth = async (req, login) => {
+  if (sso) {
+    // Cookie-Sitzung: schreibende Anfragen brauchen den eigenen Kopf, den eine
+    // fremde Seite ohne CORS-Freigabe nicht setzen kann.
+    if (req.method !== "GET" && req.headers["x-lukas-request"] !== "1") return null;
+    return asUser(await entra.session(req));
+  }
   const t = req.headers.authorization;
   if (typeof t !== "string" || !/^Bearer [A-Za-z0-9_-]{32,160}$/.test(t))
     return null;
@@ -677,6 +704,7 @@ const server = http.createServer(async (req, res) => {
       await q("SELECT 1");
       return json(res, 200, {
         ok: true,
+        sso,
         runtime: "lukas",
         configuredModels: models.length,
       });
@@ -839,6 +867,29 @@ const server = http.createServer(async (req, res) => {
     }
     if (path === "/api/teams/messages" && req.method === "POST")
       return await ops.bot(req, res);
+    if (sso && path === "/oidc/login" && req.method === "GET")
+      return await entra.begin(res);
+    if (sso && path === "/oidc/callback" && req.method === "GET") {
+      try {
+        const uid = await entra.complete(req, res);
+        await audit({ id: uid }, "login", "entra_login");
+      } catch (e) {
+        // Keine Einzelheiten nach außen; im Protokoll nur die Fehlerart.
+        await audit(null, "login", "entra_denied:" + String(e?.message ?? "error").slice(0, 40));
+        if (!res.headersSent) {
+          res.writeHead(303, { location: "/?anmeldung=abgelehnt", "cache-control": "no-store" });
+          res.end();
+        }
+      }
+      return;
+    }
+    if (path === "/api/logout" && req.method === "POST") {
+      if (sso) {
+        if (req.headers["x-lukas-request"] !== "1") return json(res, 403, { error: "Zugriff verweigert" });
+        await entra.end(req, res);
+      }
+      return json(res, 200, { ok: true });
+    }
     let user = await tokenAuth(
       req,
       path === "/api/state" && req.method === "GET",
@@ -878,7 +929,7 @@ const server = http.createServer(async (req, res) => {
       const users = managesPeople(user)
         ? (
             await q(
-              "SELECT id,name,role,agents,active,slack_id,expires_at,trial_48h,activated_at FROM enterprise_users ORDER BY name",
+              "SELECT id,name,role,agents,active,slack_id,expires_at,trial_48h,activated_at,entra_id FROM enterprise_users ORDER BY name",
             )
           ).rows
         : [];
@@ -947,6 +998,9 @@ const server = http.createServer(async (req, res) => {
         p.name.length > 80
       )
         return json(res, 400, { error: "Ungültiges Profil" });
+      if (sso && (typeof p.entraId !== "string" || !guid.test(p.entraId.trim())))
+        return json(res, 400, { error: "Entra-Objekt-ID (GUID) erforderlich" });
+      const entraId = sso ? p.entraId.trim().toLowerCase() : null;
       const agents = grants(p.agents),
         token = crypto.randomBytes(32).toString("base64url"),
         uid = id();
@@ -959,19 +1013,22 @@ const server = http.createServer(async (req, res) => {
         ).rows[0].n;
         if (n >= 11) throw Error("Account limit");
         await c.query(
-          "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at,trial_48h) VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN '-infinity'::timestamptz ELSE now()+interval '14 days' END,$6)",
+          "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at,trial_48h,entra_id) VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN '-infinity'::timestamptz ELSE now()+interval '14 days' END,$6,$7)",
           [
             uid,
             p.name.trim(),
             p.role,
             hash(token),
             agents,
-            p.trial48h === true,
+            // 48 Stunden ab erster Anmeldung gibt es nur mit Schlüssel.
+            !sso && p.trial48h === true,
+            entraId,
           ],
         );
       });
       await audit(user, "admin", "user_created");
-      return json(res, 201, { id: uid, token });
+      // Mit SSO wird kein Schlüssel ausgegeben.
+      return json(res, 201, sso ? { id: uid } : { id: uid, token });
     }
     if (path === "/api/users/update" && req.method === "POST") {
       if (!managesPeople(user))
@@ -1012,6 +1069,9 @@ const server = http.createServer(async (req, res) => {
             "UPDATE enterprise_users SET role=$2,agents=$3,active=$4,slack_id=$5 WHERE id=$1",
             [p.id, p.role, agents, p.active, slackId],
           );
+          // Deaktiviert heißt sofort abgemeldet, nicht erst beim nächsten Abgleich.
+          if (!p.active)
+            await c.query("DELETE FROM enterprise_sessions WHERE user_id=$1", [p.id]);
         }
         if (
           p.id !== "owner" &&

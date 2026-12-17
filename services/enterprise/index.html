@@ -127,6 +127,15 @@
         min-height: 110px;
         resize: vertical;
       }
+      a.button {
+        display: inline-block;
+        background: var(--lime);
+        color: #182012;
+        padding: 10px 16px;
+        font-weight: 700;
+        border-radius: 8px;
+        text-decoration: none;
+      }
       button {
         background: var(--lime);
         color: #182012;
@@ -925,6 +934,14 @@
           <p role="alert" id="loginError" class="error"></p>
           <button id="signin" type="submit">Anmelden</button>
         </form>
+        <div id="entraLogin" hidden>
+          <h2>Anmeldung</h2>
+          <p class="notice">
+            Melde Dich mit Deinem Microsoft-Konto Deiner Organisation an.
+          </p>
+          <p role="alert" id="entraError" class="error"></p>
+          <a class="button" href="/oidc/login">Mit Microsoft anmelden</a>
+        </div>
       </section>
       <div id="workspace" hidden>
         <div class="row between">
@@ -1232,15 +1249,21 @@
               <option value="admin">Administrator</option>
             </select>
           </div>
+          <input
+            id="personEntra"
+            hidden
+            maxlength="36"
+            placeholder="Entra-Objekt-ID (aus Microsoft Entra, Benutzer → Übersicht)"
+          />
           <div id="newGrants"></div>
-          <label for="trialTerm">Laufzeit</label>
-          <select id="trialTerm">
+          <label for="trialTerm" class="key-only">Laufzeit</label>
+          <select id="trialTerm" class="key-only">
             <option value="48">48 Stunden ab erster Anmeldung</option>
             <option value="14">14 Tage ab Erstellung</option>
           </select>
           <button id="invite">Testkonto anlegen</button>
           <pre id="tokenOut"></pre>
-          <p class="small">
+          <p class="small key-only">
             Den neu erzeugten Schlüssel vertraulich an die betreffende Person
             übermitteln. Er wird nur einmal angezeigt.
           </p>

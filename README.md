@@ -153,7 +153,7 @@ own empty database. CI runs its regression on every change. What it is today:
 |---|---|
 | Tenancy | one organisation per installation (one instance per customer) |
 | Accounts | at most 11 active accounts |
-| Login | personal access keys, 48-hour or 14-day trial keys; **no SSO** (an Entra login exists on the unmerged `feature/enterprise-maintenance` line) |
+| Login | personal access keys (48-hour or 14-day trial keys) or Microsoft Entra ID sign-in (OIDC with PKCE); no SAML, no group sync |
 | Roles | management: everything · admin: creates and edits employee accounts, only with agents the admin holds · employee: the agents granted to them |
 | Integrations | data sources read-only (IMAP, ClickUp, Fathom, Markdown/Obsidian); Slack and Teams as chat channels |
 | Limits | 40 jobs per day per installation, 10 per person, 3 at a time |

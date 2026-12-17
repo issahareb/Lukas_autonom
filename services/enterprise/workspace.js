@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 const $ = (id) => document.getElementById(id);
 let token = "",
+  sso = false,
   state = null,
   agent = null;
 const el = (tag, text, cls) => {
@@ -22,7 +23,10 @@ async function api(path, data) {
   const r = await fetch(path, {
     method: data === undefined ? "GET" : "POST",
     headers: {
-      authorization: "Bearer " + token,
+      // Mit Entra traegt das Cookie die Sitzung; der eigene Kopf schuetzt
+      // schreibende Anfragen vor fremden Seiten.
+      ...(token ? { authorization: "Bearer " + token } : {}),
+      "x-lukas-request": "1",
       ...(data === undefined ? {} : { "content-type": "application/json" }),
     },
     body: data === undefined ? undefined : JSON.stringify(data),
@@ -233,11 +237,14 @@ $("invite").onclick = () =>
   act(async () => {
     const r = await api("/api/users", {
       name: $("personName").value,
-      trial48h: $("trialTerm").value === "48",
+      trial48h: !sso && $("trialTerm").value === "48",
+      ...(sso ? { entraId: $("personEntra").value.trim() } : {}),
       role: $("personRole").value,
       agents: selected($("newGrants")),
     });
-    $("tokenOut").textContent = "Persönlicher Testschlüssel: " + r.token;
+    $("tokenOut").textContent = r.token
+      ? "Persönlicher Testschlüssel: " + r.token
+      : "Konto angelegt. Die Person meldet sich mit ihrem Microsoft-Konto an.";
     await load();
   });
 $("importDocs").onclick = () =>
@@ -392,11 +399,41 @@ $("access").onsubmit = async (e) => {
     $("signin").textContent = "Anmelden";
   }
 };
-$("logout").onclick = () => {
+$("logout").onclick = async () => {
+  if (sso) await api("/api/logout", {}).catch(() => {});
   token = "";
   state = null;
   location.reload();
 };
+function signedIn() {
+  $("login").hidden = true;
+  $("workspace").hidden = false;
+  $("logout").classList.remove("hidden");
+}
+// Mit Entra: Schlüsselformular aus, Microsoft-Anmeldung an, und eine
+// bestehende Sitzung (Cookie) gleich verwenden.
+void (async () => {
+  try {
+    const h = await (await fetch("/health", { cache: "no-store" })).json();
+    sso = h.sso === true;
+    if (!sso) return;
+    $("access").hidden = true;
+    $("entraLogin").hidden = false;
+    for (const x of document.querySelectorAll(".key-only")) x.hidden = true;
+    $("personEntra").hidden = false;
+    if (new URLSearchParams(location.search).has("anmeldung"))
+      $("entraError").textContent =
+        "Anmeldung nicht möglich. Dein Microsoft-Konto ist keinem aktiven Zugang zugeordnet.";
+    try {
+      await load();
+      signedIn();
+    } catch {
+      /* keine Sitzung: Anmeldeknopf bleibt sichtbar */
+    }
+  } catch {
+    /* ohne Statusabfrage bleibt die Schlüsselanmeldung */
+  }
+})();
 $("refresh").onclick = () => act(load);
 try {
   document.documentElement.dataset.theme =
