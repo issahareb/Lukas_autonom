@@ -13,7 +13,8 @@ writeFileSync(stub, [
   "export const openai = { responses: { create: async (r, options) => { globalThis.__requests.push(r); return globalThis.__reply(r, options); } } };",
 ].join("\n"));
 writeFileSync(entry, ["model-router", "model-client", "context-window", "voice-renderer"]
-  .map((n) => 'export * from "../src/lib/ai/' + n + '.ts";').join("\n"));
+  .map((n) => 'export * from "../src/lib/ai/' + n + '.ts";')
+  .concat('export {checkRoute} from "../../../lib/lukas-core/src/modell/route-policy.ts";').join("\n"));
 await build({
   entryPoints: [entry], outfile: join(dir, "test.mjs"), bundle: true, format: "esm", platform: "node",
   alias: { "@workspace/integrations-openai-ai": stub },
@@ -21,7 +22,7 @@ await build({
     b.onResolve({ filter: /(^|\/)(logger|tagesbudget)$/ }, () => ({ path: stub }));
   } }], logLevel: "silent",
 });
-const { routeLukasModel, previousRoutingTask, directRoute, callLukasModel, fitLukasContext, renderLukasVoice, isModelBroken } =
+const { checkRoute, routeLukasModel, previousRoutingTask, directRoute, callLukasModel, fitLukasContext, renderLukasVoice, isModelBroken } =
   await import(pathToFileURL(join(dir, "test.mjs")));
 const savedEnv = { ...process.env };
 let checks = 0;
@@ -36,6 +37,18 @@ const messages = [{ role: "system", content: "Lukas <<<LUKAS_CACHE_TRENNER>>> Ko
 const call = (profile = "fast", extra = {}) => callLukasModel({ route: directRoute(profile), messages, ...extra });
 try {
   reset();
+  const local = {provider:"local",model:"fixture"};
+  const base = "http://127.0.0.1:8081/v1";
+  process.env.LUKAS_ROUTE_POLICY = JSON.stringify({"*":["openai:fixture"], private:[["local:fixture",base]]});
+  checkRoute(local, "private", base);
+  checkRoute({provider:"openai",model:"fixture"}, "other");
+  for (const endpoint of [undefined, base+"/extra", "https://example.org/v1", "http://user@127.0.0.1:8081/v1"]) {
+    assert.throws(() => checkRoute(local,"private",endpoint));
+  }
+  assert.throws(() => checkRoute({provider:"openai",model:"fixture"}, "private"));
+  process.env.LUKAS_ROUTE_POLICY = '{"private":[],"private":["openai:fixture"]}';
+  assert.throws(() => checkRoute({provider:"openai",model:"fixture"}, "private"));
+  delete process.env.LUKAS_ROUTE_POLICY;
   for (const f of JSON.parse(readFileSync("bench/fixtures/routing.json", "utf8"))) {
     const actual = routeLukasModel({ userText: f.text, ...f }).profile;
     ok("Bestehender Fall: " + f.text.slice(0, 90) + " -> " + actual, [f.soll, ...(f.auchOk ?? [])].includes(actual));
@@ -99,8 +112,12 @@ try {
     ok("Kein Modelldefekt bei " + status, !isModelBroken("gpt-6-luna"));
   }
   reset(); process.env.LUKAS_MODEL_FAST = "anthropic:missing-key"; delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.LUKAS_CROSS_PROVIDER;
+  equal("Kein Wechsel vor dem Versand", directRoute("fast").provider, "anthropic");
+  process.env.LUKAS_CROSS_PROVIDER = "true";
   equal("Fehlender Provider: billiger Ersatz", directRoute("fast").model, "gpt-4.1-mini");
   equal("Fehlender Provider: gleiches Profil", directRoute("fast").profile, "fast");
+  delete process.env.LUKAS_CROSS_PROVIDER;
   reset(); process.env.LUKAS_MODEL_FAST = "unavailable-primary"; process.env.LUKAS_MODEL_FALLBACK_FAST = "unavailable-secondary";
   globalThis.__reply = async () => { throw Object.assign(new Error("model not found"), { status: 404 }); };
   await assert.rejects(call()); equal("Kein Retry-Kreis", globalThis.__requests.length, 2);

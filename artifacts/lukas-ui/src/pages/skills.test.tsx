@@ -46,7 +46,7 @@ describe("Skills", () => {
     expect(screen.getByText("importiert")).toBeInTheDocument();
     expect(screen.getByText("schickt etwas an eine feste Adresse")).toBeInTheDocument();
     expect(screen.getByText("aus eigener Arbeit")).toBeInTheDocument();
-    expect(screen.getByText("4 von 5 Läufen erfolgreich")).toBeInTheDocument();
+    expect(screen.getByText("4 von 5 gewerteten Läufen positiv")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Erproben/ }));
     await waitFor(() => expect(rufe.some((r) => r.init?.method === "POST")).toBe(true));
     const post = rufe.find((r) => r.init?.method === "POST")!;

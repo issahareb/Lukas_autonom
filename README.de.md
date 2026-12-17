@@ -221,6 +221,26 @@ npm run dev:api           # Server
 npm run dev:ui            # Dashboard, in einem zweiten Terminal
 ```
 
+**Ohne Datenbankserver (PGlite):** Wer Lukas auf einem Rechner ausprobieren will,
+braucht kein Postgres einzurichten. `npm run build && npm run start:lokal` startet
+PGlite — echtes Postgres als WebAssembly im Node-Prozess — mit den Daten in
+`.lukas-daten/postgres` (oder `LUKAS_DATENORDNER`), spielt dieselben Migrationen ein
+und startet den Server dagegen. Der Code bleibt derselbe: PGlite wird über das
+Postgres-Protokoll angesprochen, und die CI lässt den vollständigen Integrationslauf
+dagegen laufen. Grenzen, bewusst: ein Prozess (eine Sperrdatei verweigert einen
+zweiten auf demselben Ordner), und alle Verbindungen teilen sich eine Sitzung,
+Sperren gelten also nur in diesem Prozess. Für mehrere Instanzen oder viele
+gleichzeitige Nutzer `DATABASE_URL` auf ein echtes Postgres setzen (das macht der
+Installer oben).
+
+Ohne DATABASE_URL hört die API auf 127.0.0.1, standardmäßig auf Port 5000 (änderbar über PORT).
+Die Zugangsdaten liegen beim ersten Start in `.lukas-daten/postgres.zugang/geheimnisse.json`
+oder `<LUKAS_DATENORDNER>.zugang/geheimnisse.json`. Mit `LUKAS_DATEN_DIR` lässt sich der
+Zugangsordner festlegen. Nur auf einem privaten Einzelplatzrechner verwenden. Eigene
+Datenordner außerhalb des Projekts ablegen und zusammen mit dem Zugangsordner bei
+gestopptem Lukas sichern. Nach dem Build prüft `node scripts/check-start-lokal.mjs`
+Start, Sperre, API-Zugriff und Neustart mit temporären Daten. Port 5000 muss frei sein.
+
 **Prüfungen** (dieselben wie in CI):
 
 ```bash
@@ -264,6 +284,7 @@ Umgebung (z. B. `OPENAI_API_KEY`) ist optional. Ohne den Token bleibt die privat
 | `LUKAS_STABILE_WERKZEUGE_MAX` | Obergrenze des cache-stabilen Werkzeugsatzes pro Unterhaltung (Standard 24) |
 | `LUKAS_ALARM_EMAIL` | feste Adresse für Alarm-Mails bei dringenden Meldungen; leer = keine |
 | `LUKAS_TAGESBERICHT_EMAIL`, `LUKAS_TAGESBERICHT_STUNDE`, `LUKAS_TAGESBERICHT` | Tagesbericht zusätzlich per Mail an diese feste Adresse; Stunde in deutscher Zeit (Standard 7); `aus` schaltet ihn ab |
+| `LUKAS_DATENORDNER` | Datenordner für `npm run start:lokal` (PGlite, ohne `DATABASE_URL`); Standard `.lukas-daten/postgres` |
 | `LUKAS_LESE_CACHE_TTL_MS` | Lebensdauer des Lese-Caches (Standard 300000, 0 = aus) |
 | `LUKAS_BROWSER_BILDER` / `LUKAS_BROWSER_BILDER_SPERRE` | `aus` schickt keine Browser-Bildschirmfotos ans Modell; eine Komma-Liste von Domains sperrt sie nur dort |
 

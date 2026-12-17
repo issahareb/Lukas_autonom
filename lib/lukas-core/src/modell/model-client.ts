@@ -14,6 +14,7 @@ import type { ModelRoute } from "./model-router";
 import { fallbackRoutes, localApiKey, localBaseUrl, providerAvailable } from "./model-router";
 import { verdichteWerkzeugErgebnisse } from "./verdichten";
 import { CACHE_TRENNER, ohneTrenner, systemBloecke } from "./cache-marke";
+import { checkRoute } from "./route-policy";
 import { reserveModelAttempt } from "../verbrauch/reservierung";
 import { tagesbudgetHaken } from "../haken";
 import { leseAnthropicStrom, leseChatStrom, sicher, type OnDelta } from "./strom";
@@ -57,6 +58,7 @@ type CallInput = {
   providerKey?: string;
   /** Strikte Anbietertrennung, besonders fuer On-Premises-Kunden. */
   allowFallback?: boolean;
+  dataCategory?: "enterprise" | "enterprise-review";
   quelle?: VerbrauchsQuelle;
   route: ModelRoute;
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[];
@@ -825,6 +827,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   const base = localBaseUrl();
   if (!base) throw new Error("LUKAS_LOCAL_BASE_URL ist nicht gesetzt");
 
+  checkRoute(input.route, input.dataCategory ?? input.quelle ?? "sonstige", base);
   const url = `${base.replace(/\/+$/, "")}/chat/completions`;
   const key = localApiKey();
 
@@ -985,9 +988,13 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   const retryCap = process.env.LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG?.trim();
   for (const route of routes) {
     input.signal?.throwIfAborted();
+    checkRoute(route, input.dataCategory ?? input.quelle ?? "sonstige", route.provider === "local" ? localBaseUrl() : undefined);
     if (!input.providerKey && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
     // Ein Ersatzmodell beginnt von vorn: angezeigter Teiltext wird verworfen.
-    if (versuche++ > 0) sicher(input.onDelta)({ art: "neu" });
+    if (versuche++ > 0) {
+      logger.info({ from: input.route.provider, to: route.provider, model: route.model }, "Modellersatz");
+      sicher(input.onDelta)({ art: "neu" });
+    }
     const prepared = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? hinten : clean };
     // Refusal must not trigger fallback. Each permitted fallback pays its own reservation.
     if (process.env.LUKAS_SPEND_ACCOUNT !== undefined) {

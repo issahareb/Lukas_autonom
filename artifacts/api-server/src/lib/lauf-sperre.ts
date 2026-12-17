@@ -63,7 +63,23 @@ export type SperrName = keyof typeof SPERREN;
  * sein Ergebnis ablegen; ihn trotzdem loszuschicken hiesse, Tokens fuer ein
  * Ergebnis auszugeben, das nirgends ankommt.
  */
+/*
+ * Dazu eine Sperre im Prozess: auf PGlite (lib/db/pglite.mjs) teilen sich alle
+ * Verbindungen eine Sitzung, dort wuerde das Advisory Lock denselben Lauf im
+ * selben Prozess ein zweites Mal durchlassen.
+ */
+const laufendeSperren = new Set<SperrName>();
+
 export async function mitSperre<T>(name: SperrName, arbeit: () => Promise<T>): Promise<T | null> {
+  if (laufendeSperren.has(name)) {
+    logger.info({ sperre: name }, "Läuft bereits — dieser Takt wird ausgelassen");
+    return null;
+  }
+  laufendeSperren.add(name);
+  try { return await mitDbSperre(name, arbeit); } finally { laufendeSperren.delete(name); }
+}
+
+async function mitDbSperre<T>(name: SperrName, arbeit: () => Promise<T>): Promise<T | null> {
   const schluessel = SPERREN[name];
   const client = new pg.Client({
     connectionString: process.env.DATABASE_URL,

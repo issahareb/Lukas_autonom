@@ -87,6 +87,7 @@ async function openOperations() {
     "Wähle zwei bis vier Agenten. Jeder erhält die vorherigen Ergebnisse. Jeder Schritt und die unabhängige Prüfung zählen je als Auftrag. Die ausgewählten Modelle erhalten die bisherigen Beiträge. Ein anderes enthaltenes OpenAI-Modell erhält für die Prüfung Auftrag, Antworten und Quellenbelege.",
     "small",
   );
+  const presets = add(builder, "div", undefined, "row");
   const name = add(builder, "input");
   name.maxLength = 60;
   name.placeholder = "Name des Ablaufs";
@@ -137,6 +138,26 @@ async function openOperations() {
   const query = add(builder, "textarea");
   query.placeholder = "Auftrag für diesen Durchlauf";
   query.maxLength = 2000;
+  // Selection only. The operator supplies the subject and starts the usual
+  // permission-checked, metered workflow with its independent review.
+  for (const [label, ids, task] of [
+    ["Rechnungseingang", ["knowledge", "analyst", "writer"],
+      "Prüfe die freigegebene Rechnung anhand der angegebenen Dokument-ID. Nenne Nummer, Lieferant, Betrag, Währung und Fälligkeit mit Quellen. Prüfe Summen und mögliche Duplikate im verfügbaren Bestand. Fehlende Belege und Abweichungen zur menschlichen Prüfung kennzeichnen. Keine Buchung oder Zahlung."],
+    ["Kundenanfrage", ["knowledge", "analyst", "writer"],
+      "Erstelle aus der freigegebenen Kundenanfrage und den gültigen Konditionen einen Antwortentwurf mit Quellen und offenen Fragen. Kennzeichne ihn zur menschlichen Freigabe. Kein Versand und keine Zusagen."],
+    ["Angebotsentwurf", ["knowledge", "analyst", "writer"],
+      "Vergleiche die freigegebene Anfrage mit belegten Leistungen und Preisen. Erstelle einen Angebotsentwurf mit Mengen, Preisen, Quellen, Annahmen und offenen Fragen zur Freigabe. Kein Versand und keine erfundenen Konditionen."]
+  ]) {
+    if (!ids.every(id => state.agents.some(a => a.id === id) && connected(id))) continue;
+    button(presets, label, () => {
+      if ((query.value.trim() || name.value.trim() || members.length) && !confirm("Aktuellen Entwurf ersetzen?")) return;
+      members = [...ids];
+      name.value = label;
+      query.value = task + "\nDokument-ID oder Referenz: ";
+      draw();
+      query.focus();
+    }, true);
+  }
   const actions = add(builder, "div", undefined, "row");
   const output = add(builder, "div", undefined, "entry");
   output.setAttribute("role", "status");
@@ -181,6 +202,7 @@ async function openOperations() {
   button(actions, "Speichern", save, true);
   button(actions, "Speichern & starten", async () => {
     if (!query.value.trim()) throw Error("Bitte Auftrag eingeben.");
+    if (query.value.trimEnd().endsWith("Dokument-ID oder Referenz:")) throw Error("Bitte Dokument-ID oder Referenz ergänzen.");
     const n = await save();
     if (!n) return;
     output.hidden = false;

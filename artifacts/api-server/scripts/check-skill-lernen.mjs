@@ -43,10 +43,18 @@ try {
   assert.deepEqual(k.gruppen([1, 2, 3].map((i) => lauf(i, [s("skill_lesen"), s("fetch_url"), s("fetch_url")]))), [], "ein Werkzeug ist kein Ablauf");
 
   // Bilanz und Probe
-  const mit = (id, ok) => lauf(id, [s("skill_lesen", true, '{"name":"seo-check"}'), s("fetch_url"), s("browse_page", ok)]);
+  const mit = (id, rating, key="12:abc") => lauf(id, [
+    {...s("skill_lesen",true,'{"name":"seo-check"}'),result:`SKILL seo-check (v2) [${key}]`},
+    s("fetch_url"), s("browse_page")
+  ],rating);
   assert.deepEqual(k.gelesenSkills(mit(1, true)), ["seo-check"]);
-  const b = k.bilanzen([mit(1, true), mit(2, true), mit(3, false)]).get("seo-check");
-  assert.deepEqual(b, { erfolge: 2, fehlschlaege: 1 });
+  assert.equal(k.bilanzen([mit(1),mit(2)]).size,0);
+  const scores = k.bilanzen([mit(1,true),mit(2,true),mit(3,false),mit(4,true,"12:def"),
+    {...mit(5,true),aufgabe:" AUFGABE  1 "}, {...mit(6,true),aufgabe:" "},
+    lauf(7,[mit(7,true).schritte[0],mit(7,true,"13:abc").schritte[0]],true)]);
+  assert.deepEqual(scores.get("12:abc"), { erfolge: 2, fehlschlaege: 1 });
+  assert.deepEqual(scores.get("12:def"), { erfolge: 1, fehlschlaege: 0 });
+  assert.equal(scores.size,2);
   assert.equal(k.naechsterStatus("probe", { erfolge: 2, fehlschlaege: 0 }), "aktiv");
   assert.equal(k.naechsterStatus("probe", { erfolge: 3, fehlschlaege: 2 }), "entwurf", "zwei Fehlschlaege wiegen schwerer");
   assert.equal(k.naechsterStatus("probe", { erfolge: 1, fehlschlaege: 1 }), null);

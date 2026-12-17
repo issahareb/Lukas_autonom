@@ -125,7 +125,7 @@ try {
   if (process.env.ENTERPRISE_BROWSER_TEST === "1")
     await check("Anmeldeseite zeigt nur „Mit Microsoft anmelden“", async () => {
       const { chromium } = await import("playwright");
-      const browser = await chromium.launch();
+      const browser = await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE_PATH});
       try {
         const page = await browser.newPage();
         const errors = [];

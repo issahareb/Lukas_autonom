@@ -64,6 +64,10 @@ export const KINDS = {
     validate(args, config) {
       const lists = String(config.ENTERPRISE_CLICKUP_LIST_IDS || "")
         .split(",").map((x) => x.trim()).filter(Boolean);
+      if (!args || typeof args !== "object" || Array.isArray(args)) throw Error("Ungültige Aktion");
+      if (typeof args.list_id !== "string" || args.list_id.length > 22) throw Error("Liste nicht freigegeben");
+      if ("description" in args && typeof args.description !== "string") throw Error("Beschreibung ungültig");
+      if ("due_date" in args && (typeof args.due_date !== "string" || args.due_date.length !== 10)) throw Error("Datum ungültig");
       const list = text(args.list_id, 22);
       if (!/^\d{1,22}$/.test(list) || !lists.includes(list)) throw Error("Liste nicht freigegeben");
       const name = text(args.name, 201);
@@ -71,7 +75,7 @@ export const KINDS = {
       const description = text(args.description, 4001);
       if (description.length > 4000) throw Error("Beschreibung zu lang");
       const due = text(args.due_date, 10);
-      if (due && (!/^\d{4}-\d{2}-\d{2}$/.test(due) || Number.isNaN(Date.parse(due + "T12:00:00Z"))))
+      if (due && (!/^\d{4}-\d{2}-\d{2}$/.test(due) || Number.isNaN(Date.parse(due + "T12:00:00Z")) || new Date(due + "T12:00:00Z").toISOString().slice(0, 10) !== due))
         throw Error("Datum ungültig");
       for (const k of Object.keys(args))
         if (!["list_id", "name", "description", "due_date"].includes(k)) throw Error("Unbekanntes Feld " + k.slice(0, 30));

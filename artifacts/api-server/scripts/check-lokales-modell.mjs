@@ -134,6 +134,14 @@ delete process.env.LUKAS_LOCAL_API_KEY;
 await new Promise((r) => server.close(r));
 globalThis.__openaiAufrufe = 0;
 
+delete process.env.LUKAS_CROSS_PROVIDER;
+let blocked = false;
+try {
+  await callLukasModel({route:{provider:"local",model:"kimi-k2",profile:"general",reason:"Test"},
+    messages:[{role:"user",content:"Hallo"}]});
+} catch { blocked = true; }
+pruefe("ohne Freigabe bleiben lokale Daten lokal", blocked && globalThis.__openaiAufrufe === 0);
+process.env.LUKAS_CROSS_PROVIDER="true";
 const trotzdem = await callLukasModel({
   route: { provider: "local", model: "kimi-k2", profile: "general", reason: "Test" },
   messages: [{ role: "user", content: "Hallo" }],
