@@ -29,6 +29,7 @@ import { Arbeitsschleife } from "./arbeitsschleife";
 import type { OwnerCallGrant } from "./owner-call-grant";
 import type { ToolStep } from "@workspace/db";
 import { toolStep } from "./tool-step";
+import { verlaufOhneWerkzeugBloecke, ohneScheinaufrufe } from "./abschluss-verlauf";
 
 /*
  * Ein Lukas-Durchlauf ohne Streaming — fuer Kanaele wie WhatsApp.
@@ -450,7 +451,7 @@ export async function runLukasTurn(opts: {
           iteration: schleife.rundenZahl,
         })),
         messages: [
-          ...convo,
+          ...verlaufOhneWerkzeugBloecke(convo),
           {
             role: "system",
             content:
@@ -464,7 +465,7 @@ export async function runLukasTurn(opts: {
       opts.onModelUsed?.(letzte.route.provider+":"+letzte.route.model);
       observe(letzte, []);
       schleife.verbucht(letzte.usage);
-      draft = (letzte.content || "").trim();
+      draft = ohneScheinaufrufe(letzte.content || "");
     } catch (err) {
       opts.signal?.throwIfAborted();
       if (err instanceof Error && err.name === "AbortError") throw err;
