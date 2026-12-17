@@ -60,6 +60,10 @@ try {
     } }],
   });
   m = await import(out);
+  // Wie abschied.ts im echten Server: Ein Fehler auf einer ruhenden Verbindung
+  // (hier: DROP DATABASE ... WITH (FORCE) beim Aufraeumen) darf den Prozess
+  // nicht beenden. Ohne Handler schlug die Pruefung gelegentlich nach "OK" fehl.
+  m.pool.on("error", () => {});
   const app = m.express();
   app.use(m.express.json());
   app.use("/api", m.router);

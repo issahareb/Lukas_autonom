@@ -38,6 +38,8 @@ try {
   // Zwei Importe mit verschiedenem Suffix = zwei getrennte Modulzustaende, wie zwei Prozesse.
   a = await import(out + "?instanz=a");
   b = await import(out + "?instanz=b");
+  // DROP ... WITH (FORCE) beim Aufraeumen darf ruhende Verbindungen nicht zum Absturz machen.
+  a.pool.on("error", () => {}); b.pool.on("error", () => {});
   assert.notEqual(a.INSTANZ_ID, b.INSTANZ_ID);
 
   const empfaenger = (m) => ({ notstopp: () => m.ladeNotstopp(), stopp: (id) => m.stopConversationWork(id) });
