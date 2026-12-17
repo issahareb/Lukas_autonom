@@ -108,6 +108,9 @@ jobs:
       - name: Linked decision contracts and offline business checks
         run: |
           node --import tsx artifacts/api-server/scripts/check-linked-decision.mjs
+          node --import tsx artifacts/api-server/scripts/check-amount-review.mjs
+          python3 -B artifacts/api-server/scripts/check-amount-precision.py
+          node --import tsx artifacts/api-server/bench/business/replay-amounts.mjs
           node artifacts/api-server/bench/business/check.mjs
           node --input-type=module -e 'import {portfolio} from "./artifacts/api-server/bench/business/portfolio.mjs"; console.log(JSON.stringify(portfolio))' > "$RUNNER_TEMP/tasks.json"
           python3 -B artifacts/api-server/bench/business/check-gold.py "$RUNNER_TEMP/tasks.json"
