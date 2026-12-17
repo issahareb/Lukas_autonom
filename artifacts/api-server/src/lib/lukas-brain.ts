@@ -12,7 +12,8 @@ import { zugangsFehler, werkzeugeNachFehler, gesperrteWerkzeugNamen, discoveredT
 import { randomInt } from "node:crypto";
 import type OpenAI from "openai";
 import { allLukasTools, executeLukasTool } from "./lukas-tools";
-import { nimmBilder, entwerteAlteBilder, BILD_MARKE } from "./bildablage";
+import { nimmBilder, entwerteAlteBilder } from "./bildablage";
+import { BILD_HINWEIS, werkzeugbildNachricht } from "../../../../lib/lukas-core/src/modell/medien";
 import { merkeErfahrung } from "./lernen";
 import { buildSystemPrompt } from "./system-prompt";
 import { verdichteWerkzeugErgebnisse, ersparnis } from "./ai/verdichten";
@@ -156,6 +157,7 @@ export async function runLukasTurn(opts: {
   const blockedTools = new Set<string>();
   const discoveredNames = new Set<string>();
   let hasAttachments = historyHasMultimodal(opts.history);
+  let bildFehlt = false;
 
   /*
    * Keine feste Rundenzahl mehr. Er arbeitet, solange er vorankommt; wenn er
@@ -230,6 +232,7 @@ export async function runLukasTurn(opts: {
     opts.signal?.throwIfAborted();
     opts.onModelUsed?.(result.route.provider+":"+result.route.model);
     fensterVoll = result.kontextVoll === true;
+    if (result.ausgelasseneWerkzeugbilder) bildFehlt = true;
     if (!assistant) {
       observe(result, []);
       const stopped = gestoppteAntwort(result);
@@ -405,13 +408,7 @@ export async function runLukasTurn(opts: {
     if (neueBilder.length) entwerteAlteBilder(convo);
     for (const bild of neueBilder) {
       hasAttachments = true;
-      convo.push({
-        role: "user",
-        content: [
-          { type: "text", text: `${bild.quelle} — so sieht die Seite gerade aus.${BILD_MARKE}` },
-          { type: "image_url", image_url: { url: bild.datenUrl } },
-        ],
-      } as OpenAI.Chat.Completions.ChatCompletionMessageParam);
+      convo.push(werkzeugbildNachricht(bild));
     }
 
     convo.push(...hinweise);
@@ -462,6 +459,7 @@ export async function runLukasTurn(opts: {
       });
       opts.onModelUsed?.(letzte.route.provider+":"+letzte.route.model);
       observe(letzte, []);
+      if (letzte.ausgelasseneWerkzeugbilder) bildFehlt = true;
       schleife.verbucht(letzte.usage);
       const stopped = gestoppteAntwort(letzte);
       if (stopped) {
@@ -546,6 +544,7 @@ export async function runLukasTurn(opts: {
   }
 
   opts.signal?.throwIfAborted();
+  if (bildFehlt) return BILD_HINWEIS + "\n\n" + pruefeEndantwort(draft, receipts);
   if (fixedRoute) return draft;
   const rendered = await renderLukasVoice({ systemPrompt, conversation: convo, draft, signal: opts.signal });
   return pruefeEndantwort(rendered, receipts, draft);

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { lokaleNachricht, merkeFortsetzung } from "./fortsetzung";
+import { hatMedien, medienFuerRoute, MedienFehler, nurTextModell, unzulaessigeMedien } from "./medien";
 import { filtereAufruf } from "../prompt-filter";
 import { usageBeleg } from "../verbrauch/methodik";
 import { merkeProviderBeleg, hatAufrufMessung, bucheEinzelBeleg, merkeAufrufUsage, merkeToolSchema, messeModellAufruf, hatAktivenAuftrag, mitVerbrauchsAuftrag } from "../verbrauch/auftrag";
@@ -48,6 +49,8 @@ export type LukasModelResult = {
   kostenUsd?: number;
   /** Die harte Fenstergrenze hat fuer diesen Aufruf alte Nachrichten weggelassen. */
   kontextVoll?: boolean;
+  /** Tool images explicitly marked as unavailable in this request. */
+  ausgelasseneWerkzeugbilder?: number;
 };
 
 type CallInput = {
@@ -856,14 +859,17 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
     signal: modelRequestSignal(input, Number(process.env.LUKAS_LOCAL_TIMEOUT_MS ?? 300000)),
   });
 
-  // Manche Server kennen stream_options nicht: dann einmal ohne Stream.
-  if (process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400) return callLocal({ ...input, onDelta: undefined });
   let data: any;
   if (input.onDelta && response.ok) {
     data = chatStromAlsAntwort(await leseChatStrom(response.body, sicher(input.onDelta)));
   } else {
     const raw = await response.text();
     if (!response.ok) {
+      if (hatMedien(input.messages) && unzulaessigeMedien(raw)) throw new MedienFehler();
+      // Some local servers lack streaming support. Replaying a rejected
+      // image as non-streaming sends the identical unsupported input twice.
+      if (process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400)
+        return callLocal({ ...input, onDelta: undefined });
       throw new Error(`Lokales Modell ${response.status}: ${raw.slice(0, 500)}`);
     }
     try {
@@ -921,7 +927,7 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
     signal: modelRequestSignal(input, 180000),
   });
 
-  if (process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400) return callGoogle({ ...input, onDelta: undefined });
+  if (process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400 && !hatMedien(input.messages)) return callGoogle({ ...input, onDelta: undefined });
   if (!response.ok) throw new Error(`Gemini ${response.status}: ${(await response.text()).slice(0, 1000)}`);
   const data = (input.onDelta
     ? chatStromAlsAntwort(await leseChatStrom(response.body, sicher(input.onDelta)))
@@ -967,7 +973,8 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   if (!hatAktivenAuftrag()) return mitVerbrauchsAuftrag(input.quelle ?? "sonstige", undefined, () => callLukasModel(input));
   input.signal?.throwIfAborted();
   // Platzhalter wie {{BETREIBER}} gehen nie offen an einen Anbieter.
-  const gefiltert = filtereAufruf(input.messages, input.tools);
+  const media = medienFuerRoute(input.route, input.messages);
+  const gefiltert = filtereAufruf(media.messages, input.tools);
   input = { ...input, messages: gefiltert.messages, tools: gefiltert.tools };
   const canRetrieve = input.tools?.some(t => t.type === "function" && t.function.name === "lies_ergebnis") ?? false;
   const gepasst = passeKontextAn(verdichteWerkzeugErgebnisse(input.messages, canRetrieve, input.kontext), input.kontext?.faktor);
@@ -977,7 +984,9 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       ? { ...m, content: ohneTrenner(m.content) } : m,
   );
   const hinten = wechselndenTeilHinterVerlauf(messages, CACHE_TRENNER);
-  const routes = input.providerKey || input.allowFallback === false ? [input.route] : [input.route, ...fallbackRoutes(input.route)];
+  const routes = input.providerKey || input.allowFallback === false || media.omitted
+    ? [input.route]
+    : [input.route, ...fallbackRoutes(input.route).filter(r => !media.hasMedia || !nurTextModell(r))];
   let lastError: unknown = new Error("Kein konfiguriertes, erreichbares Modell fuer " + input.route.profile);
   // Der Fehler des eigentlichen Modells zaehlt: scheitert danach nur der
   // Ersatz (etwa weil er nicht eingerichtet ist), verdeckt das sonst die Ursache.
@@ -1034,8 +1043,12 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       if (result.toolCalls.length && (istAbgeschnitten(result) || result.finishReason === "incomplete" || result.finishReason === "content_filter")) {
         throw new AusgabeAbgeschnitten("Unvollständiger Werkzeugaufruf verworfen");
       }
-      return gepasst.weggelassen > 0 ? { ...result, kontextVoll: true } : result;
+      // Keep object identity for provider-bound reasoning continuation.
+      if (gepasst.weggelassen > 0) result.kontextVoll = true;
+      if (media.omitted) result.ausgelasseneWerkzeugbilder = media.omitted;
+      return result;
     } catch (err) {
+      if (media.hasMedia && unzulaessigeMedien(err)) throw new MedienFehler();
       if (retrying || err instanceof AusgabeAbgeschnitten) throw err;
       // Cancellation must never trigger another paid provider request.
       input.signal?.throwIfAborted();

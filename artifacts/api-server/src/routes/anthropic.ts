@@ -16,7 +16,8 @@ import { conversations, messages, attachments as attachmentsTable } from "@works
 import { eq, desc, asc, and, isNull } from "drizzle-orm";
 import { allLukasTools, executeLukasTool } from "../lib/lukas-tools";
 import { ownerCallGrantFromMessage } from "../lib/owner-call-grant";
-import { nimmBilder, entwerteAlteBilder, BILD_MARKE } from "../lib/bildablage";
+import { nimmBilder, entwerteAlteBilder } from "../lib/bildablage";
+import { BILD_HINWEIS, werkzeugbildNachricht } from "../../../../lib/lukas-core/src/modell/medien";
 import { merkeErfahrung, merkeBewertung } from "../lib/lernen";
 import { abnahmeAusChatBewertung } from "../lib/verbrauch-fallstudie";
 import { fuehleWerkzeug } from "../lib/emotion-engine";
@@ -470,6 +471,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     // Router ein Modell mit Augen waehlen, auch wenn Betreiber selbst nichts
     // angehaengt hat.
     let bilderGesehen = false;
+    let bildFehlt = false;
     const schleife = new Arbeitsschleife();
     const failedAttempts = new FailedAttempts();
     let angeboteneTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}` });
@@ -508,6 +510,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         onDelta,
       });
       const genutzt = result.route ?? rundenRoute;
+      if (result.ausgelasseneWerkzeugbilder) bildFehlt = true;
       sende({ modell: `${genutzt.provider}:${genutzt.model}` });
 
       schleife.verbucht(result.usage);
@@ -680,13 +683,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       if (neueBilder.length) entwerteAlteBilder(convo);
       for (const bild of neueBilder) {
         bilderGesehen = true;
-        convo.push({
-          role: "user",
-          content: [
-            { type: "text", text: `${bild.quelle} — so sieht die Seite gerade aus.${BILD_MARKE}` },
-            { type: "image_url", image_url: { url: bild.datenUrl } },
-          ],
-        } as OpenAI.Chat.Completions.ChatCompletionMessageParam);
+        convo.push(werkzeugbildNachricht(bild));
       }
 
       convo.push(...hinweise);
@@ -755,6 +752,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
           messages: abschlussNachrichten(convo),
         });
         schleife.verbucht(letzte.usage);
+        if (letzte.ausgelasseneWerkzeugbilder) bildFehlt = true;
         unterbrochen = gestoppteAntwort(letzte);
         if (!unterbrochen && !letzte.toolCalls.length) abschluss = ohneScheinaufrufe(letzte.content || "");
       } catch (err) {
@@ -794,6 +792,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
      * ohne Antwort — ohne jeden Hinweis, dass ueberhaupt etwas passiert ist.
      * Lieber ehrlich sagen, dass nichts herauskam.
      */
+    if (bildFehlt && fullResponse) fullResponse = BILD_HINWEIS + "\n\n" + fullResponse;
     const antwort =
       fullResponse ||
       "Ich habe für diese Nachricht keine Antwort zustande gebracht. Das ist ein Fehler auf " +
