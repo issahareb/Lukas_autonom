@@ -13,7 +13,8 @@ import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { AGENTS, AGENT_IDS, allowed, executeSource } from "./sources.mjs";
-import { enterpriseTurn, maxModelRounds } from "./dist/enterprise-runtime.mjs";
+import { enterpriseTurn, maxModelRounds, mitAktionsbuch, aktionsFingerabdruck } from "./dist/enterprise-runtime.mjs";
+import { schema as actionsSchema, createActions, KINDS, kindForAgent } from "./actions.mjs";
 if (process.env.ENTERPRISE_ISOLATED_DB !== "true" || !process.env.DATABASE_URL)
   throw Error("Dedicated enterprise database required");
 const pool = new pg.Pool({
@@ -132,6 +133,16 @@ if (sso) {
   await q("DELETE FROM enterprise_sessions");
 }
 const entra = sso ? createEntra(entraCfg, q, hash) : null;
+await q(actionsSchema);
+const actions = createActions({
+  q,
+  connect: () => pool.connect(),
+  core: { mitAktionsbuch, aktionsFingerabdruck },
+});
+{
+  const n = await actions.orphaned();
+  if (n) console.warn("Enterprise: " + n + " unterbrochene Aktion(en) als unklar markiert");
+}
 // A pending invitation is already expired for all standard authorization
 // checks. Only a successful browser sign-in may start its non-renewable term.
 await q(
@@ -399,6 +410,22 @@ async function run(
         ),
       }),
       history,
+      propose: (() => {
+        const kind = kindForAgent(agent);
+        if (!kind || !config.ENTERPRISE_CLICKUP_TOKEN) return undefined;
+        return {
+          ...KINDS[kind].tool,
+          run: async (args) => {
+            const live = await getUser(user.id);
+            if (!allowed(live, agent) || (await policy()) !== version)
+              throw Error("Zugriff verweigert");
+            const r = await actions.propose(live, agent, kind, args, config);
+            await audit(live, agent, "action_proposed:" + r.id);
+            return "Vorschlag #" + r.id + " angelegt: " + r.summary +
+              ". NICHT ausgeführt. Er wartet auf Freigabe durch die Person unter Freigaben.";
+          },
+        };
+      })(),
       execute: async (search) => {
         const live = await getUser(user.id);
         if (!allowed(live, agent) || (await policy()) !== version)
@@ -959,8 +986,10 @@ const server = http.createServer(async (req, res) => {
         user = asUser(first.rows[0]) || (await getUser(user.id));
         if (!user) return json(res, 401, { error: "Anmeldung erforderlich" });
       }
+      const actionList = await actions.list(user);
       return json(res, 200, {
         user,
+        actions: actionList,
         agents: user.agents.map((x) => ({ id: x, ...AGENTS[x] })),
         catalog: managesPeople(user)
           ? AGENT_IDS.filter((x) => own || user.agents.includes(x)).map((x) => ({ id: x, title: AGENTS[x].title }))
@@ -973,6 +1002,25 @@ const server = http.createServer(async (req, res) => {
         ...status(),
         ...info,
       });
+    }
+    if (path === "/api/actions/decide" && req.method === "POST") {
+      const p = JSON.parse(await body(req, 500));
+      if (!Number.isSafeInteger(p.id) || typeof p.approve !== "boolean")
+        return json(res, 400, { error: "Ungültige Anfrage" });
+      const r = await actions.decide(user, p.id, p.approve, {
+        allowed: (agent) => allowed(user, agent),
+        config: (agent) => plugins.config(user.id, agent),
+      });
+      if (r.status === 200)
+        await audit(user, "actions", (p.approve ? "action_run:" : "action_rejected:") + p.id + ":" + r.result.status);
+      return json(res, r.status, r.status === 200 ? r.result : { error: r.error });
+    }
+    if (path === "/api/actions/resolve" && req.method === "POST") {
+      const p = JSON.parse(await body(req, 500));
+      if (!Number.isSafeInteger(p.id)) return json(res, 400, { error: "Ungültige Anfrage" });
+      const r = await actions.resolve(user, p.id);
+      if (r.status === 200) await audit(user, "actions", "action_resolved:" + p.id);
+      return json(res, r.status, r.status === 200 ? r.result : { error: r.error });
     }
     if (path === "/api/run" && req.method === "POST") {
       const p = JSON.parse(await body(req, 12000));

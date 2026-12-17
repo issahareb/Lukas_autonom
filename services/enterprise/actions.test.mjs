@@ -1,0 +1,198 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+/*
+ * Schreibaktionen mit Freigabe gegen echtes PostgreSQL. ClickUp und der
+ * Modellanbieter sind nachgebaut; Freigabe, Aktionsbuch (aus dem Kern),
+ * Sperren und Laufzeit sind echt. Braucht DATABASE_URL auf 127.0.0.1 und
+ * den gebauten Laufzeitbündel (node services/enterprise/build.mjs).
+ */
+import assert from "node:assert/strict";
+import http from "node:http";
+import crypto from "node:crypto";
+import pg from "pg";
+
+const url = process.env.DATABASE_URL;
+assert.equal(new URL(url).hostname, "127.0.0.1");
+
+// Nachgebauter Modellanbieter (Responses-API): erst Vorschlag, dann Antwort.
+const calls = [];
+const provider = http.createServer(async (req, res) => {
+  let raw = "";
+  for await (const part of req) raw += part;
+  const p = JSON.parse(raw);
+  calls.push(p);
+  const done = p.input.some((i) => i.type === "function_call_output");
+  const output = done
+    ? [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Vorschlag liegt zur Freigabe bereit.", annotations: [] }] }]
+    : [
+        { type: "function_call", name: "propose_clickup_task", call_id: "a", arguments: JSON.stringify({ list_id: "111", name: "Angebot prüfen" }) },
+        { type: "function_call", name: "propose_clickup_task", call_id: "b", arguments: JSON.stringify({ list_id: "111", name: "Zweiter Versuch" }) },
+      ];
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify({ id: "r", object: "response", model: p.model, status: "completed", output, usage: { input_tokens: 5, output_tokens: 3, total_tokens: 8 } }));
+});
+await new Promise((r) => provider.listen(0, "127.0.0.1", r));
+process.env.AI_INTEGRATIONS_OPENAI_API_KEY = "fixture";
+process.env.AI_INTEGRATIONS_OPENAI_BASE_URL = "http://127.0.0.1:" + provider.address().port + "/v1";
+const runtime = await import("./dist/enterprise-runtime.mjs");
+const { schema, createActions, KINDS } = await import("./actions.mjs");
+
+const ns = "act_" + crypto.randomBytes(5).toString("hex");
+const admin = new pg.Client({ connectionString: url });
+admin.on("error", () => {});
+await admin.connect();
+const pool = new pg.Pool({ connectionString: url, max: 6, options: "-c search_path=" + ns });
+pool.on("error", () => {});
+const q = (sql, args) => pool.query(sql, args);
+
+let clickup = []; // Aufrufe
+let antwort = () => ({ status: 200, body: { id: "cu1", url: "https://app.clickup.com/t/cu1" } });
+const fetcher = async (target, init) => {
+  assert.equal(new URL(target).hostname, "api.clickup.com");
+  clickup.push({ target, init, body: JSON.parse(init.body) });
+  const a = await antwort();
+  if (a instanceof Error) throw a;
+  return new Response(JSON.stringify(a.body ?? {}), { status: a.status });
+};
+const config = { ENTERPRISE_CLICKUP_TOKEN: "pk_test", ENTERPRISE_CLICKUP_LIST_IDS: "111,222" };
+const owner = { id: "owner", role: "owner" }, mia = { id: "mia", role: "employee" }, ben = { id: "ben", role: "employee" };
+const access = (cfg = config, ok = true) => ({ allowed: () => ok, config: async () => cfg });
+let ok = 0;
+const check = async (name, fn) => { await fn(); ok++; console.log("  ok  ", name); };
+const status = async (id) => (await q("SELECT status FROM enterprise_actions WHERE id=$1", [id])).rows[0].status;
+
+try {
+  await admin.query("CREATE SCHEMA " + ns);
+  await q("CREATE TABLE enterprise_users (id text PRIMARY KEY)");
+  await q("INSERT INTO enterprise_users VALUES ('owner'),('mia'),('ben')");
+  await q(schema);
+  await q(schema);
+  const actions = createActions({ q, connect: () => pool.connect(), core: runtime, fetcher });
+
+  await check("Vorschlag wird geprüft: nur freigegebene Liste, keine fremden Felder", async () => {
+    await assert.rejects(actions.propose(mia, "project", "clickup_task", { list_id: "999", name: "x" }, config), /Liste nicht freigegeben/);
+    await assert.rejects(actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "" }, config), /Titel/);
+    await assert.rejects(actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "x", assignee: 5 }, config), /Unbekanntes Feld/);
+    await assert.rejects(actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "x", due_date: "morgen" }, config), /Datum/);
+    await assert.rejects(actions.propose(mia, "mail", "clickup_task", { list_id: "111", name: "x" }, config), /nicht erlaubt/);
+    assert.equal(clickup.length, 0, "ein Vorschlag ruft ClickUp nie auf");
+  });
+  let a1;
+  await check("Vorschlag liegt als 'vorgeschlagen' bereit", async () => {
+    a1 = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Rechnung prüfen", due_date: "2027-01-15" }, config)).id;
+    assert.equal(await status(a1), "vorgeschlagen");
+  });
+  await check("nur die vorschlagende Person gibt frei; Geschäftsführung darf ablehnen, nicht ausführen", async () => {
+    assert.equal((await actions.decide(ben, a1, true, access())).status, 403);
+    assert.equal((await actions.decide(owner, a1, true, access())).status, 403);
+    assert.equal(clickup.length, 0);
+  });
+  await check("Freigabe führt genau einmal aus und hält das Ergebnis fest", async () => {
+    const r = await actions.decide(mia, a1, true, access());
+    assert.equal(r.status, 200);
+    assert.equal(r.result.status, "erfolgreich");
+    assert.equal(clickup.length, 1);
+    assert.equal(clickup[0].target, "https://api.clickup.com/api/v2/list/111/task");
+    assert.equal(clickup[0].init.headers.Authorization, "pk_test");
+    assert.equal(clickup[0].body.name, "Rechnung prüfen");
+    assert.equal(clickup[0].body.due_date, Date.parse("2027-01-15T12:00:00Z"));
+    assert.equal((await actions.decide(mia, a1, true, access())).status, 409, "zweite Freigabe");
+    assert.equal(clickup.length, 1);
+  });
+  await check("gleichzeitige Doppel-Freigabe läuft einmal", async () => {
+    clickup = [];
+    const id = (await actions.propose(mia, "project", "clickup_task", { list_id: "222", name: "Doppelt" }, config)).id;
+    const rs = await Promise.all([actions.decide(mia, id, true, access()), actions.decide(mia, id, true, access())]);
+    assert.equal(clickup.length, 1);
+    assert.ok(rs.some((r) => r.status === 409 || /NICHT AUSGEFUEHRT/.test(r.result?.detail ?? "")) || rs.every((r) => r.status === 200));
+    assert.equal(await status(id), "erfolgreich");
+  });
+  await check("ClickUp lehnt ab: fehlgeschlagen, ohne Sperre", async () => {
+    clickup = [];
+    antwort = () => ({ status: 400, body: { err: "x" } });
+    const id = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Abgelehnt" }, config)).id;
+    assert.equal((await actions.decide(mia, id, true, access())).result.status, "fehlgeschlagen");
+  });
+  let unklar, zweiter;
+  await check("Netzfehler nach dem Absenden: unklar, dieselbe Aktion bleibt gesperrt", async () => {
+    clickup = [];
+    antwort = () => Object.assign(new TypeError("fetch failed"), {});
+    unklar = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Unsicher" }, config)).id;
+    assert.equal((await actions.decide(mia, unklar, true, access())).result.status, "unklar");
+    antwort = () => ({ status: 200, body: { id: "cu2" } });
+    zweiter = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Unsicher" }, config)).id;
+    const r = await actions.decide(mia, zweiter, true, access());
+    assert.match(r.result.detail, /NICHT AUSGEFUEHRT/);
+    assert.equal(await status(zweiter), "vorgeschlagen", "bleibt bis zur Klärung offen");
+    assert.equal(clickup.length, 1, "kein zweiter Aufruf");
+  });
+  await check("5xx von ClickUp gilt als unklar", async () => {
+    antwort = () => ({ status: 502 });
+    const id = (await actions.propose(ben, "project", "clickup_task", { list_id: "222", name: "Gateway" }, config)).id;
+    assert.equal((await actions.decide(ben, id, true, access())).result.status, "unklar");
+  });
+  await check("nur die Geschäftsführung klärt; danach läuft der gesperrte Vorschlag", async () => {
+    antwort = () => ({ status: 200, body: { id: "cu3" } });
+    assert.equal((await actions.resolve(mia, unklar)).status, 403);
+    assert.equal((await actions.resolve(owner, unklar)).status, 200);
+    assert.equal(await status(unklar), "geklaert");
+    clickup = [];
+    assert.equal((await actions.decide(mia, zweiter, true, access())).result.status, "erfolgreich");
+    assert.equal(clickup.length, 1);
+  });
+  await check("Rechte oder Liste seit dem Vorschlag entzogen: keine Ausführung", async () => {
+    clickup = [];
+    const id = (await actions.propose(mia, "project", "clickup_task", { list_id: "222", name: "Später" }, config)).id;
+    assert.equal((await actions.decide(mia, id, true, access(config, false))).status, 403);
+    assert.equal((await actions.decide(mia, id, true, access({ ...config, ENTERPRISE_CLICKUP_LIST_IDS: "111" }))).status, 409);
+    assert.equal(clickup.length, 0);
+    assert.equal((await actions.decide(owner, id, false, access())).result.status, "abgelehnt");
+  });
+  await check("Liste: Mitarbeiter sehen nur eigene, Geschäftsführung alle", async () => {
+    assert.ok((await actions.list(mia)).every((a) => a.user_id === "mia"));
+    const all = await actions.list(owner);
+    assert.ok(all.some((a) => a.user_id === "ben") && all.some((a) => a.user_id === "mia"));
+    assert.match(all.find((a) => a.id === a1).summary, /Rechnung prüfen.*fällig 2027-01-15/);
+  });
+  await check("abgebrochene Reservierung eines früheren Prozesses wird unklar", async () => {
+    const id = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Abgebrochen" }, config)).id;
+    await q("UPDATE enterprise_actions SET status='reserviert', process='alt' WHERE id=$1", [id]);
+    assert.equal(await actions.orphaned(), 1);
+    assert.equal(await status(id), "unklar");
+  });
+  await check("Laufzeit: das Modell kann nur vorschlagen, höchstens einmal pro Auftrag", async () => {
+    const proposed = [];
+    const result = await runtime.enterpriseTurn({
+      agent: "project",
+      instructions: "Test",
+      query: "Lege eine Aufgabe an",
+      user: "t",
+      model: "openai:gpt-6-luna",
+      allowedModels: ["openai:gpt-6-luna"],
+      tool: "search_projects",
+      context: "{}",
+      history: [],
+      execute: async () => "{}",
+      propose: { ...KINDS.clickup_task.tool, run: async (args) => { proposed.push(args); return "Vorschlag #1 angelegt. NICHT ausgeführt."; } },
+    });
+    assert.equal(result.answer, "Vorschlag liegt zur Freigabe bereit.");
+    assert.deepEqual(proposed, [{ list_id: "111", name: "Angebot prüfen" }]);
+    const outputs = calls.at(-1).input.filter((i) => i.type === "function_call_output").map((i) => i.output);
+    assert.ok(outputs.some((o) => /Nur ein Vorschlag pro Auftrag/.test(o)));
+    assert.ok(calls[0].tools.some((t) => t.name === "propose_clickup_task"));
+  });
+  await check("Laufzeit ohne Vorschlagswerkzeug bietet es dem Modell nicht an", async () => {
+    calls.length = 0;
+    await runtime.enterpriseTurn({
+      agent: "project", instructions: "Test", query: "Was steht an?", user: "t", model: "openai:gpt-6-luna",
+      allowedModels: ["openai:gpt-6-luna"], tool: "search_projects", context: "{}", history: [], execute: async () => "{}",
+    }).catch(() => {});
+    assert.ok(!calls[0].tools?.some((t) => t.name === "propose_clickup_task"));
+  });
+  console.log(`OK — Enterprise-Schreibaktionen: ${ok} Prüfungen (Freigabe, Aktionsbuch, Laufzeit).`);
+} finally {
+  await pool.end().catch(() => {});
+  await admin.query("DROP SCHEMA IF EXISTS " + ns + " CASCADE").catch(() => {});
+  await admin.end();
+  provider.close();
+}

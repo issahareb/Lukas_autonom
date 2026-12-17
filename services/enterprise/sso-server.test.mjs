@@ -179,6 +179,25 @@ try {
     const r = await call("/api/users", { cookie: owner, data: { name: "Mia 2", role: "employee", agents: ["knowledge"], entraId: STAFF } });
     assert.equal(r.status, 400);
   });
+  await check("Freigaben: nur eigene sichtbar, Geschäftsführung lehnt ab und klärt", async () => {
+    const staff = await session(staffId);
+    const payload = JSON.stringify({ list_id: "111", name: "Angebot prüfen" });
+    const open = (await q("INSERT INTO enterprise_actions(user_id,agent,kind,payload) VALUES($1,'project','clickup_task',$2) RETURNING id", [staffId, payload])).rows[0].id;
+    const vague = (await q("INSERT INTO enterprise_actions(user_id,agent,kind,payload,status) VALUES($1,'project','clickup_task',$2,'unklar') RETURNING id", [staffId, payload])).rows[0].id;
+    const mine = (await (await call("/api/state", { cookie: staff })).json()).actions;
+    assert.deepEqual(mine.map((a) => Number(a.id)).sort(), [Number(open), Number(vague)].sort());
+    assert.equal((await call("/api/actions/decide", { cookie: owner, data: { id: String(open), approve: true } })).status, 400);
+    assert.equal((await call("/api/actions/decide", { cookie: owner, data: { id: Number(open), approve: true }, header: false })).status, 401);
+    assert.equal((await call("/api/actions/decide", { cookie: owner, data: { id: Number(open), approve: true } })).status, 403, "nur wer vorschlägt, führt aus");
+    assert.equal((await call("/api/actions/resolve", { cookie: staff, data: { id: Number(vague) } })).status, 403);
+    const r = await call("/api/actions/decide", { cookie: owner, data: { id: Number(open), approve: false } });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).status, "abgelehnt");
+    assert.equal((await call("/api/actions/decide", { cookie: staff, data: { id: Number(open), approve: true } })).status, 409);
+    assert.equal((await call("/api/actions/resolve", { cookie: owner, data: { id: Number(vague) } })).status, 200);
+    const events = (await q("SELECT event FROM enterprise_events WHERE event LIKE 'action_%' ORDER BY id")).rows.map((e) => e.event);
+    assert.deepEqual(events, [`action_rejected:${open}:abgelehnt`, `action_resolved:${vague}`]);
+  });
   await check("Deaktivieren beendet die Sitzung sofort", async () => {
     const staff = await session(staffId);
     const seen = await call("/api/state", { cookie: staff });

@@ -155,7 +155,7 @@ own empty database. CI runs its regression on every change. What it is today:
 | Accounts | at most 11 active accounts |
 | Login | personal access keys (48-hour or 14-day trial keys) or Microsoft Entra ID sign-in (OIDC with PKCE); no SAML, no group sync |
 | Roles | management: everything · admin: creates and edits employee accounts, only with agents the admin holds · employee: the agents granted to them |
-| Integrations | data sources read-only (IMAP, ClickUp, Fathom, Markdown/Obsidian); Slack and Teams as chat channels |
+| Integrations | data sources read-only (IMAP, ClickUp, Fathom, Markdown/Obsidian); in Enterprise, ClickUp tasks can be created after a person approves them; Slack and Teams as chat channels |
 | Limits | 40 jobs per day per installation, 10 per person, 3 at a time |
 | Backups | operator's job (database backups); controlled backups exist only on the unmerged maintenance line |
 

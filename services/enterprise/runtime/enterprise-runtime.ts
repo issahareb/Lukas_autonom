@@ -14,6 +14,19 @@ import { CACHE_TRENNER } from "@workspace/lukas-core/modell/cache-marke";
 import { urheberHinweis } from "@workspace/lukas-core/urheber";
 import { mitVerbrauchsAuftrag, markiereAuftrag } from "@workspace/lukas-core/verbrauch/auftrag";
 import type OpenAI from "openai";
+// Schreibaktionen laufen ueber dasselbe Aktionsbuch wie bei Lukas.
+export { mitAktionsbuch, aktionsFingerabdruck } from "@workspace/lukas-core/agent/aktionsbuch";
+
+/**
+ * Ein Vorschlagswerkzeug fuehrt nichts aus: es legt eine Aktion zur Freigabe
+ * an. Ausgefuehrt wird erst, wenn ein Mensch sie freigibt (server.mjs).
+ */
+export type Vorschlag = {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  run: (args: Record<string, unknown>) => Promise<string>;
+};
 export const maxModelRounds = Number(process.env.ENTERPRISE_MAX_MODEL_ROUNDS ?? 3);
 if (!Number.isInteger(maxModelRounds) || maxModelRounds < 2 || maxModelRounds > 6)
   throw Error("ENTERPRISE_MAX_MODEL_ROUNDS must be an integer from 2 to 6");
@@ -45,6 +58,7 @@ export async function enterpriseTurn(input: {
   tiers?: Record<string, string>;
   tool: string;
   execute: (query: string) => Promise<string>;
+  propose?: Vorschlag;
   history?: { role: "user" | "assistant"; content: string }[];
 }) {
   const routed = routeLukasModel({
@@ -133,7 +147,18 @@ export async function enterpriseTurn(input: {
           },
         },
       },
+      ...(input.propose
+        ? [{
+            type: "function" as const,
+            function: {
+              name: input.propose.name,
+              description: input.propose.description,
+              parameters: input.propose.parameters,
+            },
+          }]
+        : []),
     ];
+    let proposals = 0;
     let usage: Usage | null = { rein: 0, raus: 0, cacheRead: 0, cacheWrite: 0 };
     let rounds = 0;
     let toolCalls = 0;
@@ -178,7 +203,22 @@ export async function enterpriseTurn(input: {
       messages.push(assistant);
       for (const [index, t] of result.toolCalls.entries()) {
         let content = "Zugriff verweigert oder Werkzeugbudget erreicht.";
-        if (t.name === input.tool && index === 0) {
+        if (input.propose && t.name === input.propose.name) {
+          // Hoechstens ein Vorschlag pro Auftrag; er wird nie hier ausgefuehrt.
+          const p = toolArguments(t.arguments);
+          if (proposals >= 1) content = "Nur ein Vorschlag pro Auftrag. Nichts angelegt.";
+          else if (!p) content = "Ungültige Argumente. Nichts angelegt.";
+          else {
+            proposals++;
+            try {
+              signal.throwIfAborted();
+              content = await input.propose.run(p);
+            } catch (e) {
+              signal.throwIfAborted();
+              content = "Vorschlag abgelehnt: " + (e instanceof Error ? e.message : "ungültig").slice(0, 200) + ". Nichts angelegt.";
+            }
+          }
+        } else if (t.name === input.tool && index === 0) {
           try {
             const p = toolArguments(t.arguments);
             const query = typeof p?.query === "string" ? p.query.trim() : "";

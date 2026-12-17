@@ -156,7 +156,7 @@ Stand heute:
 | Konten | höchstens 11 aktive Konten |
 | Anmeldung | persönliche Zugangsschlüssel (Testschlüssel für 48 Stunden oder 14 Tage) oder Microsoft Entra ID (OIDC mit PKCE); kein SAML, kein Gruppenabgleich |
 | Rollen | Geschäftsführung: alles · Admin: legt Mitarbeiterkonten an und bearbeitet sie, nur mit Agenten, die er selbst hat · Mitarbeiter: die freigegebenen Agenten |
-| Anschlüsse | Datenquellen nur lesend (IMAP, ClickUp, Fathom, Markdown/Obsidian); Slack und Teams als Chat-Kanäle |
+| Anschlüsse | Datenquellen nur lesend (IMAP, ClickUp, Fathom, Markdown/Obsidian); in Enterprise ClickUp-Aufgaben anlegen nach Freigabe durch die Person; Slack und Teams als Chat-Kanäle |
 | Grenzen | 40 Aufträge pro Tag und Installation, 10 pro Person, 3 gleichzeitig |
 | Backups | Aufgabe des Betreibers (Datenbanksicherung); kontrollierte Backups gibt es nur auf der nicht gemergten Wartungslinie |
 

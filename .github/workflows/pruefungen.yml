@@ -139,6 +139,7 @@ jobs:
           node services/enterprise/regression.mjs
           node services/enterprise/identity.test.mjs
           node services/enterprise/sso-server.test.mjs
+          node services/enterprise/actions.test.mjs
           # pg_dump muss zur Hauptversion des Servers (16) passen; der Runner bringt eine neuere mit.
           if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
             # Ubuntu selbst führt nur die eigene Hauptversion; 16 kommt aus der offiziellen PGDG-Quelle.

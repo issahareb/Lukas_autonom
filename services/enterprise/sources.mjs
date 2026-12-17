@@ -35,7 +35,7 @@ export const AGENTS = Object.freeze({
     tool: "search_projects",
     description: "Freigegebene ClickUp-Listen",
     instruction:
-      "Analysiere die tatsächlichen Aufgaben, Status und Fristen. Ändere keine Projekte.",
+      "Analysiere die tatsächlichen Aufgaben, Status und Fristen. Ändere nie direkt etwas. Eine neue Aufgabe kannst du nur vorschlagen (propose_clickup_task); angelegt wird sie erst, wenn die Person sie unter Freigaben bestätigt. Behaupte nie, etwas angelegt zu haben.",
   },
   meeting: {
     title: "Meeting Intelligence",

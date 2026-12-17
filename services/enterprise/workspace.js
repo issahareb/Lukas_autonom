@@ -166,6 +166,47 @@ function render() {
       (stale ? " · Achtung: keine Sicherung in den letzten 26 Stunden" : "");
     $("backupLine").className = stale ? "error" : "notice";
   }
+  empty($("actions"));
+  const STATUS = {
+    vorgeschlagen: "wartet auf Freigabe",
+    abgelehnt: "abgelehnt",
+    reserviert: "läuft",
+    erfolgreich: "ausgeführt",
+    fehlgeschlagen: "fehlgeschlagen",
+    unklar: "unklar: Stand prüfen",
+    geklaert: "geklärt",
+  };
+  for (const a of state.actions ?? []) {
+    const d = entry(
+      $("actions"),
+      "#" + a.id + " " + a.summary,
+      [
+        STATUS[a.status] ?? a.status,
+        a.user_id === state.user.id ? "Dein Vorschlag" : "von " + a.user_id,
+        new Date(a.created_at).toLocaleString("de-DE"),
+      ].join(" · "),
+    );
+    d.dataset.status = a.status;
+    const row = add(d, "div", undefined, "row");
+    if (a.status === "vorgeschlagen" && a.user_id === state.user.id)
+      button(row, "Freigeben und ausführen", async () => {
+        const r = await api("/api/actions/decide", { id: a.id, approve: true });
+        notify("Aktion #" + a.id + ": " + (STATUS[r.status] ?? r.status));
+        await load();
+      });
+    if (a.status === "vorgeschlagen" && (a.user_id === state.user.id || state.user.role === "owner"))
+      button(row, "Ablehnen", async () => {
+        await api("/api/actions/decide", { id: a.id, approve: false });
+        await load();
+      }, true);
+    if (a.status === "unklar" && state.user.role === "owner")
+      button(row, "Als geklärt markieren", async () => {
+        await api("/api/actions/resolve", { id: a.id });
+        await load();
+      }, true);
+  }
+  if (!(state.actions ?? []).length)
+    add($("actions"), "p", "Keine Vorschläge.", "notice");
   empty($("events"));
   for (const e of state.events)
     entry(
