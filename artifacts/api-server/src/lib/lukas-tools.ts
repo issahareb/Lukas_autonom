@@ -332,7 +332,7 @@ export async function executeLukasTool(
 async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, ctx: WerkzeugKontext): Promise<string> {
   // Werkzeuge fremder MCP-Server. Erst NACH dem Policy-Gate — sie sind kein
   // Sonderfall, der daran vorbeigeht, sondern laufen durch dieselbe Pruefung.
-  if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input);
+  if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input, ctx.conversationId);
 
   switch (name) {
     case 'frage_betreiber': {
@@ -610,6 +610,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
         String(input.tool ?? ""),
         (input.args ?? {}) as Record<string, unknown>,
         typeof input.server === "string" ? input.server : undefined,
+        ctx.conversationId,
       );
     case "list_subagents":
       return await subagentUebersicht();
@@ -782,7 +783,7 @@ function splitMcpToolName(name: string): { slug: string; tool: string } {
   return { slug: rest.slice(0, sep), tool: rest.slice(sep + 2) };
 }
 
-async function runMcpTool(name: string, input: Record<string, unknown>): Promise<string> {
+async function runMcpTool(name: string, input: Record<string, unknown>, conversationId?: number): Promise<string> {
   const { slug, tool } = splitMcpToolName(name);
   const servers = await activeServers();
   const server = servers.find((s) => s.slug === slug);
@@ -791,7 +792,7 @@ async function runMcpTool(name: string, input: Record<string, unknown>): Promise
       `Kein verbundener MCP-Server mit dem Kürzel "${slug}". Er wurde entfernt, ist deaktiviert oder die Anmeldung ist abgelaufen — {{BETREIBER}} kann das im Dashboard unter "MCP" prüfen.`,
     );
   }
-  return await callMcpTool(server.id, tool, input);
+  return await callMcpTool(server.id, tool, input, conversationId);
 }
 
 /*
@@ -859,8 +860,9 @@ export async function mcpCallByName(
   toolName: string,
   args: Record<string, unknown>,
   slug?: string,
+  conversationId?: number,
 ): Promise<string> {
-  if (/^mcp__[a-zA-Z0-9_-]+__[a-zA-Z0-9_-]+$/.test(toolName.trim())) return runMcpTool(toolName.trim(), args);
+  if (/^mcp__[a-zA-Z0-9_-]+__[a-zA-Z0-9_-]+$/.test(toolName.trim())) return runMcpTool(toolName.trim(), args, conversationId);
   const name = toolName.trim().replace(/^mcp__/, "");
   if (!name) throw new Error("Ohne Werkzeugnamen geht nichts — nutze zuerst mcp_find_tool.");
 
@@ -881,7 +883,7 @@ export async function mcpCallByName(
     );
   }
 
-  return await callMcpTool(passende[0].id, name, args);
+  return await callMcpTool(passende[0].id, name, args, conversationId);
 }
 
 /**
