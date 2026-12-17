@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Run the paired pilot with an isolated database and a minimal environment."""
+from pathlib import Path
+import argparse
+import os
+import subprocess
+import sys
+import tempfile
+
+here = Path(__file__).resolve().parent
+sys.path.insert(0, str(here.parent / "paw"))
+from database import ROOT, database
+
+parser = argparse.ArgumentParser()
+parser.add_argument("report", type=Path)
+parser.add_argument("--allow-paid", action="store_true")
+args = parser.parse_args()
+env = dict(PATH=os.environ["PATH"], TZ="UTC", NODE_ENV="production")
+if args.allow_paid:
+    for key in ("XAI_API_KEY", "GROK_BUDGET_MICROUSD"):
+        if not os.environ.get(key):
+            parser.error("Missing " + key)
+        env[key] = os.environ[key]
+if args.report.exists():
+    parser.error("Choose a new report file")
+if not os.environ.get("PAW_PG_BIN"):
+    parser.error("Set PAW_PG_BIN to a PostgreSQL bin directory")
+with tempfile.TemporaryDirectory() as home, database() as url:
+    env.update(HOME=home, DATABASE_URL=url)
+    cmd = ["node", "--import", "tsx", str(here / "pilot.mjs"), str(args.report.resolve())]
+    if args.allow_paid:
+        cmd.append("--allow-paid")
+    result = subprocess.run(cmd, env=env, cwd=ROOT, timeout=3600)
+    sys.exit(result.returncode)
