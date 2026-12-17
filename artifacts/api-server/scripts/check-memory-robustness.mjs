@@ -39,7 +39,7 @@ if (process.argv[2] !== "--check") {
     };
     for (const args of [
       ["lib/db/deploy.mjs"],
-      ["--import", "tsx", fileURLToPath(import.meta.url), "--check"],
+      ["--import", "tsx", fileURLToPath(import.meta.url), "--check", ...(process.argv[2] === "--context" ? ["--context"] : [])],
     ]) {
       const r = spawnSync(process.execPath, args, {
         env,
@@ -57,6 +57,15 @@ if (process.argv[2] !== "--check") {
   } finally {
     await admin.query("DROP DATABASE " + name + " WITH (FORCE)");
     await admin.end();
+  }
+} else if (process.argv[3] === "--context") {
+  const { pool } = await import("@workspace/db");
+  try {
+    const { searchMemory, memoryContextFor } = await import("../src/lib/memory-retrieval.ts");
+    const { evaluate } = await import("./check-memory-context.mjs");
+    await evaluate(pool, searchMemory, memoryContextFor);
+  } finally {
+    await pool.end();
   }
 } else {
   assert.match(
