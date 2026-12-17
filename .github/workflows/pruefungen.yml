@@ -204,3 +204,12 @@ jobs:
         env:
           BENCH_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: npm run bench:integration
+
+      # Derselbe Lauf ohne Postgres-Server: PGlite im Prozess (npm run start:lokal).
+      # Sperren zwischen Sitzungen gibt es dort nicht; diese Fälle melden SKIP mit Grund.
+      - name: Integrationslauf auf PGlite (ohne Datenbankserver)
+        working-directory: artifacts/api-server
+        run: |
+          node ../../lib/db/pglite.mjs > "$RUNNER_TEMP/pglite.url" &
+          for i in $(seq 1 30); do [ -s "$RUNNER_TEMP/pglite.url" ] && break; sleep 1; done
+          BENCH_DATABASE_URL="$(head -1 "$RUNNER_TEMP/pglite.url")" npm run bench:integration

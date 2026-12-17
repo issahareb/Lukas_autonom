@@ -219,6 +219,17 @@ npm run dev:api           # server
 npm run dev:ui            # dashboard, in a second terminal
 ```
 
+**Without a database server (PGlite):** to try Lukas on one machine, skip the
+Postgres setup entirely. `npm run build && npm run start:lokal` starts PGlite —
+real Postgres compiled to WebAssembly, inside the Node process — with its data in
+`.lukas-daten/postgres` (or `LUKAS_DATENORDNER`), applies the same migrations and
+starts the server against it. The code path is unchanged: PGlite is reached over
+the Postgres wire protocol, and CI runs the full integration suite against it.
+Limits, by design: one process (a lock file refuses a second one on the same
+folder), and all connections share one session, so locks only hold within that
+process. For several instances or many concurrent users, set `DATABASE_URL` to a
+real Postgres (the installer above does that).
+
 **Checks** (the same as in CI):
 
 ```bash
@@ -261,6 +272,7 @@ in the environment (e.g. `OPENAI_API_KEY`) is optional. Without the token the pr
 | `LUKAS_STABILE_WERKZEUGE_MAX` | cap of the cache-stable tool set per conversation (default 24) |
 | `LUKAS_ALARM_EMAIL` | fixed address for urgent-notification emails; unset = no alarm mails |
 | `LUKAS_TAGESBERICHT_EMAIL`, `LUKAS_TAGESBERICHT_STUNDE`, `LUKAS_TAGESBERICHT` | daily report also by mail to this fixed address; hour in German time (default 7); `aus` turns it off |
+| `LUKAS_DATENORDNER` | data folder for `npm run start:lokal` (PGlite, without `DATABASE_URL`); default `.lukas-daten/postgres` |
 | `LUKAS_LESE_CACHE_TTL_MS` | lifetime of the read cache (default 300000, 0 = off) |
 | `LUKAS_BROWSER_BILDER` / `LUKAS_BROWSER_BILDER_SPERRE` | `aus` sends no browser screenshots to the model; a comma list of domains blocks them only there |
 

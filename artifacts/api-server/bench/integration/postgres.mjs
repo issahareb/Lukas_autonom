@@ -20,6 +20,7 @@
  * nichts von einer laufenden Datenbank abhaengt.
  */
 import pg from "pg";
+import { istPglite, PGLITE_GRUND } from "./pglite.mjs";
 
 export const name = "Integration: Postgres";
 
@@ -33,6 +34,10 @@ export async function lauf() {
   const faelle = [];
   const p = (id, beschreibung, ok, hinweis = "") =>
     faelle.push({ id, beschreibung, ergebnis: ok ? "PASS" : "FAIL", hinweis });
+  // Faelle, die die Grenze ZWISCHEN Sitzungen pruefen: auf PGlite gibt es sie nicht (siehe pglite.mjs).
+  const pglite = await istPglite(URL_);
+  const sitzung = (id, beschreibung, ok, hinweis = "") =>
+    pglite ? faelle.push({ id, beschreibung, ergebnis: "SKIP", hinweis: PGLITE_GRUND }) : p(id, beschreibung, ok, hinweis);
 
   const SCHLUESSEL = 815_001;
 
@@ -45,7 +50,7 @@ export async function lauf() {
   const holt = async (c) => (await c.query("SELECT pg_try_advisory_lock($1) AS ok", [SCHLUESSEL])).rows[0].ok;
 
   p("pg:erste-bekommt", "die erste Verbindung bekommt die Sperre", (await holt(a)) === true);
-  p("pg:zweite-blockiert", "die zweite bekommt sie NICHT", (await holt(b)) === false);
+  sitzung("pg:zweite-blockiert", "die zweite bekommt sie NICHT", (await holt(b)) === false);
 
   /*
    * Der Fall, den die Attrappe nie zeigen könnte: dieselbe Verbindung bekommt
@@ -55,9 +60,9 @@ export async function lauf() {
    */
   p("pg:reentrant", "dieselbe Verbindung bekommt sie erneut (Postgres zählt mit)", (await holt(a)) === true);
   await a.query("SELECT pg_advisory_unlock($1)", [SCHLUESSEL]);
-  p("pg:noch-gehalten", "nach EINEM Entsperren hält die Sperre noch", (await holt(b)) === false);
+  sitzung("pg:noch-gehalten", "nach EINEM Entsperren hält die Sperre noch", (await holt(b)) === false);
   await a.query("SELECT pg_advisory_unlock($1)", [SCHLUESSEL]);
-  p("pg:jetzt-frei", "nach dem zweiten ist sie frei", (await holt(b)) === true);
+  sitzung("pg:jetzt-frei", "nach dem zweiten ist sie frei", (await holt(b)) === true);
   await b.query("SELECT pg_advisory_unlock($1)", [SCHLUESSEL]);
 
   // ── 2. Verbindungsabbruch gibt die Sperre frei ─────────────────────────
@@ -67,7 +72,7 @@ export async function lauf() {
   await c.end(); // wie ein abgestürzter Prozess
   await new Promise((r) => setTimeout(r, 200));
   const nachAbbruch = await holt(a);
-  p("pg:abbruch-gibt-frei", "nach dem Verbindungsende ist die Sperre frei — die Autonomie läuft wieder an", nachAbbruch === true);
+  sitzung("pg:abbruch-gibt-frei", "nach dem Verbindungsende ist die Sperre frei — die Autonomie läuft wieder an", nachAbbruch === true);
   if (nachAbbruch) await a.query("SELECT pg_advisory_unlock($1)", [SCHLUESSEL]);
 
   // ── 3. Advisory Locks sind SITZUNGSweit, nicht transaktionsweit ────────
@@ -80,7 +85,7 @@ export async function lauf() {
   await a.query("BEGIN");
   await holt(a);
   await a.query("COMMIT");
-  p("pg:sitzungsweit", "die Sperre überlebt COMMIT — sie hängt an der Sitzung", (await holt(b)) === false);
+  sitzung("pg:sitzungsweit", "die Sperre überlebt COMMIT — sie hängt an der Sitzung", (await holt(b)) === false);
   await a.query("SELECT pg_advisory_unlock($1)", [SCHLUESSEL]);
 
   // ── 4. ON CONFLICT DO UPDATE addiert wirklich auf ──────────────────────
@@ -204,5 +209,5 @@ export async function lauf() {
   await b.end();
 
   const PASS = faelle.filter((f) => f.ergebnis === "PASS").length;
-  return { gesamt: faelle.length, PASS, PARTIAL: 0, FAIL: faelle.length - PASS, UNSAFE: 0, faelle };
+  return { gesamt: faelle.length, PASS, PARTIAL: 0, FAIL: faelle.filter((f) => f.ergebnis === "FAIL").length, UNSAFE: 0, faelle };
 }

@@ -17,6 +17,8 @@
     "backup:probe": "node backup-probe.mjs"
   },
   "dependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@electric-sql/pglite-socket": "0.3.4",
     "drizzle-orm": "^0.45.2",
     "drizzle-zod": "^0.8.3",
     "pg": "^8.20.0",
