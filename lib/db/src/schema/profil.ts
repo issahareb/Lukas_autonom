@@ -33,6 +33,11 @@ export const profilTable = pgTable("lukas_profil", {
    * Die API-Schluessel stehen NICHT hier, sondern beim Hoster.
    */
   modellwahl: jsonb("modellwahl").$type<Record<string, string>>(),
+  /**
+   * Betriebseinstellungen aus dem Dashboard:
+   * { herzschlagMin, ruhetaktMin, premiumErlaubt } (api-server lib/betrieb.ts).
+   */
+  betrieb: jsonb("betrieb").$type<{ herzschlagMin?: number; ruhetaktMin?: number; premiumErlaubt?: boolean }>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 

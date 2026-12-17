@@ -13,6 +13,7 @@ import { budgetTor } from "./tagesbudget";
 import { kennzahlenHinweis, meldeAuffaelligkeiten } from "./kennzahlen";
 import { abgerisseneLaeufeAbschliessen, unterbrechungsHinweis, notiereSchritt, wartezeitBisAbrissPruefbar } from "./lauf-wiederaufnahme";
 import { zielBilanzen, bilanzZeile } from "./ziel-bilanz";
+import { herzschlag, beiTaktAenderung } from "./betrieb";
 
 /*
  * Lukas arbeitet an Betreibers Zielen.
@@ -38,7 +39,10 @@ import { zielBilanzen, bilanzZeile } from "./ziel-bilanz";
  *    selbst ab.
  */
 
-const CYCLE_MS = Number(process.env.LUKAS_AUTONOMY_INTERVAL_MIN ?? 270) * 60 * 1000;
+/** Herzschlag aus dem Dashboard (oder LUKAS_AUTONOMY_INTERVAL_MIN), siehe betrieb.ts. 0 = aus. */
+function zyklusMs(): number {
+  return herzschlag().minuten * 60 * 1000;
+}
 
 function enabled(): boolean {
   return (process.env.LUKAS_AUTONOMY_ENABLED ?? "true").trim().toLowerCase() !== "false";
@@ -320,7 +324,41 @@ export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = fals
 }
 
 let endReviews: (() => void) | undefined;
-let timer: ReturnType<typeof setInterval> | null = null;
+let timer: ReturnType<typeof setTimeout> | null = null;
+let naechsterHerzschlagAm: number | null = null;
+let letzterHerzschlagAm: number | null = null;
+let taktAbmelden: (() => void) | undefined;
+
+/** Fuer das Dashboard: wann der naechste Herzschlag faellig ist (null = keiner geplant). */
+export function herzschlagStand(): { naechster: string | null; letzter: string | null } {
+  return {
+    naechster: naechsterHerzschlagAm ? new Date(naechsterHerzschlagAm).toISOString() : null,
+    letzter: letzterHerzschlagAm ? new Date(letzterHerzschlagAm).toISOString() : null,
+  };
+}
+
+/*
+ * Selbst nachplanender Takt statt setInterval: so wirkt eine Aenderung des
+ * Herzschlags im Dashboard sofort, ohne Neustart. Ein Herzschlag von 0 haelt
+ * nur den Takt an — Dauerauftraege und Rueckfragen laufen weiter.
+ */
+function planeHerzschlag(lauf: () => void, abJetztMs?: number): void {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  naechsterHerzschlagAm = null;
+  const ms = abJetztMs ?? zyklusMs();
+  if (ms <= 0) {
+    logger.info("Herzschlag aus — Lukas wacht nur noch bei Daueraufträgen auf");
+    return;
+  }
+  naechsterHerzschlagAm = Date.now() + ms;
+  timer = setTimeout(() => {
+    letzterHerzschlagAm = Date.now();
+    lauf();
+    planeHerzschlag(lauf);
+  }, ms);
+  timer.unref?.();
+}
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
 let nachpruefTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -381,8 +419,17 @@ export function startAutonomy(): void {
     }).finally(safeRun);
   }, 3 * 60 * 1000);
   startupTimer.unref?.();
-  timer = setInterval(safeRun, CYCLE_MS);
-  logger.info({ minuten: CYCLE_MS / 60000 }, "Autonomie gestartet");
+  planeHerzschlag(safeRun);
+  // Herzschlag im Dashboard geaendert: ab jetzt im neuen Takt. Wurde er
+  // verkuerzt und waere der naechste Schlag nach altem Takt spaeter, gilt der neue.
+  taktAbmelden = beiTaktAenderung(() => {
+    if (!timer && !naechsterHerzschlagAm && zyklusMs() <= 0) return;
+    const rest = naechsterHerzschlagAm ? naechsterHerzschlagAm - Date.now() : Infinity;
+    const neu = zyklusMs();
+    planeHerzschlag(safeRun, neu > 0 ? Math.min(Math.max(rest, 60_000), neu) : 0);
+    logger.info({ minuten: neu / 60000 }, "Herzschlag geändert");
+  });
+  logger.info({ minuten: zyklusMs() / 60000 }, "Autonomie gestartet");
 }
 
 export function stopAutonomy(): void {
@@ -392,6 +439,9 @@ export function stopAutonomy(): void {
   startupTimer = null;
   if (nachpruefTimer) clearTimeout(nachpruefTimer);
   nachpruefTimer = null;
-  if (timer) clearInterval(timer);
+  if (timer) clearTimeout(timer);
   timer = null;
+  naechsterHerzschlagAm = null;
+  taktAbmelden?.();
+  taktAbmelden = undefined;
 }

@@ -9,7 +9,7 @@ import express, { Router, type Request, type Response } from "express";
 import { URHEBER, URHEBER_ZEILE } from "../../../../lib/lukas-core/src/urheber";
 import { profilJetzt } from "../lib/betreiber";
 import {
-  BEREICHE, aendereWissen, ladeWissen, legeWissenAn, loescheWissen, speichereModellWahl, speichereProfil, wissenJetzt,
+  BEREICHE, aendereWissen, ladeWissen, legeWissenAn, loescheWissen, speichereBetrieb, speichereModellWahl, speichereProfil, wissenJetzt,
   type ProfilEingabe, type WissensEingabe,
 } from "../lib/profil";
 import { ANBIETER, speichereErinnerungen, zerlegeErinnerungen } from "../lib/erinnerungs-import";
@@ -19,6 +19,7 @@ import {
   type ImportAuswahl,
 } from "../lib/sicherung";
 import { logger } from "../lib/logger";
+import { betriebUebersicht } from "../lib/betrieb";
 import { anbieterVerbunden, modellKatalog, modellPlaetze } from "../lib/modell-katalog";
 import { WAHL_PLAETZE, istModellSpec, modellWahlJetzt } from "../../../../lib/lukas-core/src/modell/modellwahl";
 
@@ -62,6 +63,33 @@ router.put("/lukas/modellwahl", async (req, res) => {
     }
     const gespeichert = await speichereModellWahl(wahl);
     res.json({ wahl: gespeichert, plaetze: modellPlaetze() });
+  } catch (err) { fehler(res, err); }
+});
+
+/* ---------- Betrieb: Herzschlag, Ruhetakt, Premium-Eskalation ---------- */
+
+router.get("/lukas/betrieb", async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  const { herzschlagStand } = await import("../lib/autonomy");
+  const stand = herzschlagStand();
+  res.json(betriebUebersicht({ naechsterHerzschlag: stand.naechster, letzterLauf: stand.letzter }));
+});
+
+router.put("/lukas/betrieb", async (req, res) => {
+  try {
+    const roh = req.body ?? {};
+    if (typeof roh !== "object" || Array.isArray(roh)) throw new Error("Erwartet ein Objekt");
+    for (const k of Object.keys(roh)) {
+      if (!["herzschlagMin", "ruhetaktMin", "premiumErlaubt"].includes(k)) throw new Error(`Unbekannte Einstellung: ${k}`);
+    }
+    if ("premiumErlaubt" in roh && typeof roh.premiumErlaubt !== "boolean") throw new Error("premiumErlaubt muss true oder false sein");
+    for (const k of ["herzschlagMin", "ruhetaktMin"] as const) {
+      if (k in roh && !(typeof roh[k] === "number" && Number.isFinite(roh[k]) && roh[k] >= 0)) throw new Error(`${k} muss eine Zahl ab 0 sein`);
+    }
+    await speichereBetrieb(roh);
+    const { herzschlagStand } = await import("../lib/autonomy");
+    const stand = herzschlagStand();
+    res.json(betriebUebersicht({ naechsterHerzschlag: stand.naechster, letzterLauf: stand.letzter }));
   } catch (err) { fehler(res, err); }
 });
 

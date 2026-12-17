@@ -47,7 +47,8 @@ try {
     }
   }
   const stub = join(dir, "services.mjs");
-  const special = new Set(["logger", "moltbookEnabled", "LUKAS_SOUL", "DEFAULT_STATUS"]);
+  // Betriebseinstellungen (betrieb.ts) sind reine Werte ohne Seiteneffekt: Herzschlag lesen startet nichts.
+  const special = new Set(["logger", "moltbookEnabled", "LUKAS_SOUL", "DEFAULT_STATUS", "herzschlag", "ruhetakt", "beiTaktAenderung"]);
   writeFileSync(stub, [
     'function forbidden(name) { globalThis.__backgroundPauseTest.calls.push(name); throw new Error("Unexpected background service: " + name); }',
     'function blocked(name) { return new Proxy(function() { return forbidden(name); }, { get(_target, property) { return forbidden(name + "." + String(property)); } }); }',
@@ -55,6 +56,9 @@ try {
     'export const moltbookEnabled = () => true;',
     'export const LUKAS_SOUL = "synthetic test soul";',
     'export const DEFAULT_STATUS = { mood: "curious", energy: "normal" };',
+    'export const herzschlag = () => ({ minuten: 270, quelle: "dashboard" });',
+    'export const ruhetakt = () => ({ minuten: 270, quelle: "dashboard" });',
+    'export const beiTaktAenderung = () => () => {};',
     ...[...names].filter(name => !special.has(name)).map(name => 'export const ' + name + ' = blocked(' + JSON.stringify(name) + ');'),
   ].join("\n"));
   const out = join(dir, "workers.mjs");
@@ -136,7 +140,8 @@ try {
       const before = scheduled.length; modules[alias][start]();
       const added = scheduled.slice(before);
       assert.equal(added.length, 2);
-      assert.deepEqual(added.map(timer => timer.kind).sort(), ["interval", "timeout"]);
+      // Die Autonomie plant ihren Herzschlag selbst nach (einstellbar im Dashboard): zwei Timeouts statt Intervall.
+      assert.deepEqual(added.map(timer => timer.kind).sort(), alias === "autonomy" ? ["timeout", "timeout"] : ["interval", "timeout"]);
       assert.equal(activeTimers.size, 2); modules[alias][stop]();
       assert.equal(activeTimers.size, 0, "Startup timeout and recurring interval must both be cancelled");
       assert.deepEqual(state.calls, []);

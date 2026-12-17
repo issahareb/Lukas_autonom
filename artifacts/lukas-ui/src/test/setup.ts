@@ -10,6 +10,14 @@ import { afterEach, beforeEach, vi } from "vitest";
  * laeuft, zufaellig den des vorherigen benutzen und dabei gruen werden, ohne
  * dass die Sache stimmt.
  */
+/*
+ * Die Oberflaeche richtet sich nach der Systemsprache (lib/i18n.tsx). jsdom
+ * meldet en-US — die Tests pruefen aber die deutschen Texte. Englisch hat
+ * eigene Tests, die die Sprache ausdruecklich setzen.
+ */
+Object.defineProperty(window.navigator, "languages", { configurable: true, get: () => ["de-DE"] });
+Object.defineProperty(window.navigator, "language", { configurable: true, get: () => "de-DE" });
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();

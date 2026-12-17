@@ -2,6 +2,7 @@ import { FailedAttempts, runToolBatch, validateToolCall } from "../lib/tool-batc
 import { unbelegteErfolge, pruefeEndantwort, korrekturHinweis, waehleEndantwort, type WerkzeugAusgang } from "../lib/erfolgsbeleg";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { istMisserfolg } from "../lib/werkzeug-ergebnis";
+import { eskalierteRoute } from "../../../../lib/lukas-core/src/modell/eskalation";
 import { aktuellerAuftragId, markiereAuftrag, mitVerbrauchsAuftrag, auftragsStatus } from "../lib/verbrauch-auftrag";
 import { zugangsFehler, werkzeugeNachFehler, gesperrteWerkzeugNamen, discoveredToolNames, mergeDiscoveredTools } from "../lib/werkzeug-auswahl";
 import { Router } from "express";
@@ -398,6 +399,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     let letzteRunde = "";
     let belegGeprueft = false;
     let weiterHinweise = 0;
+    // Schwierigkeit dieses Zuges fuer die optionale Premium-Eskalation (eskalation.ts).
+    let fehlrunden = 0;
+    let eskaliertAuf: string | null = null;
     const usedTools: string[] = [];
     const blockedTools = new Set<string>();
     const discoveredNames = new Set<string>();
@@ -473,6 +477,18 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         usedTools,
         iteration,
       });
+      // Schwere Aufgabe und vom Betreiber erlaubt: fuer den Rest des Zuges das staerkste Modell.
+      const premium = eskalierteRoute(route, { fehlrunden, weiterHinweise, runde: iteration });
+      if (premium) {
+        const spec = `${premium.provider}:${premium.model}`;
+        if (eskaliertAuf !== spec) {
+          eskaliertAuf = spec;
+          logger.info({ conversationId: convId, von: `${route.provider}:${route.model}`, auf: spec, grund: premium.reason }, "Eskalation auf Premium-Modell");
+          schritte.push({ tool: "gedanke", input: "", result: `Schwere Aufgabe (${premium.reason.replace(/^Eskalation \(|\)$/g, "")}) — ich wechsle auf ${spec}.`, ok: true, ms: 0 });
+          sende({ denken: `Wechsle auf ${spec} — die Aufgabe ist schwer.` });
+        }
+      }
+      const rundenRoute = premium ?? route;
 
       // Ohne festen Deckel: das Budget kommt aus dem Modell-Client, damit die
       // Denk-Tokens der Reasoning-Modelle die Antwort nicht auffressen.
@@ -480,12 +496,12 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       const result = await callLukasModel({
       quelle: "chat",
         cacheKey: `lukas-${convId}`,
-        route,
+        route: rundenRoute,
         tools: angeboteneTools,
         messages: convo,
         onDelta,
       });
-      const genutzt = result.route ?? route;
+      const genutzt = result.route ?? rundenRoute;
       sende({ modell: `${genutzt.provider}:${genutzt.model}` });
 
       schleife.verbucht(result.usage);
@@ -632,6 +648,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       convo.push(...toolMessages);
       hinweise.push(...failedAttempts.record(result.toolCalls,
         toolMessages.map(message => istMisserfolg(String(message.content ?? "")))));
+      fehlrunden = toolMessages.length > 0 && toolMessages.every((m) => istMisserfolg(String((m as { content?: unknown }).content ?? ""))) ? fehlrunden + 1 : 0;
       if (result.toolCalls.some(call => call.name === "mcp_find_tool")) {
         const ids = new Set(result.toolCalls.filter(call => call.name === "mcp_find_tool").map(call => call.id));
         for (const message of toolMessages) if (message.role === "tool" && ids.has(message.tool_call_id)) {

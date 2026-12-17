@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Seite, Karte, Fehler } from "@/components/seite";
 import { ErinnerungsImport } from "@/components/erinnerungs-import";
 import { Modellwahl } from "@/components/modellwahl";
+import { HerzschlagEinstellung, PremiumSchalter } from "@/components/betrieb-einstellungen";
 import { useEinrichtung } from "@/components/einrichtungs-gate";
 import { api, ladeExportHerunter, type Profil } from "@/lib/lukas-api";
 import "./einrichtung.css";
@@ -114,6 +115,11 @@ export default function Einstellungen() {
 
         <Karte>
           <Modellwahl />
+          <PremiumSchalter />
+        </Karte>
+
+        <Karte>
+          <HerzschlagEinstellung />
         </Karte>
 
         <Karte>

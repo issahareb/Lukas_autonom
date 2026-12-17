@@ -236,6 +236,31 @@ paths:
         "200": { description: 'Gespeicherte Wahl und gültige Plätze' }
         "400": { description: 'Ungültige Angabe oder Anbieter nicht verbunden' }
         "401": { description: 'Anmeldung erforderlich' }
+  /lukas/betrieb:
+    get:
+      operationId: getLukasBetrieb
+      tags: [lukas]
+      summary: Herzschlag, Ruhetakt und Premium-Eskalation (Einstellung, was gilt, nächster Herzschlag, Premium-Kandidaten)
+      security:
+        - LukasBearer: []
+      responses:
+        "200": { description: 'betrieb { herzschlagMin, ruhetaktMin, premiumErlaubt }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, naechsterHerzschlag, letzterLauf' }
+        "401": { description: 'Anmeldung erforderlich' }
+    put:
+      operationId: updateLukasBetrieb
+      tags: [lukas]
+      summary: Betriebseinstellungen speichern (herzschlagMin 0 = aus, 10–1440; ruhetaktMin 0 = nur bei Anlass; premiumErlaubt)
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'herzschlagMin?, ruhetaktMin?, premiumErlaubt?' }
+      responses:
+        "200": { description: 'Gespeicherte Einstellung wie GET' }
+        "400": { description: 'Ungültige Angabe' }
+        "401": { description: 'Anmeldung erforderlich' }
   /lukas/firmenwissen:
     get:
       operationId: listFirmenwissen
