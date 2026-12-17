@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
 import { agentenRunden } from "../../../../lib/lukas-core/src/agent/runden";
-import { FailedAttempts, runToolBatch, validateToolCall } from "./tool-batch";
+import { runTeamBatch as runToolBatch } from "./team-batch";
+import { FailedAttempts, validateToolCall } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
 import { pruefeEndantwort, type WerkzeugAusgang } from "./erfolgsbeleg";
 import { istMisserfolg } from "./werkzeug-ergebnis";

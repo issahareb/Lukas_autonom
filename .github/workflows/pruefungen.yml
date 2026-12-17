@@ -105,7 +105,9 @@ jobs:
       - name: Untrusted sources, approval scopes and restart isolation
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
-        run: node artifacts/api-server/scripts/check-source-marks.mjs
+        run: |
+          node artifacts/api-server/scripts/check-source-marks.mjs
+          node artifacts/api-server/scripts/check-team-budget.mjs
 
       - name: Verbrauchsfallstudie (echte PostgreSQL-Persistenz)
         env:

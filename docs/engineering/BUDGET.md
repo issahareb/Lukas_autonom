@@ -23,3 +23,28 @@ PAW_PG_BIN verweist auf das lokale PostgreSQL-Binärverzeichnis. Der Test erzeug
 - [spend.sql](../../lib/lukas-core/spend.sql) ist ein separates, unbefülltes Schema. Keine automatische Änderung vorhandener Instanzen. Konto und Routen kommen ausschließlich aus vertrauenswürdiger Administration. Für den Betrieb getrennte Datenbankrollen und Beschränkung der Schreibrechte prüfen.
 - Der Test belegt eine Obergrenze für Reservierungen. Die tatsächliche Rechnung bleibt nur dann darunter, wenn die hinterlegte Obergrenze den gesamten teuersten zulässigen Request einschließlich Eingabe, Ausgabe, Reasoning, Cache, Zuschlägen und Anbieterwiederholungen abdeckt. Vor Freigabe Anbietergrenzen und Tarife prüfen und Höchstbeträge unabhängig absichern. Eine Schätzung durchschnittlicher Tokens genügt nicht.
 - Ein Konto umfasst nur Prozesse mit derselben Konfiguration und Datenbank. Die Implementierung trennt keine Kunden innerhalb eines gemeinsam genutzten Kontos. Direkte SDK-Aufrufe außerhalb von callLukasModel, externe Bewertungssoftware, Servermiete und sonstige Dienste sind nicht erfasst. Der offizielle Richter bleibt gesperrt.
+
+## Optional team reservations
+
+The chat and server turn dispatchers can reserve all explicit `ask_subagent`
+calls in one model round before the first tool runs. Deploy `lib/lukas-core/spend.sql`
+and `lib/lukas-core/delegation-budget.sql` on a dedicated instance. Provide an
+active `LUKAS_SPEND_ACCOUNT` with verified maximum request charges for its permitted
+routes. Set `LUKAS_SUBAGENT_RESERVE_MICROUSD` to an integer allowance for each
+delegation, including its full sequence of attempts. An invalid configuration
+stops that batch. Leaving it unset keeps the existing serial execution.
+
+The account is locked for the total reservation in one atomic statement.
+Each helper has its own cap. The shared model client consumes the configured
+maximum before each call. Finishing the batch returns only the amount not
+used for attempts. After a crash an operator must reconcile holds and actual
+provider charges before releasing any funds. Neither model answers nor callers
+can refund a failed inference.
+
+Groups are limited to three concurrent built-in readers per batch. Classification
+uses the entire allowed tool set. A shell, a database-defined agent, an
+unrecognised role or a write is a barrier. This is not a distributed queue.
+Keep separate machines or isolated containers for shell jobs from different
+requests. The limits do not cover direct third-party API usage, external
+infrastructure, dynamically created future plans or several tenants sharing
+one account. Run the new PostgreSQL CI checks on a private test server.

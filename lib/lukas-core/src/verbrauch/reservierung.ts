@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { ModelRoute } from "../modell/model-router";
+import { debitDelegationHold } from "./delegation-budget";
 
 /**
  * Optional operator-provisioned spending envelope shared across processes.
@@ -8,6 +9,7 @@ import type { ModelRoute } from "../modell/model-router";
  * failures. Never trust a model, response or caller to refund this money.
  */
 export async function reserveModelAttempt(route: ModelRoute, maxOutput: number): Promise<void> {
+  if (await debitDelegationHold(route, maxOutput)) return;
   const account = process.env.LUKAS_SPEND_ACCOUNT;
   if (account === undefined) return;
   if (!/^[a-zA-Z0-9_-]{1,80}$/.test(account) || !Number.isSafeInteger(maxOutput) || maxOutput < 1)
