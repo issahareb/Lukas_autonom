@@ -48,7 +48,7 @@ try {
   }
   const stub = join(dir, "services.mjs");
   // Betriebseinstellungen (betrieb.ts) sind reine Werte ohne Seiteneffekt: Herzschlag lesen startet nichts.
-  const special = new Set(["logger", "moltbookEnabled", "LUKAS_SOUL", "DEFAULT_STATUS", "herzschlag", "ruhetakt", "beiTaktAenderung"]);
+  const special = new Set(["logger", "moltbookEnabled", "LUKAS_SOUL", "DEFAULT_STATUS", "herzschlag", "ruhetakt", "beiTaktAenderung", "meldeHerzschlagQuelle"]);
   writeFileSync(stub, [
     'function forbidden(name) { globalThis.__backgroundPauseTest.calls.push(name); throw new Error("Unexpected background service: " + name); }',
     'function blocked(name) { return new Proxy(function() { return forbidden(name); }, { get(_target, property) { return forbidden(name + "." + String(property)); } }); }',
@@ -59,6 +59,7 @@ try {
     'export const herzschlag = () => ({ minuten: 270, quelle: "dashboard" });',
     'export const ruhetakt = () => ({ minuten: 270, quelle: "dashboard" });',
     'export const beiTaktAenderung = () => () => {};',
+    'export const meldeHerzschlagQuelle = () => {};',
     ...[...names].filter(name => !special.has(name)).map(name => 'export const ' + name + ' = blocked(' + JSON.stringify(name) + ');'),
   ].join("\n"));
   const out = join(dir, "workers.mjs");

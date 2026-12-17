@@ -116,9 +116,7 @@ router.post("/lukas/ki/openrouter/code", async (req, res) => {
 
 router.get("/lukas/betrieb", async (_req, res) => {
   res.set("Cache-Control", "no-store");
-  const { herzschlagStand } = await import("../lib/autonomy");
-  const stand = herzschlagStand();
-  res.json(betriebUebersicht({ naechsterHerzschlag: stand.naechster, letzterLauf: stand.letzter }));
+  res.json(betriebUebersicht());
 });
 
 router.put("/lukas/betrieb", async (req, res) => {
@@ -133,9 +131,7 @@ router.put("/lukas/betrieb", async (req, res) => {
       if (k in roh && !(typeof roh[k] === "number" && Number.isFinite(roh[k]) && roh[k] >= 0)) throw new Error(`${k} muss eine Zahl ab 0 sein`);
     }
     await speichereBetrieb(roh);
-    const { herzschlagStand } = await import("../lib/autonomy");
-    const stand = herzschlagStand();
-    res.json(betriebUebersicht({ naechsterHerzschlag: stand.naechster, letzterLauf: stand.letzter }));
+    res.json(betriebUebersicht());
   } catch (err) { fehler(res, err); }
 });
 

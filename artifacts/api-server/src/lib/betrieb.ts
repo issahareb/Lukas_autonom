@@ -93,12 +93,24 @@ export function ruhetakt(): { minuten: number; quelle: "variable" | "dashboard" 
 }
 
 /** Fuer das Dashboard: Einstellung, was gilt, und welches Premium-Modell es waere. */
-export function betriebUebersicht(zusatz: { naechsterHerzschlag?: string | null; letzterLauf?: string | null } = {}) {
+/*
+ * Wann schlaegt das Herz als naechstes? Das weiss nur autonomy.ts — die Route
+ * soll es aber nicht importieren (das zoege Gehirn, Werkzeuge und Telefon in
+ * jedes Buendel der Einrichtungs-API). Deshalb meldet autonomy.ts hier eine
+ * Abfragefunktion an.
+ */
+type HerzschlagStand = { naechster: string | null; letzter: string | null };
+let standQuelle: () => HerzschlagStand = () => ({ naechster: null, letzter: null });
+export function meldeHerzschlagQuelle(f: () => HerzschlagStand): void { standQuelle = f; }
+
+export function betriebUebersicht() {
+  const stand = standQuelle();
   return {
     betrieb: aktuell,
     herzschlag: herzschlag(),
     ruhetakt: ruhetakt(),
     premiumKandidaten: premiumKandidatenJetzt(),
-    ...zusatz,
+    naechsterHerzschlag: stand.naechster,
+    letzterLauf: stand.letzter,
   };
 }

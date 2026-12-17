@@ -13,7 +13,7 @@ import { budgetTor } from "./tagesbudget";
 import { kennzahlenHinweis, meldeAuffaelligkeiten } from "./kennzahlen";
 import { abgerisseneLaeufeAbschliessen, unterbrechungsHinweis, notiereSchritt, wartezeitBisAbrissPruefbar } from "./lauf-wiederaufnahme";
 import { zielBilanzen, bilanzZeile } from "./ziel-bilanz";
-import { herzschlag, beiTaktAenderung } from "./betrieb";
+import { herzschlag, beiTaktAenderung, meldeHerzschlagQuelle } from "./betrieb";
 
 /*
  * Lukas arbeitet an Betreibers Zielen.
@@ -359,6 +359,7 @@ function planeHerzschlag(lauf: () => void, abJetztMs?: number): void {
   }, ms);
   timer.unref?.();
 }
+meldeHerzschlagQuelle(herzschlagStand);
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
 let nachpruefTimer: ReturnType<typeof setTimeout> | null = null;
 
