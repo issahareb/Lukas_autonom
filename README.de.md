@@ -168,6 +168,38 @@ zeitlich begrenzte Schlüssel für Geschäftsführung und Mitarbeiter. Details:
 
 ## Betrieb
 
+**Eine Zeile, beliebiger Linux-Server** (installiert Docker bei Bedarf, erzeugt
+alle Geheimnisse, startet Lukas mit eigener Postgres):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh | bash
+# mit eigener Domain + automatischem HTTPS:
+curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh | LUKAS_DOMAIN=lukas.example.com bash
+```
+
+Am Ende steht die Dashboard-Adresse da, bei der Erstinstallation auch der
+Login-Token. Der Einrichtungs-Assistent fragt dann nach dem KI-Anbieter —
+Schlüssel werden verschlüsselt gespeichert, Modelle im Dashboard gewählt.
+
+Updates sind fest und umkehrbar: Erneut ausführen löst den Branch auf einen
+Commit auf, lädt genau dieses Image (`:sha-<commit>`) und hält seine Prüfsumme
+fest; ist `cosign` installiert, wird auch die Signatur geprüft. Vor dem Update
+werden Datenbank und Datenordner nach `./sicherungen` gesichert (die letzten 5
+bleiben). `LUKAS_ZURUECK=1 bash install.sh` geht auf die vorherige Version samt
+Datenbankstand zurück. Eigene Einstellungen gehören in `lukas.env`, die kein
+Update anfasst.
+
+**Docker Compose** (dasselbe von Hand): `docker compose up -d` im Checkout.
+Nötig ist nur `DATABASE_URL` (setzt Compose). Fehlen `LUKAS_API_TOKEN` oder
+`LUKAS_TRESOR_SCHLUESSEL` und zeigt `LUKAS_DATEN_DIR` auf ein dauerhaftes Volume
+(im Image `/daten`), erzeugt Lukas sie beim ersten Start in
+`/daten/geheimnisse.json` — Token lesen mit
+`docker compose exec lukas cat /daten/geheimnisse.json`. Ohne dauerhaften Ordner
+wird nichts erzeugt: ein Tresorschlüssel in einem Wegwerf-Container nähme beim
+nächsten Deploy jeden gespeicherten KI-Schlüssel mit.
+
+**Aus dem Quellcode:**
+
 ```bash
 npm ci
 cp .env.example .env      # ausfüllen — jede Variable ist dort erklärt
@@ -193,8 +225,10 @@ aus `lib/db/migrations`). Schlägt es fehl, startet der Server **nicht** — ein
 Server auf einem Schema, das er nicht kennt, scheitert sonst später und an
 unklarer Stelle.
 
-**Mindestens nötig:** `DATABASE_URL`, `AI_INTEGRATIONS_OPENAI_API_KEY`,
-`LUKAS_API_TOKEN`, `PORT`. Ohne den Token bleibt die private API **geschlossen**
+**Mindestens nötig:** `DATABASE_URL`, `PORT`, dazu `LUKAS_API_TOKEN` und
+`LUKAS_TRESOR_SCHLUESSEL` (selbst setzen oder über `LUKAS_DATEN_DIR` erzeugen
+lassen). KI-Anbieter werden im Dashboard verbunden; ein Anbieter-Key in der
+Umgebung (z. B. `OPENAI_API_KEY`) ist optional. Ohne den Token bleibt die private API **geschlossen**
 (503), außer bei ausdrücklichem `NODE_ENV=development`.
 
 **Schalter für den Hintergrundbetrieb:**

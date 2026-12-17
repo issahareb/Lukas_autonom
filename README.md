@@ -167,6 +167,37 @@ time-limited keys for management and employees. Details:
 
 ## Running it
 
+**One line, any Linux server** (installs Docker if missing, generates all
+secrets, starts Lukas with its own Postgres):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh | bash
+# with your own domain + automatic HTTPS:
+curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh | LUKAS_DOMAIN=lukas.example.com bash
+```
+
+It prints the dashboard URL and, on first install only, the login token. The
+setup wizard then asks for an AI provider — keys are stored encrypted, models are
+picked in the dashboard.
+
+Updates are pinned and reversible: running the installer again resolves the
+branch to one commit, pulls exactly that image (`:sha-<commit>`) and records its
+digest; with `cosign` installed it also verifies the image signature. Before
+updating it backs up the database and the data folder to `./sicherungen` (last 5
+kept). `LUKAS_ZURUECK=1 bash install.sh` returns to the previous version and its
+database state. Your own settings go into `lukas.env`, which updates never touch.
+
+**Docker Compose** (same thing by hand): `docker compose up -d` in a checkout.
+Only `DATABASE_URL` is required (compose sets it). If `LUKAS_API_TOKEN` or
+`LUKAS_TRESOR_SCHLUESSEL` are missing and `LUKAS_DATEN_DIR` points to a
+persistent volume (the image uses `/daten`), Lukas generates them on first start
+and keeps them in `/daten/geheimnisse.json` — read the token with
+`docker compose exec lukas cat /daten/geheimnisse.json`. Without a persistent
+directory nothing is generated: a vault key in a throwaway container would take
+every stored AI key with it on the next deploy.
+
+**From source:**
+
 ```bash
 npm ci
 cp .env.example .env      # fill in — every variable is explained there
@@ -191,8 +222,10 @@ runs `db:deploy` (versioned migrations from `lib/db/migrations`) before
 starting. If that fails, the server does **not** start — a server on a schema it
 does not know fails later and somewhere unclear.
 
-**Minimum required:** `DATABASE_URL`, `AI_INTEGRATIONS_OPENAI_API_KEY`,
-`LUKAS_API_TOKEN`, `PORT`. Without the token the private API stays **closed**
+**Minimum required:** `DATABASE_URL`, `PORT`, plus `LUKAS_API_TOKEN` and
+`LUKAS_TRESOR_SCHLUESSEL` (set them, or let Lukas generate them via
+`LUKAS_DATEN_DIR`). AI providers are connected in the dashboard; a provider key
+in the environment (e.g. `OPENAI_API_KEY`) is optional. Without the token the private API stays **closed**
 (503), unless `NODE_ENV=development` is set explicitly.
 
 **Background switches:**
