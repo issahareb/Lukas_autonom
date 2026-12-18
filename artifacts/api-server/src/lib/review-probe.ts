@@ -8,13 +8,15 @@ import {
   remember,
 } from "./supervision";
 import { randomInt, randomUUID } from "node:crypto";
+import { REVIEW_MARKER } from "./review-receipt";
 import { pool } from "@workspace/db";
 import { callLukasModel } from "./ai/model-client";
 import assert from "node:assert/strict";
 
 // Synthetic gate. No customer data, history, contacts or action tools.
-export async function reviewProbe() {
-  const marker = "intelligence-2-qa-1";
+export async function reviewProbe(options: { allowPaid?: boolean } = {}) {
+  if (options.allowPaid !== true) throw new Error("Manual model checks require explicit consent");
+  const marker = REVIEW_MARKER;
   const client = await pool.connect();
   try {
     await client.query(
