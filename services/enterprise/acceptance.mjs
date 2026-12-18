@@ -7,6 +7,8 @@ import {spawn} from "node:child_process";
 import crypto from "node:crypto";
 import pg from "pg";
 import {executeSource} from "./sources.mjs";
+if (process.argv.length !== 3 || process.argv[2] !== "--allow-paid")
+  throw Error("Live acceptance requires --allow-paid and a disposable database");
 const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:10000,max:2});
 const q=(sql,args=[])=>pool.query(sql,args);
 const marker=process.env.RAILWAY_GIT_COMMIT_SHA||"acceptance-v1";

@@ -36,11 +36,16 @@ let models = [
   .map((x) => x.trim())
   .filter((x) => /^(openai|anthropic|google|local):[a-zA-Z0-9._:/-]+$/.test(x))
   .slice(0, 12);
-if (process.env.ENTERPRISE_MODEL_CHECK) {
+const checkMarker = process.env.ENTERPRISE_MODEL_CHECK?.trim();
+if (checkMarker) {
+  // Existing manual results still apply. Reading them must never start a probe.
+  await pool.query(
+    "CREATE TABLE IF NOT EXISTS enterprise_model_checks(marker text, model text, ok boolean, checked_at timestamptz DEFAULT now(), PRIMARY KEY(marker,model))",
+  );
   const failed = (
     await pool.query(
       "SELECT model FROM enterprise_model_checks WHERE marker=$1 AND NOT ok",
-      [process.env.ENTERPRISE_MODEL_CHECK],
+      [checkMarker],
     )
   ).rows.map((r) => r.model);
   models = models.filter((m) => !failed.includes(m));

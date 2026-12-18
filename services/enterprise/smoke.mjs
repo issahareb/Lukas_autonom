@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-// Startup verification uses no customer documents, identities or chat history.
+// Manual verification uses no customer documents, identities or chat history.
 // Probe each explicitly requested model at most once per check identifier.
 import pg from "pg";
 import { enterpriseTurn } from "./dist/enterprise-runtime.mjs";
-const marker = process.env.ENTERPRISE_MODEL_CHECK;
+if (process.argv.length !== 3 || process.argv[2] !== "--allow-paid")
+  throw Error("Manual model checks require --allow-paid");
+const marker = process.env.ENTERPRISE_MODEL_CHECK?.trim();
+if (!marker) throw Error("Set ENTERPRISE_MODEL_CHECK for this manual check");
 if (marker) {
   if (
     process.env.ENTERPRISE_ISOLATED_DB !== "true" ||
