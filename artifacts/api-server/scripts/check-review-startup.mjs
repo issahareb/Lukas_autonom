@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Only synthetic evidence. Neither an actual database nor a provider is used.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 const startup = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
@@ -10,9 +12,21 @@ assert.match(startup, /await requireReviewReceipt\(\);\s*await initReviews\(\);/
 assert.match(startup, /catch\([^)]*\)\s*\{[^}]*[\s\S]{0,300}?sperreSelbststart\(grund\)/);
 assert.doesNotMatch(startup, /review-probe|reviewProbe\(|manual-review/);
 
+// The coverage preloader saves each bundle before cleanup. c8 requires
+// file URLs to map its inline source maps back to the TypeScript modules.
+async function load(options) {
+  const dir = mkdtempSync(join(process.cwd(), ".review-startup-check-"));
+  try {
+    const outfile = join(dir, "check.mjs");
+    await build({ ...options, outfile });
+    return await import(pathToFileURL(outfile).href);
+  } finally {
+    rmSync(dir, {recursive:true, force:true});
+  }
+}
 const deps=[];
-const guard = await build({
-  entryPoints:["src/lib/review-receipt.ts"], write:false, bundle:true,
+const {requireReviewReceipt} = await load({
+  entryPoints:["src/lib/review-receipt.ts"],  bundle:true,
   platform:"node", format:"esm",
   plugins:[{name:"only-receipt",setup(b){
     b.onResolve({filter:/.*/}, args=>{
@@ -27,8 +41,6 @@ const guard = await build({
   }}],
 });
 assert.deepEqual(deps,["@workspace/db"]);
-const load = result => import("data:text/javascript;base64,"+Buffer.from(result.outputFiles[0].contents).toString("base64"));
-const {requireReviewReceipt} = await load(guard);
 const queries=[];
 try {
   for (const result of [1,0,null,2,"42P01","timeout"]) {
@@ -46,8 +58,8 @@ for (const [sql,params] of queries) {
   assert.match(sql,/^SELECT 1 FROM lukas_review_checks WHERE marker=\$1 AND passed_at IS NOT NULL$/);
   assert.deepEqual(params,["intelligence-2-qa-1"]);
 }
-const manual = await build({
-  entryPoints:["src/lib/review-probe.ts"],write:false,bundle:true,platform:"node",format:"esm",
+const {reviewProbe} = await load({
+  entryPoints:["src/lib/review-probe.ts"],bundle:true,platform:"node",format:"esm",
   plugins:[{name:"no-live-dependencies",setup(b){
     b.onResolve({filter:/^(@workspace\/db|\.\/supervision|\.\/ai\/model-client)$/},()=>({path:"stub",namespace:"local"}));
     b.onLoad({filter:/.*/,namespace:"local"},()=>({contents:
@@ -55,7 +67,6 @@ const manual = await build({
     }));
   }}],
 });
-const { reviewProbe }=await load(manual);
 for(const options of [undefined,{}, {allowPaid:false}, {allowPaid:"true"}]){
   await assert.rejects(reviewProbe(options),/explicit consent/);
 }
