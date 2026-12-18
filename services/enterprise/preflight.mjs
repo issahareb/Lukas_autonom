@@ -10,8 +10,10 @@ import assert from "node:assert/strict";
 export async function preflight(q, models) {
   const rev = process.env.RAILWAY_DEPLOYMENT_ID;
   if (!rev || process.env.ENTERPRISE_QA_CHILD === "true") return;
+  // Keep the offline record distinct from historic live release approvals.
+  const revision = "offline-v1:" + rev;
   if (
-    (await q("SELECT 1 FROM enterprise_releases WHERE revision=$1", [rev]))
+    (await q("SELECT 1 FROM enterprise_releases WHERE revision=$1", [revision]))
       .rowCount
   )
     return;
@@ -32,13 +34,13 @@ export async function preflight(q, models) {
       ENTERPRISE_QA_CHILD: "true",
       ENTERPRISE_QA_SCHEMA: ns,
       ENTERPRISE_ALLOWED_MODELS: models.join(","),
-      AI_INTEGRATIONS_OPENAI_API_KEY:
-        process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
-      AI_INTEGRATIONS_OPENAI_BASE_URL:
-        process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
+      // Fixed endpoint and dummy key, even when the parent has live credentials.
+      AI_INTEGRATIONS_OPENAI_API_KEY: "fixture",
+      AI_INTEGRATIONS_OPENAI_BASE_URL: "http://127.0.0.1:1/v1",
     };
     child = fork(new URL("./server.mjs", import.meta.url), [], {
       env,
+      execArgv: ["--import", new URL("./startup-fixture.mjs", import.meta.url).href],
       stdio: ["ignore", "ignore", "ignore", "ipc"],
     });
     const api = async (path, p) => {
@@ -65,6 +67,10 @@ export async function preflight(q, models) {
         break;
       await wait(125);
     }
+    const health = await fetch("http://127.0.0.1:18429/health", {
+      redirect: "error", signal: AbortSignal.timeout(5000),
+    });
+    assert(health.ok && (await health.json()).ok, "Candidate DB unavailable");
     const state = await api("state");
     assert(
       state.user.role === "owner" && !state.docs.length && !state.runs.length,
@@ -73,7 +79,7 @@ export async function preflight(q, models) {
     const check = (r, m, re) => {
       if (r.model !== m || !re.test(r.answer))
         throw Error("Candidate answer check failed for " + m);
-      console.log("Enterprise inference PASS", m);
+      console.log("Enterprise offline route PASS", m);
     };
     await api("flows", {
       action: "save",
@@ -101,20 +107,20 @@ export async function preflight(q, models) {
     }
     assert.equal(flow.state, "approved");
     assert.equal(flow.reviewer, "openai:" + sol);
-    console.log("Enterprise independent review PASS", flow.reviewer);
+    console.log("Enterprise offline review path PASS", flow.reviewer);
     assert(flow.replies?.[0]?.toolCalls > 0, "Knowledge retrieval required");
     check(flow.replies[0], luna, new RegExp(code));
     check(flow.replies[1], terra, new RegExp(code));
-    console.log("Enterprise workflow PASS");
+    console.log("Enterprise offline workflow PASS");
     const diag = await api("diagnose", {
       query:
         "Ursachen prüfen. Ist PostgreSQL laut Systemstatus verbunden? Nenne die Datenbank und den Status auf Deutsch.",
     });
     check(diag, sol, /verbunden|erreichbar|online|aktiv|verbindung besteht/i);
-    console.log("Enterprise diagnosis PASS");
+    console.log("Enterprise offline diagnosis PASS");
     await q(
       "INSERT INTO enterprise_releases(revision) VALUES($1) ON CONFLICT DO NOTHING",
-      [rev],
+      [revision],
     );
   } finally {
     if (child && child.exitCode === null && !child.signalCode) {

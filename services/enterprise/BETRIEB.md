@@ -6,7 +6,9 @@ Im Workflow-Builder zwei bis vier Agenten hinzufügen, sortieren und den Ablauf 
 
 ## Freigabe und Rückkehr
 
-Ein Push auf den für den Enterprise-Dienst eingestellten Branch startet den Build. Vor der Umschaltung bearbeitet eine lokale Kopie im neuen Container eine getrennte Testakte mit Luna und Terra. Sol prüft den Datenbankstatus. Das temporäre Datenbankschema wird anschließend entfernt. Bei Fehlern bleibt der neue Container ohne öffentlichen Listener. Die bestehende Version bis zum erfolgreichen Healthcheck weiterbetreiben. Diagnoselogs auf Enterprise workflow PASS und Enterprise diagnosis PASS prüfen. Die Tests verursachen Modellkosten pro Deployment.
+Bei einem Railway-Deployment prüft der neue Container vor der Umschaltung den Datenbankzugriff und bearbeitet eine synthetische Testakte in einem eigenen, temporären Datenbankschema. Der isolierte Prüfprozess erhält einen Testschlüssel. Er beantwortet Modellanfragen lokal und verwirft unerwartete Netzwerkziele. Die Protokolle enthalten `Enterprise offline workflow PASS` und `Enterprise offline diagnosis PASS`. Die Tabelle `enterprise_releases` kennzeichnet diese Prüfungen mit `offline-v1:`. Sie bestätigen die interne Verarbeitung. Die Erreichbarkeit und Qualität der echten Modelle bleiben ungeprüft.
+
+Bei einem Fehler bleibt der öffentliche Listener geschlossen. Die bestehende Version bis zum erfolgreichen Healthcheck weiterbetreiben. Automatische Neustarts führen keine kostenpflichtigen Modelltests aus. Reguläre Benutzeraufträge und die bewusste Freigabe neuer Modelle im Cockpit können weiterhin Modellkosten verursachen. Die tägliche Abfrage der Modellkataloge ruft nur Metadaten ab. [Manuelle Prüfungen](README.md#betrieb-und-prüfung)
 
 Zum Neustart im Cockpit als Geschäftsführung die Runtime auswählen und innerhalb einer Minute bestätigen. Der Supervisor startet den Anwendungsprozess neu. Datenbank und Hosting bleiben in Betrieb.
 

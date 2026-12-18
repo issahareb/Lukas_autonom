@@ -73,9 +73,13 @@ Der interne MCP-Server über InMemoryTransport durchsucht ausschließlich freige
 
 ### Betrieb und Prüfung
 
-ENTERPRISE_ADDITIONAL_MODELS ergänzt die vorhandene Modellliste. Die drei freigegebenen GPT-4.1-Varianten können mit einer neuen, eindeutigen ENTERPRISE_MODEL_CHECK-Kennung je einmal mit einem kurzen Testauftrag geprüft werden. Der Docker-Start ruft smoke.mjs nach den Migrationen auf. Fehlgeschlagene Prüfungen sperren dieses Modell für diese Kennung. Für einen erneuten Test eine neue Kennung vergeben. Keine Benutzer- oder Dokumentänderungen durch den Modelltest. Bestehende Owner-Zugänge behalten ihr Ablaufdatum bis zum Schlüsselwechsel.
+Der Docker-Start führt Migrationen und den Supervisor aus. Die automatische Railway-Prüfung arbeitet mit isolierten, lokalen Testantworten. Sie erhält keine Anbieterschlüssel. Sie prüft HTTP, Datenbank, Dokumentensuche, Workflow und Prüfschritte. [Betrieb und Grenzen](BETRIEB.md#freigabe-und-rückkehr)
 
-Für den Integrationstest aus dem Repository-Stamm: npm ci, node services/enterprise/build.mjs, npm run db:deploy und node services/enterprise/regression.mjs. Nur mit einer leeren, separaten PostgreSQL-Testdatenbank auf 127.0.0.1. Der Test verwendet lokale Testantworten und synthetische Slack-Signaturen. Kein produktiver Slack- oder Postfachtest. acceptance.mjs nur für eine getrennte leere Abnahmedatenbank mit Modellzugang verwenden.
+`ENTERPRISE_ADDITIONAL_MODELS` ergänzt die Modellliste. `ENTERPRISE_MODEL_CHECK` bezeichnet einen Satz gespeicherter Prüfergebnisse. Beim Start bleiben Modelle mit fehlgeschlagener Prüfung für diese Kennung gesperrt. Die Kennung allein startet keinen Test.
+
+**Nur manuell und kostenpflichtig** lassen sich die konfigurierten, unterstützten OpenAI-Modelle mit `node services/enterprise/smoke.mjs --allow-paid` prüfen. Dafür eine eindeutige `ENTERPRISE_MODEL_CHECK`-Kennung setzen. Der Test reserviert jede Kombination aus Kennung und Modell einmal. Für eine erneute Prüfung eine neue Kennung verwenden. Die getrennte Live-Abnahme mit `node services/enterprise/acceptance.mjs --allow-paid` benötigt eine leere Abnahmedatenbank und Modellzugang. Keinen dieser Befehle in den automatischen Start aufnehmen.
+
+Für den Integrationstest aus dem Repository-Stamm eine leere, separate PostgreSQL-Testdatenbank auf 127.0.0.1 verwenden. Nacheinander `npm ci`, `node services/enterprise/build.mjs`, `npm run db:deploy` und `node services/enterprise/regression.mjs` ausführen. Die Tests verwenden lokale Testantworten und synthetische Slack-Signaturen. Sie prüfen auch, dass Start und Neustart keine Modellanfragen an den konfigurierten Anbieter senden.
 
 ### Zeitlich begrenzte Demo
 Unter Team lässt sich ein 48-Stunden-Zugang anlegen. Nur der erste erfolgreiche authentifizierte Abruf von GET /api/state startet die Frist. Vorher sind Agenten und Slack gesperrt. Abmelden, erneutes Anmelden, Sperren, Entsperren und Serverneustart verlängern den Zeitraum nicht. Die Frist beendet den Zugriff und ist keine automatische Datenlöschung.

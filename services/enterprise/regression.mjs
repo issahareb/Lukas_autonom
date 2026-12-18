@@ -3,7 +3,7 @@
 // Integration fixture. Only a disposable, loopback Postgres database is permitted.
 import "./review-evidence.test.mjs";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import http from "node:http";
 import pg from "pg";
@@ -12,6 +12,18 @@ import { readFileSync } from "node:fs";
 import { parseSkill } from "./workspace.mjs";
 const url = process.env.DATABASE_URL;
 assert.equal(new URL(url).hostname, "127.0.0.1");
+for (const script of ["smoke.mjs", "acceptance.mjs"]) {
+  const attempt = spawnSync(process.execPath, ["services/enterprise/" + script], {
+    env: { PATH: process.env.PATH, ENTERPRISE_MODEL_CHECK: "legacy-marker" },
+    encoding: "utf8", timeout: 10000,
+  });
+  assert.equal(attempt.status, 1);
+  assert.match(attempt.stderr, /require[s]? --allow-paid/);
+}
+assert.doesNotMatch(
+  readFileSync(new URL("./Dockerfile", import.meta.url), "utf8"),
+  /--allow-paid|smoke\.mjs|acceptance\.mjs/,
+);
 const pool = new pg.Pool({ connectionString: url });
 const q = (sql, args) => pool.query(sql, args);
 const ns = "qa_" + crypto.randomBytes(6).toString("hex");
@@ -156,6 +168,7 @@ try {
         PATH: process.env.PATH,
         PORT: "18087",
         RAILWAY_DEPLOYMENT_ID: ns,
+        ENTERPRISE_MODEL_CHECK: "legacy-marker",
         ENTERPRISE_BIND_HOST: "127.0.0.1",
         DATABASE_URL: db.href,
         ENTERPRISE_ISOLATED_DB: "true",
@@ -181,6 +194,13 @@ try {
     } catch {}
     await new Promise((r) => setTimeout(r, 150));
   }
+  assert.equal((await fetch(base + "/health")).status, 200);
+  assert.equal(payloads.length, 0, "Startup contacted the configured model endpoint");
+  assert.equal((await q(
+    `SELECT 1 FROM ${ns}.enterprise_releases WHERE revision=$1`,
+    ["offline-v1:" + ns],
+  )).rowCount, 1);
+  console.log("PASS isolated startup without configured model calls");
   if (process.env.ENTERPRISE_BROWSER_TEST === "1") {
     const { chromium } = await import("playwright");
     const browser = await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE_PATH});
@@ -798,11 +818,13 @@ try {
   const { nonce } = await post("restart", { preview: true });
   await post("restart", { nonce: "wrong" }, owner, 403);
   await post("restart", { nonce }, owner, 403);
+  const callsBeforeRestart = payloads.length;
   const approved = await post("restart", { preview: true });
   await post("restart", approved, owner, 202);
   await new Promise((r) => setTimeout(r, 1600));
   assert.equal((await state()).user.role, "owner");
   await post("restart", approved, owner, 403);
+  assert.equal(payloads.length, callsBeforeRestart, "Model called during restart");
   console.log("PASS runtime restart, retained owner and single-use approval");
 } finally {
   child?.kill();
