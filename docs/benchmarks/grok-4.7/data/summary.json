@@ -1,0 +1,272 @@
+{
+  "runs": {
+    "1": {
+      "direct": {
+        "calls": 300,
+        "input": 506022,
+        "output": 49669,
+        "reasoning": 44600,
+        "cached": 408192,
+        "ticks": 6977700000,
+        "correct": 99,
+        "contract": 100,
+        "passed": 99,
+        "ms": 519885,
+        "reads": 200,
+        "n": 100,
+        "usd": 0.69777,
+        "uncached_usd": 1.310058,
+        "cost_per_pass": 0.007048181818181818,
+        "uncached_per_pass": 0.01323290909090909,
+        "median_ms": 4577.0,
+        "p95_ms": 9405.0
+      },
+      "lukas": {
+        "calls": 100,
+        "input": 153268,
+        "output": 64540,
+        "reasoning": 62366,
+        "cached": 125184,
+        "ticks": 5060000000,
+        "correct": 99,
+        "contract": 100,
+        "passed": 99,
+        "ms": 573253,
+        "reads": 200,
+        "n": 100,
+        "usd": 0.506,
+        "uncached_usd": 0.693776,
+        "cost_per_pass": 0.005111111111111111,
+        "uncached_per_pass": 0.0070078383838383836,
+        "median_ms": 4127.0,
+        "p95_ms": 13023.8
+      },
+      "prepared": {
+        "calls": 100,
+        "input": 153268,
+        "output": 60089,
+        "reasoning": 57916,
+        "cached": 125440,
+        "ticks": 4789100000,
+        "correct": 97,
+        "contract": 100,
+        "passed": 97,
+        "ms": 532351,
+        "reads": 200,
+        "n": 100,
+        "usd": 0.47891,
+        "uncached_usd": 0.66707,
+        "cost_per_pass": 0.004937216494845361,
+        "uncached_per_pass": 0.0068770103092783514,
+        "median_ms": 4559.5,
+        "p95_ms": 10595.95
+      }
+    },
+    "2": {
+      "direct": {
+        "calls": 300,
+        "input": 506219,
+        "output": 50836,
+        "reasoning": 45777,
+        "cached": 418688,
+        "ticks": 6894220000,
+        "correct": 97,
+        "contract": 100,
+        "passed": 97,
+        "ms": 544720,
+        "reads": 200,
+        "n": 100,
+        "usd": 0.689422,
+        "uncached_usd": 1.317454,
+        "cost_per_pass": 0.007107443298969072,
+        "uncached_per_pass": 0.013581999999999999,
+        "median_ms": 4680.0,
+        "p95_ms": 8917.0
+      },
+      "lukas": {
+        "calls": 100,
+        "input": 153268,
+        "output": 63686,
+        "reasoning": 61514,
+        "cached": 130816,
+        "ticks": 4924280000,
+        "correct": 97,
+        "contract": 100,
+        "passed": 97,
+        "ms": 550779,
+        "reads": 200,
+        "n": 100,
+        "usd": 0.492428,
+        "uncached_usd": 0.688652,
+        "cost_per_pass": 0.005076577319587629,
+        "uncached_per_pass": 0.0070995051546391755,
+        "median_ms": 4438.0,
+        "p95_ms": 10528.8
+      },
+      "prepared": {
+        "calls": 100,
+        "input": 153268,
+        "output": 69994,
+        "reasoning": 67821,
+        "cached": 123264,
+        "ticks": 5416040000,
+        "correct": 98,
+        "contract": 100,
+        "passed": 98,
+        "ms": 617638,
+        "reads": 200,
+        "n": 100,
+        "usd": 0.541604,
+        "uncached_usd": 0.7265,
+        "cost_per_pass": 0.005526571428571428,
+        "uncached_per_pass": 0.007413265306122449,
+        "median_ms": 4429.5,
+        "p95_ms": 15091.55
+      }
+    }
+  },
+  "combined": {
+    "direct": {
+      "calls": 600,
+      "input": 1012241,
+      "output": 100505,
+      "reasoning": 90377,
+      "cached": 826880,
+      "ticks": 13871920000,
+      "correct": 196,
+      "contract": 200,
+      "passed": 196,
+      "ms": 1064605,
+      "reads": 400,
+      "n": 200,
+      "usd": 1.387192,
+      "uncached_usd": 2.627512,
+      "cost_per_pass": 0.007077510204081632,
+      "uncached_per_pass": 0.013405673469387754,
+      "median_ms": 4588.0,
+      "p95_ms": 9405.0
+    },
+    "lukas": {
+      "calls": 200,
+      "input": 306536,
+      "output": 128226,
+      "reasoning": 123880,
+      "cached": 256000,
+      "ticks": 9984280000,
+      "correct": 196,
+      "contract": 200,
+      "passed": 196,
+      "ms": 1124032,
+      "reads": 400,
+      "n": 200,
+      "usd": 0.998428,
+      "uncached_usd": 1.382428,
+      "cost_per_pass": 0.005094020408163265,
+      "uncached_per_pass": 0.007053204081632653,
+      "median_ms": 4304.0,
+      "p95_ms": 12114.65
+    },
+    "prepared": {
+      "calls": 200,
+      "input": 306536,
+      "output": 130083,
+      "reasoning": 125737,
+      "cached": 248704,
+      "ticks": 10205140000,
+      "correct": 195,
+      "contract": 200,
+      "passed": 195,
+      "ms": 1149989,
+      "reads": 400,
+      "n": 200,
+      "usd": 1.020514,
+      "uncached_usd": 1.39357,
+      "cost_per_pass": 0.005233405128205128,
+      "uncached_per_pass": 0.007146512820512821,
+      "median_ms": 4494.5,
+      "p95_ms": 13938.6
+    }
+  },
+  "contrasts": {
+    "direct": {
+      "both_correct": 194,
+      "both_failed": 2,
+      "lukas_only": 2,
+      "control_only": 2,
+      "quality_gap_pp": 0.0,
+      "saving_pct": 28.025248127151837,
+      "uncached_saving_pct": 47.38642487646108,
+      "time_saving_pct": -5.582070345339352,
+      "calls_saving_pct": 66.66666666666667,
+      "cluster_case": {
+        "gap_pp": [
+          -2.0,
+          2.0
+        ],
+        "saving_pct": [
+          23.596,
+          32.114
+        ]
+      },
+      "cluster_family": {
+        "gap_pp": [
+          0.0,
+          0.0
+        ],
+        "saving_pct": [
+          17.283,
+          37.26
+        ]
+      }
+    },
+    "prepared": {
+      "both_correct": 194,
+      "both_failed": 3,
+      "lukas_only": 2,
+      "control_only": 1,
+      "quality_gap_pp": 0.5,
+      "saving_pct": 2.663365755703828,
+      "uncached_saving_pct": 1.3056541172408065,
+      "time_saving_pct": 2.2571520249324073,
+      "calls_saving_pct": 0.0,
+      "cluster_case": {
+        "gap_pp": [
+          0.0,
+          1.5
+        ],
+        "saving_pct": [
+          -2.453,
+          7.394
+        ]
+      },
+      "cluster_family": {
+        "gap_pp": [
+          0.0,
+          1.5
+        ],
+        "saving_pct": [
+          -0.987,
+          5.623
+        ]
+      }
+    }
+  },
+  "repeatability": {
+    "direct": {
+      "both_pass": 97,
+      "both_fail": 1,
+      "changed": 2
+    },
+    "lukas": {
+      "both_pass": 97,
+      "both_fail": 1,
+      "changed": 2
+    },
+    "prepared": {
+      "both_pass": 96,
+      "both_fail": 1,
+      "changed": 3
+    }
+  },
+  "cumulative_usd": 3.757678
+}
