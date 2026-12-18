@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { apiMessage } from "@/lib/api-message";
 import { useSprache } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from 'react';
 const BASE = import.meta.env.BASE_URL.replace(/\/$/,'');
@@ -25,10 +26,10 @@ export default function VerbrauchFallstudie() {
     try {
       const params=new URLSearchParams(); if(von||bis){params.set('von',von);params.set('bis',bis);} if(vergleichVon||vergleichBis){params.set('vergleichVon',vergleichVon);params.set('vergleichBis',vergleichBis);}
       const r=await fetch(`${BASE}/api/lukas/verbrauch/fallstudie${params.size?'?'+params:''}`,{headers:headers()});
-      if(!r.ok) throw new Error(r.status===400?'Bitte gültigen Zeitraum von 1 bis 90 UTC-Tagen angeben.':'Fallstudie konnte nicht geladen werden.');
-      const b=await r.json(); if(!b.nachweis?.sha256||!Array.isArray(b.aktuell?.bereiche)) throw new Error('Unvollständige Antwort.');
+      if(!r.ok) throw new Error(r.status===400?t("Bitte gültigen Zeitraum von 1 bis 90 UTC-Tagen angeben."):t("Fallstudie konnte nicht geladen werden."));
+      const b=await r.json(); if(!b.nachweis?.sha256||!Array.isArray(b.aktuell?.bereiche)) throw new Error(t("Unvollständige Antwort."));
       setDaten(b);setFehler('');
-    } catch(e){setFehler(e instanceof Error?e.message:'Abruf fehlgeschlagen.');}
+    } catch(e){setFehler(e instanceof Error?apiMessage(e.message, t):t("Abruf fehlgeschlagen."));}
     finally{setBusy(false);}
   },[]);
   useEffect(()=>{void laden();},[laden]);
@@ -41,7 +42,7 @@ export default function VerbrauchFallstudie() {
       const b=await r.json();setDaten(b);setFehler('');
       const url=URL.createObjectURL(new Blob([JSON.stringify(b,null,2)],{type:'application/json'}));
       const a=document.createElement('a');a.href=url;a.download=`LUKAS-Fallstudie-${b.aktuell.zeitraum.von}-${b.aktuell.zeitraum.bis}.json`;a.click();URL.revokeObjectURL(url);
-    }catch{setFehler('Belegexport fehlgeschlagen.');}
+    }catch{setFehler(t("Belegexport fehlgeschlagen."));}
   };
   return <div className="card-soft rounded-3xl p-5 space-y-4" aria-label={t("Token-Fallstudie")}>
     <h3 className="font-semibold">{t("Wird Lukas effizienter?")}</h3>
@@ -68,7 +69,7 @@ export default function VerbrauchFallstudie() {
         {v.aenderungProzent!==null&&<p>{t("Beobachtete Änderung")} · {zahl(v.aenderungProzent)} %</p>}
         {v.gruende.map(g=><p key={g} className="text-xs text-muted-foreground">{t(g)}</p>)}
       </div>):<p className="text-sm">{t("Noch keine vergleichbaren Aufträge vorhanden.")}</p>}
-      <details><summary className="cursor-pointer text-sm">{t("Verbrauch nach Aufgabenart und Phase")}</summary><div className="overflow-x-auto mt-3"><table className="text-left text-xs w-full"><thead><tr>{['Kanal / Aufgabe','Modell / Phase','Aufrufe','Gemessene Tokens','Ohne Beleg'].map(h=><th className="p-2" key={h}>{t(h)}</th>)}</tr></thead><tbody>{daten.aktuell.bereiche.map((r,i)=><tr key={i} className="border-t"><td className="p-2">{r.kanal} · {r.aufgabenart}</td><td className="p-2">{r.model} · {r.phase}</td><td className="p-2">{zahl(r.aufrufe)}</td><td className="p-2">{r.aufrufe > r.ohneMesswert ? zahl(r.gesamt) : t("Nicht belegt")}</td><td className="p-2">{zahl(r.ohneMesswert)}</td></tr>)}</tbody></table></div></details>
+      <details><summary className="cursor-pointer text-sm">{t("Verbrauch nach Aufgabenart und Phase")}</summary><div className="overflow-x-auto mt-3"><table className="text-left text-xs w-full"><thead><tr>{[t("Kanal / Aufgabe"),t("Modell / Phase"),t("Aufrufe"),t("Gemessene Tokens"),t("Ohne Beleg")].map(h=><th className="p-2" key={h}>{t(h)}</th>)}</tr></thead><tbody>{daten.aktuell.bereiche.map((r,i)=><tr key={i} className="border-t"><td className="p-2">{r.kanal} · {r.aufgabenart}</td><td className="p-2">{r.model} · {r.phase}</td><td className="p-2">{zahl(r.aufrufe)}</td><td className="p-2">{r.aufrufe > r.ohneMesswert ? zahl(r.gesamt) : t("Nicht belegt")}</td><td className="p-2">{zahl(r.ohneMesswert)}</td></tr>)}</tbody></table></div></details>
       <details><summary className="cursor-pointer text-sm">{t("Was die Messung belegt")}</summary><p className="mt-2 text-xs text-muted-foreground">{t("Die Bewertung gilt für wiederholte identische Testfälle. Sie beweist keine kausale Einsparung im gesamten Betrieb. Kontextgrößen werden in Zeichen gemessen, nicht in erfundenen Tokenanteilen.")}</p>{daten.methodik.grenzen.map(g=><p key={g} className="mt-2 text-xs text-muted-foreground">{t(g)}</p>)}</details>
       <button type="button" onClick={exportieren} className="rounded-full border px-4 py-2 text-sm">{t("Rohbelege als JSON exportieren")}</button>
       <p className="text-xs text-muted-foreground break-all">{t("Beleg SHA-256")} · {daten.nachweis.sha256} · {t("Stand")} {stamp(daten.stand)}</p>

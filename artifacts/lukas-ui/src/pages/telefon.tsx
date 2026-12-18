@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { apiMessage } from "@/lib/api-message";
+import { useT, useSprache } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Phone, PhoneIncoming, PhoneOutgoing, Plus, Trash2, ShieldAlert, MessageSquare, Send, Search, Settings2, ChevronRight, AudioLines } from "lucide-react";
@@ -101,33 +103,36 @@ function zeigeNummer(ziffern: string): string {
 }
 
 function AufnahmeZustimmung({ value, disabled, onChange }: { value: string; disabled?: boolean; onChange: (value: string) => void }) {
+  const t = useT();
   return <label className="mt-3 flex flex-col gap-1 text-sm">
-    <span>Zustimmung zur Gesprächsaufzeichnung</span>
+    <span>{t("Zustimmung zur Gesprächsaufzeichnung")}</span>
     <select value={value} disabled={disabled} onChange={e => onChange(e.target.value)}
       className="h-10 w-full min-w-0 rounded-xl bg-secondary px-3 text-sm">
-      <option value="">Keine Zustimmung hinterlegt</option>
-      <option value="email">Ja, per E-Mail</option>
-      <option value="homepage">Ja, über die Homepage</option>
-      <option value="bestaetigt">Ja, anderweitig bestätigt</option>
+      <option value="">{t("Keine Zustimmung hinterlegt")}</option>
+      <option value="email">{t("Ja, per E-Mail")}</option>
+      <option value="homepage">{t("Ja, über die Homepage")}</option>
+      <option value="bestaetigt">{t("Ja, anderweitig bestätigt")}</option>
     </select>
-    <span className="text-xs text-muted-foreground">Bei vorliegender Zustimmung werden ausgehende Telnyx-Gespräche ohne erneute Ansage aufgezeichnet.</span>
+    <span className="text-xs text-muted-foreground">{t("Bei vorliegender Zustimmung werden ausgehende Telnyx-Gespräche ohne erneute Ansage aufgezeichnet.")}</span>
   </label>;
 }
 
 function MithoerenZustimmung({ value, disabled, onChange }: { value: string; disabled?: boolean; onChange: (value: string) => void }) {
+  const t = useT();
   return <label className="mt-3 flex flex-col gap-1 text-sm">
-    <span>Schriftliche Zustimmung zum Live-Mithören</span>
+    <span>{t("Schriftliche Zustimmung zum Live-Mithören")}</span>
     <select value={value} disabled={disabled} onChange={e => onChange(e.target.value)} className="h-10 w-full min-w-0 rounded-xl bg-secondary px-3 text-sm">
-      <option value="">Keine Zustimmung hinterlegt</option>
-      <option value="email">Ja, schriftlich per E-Mail</option>
-      <option value="homepage">Ja, schriftlich über die Homepage</option>
-      <option value="schriftlich">Ja, anderweitig schriftlich</option>
+      <option value="">{t("Keine Zustimmung hinterlegt")}</option>
+      <option value="email">{t("Ja, schriftlich per E-Mail")}</option>
+      <option value="homepage">{t("Ja, schriftlich über die Homepage")}</option>
+      <option value="schriftlich">{t("Ja, anderweitig schriftlich")}</option>
     </select>
-    <span className="text-xs text-muted-foreground">Gilt für künftige ausgehende Telnyx-Anrufe. Beide Gesprächsseiten live hören, ohne Mikrofon. Unabhängig von der Aufzeichnung.</span>
+    <span className="text-xs text-muted-foreground">{t("Gilt für künftige ausgehende Telnyx-Anrufe. Beide Gesprächsseiten live hören, ohne Mikrofon. Unabhängig von der Aufzeichnung.")}</span>
   </label>;
 }
 
 function Aufnahme({ anruf }: { anruf: Anruf }) {
+  const t = useT();
   const [blob, setBlob] = useState<Blob | null>(null);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -142,25 +147,26 @@ function Aufnahme({ anruf }: { anruf: Anruf }) {
     setBusy(true); setFehler("");
     try {
       const res = await fetch(`${BASE}/api/lukas/telefon/anrufe/${anruf.id}/aufnahme`, { headers: authHeaders() });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Aufnahme konnte nicht geladen werden.");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || t("Aufnahme konnte nicht geladen werden."));
       setBlob(await res.blob());
-    } catch (err) { setFehler(err instanceof Error ? err.message : "Fehler"); }
+    } catch (err) { setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Fehler")); }
     finally { setBusy(false); }
   };
   if (!anruf.aufnahmeStatus || anruf.aufnahmeStatus === "aus") return null;
   if (anruf.aufnahmeStatus !== "completed") return <p className="text-xs text-muted-foreground">
-    {{ angefordert: "Aufnahme angefordert – noch nicht bestätigt", "in-progress": "Aufzeichnung läuft", absent: "Keine Aufnahme verfügbar" }[anruf.aufnahmeStatus] ?? "Aufnahmestatus unbekannt"}
+    {{ angefordert: t("Aufnahme angefordert – noch nicht bestätigt"), "in-progress": t("Aufzeichnung läuft"), absent: t("Keine Aufnahme verfügbar") }[anruf.aufnahmeStatus] ?? t("Aufnahmestatus unbekannt")}
   </p>;
   return <div className="w-full space-y-2">
     {url ? <>
-      <audio controls src={url} className="h-10 w-full" aria-label="Gesprächsaufzeichnung" />
-      <a href={url} download={`anruf-${anruf.id}.${blob?.type.includes("wav") ? "wav" : "mp3"}`} className="text-xs text-foreground underline">Aufnahme herunterladen</a>
-    </> : <Button variant="secondary" size="sm" disabled={busy} onClick={laden}>{busy ? "Aufnahme lädt …" : "Aufnahme anhören"}{anruf.aufnahmeDauer != null ? ` · ${anruf.aufnahmeDauer}s` : ""}</Button>}
+      <audio controls src={url} className="h-10 w-full" aria-label={t("Gesprächsaufzeichnung")} />
+      <a href={url} download={`anruf-${anruf.id}.${blob?.type.includes("wav") ? "wav" : "mp3"}`} className="text-xs text-foreground underline">{t("Aufnahme herunterladen")}</a>
+    </> : <Button variant="secondary" size="sm" disabled={busy} onClick={laden}>{busy ? t("Aufnahme lädt …") : t("Aufnahme anhören")}{anruf.aufnahmeDauer != null ? ` · ${anruf.aufnahmeDauer}s` : ""}</Button>}
     {fehler && <p role="alert" className="text-xs text-[color:var(--bad)]">{fehler}</p>}
   </div>;
 }
 
 function NummerZeile({ eintrag, onChange }: { eintrag: Nummer; onChange: () => void }) {
+  const { t, locale } = useSprache();
   const [busy, setBusy] = useState(false);
   const [fehler, setFehler] = useState<string | null>(null);
   const [meldung, setMeldung] = useState<string | null>(null);
@@ -172,7 +178,7 @@ function NummerZeile({ eintrag, onChange }: { eintrag: Nummer; onChange: () => v
       await api(`/${eintrag.id}`, { method: "PATCH", body: JSON.stringify(werte) });
       onChange();
     } catch (err) {
-      setFehler(err instanceof Error ? err.message : "Fehler");
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
     } finally {
       setBusy(false);
     }
@@ -192,22 +198,22 @@ function NummerZeile({ eintrag, onChange }: { eintrag: Nummer; onChange: () => v
         method: "POST",
         body: JSON.stringify({ nummer: eintrag.nummer }),
       });
-      setMeldung(r.meldung ?? "Anruf ausgelöst.");
+      setMeldung(r.meldung ?? t("Anruf ausgelöst."));
     } catch (err) {
-      setFehler(err instanceof Error ? err.message : "Fehler");
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
     } finally {
       setBusy(false);
     }
   };
 
   const loeschen = async () => {
-    if (!confirm(`${eintrag.name || zeigeNummer(eintrag.nummer)} wirklich aus der Liste entfernen?`)) return;
+    if (!confirm(t("{v1} wirklich aus der Liste entfernen?", { v1: eintrag.name || zeigeNummer(eintrag.nummer) }))) return;
     setBusy(true);
     try {
       await api(`/${eintrag.id}`, { method: "DELETE" });
       onChange();
     } catch (err) {
-      setFehler(err instanceof Error ? err.message : "Fehler");
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
       setBusy(false);
     }
   };
@@ -216,18 +222,18 @@ function NummerZeile({ eintrag, onChange }: { eintrag: Nummer; onChange: () => v
     <div className="flex items-center gap-3">
       <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 font-medium text-foreground">{(eintrag.name || "?").slice(0, 1).toLocaleUpperCase("de")}</span>
       <div className="min-w-0 flex-1">
-        <h3 className="truncate font-medium">{eintrag.name || "Ohne Namen"}</h3>
+        <h3 className="truncate font-medium">{eintrag.name || t("Ohne Namen")}</h3>
         <p className="mt-0.5 text-xs text-muted-foreground">{zeigeNummer(eintrag.nummer)}</p>
       </div>
-      {eintrag.darfAngerufenWerden && eintrag.stufe !== "gesperrt" && <Button size="sm" variant="secondary" disabled={busy} onClick={testanruf} className="h-11 shrink-0 gap-2" aria-label={`Testanruf bei ${eintrag.name || zeigeNummer(eintrag.nummer)}`}><PhoneOutgoing className="size-4" /><span className="hidden sm:inline">Testanruf</span></Button>}
+      {eintrag.darfAngerufenWerden && eintrag.stufe !== "gesperrt" && <Button size="sm" variant="secondary" disabled={busy} onClick={testanruf} className="h-11 shrink-0 gap-2" aria-label={t("Testanruf bei {v1}", { v1: eintrag.name || zeigeNummer(eintrag.nummer) })}><PhoneOutgoing className="size-4" /><span className="hidden sm:inline">{t("Testanruf")}</span></Button>}
     </div>
     <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
-      <span className={`rounded-full px-2 py-1 ${STUFE[eintrag.stufe].cls}`}>{({ privat: "Privat", oeffentlich: "Öffentlich", gesperrt: "Gesperrt" })[eintrag.stufe]}</span>
-      {eintrag.aufnahmeZustimmung && <span className="rounded-full bg-secondary/60 px-2 py-1">Aufnahme erlaubt</span>}
-      {eintrag.mithoerenZustimmung && <span className="rounded-full bg-secondary/60 px-2 py-1">Mithören erlaubt</span>}
+      <span className={`rounded-full px-2 py-1 ${STUFE[eintrag.stufe].cls}`}>{({ privat: t("Privat"), oeffentlich: t("Öffentlich"), gesperrt: t("Gesperrt") })[eintrag.stufe]}</span>
+      {eintrag.aufnahmeZustimmung && <span className="rounded-full bg-secondary/60 px-2 py-1">{t("Aufnahme erlaubt")}</span>}
+      {eintrag.mithoerenZustimmung && <span className="rounded-full bg-secondary/60 px-2 py-1">{t("Mithören erlaubt")}</span>}
     </div>
     <details className="group mt-1">
-      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between text-xs text-muted-foreground [&::-webkit-details-marker]:hidden">Kontakt bearbeiten <ChevronRight className="size-4 transition-transform group-open:rotate-90" /></summary>
+      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between text-xs text-muted-foreground [&::-webkit-details-marker]:hidden">{t("Kontakt bearbeiten")} <ChevronRight className="size-4 transition-transform group-open:rotate-90" /></summary>
       {eintrag.notiz && <p className="break-words text-sm text-muted-foreground">{eintrag.notiz}</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {(Object.keys(STUFE) as Stufe[]).map((s) => (
@@ -240,7 +246,7 @@ function NummerZeile({ eintrag, onChange }: { eintrag: Nummer; onChange: () => v
               eintrag.stufe === s ? STUFE[s].cls : "bg-secondary/50 text-muted-foreground hover:bg-secondary"
             }`}
           >
-            {STUFE[s].label}
+            {t(STUFE[s].label)}
           </button>
         ))}
 
@@ -251,21 +257,21 @@ function NummerZeile({ eintrag, onChange }: { eintrag: Nummer; onChange: () => v
             disabled={busy}
             onChange={(e) => patch({ darfAngerufenWerden: e.target.checked })}
           />
-          Lukas darf hier anrufen
+          {t("Lukas darf hier anrufen")}
         </label>
       </div>
 
-      <p className="mt-2 text-xs text-muted-foreground">{STUFE[eintrag.stufe].hilfe}</p>
+      <p className="mt-2 text-xs text-muted-foreground">{t(STUFE[eintrag.stufe].hilfe)}</p>
       <MithoerenZustimmung value={eintrag.mithoerenZustimmung ? eintrag.mithoerenQuelle || "schriftlich" : ""} disabled={busy}
         onChange={quelle => patch({ mithoerenZustimmung: Boolean(quelle), mithoerenQuelle: quelle })} />
       <AufnahmeZustimmung value={eintrag.aufnahmeZustimmung ? eintrag.aufnahmeQuelle || "bestaetigt" : ""} disabled={busy}
         onChange={quelle => patch({ aufnahmeZustimmung: Boolean(quelle), aufnahmeQuelle: quelle })} />
       {eintrag.aufnahmeZustimmung && eintrag.aufnahmeBestaetigtAm && <p className="mt-1 text-xs text-muted-foreground">
-        Hinterlegt am {new Date(eintrag.aufnahmeBestaetigtAm).toLocaleDateString("de-DE")}
+        {t("Hinterlegt am")} {new Date(eintrag.aufnahmeBestaetigtAm).toLocaleDateString(locale)}
       </p>}
 
 
-      <Button variant="ghost" size="sm" onClick={loeschen} disabled={busy} className="mt-3 gap-2 text-[color:var(--bad)]"><Trash2 className="size-4" /> Kontakt entfernen</Button>
+      <Button variant="ghost" size="sm" onClick={loeschen} disabled={busy} className="mt-3 gap-2 text-[color:var(--bad)]"><Trash2 className="size-4" /> {t("Kontakt entfernen")}</Button>
     </details>
     {meldung && <p role="status" className="mt-2 text-xs text-[color:var(--ok)]">{meldung}</p>}
     {fehler && <p role="alert" className="mt-2 text-xs text-[color:var(--bad)]">{fehler}</p>}
@@ -280,6 +286,7 @@ function NummerZeile({ eintrag, onChange }: { eintrag: Nummer; onChange: () => v
  * ein Terminal noch in einen Chat.
  */
 function Einrichtung({ onChange }: { onChange: () => void }) {
+  const t = useT();
   const [stand, setStand] = useState<TwilioStand | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
   const [schritte, setSchritte] = useState<string[]>([]);
@@ -290,7 +297,7 @@ function Einrichtung({ onChange }: { onChange: () => void }) {
       setStand(await api("/twilio"));
       setFehler(null);
     } catch (err) {
-      setFehler(err instanceof Error ? err.message : "Twilio nicht erreichbar");
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Twilio nicht erreichbar"));
     }
   }, []);
 
@@ -310,7 +317,7 @@ function Einrichtung({ onChange }: { onChange: () => void }) {
       await laden();
       onChange();
     } catch (err) {
-      setFehler(err instanceof Error ? err.message : "Fehler");
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
     } finally {
       setBusy(false);
     }
@@ -331,25 +338,23 @@ function Einrichtung({ onChange }: { onChange: () => void }) {
   return (
     <div className="card-soft rounded-3xl p-5">
       <h2 className="flex items-center gap-2 font-medium">
-        <PhoneIncoming className="size-4" /> Eingehende Anrufe
+        <PhoneIncoming className="size-4" /> {t("Eingehende Anrufe")}
       </h2>
 
       {fertig ? (
         <p className="mt-2 text-sm text-[color:var(--ok)]">
-          Eingerichtet. Anrufe auf {stand.amTrunk.join(", ")} landen bei Lukas.
+          {t("Eingerichtet. Anrufe auf")} {stand.amTrunk.join(", ")} {t("landen bei Lukas.")}
         </p>
       ) : (
         <p className="mt-2 text-sm text-muted-foreground">
-          Damit ein Anruf bei Lukas ankommt, muss die Nummer an einen Trunk hängen, der auf OpenAI
-          zeigt. Ein Klick erledigt beides.
+          {t("Damit ein Anruf bei Lukas ankommt, muss die Nummer an einen Trunk hängen, der auf OpenAI zeigt. Ein Klick erledigt beides.")}
         </p>
       )}
 
       <div className="mt-4 space-y-2">
         {stand.nummern.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            Im Twilio-Konto ist noch keine Nummer. Ohne Nummer kann dich niemand anrufen — Lukas
-            kann dich aber trotzdem anrufen, sobald TWILIO_NUMMER gesetzt ist.
+            {t("Im Twilio-Konto ist noch keine Nummer. Ohne Nummer kann dich niemand anrufen — Lukas kann dich aber trotzdem anrufen, sobald TWILIO_NUMMER gesetzt ist.")}
           </p>
         )}
         {stand.nummern.map((n) => {
@@ -357,7 +362,7 @@ function Einrichtung({ onChange }: { onChange: () => void }) {
           return (
             <div key={n.nummer} className="flex items-center gap-3 rounded-2xl bg-muted/60 px-3.5 py-2.5">
               <span className="font-mono text-sm">{n.nummer}</span>
-              {dran && <span className="rounded bg-[var(--ok-soft)] px-2 py-0.5 text-[0.65rem] text-[color:var(--ok)]">AM TRUNK</span>}
+              {dran && <span className="rounded bg-[var(--ok-soft)] px-2 py-0.5 text-[0.65rem] text-[color:var(--ok)]">{t("AM TRUNK")}</span>}
               <Button
                 size="sm"
                 variant={dran ? "ghost" : "default"}
@@ -365,7 +370,7 @@ function Einrichtung({ onChange }: { onChange: () => void }) {
                 disabled={busy}
                 onClick={() => einrichten(n.nummer)}
               >
-                {dran ? "Erneut prüfen" : "Einrichten"}
+                {dran ? t("Erneut prüfen") : t("Einrichten")}
               </Button>
             </div>
           );
@@ -381,7 +386,7 @@ function Einrichtung({ onChange }: { onChange: () => void }) {
       )}
       {fehler && <p className="mt-3 text-sm text-[color:var(--bad)]">{fehler}</p>}
       {stand.ziel && (
-        <p className="mt-3 font-mono text-xs break-all text-muted-foreground">Ziel: {stand.ziel}</p>
+        <p className="mt-3 font-mono text-xs break-all text-muted-foreground">{t("Ziel:")} {stand.ziel}</p>
       )}
     </div>
   );
@@ -394,26 +399,27 @@ type TelnyxStatus = {
 };
 
 function TelnyxEinrichtung() {
+  const t = useT();
   const [stand, setStand] = useState<TelnyxStatus | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const laden = useCallback(async () => {
     setBusy(true);
     try { setStand(await api("/telnyx")); setFehler(null); }
-    catch (err) { setFehler(err instanceof Error ? err.message : "Telnyx nicht erreichbar"); }
+    catch (err) { setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Telnyx nicht erreichbar")); }
     finally { setBusy(false); }
   }, []);
   useEffect(() => { void laden(); }, [laden]);
   return <div className="card-soft rounded-3xl p-5 space-y-3">
     <div className="flex items-center justify-between gap-3">
-      <h2 className="flex items-center gap-2 font-medium"><Phone className="size-4" /> Telnyx · Ein- und ausgehende Anrufe</h2>
-      <Button size="sm" variant="outline" disabled={busy} onClick={laden}>{busy ? "Prüft…" : "Status prüfen"}</Button>
+      <h2 className="flex items-center gap-2 font-medium"><Phone className="size-4" /> {t("Telnyx · Ein- und ausgehende Anrufe")}</h2>
+      <Button size="sm" variant="outline" disabled={busy} onClick={laden}>{busy ? t("Prüft…") : t("Status prüfen")}</Button>
     </div>
     {stand && <>
       <p className="font-mono text-sm">{stand.nummer}</p>
       <p className={stand.bereit ? "text-sm text-[color:var(--ok)]" : "text-sm text-[color:var(--warn)]"}>{stand.hinweis}</p>
-      <p className="text-sm text-muted-foreground">Technik: {stand.konfiguriert ? "eingerichtet" : "unvollständig"} · Rufnummer: {stand.freigeschaltet ? "aktiv" : "Freischaltung ausstehend"}</p>
-      {!stand.freigeschaltet && <a className="inline-block text-sm underline" href="https://portal.telnyx.com/" target="_blank" rel="noreferrer">Rufnummer in Telnyx freischalten</a>}
+      <p className="text-sm text-muted-foreground">{t("Technik:")} {stand.konfiguriert ? t("eingerichtet") : t("unvollständig")} {t("· Rufnummer:")} {stand.freigeschaltet ? t("aktiv") : t("Freischaltung ausstehend")}</p>
+      {!stand.freigeschaltet && <a className="inline-block text-sm underline" href="https://portal.telnyx.com/" target="_blank" rel="noreferrer">{t("Rufnummer in Telnyx freischalten")}</a>}
     </>}
     {fehler && <p role="alert" className="text-sm text-[color:var(--bad)]">{fehler}</p>}
   </div>;
@@ -440,6 +446,7 @@ type SmsZeile = {
  * taucht danach in derselben Liste auf, erkennbar an der Quelle.
  */
 function SmsBereich({ nummern }: { nummern: Nummer[] }) {
+  const { t, locale } = useSprache();
   const [an, setAn] = useState("");
   const [text, setText] = useState("");
   const [zeilen, setZeilen] = useState<SmsZeile[]>([]);
@@ -491,12 +498,12 @@ function SmsBereich({ nummern }: { nummern: Nummer[] }) {
         body: JSON.stringify({ an, text }),
       });
       const daten = await antwort.json();
-      if (!antwort.ok) throw new Error(daten?.error ?? daten?.fehler ?? "SMS ging nicht raus");
-      setMeldung(`Raus an ${daten.nummer}${daten.preis ? ` · ${daten.preis}` : ""}`);
+      if (!antwort.ok) throw new Error(daten?.error ?? daten?.fehler ?? t("SMS ging nicht raus"));
+      setMeldung(t("Raus an {v1}{v2}", { v1: daten.nummer, v2: daten.preis ? ` · ${daten.preis}` : "" }));
       setText("");
       await laden();
     } catch (err) {
-      setFehler(err instanceof Error ? err.message : "SMS ging nicht raus");
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("SMS ging nicht raus"));
     } finally {
       setBusy(false);
     }
@@ -506,15 +513,15 @@ function SmsBereich({ nummern }: { nummern: Nummer[] }) {
     <div className="card-soft p-4">
       <div className="mb-3 flex items-center gap-2">
         <MessageSquare className="size-4 text-foreground" />
-        <h2 className="font-medium">SMS schreiben</h2>
+        <h2 className="font-medium">{t("SMS schreiben")}</h2>
       </div>
 
       {!bereit && (
         <div className="mb-3 rounded-2xl bg-[var(--warn-soft)] p-3.5 text-sm ring-1 ring-[color:var(--warn-line)]">
-          <p className="font-medium text-[color:var(--warn)]">Noch keine Zugangsdaten</p>
+          <p className="font-medium text-[color:var(--warn)]">{t("Noch keine Zugangsdaten")}</p>
           <p className="mt-1 text-muted-foreground">
-            Setz <code>CLICKSEND_USERNAME</code> und <code>CLICKSEND_API_KEY</code>, optional{" "}
-            <code>CLICKSEND_ABSENDER</code> als sichtbaren Absender.
+            {t("Setz")} <code>CLICKSEND_USERNAME</code> {t("und")} <code>CLICKSEND_API_KEY</code>{t(", optional")}{" "}
+            <code>CLICKSEND_ABSENDER</code> {t("als sichtbaren Absender.")}
           </p>
         </div>
       )}
@@ -540,20 +547,20 @@ function SmsBereich({ nummern }: { nummern: Nummer[] }) {
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={3}
-          placeholder="Kurz und direkt — eine SMS ist kein Brief."
+          placeholder={t("Kurz und direkt — eine SMS ist kein Brief.")}
           className="w-full resize-none rounded-2xl bg-muted/60 px-4 py-2.5 text-sm outline-none transition-colors focus:bg-muted/60"
         />
 
         <div className="flex items-center gap-3">
           <span className="text-xs text-muted-foreground">
-            {text.length} Zeichen
+            {text.length} {t("Zeichen")}
             {teile > 0 && (
               <>
                 {" · "}
                 <span className={teile > 1 ? "text-[color:var(--warn)]" : ""}>
                   {teile} SMS
                 </span>
-                {unicode && <span className="text-[color:var(--warn)]"> · Unicode, nur 70 je Teil</span>}
+                {unicode && <span className="text-[color:var(--warn)]"> {t("· Unicode, nur 70 je Teil")}</span>}
               </>
             )}
           </span>
@@ -564,7 +571,7 @@ function SmsBereich({ nummern }: { nummern: Nummer[] }) {
             onClick={senden}
           >
             <Send className="size-4" />
-            Senden
+            {t("Senden")}
           </Button>
         </div>
 
@@ -579,9 +586,9 @@ function SmsBereich({ nummern }: { nummern: Nummer[] }) {
               <span className="font-mono shrink-0">{zeigeNummer(z.nummer)}</span>
               <span className="truncate text-muted-foreground">{z.text}</span>
               <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                {z.quelle === "lukas" && <span className="text-foreground">von Lukas</span>}
+                {z.quelle === "lukas" && <span className="text-foreground">{t("von Lukas")}</span>}
                 <span className={/success/i.test(z.status) ? "" : "text-[color:var(--warn)]"}>{z.status}</span>
-                {new Date(z.createdAt).toLocaleString("de-DE")}
+                {new Date(z.createdAt).toLocaleString(locale)}
               </span>
             </div>
           ))}
@@ -593,34 +600,36 @@ function SmsBereich({ nummern }: { nummern: Nummer[] }) {
 
 type Rueckruf = { id: string; kontakt_id: number | null; faellig_am: string; status: string; ergebnis: string; anruf_status?: string };
 function RueckrufListe({ kontakte }: { kontakte: Nummer[] }) {
+  const { t, locale } = useSprache();
   const [rows, setRows] = useState<Rueckruf[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const load = useCallback(async () => {
-    try { const data = await api("/rueckrufe"); if (!Array.isArray(data)) throw new Error("Ungültige Rückrufliste"); setRows(data); setError(""); }
-    catch { setError("Rückrufstatus gerade nicht erreichbar."); }
+    try { const data = await api("/rueckrufe"); if (!Array.isArray(data)) throw new Error(t("Ungültige Rückrufliste")); setRows(data); setError(""); }
+    catch { setError(t("Rückrufstatus gerade nicht erreichbar.")); }
   }, []);
   useEffect(() => { void load(); const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 5000); return () => window.clearInterval(timer); }, [load]);
   const cancel = async (id: string) => {
     setBusy(id);
     try { await api("/rueckrufe/" + encodeURIComponent(id) + "/stornieren", { method: "POST", body: "{}" }); await load(); }
-    catch { setError("Nicht storniert. Der Auftrag könnte bereits gestartet sein; Status prüfen."); }
+    catch { setError(t("Nicht storniert. Der Auftrag könnte bereits gestartet sein; Status prüfen.")); }
     finally { setBusy(null); }
   };
-  return <section aria-label="Rückrufaufträge" className="space-y-3 rounded-2xl bg-secondary/30 p-4">
-    <h2 className="font-medium">Rückrufaufträge</h2>
+  return <section aria-label={t("Rückrufaufträge")} className="space-y-3 rounded-2xl bg-secondary/30 p-4">
+    <h2 className="font-medium">{t("Rückrufaufträge")}</h2>
     {error && <p role="alert" className="text-sm text-[color:var(--warn)]">{error}</p>}
-    {!rows.length && !error && <p className="text-sm text-muted-foreground">Hier erscheinen dauerhaft eingeplante Rückrufe.</p>}
+    {!rows.length && !error && <p className="text-sm text-muted-foreground">{t("Hier erscheinen dauerhaft eingeplante Rückrufe.")}</p>}
     {rows.slice(0, 10).map(r => <div key={r.id} className="space-y-1 border-t border-border pt-3 text-sm">
-      <p>{kontakte.find(k => k.id === r.kontakt_id)?.name || "Kontakt"} · {new Date(r.faellig_am).toLocaleString("de-DE")} · {r.status}</p>
+      <p>{kontakte.find(k => k.id === r.kontakt_id)?.name || t("Kontakt")} · {new Date(r.faellig_am).toLocaleString(locale)} · {r.status}</p>
       {r.ergebnis && <p className="break-words text-muted-foreground">{r.ergebnis}</p>}
-      {r.anruf_status && <p>Gesprächsstatus: {r.anruf_status}</p>}
-      {r.status === "geplant" && <Button variant="outline" disabled={busy !== null} onClick={() => void cancel(r.id)}>Rückruf stornieren</Button>}
+      {r.anruf_status && <p>{t("Gesprächsstatus:")} {r.anruf_status}</p>}
+      {r.status === "geplant" && <Button variant="outline" disabled={busy !== null} onClick={() => void cancel(r.id)}>{t("Rückruf stornieren")}</Button>}
     </div>)}
   </section>;
 }
 
 export default function Telefon() {
+  const { t, locale } = useSprache();
   const [daten, setDaten] = useState<Antwort | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
   const leererKontakt = { nummer: "", name: "", stufe: "oeffentlich" as Stufe, darfAngerufenWerden: false, aufnahmeZustimmung: false, aufnahmeQuelle: "", mithoerenZustimmung: false, mithoerenQuelle: "" };
@@ -643,12 +652,12 @@ export default function Telefon() {
        * Durchsehen ist genau das passiert.
        */
       if (!antwort || typeof antwort !== "object" || !antwort.bereit) {
-        throw new Error("unerwartete Antwort vom Server");
+        throw new Error(t("unerwartete Antwort vom Server"));
       }
       setDaten({ ...antwort, nummern: Array.isArray(antwort.nummern) ? antwort.nummern : [], anrufe: Array.isArray(antwort.anrufe) ? antwort.anrufe : [] });
       setFehler(null);
     } catch (err) {
-      setFehler(err instanceof Error ? err.message : "Laden fehlgeschlagen");
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Laden fehlgeschlagen"));
     }
   }, []);
 
@@ -670,7 +679,7 @@ export default function Telefon() {
       setBereich("kontakte");
       await laden();
     } catch (err) {
-      setFehler(err instanceof Error ? err.message : "Fehler");
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
     } finally {
       setBusy(false);
     }
@@ -696,55 +705,55 @@ export default function Telefon() {
       </span>
       <div className="min-w-0 flex-1">
         <h3 className="truncate font-medium">{nameFuer(a)}</h3>
-        <p className="mt-1 text-xs text-muted-foreground">{({ gewaehlt: "Gestartet", klingelt: "Klingelt", angenommen: "Angenommen", verbunden: "Mit Lukas verbunden", beendet: "Beendet", besetzt: "Besetzt", keine_antwort: "Keine Antwort", fehlgeschlagen: "Fehlgeschlagen", abgebrochen: "Abgebrochen", verbindungsfehler: "Verbindung fehlgeschlagen", unbekannt: "Aktueller Status nicht bestätigt" } as Record<string, string>)[a.ergebnis] ?? a.ergebnis}{a.dauer != null ? ` · ${a.dauer}s` : ""}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{({ gewaehlt: t("Gestartet"), klingelt: t("Klingelt"), angenommen: t("Angenommen"), verbunden: t("Mit Lukas verbunden"), beendet: t("Beendet"), besetzt: t("Besetzt"), keine_antwort: t("Keine Antwort"), fehlgeschlagen: t("Fehlgeschlagen"), abgebrochen: t("Abgebrochen"), verbindungsfehler: t("Verbindung fehlgeschlagen"), unbekannt: t("Aktueller Status nicht bestätigt") } as Record<string, string>)[a.ergebnis] ?? a.ergebnis}{a.dauer != null ? ` · ${a.dauer}s` : ""}</p>
       </div>
-      <time className="shrink-0 text-right text-[11px] text-muted-foreground" dateTime={a.createdAt}>{new Date(a.createdAt).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })}<br />{new Date(a.createdAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</time>
+      <time className="shrink-0 text-right text-[11px] text-muted-foreground" dateTime={a.createdAt}>{new Date(a.createdAt).toLocaleDateString(locale, { day: "2-digit", month: "2-digit" })}<br />{new Date(a.createdAt).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}</time>
     </div>
     {a.anlass && <p className="line-clamp-2 break-words text-xs text-muted-foreground">{a.anlass}</p>}
     {live && daten?.anbieter === "telnyx" && <LiveMithoeren id={a.id} zustimmung={a.mithoerenZustimmung === true} aktiv={a.richtung === "ausgehend"} />}
     {a.detail && /^(Mailbox erkannt|Nach Verabschiedung)/.test(a.detail) && <p className="text-xs text-muted-foreground">{a.detail}</p>}
     <Aufnahme anruf={a} />
   </article>;
-  const mehr = (gesamt: number) => gesamt > sichtbar && <Button variant="outline" className="h-11 w-full" onClick={() => setSichtbar(n => n + 8)}>Weitere anzeigen · {gesamt - sichtbar}</Button>;
+  const mehr = (gesamt: number) => gesamt > sichtbar && <Button variant="outline" className="h-11 w-full" onClick={() => setSichtbar(n => n + 8)}>{t("Weitere anzeigen ·")} {gesamt - sichtbar}</Button>;
   const leer = (text: string) => <p className="rounded-2xl bg-secondary/30 px-5 py-8 text-center text-sm text-muted-foreground">{text}</p>;
 
-  return <Seite breit icon={Phone} titel="Telefon" unterzeile="Kontakte, Gespräche und Aufnahmen."
-    aktionen={<><Button variant="ghost" size="sm" aria-label="SMS" className="phone-header-action h-10 gap-2" onClick={() => setDialog("sms")}><MessageSquare className="size-4" /><span>SMS</span></Button><Button variant="ghost" size="sm" aria-label="Einrichtung" className="phone-header-action h-10 gap-2" onClick={() => setDialog("einrichtung")}><Settings2 className="size-4" /><span>Einrichtung</span></Button></>}>
-    <section className="phone-summary" aria-label="Telefonübersicht">
-      <div><strong>{!daten ? "Telefonübersicht" : laufend.length ? `${laufend.length} ${laufend.length === 1 ? "Gespräch läuft" : "Gespräche laufen"}` : "Dein direkter Draht"}</strong><p>{daten ? `${kontakte.length} Kontakte · ${aufnahmen.length} fertige Aufnahmen bei den letzten Anrufen` : fehler ? "Stand gerade nicht erreichbar" : "Kontakte und Gespräche werden geladen …"}</p></div>
+  return <Seite breit icon={Phone} titel={t("Telefon")} unterzeile={t("Kontakte, Gespräche und Aufnahmen.")}
+    aktionen={<><Button variant="ghost" size="sm" aria-label="SMS" className="phone-header-action h-10 gap-2" onClick={() => setDialog("sms")}><MessageSquare className="size-4" /><span>SMS</span></Button><Button variant="ghost" size="sm" aria-label={t("Einrichtung")} className="phone-header-action h-10 gap-2" onClick={() => setDialog("einrichtung")}><Settings2 className="size-4" /><span>{t("Einrichtung")}</span></Button></>}>
+    <section className="phone-summary" aria-label={t("Telefonübersicht")}>
+      <div><strong>{!daten ? t("Telefonübersicht") : laufend.length ? `${laufend.length} ${laufend.length === 1 ? t("Gespräch läuft") : t("Gespräche laufen")}` : t("Dein direkter Draht")}</strong><p>{daten ? t("{v1} Kontakte · {v2} fertige Aufnahmen bei den letzten Anrufen", { v1: kontakte.length, v2: aufnahmen.length }) : fehler ? t("Stand gerade nicht erreichbar") : t("Kontakte und Gespräche werden geladen …")}</p></div>
       <span className="phone-summary-icon"><Phone size={22} aria-hidden="true" /></span>
     </section>
     <Tabs value={bereich} onValueChange={wechsel} className="space-y-4">
       <div ref={navigation} className="sticky top-0 z-10 space-y-3 bg-background/95 pb-3 pt-1 backdrop-blur-xl">
-        <TabsList aria-label="Telefonbereiche" className="grid h-auto w-full grid-cols-4 rounded-2xl p-1">
-          <TabsTrigger value="kontakte" className="min-h-11 gap-1.5 rounded-xl px-1 text-xs sm:text-sm">Kontakte <span className="text-[10px] opacity-60">{kontakte.length}</span></TabsTrigger>
-          <TabsTrigger value="anrufe" className="min-h-11 gap-1.5 rounded-xl px-1 text-xs sm:text-sm">Anrufe {laufend.length > 0 && <span className="size-1.5 rounded-full bg-[var(--ok)]" />}</TabsTrigger>
-          <TabsTrigger value="aufnahmen" className="min-h-11 gap-1.5 rounded-xl px-1 text-xs sm:text-sm">Aufnahmen <span className="text-[10px] opacity-60">{aufnahmen.length}</span></TabsTrigger>
-          <TabsTrigger value="rueckrufe" className="min-h-11 rounded-xl px-1 text-xs sm:text-sm">Rückrufe</TabsTrigger>
+        <TabsList aria-label={t("Telefonbereiche")} className="grid h-auto w-full grid-cols-4 rounded-2xl p-1">
+          <TabsTrigger value="kontakte" className="min-h-11 gap-1.5 rounded-xl px-1 text-xs sm:text-sm">{t("Kontakte")} <span className="text-[10px] opacity-60">{kontakte.length}</span></TabsTrigger>
+          <TabsTrigger value="anrufe" className="min-h-11 gap-1.5 rounded-xl px-1 text-xs sm:text-sm">{t("Anrufe")} {laufend.length > 0 && <span className="size-1.5 rounded-full bg-[var(--ok)]" />}</TabsTrigger>
+          <TabsTrigger value="aufnahmen" className="min-h-11 gap-1.5 rounded-xl px-1 text-xs sm:text-sm">{t("Aufnahmen")} <span className="text-[10px] opacity-60">{aufnahmen.length}</span></TabsTrigger>
+          <TabsTrigger value="rueckrufe" className="min-h-11 rounded-xl px-1 text-xs sm:text-sm">{t("Rückrufe")}</TabsTrigger>
         </TabsList>
-        {laufend.length > 0 && bereich !== "anrufe" && <button onClick={() => wechsel("anrufe")} className="flex min-h-11 w-full items-center gap-2 rounded-xl bg-primary/10 px-3 text-left text-xs text-foreground"><span className="size-2 shrink-0 rounded-full bg-[var(--ok)]" /><span className="min-w-0 flex-1 truncate">{laufend.length === 1 ? `${nameFuer(laufend[0])} · Anruf läuft` : `${laufend.length} Anrufe laufen`}</span><span className="shrink-0">Zum Gespräch →</span></button>}
+        {laufend.length > 0 && bereich !== "anrufe" && <button onClick={() => wechsel("anrufe")} className="flex min-h-11 w-full items-center gap-2 rounded-xl bg-primary/10 px-3 text-left text-xs text-foreground"><span className="size-2 shrink-0 rounded-full bg-[var(--ok)]" /><span className="min-w-0 flex-1 truncate">{laufend.length === 1 ? t("{v1} · Anruf läuft", { v1: nameFuer(laufend[0]) }) : t("{v1} Anrufe laufen", { v1: laufend.length })}</span><span className="shrink-0">{t("Zum Gespräch →")}</span></button>}
         {bereich !== "rueckrufe" && <label className="flex h-11 items-center gap-2 rounded-xl bg-secondary/60 px-3 text-muted-foreground">
-          <Search className="size-4 shrink-0" /><input aria-label="Kontakte oder Anrufe suchen" type="search" value={suche} onChange={e => { setSuche(e.target.value); setSichtbar(8); }} placeholder={bereich === "kontakte" ? "Name oder Rufnummer suchen" : "Nach Kontakt suchen"} className="w-full min-w-0 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground" />
+          <Search className="size-4 shrink-0" /><input aria-label={t("Kontakte oder Anrufe suchen")} type="search" value={suche} onChange={e => { setSuche(e.target.value); setSichtbar(8); }} placeholder={bereich === "kontakte" ? t("Name oder Rufnummer suchen") : t("Nach Kontakt suchen")} className="w-full min-w-0 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground" />
         </label>}
       </div>
       {fehler && <p role="alert" className="text-sm text-[color:var(--bad)]">{fehler}</p>}
-      {!daten && !fehler && <p className="py-8 text-center text-sm text-muted-foreground">Telefon wird geladen …</p>}
+      {!daten && !fehler && <p className="py-8 text-center text-sm text-muted-foreground">{t("Telefon wird geladen …")}</p>}
       {daten && !daten.bereit.webhook && !daten.bereit.anrufen && <TelefonAnleitung />}
-      {daten && (!daten.bereit.webhook || !daten.bereit.anrufen) && <button onClick={() => setDialog("einrichtung")} className="flex w-full items-center gap-2 rounded-xl bg-[var(--warn-soft)] p-3 text-left text-sm text-[color:var(--warn)]"><ShieldAlert className="size-4 shrink-0" /> Telefonie noch nicht vollständig eingerichtet <ChevronRight className="ml-auto size-4 shrink-0" /></button>}
+      {daten && (!daten.bereit.webhook || !daten.bereit.anrufen) && <button onClick={() => setDialog("einrichtung")} className="flex w-full items-center gap-2 rounded-xl bg-[var(--warn-soft)] p-3 text-left text-sm text-[color:var(--warn)]"><ShieldAlert className="size-4 shrink-0" /> {t("Telefonie noch nicht vollständig eingerichtet")} <ChevronRight className="ml-auto size-4 shrink-0" /></button>}
       <TabsContent value="kontakte" forceMount hidden={bereich !== "kontakte"} className="space-y-3">
-        <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-medium">Deine Kontakte</h2><Button size="sm" className="h-11 gap-1.5" onClick={() => setDialog("kontakt")}><Plus className="size-4" /> Kontakt hinzufügen</Button></div>
+        <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-medium">{t("Deine Kontakte")}</h2><Button size="sm" className="h-11 gap-1.5" onClick={() => setDialog("kontakt")}><Plus className="size-4" /> {t("Kontakt hinzufügen")}</Button></div>
         <div className="phone-contact-grid">{kontaktListe.slice(0, sichtbar).map(n => <NummerZeile key={n.id} eintrag={n} onChange={laden} />)}</div>
-        {daten && !kontaktListe.length && leer(suche ? "Kein Kontakt passt zu deiner Suche." : "Noch keine Kontakte. Füge deinen ersten Kontakt hinzu.")}
+        {daten && !kontaktListe.length && leer(suche ? t("Kein Kontakt passt zu deiner Suche.") : t("Noch keine Kontakte. Füge deinen ersten Kontakt hinzu."))}
         {mehr(kontaktListe.length)}
       </TabsContent>
       <TabsContent value="anrufe" forceMount hidden={bereich !== "anrufe"} className="space-y-4">
-        {laufend.length > 0 && <section aria-label="Laufende Anrufe" className="space-y-3"><h2 className="text-sm font-medium">Jetzt im Gespräch</h2>{laufend.map(a => anrufKarte(a, true))}</section>}
-        <section aria-label="Letzte Anrufe" className="space-y-3"><h2 className="text-sm font-medium">Letzte Anrufe</h2>{vergangen.slice(0, sichtbar).map(a => anrufKarte(a))}{daten && !vergangen.length && leer(suche ? "Kein Anruf passt zu deiner Suche." : "Hier erscheinen deine abgeschlossenen Anrufe.")}{mehr(vergangen.length)}</section>
+        {laufend.length > 0 && <section aria-label={t("Laufende Anrufe")} className="space-y-3"><h2 className="text-sm font-medium">{t("Jetzt im Gespräch")}</h2>{laufend.map(a => anrufKarte(a, true))}</section>}
+        <section aria-label={t("Letzte Anrufe")} className="space-y-3"><h2 className="text-sm font-medium">{t("Letzte Anrufe")}</h2>{vergangen.slice(0, sichtbar).map(a => anrufKarte(a))}{daten && !vergangen.length && leer(suche ? t("Kein Anruf passt zu deiner Suche.") : t("Hier erscheinen deine abgeschlossenen Anrufe."))}{mehr(vergangen.length)}</section>
       </TabsContent>
       <TabsContent value="aufnahmen" forceMount hidden={bereich !== "aufnahmen"} className="space-y-3">
-        <h2 className="text-sm font-medium">Gesprächsaufnahmen</h2>
+        <h2 className="text-sm font-medium">{t("Gesprächsaufnahmen")}</h2>
         <div className="phone-contact-grid">{aufnahmeListe.slice(0, sichtbar).map(a => anrufKarte(a, false, true))}</div>
-        {daten && !aufnahmeListe.length && leer(suche ? "Keine Aufnahme passt zu deiner Suche." : "Noch keine fertigen Aufnahmen bei den letzten Anrufen.")}
+        {daten && !aufnahmeListe.length && leer(suche ? t("Keine Aufnahme passt zu deiner Suche.") : t("Noch keine fertigen Aufnahmen bei den letzten Anrufen."))}
         {mehr(aufnahmeListe.length)}
       </TabsContent>
       <TabsContent value="rueckrufe" forceMount hidden={bereich !== "rueckrufe"}>
@@ -753,48 +762,48 @@ export default function Telefon() {
     </Tabs>
     <Dialog open={dialog !== null} onOpenChange={open => { if (!open) setDialog(null); }}>
       <DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-3xl p-5 sm:max-w-xl">
-        <DialogHeader className="pr-6 text-left"><DialogTitle>{dialog === "kontakt" ? "Kontakt hinzufügen" : dialog === "sms" ? "Nachrichten" : "Telefon einrichten"}</DialogTitle><DialogDescription>{dialog === "kontakt" ? "Name, Rufnummer und Freigaben für diesen Kontakt." : dialog === "sms" ? "SMS schreiben und letzte Nachrichten sehen." : "Verbindung und Rufnummer verwalten."}</DialogDescription></DialogHeader>
+        <DialogHeader className="pr-6 text-left"><DialogTitle>{dialog === "kontakt" ? t("Kontakt hinzufügen") : dialog === "sms" ? t("Nachrichten") : t("Telefon einrichten")}</DialogTitle><DialogDescription>{dialog === "kontakt" ? t("Name, Rufnummer und Freigaben für diesen Kontakt.") : dialog === "sms" ? t("SMS schreiben und letzte Nachrichten sehen.") : t("Verbindung und Rufnummer verwalten.")}</DialogDescription></DialogHeader>
         {dialog === "kontakt" && <div>
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
-                aria-label="Telefonnummer"
+                aria-label={t("Telefonnummer")}
                 value={neu.nummer}
                 onChange={(e) => setNeu({ ...neu, nummer: e.target.value })}
                 placeholder="+49 151 12345678"
                 className="h-11 min-w-0 w-full rounded-full bg-muted/60 px-4 text-base outline-none transition-colors focus:bg-muted/60 sm:w-auto sm:flex-1"
               />
               <input
-                aria-label="Kontaktname"
+                aria-label={t("Kontaktname")}
                 value={neu.name}
                 onChange={(e) => setNeu({ ...neu, name: e.target.value })}
                 placeholder="Name"
                 className="h-11 rounded-full bg-muted/60 px-4 text-base outline-none transition-colors focus:bg-muted/60 sm:w-40"
               />
               <select
-                aria-label="Zugriff des neuen Kontakts"
+                aria-label={t("Zugriff des neuen Kontakts")}
                 value={neu.stufe}
                 onChange={(e) => setNeu({ ...neu, stufe: e.target.value as Stufe })}
                 className="h-11 rounded-full bg-muted/60 px-4 text-base outline-none transition-colors focus:bg-muted/60"
               >
-                <option value="privat">Privat</option>
-                <option value="oeffentlich">Öffentlich</option>
-                <option value="gesperrt">Gesperrt</option>
+                <option value="privat">{t("Privat")}</option>
+                <option value="oeffentlich">{t("Öffentlich")}</option>
+                <option value="gesperrt">{t("Gesperrt")}</option>
               </select>
             </div>
             <label className="mt-3 flex items-center gap-2 text-sm">
               <input type="checkbox" checked={neu.darfAngerufenWerden} disabled={busy}
                 onChange={e => setNeu({ ...neu, darfAngerufenWerden: e.target.checked })} />
-              Lukas darf diesen Kontakt anrufen
+              {t("Lukas darf diesen Kontakt anrufen")}
             </label>
             <MithoerenZustimmung value={neu.mithoerenQuelle} disabled={busy}
               onChange={quelle => setNeu({ ...neu, mithoerenZustimmung: Boolean(quelle), mithoerenQuelle: quelle })} />
             <AufnahmeZustimmung value={neu.aufnahmeQuelle} disabled={busy}
               onChange={quelle => setNeu({ ...neu, aufnahmeZustimmung: Boolean(quelle), aufnahmeQuelle: quelle })} />
             <Button className="mt-4" onClick={hinzufuegen} disabled={busy || !neu.nummer.trim()}>
-              Hinzufügen
+              {t("Hinzufügen")}
             </Button>
             <p className="mt-2 text-xs text-muted-foreground">
-              Du kannst anschließend im Chat sagen: „Rufe {neu.name.trim() || "Kontaktname"} an.“
+              {t("Du kannst anschließend im Chat sagen: „Rufe")} {neu.name.trim() || t("Kontaktname")} {t("an.“")}
             </p>
           {fehler && <p role="alert" className="mt-3 text-sm text-[color:var(--bad)]">{fehler}</p>}
         </div>}
@@ -802,7 +811,7 @@ export default function Telefon() {
         {dialog === "einrichtung" && <div className="space-y-4">
           {daten && (!daten.bereit.webhook || !daten.bereit.anrufen) && <TelefonAnleitung kompakt />}
           {daten?.anbieter === "telnyx" ? <TelnyxEinrichtung /> : daten && <Einrichtung onChange={laden} />}
-          <details className="rounded-2xl bg-secondary/40 p-4 text-sm"><summary className="cursor-pointer">Technische Hinweise</summary><p className="mt-3 break-words text-xs text-muted-foreground">Für GPT Live muss der OpenAI-Webhook das Ereignis <code>live.transport.incoming</code> an <code>/api/telefon/eingehend</code> zustellen. Ein hinterlegter Signaturschlüssel bestätigt noch nicht, dass das Ereignis aktiviert ist.</p>{daten && !daten.bereit.webhook && <p className="mt-2 text-[color:var(--warn)]">Der Signaturschlüssel für eingehende Anrufe fehlt.</p>}</details>
+          <details className="rounded-2xl bg-secondary/40 p-4 text-sm"><summary className="cursor-pointer">{t("Technische Hinweise")}</summary><p className="mt-3 break-words text-xs text-muted-foreground">{t("Für GPT Live muss der OpenAI-Webhook das Ereignis")} <code>live.transport.incoming</code> {t("an")} <code>/api/telefon/eingehend</code> {t("zustellen. Ein hinterlegter Signaturschlüssel bestätigt noch nicht, dass das Ereignis aktiviert ist.")}</p>{daten && !daten.bereit.webhook && <p className="mt-2 text-[color:var(--warn)]">{t("Der Signaturschlüssel für eingehende Anrufe fehlt.")}</p>}</details>
         </div>}
       </DialogContent>
     </Dialog>

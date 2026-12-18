@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { useT, t as translate } from "@/lib/i18n";
 import { useState } from "react";
 import {
   Sheet,
@@ -66,8 +67,9 @@ const NAMEN: Record<string, { label: string; icon: LucideIcon }> = {
   browse_page: { label: "Seite geöffnet", icon: Globe },
 };
 
-export function beschrifte(tool: string) {
-  return NAMEN[tool] ?? { label: tool.replace(/^mcp__/, "").replace(/_/g, " "), icon: Wrench };
+export function beschrifte(tool: string, t = translate) {
+  if (!Object.hasOwn(NAMEN, tool)) return { label: tool.replace(/^mcp__/, "").replace(/_/g, " "), icon: Wrench };
+  return { ...NAMEN[tool], label: t(NAMEN[tool].label) };
 }
 
 export function dauer(ms: number): string {
@@ -116,6 +118,7 @@ function Block({ titel, text }: { titel: string; text: string }) {
  * Frage. Verschachteltes bleibt JSON — dort etwas zu erfinden waere geraten.
  */
 function Argumente({ input }: { input: string }) {
+  const t = useT();
   let werte: Record<string, unknown> | null = null;
   try {
     const roh = JSON.parse(input);
@@ -125,11 +128,11 @@ function Argumente({ input }: { input: string }) {
   }
 
   const eintraege = Object.entries(werte ?? {});
-  if (!werte || eintraege.length === 0) return <Block titel="Womit" text={input} />;
+  if (!werte || eintraege.length === 0) return <Block titel={t("Womit")} text={input} />;
 
   return (
     <div className="space-y-2">
-      <div className="text-xs font-medium text-muted-foreground">Womit</div>
+      <div className="text-xs font-medium text-muted-foreground">{t("Womit")}</div>
       <div className="divide-y divide-border/60 overflow-hidden rounded-2xl bg-muted/60">
         {eintraege.map(([schluessel, wert]) => {
           const einfach = typeof wert !== "object" || wert === null;
@@ -153,6 +156,7 @@ function Argumente({ input }: { input: string }) {
  * Die Schritte hinter einer Antwort — anklickbar, Details fahren von unten ein.
  */
 export function ToolSteps({ steps }: { steps: ToolStep[] }) {
+  const t = useT();
   const [offen, setOffen] = useState<ToolStep | null>(null);
   if (steps.length === 0) return null;
 
@@ -160,7 +164,7 @@ export function ToolSteps({ steps }: { steps: ToolStep[] }) {
     <>
       <div className="flex flex-wrap gap-1.5 mt-2.5">
         {steps.map((step, i) => {
-          const { label, icon: Icon } = beschrifte(step.tool);
+          const { label, icon: Icon } = beschrifte(step.tool, t);
           const kern = kernAus(step.input);
           return (
             <button
@@ -198,7 +202,8 @@ export function ToolSteps({ steps }: { steps: ToolStep[] }) {
 
 /** Details eines Schritts als Bottom Sheet (Argumente und Ergebnis). */
 export function SchrittDetails({ schritt: offen, onClose }: { schritt: ToolStep | null; onClose: () => void }) {
-  const info = offen ? beschrifte(offen.tool) : null;
+  const t = useT();
+  const info = offen ? beschrifte(offen.tool, t) : null;
   return (
     <Sheet open={offen !== null} onOpenChange={(o) => !o && onClose()}>
       <SheetContent
@@ -231,14 +236,14 @@ export function SchrittDetails({ schritt: offen, onClose }: { schritt: ToolStep 
                   }`}
                 >
                   {offen.ok ? <Check className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
-                  {offen.ok ? "erfolgreich" : "fehlgeschlagen"}
+                  {offen.ok ? t("erfolgreich") : t("fehlgeschlagen")}
                 </span>
               </SheetDescription>
             </SheetHeader>
 
             <div className="space-y-4 mt-5">
               <Argumente input={offen.input} />
-              <Block titel="Was zurückkam" text={offen.result} />
+              <Block titel={t("Was zurückkam")} text={offen.result} />
             </div>
           </>
         )}

@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { LanguageSelect } from "./language-select";
+import { useT } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +22,7 @@ async function verifyToken(token: string | null): Promise<boolean> {
 }
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
+  const t = useT();
   const [status, setStatus] = useState<"checking" | "ok" | "login">("checking");
   const [tokenInput, setTokenInput] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -43,11 +46,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         localStorage.setItem(STORAGE_KEY, tokenInput.trim());
         setStatus("ok");
       } else {
-        setError(
-          "Falscher Zugangscode. Tipp: Klick auf das Auge-Symbol, um zu sehen, was du " +
-            "eingetippt hast — oft schleicht sich beim Kopieren ein Leerzeichen ein, oder " +
-            "es wurde versehentlich der ELEVENLABS_LLM_TOKEN statt LUKAS_API_TOKEN eingetragen.",
-        );
+        setError("Falscher Zugangscode. Tipp: Klick auf das Auge-Symbol, um zu sehen, was du eingetippt hast — oft schleicht sich beim Kopieren ein Leerzeichen ein, oder es wurde versehentlich der ELEVENLABS_LLM_TOKEN statt LUKAS_API_TOKEN eingetragen.");
       }
     } catch {
       setError("Verbindung zu Lukas fehlgeschlagen — kurz nochmal versuchen.");
@@ -71,15 +70,16 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           <CardHeader className="items-center text-center">
             <TerminalSquare className="w-8 h-8 text-foreground mb-2" />
             <CardTitle className="text-2xl">Lukas</CardTitle>
-            <CardDescription>Zugangscode eingeben, um fortzufahren</CardDescription>
+            <CardDescription>{t("Zugangscode eingeben, um fortzufahren")}</CardDescription>
           </CardHeader>
           <CardContent>
+            <div className="mb-4"><LanguageSelect /></div>
             <form onSubmit={handleSubmit} className="space-y-3">
               <div className="relative">
                 <Input
                   type={reveal ? "text" : "password"}
                   autoFocus
-                  placeholder="Zugangscode"
+                  placeholder={t("Zugangscode")}
                   value={tokenInput}
                   onChange={(e) => setTokenInput(e.target.value)}
                   autoComplete="off"
@@ -93,22 +93,22 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={() => setReveal((v) => !v)}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  aria-label={reveal ? "Zugangscode verbergen" : "Zugangscode anzeigen"}
+                  aria-label={reveal ? t("Zugangscode verbergen") : t("Zugangscode anzeigen")}
                   data-testid="button-toggle-reveal-token"
                 >
                   {reveal ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
               {tokenInput && (
-                <p className="text-xs text-muted-foreground">{tokenInput.length} Zeichen eingegeben</p>
+                <p className="text-xs text-muted-foreground">{tokenInput.length} {t("Zeichen eingegeben")}</p>
               )}
               {error && (
                 <Alert variant="destructive">
-                  <AlertDescription>{error}</AlertDescription>
+                  <AlertDescription>{t(error)}</AlertDescription>
                 </Alert>
               )}
               <Button type="submit" className="w-full" disabled={submitting || !tokenInput.trim()}>
-                {submitting ? "Prüfe…" : "Anmelden"}
+                {submitting ? t("Prüfe…") : t("Anmelden")}
               </Button>
             </form>
           </CardContent>

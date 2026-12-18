@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { useT } from "@/lib/i18n";
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, type EinrichtungsStand } from "@/lib/lukas-api";
 
@@ -18,6 +19,7 @@ export const useEinrichtung = () => useContext(Kontext);
  * eine Abfrage scheitert.
  */
 export function EinrichtungsGate({ children }: { children: ReactNode }) {
+  const t = useT();
   const [stand, setStand] = useState<EinrichtungsStand | null>(null);
   const [geprueft, setGeprueft] = useState(false);
   const [offen, setOffen] = useState(false);
@@ -38,12 +40,12 @@ export function EinrichtungsGate({ children }: { children: ReactNode }) {
 
   useEffect(() => { void neuLaden(); }, [neuLaden]);
 
-  if (!geprueft) return <div className="seite-laedt" aria-label="Lädt" />;
+  if (!geprueft) return <div className="seite-laedt" aria-label={t("Lädt")} />;
 
   return (
     <Kontext.Provider value={{ stand, neuLaden, oeffnen: () => setOffen(true) }}>
       {offen && stand ? (
-        <Suspense fallback={<div className="seite-laedt" aria-label="Lädt" />}>
+        <Suspense fallback={<div className="seite-laedt" aria-label={t("Lädt")} />}>
           <Einrichtung stand={stand} onFertig={(info) => { setUebergabe({ vorname: info?.vorname ?? "" }); setOffen(false); void neuLaden(); }} />
         </Suspense>
       ) : (

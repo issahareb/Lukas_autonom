@@ -21,8 +21,8 @@ const base=`http://127.0.0.1:${server.address().port}`;
 let browser;
 const check=async(name,fn)=>{const start=Date.now();try{await fn();results.push({name,ok:true,ms:Date.now()-start});console.log('PASS '+name);}catch(e){results.push({name,ok:false,ms:Date.now()-start,error:String(e.message).slice(0,1500)});console.log('FAIL '+name+': '+String(e.message).split('\n').slice(0,8).join('\n    '));}};
 const status={mood:'focused',energy:'normal',obsession:'Synthetic audit',note:'',activeGoalsCount:0,memoriesCount:0,lastActive:stamp};
-async function fixture(viewport,fail=[]){
-  const context=await browser.newContext({viewport,locale:'de-DE'});
+async function fixture(viewport,fail=[],locale='de-DE'){
+  const context=await browser.newContext({viewport,locale});
   await context.addInitScript(()=>localStorage.setItem('lukas_token','synthetic-local-audit'));
   const page=await context.newPage(),errors=[],writes=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -43,6 +43,14 @@ async function fixture(viewport,fail=[]){
     }else if(/^\/api\/lukas\/goals\/\d+$/.test(path)){const i=goals.findIndex(g=>g.id===Number(path.split('/').at(-1)));if(method==='DELETE'){goals.splice(i,1);return route.fulfill({status:204});}data=Object.assign(goals[i],req.postDataJSON());}
     else if(path==='/api/lukas/diary')data=[{id:1,content:'Synthetic diary entry',mood:'focused',energy:'normal',createdAt:stamp}];
     else if(['/api/lukas/approvals','/api/lukas/proposals','/api/lukas/meldungen','/api/lukas/debug-log','/api/higgsfield/jobs','/api/anthropic/conversations'].includes(path))data=[];
+    else if(path==='/api/lukas/skills')data=[];
+    else if(path==='/api/lukas/firmenwissen')data={eintraege:[]};
+    else if(path==='/api/lukas/modelle')data={anbieter:[],plaetze:[],wahl:{}};
+    else if(path==='/api/lukas/ki/zugaenge')data={zugaenge:[],vorlagen:[],tresor:false};
+    else if(path==='/api/lukas/betrieb')data={
+      betrieb:{herzschlagMin:30,ruhetaktMin:0,premiumErlaubt:false,anbieterWechselErlaubt:false},
+      herzschlag:{minuten:30,quelle:'dashboard'},ruhetakt:{minuten:0,quelle:'dashboard'},premiumKandidaten:{}
+    };
     else if(path==='/api/lukas/notstopp')data={aktiv:false,grund:'',geaendertAt:null,startsperre:null};
     else if(path==='/api/lukas/aktionen')data=[];
     else if(path==='/api/lukas/wartet')data={meldungen:[],freigaben:[],gesamt:{meldungen:0,freigaben:0}};
@@ -67,57 +75,151 @@ async function fixture(viewport,fail=[]){
   await page.route(url=>new URL(url).origin!==base,route=>route.abort());
   return {context,page,errors,writes};
 }
-const routes=[['/','Was bewegen wir heute?'],['/chat','Gespräche'],['/memory','Gedächtnis'],['/goals','Ziele'],['/diary','Tagebuch'],['/studio','Studio'],['/approvals','Freigaben'],['/meldungen','Meldungen'],['/proposals','Vorschläge'],['/mcp','Verbindungen'],['/telefon','Telefon'],['/telefonanfragen','Telefonanfragen'],['/gehirn','Gehirn'],['/kennzahlen','Kennzahlen'],['/zugaenge','Zugänge'],['/diagnostics','Diagnose']];
+// Explicit expected headings are independent of the translation dictionary.
+const routes=[
+  ['/','Was bewegen wir heute?','What shall we work on today?'],
+  ['/chat','Gespräche','Conversations'],
+  ['/memory','Gedächtnis','Memory'],
+  ['/goals','Ziele','Goals'],
+  ['/diary','Tagebuch','Journal'],
+  ['/studio','Studio','Studio'],
+  ['/approvals','Freigaben','Approvals'],
+  ['/meldungen','Meldungen','Notifications'],
+  ['/proposals','Vorschläge','Suggestions'],
+  ['/mcp','Verbindungen','Connections'],
+  ['/telefon','Telefon','Phone'],
+  ['/telefonanfragen','Telefonanfragen','Phone inquiries'],
+  ['/gehirn','Gehirn','Brain'],
+  ['/kennzahlen','Kennzahlen','Metrics'],
+  ['/zugaenge','Zugänge','Credentials'],
+  ['/diagnostics','Diagnose','Diagnostics'],
+  ['/skills','Skills','Skills'],
+  ['/firmenwissen','Firmenwissen','Company knowledge'],
+  ['/einstellungen','Einstellungen','Settings'],
+];
 try{
   browser=await chromium.launch({headless:true,executablePath:process.env.AUDIT_CHROMIUM||undefined,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-  for(const viewport of [{width:390,height:844},{width:1440,height:1000}])for(const [path,title] of routes){
-    await check(`${viewport.width}px ${path}`,async()=>{const f=await fixture(viewport);try{
-      await f.page.goto(base+path);
-      if(title)await f.page.getByRole('heading',{level:1,name:title,exact:true}).waitFor({timeout:10000});
-      else await f.page.getByRole('textbox',{name:'Nachricht an Lukas'}).waitFor({timeout:10000});
-      await f.page.waitForTimeout(250);
-      assert.deepEqual(f.errors,[],'No uncaught browser errors');
-      assert.ok(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'No horizontal document overflow');
-    }finally{await f.context.close();}});
-  }
-  await check('memory create/search/delete (synthetic)',async()=>{const f=await fixture({width:390,height:844});try{
-    const page=f.page;
-    await page.goto(base+'/memory');
-    await page.getByRole('button',{name:'Neue Erinnerung'}).click();
-    const dialog=page.locator('[role="dialog"]');
-    await dialog.getByPlaceholder('Was soll Lukas wissen?').fill('AUDIT synthetic memory');
-    await dialog.getByRole('button',{name:'Speichern',exact:true}).click();
-    // The text also matches the open editor. Its focus trap can intercept
-    // fill() while it animates out. Wait for removal, not a fixed delay.
-    await dialog.waitFor({state:'detached'});
-    const saved=page.getByText('AUDIT synthetic memory',{exact:true});
-    await saved.waitFor();
-    const search=page.getByLabel('Erinnerungen durchsuchen',{exact:true});
-    const filtered=page.waitForResponse(r=>{
-      const u=new URL(r.url());
-      return u.pathname==='/api/lukas/memories' && u.searchParams.get('search')==='unmatched';
+  for (const viewport of [{width:390,height:844},{width:1440,height:1000}])
+    for (const locale of ['de-DE','en-US'])
+      for (const [path,de,en] of routes){
+    await check(`${locale} ${viewport.width}px ${path}`,async()=>{
+      const f=await fixture(viewport,[],locale);
+      try {
+        await f.page.goto(base+path);
+        const title=locale==='en-US'?en:de;
+        await f.page.getByRole('heading',{level:1,name:title,exact:true}).waitFor({timeout:10000});
+        await f.page.waitForTimeout(250);
+        assert.equal(await f.page.locator('html').getAttribute('lang'),locale.slice(0,2));
+        if(locale==='en-US'){
+          const labels=await f.page.evaluate(()=>[document.body.innerText,...Array.from(
+            document.querySelectorAll('[aria-label],[placeholder],[title]'),
+            node=>['aria-label','placeholder','title'].map(attr=>node.getAttribute(attr)).join(' ')
+          )].join('\n'));
+          assert.doesNotMatch(labels,/\b(?:Einstellungen|Freigaben|Zugänge|Meldungen|Gespräche|Wissen|Tagebuch|Hauptmodell|Berechtigungen|Erinnerungen|Anmelden|Verbinden|Lädt|Energie|Beenden|Abbrechen|Profil|Zurück|Speichern|deine|deinen|keine|oder|wird|nicht|Gerät|Anruf|bearbeiten|Erstellen|konnte|gesperrt|Warteschlange)\b/i);
+        }
+        assert.deepEqual(f.errors,[],'No uncaught browser errors');
+        assert.ok(await f.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'No horizontal document overflow');
+      } finally {await f.context.close();}
     });
-    await search.fill('unmatched');
-    assert.equal((await filtered).status(),200);
-    await page.getByText('Nichts gefunden',{exact:true}).waitFor();
-    assert.equal(await saved.count(),0);
-    await search.fill('');
-    await saved.waitFor();
-    await page.getByRole('button',{name:'Erinnerung löschen'}).click();
-    await saved.waitFor({state:'hidden'});
-    assert.equal(f.writes.filter(w=>w.method==='POST').length,1);
-    assert.equal(f.writes.filter(w=>w.method==='DELETE').length,1);
-    assert.deepEqual(f.errors,[]);
-  }finally{await f.context.close();}});
-  await check('goal create/complete/delete (synthetic)',async()=>{const f=await fixture({width:1440,height:1000});try{
-    await f.page.goto(base+'/goals');await f.page.getByRole('button',{name:'Neues Ziel'}).click();await f.page.getByPlaceholder('Worum geht es?').fill('AUDIT synthetic goal');await f.page.getByPlaceholder('Was genau ist das Ziel? Warum ist es wichtig?').fill('Only fixture data');await f.page.getByRole('button',{name:'Ziel setzen',exact:true}).click();await f.page.getByRole('heading',{name:'AUDIT synthetic goal'}).waitFor();
-    const card=f.page.locator('.card-soft').filter({has:f.page.getByRole('heading',{name:'AUDIT synthetic goal'})});
-    const changed=f.page.waitForResponse(r=>r.url().includes('/goals/')&&r.request().method()!=='GET');await card.getByRole('button',{name:'Erledigt',exact:true}).click();await changed;
-    assert.ok(f.writes.some(w=>w.body?.status==='completed'));await f.page.getByRole('button',{name:'Ziel „AUDIT synthetic goal“ löschen'}).click();await f.page.getByRole('heading',{name:'AUDIT synthetic goal'}).waitFor({state:'hidden'});
-  }finally{await f.context.close();}});
-  for(const [path,suffix,message] of [['/memory','/memories','Die Erinnerungen konnten nicht geladen werden.'],['/goals','/goals','Die Ziele konnten nicht geladen werden.'],['/diary','/diary','Das Tagebuch konnte nicht geladen werden.'],['/studio','/jobs','Die Medienaufträge konnten nicht geladen werden.'],['/zugaenge','/zugaenge','Die Zugänge konnten nicht geladen werden.']]){
-    await check(`503 is visible ${path}`,async()=>{const f=await fixture({width:390,height:844},[suffix]);try{await f.page.goto(base+path);await f.page.getByText(message,{exact:true}).waitFor({timeout:12000});assert.deepEqual(f.errors,[]);}finally{await f.context.close();}});
   }
+  await check('switch language with unsaved edits and use translated navigation',async()=>{
+    const f=await fixture({width:390,height:844},[],'en-US');
+    const page=f.page;
+    page.setDefaultTimeout(5000);
+    try{
+      await page.goto(base+'/einstellungen');
+      await page.getByRole('heading',{name:'Settings',level:1}).waitFor();
+      const company=page.getByRole('textbox',{name:'Company',exact:true});
+      await company.fill('Gespräche & Ziele');
+      await page.getByRole('combobox',{name:'Language'}).selectOption('de');
+      await page.getByRole('heading',{name:'Einstellungen',level:1}).waitFor();
+      assert.equal(await page.getByRole('textbox',{name:'Firma',exact:true}).inputValue(),'Gespräche & Ziele');
+      assert.equal(await page.evaluate(()=>localStorage.getItem('lukas_sprache')),'de');
+      await page.getByRole('combobox',{name:'Sprache'}).selectOption('auto');
+      await page.getByRole('heading',{name:'Settings',level:1}).waitFor();
+      assert.equal(await company.inputValue(),'Gespräche & Ziele');
+      assert.equal(await page.evaluate(()=>localStorage.getItem('lukas_sprache')),null);
+      await page.getByRole('button',{name:'Open menu'}).click();
+      const menu=page.getByRole('dialog');
+      await menu.getByRole('searchbox',{name:'Search sections'}).fill('creden');
+      await menu.getByRole('link',{name:'Credentials'}).click();
+      await page.getByRole('heading',{name:'Credentials',level:1}).waitFor();
+      assert.deepEqual(f.writes,[]);
+      assert.deepEqual(f.errors,[]);
+    }finally{await f.context.close();}
+  });
+  for (const locale of ['de-DE', 'en-US']) {
+    const label=(de,en)=>locale==='en-US'?en:de;
+    await check(`${locale} memory create/search/delete (synthetic)`,async()=>{
+      const f=await fixture({width:390,height:844},[],locale);
+      const page=f.page;
+      try{
+        await page.goto(base+'/memory');
+        await page.getByRole('button',{name:label('Neue Erinnerung','New memory')}).click();
+        const dialog=page.locator('[role="dialog"]');
+        await dialog.getByPlaceholder(label('Was soll Lukas wissen?','What should Lukas remember?')).fill('AUDIT synthetic memory');
+        await dialog.getByRole('button',{name:label('Speichern','Save'),exact:true}).click();
+        // Wait for removal of the editor and its focus trap before searching.
+        await dialog.waitFor({state:'detached'});
+        const saved=page.getByText('AUDIT synthetic memory',{exact:true});
+        await saved.waitFor();
+        const search=page.getByLabel(label('Erinnerungen durchsuchen','Search memories'),{exact:true});
+        const filtered=page.waitForResponse(r=>{
+          const u=new URL(r.url());
+          return u.pathname==='/api/lukas/memories' && u.searchParams.get('search')==='unmatched';
+        });
+        await search.fill('unmatched');
+        assert.equal((await filtered).status(),200);
+        await page.getByText(label('Nichts gefunden','No matches'),{exact:true}).waitFor();
+        assert.equal(await saved.count(),0);
+        await search.fill('');
+        await saved.waitFor();
+        await page.getByRole('button',{name:label('Erinnerung löschen','Delete memory')}).click();
+        await saved.waitFor({state:'hidden'});
+        assert.equal(f.writes.filter(w=>w.method==='POST').length,1);
+        assert.equal(f.writes.filter(w=>w.method==='DELETE').length,1);
+        assert.deepEqual(f.errors,[]);
+      }finally{await f.context.close();}
+    });
+    await check(`${locale} goal create/complete/delete (synthetic)`,async()=>{
+      const f=await fixture({width:1440,height:1000},[],locale);
+      const page=f.page;
+      try{
+        await page.goto(base+'/goals');
+        await page.getByRole('button',{name:label('Neues Ziel','New goal')}).click();
+        await page.getByPlaceholder(label('Worum geht es?','What is it about?')).fill('AUDIT synthetic goal');
+        await page.getByPlaceholder(label('Was genau ist das Ziel? Warum ist es wichtig?','What is the goal? Why does it matter?')).fill('Only fixture data');
+        await page.getByRole('button',{name:label('Ziel setzen','Set goal'),exact:true}).click();
+        const heading=page.getByRole('heading',{name:'AUDIT synthetic goal'});
+        await heading.waitFor();
+        const card=page.locator('.card-soft').filter({has:heading});
+        const changed=page.waitForResponse(r=>r.url().includes('/goals/')&&r.request().method()!=='GET');
+        await card.getByRole('button',{name:label('Erledigt','Completed'),exact:true}).click();
+        await changed;
+        assert.ok(f.writes.some(w=>w.body?.status==='completed'));
+        await page.getByRole('button',{name:label('Ziel „AUDIT synthetic goal“ löschen','Delete goal “AUDIT synthetic goal”')}).click();
+        await heading.waitFor({state:'hidden'});
+        assert.deepEqual(f.errors,[]);
+      }finally{await f.context.close();}
+    });
+    for(const [path,suffix,de,en] of [
+      ['/memory','/memories','Die Erinnerungen konnten nicht geladen werden.','Could not load all memories.'],
+      ['/goals','/goals','Die Ziele konnten nicht geladen werden.','Could not load goals.'],
+      ['/diary','/diary','Das Tagebuch konnte nicht geladen werden.','Could not load the journal.'],
+      ['/studio','/jobs','Die Medienaufträge konnten nicht geladen werden.','Could not load media jobs.'],
+      ['/zugaenge','/zugaenge','Die Zugänge konnten nicht geladen werden.','Could not load credentials.'],
+    ]){
+      await check(`${locale} 503 is visible ${path}`,async()=>{
+        const f=await fixture({width:390,height:844},[suffix],locale);
+        try{
+          await f.page.goto(base+path);
+          await f.page.getByText(label(de,en),{exact:true}).waitFor({timeout:12000});
+          assert.deepEqual(f.errors,[]);
+        }finally{await f.context.close();}
+      });
+    }
+  }
+
 }finally{
   await browser?.close();await new Promise(r=>server.close(r));
   const output=process.env.AUDIT_REPORT??'/tmp/lukas-dashboard-audit.json';await writeFile(output,JSON.stringify({mode:'isolated-browser-fixtures',production:false,modelCalls:0,results,unexpectedApiPaths:[...unexpected]},null,2));

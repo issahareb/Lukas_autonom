@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { useT } from "@/lib/i18n";
 import { useEffect, useRef, type MutableRefObject } from "react";
 import orbGif from "@/assets/orb.gif";
 
@@ -35,6 +36,7 @@ export function Orb({
   pegel?: MutableRefObject<number>;
   groesse?: "klein" | "mittel" | "gross";
 }) {
+  const t = useT();
   const wurzel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -72,10 +74,10 @@ export function Orb({
       role="img"
       aria-label={
         {
-          ruhe: "Lukas wartet",
-          denkt: "Lukas denkt nach",
-          hoert: "Lukas hört zu",
-          spricht: "Lukas spricht",
+          ruhe: t("Lukas wartet"),
+          denkt: t("Lukas denkt nach"),
+          hoert: t("Lukas hört zu"),
+          spricht: t("Lukas spricht"),
         }[zustand]
       }
     >

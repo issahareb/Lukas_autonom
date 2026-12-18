@@ -19,7 +19,12 @@ const production = {
   files: 0, declarations: 0, candidateDeclarations: 0,
   commentLines: 0, candidateCommentLines: 0, filesWithCandidateComments: 0,
 };
-const ui = { dynamicCalls: 0, literalJSX: 0, candidateGermanJSX: 0 };
+const ui = { dynamicCalls: 0, literalJSX: 0, candidateGermanJSX: 0, candidateGermanAttributes: 0 };
+const untranslated = [];
+const apiErrors = [], aliases = new Map();
+const visibleAttributes = /^(?:aria-label|aria-roledescription|title|placeholder|alt|heading|subtitle|unterzeile|label|titel|was|hinweis)$/;
+// These are deliberately displayed in their original language.
+const namesOfLanguages = new Set(["Deutsch", "English", "Sprache / Language"]);
 for (const file of files) {
   if (!/\.(?:[cm]?[jt]sx?|md|sh|py|sql|ya?ml|css|html|txt|toml|json)$/.test(file)) continue;
   const text = readFileSync(file, "utf8");
@@ -48,13 +53,33 @@ for (const file of files) {
       assert.ok(translation.trim().length && !dict.has(key), file + ":" + line() + " empty or duplicate entry");
       dict.set(key, translation);
     }
-    if (dashboard && ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "t" && n.arguments[0]) {
+    if (file.endsWith("/lib/api-message.ts") && ts.isArrayLiteralExpression(n) &&
+        n.elements.length === 2 && n.elements.every(ts.isStringLiteralLike)) {
+      const [wire, germanKey] = n.elements;
+      assert(!aliases.has(wire.text), file + ":" + line() + " duplicate API error");
+      aliases.set(wire.text, germanKey.text);
+    }
+    if (file.startsWith("artifacts/api-server/src/routes/") && source && ts.isPropertyAssignment(n) &&
+        ts.isIdentifier(n.name) && ["error", "detail"].includes(n.name.text) &&
+        ts.isStringLiteralLike(n.initializer) && !/^[a-z_]+$/.test(n.initializer.text)) {
+      apiErrors.push([file, line(), n.initializer.text]);
+    }
+    if (dashboard && ts.isCallExpression(n) && ts.isIdentifier(n.expression) && ["t","translate"].includes(n.expression.text) && n.arguments[0]) {
       if (ts.isStringLiteralLike(n.arguments[0])) calls.push([file, line(), n.arguments[0].text]);
       else if (source) ui.dynamicCalls++;
     }
     if (dashboard && source && ts.isJsxText(n) && /\p{L}/u.test(n.text)) {
       ui.literalJSX++;
-      if (german.test(n.text)) ui.candidateGermanJSX++;
+      if (german.test(n.text) && !namesOfLanguages.has(n.text.trim())) {
+        ui.candidateGermanJSX++;
+        untranslated.push([file, line()]);
+      }
+    }
+    if (dashboard && source && ts.isJsxAttribute(n) && visibleAttributes.test(n.name.getText()) &&
+        n.initializer && ts.isStringLiteral(n.initializer) && german.test(n.initializer.text) &&
+        !namesOfLanguages.has(n.initializer.text)) {
+      ui.candidateGermanAttributes++;
+      untranslated.push([file, line()]);
     }
     if (ts.isIdentifier(n) && n.parent.name === n &&
        (ts.isVariableDeclaration(n.parent) || ts.isFunctionDeclaration(n.parent) || ts.isClassDeclaration(n.parent) ||
@@ -80,11 +105,18 @@ for (const file of files) {
   if (candidate) production.filesWithCandidateComments++;
 }
 const missing = calls.filter(([, , key]) => !dict.has(key)).map(([file, n]) => [file, n]);
-assert.ok(dict.size > 0 && calls.length > 0);
+for (const [file, line, wire] of apiErrors) {
+  if (!dict.has(aliases.get(wire) ?? wire)) missing.push([file, line]);
+}
+assert.ok(dict.size > 0 && calls.length > 0 && apiErrors.length > 0);
 const summary = {
   files: files.length, textFiles: locations.length, docs: docs.length, comments: comments.length,
   identifiers: names.length, englishKeys: dict.size, staticCalls: calls.length,
-  distinctStaticKeys: new Set(calls.map(c => c[2])).size, missing: missing.length,
+  distinctStaticKeys: new Set(calls.map(c => c[2])).size,
+  distinctRouteErrors: new Set(apiErrors.map(c => c[2])).size, missing: missing.length,
 };
-console.log(JSON.stringify({ summary, production, ui, docs, comments, names, missing, locations }, null, 1));
-if (missing.length && process.argv.includes("--check")) process.exitCode = 1;
+console.log(JSON.stringify({ summary, production, ui, docs, comments, names, missing, untranslated, locations }, null, 1));
+if (process.argv.includes("--check") && (missing.length || untranslated.length)) {
+  console.error("Missing translations or untranslated interface text", [...missing, ...untranslated].slice(0, 30));
+  process.exitCode = 1;
+}

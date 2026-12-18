@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { currentLocale, t as translate } from "@/lib/i18n";
 import { useEffect, useRef } from "react";
 import { animate } from "framer-motion";
 
@@ -8,7 +9,7 @@ const ruhig = () =>
   typeof window.matchMedia !== "function" ||
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const standard = (n: number) => Math.round(n).toLocaleString("de-DE");
+const standard = (n: number) => Math.round(n).toLocaleString(currentLocale());
 
 /**
  * Eine Zahl, die zu ihrem Wert hochzählt — beim ersten Erscheinen von 0, bei
@@ -35,6 +36,6 @@ export function Zahl({ wert, format = standard, className }: { wert: number; for
 
 /** Kurzform für große Zahlen: 182.400 → „182 Tsd.“ */
 export const kurz = (n: number) =>
-  n >= 1_000_000 ? `${(n / 1_000_000).toLocaleString("de-DE", { maximumFractionDigits: 1 })} Mio.`
-    : n >= 10_000 ? `${Math.round(n / 1000).toLocaleString("de-DE")} Tsd.`
-      : Math.round(n).toLocaleString("de-DE");
+  n >= 1_000_000 ? translate("{v1} Mio.", { v1: (n / 1_000_000).toLocaleString(currentLocale(), { maximumFractionDigits: 1 }) })
+    : n >= 10_000 ? translate("{v1} Tsd.", { v1: Math.round(n / 1000).toLocaleString(currentLocale()) })
+      : Math.round(n).toLocaleString(currentLocale());

@@ -44,19 +44,19 @@ export default function Verbrauch() {
       const body = await r.json();
       if (!Array.isArray(body.tageswerte) || !Array.isArray(body.modelle) || !Array.isArray(body.liveModelle)) throw new Error();
       setDaten(body); setFehler("");
-    } catch { setFehler("Verbrauch konnte nicht aktualisiert werden. Angezeigte Werte stammen vom letzten erfolgreichen Abruf."); }
+    } catch { setFehler(t("Verbrauch konnte nicht aktualisiert werden. Angezeigte Werte stammen vom letzten erfolgreichen Abruf.")); }
   }, []);
   useEffect(() => { void laden(); const timer = setInterval(laden, 60000); return () => clearInterval(timer); }, [laden]);
   const speichern = async (e: React.FormEvent) => {
     e.preventDefault(); setMeldung("");
     const usd = Number(betrag.replace(",", "."));
-    if (!betrag.trim() || !Number.isFinite(usd) || !organisation.trim()) { setMeldung("Bitte Betrag und Organisation angeben."); return; }
+    if (!betrag.trim() || !Number.isFinite(usd) || !organisation.trim()) { setMeldung(t("Bitte Betrag und Organisation angeben.")); return; }
     setSpeichert(true);
     try {
       const r = await fetch(`${BASE}/api/lukas/openai-guthaben`, { method: "PUT", headers: { ...headers(), "Content-Type": "application/json" }, body: JSON.stringify({ usd, organisation }) });
       if (!r.ok) throw new Error();
-      setBetrag(""); setMeldung("Guthabenstand gespeichert."); await laden();
-    } catch { setMeldung("Speichern fehlgeschlagen. Der bisherige Stand bleibt erhalten."); }
+      setBetrag(""); setMeldung(t("Guthabenstand gespeichert.")); await laden();
+    } catch { setMeldung(t("Speichern fehlgeschlagen. Der bisherige Stand bleibt erhalten.")); }
     finally { setSpeichert(false); }
   };
   const reported = daten?.tageswerte.filter(day => day.erfasst) ?? [];
@@ -101,7 +101,7 @@ export default function Verbrauch() {
       </div>
       </details>
       <details className="card-soft rounded-3xl p-5" open><summary className="cursor-pointer font-medium">{t("Nach Modell und Bereich")}</summary>
-        <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Modell / Bereich", "Aufrufe", "Eingabe", "Ausgabe", "Cache lesen", "Cache schreiben", "Gesamt"].map(h => <th key={h} className="p-2 whitespace-nowrap">{t(h)}</th>)}</tr></thead>
+        <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{[t("Modell / Bereich"), t("Aufrufe"), t("Eingabe"), t("Ausgabe"), t("Cache lesen"), t("Cache schreiben"), t("Gesamt")].map(h => <th key={h} className="p-2 whitespace-nowrap">{t(h)}</th>)}</tr></thead>
           <tbody>{daten.modelle.map(m => <tr key={`${m.provider}:${m.model}:${m.quelle}`} className="border-t border-border"><td className="p-2">{m.model}<div className="text-xs text-muted-foreground">{m.provider} · {source(m.quelle)}</div></td>{[m.aufrufe,m.eingabe,m.ausgabe,m.cacheLesen,m.cacheSchreiben,m.gesamt].map((v,i) => <td key={i} className="p-2 tabular-nums">{i === 4 && m.provider === "openai" ? t("Nicht separat gemeldet") : zahl(v)}</td>)}</tr>)}</tbody></table></div>
         {!daten.modelle.length && <p className="mt-2 text-sm text-muted-foreground">{t("Keine Modellmessungen für diesen Zeitraum.")}</p>}
       </details>

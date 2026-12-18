@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { t as translate } from "@/lib/i18n";
 import * as THREE from "three";
 import { neuronSteuerung } from "./steuerung";
 import { BEREICHE, hash, istHub, type Gehirn, type Raum } from "./modell";
@@ -49,7 +50,7 @@ export function erschaffeSzene(
   box.appendChild(renderer.domElement);
   renderer.domElement.setAttribute(
     "aria-label",
-    "Räumliche Gedächtniskarte. Einträge sind auch über Suche und Liste erreichbar.",
+    translate("Räumliche Gedächtniskarte. Einträge sind auch über Suche und Liste erreichbar."),
   );
   renderer.domElement.setAttribute("role", "img");
   renderer.domElement.style.touchAction = "none";
@@ -602,7 +603,7 @@ export function erschaffeSzene(
     contextLost = true;
     run();
     fehler(
-      "Die 3D-Ansicht wurde vom Gerät pausiert. Die Einträge bleiben in der Liste erreichbar.",
+      translate("Die 3D-Ansicht wurde vom Gerät pausiert. Die Einträge bleiben in der Liste erreichbar."),
     );
   };
   renderer.domElement.addEventListener("pointerdown", down);

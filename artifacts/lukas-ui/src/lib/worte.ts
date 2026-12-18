@@ -84,8 +84,9 @@ const STUFE: Record<string, string> = {
   hoch: "riskant",
 };
 
-const uebersetzer = (tabelle: Record<string, string>) => (wert: string | null | undefined) =>
-  wert ? (tabelle[wert] ?? wert) : "—";
+const uebersetzer = (tabelle: Record<string, string>) =>
+  (wert: string | null | undefined, t: (key: string) => string = key => key) =>
+    wert ? (Object.hasOwn(tabelle, wert) ? t(tabelle[wert]) : wert) : "—";
 
 export const stimmung = uebersetzer(STIMMUNG);
 export const energie = uebersetzer(ENERGIE);

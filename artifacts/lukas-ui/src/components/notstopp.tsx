@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Keep the emergency stop on the home screen and the list of unresolved
 // actions available for operator review. Only the server confirms a change.
+import { apiMessage } from "@/lib/api-message";
 import { useT } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { OctagonX, Play, CircleHelp } from "lucide-react";
@@ -47,9 +48,9 @@ export function Notstopp() {
     try {
       const r = await fetch(`${BASE}/api/lukas/notstopp`, { method: "POST", headers: kopf(true), body: JSON.stringify({ aktiv, grund }) });
       const data = await r.json();
-      if (!r.ok) throw new Error(data.error || "Nicht gespeichert.");
+      if (!r.ok) throw new Error(data.error || t("Nicht gespeichert."));
       setStand(data);
-    } catch (err) { setFehler(err instanceof Error ? err.message : "Nicht gespeichert."); }
+    } catch (err) { setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Nicht gespeichert.")); }
     finally { setBusy(false); }
   };
 
@@ -59,7 +60,7 @@ export function Notstopp() {
       const r = await fetch(`${BASE}/api/lukas/aktionen/${id}/geklaert`, { method: "POST", headers: kopf() });
       if (!r.ok) throw new Error();
       setUnklar(u => u.filter(a => a.id !== id));
-    } catch { setFehler("Prüfung konnte nicht gespeichert werden."); }
+    } catch { setFehler(t("Prüfung konnte nicht gespeichert werden.")); }
   };
 
   if (!stand) return null;

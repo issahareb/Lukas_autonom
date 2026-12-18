@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { apiMessage } from "@/lib/api-message";
+import { useSprache } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +38,7 @@ function authHeaders(): Record<string, string> {
  * geschenkt.
  */
 export default function Zugaenge() {
+  const { t, locale } = useSprache();
   const [rows, setRows] = useState<Zugang[]>([]);
   const [bereit, setBereit] = useState(true);
   const [laedt, setLaedt] = useState(true);
@@ -49,14 +52,14 @@ export default function Zugaenge() {
 
   const laden = useCallback(() => {
     fetch(`${BASE}/api/lukas/zugaenge`, { headers: authHeaders() })
-      .then((r) => { if (!r.ok) throw new Error("Abruf fehlgeschlagen"); return r.json(); })
+      .then((r) => { if (!r.ok) throw new Error(t("Abruf fehlgeschlagen")); return r.json(); })
       .then((d) => {
-        if (!Array.isArray(d?.zugaenge) || typeof d?.bereit !== "boolean") throw new Error("Unerwartete Antwort");
+        if (!Array.isArray(d?.zugaenge) || typeof d?.bereit !== "boolean") throw new Error(t("Unerwartete Antwort"));
         setRows(Array.isArray(d?.zugaenge) ? d.zugaenge : []);
         setBereit(d?.bereit !== false);
         setLadeFehler(null);
       })
-      .catch(() => setLadeFehler("Die Zugänge konnten nicht geladen werden."))
+      .catch(() => setLadeFehler(t("Die Zugänge konnten nicht geladen werden.")))
       .finally(() => setLaedt(false));
   }, []);
 
@@ -72,7 +75,7 @@ export default function Zugaenge() {
         body: JSON.stringify({ sitzung, feld, wert, notiz }),
       });
       if (!res.ok) {
-        setFehler((await res.json().catch(() => ({})))?.error ?? `HTTP ${res.status}`);
+        setFehler(apiMessage((await res.json().catch(() => ({})))?.error ?? `HTTP ${res.status}`, t));
         return;
       }
       /* Das Wertfeld wird SOFORT geleert — es soll nicht im Formular stehen
@@ -81,7 +84,7 @@ export default function Zugaenge() {
       setWert("");
       setNotiz("");
       laden();
-    } catch { setFehler("Der Zugang konnte nicht gespeichert werden. Bitte prüfe die Verbindung."); }
+    } catch { setFehler(t("Der Zugang konnte nicht gespeichert werden. Bitte prüfe die Verbindung.")); }
     finally {
       setSendet(false);
     }
@@ -94,9 +97,9 @@ export default function Zugaenge() {
       method: "DELETE",
       headers: authHeaders(),
     });
-    if (!response.ok) throw new Error("Löschen fehlgeschlagen");
+    if (!response.ok) throw new Error(t("Löschen fehlgeschlagen"));
     laden();
-    } catch { setFehler("Der Zugang konnte nicht gelöscht werden."); }
+    } catch { setFehler(t("Der Zugang konnte nicht gelöscht werden.")); }
   };
 
   const nachSitzung = rows.reduce<Record<string, Zugang[]>>((acc, z) => {
@@ -107,19 +110,17 @@ export default function Zugaenge() {
   return (
     <Seite
       icon={KeyRound}
-      titel="Zugänge"
-      unterzeile="Anmeldedaten, die Lukas benutzt — und nie zu sehen bekommt."
+      titel={t("Zugänge")}
+      unterzeile={t("Anmeldedaten, die Lukas benutzt — und nie zu sehen bekommt.")}
     >
       <div className="space-y-5">
         {!bereit && (
           <div className="flex gap-3 rounded-3xl bg-destructive/10 p-4 text-sm ring-1 ring-destructive/25">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
             <div>
-              <div className="font-medium">Kein Schlüssel gesetzt</div>
+              <div className="font-medium">{t("Kein Schlüssel gesetzt")}</div>
               <div className="text-muted-foreground">
-                Ohne <code>LUKAS_TRESOR_SCHLUESSEL</code> in der Umgebung des Servers wird
-                nichts gespeichert — ein Passwort im Klartext in der Datenbank wäre
-                schlimmer als keins. Setz eine lange, zufällige Passphrase.
+                {t("Ohne")} <code>LUKAS_TRESOR_SCHLUESSEL</code> {t("in der Umgebung des Servers wird nichts gespeichert — ein Passwort im Klartext in der Datenbank wäre schlimmer als keins. Setz eine lange, zufällige Passphrase.")}
               </div>
             </div>
           </div>
@@ -129,22 +130,20 @@ export default function Zugaenge() {
         <div className="card-soft flex gap-3 rounded-3xl p-5 text-sm text-muted-foreground">
           <Eye className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            Der Wert wird verschlüsselt abgelegt und nur im Moment der Anmeldung in den
-            Browser gegeben. Im Plan von Lukas steht nur{" "}
-            <code>{"{{PASSWORT}}"}</code> — er kennt den echten Wert nie, und deshalb kann
-            ihn auch keine präparierte Webseite danach fragen. Feldnamen sind frei:{" "}
+            {t("Der Wert wird verschlüsselt abgelegt und nur im Moment der Anmeldung in den Browser gegeben. Im Plan von Lukas steht nur")}{" "}
+            <code>{"{{PASSWORT}}"}</code> {t("— er kennt den echten Wert nie, und deshalb kann ihn auch keine präparierte Webseite danach fragen. Feldnamen sind frei:")}{" "}
             <code>BENUTZER</code>, <code>PASSWORT</code>, <code>PIN</code>,{" "}
-            <code>API_KEY</code> — jeder wird zu <code>{"{{NAME}}"}</code>.
+            <code>API_KEY</code> {t("— jeder wird zu")} <code>{"{{NAME}}"}</code>.
           </div>
         </div>
 
         {/* ── Neuer Zugang ────────────────────────────────────────────── */}
         <section className="card-soft space-y-4 rounded-3xl p-5">
-          <h2 className="font-medium">Zugang hinterlegen</h2>
+          <h2 className="font-medium">{t("Zugang hinterlegen")}</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground" htmlFor="z-sitzung">
-                Sitzung (der Dienst)
+                {t("Sitzung (der Dienst)")}
               </label>
               <Input
                 id="z-sitzung"
@@ -155,7 +154,7 @@ export default function Zugaenge() {
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground" htmlFor="z-feld">
-                Feld
+                {t("Feld")}
               </label>
               <Input
                 id="z-feld"
@@ -166,7 +165,7 @@ export default function Zugaenge() {
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground" htmlFor="z-wert">
-                Wert
+                {t("Wert")}
               </label>
               <Input
                 id="z-wert"
@@ -174,18 +173,18 @@ export default function Zugaenge() {
                 value={wert}
                 onChange={(e) => setWert(e.target.value)}
                 autoComplete="new-password"
-                placeholder="wird verschlüsselt gespeichert"
+                placeholder={t("wird verschlüsselt gespeichert")}
               />
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground" htmlFor="z-notiz">
-                Notiz (optional)
+                {t("Notiz (optional)")}
               </label>
               <Input
                 id="z-notiz"
                 value={notiz}
                 onChange={(e) => setNotiz(e.target.value)}
-                placeholder="Studio-Login"
+                placeholder={t("Studio-Login")}
               />
             </div>
           </div>
@@ -199,20 +198,20 @@ export default function Zugaenge() {
               disabled={!sitzung.trim() || !feld.trim() || !wert || sendet}
               className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03] disabled:opacity-40 disabled:hover:scale-100"
             >
-              <Plus className="h-4 w-4" /> Speichern
+              <Plus className="h-4 w-4" /> {t("Speichern")}
             </button>
           </div>
         </section>
 
         {/* ── Was hinterlegt ist ──────────────────────────────────────── */}
         {laedt && <Laedt />}
-        {ladeFehler && <div role="alert"><p>{ladeFehler}</p><button type="button" onClick={laden} className="text-sm text-primary">Erneut laden</button></div>}
+        {ladeFehler && <div role="alert"><p>{ladeFehler}</p><button type="button" onClick={laden} className="text-sm text-primary">{t("Erneut laden")}</button></div>}
 
         {!laedt && !ladeFehler && rows.length === 0 && (
           <Leer
             icon={KeyRound}
-            titel="Noch nichts hinterlegt"
-            hinweis="Fehlt Lukas ein Zugang, meldet er sich — er rät nicht und tippt nichts Falsches ein."
+            titel={t("Noch nichts hinterlegt")}
+            hinweis={t("Fehlt Lukas ein Zugang, meldet er sich — er rät nicht und tippt nichts Falsches ein.")}
           />
         )}
 
@@ -237,12 +236,12 @@ export default function Zugaenge() {
                   <div className="flex shrink-0 items-center gap-3">
                     <span className="text-xs text-muted-foreground">
                       {z.zuletztBenutzt
-                        ? `benutzt ${new Date(z.zuletztBenutzt).toLocaleDateString("de-DE")}`
-                        : "nie benutzt"}
+                        ? t("benutzt {date}", { date: new Date(z.zuletztBenutzt).toLocaleDateString(locale) })
+                        : t("nie benutzt")}
                     </span>
                     <button
                       type="button"
-                      aria-label={`${z.feld} löschen`}
+                      aria-label={t("{v1} löschen", { v1: z.feld })}
                       onClick={() => loeschen(z)}
                       className="rounded-full p-1.5 text-muted-foreground transition-colors hover:text-destructive"
                     >

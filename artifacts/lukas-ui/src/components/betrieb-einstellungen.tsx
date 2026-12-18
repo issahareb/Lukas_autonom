@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { apiMessage } from "@/lib/api-message";
 import { useEffect, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { Check, HeartPulse, Loader2, Rocket, Zap } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Fehler } from "@/components/seite";
 import { api } from "@/lib/lukas-api";
-import { useSprache } from "@/lib/i18n";
+import { useSprache, useT } from "@/lib/i18n";
 
 /*
  * Betrieb: Herzschlag, Ruhetakt und die optionale Premium-Eskalation.
@@ -36,12 +37,13 @@ const RUHE: Array<{ min: number | "herz"; de: string }> = [
 ];
 
 function useBetrieb() {
+  const t = useT();
   const [daten, setDaten] = useState<BetriebAntwort | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
   const [speichert, setSpeichert] = useState<string | null>(null);
   const [gespeichert, setGespeichert] = useState<string | null>(null);
   useEffect(() => {
-    api<BetriebAntwort>("/lukas/betrieb").then(setDaten).catch((e) => setFehler(e instanceof Error ? e.message : "Fehler"));
+    api<BetriebAntwort>("/lukas/betrieb").then(setDaten).catch((e) => setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Fehler")));
   }, []);
   const setze = async (feld: string, werte: Partial<BetriebAntwort["betrieb"]>) => {
     setSpeichert(feld); setFehler(null); setGespeichert(null);
@@ -49,7 +51,7 @@ function useBetrieb() {
       setDaten(await api<BetriebAntwort>("/lukas/betrieb", { method: "PUT", body: werte }));
       setGespeichert(feld);
       setTimeout(() => setGespeichert((g) => (g === feld ? null : g)), 1800);
-    } catch (e) { setFehler(e instanceof Error ? e.message : "Speichern fehlgeschlagen"); }
+    } catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Speichern fehlgeschlagen")); }
     finally { setSpeichert(null); }
   };
   return { daten, fehler, speichert, gespeichert, setze };

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { apiMessage } from "@/lib/api-message";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { ExternalLink, HardDrive, KeyRound, LogIn, Plug, RefreshCw, Search, ShieldCheck, Unplug } from "lucide-react";
@@ -58,7 +59,7 @@ export function KiVerbinden({ onVerbunden, kompakt = false }: { onVerbunden?: (a
 
   const laden = useCallback(async () => {
     try { setDaten(await api<Uebersicht>("/lukas/ki/zugaenge")); }
-    catch (e) { setFehler(e instanceof Error ? e.message : t("Fehler")); }
+    catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Fehler")); }
   }, [t]);
   useEffect(() => { void laden(); }, [laden]);
 
@@ -78,7 +79,7 @@ export function KiVerbinden({ onVerbunden, kompakt = false }: { onVerbunden?: (a
     try {
       nachVerbinden(await api<Uebersicht>("/lukas/ki/openrouter/code", { body: { code, verifier } }), "OpenRouter");
       setAnmeldung("ok");
-    } catch (e) { setFehler(e instanceof Error ? e.message : t("Anmeldung fehlgeschlagen")); setAnmeldung("bereit"); }
+    } catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Anmeldung fehlgeschlagen")); setAnmeldung("bereit"); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [t]);
   useEffect(() => {
@@ -116,7 +117,7 @@ export function KiVerbinden({ onVerbunden, kompakt = false }: { onVerbunden?: (a
 
   const trennen = async (z: Zugang) => {
     try { setDaten(await api<Uebersicht>(`/lukas/ki/zugaenge/${z.id}`, { method: "DELETE" })); setMeldung(null); }
-    catch (e) { setFehler(e instanceof Error ? e.message : t("Fehler")); }
+    catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Fehler")); }
   };
 
   const WEGE: Array<{ id: Weg; label: string; icon: typeof LogIn }> = [
@@ -217,7 +218,7 @@ function SchluesselEingabe({ vorlagen, zugaenge, tresor, onFertig, onFehler }: {
       setZustand("ok"); setSchluessel("");
       onFertig(d, vorlage?.name ?? NAMEN[wahl] ?? wahl);
       setTimeout(() => setZustand("bereit"), 2200);
-    } catch (e) { onFehler(e instanceof Error ? e.message : t("Prüfung fehlgeschlagen")); setZustand("bereit"); }
+    } catch (e) { onFehler(e instanceof Error ? apiMessage(e.message, t) : t("Prüfung fehlgeschlagen")); setZustand("bereit"); }
   };
 
   return (
@@ -270,7 +271,7 @@ function LokalSuche({ onFertig, onFehler }: { onFertig: (d: Uebersicht, name: st
   const suchen = useCallback(async () => {
     setSucht(true); onFehler(null);
     try { setGefunden((await api<{ gefunden: Lokal[] }>("/lukas/ki/lokal")).gefunden ?? []); }
-    catch (e) { onFehler(e instanceof Error ? e.message : t("Suche fehlgeschlagen")); setGefunden([]); }
+    catch (e) { onFehler(e instanceof Error ? apiMessage(e.message, t) : t("Suche fehlgeschlagen")); setGefunden([]); }
     finally { setSucht(false); }
   }, [onFehler, t]);
   useEffect(() => { void suchen(); }, [suchen]);
@@ -281,7 +282,7 @@ function LokalSuche({ onFertig, onFehler }: { onFertig: (d: Uebersicht, name: st
       const d = await api<Uebersicht>("/lukas/ki/zugaenge/endpunkt", { method: "PUT", body: { basisUrl, bezeichnung: name } });
       setZustand((z) => ({ ...z, [id]: "ok" }));
       onFertig(d, name);
-    } catch (e) { onFehler(e instanceof Error ? e.message : t("Verbinden fehlgeschlagen")); setZustand((z) => ({ ...z, [id]: "bereit" })); }
+    } catch (e) { onFehler(e instanceof Error ? apiMessage(e.message, t) : t("Verbinden fehlgeschlagen")); setZustand((z) => ({ ...z, [id]: "bereit" })); }
   };
 
   return (

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { apiMessage } from "@/lib/api-message";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { aktualisiereWartet } from "@/hooks/use-wartet";
@@ -69,7 +70,7 @@ export default function Approvals() {
       setRows(daten);
       setError(null);
     } catch (err) {
-      if (request === latest.current) setError(err instanceof Error ? err.message : t("Fehler"));
+      if (request === latest.current) setError(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
     } finally {
       if (request === latest.current) setLoading(false);
     }

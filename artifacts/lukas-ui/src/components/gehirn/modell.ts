@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { t as translate } from "@/lib/i18n";
 export type Knoten = {
   id: string;
   art: string;
@@ -67,7 +68,7 @@ export function hash(s: string): number {
 }
 export function normalisiere(g: Gehirn): Gehirn {
   if (!g || !Array.isArray(g.knoten) || !Array.isArray(g.kanten))
-    throw new Error("Ungültige Gedächtnisdaten.");
+    throw new Error(translate("Ungültige Gedächtnisdaten."));
   const ids = new Set<string>();
   const knoten = g.knoten
     .filter((k) => {

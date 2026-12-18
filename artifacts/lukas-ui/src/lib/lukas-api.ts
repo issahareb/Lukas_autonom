@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { t as translate } from "@/lib/i18n";
 /*
  * Kleiner gemeinsamer Abrufhelfer fuer die privaten Endpunkte. Der Token
  * liegt dort, wo AuthGate ihn ablegt.
@@ -55,14 +56,14 @@ export type ErinnerungsVorschlag = { inhalt: string; kategorie: string; wichtigk
 
 /** Liest eine Textdatei im Browser — der Server bekommt nur den Inhalt. */
 export function leseDatei(datei: File, maxBytes = 25 * 1024 * 1024): Promise<string> {
-  if (datei.size > maxBytes) return Promise.reject(new Error(`Die Datei ist zu groß (höchstens ${Math.round(maxBytes / 1024 / 1024)} MB).`));
+  if (datei.size > maxBytes) return Promise.reject(new Error(translate("Die Datei ist zu groß (höchstens {v1} MB).", { v1: Math.round(maxBytes / 1024 / 1024) })));
   return datei.text();
 }
 
 /** Laedt den kompletten Export herunter (mit Token, deshalb ueber fetch statt Link). */
 export async function ladeExportHerunter(): Promise<void> {
   const res = await fetch(`${BASE}/api/lukas/sicherung/export`, { headers: authHeaders() });
-  if (!res.ok) throw new Error(`Export fehlgeschlagen (HTTP ${res.status})`);
+  if (!res.ok) throw new Error(translate("Export fehlgeschlagen (HTTP {v1})", { v1: res.status }));
   const blob = await res.blob();
   // Ein abgebrochener Export endet als ungueltiges JSON — lieber laut scheitern.
   JSON.parse(await blob.text());
