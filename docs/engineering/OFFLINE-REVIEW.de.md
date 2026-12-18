@@ -2,7 +2,7 @@
 
 [English](OFFLINE-REVIEW.md) · [Code-Glossar](../GLOSSARY.md) · [Systemüberblick](../../README.de.md)
 
-Deutsche Ausgabe · Revision 1 · geprüft am 18. Dezember 2026
+Deutsche Ausgabe · Revision 2 · geprüft am 18. Dezember 2026
 
 ## Erste Änderung in einer getrennten Kopie
 
@@ -74,11 +74,28 @@ tatsächliche Anfrage, Aktion und Fehleranzeige kontrollieren.
   sind ausgenommen. Freitext kann dennoch Geheimnisse enthalten. Der persönliche
   Export deckt ausgewählte Daten ab. Eine geprüfte Datenbanksicherung bleibt
   erforderlich.
-- **Enterprise-Evaluation.** Eine Installation pro Organisation vorsehen.
-  Die [Kontenanlage](../../services/enterprise/server.mjs) zählt aktive Konten
-  mit gültigem Zugang sowie aktive, noch ungenutzte 48-Stunden-Zugänge. Bei
-  elf gezählten Konten blockiert sie ein weiteres Konto. Die Kapazität bei
-  gleichzeitiger Nutzung braucht eine eigene Prüfung.
+- **Enterprise-Evaluation.** Für jede Organisation eine eigene Installation
+  mit eigener Datenbank vorsehen. Der Betreiber legt die Kontogrenze fest.
+
+## Konten in Enterprise
+
+Wer die bisherige Grenze behalten möchte, setzt vor dem Update auf allen
+Replikaten `ENTERPRISE_ACCOUNT_LIMIT=11`. Ohne die Variable oder mit
+`unlimited` gibt es keine feste Obergrenze. Andere Werte müssen positive
+ganze Zahlen sein. Ein Platz bleibt für die Geschäftsführung reserviert.
+Aktive Konten mit gültigem Zugang und ungenutzte aktive Testeinladungen
+belegen jeweils einen weiteren Platz. Die Kontoverwaltung zeigt die Belegung.
+
+Die [Prüfung](../../services/enterprise/account-capacity.mjs) koordiniert
+Anlage, Reaktivierung und die erste Testeinladung über PostgreSQL.
+Bei voller Belegung antwortet die API auf eine Erhöhung mit HTTP 409
+und `account_limit`. Eine neue Testeinladung beim Start braucht einen
+freien Platz. Senken der Grenze entzieht bestehenden Konten keine Rechte.
+Deaktivieren bleibt möglich. Tages- und Parallelitätsgrenzen für Aufträge
+gelten unabhängig davon. Die Anzahl zugelassener Konten gibt keine Auskunft
+über die Belastbarkeit bei gleichzeitiger Nutzung.
+
+[Prüfanleitung für externe Gutachter](INDEPENDENT-REVIEW.md) · [Sicherheitshinweise](SECURITY-REVIEW.md)
 
 ## Wegweiser durch den Quellcode
 

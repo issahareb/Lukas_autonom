@@ -10,14 +10,13 @@ entscheidet, was davon ohne Rückfrage laufen darf.
 Dieses README beschreibt, was **da ist** (Stand: Dezember 2026). Was fehlt,
 steht unter [Aktuelle Grenzen](#aktuelle-grenzen) — mit derselben Sorgfalt.
 
-**Coding-Benchmark:** L.U.K.A.S. löste **289 von 350 Aufgaben (82,6 %)** im
-vollständigen [Claw-SWE-Bench](https://github.com/TokenRhythm/claw-swe-bench)
-mit dem offiziellen Test-Harness und DeepSeek V4.1 Flash. Das Ergebnis stammt aus
-einem eigenen Lauf mit adaptiver Denktiefe statt der festen Einstellung des
-veröffentlichten Vergleichs. Geschätzte API-Kosten nach der Vergleichsformel:
-**21,77 $**. [Unabhängige Auswertung angefragt](https://github.com/TokenRhythm/claw-swe-bench/issues/5).
-Details im [Laufbericht](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)
-und unter [Wie hier geprüft wird](#wie-hier-geprüft-wird).
+**Claw-SWE-Bench.** In einem eigenen Lauf mit adaptiver Denktiefe löste Lukas
+zunächst **278/350 (79,4 %)**. Nach der Wiederholung von 16 Aufgaben wegen
+aufgebrauchten OpenRouter-Guthabens waren es **289/350 (82,6 %)**. Patches,
+Transkripte und einzelne `report.json` gingen mit dem Mietserver verloren.
+Nur Summen blieben erhalten. Die Rangliste mittelt drei Läufe mit festem
+`xhigh`. Daraus lässt sich hier kein Rang ableiten.
+[Ergebnisse und Kosten](#wie-hier-geprüft-wird) · [Adapter einrichten](artifacts/api-server/bench/swe/claw/README.md) · [Unabhängige Auswertung angefragt](https://github.com/TokenRhythm/claw-swe-bench/issues/5)
 
 **Geschäftsfälle mit Grok 4.7.** L.U.K.A.S. holte Fall und Regel vor dem
 Modellaufruf und sparte so **28,0 % Modellkosten pro richtiger Entscheidung**.
@@ -29,11 +28,12 @@ Unterschied kann Zufall sein.
 
 Entwickelt von **Issa Hareb** ([issahareb.me](https://issahareb.me)). Jede Installation beginnt frisch: keine Erinnerungen, keine Firma, keine fremde Telefonnummer. Beim ersten Start fragt ein Einrichtungsassistent, wer ihn betreibt.
 
-> **Sprachen.** Das Dashboard unterstützt Deutsch, Englisch und automatische
-> Sprachwahl. Einige Bereiche, Prompts und Kommentare sind weiterhin deutsch.
-> Der [Betriebs- und Prüfguide](docs/engineering/OFFLINE-REVIEW.de.md) und das
-> [englische Glossar](docs/GLOSSARY.md) erklären die Einstiegspunkte. Bestehende
-> API-Pfade, Werkzeugnamen und gespeicherte Schlüssel bleiben erhalten.
+> **Sprachen**
+> Dashboard und Enterprise bieten Deutsch, Englisch und automatische
+> Sprachwahl. Das Installationsskript übernimmt die Systemsprache oder
+> `LUKAS_INSTALL_LANG`. Teile der technischen Dokumentation, Kommentare und
+> Modellanweisungen sind deutsch.
+> [Mitwirken](CONTRIBUTING.md) · [Betriebsanleitung](docs/engineering/OFFLINE-REVIEW.de.md) · [Englisches Glossar](docs/GLOSSARY.md)
 
 ## Lizenz
 
@@ -169,12 +169,12 @@ Stand heute:
 | | Stand in `main` |
 |---|---|
 | Mandanten | eine Organisation pro Installation (eine Instanz pro Kunde) |
-| Konten | Die Anlage prüft eine Grenze von 11 gezählten Konten je Installation. Aktive, noch ungenutzte 48-Stunden-Zugänge zählen mit. |
+| Konten | Standardmäßig ohne feste Kontogrenze. Betreiber können `ENTERPRISE_ACCOUNT_LIMIT` für [Anlage und Reaktivierung](services/enterprise/README.md#kontolimit) setzen. Die Tagesbudgets bleiben bestehen. |
 | Anmeldung | persönliche Zugangsschlüssel (Testschlüssel für 48 Stunden oder 14 Tage) oder Microsoft Entra ID (OIDC mit PKCE); kein SAML, kein Gruppenabgleich |
 | Rollen | Geschäftsführung: alles · Admin: legt Mitarbeiterkonten an und bearbeitet sie, nur mit Agenten, die er selbst hat · Mitarbeiter: die freigegebenen Agenten |
 | Anschlüsse | Datenquellen nur lesend (IMAP, ClickUp, Fathom, Markdown/Obsidian); in Enterprise ClickUp-Aufgaben anlegen nach Freigabe durch die Person; Slack und Teams als Chat-Kanäle |
 | Grenzen | 40 Aufträge pro Tag und Installation, 10 pro Person, 3 gleichzeitig |
-| Backups | Aufgabe des Betreibers (Datenbanksicherung); kontrollierte Backups gibt es nur auf der nicht gemergten Wartungslinie |
+| Backups | Das [Sicherungswerkzeug](docs/engineering/INDEPENDENT-REVIEW.md#recovery) kann verschlüsselte PostgreSQL-Sicherungen erstellen, prüfen und testweise wiederherstellen. Der Betreiber verantwortet Speicherort, Schlüssel und Zeitplan. |
 
 Einsatz als geführte Demo: eine Instanz pro Interessent, nur Testdokumente,
 zeitlich begrenzte Schlüssel für Geschäftsführung und Mitarbeiter. Details:
@@ -192,6 +192,11 @@ curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/instal
 # mit eigener Domain + automatischem HTTPS:
 curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh | LUKAS_DOMAIN=lukas.example.com bash
 ```
+
+Der Installer verwendet auf deutschen Systemen Deutsch, sonst Englisch.
+Mit `LUKAS_INSTALL_LANG=de` oder `en` vor `bash` lässt sich die Sprache vorgeben.
+Unter Windows die [Linux-Shell von WSL 2 mit Docker-Integration](https://docs.docker.com/desktop/features/wsl/)
+verwenden. Auf dem Mac zuerst Docker Desktop starten.
 
 Am Ende steht die Dashboard-Adresse da, bei der Erstinstallation auch der
 Login-Token. Der Einrichtungs-Assistent fragt dann nach dem KI-Anbieter —
@@ -258,7 +263,7 @@ npm run test -w @workspace/lukas-ui   # nur die Dashboard-Tests
 npm run bench:vertrieb -w @workspace/api-server        # Vertriebs-Eval offline (Playbook deckt alle Szenarien)
 npm run bench:vertrieb:live -w @workspace/api-server   # echte Verkaufsgespräche + Richter, braucht einen Modellschlüssel
 npm run bench:swe:smoke -w @workspace/api-server       # SWE-Coding-Agent Ende zu Ende, geskriptetes Modell + echter Container
-npm run bench:swe:eigene -w @workspace/api-server      # Lukas löst 7 eigene Coding-Aufgaben (versteckte Tests), braucht einen Modellschlüssel
+npm run bench:swe:eigene -w @workspace/api-server      # Python-Funktionstest mit 7 Aufgaben, Modellaufrufe können Geld kosten
 ```
 
 **Deployment:** Railway baut aus `main` (Konfiguration in `railway.json`).
@@ -326,24 +331,37 @@ Abstimmen geschriebene, zurückgehaltene). Die zurückgehaltenen Fragen schaffte
 auch der alte Abruf; sie zeigen also, dass nichts auswendig gelernt wurde, nicht
 dass die Verbesserung weiter verallgemeinert.
 
-**Programmier-Benchmark (Claw-SWE-Bench, offizielles Harness, DeepSeek-V4.1-Flash
-über OpenRouter wie in der Rangliste).** Version 3 der Code-Route löste **289 von
-allen 350 Aufgaben (82,6 %)**: 43 von 50 aus `verified_mini_50` (86 %) und 246
-von 300 mehrsprachigen (82,0 %). Zum Vergleich führt die Rangliste mit demselben
-Modell Hermes bei 81,7 % und OpenClaw bei 79,8 %, dort allerdings als Mittel aus
-3 Läufen; hier war es ein Lauf. Nach der Kostenformel der Rangliste selbst
-(fester DeepSeek-Listenpreis, nicht die Rechnung) kosteten die 350 Aufgaben
-**21,77 $, also 0,062 $ pro Aufgabe** (Hermes 36 $, OpenClaw 50 $,
-Meta-Harness 13 $); tatsächlich über OpenRouter bezahlt: 14,38 $. Kein
-offizieller Eintrag: die Agenten der Rangliste liefen mit festem
-`reasoning_effort: xhigh`, Lukas mit der Voreinstellung des Modells und einer
-Anhebung nach Fehlschlägen. 16 Aufgaben trafen mitten im Lauf auf ein leeres
-OpenRouter-Konto und wurden einmal wiederholt, in den Berichten vermerkt. Methode, Tokensummen und Vorbehalte:
-**[docs/benchmark-kosten.md](docs/benchmark-kosten.md)**.
+### Claw-SWE-Bench
 
-| System (DeepSeek-V4.1-Flash) | gelöst, 350 Aufgaben | Kosten nach Formel der Rangliste | pro gelöster Aufgabe |
-|---|--:|--:|--:|
-| **Lukas v3** (1 Lauf) | **82,6 %** | **21,77 $** | **0,075 $** |
+[Claw-SWE-Bench](https://github.com/TokenRhythm/claw-swe-bench) verwendet das
+offizielle SWE-bench-Testsystem. Hier stehen **zwei Zwischenstände desselben
+eigenen Laufs** mit DeepSeek V4.1 Flash über OpenRouter am 16. Dezember 2026.
+**Nur Summen sind erhalten.** Mit dem Mietserver gingen die Patches,
+Transkripte und einzelnen `report.json` verloren. Einzelergebnisse lassen
+sich deshalb nicht nachprüfen.
+
+| Lukas v3, adaptive Denktiefe | Gelöst | Quote | Kosten nach Formel |
+|---|---:|---:|---:|
+| Erster Versuch einschließlich Abbrüchen | 278/350 | 79,4 % | Unbekannt |
+| Derselbe Lauf nach 16 Wiederholungen, nur Summen | 289/350 | 82,6 % | 21,77 $ |
+
+Als das OpenRouter-Guthaben aufgebraucht war, brachen 18 Aufgaben ab (HTTP 402).
+Zwei waren bereits gelöst. Von den übrigen 16 brachte die Wiederholung elf
+weitere Lösungen. Ein leerer Patch nach Zeitüberschreitung zählt als ungelöst.
+349 Aufgaben erhielten ein Urteil. Die Summe umfasst 43/50 Python-Aufgaben
+und 246/300 mehrsprachige Aufgaben. Bei Wiederholungen ging nur der zweite
+Versuch in die Kosten ein. Auf die gewerteten Versuche entfielen laut Bericht
+**14,38 $** bei OpenRouter. Der gesamte Tagesverbrauch des Schlüssels betrug
+**17,48 $**, einschließlich verworfener Versuche, eines weiteren Laufs und Kurztests.
+
+Die [Rangliste](https://claw-swe-bench.github.io/) mittelt drei vollständige
+Läufe mit demselben Modell und fester Denktiefe `xhigh`. Lukas erhöhte die
+Denktiefe erst nach Fehlschlägen. Der erste Versuch lag unter Hermes und
+OpenClaw. Die unterschiedlichen Verfahren belegen weder einen Qualitäts-
+noch einen Kostenvorteil.
+
+| Veröffentlichte Referenz, festes `xhigh` | Mittel aus 3 Läufen | Formel je 350 | Je Lösung |
+|---|---:|---:|---:|
 | Hermes Agent | 81,7 % | 36 $ | 0,126 $ |
 | OpenClaw | 79,8 % | 50 $ | 0,179 $ |
 | nanobot | 79,6 % | 78 $ | 0,280 $ |
@@ -352,11 +370,13 @@ OpenRouter-Konto und wurden einmal wiederholt, in den Berichten vermerkt. Method
 | Meta-Harness | 74,9 % | 13 $ | 0,050 $ |
 | GenericAgent | 71,5 % | 12 $ | 0,048 $ |
 
-Ranglistenzeilen: Mittel aus 3 Läufen, wie veröffentlicht. Ein einzelner Lauf
-über 350 Aufgaben schwankt um etwa ±2 Punkte; der Vorsprung auf Hermes liegt
-also im Rauschen. Ehrlich gelesen: gleichauf mit den Besten, 40 % günstiger.
-Kein Agent löst mehr für weniger Geld. Ergebnisse, Tokensummen und Protokoll der
-Wiederholungen: **[lukas-v3-350-1.md](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)**.
+[Laufbericht und Wiederholungen](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md) · [Preisformel und Tokensummen](docs/benchmark-kosten.md)
+
+**Funktionstest für Code.** Lukas bestand [7/7 kleine Python-Aufgaben](artifacts/api-server/bench/swe/eigene/ergebnis.md).
+[Tests](artifacts/api-server/bench/swe/eigene/aufgaben.mjs) und [Musterlösungen](artifacts/api-server/bench/swe/eigene/loesungen.mjs)
+liegen im Repository. Damit lässt sich der Ablauf prüfen. Für einen Vergleich
+eignet sich der offizielle [`verified_mini_50`-Satz](artifacts/api-server/bench/swe/claw/README.md)
+mit gleichen Einstellungen für alle Agenten. Diese Teilmenge enthält nur Python.
 
 Der Maßstab: **jede wichtige Zusage braucht eine Gegenprobe.** Die Abwehr wird
 entfernt, und der Test muss anschlagen. Tut er das nicht, war er keiner.
@@ -386,7 +406,7 @@ eines mit bekannten Lücken.
 | Bewertung des Nutzens eigener Ziele | **Ergänzt**: Zielbilanz — gemessener Aufwand je Ziel neben dem angegebenen Nutzen, sichtbar im Autonomie-Briefing |
 | Bildschirmfotos an den Modellanbieter | **Abschaltbar**: `LUKAS_BROWSER_BILDER=aus` oder Sperrliste für Domains |
 | Auf das Unternehmen des Entwicklers zugeschnitten | **Behoben**: keine Betreiberdaten im Repository; Einrichtungsassistent, Profil und Firmenwissen je Installation |
-| Code überwiegend deutsch | Antworten in jeder Sprache; Glossar; keine Massenumbenennung (siehe oben) |
+| Sprache | Deutsch und Englisch in der Oberfläche. Das [Glossar](docs/GLOSSARY.md) erklärt deutsche Bezeichner. Gespeicherte Schlüssel und API-Pfade bleiben kompatibel. |
 | Sicherheits-Restrisiken | Nicht öffentlich; Meldeweg in [SECURITY.md](SECURITY.md) |
 | Restore in Produktion getestet | **Offen** (siehe unten); Export, Zurücksetzen des Persönlichen und Wiedereinlesen sind in CI gegen echtes Postgres geprüft |
 | SSH/Docker-Integration | **Offen**, in Tests nachgebaut (siehe unten) |
@@ -467,14 +487,15 @@ eines mit bekannten Lücken.
   eines laufenden Dienstes brauchen eigene Tests.
 - **Dashboard.** Die Tests prüfen unter anderem Freigaben, Not-Stopp,
   Antwortentwürfe und Verbrauchsdaten. Die Zeilenabdeckung ist lückenhaft.
-  Eine unabhängige Prüfung und ein Langzeitnachweis stehen aus.
+- **Externe Prüfung.** Unabhängige Sicherheits- und Langzeitberichte stehen aus.
+  Die [Prüfanleitung](docs/engineering/INDEPENDENT-REVIEW.md) deckt Datentrennung,
+  Neustarts, die Kontrolle der Messdaten und die Wiederherstellung ab.
 - **Erledigt wird erst seit Kurzem gezählt.** Daumen hoch/runter im Chat
   bucht jetzt eine Abnahme des zugehörigen Auftrags; damit lassen sich Tokens
   pro *erfolgreich erledigter* Aufgabe messen. Autonome Läufe und Telefon
-  werden noch nicht abgenommen. Fürs Programmieren gibt es einen festen Katalog:
-  7 eigene Aufgaben mit versteckten Tests und einen Adapter für Claw-SWE-Bench
-  (`artifacts/api-server/bench/swe/`); Ergebnisse unter
-  [Wie hier geprüft wird](#wie-hier-geprüft-wird).
+  werden noch nicht abgenommen. Den Python-Funktionstest und den
+  [Claw-SWE-Bench-Adapter](artifacts/api-server/bench/swe/claw/README.md)
+  beschreibt [Wie hier geprüft wird](#wie-hier-geprüft-wird).
 
 **Fachlich**
 
