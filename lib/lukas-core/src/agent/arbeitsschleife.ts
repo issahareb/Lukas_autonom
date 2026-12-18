@@ -212,7 +212,7 @@ export class Arbeitsschleife {
         raus.push({
           role: "system",
           content:
-            "Mehrere Aufrufe waren sehr ähnlich. Falls sie keine neuen Belege liefern, wechsle das Werkzeug oder die Quelle.",
+            "Du hast ein Werkzeug mehrfach sehr ähnlich aufgerufen. Falls neue Belege ausbleiben, wechsle das Werkzeug oder die Quelle.",
         });
       }
     }

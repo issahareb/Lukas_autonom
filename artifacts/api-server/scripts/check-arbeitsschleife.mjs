@@ -157,6 +157,9 @@ pruefe("Notbremse deutlich über jeder normalen Arbeit", NOTBREMSE >= 100);
   }
   const aehnlich = texte.filter((t) => t.includes("sehr ähnlich"));
   pruefe("vier Umformulierungen derselben Suche werden bemerkt", aehnlich.length === 1);
+  // The offline evaluator counts exact and near-duplicate warnings separately.
+  pruefe("near-duplicate warning remains recognizable to the offline evaluator",
+    aehnlich[0]?.includes("sehr ähnlich aufgerufen"));
   pruefe("und er wird auf einen anderen Weg geschickt", /Werkzeug oder die Quelle/.test(aehnlich[0] ?? ""));
 }
 
