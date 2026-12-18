@@ -5,7 +5,7 @@ export function browserServiceConfigured(): boolean {
   return Boolean(process.env.LUKAS_BROWSER_URL?.trim());
 }
 
-export async function browserServiceCall<T>(operation: "render" | "operate" | "search" | "healthz", input?: unknown): Promise<T> {
+export async function browserServiceCall<T>(operation: "render" | "operate" | "search" | "search-independent" | "healthz", input?: unknown): Promise<T> {
   const endpoint = process.env.LUKAS_BROWSER_URL?.trim();
   const token = process.env.LUKAS_BROWSER_TOKEN?.trim();
   if (!endpoint || !token) throw new Error("Railway-Browser ist nicht vollständig konfiguriert.");

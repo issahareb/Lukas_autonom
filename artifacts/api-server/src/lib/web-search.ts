@@ -30,7 +30,7 @@ export function parseLiteTreffer(html: string): SearchResult[] {
 }
 
 // Try alternate response formats for empty or unreadable results only.
-// An explicit authorization failure or rate limit stops the entire request.
+// Stop on an explicit denial. An independent provider can still handle a 403.
 const WEGE: Array<{ hole: (q: string, signal: AbortSignal) => Promise<Response>; parse: (html: string) => SearchResult[] }> = [
   { hole: (q, signal) => fetch(`https://html.duckduckgo.com/html?q=${encodeURIComponent(q)}&kp=-1`, {
       headers: { "User-Agent": UA }, signal }), parse: parseHtmlTreffer },
@@ -52,6 +52,7 @@ export async function webSearch(query: string): Promise<string> {
    * uebernimmt.
    */
   const frist = Date.now() + Number(process.env.LUKAS_WEBSUCHE_FRIST_MS ?? 15000);
+  let independentOnly = false;
   for (const weg of WEGE) {
     const rest = frist - Date.now();
     if (rest < 250) break;
@@ -62,6 +63,10 @@ export async function webSearch(query: string): Promise<string> {
     if (!response.ok) {
       const status = response.status;
       await response.body?.cancel().catch(() => undefined);
+      if (status === 403 && browserServiceConfigured()) {
+        independentOnly = true;
+        break;
+      }
       if (status === 401 || status === 403 || status === 429) {
         throw Object.assign(new Error("HTTP " + status + " bei der Websuche"), {
           status, retryAfter: status === 429 ? response.headers.get("retry-after") : undefined,
@@ -76,7 +81,11 @@ export async function webSearch(query: string): Promise<string> {
   }
   if (browserServiceConfigured()) {
     try {
-      const result = await browserServiceCall<BrowserSearch>("search", { query });
+      // A separate RPC keeps an older browser service from silently ignoring
+      // an exclusion flag and going back to the provider that denied the read.
+      const result = await browserServiceCall<BrowserSearch>(
+        independentOnly ? "search-independent" : "search", {query:q},
+      );
       if (result.ok && result.results?.length) return "[Browser-Websuche]\n" + format(result.results);
       return "Websuche derzeit nicht erfolgreich: " + (result.fehler || "Keine verifizierbaren Treffer vom Suchanbieter.") + " Bekannte Quellseiten können direkt mit browse_page geprüft werden.";
     } catch { return "Websuche und Railway-Browser derzeit nicht erreichbar. Keine Suchergebnisse verifiziert. Bei bekannter Quelle fetch_url verwenden; nicht behaupten, es gebe keine Treffer."; }
