@@ -3,10 +3,34 @@
 /** Shared foreground work state for dashboard chat and verified owner calls. */
 export const stoppWuensche = new Set<number>();
 export const laufendeZuege = new Map<number, number>();
+const modelWork = new Map<number, Set<AbortController>>();
+export async function withChatCancellation<T>(id: number, run: (signal: AbortSignal) => Promise<T>, remainingMs = Infinity): Promise<T | undefined> {
+  if (stoppWuensche.has(id) || !(remainingMs > 0)) return;
+  const controller = new AbortController();
+  const group = modelWork.get(id) ?? new Set<AbortController>();
+  modelWork.set(id, group);
+  group.add(controller);
+  // A task deadline is not a user stop. Never carry it over into the next turn.
+  const timer = remainingMs <= 2_147_483_647
+    ? setTimeout(() => controller.abort(new DOMException("Task deadline reached", "TimeoutError")), Math.ceil(remainingMs))
+    : undefined;
+  try {
+    const result = await run(controller.signal);
+    return controller.signal.aborted ? undefined : result;
+  } catch (error) {
+    if (!controller.signal.aborted) throw error;
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+    group.delete(controller);
+    if (!group.size) modelWork.delete(id);
+  }
+}
 const phoneWork = new Map<number, AbortController>();
 
 export function stopConversationWork(id: number): void {
   stoppWuensche.add(id);
+  for (const controller of modelWork.get(id) ?? []) controller.abort();
   phoneWork.get(id)?.abort(new DOMException("Von dir gestoppt", "AbortError"));
 }
 export function shutdownOwnerPhoneWork(): void {

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { LUKAS_SOUL } from "./lukas-soul";
-import { istAntwortEntwurf, ANTWORT_ENTWURF_REGEL } from "./aufgaben-bedarf";
+import { istAntwortEntwurf, requestsPublicSearch, ANTWORT_ENTWURF_REGEL } from "./aufgaben-bedarf";
 
 /**
  * Die Seele bleibt vollstaendig im Repository. Ins Modell gelangt immer der
@@ -63,11 +63,14 @@ export function waehleLukasPrompt(task = ""): LukasPromptBausteine {
     return { stabil: LUKAS_PROMPT_KERN, dynamisch: ANTWORT_ENTWURF_REGEL, module: ['antwort-entwurf'] };
   }
   const text = task.slice(0, 5000);
-  const code = /\b(code|coding|github|repos?|repository|repositories|commit|branch|pull.request|typescript|javascript|python|skript|script|api|endpoint|programmier\w*|implementier\w*|debug|deploy|build|vps|droplet|ssh|server|datei|quellcode|software|bug|refactor|typecheck|terminal|shell)\b|fehler.*(?:code|repo|programm)|(?:code|repo).*fehler/i.test(text);
+  // An MCP connection argument is routing metadata. A file or calendar
+  // request using that syntax does not need the repository repair manual.
+  const intent = text.replace(/\bmcp_call\(\s*server\s*=\s*["'][a-z0-9_-]+["']\s*,/gi, "mcp_call(");
+  const code = /\b(code|coding|github|repos?|repository|repositories|commit|branch|pull.request|typescript|javascript|python|skript|script|api|endpoint|programmier\w*|implementier\w*|debug|deploy|build|vps|droplet|ssh|server|datei|quellcode|software|bug|refactor|typecheck|terminal|shell)\b|fehler.*(?:code|repo|programm)|(?:code|repo).*fehler/i.test(intent);
   const telefon = /telefon|anruf|angeruf|zur[uü]ckgeruf|\brief\b|geklingelt|verpasste?\b|\bruf(?:e)?\b.{0,120}\b(?:an|zur[uü]ck)\b|gespr[aä]ch|telnyx|\bsip\b|durch(?:ge)?stell|aufzeichn|mith[oö]r|rufnummer|voicemail|r[uü]ckruf|zur[uü]ckruf/i.test(text);
   const mail = /e-?mail|postfach|posteingang|imap|smtp/i.test(text);
   const sms = /\bsms\b|kurznachricht/i.test(text);
-  const internet = /aktuell|kommend|protest|nachricht|news|recherch|webseite|website|internet|browser|scrap|crawl|\bsuch\w*|google|fetch.url|browse.page|https?:\/\/|suchmaschine/i.test(text);
+  const internet = requestsPublicSearch(text) || /aktuell|kommend|protest|nachricht|news|recherch|webseite|website|internet|browser|scrap|crawl|\bsuch\w*|google|fetch.url|browse.page|https?:\/\/|suchmaschine/i.test(text);
   const team = /subagent|mitarbeiter|delegier|rechercheur|analyst|texter|scraper|\bteam\b|\bmacher\b/i.test(text);
   const video = /higgsfield|genjitsu|seedance|videogener|videoproduktion|video.?workflow|mehrere clips|video.?schnitt|cinematic|\bclips?\b/i.test(text);
   const diagnose = /fehler|st[oö]rung|absturz|defekt|kaputt|reparier|funktioniert nicht|fehlgeschlag|fehlermeldung/i.test(text);

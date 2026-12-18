@@ -28,6 +28,18 @@ function stripHtml(html: string): string {
 
 const FETCH_PAGE_SIZE = 15000;
 
+// Offsets use UTF-16 code units. A continuation always starts at a complete
+// character and takes precedence over a previously supplied search query.
+function pageAt(text: string, offset: number) {
+  function boundary(pos: number) {
+    return pos > 0 && pos < text.length && /[\uD800-\uDBFF]/.test(text[pos-1]) &&
+      /[\uDC00-\uDFFF]/.test(text[pos]) ? pos-1 : pos;
+  }
+  const start = boundary(Number.isFinite(offset) ? Math.max(0, Math.trunc(offset)) : 0);
+  const end = boundary(Math.min(text.length, start + FETCH_PAGE_SIZE));
+  return {start, value: text.slice(start, end)};
+}
+
 /*
  * Moderne Seiten (Next.js, React) liefern beim rohen Abruf nur eine leere
  * Huelle — der sichtbare Inhalt entsteht erst im Browser. Die Daten SIND aber
@@ -88,7 +100,11 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
     },
     signal: AbortSignal.timeout(20000),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status} beim Abruf von ${url}`);
+  if (!res.ok) {
+    const error = new Error(`HTTP ${res.status} beim Abruf von ${url}`);
+    Object.assign(error, { status: res.status, retryAfter: res.status === 429 ? res.headers.get("retry-after") : undefined });
+    throw error;
+  }
 
   const contentType = res.headers.get("content-type") ?? "";
   const body = await res.text();
@@ -121,7 +137,7 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
     }
 
     // Kaum sichtbarer Text, aber eingebettete Daten -> reine App-Huelle.
-    if (visible.length < 500 && embedded.length > 0) {
+    if (!visible && embedded.length > 0) {
       full = embedded;
       hinweis =
         "[Diese Seite baut ihren Inhalt erst im Browser auf. Sichtbarer Text war " +
@@ -136,9 +152,8 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
     full = body;
   }
 
-  const found = query.trim() ? full.toLowerCase().indexOf(query.trim().toLowerCase()) : -1;
-  const start = found >= 0 ? Math.max(0, found - 200) : Math.max(0, offset);
-  const slice = full.slice(start, start + FETCH_PAGE_SIZE);
+  const found = offset <= 0 && query.trim() ? full.toLowerCase().indexOf(query.trim().toLowerCase()) : -1;
+  const {start, value: slice} = pageAt(full, found >= 0 ? found - 200 : offset);
 
   if (!slice) {
     return `Ab Position ${start} kommt nichts mehr — das Dokument hat ${full.length} Zeichen.`;
@@ -152,7 +167,8 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
       : "";
 
   const links: string[] = [];
-  if (contentType.includes("html")) {
+  // The link index is document-wide. Attach it once at the initial request.
+  if (offset <= 0 && contentType.includes("html")) {
     for (const match of body.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
       const label = stripHtml(match[2]).trim();
       if (!label || /^(#|javascript:|mailto:|tel:)/i.test(match[1])) continue;
@@ -170,8 +186,7 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
  * lange Galerie nach drei Kacheln aufhoert.
  */
 function inAbschnitten(voll: string, offset: number, weiterMit: string): string {
-  const start = Math.max(0, offset);
-  const teil = voll.slice(start, start + FETCH_PAGE_SIZE);
+  const {start, value: teil} = pageAt(voll, offset);
   if (!teil) return `Ab Position ${start} kommt nichts mehr — insgesamt ${voll.length} Zeichen.`;
   const ende = start + teil.length;
   const fuss =

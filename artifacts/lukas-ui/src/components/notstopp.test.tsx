@@ -64,3 +64,31 @@ describe("Notstopp", () => {
     expect(rufe.some(r => r.url.endsWith("/api/lukas/aktionen/5/geklaert") && r.init?.method === "POST")).toBe(true);
   });
 });
+
+it("uses the same stop contract in English and retains the operator's reason", async () => {
+  localStorage.setItem("lukas_sprache","en");
+  const calls = server({aktiv:false,grund:"",startsperre:null});
+  const prompt = vi.spyOn(window, "prompt").mockReturnValue("Bitte manuell prüfen");
+  render(<Notstopp />);
+  await userEvent.click(await screen.findByRole("button", {name:/Emergency stop/}));
+  expect(prompt.mock.calls[0][0]).toContain("autonomous runs");
+  const request = calls.find(c=>c.init?.method==="POST")!;
+  expect(request.url).toMatch(/\/api\/lukas\/notstopp$/);
+  expect(JSON.parse(String(request.init?.body))).toEqual({aktiv:true,grund:"Bitte manuell prüfen"});
+  expect(await screen.findByRole("alert")).toHaveTextContent("Emergency stop is active.");
+  expect(screen.getByRole("alert")).toHaveTextContent("Bitte manuell prüfen");
+  await userEvent.click(screen.getByRole("button",{name:"Release stop"}));
+  await waitFor(()=>expect(screen.queryByRole("alert")).toBeNull());
+  expect(calls.filter(c=>c.init?.method==="POST")).toHaveLength(2);
+});
+it("never marks an uncertain action as reviewed on a rejected request", async () => {
+  localStorage.setItem("lukas_sprache","en");
+  vi.stubGlobal("fetch",async (url:string, init?:RequestInit) => init?.method==="POST" ?
+    new Response("",{status:403}) : Response.json(url.includes("aktionen") ?
+      [{id:8,werkzeug:"email_send",ergebnis:"status unknown"}] : {aktiv:true,grund:"",startsperre:null}));
+  render(<Notstopp/>);
+  await userEvent.click(await screen.findByRole("button",{name:"Reviewed"}));
+  expect(await screen.findByRole("status")).toHaveTextContent("Could not save the review");
+  expect(screen.getByRole("list",{name:"Actions with an uncertain outcome"})).toHaveTextContent("email_send");
+  expect(screen.getByRole("alert")).toBeInTheDocument();
+});

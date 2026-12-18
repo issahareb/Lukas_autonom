@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { allReferencesPresent } from "@workspace/lukas-core/agent/work-references";
 import { projekteImText, projektKontext } from "./projekt-aliasse";
-import { boundedMemory, grundform, queryWords, relevantEnough } from "./memory-relevance";
+import { boundedMemory, memoryExcerpt, grundform, queryWords, relevantEnough } from "./memory-relevance";
 
 type Treffer = { kind: string; id: number; text: string; observedAt?: Date };
 const generic = new Set(["angabe", "angaben", "herr", "herrn", "frau", "wann", "womit", "worauf", "woran", "wieviel", "name", "namen"]);
@@ -44,11 +45,31 @@ function bereich(text: string): Bereich {
 /** A bounded view of existing canonical-memory hits. No separate project store,
  * no inferred completion, and no traversal through an owner's other projects. */
 export function projektGedachtnis(query: string, hits: Treffer[], maxChars = 6000): string {
+  const packed = renderEvidence(query, hits, maxChars);
+  if (!packed || allReferencesPresent(query, packed)) return packed;
+  // Only the visible excerpts can substantiate a comparison. Never introduce
+  // request text or a new ID into this instruction.
+  const gap = "[Referenzen fehlen im sichtbaren Auszug. Vorgänge getrennt prüfen. Fehlende Zuordnungen offenlassen.]";
+  const room = maxChars - gap.length - 1;
+  if (room < 1) return "";
+  return [gap, renderEvidence(query, hits, room)].filter(Boolean).join("\n");
+}
+
+function renderEvidence(query: string, hits: Treffer[], maxChars: number) {
   const projects = projekteImText(query);
   if (!projects.length) {
-    const packed = boundedMemory(hits, maxChars);
-    if (packed && packed.length + partial.length + 1 <= maxChars && needsCaution(query, hits))
-      return partial + "\n" + packed;
+    // A hit dropped by the character budget cannot substantiate the visible
+    // answer. Only evaluate evidence the model will actually receive.
+    const excerpts = hits.map(hit => ({...hit, text: memoryExcerpt(query, hit.text)}));
+    const packed = boundedMemory(excerpts, maxChars);
+    const visible = excerpts.filter(hit => packed.includes("- " + hit.text));
+    if (packed && needsCaution(query, visible)) {
+      const room = maxChars - partial.length - 1;
+      const warned = boundedMemory(visible, room);
+      if (warned) return partial + "\n" + warned;
+      if (room >= 256 && visible.length)
+        return partial + "\n- " + memoryExcerpt(query, visible[0].text, room - 2);
+    }
     return packed;
   }
   const ids = new Set(projects.map(p => p.id));
@@ -64,13 +85,13 @@ export function projektGedachtnis(query: string, hits: Treffer[], maxChars = 600
     for (const h of rows) {
       const date = h.observedAt instanceof Date && Number.isFinite(h.observedAt.getTime()) ? `; Stand ${h.observedAt.toISOString()}` : "";
       const source = `[${h.kind} #${h.id}${date}] `;
-      const excerpt = h.text.length > 950 ? h.text.slice(0, 950) + " … [Auszug]" : h.text;
+      const excerpt = memoryExcerpt(query, h.text, 950);
       const line = `${heading ? "" : "\n" + b + ":"}\n- ${source}${excerpt}`;
       if (pack.length + line.length > packLimit) continue;
       pack += line; heading = true; used.add(h);
     }
   }
   if (!used.size) pack += "\nKeine passende gespeicherte Quelle im Abruf. Kein belegter Zustand oder Fortschritt.";
-  const rest = boundedMemory(hits.filter(h => !used.has(h) && relevantEnough(query, h.text)), Math.max(0, maxChars - pack.length - 1));
+  const rest = boundedMemory(hits.filter(h => !used.has(h) && relevantEnough(query, h.text)), Math.max(0, maxChars - pack.length - 1), query);
   return [pack, rest].filter(Boolean).join("\n").slice(0, maxChars);
 }

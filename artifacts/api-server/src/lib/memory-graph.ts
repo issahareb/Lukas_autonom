@@ -258,12 +258,14 @@ export async function graphTreffer(
     if (einstieg.length === 0) return { treffer: [], einstieg: [], knoten: [], episodenIds: [] };
 
     // Runde 1: direkte Nachbarschaft.
-    const runde1 = await claimsUm(einstieg, 60);
+    const initial = await claimsUm(einstieg, 60);
+    const runde1 = initial.filter(c => c.status !== "retracted");
     const nah = laufeGraph(einstieg, runde1, 1, 40);
 
     // Runde 2: die dabei entdeckten Knoten, ohne die Einstiege erneut zu laden.
     const neueKnoten = nah.knoten.filter((k) => !einstieg.includes(k)).slice(0, 8);
-    const runde2 = neueKnoten.length > 0 ? await claimsUm(neueKnoten, 40) : [];
+    const adjacent = neueKnoten.length > 0 ? await claimsUm(neueKnoten, 40) : [];
+    const runde2 = adjacent.filter(c => c.status !== "retracted");
 
     const alle = [...runde1, ...runde2];
     const nachbarschaft = laufeGraph(einstieg, alle, 2, 24);
@@ -271,7 +273,7 @@ export async function graphTreffer(
     const attached = new Set<number>();
     const treffer: GraphTreffer[] = nachbarschaft.kanten.map((k) => {
       const c = k.claim;
-      const info = runde1.length < 60 && runde2.length < 40 ? verifiedNeighbour(k, nachbarschaft)?.claim : undefined;
+      const info = initial.length < 60 && adjacent.length < 40 ? verifiedNeighbour(k, nachbarschaft)?.claim : undefined;
       if (info) attached.add(info.id);
       const richtung = k.schritt === 1 ? "" : ` (über ${k.von})`;
       const status =

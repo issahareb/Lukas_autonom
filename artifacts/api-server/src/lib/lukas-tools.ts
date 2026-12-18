@@ -27,7 +27,7 @@ import { logger } from "./logger";
 import { checkPolicy, setMcpRiskTiers, policyHinweis, markiereFremdinhalt, riskFor } from "./policy";
 import { notstoppAktiv, notstoppMeldung } from "./notstopp-zustand";
 import { brauchtAktionsbuch, mitAktionsbuch } from "./aktionsbuch";
-import { istCachebar, leseCacheHole, leseCacheMerke, leseCacheLeeren } from "./lese-cache";
+import { istCachebar, readOnce, leseCacheLeeren } from "./lese-cache";
 import { sendeSms } from "./sms";
 import { bedienePage, type Schritt } from "./browser";
 import { merkeBild, bildschirmfotoErlaubt } from "./bildablage";
@@ -325,15 +325,18 @@ export async function executeLukasTool(
   // Aussenwirkung: vorher reservieren, nachher abschliessen (siehe aktionsbuch.ts).
   if (brauchtAktionsbuch(name)) {
     leseCacheLeeren();
-    return await mitAktionsbuch(name, input, ctx.conversationId, () => fuehreWerkzeugAus(name, input, ctx));
+    try {
+      return await mitAktionsbuch(name, input, ctx.conversationId, () => fuehreWerkzeugAus(name, input, ctx));
+    } finally { leseCacheLeeren(); }
   }
-  // Idempotentes Lesen: dasselbe innerhalb weniger Minuten nicht neu holen (siehe lese-cache.ts).
-  const gecacht = leseCacheHole(name, input);
-  if (gecacht !== undefined) return gecacht;
-  const ergebnis = await fuehreWerkzeugAus(name, input, ctx);
-  if (istCachebar(name)) leseCacheMerke(name, input, ergebnis);
-  else if (riskFor(name, input, ctx.conversationId) !== "R0") leseCacheLeeren();
-  return ergebnis;
+  // Read sharing never bypasses authorization or crosses an effect boundary.
+  const readOnly = riskFor(name, input, ctx.conversationId) === "R0";
+  if (readOnly && istCachebar(name))
+    return readOnce(name, input, () => fuehreWerkzeugAus(name, input, ctx), ctx.signal);
+  if (!readOnly) leseCacheLeeren();
+  try {
+    return await fuehreWerkzeugAus(name, input, ctx);
+  } finally { if (!readOnly) leseCacheLeeren(); }
 }
 
 async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, ctx: WerkzeugKontext): Promise<string> {

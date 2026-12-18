@@ -203,7 +203,9 @@ export async function verifyClaim(claimId: number, note?: string): Promise<void>
 export function formatClaim(c: Claim): string {
   const date = c.observedAt.toISOString().slice(0, 10);
   const statusText =
-    c.status === "verified"
+    c.status === "retracted"
+      ? "ZURÜCKGEZOGEN"
+      : c.status === "verified"
       ? "verifiziert"
       : c.status === "corroborated"
         ? `von ${c.corroborations} Quellen gestützt`

@@ -15,6 +15,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { SprachProvider } from "@/lib/i18n";
 import { WartetAufDich } from "./wartet-auf-dich";
 
 type Ruf = { url: string; init?: RequestInit };
@@ -213,5 +214,65 @@ describe("Wartet auf dich", () => {
     expect((rufe[0].init?.headers as Record<string, string>).Authorization).toBe(
       "Bearer geheim-123",
     );
+  });
+});
+
+describe("home inbox integrity", () => {
+  const data = { meldungen: [meldung], freigaben: [freigabe], gesamt: { meldungen: 1, freigaben: 1 } };
+  it("keeps the original message and tool arguments while localizing decisions", async () => {
+    const calls = mitAntwort(data);
+    render(<SprachProvider start="en"><WartetAufDich /></SprachProvider>);
+    expect(await screen.findByText(meldung.betreff)).toBeVisible();
+    expect(screen.getByText(meldung.text)).toBeVisible();
+    expect(screen.getByText(/kunde@example\.com/)).toHaveTextContent("Angebot");
+    expect(screen.getByText(/even with different arguments/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Allow for this task" }));
+    expect(calls.filter(r => r.init?.method === "POST").map(r => r.url)).toEqual(["/api/lukas/approvals/42/allow-auftrag"]);
+  });
+
+  it.each(["HTTP", "network"])("retains a reply after a failed %s request", async mode => {
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return Response.json(data);
+      if (mode === "network") throw new Error("transport details");
+      return new Response("", { status: 409 });
+    });
+    render(<SprachProvider start="en"><WartetAufDich /></SprachProvider>);
+    const box = await screen.findByRole("textbox", { name: `Reply to ${meldung.betreff}` });
+    await userEvent.type(box, "Save my draft");
+    await userEvent.click(screen.getByRole("button", { name: "Reply" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your draft is still here");
+    expect(box).toHaveValue("Save my draft");
+    expect(screen.queryByText("transport details")).not.toBeInTheDocument();
+  });
+
+  it("preserves edits made while a successful reply is in flight", async () => {
+    let finish!: (response: Response) => void;
+    const slow = new Promise<Response>(resolve => { finish = resolve; });
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => init?.method === "POST" ? slow : Response.json(data));
+    render(<SprachProvider start="en"><WartetAufDich /></SprachProvider>);
+    const box = await screen.findByRole("textbox");
+    await userEvent.type(box, "One");
+    const button = screen.getByRole("button", { name: "Reply" });
+    await userEvent.click(button);
+    expect(button).toBeDisabled();
+    await userEvent.type(box, " more");
+    finish(Response.json({}));
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(box).toHaveValue("One more");
+  });
+
+  it("reports an unconfirmed decision instead of implying it succeeded", async () => {
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) =>
+      init?.method === "POST" ? new Response("", { status: 404 }) : Response.json(data));
+    render(<SprachProvider start="en"><WartetAufDich /></SprachProvider>);
+    await userEvent.click(await screen.findByRole("button", { name: "Deny" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Decision unconfirmed");
+  });
+
+  it("does not present a malformed response as an empty queue", async () => {
+    mitAntwort({ error: "bad response" });
+    render(<SprachProvider start="en"><WartetAufDich /></SprachProvider>);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the current status");
+    expect(screen.queryByText(/Nothing pending/)).not.toBeInTheDocument();
   });
 });

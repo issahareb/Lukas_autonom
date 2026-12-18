@@ -27,14 +27,11 @@ up front to Grok, the measured saving was 2.7% and could reflect noise.
 
 Created by **Issa Hareb** ([issahareb.me](https://issahareb.me)). Every installation starts fresh: no memories, no company, no phone number of anyone else. A setup wizard asks the new operator who they are on first start.
 
-> **Language.** Lukas answers in the language you write in — owner chat, website
-> chat and phone alike. The code, prompts and dashboard labels are German,
-> because it was built in Germany for German businesses. A full rename of
-> identifiers would also rename database tables, API routes and stored records
-> and is deliberately not done in one sweep; instead
-> **[docs/GLOSSARY.md](docs/GLOSSARY.md)** maps every German term (tables,
-> routes, function verbs, checks) to English. New modules may be written in English.
-
+> **Languages.** The dashboard supports German, English and automatic language
+> selection. Some screens, prompts and comments remain in German. The
+> [operator and review guide](docs/engineering/OFFLINE-REVIEW.md) and
+> [glossary](docs/GLOSSARY.md) explain the main entry points. Existing API
+> routes, tool names and stored keys remain compatible.
 
 ## License
 
@@ -172,7 +169,7 @@ own empty database. CI runs its regression on every change. What it is today:
 | | Status in `main` |
 |---|---|
 | Tenancy | one organisation per installation (one instance per customer) |
-| Accounts | at most 11 active accounts |
+| Accounts | The creation route checks a limit of 11 counted accounts per installation. Active 48-hour trials awaiting first use count toward the limit. |
 | Login | personal access keys (48-hour or 14-day trial keys) or Microsoft Entra ID sign-in (OIDC with PKCE); no SAML, no group sync |
 | Roles | management: everything · admin: creates and edits employee accounts, only with agents the admin holds · employee: the agents granted to them |
 | Integrations | data sources read-only (IMAP, ClickUp, Fathom, Markdown/Obsidian); in Enterprise, ClickUp tasks can be created after a person approves them; Slack and Teams as chat channels |
@@ -216,6 +213,12 @@ and keeps them in `/daten/geheimnisse.json` — read the token with
 directory nothing is generated: a vault key in a throwaway container would take
 every stored AI key with it on the next deploy.
 
+Compose mounts the named volume `lukas-daten` at `/daten`. When using
+`docker run`, attach your existing data volume explicitly with `-v lukas-daten:/daten`
+(substitute its actual name). Keep the same volume across upgrades. The image
+only selects `/daten` automatically when it is mounted. On a host without
+persistent storage, configure both secrets through the platform.
+
 **From source:**
 
 ```bash
@@ -249,7 +252,7 @@ and restart on a temporary database. It needs port 5000 free.
 
 ```bash
 npm run typecheck         # tsc across all packages, the check-*.mjs scripts, bench checks and the frontend tests
-npm run test -w @workspace/lukas-ui   # frontend tests only (162 in 27 files)
+npm run test -w @workspace/lukas-ui   # dashboard tests only
 npm run bench:vertrieb -w @workspace/api-server        # offline sales eval (playbook covers all scenarios)
 npm run bench:vertrieb:live -w @workspace/api-server   # real sales conversations + judge, needs a model key
 npm run bench:swe:smoke -w @workspace/api-server       # SWE coding agent end to end, scripted model + real container
@@ -283,7 +286,8 @@ in the environment (e.g. `OPENAI_API_KEY`) is optional. Without the token the pr
 | `LUKAS_SUPERVISION` | independent review of autonomous results by a different model |
 | `LUKAS_REVIEW_MODELS` | allowed review models, comma list `provider:model` |
 | `LUKAS_GOAL_EVENTS_ONLY` | allows exactly the event-driven goal run despite the pause (supervision only). If the review-model probe fails at startup, only self-started work stays off; chat and phone keep running |
-| `LUKAS_TAGESBUDGET_WARNUNG` / `_STOPP` | daily token limits; stop 0 means off |
+| `LUKAS_TAGESBUDGET_WARNUNG` / `LUKAS_TAGESBUDGET_STOPP` | UTC daily token thresholds for unattended starts. Zero disables the stop. Explicit operator requests remain possible. |
+| `LUKAS_LOCAL_BILLABLE` | Set to `true` to include the local route, for example when it fronts a paid proxy. |
 | `LUKAS_STABILE_WERKZEUGE_MAX` | cap of the cache-stable tool set per conversation (default 24) |
 | `LUKAS_ALARM_EMAIL` | fixed address for urgent-notification emails; unset = no alarm mails |
 | `LUKAS_TAGESBERICHT_EMAIL`, `LUKAS_TAGESBERICHT_STUNDE`, `LUKAS_TAGESBERICHT` | daily report also by mail to this fixed address; hour in German time (default 7); `aus` turns it off |
@@ -299,22 +303,19 @@ immediately and holds across deploys until lifted.
 
 ## How it is tested
 
-97 scripts in `artifacts/api-server/scripts/check-*.mjs` and 12 bench runs in
-`bench/`. They bundle the real module with esbuild and replace only database,
-network and model providers with fakes — and they check not that code
-*exists*, but that it **works**. On top: a dashboard layout check in a real
-browser at five widths, browser flows in CI, and migration plus SQL checks
-against a real Postgres 16.
-
-**Measured, not estimated** (both are CI floors, so a drop turns CI red):
+The [local review guide](docs/engineering/OFFLINE-REVIEW.md) distinguishes
+test doubles, embedded database checks and evidence requiring an independent
+environment. The dashboard and API figures were checked locally on 18 December
+2026 for this working tree. Server coverage and memory figures are historical
+internal measurements. A simulated year cannot establish real operating life.
 
 | What | Result | How |
 |---|---|---|
 | Server test coverage | 71.4 % lines, 79.0 % functions; 42 of 203 files still untested | `npm run abdeckung -w @workspace/api-server`: the whole check chain under V8 coverage, mapped back to `src/` via sourcemaps; untouched files count as 0 % |
-| Dashboard test coverage | 54.0 % lines (195 tests) | `npm run test:abdeckung -w @workspace/lukas-ui` |
+| Dashboard test coverage | 59.22% lines (3,027 of 5,111), 259 tests in 39 files | `npm run test:abdeckung -w @workspace/lukas-ui` |
 | Memory retrieval | recall@5 100 %, MRR 0.96, 0 superseded facts leaked, abstains on 4 of 4 questions it has no knowledge for | `bench/gedaechtnis-eval-sql.mjs` against real Postgres, without embeddings (lower bound); before the stemming fix: 72 %, MRR 0.64, 1 of 4 |
 | Long-term memory (simulated year) | 2,958 notes over 365 days: 11 of 12 facts from 10–12 months ago found in the top 5, 6 of 6 versioned updates with 0 superseded versions leaked, newer version on top in 5 of 6 unmarked updates, 10 of 12 notes for questions that need three of them, search p95 under 50 ms. Misses are synonyms ("allergic" vs "no nuts"), which need embeddings | `bench/gedaechtnis-langzeit-sql.mjs` against real Postgres, deterministic, without embeddings (lower bound); before weighting rare words: 10 of 12 and 8 of 12 |
-| API documentation | 114 operations, 0 undocumented routes | `scripts/check-openapi.mjs`, ratchet at 0 |
+| API documentation | 141 operations, no detected route missing | `cd artifacts/api-server && node scripts/check-openapi.mjs` |
 
 The memory set is small (23 memories, 18 questions plus 10 held-out ones written
 after tuning). The held-out questions were also answered by the old retrieval, so
@@ -446,17 +447,12 @@ one with known gaps.
   tests against real Postgres, real redirect chains, two real processes, a real
   browser and the whole token path against a real HTTP server. Missing: proof
   that a `docker exec` on the droplet answers the way the fake claims.
-- **The OpenAPI spec covers every route and does not drift.**
-  `lib/api-spec/openapi.yaml` describes all 114 operations (webhooks included,
-  but left out of the generated client). `scripts/check-openapi.mjs` enforces in
-  CI that the spec promises no route the server lacks and that no route goes
-  undocumented.
-  `npm run codegen` runs cleanly and CI fails if the generated client or zod
-  schemas drift from the spec. Several dashboard pages still call `fetch`
-  directly instead of the generated client.
-- **The dashboard is tested at the critical points, not everywhere.** 166 tests
-  cover approvals, emergency stop, notifications, metrics, home, credentials,
-  chat, brain, phone and phone enquiries. Studio and memory have no tests.
+- **API contracts.** The [static check](artifacts/api-server/scripts/check-openapi.mjs)
+  compares detected HTTP methods and paths with [OpenAPI](lib/api-spec/openapi.yaml).
+  Authorization, payloads and live responses require separate tests.
+- **Dashboard.** Tests cover approvals, emergency stop, reply drafts and usage
+  records, among other flows. Line coverage is partial. An independent review
+  and evidence of long-term reliability remain outstanding.
 - **"Done" has only just started to be counted.** Thumbs up/down in chat now
   books an acceptance of the corresponding task, so tokens per *successfully
   completed* task become measurable. Autonomous runs and phone calls are not

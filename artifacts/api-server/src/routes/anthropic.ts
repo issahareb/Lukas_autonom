@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { runTeamBatch as runToolBatch } from "../lib/team-batch";
 import { abschlussNachrichten, gestoppteAntwort, ohneScheinaufrufe } from "../lib/abschluss-verlauf";
-import { FailedAttempts, validateToolCall } from "../lib/tool-batch";
+import { skippedForCooldown, FailedAttempts, validateToolCall } from "../lib/tool-batch";
 import { unbelegteErfolge, pruefeEndantwort, korrekturHinweis, waehleEndantwort, type WerkzeugAusgang } from "../lib/erfolgsbeleg";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { istMisserfolg } from "../lib/werkzeug-ergebnis";
@@ -27,6 +27,8 @@ import { logger } from "../lib/logger";
 import { recordDebugEvent } from "../lib/debug-log";
 import { attachmentKind } from "./attachments";
 import { extractVideoFrames } from "../lib/video-frames";
+import { markCurrentInput } from "../lib/memory-evidence";
+import { betreiberName } from "../lib/betreiber";
 import { rememberAssistantMessage, rememberUserMessage } from "../lib/conversation-memory";
 import { routeLukasModel, previousRoutingTask, activeRoutingTask } from "../lib/ai/model-router";
 import { callLukasModel } from "../lib/ai/model-client";
@@ -36,8 +38,9 @@ import { MAX_WEITER_HINWEISE, WEITER_HINWEIS, wirktUnfertig } from "../lib/weite
 import { renderLukasVoice } from "../lib/ai/voice-renderer";
 import type { ToolStep } from "@workspace/db";
 import type { Response } from "express";
+import { ensureResultReader } from "../lib/result-reader";
 import { Arbeitsschleife } from "../lib/arbeitsschleife";
-import { stoppWuensche, laufendeZuege, stopConversationWork } from "../lib/chat-work-state";
+import { withChatCancellation, stoppWuensche, laufendeZuege, stopConversationWork } from "../lib/chat-work-state";
 import { sendeEreignis } from "../lib/instanz-bus";
 import { toolStep } from "../lib/tool-step";
 
@@ -321,6 +324,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     return await withWorkProgress(`conversation:${convId}`, String(content), async () => {
     // Ab hier arbeitet er — und zwar unabhaengig davon, ob die Leitung haelt.
     laufendeId = convId;
+    stoppWuensche.delete(convId);
+    const schleife = new Arbeitsschleife();
     laufendeZuege.set(convId, Date.now());
 
     /*
@@ -365,6 +370,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       .returning();
     // HTTP headers only acknowledge the stream; this acknowledges persisted input.
     if (!res.writableEnded) res.write(`data: ${JSON.stringify({ savedMessageId: userMessage.id })}\n\n`);
+    markCurrentInput(userMessage.id, betreiberName(), String(content));
     rememberUserMessage(String(content), "dashboard");
 
     const pendingAttachments = await db
@@ -432,8 +438,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       }
     });
 
-    stoppWuensche.delete(convId); // Reste eines frueheren Zuges
     const gestoppt = () => stoppWuensche.has(convId);
+    let expired = false;
+    const outOfTime = () => expired || schleife.remainingMs() <= 0;
+    const stopTools = () => gestoppt() || outOfTime();
+    const deadlineNotice = "Aufgabenfrist erreicht. Der Zwischenstand ist ungeprüft.";
     const sende = (nutzlast: unknown) => {
       if (!verbindungWeg && !res.writableEnded) {
         res.write(`data: ${JSON.stringify(nutzlast)}\n\n`);
@@ -472,7 +481,6 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     // angehaengt hat.
     let bilderGesehen = false;
     let bildFehlt = false;
-    const schleife = new Arbeitsschleife();
     const failedAttempts = new FailedAttempts();
     let angeboteneTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}` });
     while (schleife.darfWeiter() && !gestoppt()) {
@@ -498,17 +506,24 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       }
       const rundenRoute = premium ?? route;
 
-      // Ohne festen Deckel: das Budget kommt aus dem Modell-Client, damit die
-      // Denk-Tokens der Reasoning-Modelle die Antwort nicht auffressen.
+      // Only a long result due for compaction needs a task-local reader.
+      angeboteneTools = await ensureResultReader(angeboteneTools, blockedTools, convo, allLukasTools);
+      if (stopTools()) break;
       sende({ runde: iteration });
-      const result = await callLukasModel({
-      quelle: "chat",
+      const result = await withChatCancellation(convId, signal => callLukasModel({
+        signal,
+        quelle: "chat",
         cacheKey: `lukas-${convId}`,
         route: rundenRoute,
         tools: angeboteneTools,
         messages: convo,
         onDelta,
-      });
+      }), schleife.remainingMs());
+      if (gestoppt()) break;
+      if (!result || outOfTime()) {
+        expired = true;
+        break;
+      }
       const genutzt = result.route ?? rundenRoute;
       if (result.ausgelasseneWerkzeugbilder) bildFehlt = true;
       sende({ modell: `${genutzt.provider}:${genutzt.model}` });
@@ -533,7 +548,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
           continue;
         }
         // Klingt nach "noch nicht fertig, als Naechstes …": im selben Zug weiter (lib/weiterarbeiten.ts).
-        if (weiterHinweise < MAX_WEITER_HINWEISE && schleife.darfWeiter() && !gestoppt() && wirktUnfertig(result.content)) {
+        if (weiterHinweise < MAX_WEITER_HINWEISE && schleife.darfWeiter() && !gestoppt() && wirktUnfertig(result.content) && schleife.allowContinuation(result.content ?? "")) {
           weiterHinweise++;
           logger.info({ conversationId: convId, weiterHinweise }, "Antwort klingt unfertig — weiterarbeiten");
           sende({ zwischen: true });
@@ -564,7 +579,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       // Erst nach den Ergebnissen einfuegen: zwischen Aufruf und Ergebnis darf
       // nichts stehen, sonst weist die API den ganzen Aufruf zurueck.
 
-      const hinweise = schleife.hinweise(result.toolCalls);
+      const hinweise: Array<{role: "system"; content: string}> = [];
 
       await planWorkBatch(result.toolCalls);
       const toolMessages = await runToolBatch(result.toolCalls, async (toolCall) => {
@@ -581,7 +596,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         const input = checked.input;
         const begonnen = Date.now();
         await startWorkStep(toolCall);
-        if (gestoppt()) {
+        if (stopTools()) {
           const cancelled = "Abgebrochen — Werkzeug wurde nicht ausgeführt.";
           await finishWorkStep(toolCall, cancelled, "cancelled");
           return { role: "tool" as const, tool_call_id: toolCall.id, content: cancelled };
@@ -616,6 +631,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         } catch (err) {
           logger.warn({ err, tool: toolCall.name }, "Lukas tool failed");
           const grund = `Fehler: ${err instanceof Error ? err.message : String(err)}`;
+          failedAttempts.observeError(toolCall, err);
           const remainingTools = werkzeugeNachFehler(angeboteneTools, toolCall.name, err);
           for (const name of gesperrteWerkzeugNamen(toolCall.name, err)) blockedTools.add(name);
           angeboteneTools = remainingTools;
@@ -660,11 +676,15 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
           }
         }
         return message;
-      }, { stopped: gestoppt });
+      }, { stopped: stopTools });
+      // A partial batch must never be resubmitted as a complete tool exchange.
+      if (stopTools()) break;
       convo.push(...toolMessages);
-      hinweise.push(...failedAttempts.record(result.toolCalls,
-        toolMessages.map(message => istMisserfolg(String(message.content ?? "")))));
-      fehlrunden = toolMessages.length > 0 && toolMessages.every((m) => istMisserfolg(String((m as { content?: unknown }).content ?? ""))) ? fehlrunden + 1 : 0;
+      const answers = toolMessages.map(message => String(message.content ?? ""));
+      const failures = answers.map(text => istMisserfolg(text));
+      // Measure time after tool execution so a slow tool cannot leave a stale deadline hint.
+      hinweise.push(...schleife.hinweise(result.toolCalls), ...failedAttempts.record(result.toolCalls, failures, answers));
+      fehlrunden = failures.length > 0 && failures.every(Boolean) && !answers.every(skippedForCooldown) ? fehlrunden + 1 : 0;
       if (result.toolCalls.some(call => call.name === "mcp_find_tool")) {
         const ids = new Set(result.toolCalls.filter(call => call.name === "mcp_find_tool").map(call => call.id));
         for (const message of toolMessages) if (message.role === "tool" && ids.has(message.tool_call_id)) {
@@ -686,7 +706,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         convo.push(werkzeugbildNachricht(bild));
       }
 
-      convo.push(...hinweise);
+      convo.push(...new Map(hinweise.map(h => [h.content, h])).values());
 
       if (
         internalDraftPieces.length > 0 &&
@@ -703,11 +723,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
      * Was bis dahin entstanden ist, wird trotzdem gespeichert — sonst faengt
      * der naechste Turn ohne jede Spur an.
      */
-    if (gestoppt()) {
+    const saveStoppedTurn = async () => {
       auftragsStatus("abgebrochen");
       workProgressStatus("cancelled");
       stoppWuensche.delete(convId);
-      if (draft) {
+      if (draft || schritte.length) {
         await db.insert(messages).values({
           conversationId: convId,
           role: "assistant",
@@ -717,8 +737,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       }
       logger.info({ conversationId: convId, usedTools }, "Chat vom Betreiber gestoppt");
       if (!res.writableEnded) res.end();
-      return;
-    }
+    };
+    if (gestoppt()) return await saveStoppedTurn();
 
     /*
      * Wenn er beim Erreichen der Obergrenze noch mitten in der Arbeit war,
@@ -731,6 +751,10 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
      * Arbeit, und der Chat bekam nichts.
      */
     let abschluss = nochAmArbeiten ? "" : draft;
+    if (nochAmArbeiten && !unterbrochen && outOfTime()) {
+      workProgressStatus("interrupted");
+      unterbrochen = deadlineNotice;
+    }
     if (nochAmArbeiten && !unterbrochen) {
       workProgressStatus("interrupted");
       logger.info(
@@ -738,7 +762,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         "Zug endete mitten in der Arbeit — Abschluss ohne Werkzeuge",
       );
       try {
-        const letzte = await callLukasModel({
+        const letzte = await withChatCancellation(convId, signal => callLukasModel({
+          signal,
           quelle: "chat",
           cacheKey: `lukas-${convId}`,
           route: routeLukasModel({
@@ -750,11 +775,16 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
             iteration: schleife.rundenZahl,
           }),
           messages: abschlussNachrichten(convo),
-        });
-        schleife.verbucht(letzte.usage);
-        if (letzte.ausgelasseneWerkzeugbilder) bildFehlt = true;
-        unterbrochen = gestoppteAntwort(letzte);
-        if (!unterbrochen && !letzte.toolCalls.length) abschluss = ohneScheinaufrufe(letzte.content || "");
+        }), schleife.remainingMs());
+        if (gestoppt()) return await saveStoppedTurn();
+        if (!letzte || outOfTime()) {
+          unterbrochen = deadlineNotice;
+        } else {
+          schleife.verbucht(letzte.usage);
+          if (letzte.ausgelasseneWerkzeugbilder) bildFehlt = true;
+          unterbrochen = gestoppteAntwort(letzte);
+          if (!unterbrochen && !letzte.toolCalls.length) abschluss = ohneScheinaufrufe(letzte.content || "");
+        }
       } catch (err) {
         logger.warn({ err, conversationId: convId }, "Abschlussrunde fehlgeschlagen");
       }
@@ -771,11 +801,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     let fullResponse = unterbrochen ? pruefeEndantwort(unterbrochen, ausgaenge) : "";
     if (abschluss) {
       try {
-        fullResponse = await renderLukasVoice({
+        const polished = schleife.remainingMs() < 15000 ? abschluss : await withChatCancellation(convId, signal => renderLukasVoice({
+          signal,
           systemPrompt,
           conversation: convo,
           draft: abschluss,
-        });
+        }), schleife.remainingMs());
+        if (gestoppt()) return await saveStoppedTurn();
+        fullResponse = polished ?? abschluss;
       } catch (err) {
         logger.warn({ err, conversationId: convId }, "Ausgabeschicht fehlgeschlagen");
         recordDebugEvent("chat", err);

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import type OpenAI from "openai";
-import { istAntwortEntwurf } from "./aufgaben-bedarf";
+import { istAntwortEntwurf, requestsPublicSearch } from "./aufgaben-bedarf";
 
 const WEBSITE_KENNZAHLEN = /aufrufzahl|\baufrufe\b|seitenaufruf|besucher|pageviews?|scrolltiefe|verweildauer|analytics|website.{0,30}(?:statistik|kennzahl|traffic)|(?:statistik|kennzahl|traffic).{0,30}website/i;
 const GRUPPEN: Array<[RegExp, string[]]> = [
@@ -12,7 +12,7 @@ const GRUPPEN: Array<[RegExp, string[]]> = [
   [/https?:|webseite|website|fetch|url|link/i, ["fetch_url"]],
   [/browser|scrap|crawl|render|seite.*(?:öffn|oeffn|anseh|les)/i, ["browse_page"]],
   [/browser.*(?:bedien|klick|tipp|anmeld|login|formular)|(?:klick|tipp|anmeld|login|formular).*browser/i, ["browser_do"]],
-  [/repo|package\.json|quellcode|programmier|build|typecheck|skript|python|javascript|typescript|implement|debug|reparier|\.(?:tsx?|jsx?|py)\b/i, ["github_list_repos", "github_read_path", "github_search_code"]],
+  [/\brepo(?:s|sitor(?:y|ies))?\b|package\.json|quellcode|programmier|build|typecheck|skript|python|javascript|typescript|implement|debug|reparier|\.(?:tsx?|jsx?|py)\b/i, ["github_list_repos", "github_read_path", "github_search_code"]],
   [/implement|programmier|debug|reparier|behebe|refactor|deploy|(?:schreib|erstell|änder|aender|bau).*?(?:code|skript|repo|typescript)|(?:führ|fuehr).*?(?:test|build|befehl)/i, ["execute_command", "propose_code_change", "fix_error"]],
   [/mail|postfach|posteingang/i, ["email_search", "email_read"]],
   [/(?:schreib|sende|schick|versend).*?(?:mail|e-mail)|(?:mail|e-mail).*?(?:sende|schick|versend)/i, ["email_send"]],
@@ -60,6 +60,7 @@ export function waehleWerkzeuge(tools: OpenAI.Chat.Completions.ChatCompletionToo
   }
   // Discovery remains available, so a missed synonym does not remove a capability.
   const names = new Set(["mcp_find_tool", "mcp_call"]);
+  if (requestsPublicSearch(text)) names.add("web_search");
   for (const [pattern, group] of GRUPPEN) if (pattern.test(text)) group.forEach(n => names.add(n));
   if (WEBSITE_KENNZAHLEN.test(text) && !/internet|recherch|quelle|vergleich.*konkurrenz/i.test(text)) {
     names.delete("web_search"); names.delete("fetch_url");
@@ -110,9 +111,16 @@ export function mergeDiscoveredTools(
   return [...current, ...loaded.filter(t => t.type === "function" && !blocked.has(t.function.name) && !names.has(t.function.name))];
 }
 
+// Preserve the established export and the wire-level tool identifiers.
+export { waehleWerkzeuge as selectTools };
+
 export function zugangsFehler(name: string, error: unknown): boolean {
   const text = error instanceof Error ? error.message : String(error);
-  return /EMAIL_USER|EMAIL_APP_PASSWORD|VPS_SSH_KEY|All configured authentication methods failed|Anmeldung erforderlich|Unauthorized|\b401\b|\b403\b/.test(text);
+  const status = (error as {status?: unknown} | null)?.status;
+  if (typeof status === "number") return status === 401 || status === 403;
+  if (/EMAIL_USER|EMAIL_APP_PASSWORD|VPS_SSH_KEY|All configured authentication methods failed|Anmeldung erforderlich|Unauthorized/.test(text)) return true;
+  // Do not disable an entire tool just because a record ID or count is 403.
+  return /^(?:401|403)(?:$|[ :])|(?:\bHTTP(?:\/\d(?:\.\d)?)?|\bstatus(?: code)?|\bGitHub API)\s*[:=]?\s+(?:401|403)\b/i.test(text);
 }
 
 /** Include unavailable siblings even when task routing omitted their schemas. */

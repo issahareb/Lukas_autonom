@@ -82,7 +82,19 @@ try {
   clearInterval(wach);
   delete process.env.LUKAS_WEBSUCHE_FRIST_MS;
 
-  console.log('check-websuche-wege: 6 Faelle ok');
+  // A denial or a rate limit is final for this search, even if another route exists.
+  for (const status of [401,403,429]) {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls++;
+      return new Response("private response", {status, headers:{"retry-after":"23"}});
+    };
+    await assert.rejects(webSearch('test'), err =>
+      err.status === status && !err.message.includes("private response") &&
+      (status !== 429 || err.retryAfter === "23"));
+    assert.equal(calls,1);
+  }
+  console.log('check-websuche-wege: 9 Faelle ok');
 } finally {
   globalThis.fetch = alt;
   rmSync(dir, { recursive: true, force: true });

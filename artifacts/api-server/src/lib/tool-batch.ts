@@ -2,40 +2,91 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
 import { pruefeArgumente, schemaHinweis } from "@workspace/lukas-core/agent/argument-schema";
+import { attemptKey } from "@workspace/lukas-core/agent/attempt-key";
+import { isReusableRead, retryAfterMs } from "./read-outcome";
 import type OpenAI from "openai";
 
 type Attempt = { name: string; arguments: string };
+
+const COOLDOWN = "Fehler: Abruf wegen HTTP 429 vorerst ausgesetzt. Wartezeit respektieren und unabhängige Schritte bearbeiten.";
+const REPEATED = "Fehler: identischer Aufruf nach zwei Fehlrunden nicht erneut ausgeführt.";
+
+/** A locally skipped read is not evidence that a different model is needed. */
+export function skippedForCooldown(result: string): boolean {
+  return result === COOLDOWN;
+}
+
+// A command can intentionally return a nonzero exit code (e.g. no match).
+// Use it as a soft signal only. Never infer access or retry rights from text.
+function commandSetback(call: Attempt, text: string) {
+  if (call.name !== "mcp_call" || toolArguments(call.arguments)?.tool !== "exec") return false;
+  return /^\[exit -?[1-9]\d*\](?:\r?\n|$)|^\[error(?: -?\d+)?\](?:\s|$)/i.test(text);
+}
 
 /** Per-turn guard. Count consecutive failed rounds, not siblings in one batch.
  * Never grant permission to retry; persistent action restrictions still apply. */
 export class FailedAttempts {
   private previous = new Map<string, number>();
+  private cooldown = new Map<string, number>();
+  private stalled = 0;
+  private rateNotice = false;
 
-  private key(call: Attempt) {
-    return JSON.stringify([call.name, call.arguments]);
+  observeError(call: Attempt, error: unknown) {
+    if (!isReusableRead(call.name)) return;
+    const now = Date.now();
+    const delay = retryAfterMs(error, now);
+    if (!delay) return;
+    const key = attemptKey(call);
+    this.cooldown.set(key, Math.max(this.cooldown.get(key) ?? 0, now + delay));
   }
 
-  blocked(call: Attempt): boolean {
-    return (this.previous.get(this.key(call)) ?? 0) >= 2;
+  private waiting(key: string) {
+    const until = this.cooldown.get(key);
+    if (until === undefined) return false;
+    if (until > Date.now()) return true;
+    this.cooldown.delete(key);
+    return false;
   }
 
-  record(calls: Attempt[], failed: boolean[]): {role: "system"; content: string}[] {
+  reason(call: Attempt): string | undefined {
+    const key = attemptKey(call);
+    if (this.waiting(key)) return COOLDOWN;
+    return (this.previous.get(key) ?? 0) >= 2 ? REPEATED : undefined;
+  }
+
+  blocked(call: Attempt): boolean { return this.reason(call) !== undefined; }
+
+  record(calls: Attempt[], failed: boolean[], results: readonly string[] = []): {role: "system"; content: string}[] {
     const next = new Map<string, number>();
     const successes = new Set<string>();
+    let progress = false;
+    let rateLimited = false;
     for (const [i, call] of calls.entries()) {
-      const key = this.key(call);
-      if (failed[i] === false) successes.add(key);
-      if (failed[i] === true) next.set(key, (this.previous.get(key) ?? 0) + 1);
+      const key = attemptKey(call);
+      const text = results[i] ?? "";
+      if (failed[i] === false) {
+        successes.add(key);
+        if (!commandSetback(call, text)) progress = true;
+      } else if (failed[i] === true) {
+        if (this.waiting(key) || skippedForCooldown(text)) rateLimited = true;
+        else next.set(key, (this.previous.get(key) ?? 0) + 1);
+      }
     }
     for (const key of successes) next.delete(key);
     this.previous = next;
-    if (![...next.values()].includes(2)) return [];
+    this.stalled = progress || !calls.length || failed.length !== calls.length ? 0 : this.stalled + 1;
+    const repeated = [...next.values()].includes(2);
+    if (rateLimited && !this.rateNotice) {
+      this.rateNotice = true;
+      return [{role:"system", content: "HTTP 429. Die betroffene Quelle vorerst ruhen lassen. Nutze gesicherte Ergebnisse und arbeite unabhängig davon weiter. Keine Sperren umgehen."}];
+    }
+    if (!repeated && (this.stalled !== 2 || rateLimited)) return [];
     return [{
       role: "system",
-      content: "Strategiewechsel erforderlich. Derselbe Aufruf ist zweimal gescheitert. " +
-        "Prüfe die Fehlerursache anhand des letzten Ergebnisses. Korrigiere die Eingabe oder " +
-        "nutze einen anderen freigegebenen Weg. Bei unklarer Außenwirkung nur den Status prüfen. " +
-        "Keine Sperre umgehen. Bearbeite unabhängige Schritte weiter und benenne offene Punkte.",
+      content: (repeated ? "Strategiewechsel erforderlich. Derselbe Aufruf ist zweimal gescheitert. " :
+        "Zwei Runden mit Fehlersignalen. Prüfe, ob die Ergebnisse erwartet waren. ") +
+        "Sichere verwertbare Teilergebnisse. Prüfe Eingabe und Quelle, nutze bei Bedarf einen anderen freigegebenen Weg. " +
+        "Bei unklarer Außenwirkung nur den Status prüfen. Keine Sperre umgehen.",
     }];
   }
 }
@@ -50,8 +101,8 @@ export function validateToolCall(
   const tool = tools.find(t => t.type === "function" && t.function.name === call.name);
   if (!tool || tool.type !== "function")
     return { error: "Fehler: Werkzeug in dieser Runde nicht freigegeben." };
-  if (attempts?.blocked(call))
-    return { error: "Fehler: identischer Aufruf nach zwei Fehlrunden nicht erneut ausgeführt." };
+  const refusal = attempts?.reason(call);
+  if (refusal) return { error: refusal };
   const input = toolArguments(call.arguments);
   if (!input) return { error: "Fehler: Werkzeugargumente müssen ein gültiges JSON-Objekt mit eindeutigen Schlüsseln und endlichen Zahlen sein." };
   // Schema erzwingen: unbekannte Felder erreichen das Werkzeug nicht,

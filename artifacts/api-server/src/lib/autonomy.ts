@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { plannedMode, plannedBrief, type GoalBrief } from "./goal-planner";
 import { withinPlan } from "@workspace/lukas-core/verbrauch/goal-budget";
-import { routineFor, submitReview, startReviews, processReview } from "./autonomy-review";
+import { addReviewStep, routineFor, submitReview, startReviews, processReview } from "./autonomy-review";
 import { backgroundPaused, supervised, goalEventsOnly, pauseKonfiguriert, goalEventsKonfiguriert } from "./background-pause";
 import { db } from "@workspace/db";
 import { goalsTable, diaryTable, approvals } from "@workspace/db";
@@ -304,7 +304,7 @@ export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = fals
        * statt nur "es steht nirgends".
        */
       onToolStep: async ({tool,ok,result})=>{
-        if(review&&evidence.length<60)evidence.push({tool,ok});
+        if (review) addReviewStep(evidence, { tool, ok });
         await notiereSchritt(episode.id,++schritt,tool,ok,result);
       },
       userText: auftrag,

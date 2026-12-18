@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -14,7 +14,9 @@ import {
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { AnimatePresence, motion } from "framer-motion";
-import { de } from "date-fns/locale";
+import { de, enUS } from "date-fns/locale";
+import { useSprache } from "@/lib/i18n";
+import { approvalScope, offersTaskApproval, riskLabel } from "@/lib/approval-labels";
 
 import { aktualisiereWartet } from "@/hooks/use-wartet";
 
@@ -49,11 +51,6 @@ function authHeaders(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-/*
- * Dieselben Toene wie auf der Freigaben-Seite — und dieselben Worte. "R2"
- * sagt niemandem etwas, der nicht die Stufentabelle im Kopf hat; wer eine
- * Freigabe erteilt, soll lesen koennen, worauf er sich einlaesst.
- */
 const TIER_STYLE: Record<string, string> = {
   R0: "bg-muted/60 text-muted-foreground",
   R1: "bg-muted/60 text-muted-foreground",
@@ -61,59 +58,56 @@ const TIER_STYLE: Record<string, string> = {
   R3: "bg-[var(--bad-soft)] text-[color:var(--bad)]",
 };
 
-const TIER_WORT: Record<string, string> = {
-  R0: "harmlos",
-  R1: "harmlos",
-  R2: "heikel",
-  R3: "riskant",
-};
-
-/*
- * Was auf den Betreiber wartet — ganz oben auf der Startseite.
- *
- * DER PUNKT IST, DASS MAN HIER HANDELN KANN. Eine Übersicht, die nur zählt
- * ("3 offen") und zum Weiterklicken auffordert, wird zum Zähler, der
- * wochenlang auf 3 steht: jeder einzelne Klick kostet mehr als die
- * Entscheidung wert scheint, und irgendwann sieht man die Zahl nicht mehr.
- * Deshalb steht das Antwortfeld direkt an der Meldung und die beiden Tasten
- * direkt an der Freigabe.
- *
- * Und deshalb ist LEER hier ein Ergebnis, kein fehlender Inhalt: "Nichts
- * offen" ist die Nachricht, dass Lukas gerade nicht auf einen wartet.
- */
+// Both entry points show the same risk words and preserve original arguments.
 export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
+  const { t, locale, sprache } = useSprache();
+  const [failed, setFailed] = useState<"reply" | "decision" | null>(null);
+  const [stale, setStale] = useState(false);
   const [daten, setDaten] = useState<Wartet | null>(null);
   const [entwuerfe, setEntwuerfe] = useState<Record<number, string>>({});
   const [beschaeftigt, setBeschaeftigt] = useState<string | null>(null);
 
-  const laden = useCallback(() => {
-    fetch(`${BASE}/api/lukas/wartet`, { headers: authHeaders() })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: Wartet | null) => setDaten(d))
-      .catch(() => setDaten(null));
+  const latest = useRef(0);
+  const laden = useCallback(async () => {
+    const request = ++latest.current;
+    try {
+      const res = await fetch(`${BASE}/api/lukas/wartet`, { headers: authHeaders() });
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      if (!Array.isArray(data?.freigaben) || !Array.isArray(data?.meldungen)) throw new Error();
+      if (request !== latest.current) return;
+      setDaten(data);
+      setStale(false);
+    } catch {
+      // Keep locally edited replies visible if the next refresh fails.
+      if (request === latest.current) setStale(true);
+    }
   }, []);
 
   useEffect(() => {
-    laden();
-    // Eine Freigabe entsteht, während Lukas arbeitet, und läuft nach Minuten
-    // ab — sie muss von selbst auftauchen, nicht erst beim Neuladen.
-    const t = setInterval(laden, 10_000);
-    return () => clearInterval(t);
+    void laden();
+    const timer = setInterval(laden, 10_000);
+    return () => clearInterval(timer);
   }, [laden]);
 
   const antworten = async (id: number) => {
     const antwort = (entwuerfe[id] ?? "").trim();
-    if (!antwort) return;
+    if (!antwort || beschaeftigt !== null || stale) return;
+    setFailed(null);
     setBeschaeftigt(`m${id}`);
     try {
-      await fetch(`${BASE}/api/lukas/meldungen/${id}/antwort`, {
+      const response = await fetch(`${BASE}/api/lukas/meldungen/${id}/antwort`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ antwort }),
       });
-      setEntwuerfe((v) => ({ ...v, [id]: "" }));
-      laden();
+      if (!response.ok) throw new Error();
+      // Typing can continue while we wait. Only clear what was submitted.
+      setEntwuerfe((v) => v[id] === entwuerfe[id] ? { ...v, [id]: "" } : v);
+      await laden();
       void aktualisiereWartet();
+    } catch {
+      setFailed("reply");
     } finally {
       setBeschaeftigt(null);
     }
@@ -123,56 +117,58 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
     id: number,
     was: "allow" | "deny" | "allow-auftrag",
   ) => {
+    if (beschaeftigt !== null || stale) return;
+    setFailed(null);
     setBeschaeftigt(`f${id}`);
     try {
-      await fetch(`${BASE}/api/lukas/approvals/${id}/${was}`, {
+      const response = await fetch(`${BASE}/api/lukas/approvals/${id}/${was}`, {
         method: "POST",
         headers: authHeaders(),
-      }).catch(() => {});
-      laden();
+      });
+      if (!response.ok) throw new Error();
+      await laden();
       void aktualisiereWartet();
+    } catch {
+      setFailed("decision");
     } finally {
       setBeschaeftigt(null);
     }
   };
 
-  if (!daten) return null;
-
-  /*
-   * Gegen eine Antwort, die nicht so aussieht wie erwartet.
-   *
-   * Vorher stand hier `daten.meldungen.length` direkt. Liefert die
-   * Schnittstelle einmal etwas anderes — ein Fehlerobjekt, eine halbe
-   * Antwort, ein Proxy dazwischen —, wirft das, und weil diese Komponente
-   * auf der STARTSEITE steht, reisst sie die ganze Seite mit: schwarzer
-   * Bildschirm statt einer fehlenden Kachel. Genau so ist es beim
-   * Nachstellen passiert.
-   */
-  const meldungen = Array.isArray(daten.meldungen) ? daten.meldungen : [];
-  const freigaben = Array.isArray(daten.freigaben) ? daten.freigaben : [];
+  const alert = (failed || stale) && (
+    <p role="alert" className="text-sm text-[color:var(--warn)]">
+      {failed === "reply" && t("Antwort nicht bestätigt. Dein Entwurf bleibt erhalten. Prüfe vor dem erneuten Senden den Verlauf.")}
+      {failed === "decision" && t("Entscheidung nicht bestätigt. Bitte vor einem neuen Versuch den Stand prüfen.")}
+      {stale && <>{" "}{t("Der aktuelle Stand konnte nicht geladen werden.")}</>}
+    </p>
+  );
+  if (!daten) return alert || null;
+  const { meldungen, freigaben } = daten;
   const nichtsOffen = meldungen.length === 0 && freigaben.length === 0;
+  if (nichtsOffen && (stale || failed)) return alert;
+  const messageCount = daten.gesamt?.meldungen ?? meldungen.length;
+  const approvalCount = daten.gesamt?.freigaben ?? freigaben.length;
 
   if (nichtsOffen && kompakt) return null;
 
   if (nichtsOffen) {
     return (
       <section className="card-soft rounded-3xl px-5 py-4 text-sm text-muted-foreground">
-        Nichts offen — Lukas wartet gerade auf keine Antwort und auf keine
-        Freigabe.
+        {t("Nichts offen — Lukas wartet gerade auf keine Antwort und auf keine Freigabe.")}
       </section>
     );
   }
 
   const mehr = (gezeigt: number, gesamt: number) =>
-    gesamt > gezeigt ? ` · und ${gesamt - gezeigt} weitere` : "";
+    gesamt > gezeigt ? ` · ${t("und {n} weitere", { n: gesamt - gezeigt })}` : "";
 
   return (
     <section className="wartet-liste space-y-4">
       <h2 className="flex items-center gap-2 text-sm font-medium">
-        <Inbox className="h-4 w-4" /> Wartet auf dich
+        <Inbox className="h-4 w-4" /> {t("Wartet auf dich")}
       </h2>
 
-      {/* ── Freigaben zuerst: sie laufen ab, Meldungen nicht ─────────── */}
+      {alert}
       <AnimatePresence initial={false}>
       {freigaben.map((f) => (
         <motion.div
@@ -192,14 +188,14 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
                 <span
                   className={`rounded-full px-2.5 py-[3px] text-[11px] font-medium leading-none ${TIER_STYLE[f.riskTier] ?? ""}`}
                 >
-                  {TIER_WORT[f.riskTier] ?? f.riskTier}
+                  {riskLabel(f.riskTier, t)}
                 </span>
               </div>
               <div className="mt-1 text-xs text-muted-foreground">
-                läuft ab{" "}
-                {new Date(f.expiresAt).toLocaleTimeString("de-DE", {
+                {t("läuft ab")}{" "}
+                {new Date(f.expiresAt).toLocaleTimeString(locale, {
                   hour: "2-digit",
-                  minute: "2-digit",
+                  minute: "2-digit", timeZoneName: "short",
                 })}
               </div>
             </div>
@@ -207,46 +203,42 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
               <Button
                 size="sm"
                 className="gap-1.5"
-                disabled={beschaeftigt === `f${f.id}`}
+                disabled={beschaeftigt !== null || stale}
                 onClick={() => entscheide(f.id, "allow")}
               >
-                <Check className="h-4 w-4" /> Erlauben
+                <Check className="h-4 w-4" /> {t("Erlauben")}
               </Button>
-              {/* "Für die Aufgabe" ist die Entscheidung, die der Betreiber meistens
-                  meint: er hat einen Auftrag gegeben, nicht einen Aufruf
-                  einzeln erlaubt. Bei R3 gibt es sie nicht — Geld,
-                  Zugangsdaten und Unumkehrbares bleiben einzeln. */}
-              {f.riskTier !== "R3" && f.tool !== "mcp_call" && (
+              {offersTaskApproval(f, true) && (
                 <Button
                   size="sm"
                   variant="secondary"
                   className="gap-1.5"
-                  disabled={beschaeftigt === `f${f.id}`}
+                  disabled={beschaeftigt !== null || stale}
                   onClick={() => entscheide(f.id, "allow-auftrag")}
-                  title="Gilt für dieses Werkzeug in dieser Unterhaltung — 30 Minuten, höchstens 25 Aufrufe"
+                  title={approvalScope(t)}
                 >
-                  <CheckCheck className="h-4 w-4" /> Für die Aufgabe
+                  <CheckCheck className="h-4 w-4" /> {t("Für die Aufgabe")}
                 </Button>
               )}
               <Button
                 size="sm"
                 variant="outline"
                 className="gap-1.5"
-                disabled={beschaeftigt === `f${f.id}`}
+                disabled={beschaeftigt !== null || stale}
                 onClick={() => entscheide(f.id, "deny")}
               >
-                <X className="h-4 w-4" /> Ablehnen
+                <X className="h-4 w-4" /> {t("Ablehnen")}
               </Button>
             </div>
           </div>
-          {/* Man gibt frei, was man SIEHT — nie nur einen Werkzeugnamen. */}
+          {offersTaskApproval(f, true) && <p className="text-xs text-muted-foreground">{approvalScope(t)}</p>}
           <pre className="overflow-x-auto rounded-2xl bg-muted p-3.5 text-xs break-words whitespace-pre-wrap">
             {f.argumentsPreview}
           </pre>
         </motion.div>
       ))}
 
-      {/* ── Meldungen mit Antwortfeld ────────────────────────────────── */}
+      {/* Messages with editable replies */}
       {meldungen.map((m) => (
         <motion.div
           layout
@@ -262,7 +254,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
               {m.dringend && (
                 <AlertTriangle
                   className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--warn)]"
-                  aria-label="dringend"
+                  aria-label={t("dringend")}
                 />
               )}
               <span className="text-pretty">{m.betreff}</span>
@@ -270,13 +262,13 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
             <span className="shrink-0 text-xs text-muted-foreground">
               {formatDistanceToNow(new Date(m.createdAt), {
                 addSuffix: true,
-                locale: de,
+                locale: sprache === "de" ? de : enUS,
               })}
             </span>
           </div>
 
-          {m.veraltet && <p className="text-xs text-[color:var(--warn)]">Ältere Meldung · erneut prüfen, bevor sie als aktueller Blocker gilt.</p>}
-          {m.geprueftAt && <p className="text-xs text-muted-foreground">Von dir bestätigt: {new Date(m.geprueftAt).toLocaleString("de-DE")}</p>}
+          {m.veraltet && <p className="text-xs text-[color:var(--warn)]">{t("Ältere Meldung · erneut prüfen, bevor sie als aktueller Blocker gilt.")}</p>}
+          {m.geprueftAt && <p className="text-xs text-muted-foreground">{t("Von dir bestätigt")} · {new Date(m.geprueftAt).toLocaleString(locale)}</p>}
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
             {m.text}
           </p>
@@ -286,20 +278,20 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
             onChange={(e) =>
               setEntwuerfe((v) => ({ ...v, [m.id]: e.target.value }))
             }
-            placeholder="Deine Antwort — ein Satz reicht meistens."
+            placeholder={t("Deine Antwort — ein Satz reicht meistens.")}
             className="min-h-[70px] resize-none text-sm"
-            aria-label={`Antwort auf ${m.betreff}`}
+            aria-label={t("Antwort auf {betreff}", { betreff: m.betreff })}
           />
           <div className="flex justify-end">
             <Button
               size="sm"
               className="gap-2"
               disabled={
-                !(entwuerfe[m.id] ?? "").trim() || beschaeftigt === `m${m.id}`
+                !(entwuerfe[m.id] ?? "").trim() || beschaeftigt !== null || stale
               }
               onClick={() => antworten(m.id)}
             >
-              <Send className="h-4 w-4" /> Antworten
+              <Send className="h-4 w-4" /> {t("Antworten")}
             </Button>
           </div>
         </motion.div>
@@ -307,10 +299,10 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
       </AnimatePresence>
 
       <div className="text-xs text-muted-foreground">
-        {daten.gesamt.freigaben} Freigabe(n)
-        {mehr(freigaben.length, daten.gesamt?.freigaben)} ·{" "}
-        {daten.gesamt.meldungen} Meldung(en)
-        {mehr(meldungen.length, daten.gesamt?.meldungen)}
+        {approvalCount === 1 ? t("1 Freigabe") : t("{n} Freigaben", { n: approvalCount })}
+        {mehr(freigaben.length, approvalCount)} ·{" "}
+        {messageCount === 1 ? t("1 Meldung") : t("{n} Meldungen", { n: messageCount })}
+        {mehr(meldungen.length, messageCount)}
       </div>
     </section>
   );

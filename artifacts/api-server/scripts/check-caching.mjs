@@ -128,49 +128,20 @@ pruefe(
 );
 
 // ── 3. Beide Namen fuer Cache-Treffer werden gelesen ──────────────────────
-for (const [feld, anbieter] of [
-  ["cache_read_input_tokens", "Anthropic"],
-  ["cached_tokens", "OpenAI"],
-]) {
-  pruefe(quelle.includes(feld), `${anbieter} meldet Treffer als ${feld} — das muss gelesen werden`);
-}
-
-// ── 4. Die Zaehlung rechnet richtig ───────────────────────────────────────
 const dir = mkdtempSync(join(process.cwd(), ".cache-check-"));
-const out = join(dir, "mc.mjs");
+const out = join(dir, "usage.mjs");
+let normalize;
 try {
-  await build({
-    entryPoints: ["src/lib/ai/model-client.ts"],
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    outfile: out,
-    logLevel: "silent",
-    external: ["openai", "@workspace/*"],
-    plugins: [
-      {
-        name: "attrappen",
-        setup(b) {
-          b.onResolve({ filter: /.*/ }, (args) =>
-            args.kind === "entry-point" ? undefined : { path: args.path, external: true },
-          );
-        },
-      },
-    ],
-  });
-  console.log("  (Bundle gebaut — Rechenweg wird nachgestellt)");
-} catch {
-  console.log("  (Bundle nicht moeglich — Rechenweg wird nachgestellt)");
-}
-rmSync(dir, { recursive: true, force: true });
-
-/** Derselbe Rechenweg wie cacheTreffer() im Modul. */
-const treffer = (usage) => ({
-  gelesen:
-    Number(usage.cache_read_input_tokens ?? 0) ||
-    Number(usage.input_tokens_details?.cached_tokens ?? usage.prompt_tokens_details?.cached_tokens ?? 0),
-  geschrieben: Number(usage.cache_creation_input_tokens ?? 0),
-});
+  await build({entryPoints:["../../lib/lukas-core/src/modell/usage.ts"], bundle:true, format:"esm", platform:"node", outfile:out});
+  normalize = (await import("file://" + out)).normalizeUsage;
+} finally { rmSync(dir, {recursive:true, force:true}); }
+const treffer = (usage) => {
+  const {receipt} = normalize({input_tokens:12000, output_tokens:0, ...usage});
+  return {gelesen:receipt.cacheLesen ?? 0, geschrieben:receipt.cacheSchreiben ?? 0};
+};
+pruefe(quelle.includes("normalizeUsage(usage)"), "The model client must use the tested normalization");
+pruefe(normalize({prompt_tokens:12000,completion_tokens:10,cache_read_input_tokens:4000}).total===12000,
+  "Cache aliases must not increase the prompt total");
 
 pruefe(
   treffer({ cache_read_input_tokens: 11600, cache_creation_input_tokens: 0 }).gelesen === 11600,

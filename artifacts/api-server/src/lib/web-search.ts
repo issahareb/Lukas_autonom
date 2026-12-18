@@ -29,17 +29,8 @@ export function parseLiteTreffer(html: string): SearchResult[] {
     .filter(r => /^https?:\/\//.test(r.url));
 }
 
-/*
- * Mehrere Wege zu DuckDuckGo, der Reihe nach.
- *
- * DuckDuckGo drosselt einzelne Zugaenge pro IP getrennt: dann liefert z. B.
- * der GET auf /html/ (mit Schraegstrich) nur eine Pruefseite (Status 202,
- * keine Treffer), waehrend /html ohne Schraegstrich, POST oder die Lite-Seite
- * weiter antworten. Beobachtet auf einem Server: /html/ und Lite gedrosselt,
- * /html liefert; Nodes fetch wird bei POST mit 403 abgewiesen, curl nicht.
- * Bisher hiess eine solche Drosselung "Websuche fehlgeschlagen", obwohl die
- * Suche nur einen Umweg gebraucht haette.
- */
+// Try alternate response formats for empty or unreadable results only.
+// An explicit authorization failure or rate limit stops the entire request.
 const WEGE: Array<{ hole: (q: string, signal: AbortSignal) => Promise<Response>; parse: (html: string) => SearchResult[] }> = [
   { hole: (q, signal) => fetch(`https://html.duckduckgo.com/html?q=${encodeURIComponent(q)}&kp=-1`, {
       headers: { "User-Agent": UA }, signal }), parse: parseHtmlTreffer },
@@ -64,13 +55,24 @@ export async function webSearch(query: string): Promise<string> {
   for (const weg of WEGE) {
     const rest = frist - Date.now();
     if (rest < 250) break;
+    let response: Response;
     try {
-      const response = await weg.hole(q, AbortSignal.timeout(Math.min(10000, rest)));
-      if (!response.ok) continue;
+      response = await weg.hole(q, AbortSignal.timeout(Math.min(10000, rest)));
+    } catch { continue; }
+    if (!response.ok) {
+      const status = response.status;
+      await response.body?.cancel().catch(() => undefined);
+      if (status === 401 || status === 403 || status === 429) {
+        throw Object.assign(new Error("HTTP " + status + " bei der Websuche"), {
+          status, retryAfter: status === 429 ? response.headers.get("retry-after") : undefined,
+        });
+      }
+      continue;
+    }
+    try {
       const results = weg.parse(await response.text());
       if (results.length) return format(results);
-      // Leeres HTML kann eine Pruefseite sein; kein Beleg fuer null Treffer. Naechster Weg.
-    } catch { /* naechster Weg, danach der unabhaengige Browser */ }
+    } catch { /* unreadable or malformed page */ }
   }
   if (browserServiceConfigured()) {
     try {

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { prioritizeReferences } from "@workspace/lukas-core/agent/work-references";
 import { sucheFreigegeben } from "../../../../lib/lukas-core/src/agent/memory-relevance";
 import { queryWords, lexicalRelevance, relevantEnough, grundform, seltenheit } from "./memory-relevance";
 import { projekteImText } from "./projekt-aliasse";
@@ -22,7 +23,7 @@ import { desc, eq, isNull, ilike, or, inArray } from "drizzle-orm";
 import { formatClaim } from "./memory-writer";
 import { graphTreffer, erinnerungenZuKnoten, episodenZuIds } from "./memory-graph";
 import { logger } from "./logger";
-import { actionInCompound, identityConstraint, memoryWeight } from "./memory-evidence";
+import { actionInCompound, identityConstraint, memoryWeight, isCurrentCopy, isCurrentInput } from "./memory-evidence";
 import { betreiberName } from "./betreiber";
 
 /*
@@ -268,7 +269,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   const fehlendeMemories = volltext.memories.filter((id) => !gesehen.has(id));
   if (fehlendeMemories.length) memories.push(...await db.select().from(memoriesTable).where(inArray(memoriesTable.id, fehlendeMemories)));
   // Ersetzte Erinnerungen (gueltig_bis gesetzt) sind Geschichte, kein aktuelles Wissen.
-  memories = memories.filter((m) => !m.gueltigBis);
+  memories = memories.filter((m) => !m.gueltigBis && !isCurrentCopy(m.category, m.content));
   const claimIds = new Set(neuesteClaims.map((c) => c.id));
   const fehlendeClaims = volltext.claims.filter((id) => !claimIds.has(id));
   const claims = fehlendeClaims.length
@@ -307,6 +308,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
 
   // Erinnerungen und Episoden am Einstieg: auch sie müssen zur Frage passen.
   for (const m of graphMemories) {
+    if (isCurrentCopy(m.category, m.content)) continue;
     if ((m as { gueltigBis?: Date | null }).gueltigBis || !relevantEnough(q, m.content)) continue;
     hits.push({
       kind: "memory",
@@ -387,6 +389,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   }
 
   for (const c of claims) {
+    if (c.status === "retracted") continue;
     let rel = relevance(`${c.subject} ${c.predicate} ${c.value}`, c.embedding);
     if (imClaimVolltext.has(c.id) && rel > 0) rel = Math.max(rel, 0.25);
     if (rel < 0.18) continue;
@@ -415,10 +418,19 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     });
   }
 
+  // The dashboard archives the same utterance in two tables. Only suppress a
+  // mirror if its canonical, authorized counterpart actually qualified here.
+  // Never identify a separate channel, a different speaker or an edit by text alone.
+  const dashboardCopies = new Set<string>();
   for (const m of archive) {
+    if (isCurrentInput(m.id)) continue;
     const rel = lexicalRelevance(q, m.content);
     if (rel < 0.18) continue;
     const speaker = m.role === "assistant" ? "Lukas" : betreiberName();
+    if (m.role === "assistant" || m.role === "user") {
+      const copy = speaker + ": " + m.content.trim();
+      if (copy.length <= 4000 && consistent(m.content)) dashboardCopies.add(m.role + "\n" + copy);
+    }
     hits.push({
       kind: "conversation",
       id: m.id,
@@ -429,19 +441,35 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     });
   }
 
-  // Gleiche Texte nicht doppelt aus Memory + Original-Archiv ausgeben.
+  const mirrors = new Set<number>();
+  for (const entry of [...memories, ...graphMemories]) {
+    const tags = entry.tags;
+    if (entry.category === "conversation" && Array.isArray(tags) && tags.length === 3 &&
+        tags[0] === "chat" && tags[1] === "dashboard" &&
+        dashboardCopies.has(tags[2] + "\n" + entry.content)) mirrors.add(entry.id);
+  }
+
+  // Deduplicate only the selected evidence, never the canonical archive.
   const seen = new Set<string>();
-  return hits
+  const seenClaims = new Set<number>();
+  const ranked = hits
     .sort((a, b) => b.score - a.score)
     .filter((hit) => {
+      if (hit.kind === "memory" && mirrors.has(hit.id)) return false;
       const body = hit.text.replace(/^\[[^\]]+\]\s*/, "");
       if (!consistent(body)) return false;
       const key = body.normalize("NFC").toLowerCase();
       if (seen.has(key)) return false;
+      // A graph rendering and a direct rendering of the same claim are
+      // not corroboration. IDs in other tables occupy separate namespaces.
+      if (hit.kind === "graph" || hit.kind === "claim") {
+        if (seenClaims.has(hit.id)) return false;
+        seenClaims.add(hit.id);
+      }
       seen.add(key);
       return true;
-    })
-    .slice(0, limit);
+    });
+  return prioritizeReferences(q, ranked).slice(0, limit);
 }
 
 export async function memoryContextFor(query: string, limit = 6): Promise<string> {
@@ -494,6 +522,7 @@ export async function memoryContextOhne(
    * jede Erinnerung, die ohnehin schon wichtig genug war, um oben zu stehen.
    */
   const hits = await searchMemory(query, limit + ausser.size);
-  const uebrig = waehleOhneDoppel(hits, limit, ausser);
+  const available = waehleOhneDoppel(hits, hits.length, ausser);
+  const uebrig = prioritizeReferences(query, available).slice(0, limit);
   return projektGedachtnis(query, uebrig);
 }

@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
+  type Memory as StoredMemory,
   useGetLukasStatus,
   useGetMemories,
   useCreateMemory,
   useDeleteMemory,
   getGetMemoriesQueryKey,
+  getGetLukasStatusQueryKey,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -16,13 +18,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Trash2, Search, Brain, Star } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
-import { de } from "date-fns/locale";
+import { de, enUS } from "date-fns/locale";
 import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/seite";
-import { kategorie } from "@/lib/worte";
+import { useSprache } from "@/lib/i18n";
 
 const CATEGORIES = ["personal", "preference", "goal", "project", "finance", "gaming", "health", "learning", "trading", "work", "other"];
 
-/* Die Kategorie faerbt die Pille — sonst sind hundert Erinnerungen eine Wand. */
+// Only the visual labels depend on the language. All category IDs stay on the wire.
 const TON: Record<string, "gut" | "warnung" | "schlecht" | "info" | "akzent" | "neutral"> = {
   personal: "info",
   preference: "akzent",
@@ -36,7 +38,40 @@ const TON: Record<string, "gut" | "warnung" | "schlecht" | "info" | "akzent" | "
   work: "akzent",
 };
 
+function validMemory(row: unknown): row is StoredMemory {
+  if (!row || typeof row !== "object") return false;
+  const r = row as Partial<StoredMemory>;
+  return Number.isSafeInteger(r.id) && r.id! > 0 && typeof r.content === "string"
+    && typeof r.category === "string" && Number.isInteger(r.importance)
+    && Array.isArray(r.tags) && r.tags.every(tag => typeof tag === "string")
+    && typeof r.createdAt === "string" && Number.isFinite(Date.parse(r.createdAt));
+}
+
+function preview(content: string): string {
+  const end = /[\uD800-\uDBFF]/.test(content[399]) ? 399 : 400;
+  return content.slice(0, end) + "…";
+}
+
 export default function Memory() {
+  const { t, sprache } = useSprache();
+  const dateLocale = sprache === "de" ? de : enUS;
+  const categoryLabel = (category: string) => {
+    switch (category) {
+      case "personal": return t("persönlich");
+      case "preference": return t("Vorliebe");
+      case "goal": return t("Ziel");
+      case "project": return t("Projekt");
+      case "finance": return t("Finanzen");
+      case "gaming": return "Gaming";
+      case "health": return t("Gesundheit");
+      case "learning": return t("Lernen");
+      case "trading": return "Trading";
+      case "work": return t("Arbeit");
+      case "conversation": return t("Gespräch");
+      case "other": return t("Sonstiges");
+      default: return category;
+    }
+  };
   const qc = useQueryClient();
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [search, setSearch] = useState("");
@@ -46,117 +81,141 @@ export default function Memory() {
   const [newCat, setNewCat] = useState("personal");
   const [newImportance, setNewImportance] = useState("5");
   const [newTags, setNewTags] = useState("");
-  const [writeError, setWriteError] = useState("");
+  const [writeError, setWriteError] = useState<"save" | "delete" | "unconfirmed" | null>(null);
+  const saving = useRef(false);
+  const deleting = useRef(false);
+  const revision = useRef(0);
+  const validImportance = /^(?:[1-9]|10)$/.test(newImportance);
+  const saveError = writeError === "unconfirmed"
+    ? t("Speichern nicht bestätigt. Dein Entwurf bleibt erhalten. Prüfe vor dem erneuten Speichern die Liste.")
+    : writeError === "save" ? t("Die Erinnerung konnte nicht gespeichert werden. Dein Entwurf bleibt erhalten.") : "";
 
-  /*
-   * Standardmaessig OHNE Chatverlauf.
-   *
-   * Jede Nachricht wird als niedrig gewichtete "conversation"-Erinnerung
-   * abgelegt, damit Lukas alte Formulierungen wiederfindet. Fuer die Suche ist
-   * das richtig — fuer diese Uebersicht nicht: sonst bestehen die 100
-   * geladenen Eintraege fast nur aus Gespraechsschnipseln, und die kuratierten
-   * Fakten sind zwischen ihnen nicht mehr zu finden.
-   */
-  const { data: memories = [], isLoading, isError, refetch } = useGetMemories({
+  // Exclude the chat archive by default so the capped list still shows
+  // curated facts. This filter never deletes or edits stored conversations.
+  const { data: result, isLoading, isError: readError, refetch } = useGetMemories({
     search: search || undefined,
     category: category !== "all" && category !== "kuratiert" ? category : undefined,
     exclude: category === "kuratiert" ? "conversation" : undefined,
     limit: 100,
   });
 
-  // Echter Bestand (COUNT(*)) — die Liste selbst ist auf 100 gedeckelt.
+  const response = result === undefined && (isLoading || readError) ? [] : result;
+  const memories = Array.isArray(response) ? response.filter(validMemory) : [];
+  const isError = readError || !Array.isArray(response) || response.length !== memories.length;
+
+  // The status count includes stored items beyond the first page.
   const { data: uebersicht } = useGetLukasStatus();
   const gesamt = uebersicht?.memoriesCount;
 
   const createMemory = useCreateMemory();
   const deleteMemory = useDeleteMemory();
 
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: getGetMemoriesQueryKey() });
+    void qc.invalidateQueries({ queryKey: getGetLukasStatusQueryKey() });
+  };
+
   const handleCreate = async () => {
-    if (!newContent.trim()) return;
-    setWriteError("");
+    if (!newContent.trim() || !validImportance || saving.current) return;
+    saving.current = true;
+    setWriteError(null);
+    const sentAt = revision.current;
+    const data = {
+      content: newContent,
+      category: newCat,
+      importance: Number(newImportance),
+      tags: newTags.split(",").map(tag => tag.trim()).filter(Boolean),
+    };
     try {
-    await createMemory.mutateAsync({
-      data: {
-        content: newContent,
-        category: newCat,
-        importance: parseInt(newImportance),
-        tags: newTags.split(",").map((t) => t.trim()).filter(Boolean),
-      },
-    });
-    qc.invalidateQueries({ queryKey: getGetMemoriesQueryKey() });
-    setOpen(false);
-    setNewContent("");
-    setNewTags("");
-    } catch { setWriteError("Die Erinnerung konnte nicht gespeichert werden. Dein Entwurf bleibt erhalten."); }
+      const row = await createMemory.mutateAsync({ data });
+      refresh();
+      if (!validMemory(row) || row.content !== data.content || row.category !== data.category ||
+          row.importance !== data.importance || JSON.stringify(row.tags) !== JSON.stringify(data.tags)) {
+        setWriteError("unconfirmed");
+        return;
+      }
+      // A late confirmation only clears the draft that was actually sent.
+      if (revision.current === sentAt) {
+        setOpen(false);
+        setNewContent("");
+        setNewTags("");
+      }
+    } catch {
+      setWriteError("save");
+    } finally {
+      saving.current = false;
+    }
   };
 
   const handleDelete = async (id: number) => {
-    setWriteError("");
+    if (deleting.current) return;
+    deleting.current = true;
+    setWriteError(null);
     try {
-    await deleteMemory.mutateAsync({ id });
-    qc.invalidateQueries({ queryKey: getGetMemoriesQueryKey() });
-    } catch { setWriteError("Die Erinnerung konnte nicht gelöscht werden."); }
+      await deleteMemory.mutateAsync({ id });
+      refresh();
+    } catch {
+      setWriteError("delete");
+    } finally {
+      deleting.current = false;
+    }
   };
 
   return (
     <Seite
       icon={Brain}
-      titel="Gedächtnis"
+      titel={t("Gedächtnis")}
       breit
-      /*
-       * memories.length war die SEITENGROESSE, nicht der Bestand: die Liste
-       * wird mit limit 100 geholt, also stand dort bei jedem groesseren
-       * Gedaechtnis exakt "100 Erinnerungen gespeichert". Der echte Wert kommt
-       * als COUNT(*) aus dem Status-Endpunkt.
-       */
       unterzeile={
-        gesamt !== undefined
-          ? `${memories.length} von ${gesamt} geladen`
-          : `${memories.length} geladen`
+        gesamt !== undefined && Number.isSafeInteger(gesamt) && gesamt >= memories.length
+          ? t("{n} von {gesamt} geladen", { n: memories.length, gesamt })
+          : t("{n} geladen", { n: memories.length })
       }
       aktionen={
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button className="gap-2 rounded-full">
-              <Plus className="h-4 w-4" /> Neue Erinnerung
+              <Plus className="h-4 w-4" /> {t("Neue Erinnerung")}
             </Button>
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Erinnerung speichern</DialogTitle>
+              <DialogTitle>{t("Erinnerung speichern")}</DialogTitle>
             </DialogHeader>
             <div className="space-y-4 pt-2">
               <Textarea
-                placeholder="Was soll Lukas wissen?"
+                aria-label={t("Was soll Lukas wissen?")}
+                placeholder={t("Was soll Lukas wissen?")}
                 value={newContent}
-                onChange={(e) => setNewContent(e.target.value)}
+                onChange={(e) => { revision.current++; setNewContent(e.target.value); }}
                 className="min-h-[100px] text-sm"
               />
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <label className="text-xs text-muted-foreground">Kategorie</label>
-                  <Select value={newCat} onValueChange={setNewCat}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                  <label className="text-xs text-muted-foreground">{t("Kategorie")}</label>
+                  <Select value={newCat} onValueChange={value => { revision.current++; setNewCat(value); }}>
+                    <SelectTrigger aria-label={t("Kategorie")}><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {CATEGORIES.map((c) => (
-                        <SelectItem key={c} value={c}>{kategorie(c)}</SelectItem>
+                        <SelectItem key={c} value={c}>{categoryLabel(c)}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs text-muted-foreground">Wichtigkeit (1–10)</label>
-                  <Input type="number" min="1" max="10" value={newImportance} onChange={(e) => setNewImportance(e.target.value)} />
+                  <label className="text-xs text-muted-foreground">{t("Wichtigkeit (1–10)")}</label>
+                  <Input type="number" min="1" step="1" aria-invalid={!validImportance} aria-label={t("Wichtigkeit (1–10)")} max="10" value={newImportance} onChange={(e) => { revision.current++; setNewImportance(e.target.value); }} />
                 </div>
               </div>
               <div className="space-y-2">
-                <label className="text-xs text-muted-foreground">Schlagworte (kommagetrennt)</label>
-                <Input placeholder="ki, projekt, wichtig" value={newTags} onChange={(e) => setNewTags(e.target.value)} className="text-sm" />
+                <label className="text-xs text-muted-foreground">{t("Schlagworte (kommagetrennt)")}</label>
+                <Input aria-label={t("Schlagworte (kommagetrennt)")} placeholder={t("ki, projekt, wichtig")} value={newTags} onChange={(e) => { revision.current++; setNewTags(e.target.value); }} className="text-sm" />
               </div>
-              <Button onClick={handleCreate} className="w-full rounded-full" disabled={!newContent.trim() || createMemory.isPending}>
-                Speichern
+              <Button onClick={handleCreate} className="w-full rounded-full" disabled={!validImportance || !newContent.trim() || createMemory.isPending}>
+                {t("Speichern")}
               </Button>
-              {writeError && <Fehler text={writeError} />}
+              {!validImportance && <Fehler text={t("Wähle eine ganze Zahl von 1 bis 10.")} />}
+              {saveError && <Fehler text={saveError} />}
             </div>
           </DialogContent>
         </Dialog>
@@ -168,73 +227,60 @@ export default function Memory() {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Erinnerungen durchsuchen…"
-              aria-label="Erinnerungen durchsuchen"
+              placeholder={t("Erinnerungen durchsuchen…")}
+              aria-label={t("Erinnerungen durchsuchen")}
               className="h-11 w-full rounded-full bg-muted/60 pl-11 pr-4 text-sm outline-none transition-colors placeholder:text-muted-foreground/60 focus:bg-muted/60"
             />
           </div>
           <Select value={category} onValueChange={setCategory}>
-            <SelectTrigger className="h-11 w-full rounded-full border-0 bg-muted/60 px-5 text-sm sm:w-52">
-              <SelectValue placeholder="Kategorie" />
+            <SelectTrigger aria-label={t("Nach Kategorie filtern")} className="h-11 w-full rounded-full border-0 bg-muted/60 px-5 text-sm sm:w-52">
+              <SelectValue placeholder={t("Kategorie")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="kuratiert">Ohne Chatverlauf</SelectItem>
-              <SelectItem value="all">Alle</SelectItem>
+              <SelectItem value="kuratiert">{t("Ohne Chatverlauf")}</SelectItem>
+              <SelectItem value="all">{t("Alle")}</SelectItem>
               {CATEGORIES.map((c) => (
-                <SelectItem key={c} value={c}>{kategorie(c)}</SelectItem>
+                <SelectItem key={c} value={c}>{categoryLabel(c)}</SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
       }
     >
-      {isLoading && <Laedt was="Erinnerungen werden geladen…" />}
-      {isError && <><Fehler text="Die Erinnerungen konnten nicht geladen werden." /><Button variant="outline" onClick={() => void refetch()}>Erneut laden</Button></>}
-      {!open && writeError && <Fehler text={writeError} />}
+      {isLoading && <Laedt was={t("Erinnerungen werden geladen…")} />}
+      {isError && <><Fehler text={t("Die Erinnerungen konnten nicht geladen werden.")} /><Button variant="outline" onClick={() => void refetch()}>{t("Erneut laden")}</Button></>}
+      {!open && saveError && <Fehler text={saveError} />}
+      {writeError === "delete" && <Fehler text={t("Die Erinnerung konnte nicht gelöscht werden.")} />}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {memories.map((m, idx) => (
           <Karte key={m.id} verzoegerung={staffel(idx)} className="group">
             <div className="flex items-start justify-between gap-3">
-              {/*
-               * min-w-0 ist hier nicht kosmetisch: ein Flex-Kind schrumpft
-               * sonst nicht unter seine Inhaltsbreite, und ein einzelner
-               * langer Block ohne Leerzeichen — ein SHA-256-Hash etwa —
-               * sprengt damit die ganze Karte nach rechts aus dem Bild.
-               */}
-              <div className="min-w-0 flex-1"><p id={`memory-content-${m.id}`} className="text-[15px] leading-relaxed break-words whitespace-pre-wrap">{m.content.length > 400 && !expanded.has(m.id) ? `${m.content.slice(0, 400)}…` : m.content}</p>
-                {m.content.length > 400 && <button type="button" aria-expanded={expanded.has(m.id)} aria-controls={`memory-content-${m.id}`} className="mt-3 text-xs text-foreground" onClick={() => setExpanded(old => { const next = new Set(old); if (next.has(m.id)) next.delete(m.id); else next.add(m.id); return next; })}>{expanded.has(m.id) ? "Weniger anzeigen" : "Vollständig lesen"}</button>}
+              {/* Let unbroken IDs wrap even on a narrow phone screen. */}
+              <div className="min-w-0 flex-1"><p id={`memory-content-${m.id}`} className="text-[15px] leading-relaxed break-words whitespace-pre-wrap">{m.content.length > 400 && !expanded.has(m.id) ? preview(m.content) : m.content}</p>
+                {m.content.length > 400 && <button type="button" aria-expanded={expanded.has(m.id)} aria-controls={`memory-content-${m.id}`} className="mt-3 text-xs text-foreground" onClick={() => setExpanded(old => { const next = new Set(old); if (next.has(m.id)) next.delete(m.id); else next.add(m.id); return next; })}>{expanded.has(m.id) ? t("Weniger anzeigen") : t("Vollständig lesen")}</button>}
               </div>
               <button
-                onClick={() => handleDelete(m.id)}
-                aria-label="Erinnerung löschen"
-                /*
-                 * Auf dem Handy gibt es kein Hover. Mit opacity-0 war der
-                 * Knopf dort schlicht nie erreichbar — versteckt erst ab sm,
-                 * wo es einen Zeiger gibt.
-                 */
+                onClick={() => void handleDelete(m.id)}
+                disabled={deleteMemory.isPending}
+                aria-label={t("Erinnerung löschen")}
+                // Touchscreens have no hover state.
                 className="mt-0.5 shrink-0 rounded-full p-1.5 text-muted-foreground transition-all hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100"
               >
                 <Trash2 className="h-4 w-4" />
               </button>
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              {/*
-                Nur wenn es eine gibt. Ohne diese Pruefung stand dort bei
-                einer Erinnerung ohne Kategorie eine leere graue Pille mit
-                einem Gedankenstrich — im Bild sah das aus wie ein Fehler,
-                und genau so ist es beim Nachsehen aufgefallen.
-              */}
-              {m.category && <Chip ton={TON[m.category] ?? "neutral"}>{kategorie(m.category)}</Chip>}
+              {m.category && <Chip ton={Object.hasOwn(TON, m.category) ? TON[m.category] : "neutral"}>{categoryLabel(m.category)}</Chip>}
               <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
                 <Star className="h-3 w-3" />
                 {m.importance}/10
               </span>
-              {m.tags?.map((tag) => (
-                <Chip key={tag}>#{tag}</Chip>
+              {m.tags.map((tag, index) => (
+                <Chip key={index}>#{tag}</Chip>
               ))}
               <span className="ml-auto text-[11px] text-muted-foreground">
-                {formatDistanceToNow(new Date(m.createdAt), { addSuffix: true, locale: de })}
+                {formatDistanceToNow(new Date(m.createdAt), { addSuffix: true, locale: dateLocale })}
               </span>
             </div>
           </Karte>
@@ -244,11 +290,11 @@ export default function Memory() {
       {!isLoading && !isError && memories.length === 0 && (
         <Leer
           icon={Brain}
-          titel={search ? "Nichts gefunden" : "Noch keine Erinnerungen"}
+          titel={search ? t("Nichts gefunden") : t("Noch keine Erinnerungen")}
           hinweis={
             search
-              ? `Zu „${search}“ liegt nichts vor. Ohne Filter siehst du mehr.`
-              : "Was Lukas über dich weiß, sammelt sich hier — aus euren Gesprächen oder von Hand eingetragen."
+              ? t("Zu „{suche}“ liegt nichts vor. Ohne Filter siehst du mehr.", { suche: search })
+              : t("Was Lukas über dich weiß, sammelt sich hier — aus euren Gesprächen oder von Hand eingetragen.")
           }
         />
       )}

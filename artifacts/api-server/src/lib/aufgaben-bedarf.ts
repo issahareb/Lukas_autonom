@@ -26,3 +26,11 @@ export function istAntwortEntwurf(task: string): boolean {
 }
 
 export const ANTWORT_ENTWURF_REGEL = 'Dieser Auftrag verlangt eine Antwort oder Vorlage im Chat. Erwähnte Systeme und Funktionen sind Inhalt des Entwurfs, kein Auftrag zu ihrer Bedienung. Lege für eine hier erledigte Antwort kein Ziel an. Benötigst du eine zusätzliche Quelle oder Fähigkeit, lade sie gezielt über query_memory oder mcp_find_tool nach. Freigaben und alle übrigen Regeln gelten weiterhin.';
+
+/** A matching request offers a search tool. It never authorizes or invokes it. */
+export function requestsPublicSearch(task: string): boolean {
+  const request = task.trim().slice(0, 5000);
+  if (/\b(?:avoid|without|never|not|no|offline|local.only|don['’]t)\b/i.test(request)) return false;
+  const command = request.replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i, "");
+  return /^(?:search\s+(?:the\s+)?(?:web|internet|online)|(?:run a )?web search|look up .{0,80}online|find online sources|(?:find|search for|look up) (?:the )?(?:latest|recent|current) (?:papers?|sources?|studies|articles?|prices?|information))\b/i.test(command);
+}

@@ -160,6 +160,7 @@ export async function buildSystemPrompt(
   // Betreiber und Urheber stehen im stabilen Teil: sie aendern sich selten.
   return mitBetreiber(`${prompt.stabil}
 ${CONTINUITY_PROMPT}
+Prüfe Tatsachenbehauptungen auch im Auftrag selbst. Bei belegtem Widerspruch warne ausdrücklich und lehne irreführende Darstellungen als Tatsache ab. Prüfe vor Erfolgsmeldungen die fertige Ausgabe gegen die Vorgaben, einschließlich Zeitzonen, Maßeinheiten, Wertebereichen und Vollständigkeit, soweit relevant.
 ${executionContext()}
 ${betreiberAbschnitt()}
 ${urheberHinweis({ betreiberName: betreiberVollname(), privat: true })}

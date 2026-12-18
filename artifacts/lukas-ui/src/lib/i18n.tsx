@@ -28,7 +28,8 @@ export function spracheAusSystem(sprachen: readonly string[] | undefined): Sprac
 
 function systemSprachen(): readonly string[] {
   if (typeof navigator === "undefined") return [];
-  const desktop = (window as Window & { lukasDesktop?: { systemSprachen?: string[] } }).lukasDesktop?.systemSprachen;
+  const desktop = typeof window === "undefined" ? undefined :
+    (window as Window & { lukasDesktop?: { systemSprachen?: string[] } }).lukasDesktop?.systemSprachen;
   if (desktop?.length) return desktop;
   return navigator.languages?.length ? navigator.languages : [navigator.language];
 }
@@ -45,8 +46,8 @@ export function aktiveSprache(wahl: SprachWahl = gespeicherteWahl()): Sprache {
 }
 
 export function uebersetze(sprache: Sprache, text: string, werte?: Record<string, string | number>): string {
-  const roh = sprache === "en" ? EN[text] ?? text : text;
-  return werte ? roh.replace(/\{(\w+)\}/g, (m, k) => (k in werte ? String(werte[k]) : m)) : roh;
+  const roh = sprache === "en" && Object.prototype.hasOwnProperty.call(EN, text) ? EN[text] : text;
+  return werte ? roh.replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(werte, k) ? String(werte[k]) : m)) : roh;
 }
 
 /** Ausserhalb von React (z. B. Fehlermeldungen in lib/). */

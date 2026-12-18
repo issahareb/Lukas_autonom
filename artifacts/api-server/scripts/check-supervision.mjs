@@ -92,7 +92,8 @@ if (!process.argv.includes("--worker")) {
       1,
     );
     console.log("PASS event coalescing across eight workers");
-    const submit = async (draft) => {
+    const successfulStep = JSON.stringify([{tool:"github_read_path",ok:true}]);
+    const submit = async (draft, evidence = successfulStep) => {
       const id = (
         await q(
           "INSERT INTO lukas_episodes(kind) VALUES('autonomer_lauf') RETURNING id",
@@ -103,10 +104,25 @@ if (!process.argv.includes("--worker")) {
         "Berechne Kosten",
         draft,
         ["local:qa-author"],
-        "[]",
+        evidence,
       );
       return id;
     };
+    // A deterministic rejection must survive the database transaction.
+    // No synthetic model charge and no extra reviewer request are allowed.
+    for (const evidence of ["[]", '[{"tool":"feel","ok":true}]', '[{"tool":"read_file","ok":false}]']) {
+      const id = await submit("Unsubstantiated success", evidence);
+      await Promise.all([processReview(), processReview()]);
+      const record = (await q("SELECT summary,details FROM lukas_episodes WHERE id=$1", [id])).rows[0];
+      assert.match(record.summary, /abgelehnt/);
+      assert.equal(record.details.review, "unsupported");
+      assert.equal(record.details.reviewer, "deterministisch");
+      assert.ok(record.details.hinweis.length > 0);
+      assert.equal((await q("SELECT 1 FROM lukas_review_queue WHERE episode=$1", [id])).rowCount,0);
+      assert.equal((await q("SELECT 1 FROM lukas_review_log WHERE job=$1", [String(id)])).rowCount,0);
+      assert.equal(calls,0);
+    }
+    console.log("PASS deterministic rejection is retained without paid usage or synthetic samples");
     for (let i = 0; i < 3; i++) {
       const id = await submit("QA-Draft " + i);
       await Promise.all(Array.from({ length: 5 }, processReview));

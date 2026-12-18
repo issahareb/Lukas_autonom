@@ -3,6 +3,7 @@
 import { lokaleNachricht, merkeFortsetzung } from "./fortsetzung";
 import { hatMedien, medienFuerRoute, MedienFehler, nurTextModell, unzulaessigeMedien } from "./medien";
 import { filtereAufruf } from "../prompt-filter";
+import { normalizeUsage } from "./usage";
 import { usageBeleg } from "../verbrauch/methodik";
 import { merkeProviderBeleg, hatAufrufMessung, bucheEinzelBeleg, merkeAufrufUsage, merkeToolSchema, messeModellAufruf, hatAktivenAuftrag, mitVerbrauchsAuftrag } from "../verbrauch/auftrag";
 import type OpenAI from "openai";
@@ -17,7 +18,7 @@ import { verdichteWerkzeugErgebnisse } from "./verdichten";
 import { CACHE_TRENNER, ohneTrenner, systemBloecke } from "./cache-marke";
 import { checkRoute } from "./route-policy";
 import { reserveModelAttempt } from "../verbrauch/reservierung";
-import { tagesbudgetHaken } from "../haken";
+import { missingUsageHook, tagesbudgetHaken } from "../haken";
 import { leseAnthropicStrom, leseChatStrom, sicher, type OnDelta } from "./strom";
 
 export type LukasToolCall = {
@@ -382,75 +383,30 @@ const verbrauch = new Map<
   { aufrufe: number; rein: number; raus: number; ausCache: number; inCache: number }
 >();
 
-/*
- * Beide Anbieter melden Cache-Treffer, nur unter verschiedenen Namen:
- *   OpenAI     usage.input_tokens_details.cached_tokens
- *   Anthropic  usage.cache_read_input_tokens / cache_creation_input_tokens
- *
- * Vorher wurde nichts davon gelesen. Damit liess sich nicht beantworten, ob
- * Caching ueberhaupt greift — und ohne diese Zahl ist jede Aussage ueber
- * Kosten geraten.
- */
-function cacheTreffer(usage: any, provider: string): { gelesen: number; geschrieben: number; imEingang: boolean } {
-  /*
-   * Und hier liegt die Falle, an der jede Cache-Quote falsch wird:
-   *
-   *   OpenAI     input_tokens ENTHAELT die gecachten Tokens bereits.
-   *              cached_tokens ist eine Teilmenge davon.
-   *   Anthropic  input_tokens enthaelt sie NICHT. cache_read_input_tokens und
-   *              cache_creation_input_tokens stehen daneben.
-   *
-   * Wer beides gleich behandelt, zaehlt bei OpenAI dieselben Tokens zweimal —
-   * einmal als Eingang, einmal als Cache — und bekommt eine Quote, die zu
-   * niedrig ist. Genau das stand hier. Deshalb sagt `imEingang`, welcher Fall
-   * vorliegt, und merkeVerbrauch rechnet danach.
-   */
-  const anthropisch = usage.cache_read_input_tokens != null || usage.cache_creation_input_tokens != null ||
-    (provider === "anthropic" && usage.input_tokens_details?.cached_tokens === undefined && usage.prompt_tokens_details?.cached_tokens === undefined);
-  if (anthropisch) {
-    return {
-      gelesen: Number(usage.cache_read_input_tokens ?? 0),
-      geschrieben: Number(usage.cache_creation_input_tokens ?? 0),
-      imEingang: false,
-    };
-  }
-  return {
-    gelesen: Number(
-      usage.input_tokens_details?.cached_tokens ?? usage.prompt_tokens_details?.cached_tokens ?? 0,
-    ),
-    geschrieben: 0,
-    imEingang: true,
-  };
-}
-
 export function merkeVerbrauch(model: string, usage: any, provider = "unbekannt", quelle: VerbrauchsQuelle = "sonstige"): { rein: number; raus: number; cacheRead?: number; cacheWrite?: number; measured?: boolean } {
-  const nonnegative = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
-  if (!usage || !nonnegative(usage.input_tokens ?? usage.prompt_tokens) || !nonnegative(usage.output_tokens ?? usage.completion_tokens)) {
-    return { rein: 0, raus: 0, measured: false }; // Missing receipt stays NULL in the individual call, never a measured zero.
+  const normalized = normalizeUsage(usage);
+  const missing = missingUsageHook();
+  const reportGap = () => {
+    try { missing?.(provider); }
+    catch { logger.warn("Missing usage notice could not be recorded"); }
+  };
+  if (!normalized) {
+    reportGap();
+    return { rein: 0, raus: 0, measured: false };
   }
+  const { receipt, total } = normalized;
+  const { eingabe, ausgabe, cacheLesen, cacheSchreiben } = receipt;
   const eintrag = verbrauch.get(model) ?? { aufrufe: 0, rein: 0, raus: 0, ausCache: 0, inCache: 0 };
-  const cache = cacheTreffer(usage, provider);
-  const gemeldet = Number(usage.input_tokens ?? usage.prompt_tokens ?? 0);
-  if (!nonnegative(cache.gelesen) || !nonnegative(cache.geschrieben) || (cache.imEingang && cache.gelesen > gemeldet)) return { rein: 0, raus: 0, measured: false };
-  merkeAufrufUsage({ eingabe: cache.imEingang ? Math.max(0, gemeldet - cache.gelesen) : gemeldet,
-    ausgabe: Number(usage.output_tokens ?? usage.completion_tokens ?? 0), cacheLesen: cache.gelesen,
-    cacheSchreiben: cache.imEingang ? null : cache.geschrieben });
-  merkeProviderBeleg({ usage: usageBeleg(usage) });
-  if (!hatAufrufMessung()) bucheEinzelBeleg(model, provider, quelle, {
-    eingabe: cache.imEingang ? Math.max(0, gemeldet - cache.gelesen) : gemeldet,
-    ausgabe: Number(usage.output_tokens ?? usage.completion_tokens ?? 0), cacheLesen: cache.gelesen,
-    cacheSchreiben: cache.imEingang ? null : cache.geschrieben,
-  }, usageBeleg(usage));
+  merkeAufrufUsage(receipt);
+  const beleg = usageBeleg(usage);
+  merkeProviderBeleg({ usage: beleg });
+  if (!hatAufrufMessung()) bucheEinzelBeleg(model, provider, quelle, receipt, beleg);
   eintrag.aufrufe++;
-  /*
-   * `rein` heisst ab hier ueberall dasselbe: frisch bezahlter Eingang, ohne
-   * das, was aus dem Cache kam. Nur so ist rein + ausCache der ganze Eingang —
-   * bei beiden Anbietern.
-   */
-  eintrag.rein += cache.imEingang ? Math.max(0, gemeldet - cache.gelesen) : gemeldet;
-  eintrag.raus += Number(usage.output_tokens ?? usage.completion_tokens ?? 0);
-  eintrag.ausCache += cache.gelesen;
-  eintrag.inCache += cache.geschrieben;
+  // Individual records retain nulls. Legacy sums include only observed buckets.
+  eintrag.rein += eingabe;
+  eintrag.raus += ausgabe;
+  eintrag.ausCache += cacheLesen ?? 0;
+  eintrag.inCache += cacheSchreiben ?? 0;
   verbrauch.set(model, eintrag);
 
   logger.info(
@@ -459,6 +415,8 @@ export function merkeVerbrauch(model: string, usage: any, provider = "unbekannt"
       rein: eintrag.rein,
       raus: eintrag.raus,
       ausCache: eintrag.ausCache,
+      inCache: eintrag.inCache,
+      receipt,
       aufrufe: eintrag.aufrufe,
     },
     "Modellverbrauch",
@@ -478,24 +436,29 @@ export function merkeVerbrauch(model: string, usage: any, provider = "unbekannt"
    * dabei @workspace/db erst beim ersten Aufruf, siehe dessen Shim).
    */
   const tagesbuchung = tagesbudgetHaken();
-  if (tagesbuchung) verbrauchSchreiben(tagesbuchung({
-    provider,
-    model,
-    quelle,
-    rein: cache.imEingang ? Math.max(0, gemeldet - cache.gelesen) : gemeldet,
-    raus: Number(usage.output_tokens ?? usage.completion_tokens ?? 0),
-    ausCache: cache.gelesen,
-    inCache: cache.geschrieben,
-  }).catch((err) => logger.warn({ err }, "Tagesverbrauch nicht gebucht")));
+  if (tagesbuchung) {
+    const failed = () => {
+      reportGap();
+      logger.warn("Tagesverbrauch nicht gebucht");
+    };
+    try {
+      verbrauchSchreiben(tagesbuchung({
+        provider, model, quelle, rein: eingabe, raus: ausgabe,
+        ausCache: cacheLesen ?? 0, inCache: cacheSchreiben ?? 0,
+      }).catch(failed));
+    } catch { failed(); }
+  }
 
   // Fuer das Budget zaehlt der ganze Eingang, auch der gecachte Teil: guenstiger
   // heisst nicht kostenlos.
   return {
-    rein: cache.imEingang ? gemeldet : gemeldet + cache.gelesen + cache.geschrieben,
-    raus: Number(usage.output_tokens ?? usage.completion_tokens ?? 0),
-    cacheRead: cache.gelesen, cacheWrite: cache.geschrieben, measured: true,
+    rein: total, raus: ausgabe, cacheRead: cacheLesen ?? 0,
+    cacheWrite: cacheSchreiben ?? 0, measured: true,
   };
 }
+
+// Both public spellings point to the same accounting function and ledger.
+export { merkeVerbrauch as recordUsage };
 
 export function verbrauchsUebersicht(): Array<{
   model: string;
@@ -534,6 +497,22 @@ export function nachschlagGrenze(bisher: number): number {
   const deckel = positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG) ?? 64000;
   return Math.min(Math.max(bisher * 4, 32000), deckel);
 }
+// Retry only a rejected streaming option. A generic 400 can also indicate
+// unsupported media, invalid tool arguments or a context limit.
+function rejectsStreaming(raw: string): boolean {
+  let message = raw.slice(0, 2048);
+  try {
+    const body = JSON.parse(raw);
+    const error = body?.error ?? body;
+    if (typeof error?.param === "string") return /^stream(?:_options(?:\..*)?)?$/.test(error.param);
+    if (typeof error?.message === "string") message = error.message.slice(0, 2048);
+    else if (typeof error === "string") message = error.slice(0, 2048);
+    else return false;
+  } catch { /* Plain-text error response. */ }
+  return /\b(?:stream(?:ing|_options)?)\b["'\s:]*(?:(?:is|are)\s+)?(?:not (?:supported|allowed|available)|unsupported|unknown|unbekannt|disabled)\b/i.test(message)
+    || /\b(?:unsupported|unknown|unrecognized|does not support|doesn't support|cannot use)\s+(?:(?:field|parameter|option|argument)[: ]+)?["']?stream(?:ing|_options)?\b/i.test(message);
+}
+
 /** Responses-API: leer und "incomplete" wegen max_output_tokens. */
 export class AusgabeAbgeschnitten extends Error {
   constructor(message: string) { super(message); this.name = "AusgabeAbgeschnitten"; }
@@ -868,7 +847,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
       if (hatMedien(input.messages) && unzulaessigeMedien(raw)) throw new MedienFehler();
       // Some local servers lack streaming support. Replaying a rejected
       // image as non-streaming sends the identical unsupported input twice.
-      if (process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400)
+      if (process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400 && rejectsStreaming(raw))
         return callLocal({ ...input, onDelta: undefined });
       throw new Error(`Lokales Modell ${response.status}: ${raw.slice(0, 500)}`);
     }
@@ -927,8 +906,12 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
     signal: modelRequestSignal(input, 180000),
   });
 
-  if (process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400 && !hatMedien(input.messages)) return callGoogle({ ...input, onDelta: undefined });
-  if (!response.ok) throw new Error(`Gemini ${response.status}: ${(await response.text()).slice(0, 1000)}`);
+  if (!response.ok) {
+    const raw = await response.text();
+    if (process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400 &&
+        !hatMedien(input.messages) && rejectsStreaming(raw)) return callGoogle({ ...input, onDelta: undefined });
+    throw new Error(`Gemini ${response.status}: ${raw.slice(0, 1000)}`);
+  }
   const data = (input.onDelta
     ? chatStromAlsAntwort(await leseChatStrom(response.body, sicher(input.onDelta)))
     : JSON.parse(await response.text())) as any;
