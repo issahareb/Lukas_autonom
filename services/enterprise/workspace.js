@@ -36,9 +36,9 @@ async function api(path, data) {
   if (r.status === 401 && state) {
     token = "";
     location.reload();
-    throw Error("Sitzung beendet");
+    throw Error(uiText("Sitzung beendet"));
   }
-  if (!r.ok) throw Error(j.error || "Anfrage fehlgeschlagen");
+  if (!r.ok) throw Error(uiError(j.error) || uiText("Anfrage fehlgeschlagen"));
   return j;
 }
 function check(parent, value, label, checked) {
@@ -60,39 +60,48 @@ function entry(parent, title, description) {
   return d;
 }
 function formatUsage(u) {
-  if (!u) return "Verbrauch nicht gemessen";
+  if (!u) return uiText("Verbrauch nicht gemessen");
   return (
     Object.entries(u)
       .filter(([k, v]) => typeof v === "number")
-      .map(([k, v]) => k + ": " + v.toLocaleString("de-DE"))
-      .join(" · ") || "Verbrauch nicht gemessen"
+      .map(([k, v]) => k + ": " + v.toLocaleString(uiLocale))
+      .join(" · ") || uiText("Verbrauch nicht gemessen")
   );
 }
 function render() {
   const owner = state.user.role === "owner";
   // Admins verwalten Mitarbeiterkonten im Rahmen ihrer eigenen Rechte.
   const manager = owner || state.user.role === "admin";
+  const { runsPerUserDay, totalRunsPerDay, maxModelRounds } = state.limits;
+  $("usageLimits").textContent = uiText("Testbetrieb: {gesamt} Aufträge pro Tag insgesamt, {eigene} pro Benutzer, bis zu {runden} Modellrunden pro Auftrag. Jeder Gruppenbeitrag zählt als eigener Auftrag. Die Verbindung zu externen Diensten prüfst Du unter Plugins.", {
+    eigene: runsPerUserDay, gesamt: totalRunsPerDay, runden: maxModelRounds,
+  });
   $("identity").textContent =
-    state.user.name +
+    (state.user.id === "owner" ? uiText(state.user.name) : state.user.name) +
     " · " +
-    state.user.role +
+    roleLabel(state.user.role) +
     (state.user.trial
-      ? " · Testzugang bis " +
-        new Date(state.user.expiresAt).toLocaleString("de-DE")
+      ? uiText(" · Testzugang bis ") +
+        new Date(state.user.expiresAt).toLocaleString(uiLocale)
       : "");
   $("teamNav").hidden = !manager;
+  const capacity = manager && state.accountCapacity;
+  $("accountCapacity").textContent = !capacity ? "" : capacity.limit === null
+    ? uiText("Belegte Konten: {v1} · Keine feste Obergrenze", { v1: capacity.used })
+    : uiText("Belegte Konten: {v1} von {v2} · Inklusive Geschäftsführung und offener Testzugänge", { v1: capacity.used, v2: capacity.limit });
+  $("invite").disabled = !!capacity && capacity.limit !== null && capacity.used >= capacity.limit;
   const adminOption = $("personRole").querySelector('option[value="admin"]');
   if (adminOption) adminOption.hidden = adminOption.disabled = !owner;
   if (!owner) $("personRole").value = "employee";
   $("upload").hidden = !owner;
   empty($("stats"));
   for (const [title, value, detail] of [
-    ["Agenten", state.agents.length, "Individuell freigegeben"],
-    ["Wissen", state.docs.length, "Tatsächliche Quellen"],
+    [uiText("Agenten"), state.agents.length, uiText("Individuell freigegeben")],
+    [uiText("Wissen"), state.docs.length, uiText("Tatsächliche Quellen")],
     [
-      "Heute übrig",
-      Math.max(0, Math.min(10 - state.usage.own, 40 - state.usage.total)),
-      "Eigene Aufträge",
+      uiText("Heute übrig"),
+      Math.max(0, Math.min(runsPerUserDay - state.usage.own, totalRunsPerDay - state.usage.total)),
+      uiText("Eigene Aufträge"),
     ],
   ]) {
     const c = add($("stats"), "div", undefined, "card");
@@ -113,13 +122,13 @@ function render() {
   showTab(activeTab);
   empty($("documents"));
   if (!state.docs.length)
-    add($("documents"), "p", "Noch keine Dokumente importiert.", "notice");
+    add($("documents"), "p", uiText("Noch keine Dokumente importiert."), "notice");
   for (const d of state.docs) {
     const row = entry($("documents"), d.title, d.source);
     if (owner) {
-      const b = add(row, "button", "Entfernen", "secondary");
+      const b = add(row, "button", uiText("Entfernen"), "secondary");
       b.onclick = async () => {
-        if (confirm("Dieses Dokument aus dem Company Brain entfernen?"))
+        if (confirm(uiText("Dieses Dokument aus dem Company Brain entfernen?")))
           await act(async () => {
             await api("/api/docs/delete", { id: d.id, revision: d.revision });
             await load();
@@ -134,7 +143,7 @@ function render() {
     add(
       c,
       "span",
-      name === "knowledge" ? "Markdown-Index" : connectionLabel(name),
+      name === "knowledge" ? uiText("Markdown-Index") : connectionLabel(name),
       "pill",
     );
   }
@@ -147,34 +156,34 @@ function render() {
         r.channel,
         r.model || "—",
         formatUsage(r.usage),
-        new Date(r.created_at).toLocaleString("de-DE"),
+        new Date(r.created_at).toLocaleString(uiLocale),
       ].join(" | "),
     );
-  if (!state.runs.length) add($("runs"), "p", "Noch keine Aufträge.", "notice");
+  if (!state.runs.length) add($("runs"), "p", uiText("Noch keine Aufträge."), "notice");
   // Nur die Geschäftsführung sieht den Sicherungsstand. Älter als 26 Stunden
   // heißt: die tägliche Sicherung läuft nicht.
   $("backupState").hidden = !state.backups;
   if (state.backups) {
     const b = state.backups,
-      at = (x) => (x ? new Date(x).toLocaleString("de-DE") : "nie");
+      at = (x) => (x ? new Date(x).toLocaleString(uiLocale) : uiText("nie"));
     const stale = !b.last || Date.now() - new Date(b.last) > 26 * 3600e3;
     $("backupLine").textContent =
-      "Letzte Sicherung: " + at(b.last) +
-      " · geprüft: " + at(b.verified) +
-      " · Probe-Wiederherstellung: " + at(b.restored) +
-      " · " + b.count + " aufbewahrt" +
-      (stale ? " · Achtung: keine Sicherung in den letzten 26 Stunden" : "");
+      uiText("Letzte Sicherung: ") + at(b.last) +
+      uiText(" · geprüft: ") + at(b.verified) +
+      uiText(" · Probe-Wiederherstellung: ") + at(b.restored) +
+      uiText(" · {count} aufbewahrt", { count: b.count }) +
+      (stale ? uiText(" · Achtung: keine Sicherung in den letzten 26 Stunden") : "");
     $("backupLine").className = stale ? "error" : "notice";
   }
   empty($("actions"));
   const STATUS = {
-    vorgeschlagen: "wartet auf Freigabe",
-    abgelehnt: "abgelehnt",
-    reserviert: "läuft",
-    erfolgreich: "ausgeführt",
-    fehlgeschlagen: "fehlgeschlagen",
-    unklar: "unklar: Stand prüfen",
-    geklaert: "geklärt",
+    vorgeschlagen: uiText("wartet auf Freigabe"),
+    abgelehnt: uiText("abgelehnt"),
+    reserviert: uiText("läuft"),
+    erfolgreich: uiText("ausgeführt"),
+    fehlgeschlagen: uiText("fehlgeschlagen"),
+    unklar: uiText("unklar: Stand prüfen"),
+    geklaert: uiText("geklärt"),
   };
   for (const a of state.actions ?? []) {
     const d = entry(
@@ -182,31 +191,31 @@ function render() {
       "#" + a.id + " " + a.summary,
       [
         STATUS[a.status] ?? a.status,
-        a.user_id === state.user.id ? "Dein Vorschlag" : "von " + a.user_id,
-        new Date(a.created_at).toLocaleString("de-DE"),
+        a.user_id === state.user.id ? uiText("Dein Vorschlag") : uiText("von ") + a.user_id,
+        new Date(a.created_at).toLocaleString(uiLocale),
       ].join(" · "),
     );
     d.dataset.status = a.status;
     const row = add(d, "div", undefined, "row");
     if (a.status === "vorgeschlagen" && a.user_id === state.user.id)
-      button(row, "Freigeben und ausführen", async () => {
+      button(row, uiText("Freigeben und ausführen"), async () => {
         const r = await api("/api/actions/decide", { id: a.id, approve: true });
-        notify("Aktion #" + a.id + ": " + (STATUS[r.status] ?? r.status));
+        notify(uiText("Aktion #") + a.id + ": " + (STATUS[r.status] ?? r.status));
         await load();
       });
     if (a.status === "vorgeschlagen" && (a.user_id === state.user.id || state.user.role === "owner"))
-      button(row, "Ablehnen", async () => {
+      button(row, uiText("Ablehnen"), async () => {
         await api("/api/actions/decide", { id: a.id, approve: false });
         await load();
       }, true);
     if (a.status === "unklar" && state.user.role === "owner")
-      button(row, "Als geklärt markieren", async () => {
+      button(row, uiText("Als geklärt markieren"), async () => {
         await api("/api/actions/resolve", { id: a.id });
         await load();
       }, true);
   }
   if (!(state.actions ?? []).length)
-    add($("actions"), "p", "Keine Vorschläge.", "notice");
+    add($("actions"), "p", uiText("Keine Vorschläge."), "notice");
   empty($("events"));
   for (const e of state.events)
     entry(
@@ -214,9 +223,9 @@ function render() {
       e.event,
       e.agent +
         " · " +
-        (e.user_id || "unbekannt") +
+        (e.user_id || uiText("unbekannt")) +
         " · " +
-        new Date(e.created_at).toLocaleString("de-DE"),
+        new Date(e.created_at).toLocaleString(uiLocale),
     );
   empty($("people"));
   empty($("newGrants"));
@@ -226,7 +235,7 @@ function render() {
       check(
         $("newGrants"),
         a.id,
-        a.title,
+        uiText(a.title),
         ["knowledge", "analyst", "writer"].includes(a.id),
       );
     for (const u of state.users) {
@@ -234,33 +243,33 @@ function render() {
         check($("docUsers"), u.id, u.name, false);
       // Admins sehen Admins und Geschäftsführung, ändern aber nur Mitarbeiter.
       const editable = owner ? true : u.role === "employee";
-      const row = entry($("people"), u.name, u.id + " · " + u.role);
+      const row = entry($("people"), u.id === "owner" ? uiText(u.name) : u.name, u.id + " · " + roleLabel(u.role));
       if (u.trial_48h)
         add(
           row,
           "div",
           u.activated_at
-            ? "Testzugang bis " + new Date(u.expires_at).toLocaleString("de-DE")
-            : "48 Stunden ab erster Anmeldung · noch nicht gestartet",
+            ? uiText("Testzugang bis ") + new Date(u.expires_at).toLocaleString(uiLocale)
+            : uiText("48 Stunden ab erster Anmeldung · noch nicht gestartet"),
           "small",
         );
       const roles = el("select");
       for (const v of u.id === "owner" ? ["owner"] : owner ? ["admin", "employee"] : editable ? ["employee"] : [u.role]) {
-        const o = add(roles, "option", v);
+        const o = add(roles, "option", roleLabel(v));
         o.value = v;
         o.selected = v === u.role;
       }
       row.append(roles);
       const g = add(row, "div");
       for (const a of owner ? state.catalog : state.catalog.concat(u.agents.filter((x) => !state.catalog.some((c) => c.id === x)).map((x) => ({ id: x, title: x }))))
-        check(g, a.id, a.title, u.agents.includes(a.id));
-      const active = check(row, "active", "Aktiv", u.active);
+        check(g, a.id, uiText(a.title), u.agents.includes(a.id));
+      const active = check(row, "active", uiText("Aktiv"), u.active);
       const slack = el("input");
-      slack.placeholder = "Slack-Mitglieds-ID";
-      slack.setAttribute("aria-label", "Slack-ID für " + u.name);
+      slack.placeholder = uiText("Slack-Mitglieds-ID");
+      slack.setAttribute("aria-label", uiText("Slack-ID für ") + u.name);
       slack.value = u.slack_id || "";
       row.append(slack);
-      const b = add(row, "button", "Rechte speichern", "secondary");
+      const b = add(row, "button", uiText("Rechte speichern"), "secondary");
       b.onclick = () =>
         act(async () => {
           await api("/api/users/update", {
@@ -271,7 +280,7 @@ function render() {
             slackId: slack.value.trim(),
           });
           await load();
-          notify("Rechte gespeichert.");
+          notify(uiText("Rechte gespeichert."));
         });
       if (u.id === "owner" || !editable) {
         roles.disabled = true;
@@ -299,8 +308,8 @@ $("invite").onclick = () =>
       agents: selected($("newGrants")),
     });
     $("tokenOut").textContent = r.token
-      ? "Persönlicher Testschlüssel: " + r.token
-      : "Konto angelegt. Die Person meldet sich mit ihrem Microsoft-Konto an.";
+      ? uiText("Persönlicher Testschlüssel: ") + r.token
+      : uiText("Konto angelegt. Die Person meldet sich mit ihrem Microsoft-Konto an.");
     await load();
   });
 $("importDocs").onclick = () =>
@@ -310,11 +319,11 @@ $("importDocs").onclick = () =>
     const input = $("docfile"), submit = $("importDocs");
     if (submit.disabled) return;
     const files = Array.from(input.files);
-    if (!files.length) throw Error("Bitte Datei wählen.");
-    if (files.length > 100) throw Error("Bitte höchstens 100 Dateien gleichzeitig auswählen.");
+    if (!files.length) throw Error(uiText("Bitte Datei wählen."));
+    if (files.length > 100) throw Error(uiText("Bitte höchstens 100 Dateien gleichzeitig auswählen."));
     const known = new Map(state.docs.map(d => [d.source, {id: d.id, revision: d.revision}]));
     if (new Set(files.map(f => f.name)).size !== files.length)
-      throw Error("Mehrere Dateien haben denselben Namen. Bitte vor dem Import umbenennen.");
+      throw Error(uiText("Mehrere Dateien haben denselben Namen. Bitte vor dem Import umbenennen."));
     submit.disabled = input.disabled = true;
     try {
       const documents = [];
@@ -322,31 +331,31 @@ $("importDocs").onclick = () =>
       for (const f of files) {
         bytes += f.size;
         if (f.size > 100000 || !/[.](md|txt|markdown)$/i.test(f.name))
-          throw Error("Bitte nur Markdown- oder Textdateien bis 100 kB wählen.");
-        if (bytes > 650000) throw Error("Bitte die Auswahl auf mehrere Importe aufteilen.");
+          throw Error(uiText("Bitte nur Markdown- oder Textdateien bis 100 kB wählen."));
+        if (bytes > 650000) throw Error(uiText("Bitte die Auswahl auf mehrere Importe aufteilen."));
         let content;
         try {
           content = new TextDecoder("utf-8", { fatal: true }).decode(await f.arrayBuffer());
         } catch {
-          throw Error("Datei nicht als UTF-8 lesbar. Keine Dokumente importiert.");
+          throw Error(uiText("Datei nicht als UTF-8 lesbar. Keine Dokumente importiert."));
         }
         if (!content.trim() || content.includes("\0"))
-          throw Error("Leere oder binäre Datei. Keine Dokumente importiert.");
+          throw Error(uiText("Leere oder binäre Datei. Keine Dokumente importiert."));
         const source = "obsidian:" + f.name;
         documents.push({ title: f.name, source, content, roles, userIds, expected: known.get(source) ?? null });
       }
       if (new Blob([JSON.stringify({ documents })]).size > 650000)
-        throw Error("Bitte die Auswahl auf mehrere Importe aufteilen.");
+        throw Error(uiText("Bitte die Auswahl auf mehrere Importe aufteilen."));
       const replacements = documents.filter(d => d.expected).length;
-      if (replacements && !confirm("Bei " + replacements + " vorhandenen Dokumenten werden Inhalt und Freigaben ersetzt. Fortfahren?"))
+      if (replacements && !confirm(uiText("Bei ") + replacements + uiText(" vorhandenen Dokumenten werden Inhalt und Freigaben ersetzt. Fortfahren?")))
         return;
       const saved = await api("/api/docs/batch", { documents });
-      if (saved.ids?.length !== files.length) throw Error("Importstatus unklar. Bitte Liste aktualisieren.");
+      if (saved.ids?.length !== files.length) throw Error(uiText("Importstatus unklar. Bitte Liste aktualisieren."));
       input.value = "";
       for (const box of document.querySelectorAll("#docRoles input, #docUsers input")) box.checked = false;
       try { await load(); }
-      catch { throw Error("Import gespeichert. Liste bitte aktualisieren."); }
-      notify(files.length === 1 ? "Dokument importiert." : files.length + " Dokumente importiert.");
+      catch { throw Error(uiText("Import gespeichert. Liste bitte aktualisieren.")); }
+      notify(files.length === 1 ? uiText("Dokument importiert.") : files.length + uiText(" Dokumente importiert."));
     } finally {
       submit.disabled = input.disabled = false;
     }
@@ -357,24 +366,24 @@ let activeTab = "chat",
   working = false;
 const labels = {
   knowledge: "Company Brain",
-  mail: "E-Mail",
+  mail: uiText("E-Mail"),
   project: "ClickUp",
   meeting: "Fathom",
   slack: "Slack",
   mcp: "MCP",
 };
-const title = (k) => state.agents.find((a) => a.id === k)?.title || k;
+const title = (k) => uiText(state.agents.find((a) => a.id === k)?.title) || k;
 const selectedSkill = (k) =>
   state.skills.find((s) => s.agent === k && s.active);
 function connectionLabel(k) {
   const v = state.plugins[k];
-  if (v?.local) return "Company Brain · intern";
-  if (!v?.configured) return "Nicht verbunden";
+  if (v?.local) return uiText("Company Brain · intern");
+  if (!v?.configured) return uiText("Nicht verbunden");
   if (v.verified)
-    return "Geprüft am " + new Date(v.verified).toLocaleDateString("de-DE");
+    return uiText("Geprüft am ") + new Date(v.verified).toLocaleDateString(uiLocale);
   return k === "slack"
-    ? "Bereit für /lukas help"
-    : "Konfiguriert · Prüfung offen";
+    ? uiText("Bereit für /lukas help")
+    : uiText("Konfiguriert · Prüfung offen");
 }
 function notify(text, bad = false) {
   $("notice").hidden = !text;
@@ -437,7 +446,7 @@ $("access").onsubmit = async (e) => {
   token = $("key").value.trim();
   $("loginError").textContent = "";
   $("signin").disabled = true;
-  $("signin").textContent = "Anmeldung läuft …";
+  $("signin").textContent = uiText("Anmeldung läuft …");
   try {
     await load();
     $("login").hidden = true;
@@ -447,12 +456,12 @@ $("access").onsubmit = async (e) => {
   } catch (e) {
     token = "";
     $("loginError").textContent =
-      e.message === "Anmeldung erforderlich"
-        ? "Schlüssel ungültig oder abgelaufen. Bitte prüfe Deinen persönlichen Zugang."
+      e.message === uiText("Anmeldung erforderlich")
+        ? uiText("Schlüssel ungültig oder abgelaufen. Bitte prüfe Deinen persönlichen Zugang.")
         : e.message;
   } finally {
     $("signin").disabled = false;
-    $("signin").textContent = "Anmelden";
+    $("signin").textContent = uiText("Anmelden");
   }
 };
 $("logout").onclick = async () => {
@@ -479,7 +488,7 @@ void (async () => {
     $("personEntra").hidden = false;
     if (new URLSearchParams(location.search).has("anmeldung"))
       $("entraError").textContent =
-        "Anmeldung nicht möglich. Dein Microsoft-Konto ist keinem aktiven Zugang zugeordnet.";
+        uiText("Anmeldung nicht möglich. Dein Microsoft-Konto ist keinem aktiven Zugang zugeordnet.");
     try {
       await load();
       signedIn();
@@ -510,11 +519,11 @@ function renderChat() {
   $("solo").className = groupMode ? "secondary" : "";
   $("group").className = groupMode ? "" : "secondary";
   $("hint").textContent = groupMode
-    ? "Wähle zwei bis vier Agenten in der gewünschten Reihenfolge. Jeder liest die bisherigen Gruppenbeiträge. Der letzte fasst zusammen. Einzelchats bleiben getrennt."
-    : "Wähle einen Agenten. Seine Modellwahl gilt auch für Gruppen und Slack.";
+    ? uiText("Wähle zwei bis vier Agenten in der gewünschten Reihenfolge. Jeder liest die bisherigen Gruppenbeiträge. Der letzte fasst zusammen. Einzelchats bleiben getrennt.")
+    : uiText("Wähle einen Agenten. Seine Modellwahl gilt auch für Gruppen und Slack.");
   const list = $("agentCards");
   empty(list);
-  if (!keys.length) add(list, "p", "Noch keine Agenten freigegeben.");
+  if (!keys.length) add(list, "p", uiText("Noch keine Agenten freigegeben."));
   for (const a of state.agents) {
     const k = a.id,
       position = participants.indexOf(k),
@@ -530,21 +539,21 @@ function renderChat() {
       b,
       "strong",
       (groupMode && on ? String(position + 1) + ". " : "") +
-        (selectedSkill(k)?.name || a.title),
+        (selectedSkill(k)?.name || uiText(a.title)),
     );
     add(
       b,
       "span",
-      selectedSkill(k) ? a.title + " · Skill aktiv" : a.description,
+      selectedSkill(k) ? uiText(a.title) + uiText(" · Skill aktiv") : uiText(a.description),
     );
     add(
       b,
       "small",
       connected(k)
         ? state.settings[k] === "auto"
-          ? "Automatisch"
-          : (state.settings[k] || "Kein Modell").split(":").pop()
-        : "Plugin einrichten",
+          ? uiText("Automatisch")
+          : (state.settings[k] || uiText("Kein Modell")).split(":").pop()
+        : uiText("Plugin einrichten"),
     );
     b.disabled = working;
     b.onclick = () => {
@@ -555,7 +564,7 @@ function renderChat() {
       if (groupMode) {
         if (position >= 0) participants.splice(position, 1);
         else if (participants.length < 4) participants.push(k);
-        else return notify("Maximal vier Agenten auswählen.", true);
+        else return notify(uiText("Maximal vier Agenten auswählen."), true);
       } else agent = k;
       notify("");
       $("runState").textContent = "";
@@ -566,16 +575,16 @@ function renderChat() {
   opts(
     $("model"),
     [
-      ["auto", "Automatisch nach Aufgabe"],
+      ["auto", uiText("Automatisch nach Aufgabe")],
       ...(state.settings[agent]?.startsWith("own:") &&
       !state.models.includes(state.settings[agent])
-        ? [[state.settings[agent], "Modell nicht verfügbar · bitte neu wählen"]]
+        ? [[state.settings[agent], uiText("Modell nicht verfügbar · bitte neu wählen")]]
         : []),
       ...state.models.map((x) => [
         x,
         x.startsWith("own:")
-          ? "Eigenes Konto · " + x.slice(4)
-          : "Inklusive · " + x,
+          ? uiText("Eigenes Konto · ") + x.slice(4)
+          : uiText("Inklusive · ") + x,
       ]),
     ],
     state.settings[agent],
@@ -594,7 +603,7 @@ function renderChat() {
       row,
       "strong",
       m.role === "user"
-        ? "Du"
+        ? uiText("Du")
         : title(m.speaker || m.agent) +
             " · " +
             (m.model || "").split(":").pop(),
@@ -603,19 +612,19 @@ function renderChat() {
   }
   requestAnimationFrame(() => (stream.scrollTop = stream.scrollHeight));
   $("ask").textContent = groupMode
-    ? "An die Gruppe (" + participants.length + ")"
-    : "An " + (selectedSkill(agent)?.name || title(agent) || "Deinen Agenten");
+    ? uiText("An die Gruppe (") + participants.length + ")"
+    : uiText("An ") + (selectedSkill(agent)?.name || title(agent) || uiText("Deinen Agenten"));
   $("send").disabled =
     working ||
     !state.models.length ||
     (groupMode ? participants.length < 2 : !agent);
   $("send").textContent = working
-    ? "Läuft …"
+    ? uiText("Läuft …")
     : groupMode
-      ? "Gruppenrunde starten"
+      ? uiText("Gruppenrunde starten")
       : !connected(agent)
-        ? "Plugin einrichten"
-        : "Senden";
+        ? uiText("Plugin einrichten")
+        : uiText("Senden");
 }
 $("group").onclick = () => {
   groupMode = true;
@@ -631,18 +640,18 @@ $("model").onchange = () =>
   act(async () => {
     await api("/api/model", { agent, model: $("model").value });
     await load();
-    notify("Modell für " + title(agent) + " gespeichert.");
+    notify(uiText("Modell für ") + title(agent) + uiText(" gespeichert."));
   });
 $("clear").onclick = () =>
   act(async () => {
     if (
       confirm(
-        "Alle eigenen Chatverläufe einschließlich Gruppen und Slack löschen?",
+        uiText("Alle eigenen Chatverläufe einschließlich Gruppen und Slack löschen?"),
       )
     ) {
       await api("/api/history/clear", {});
       await load();
-      $("runState").textContent = "Eigene Verläufe gelöscht.";
+      $("runState").textContent = uiText("Eigene Verläufe gelöscht.");
     }
   });
 $("send").onclick = async () => {
@@ -653,8 +662,8 @@ $("send").onclick = async () => {
   renderChat();
   notify("");
   $("runState").textContent = groupMode
-    ? participants.map(title).join(" → ") + " arbeiten …"
-    : "Antwort wird erstellt …";
+    ? participants.map(title).join(" → ") + uiText(" arbeiten …")
+    : uiText("Antwort wird erstellt …");
   try {
     const r = await api(
       "/api/run",
@@ -664,7 +673,7 @@ $("send").onclick = async () => {
     $("runState").textContent = (r.replies || [r])
       .map((x) => x.agent + " · " + x.model + " · " + formatUsage(x.tokens))
       .join("\n");
-    if (r.warning) notify(r.warning, true);
+    if (r.warning) notify(uiError(r.warning), true);
     await load();
   } catch (e) {
     $("runState").textContent = e.message;
@@ -680,55 +689,55 @@ $("prompt").onkeydown = (e) => {
 function renderSkills() {
   const box = $("installed");
   empty(box);
-  const choices = state.agents.map((a) => [a.id, a.title]);
+  const choices = state.agents.map((a) => [a.id, uiText(a.title)]);
   opts($("skillAgent"), choices, $("skillAgent").value || agent);
   for (const s of state.skills) {
     const section = add(box, "div", undefined, "entry"),
       bar = add(section, "div", undefined, "row between");
     add(bar, "strong", s.name + " · " + title(s.agent));
-    add(bar, "span", s.active ? "Aktiv" : "Inaktiv", "pill");
+    add(bar, "span", s.active ? uiText("Aktiv") : uiText("Inaktiv"), "pill");
     const details = add(section, "details");
-    add(details, "summary", "Anweisungen ansehen");
+    add(details, "summary", uiText("Anweisungen ansehen"));
     add(details, "div", s.instructions, "result");
     const editor = add(section, "details");
-    add(editor, "summary", "Version " + s.revision + " bearbeiten");
+    add(editor, "summary", uiText("Version {version} bearbeiten", { version: s.revision }));
     const draft = add(editor, "textarea");
-    draft.setAttribute("aria-label", "Anweisungen für " + s.name);
+    draft.setAttribute("aria-label", uiText("Anweisungen für ") + s.name);
     draft.value = s.instructions;
     draft.maxLength = 12000;
     const change = async action => {
-      if (!confirm("Die Änderung deaktiviert den Skill bis zur erneuten Prüfung. Fortfahren?")) return;
+      if (!confirm(uiText("Die Änderung deaktiviert den Skill bis zur erneuten Prüfung. Fortfahren?"))) return;
       await api("/api/skill", {
         action, id: s.id, revision: s.revision,
         raw: action === "revise" ? draft.value : undefined,
       });
       await load();
-      notify("Version gespeichert. Vor dem Aktivieren bitte prüfen.");
+      notify(uiText("Version gespeichert. Vor dem Aktivieren bitte prüfen."));
     };
-    button(editor, "Neue Version speichern", () => change("revise"));
-    if (s.reversible) button(editor, "Vorige Version wiederherstellen", () => change("rollback"));
+    button(editor, uiText("Neue Version speichern"), () => change("revise"));
+    if (s.reversible) button(editor, uiText("Vorige Version wiederherstellen"), () => change("rollback"));
     const row = add(section, "div", undefined, "row");
     for (const [action, label] of [
       [
         s.active ? "disable" : "enable",
-        s.active ? "Deaktivieren" : "Aktivieren",
+        s.active ? uiText("Deaktivieren") : uiText("Aktivieren"),
       ],
-      ["remove", "Entfernen"],
+      ["remove", uiText("Entfernen")],
     ]) {
       button(
         row,
         label,
         async () => {
-          if (action === "remove" && !confirm(s.name + " entfernen?")) return;
+          if (action === "remove" && !confirm(uiText("„{name}“ entfernen?", { name: s.name }))) return;
           if (
             action === "enable" &&
             selectedSkill(s.agent) &&
-            !confirm("Bisherigen Skill für diesen Agenten deaktivieren?")
+            !confirm(uiText("Bisherigen Skill für diesen Agenten deaktivieren?"))
           )
             return;
           await api("/api/skill", { action, id: s.id, revision: s.revision });
           await load();
-          notify("Skill aktualisiert.");
+          notify(uiText("Skill aktualisiert."));
         },
         action === "remove",
       );
@@ -740,7 +749,7 @@ $("skillFile").onchange = () =>
     const f = $("skillFile").files[0];
     if (!f) return;
     if (f.size > 64000 || !/[.](md|txt|markdown)$/i.test(f.name))
-      throw Error("Bitte eine kleine Markdown-Datei wählen.");
+      throw Error(uiText("Bitte eine kleine Markdown-Datei wählen."));
     const raw = await f.text();
     $("skillText").value = raw;
     $("skillName").value = "";
@@ -756,7 +765,7 @@ $("install").onclick = () =>
     $("skillFile").value = $("skillText").value = $("skillName").value = "";
     $("installer").open = false;
     await load();
-    notify("Skill installiert. Mit Aktivieren schaltest Du ihn ein.");
+    notify(uiText("Skill installiert. Mit Aktivieren schaltest Du ihn ein."));
   });
 $("cancelBuild").onclick = () => $("wizard").close();
 $("builder").onclick = $("openBuilder").onclick = () => {
@@ -764,15 +773,15 @@ $("builder").onclick = $("openBuilder").onclick = () => {
   empty(root);
   $("wizard").showModal();
   const task = add(root, "div");
-  add(task, "p", "Welche Aufgabe soll Dein Agent übernehmen?");
+  add(task, "p", uiText("Welche Aufgabe soll Dein Agent übernehmen?"));
   const prompt = add(task, "textarea");
-  prompt.placeholder = "Eigene Aufgabe beschreiben";
+  prompt.placeholder = uiText("Eigene Aufgabe beschreiben");
   const choices = add(task, "div", undefined, "row");
   for (const t of [
-    "Angebote vergleichen",
-    "E-Mails zusammenfassen",
-    "Meeting-Protokoll erstellen",
-    "Kundentexte schreiben",
+    uiText("Angebote vergleichen"),
+    uiText("E-Mails zusammenfassen"),
+    uiText("Meeting-Protokoll erstellen"),
+    uiText("Kundentexte schreiben"),
   ])
     button(
       choices,
@@ -782,52 +791,52 @@ $("builder").onclick = $("openBuilder").onclick = () => {
       },
       true,
     );
-  const next = button(task, "Weiter", () => {
+  const next = button(task, uiText("Weiter"), () => {
     if (!prompt.value.trim()) {
       prompt.focus();
       return;
     }
     task.hidden = true;
     const source = add(root, "div");
-    add(source, "p", "Welcher Spezialist liefert die Grundlage?");
+    add(source, "p", uiText("Welcher Spezialist liefert die Grundlage?"));
     const base = add(source, "select");
     opts(
       base,
-      state.agents.map((a) => [a.id, a.title]),
+      state.agents.map((a) => [a.id, uiText(a.title)]),
       agent,
     );
-    add(source, "p", "Wie soll der Agent heißen?");
+    add(source, "p", uiText("Wie soll der Agent heißen?"));
     const name = add(source, "input");
     name.maxLength = 64;
     name.value = prompt.value.slice(0, 40);
-    add(source, "p", "Welches Ergebnis brauchst Du?");
+    add(source, "p", uiText("Welches Ergebnis brauchst Du?"));
     const format = add(source, "input");
-    format.value = "Kurze Zusammenfassung und nächste Schritte";
+    format.value = uiText("Kurze Zusammenfassung und nächste Schritte");
     add(
       source,
       "p",
-      "Der Builder erstellt ein persönliches Skill-Profil mit den Rechten und dem Modell des gewählten Agenten.",
+      uiText("Der Builder erstellt ein persönliches Skill-Profil mit den Rechten und dem Modell des gewählten Agenten."),
       "small",
     );
     button(
       source,
-      "Zurück",
+      uiText("Zurück"),
       () => {
         source.remove();
         task.hidden = false;
       },
       true,
     );
-    button(source, "Vorschau", () => {
+    button(source, uiText("Vorschau"), () => {
       if (!name.value.trim()) return name.focus();
       $("skillAgent").value = base.value;
       $("skillName").value = name.value;
       $("skillText").value =
-        "Aufgabe: " +
+        uiText("Aufgabe: ") +
         prompt.value.trim() +
-        "\nErgebnis: " +
+        uiText("\nErgebnis: ") +
         format.value +
-        "\nNutze nur freigegebene Quellen. Frage bei fehlenden Angaben nach.";
+        uiText("\nNutze nur freigegebene Quellen. Frage bei fehlenden Angaben nach.");
       $("wizard").close();
       showTab("skills");
       $("installer").open = true;
@@ -867,7 +876,7 @@ function renderPlugins() {
       if (
         action === "disconnect" &&
         !confirm(
-          "Diese Verbindung trennen? Die zugehörigen Chatkontexte werden entfernt.",
+          uiText("Diese Verbindung trennen? Die zugehörigen Chatkontexte werden entfernt."),
         )
       )
         return;
@@ -880,10 +889,10 @@ function renderPlugins() {
         await load();
         notify(
           action === "disconnect"
-            ? "Verbindung entfernt."
+            ? uiText("Verbindung entfernt.")
             : k === "slack"
-              ? "Slack gespeichert. Jetzt /lukas help im Workspace ausführen."
-              : "Verbindung erfolgreich geprüft.",
+              ? uiText("Slack gespeichert. Jetzt /lukas help im Workspace ausführen.")
+              : uiText("Verbindung erfolgreich geprüft."),
         );
       } catch (e) {
         let error = box.querySelector(".error") || add(box, "p", "", "error");
@@ -896,92 +905,92 @@ function renderPlugins() {
       add(
         box,
         "p",
-        "Mit /lukas help prüfst Du die Verbindung. Nur zugeordnete Mitglieder können freigegebene Agenten nutzen.",
+        uiText("Mit /lukas help prüfst Du die Verbindung. Nur zugeordnete Mitglieder können freigegebene Agenten nutzen."),
       );
       add(
         box,
         "div",
-        "/lukas knowledge Was steht im Projektbriefing?\n/lukas gruppe knowledge,analyst Vergleicht die Angebote.",
+        uiText("/lukas knowledge Was steht im Projektbriefing?\n/lukas gruppe knowledge,analyst Vergleicht die Angebote."),
         "result",
       );
       if (state.user.role !== "owner") continue;
       const l = add(box, "p", undefined, "row");
-      add(l, "a", "1. Manifest laden").href = "/slack-manifest.yaml";
-      const slack = add(l, "a", "2. Slack-App erstellen ↗");
+      add(l, "a", uiText("1. Manifest laden")).href = "/slack-manifest.yaml";
+      const slack = add(l, "a", uiText("2. Slack-App erstellen ↗"));
       slack.href = "https://api.slack.com/apps";
       slack.target = "_blank";
       slack.rel = "noreferrer";
       add(
         box,
         "p",
-        "In Slack „From a manifest“ wählen, YAML einfügen, App erstellen und im richtigen Workspace installieren. Danach unter Team die Slack-Mitglieds-ID je Person eintragen. Bei einem Workspace-Wechsel zuerst alle Zuordnungen entfernen.",
+        uiText("In Slack „From a manifest“ wählen, YAML einfügen, App erstellen und im richtigen Workspace installieren. Danach unter Team die Slack-Mitglieds-ID je Person eintragen. Bei einem Workspace-Wechsel zuerst alle Zuordnungen entfernen."),
       );
     }
     if (k === "mcp" && status.local)
       add(
         box,
         "p",
-        "Die interne MCP-Suche nutzt ausschließlich Deine freigegebenen Dokumente.",
+        uiText("Die interne MCP-Suche nutzt ausschließlich Deine freigegebenen Dokumente."),
       );
     if (k === "mcp" && !state.mcpServers.length) {
       add(
         box,
         "p",
-        "Noch kein externer Server freigegeben. Der Betreiber legt die HTTPS-Adresse und das erlaubte Lesewerkzeug in ENTERPRISE_MCP_SERVERS fest.",
+        uiText("Noch kein externer Server freigegeben. Der Betreiber legt die HTTPS-Adresse und das erlaubte Lesewerkzeug in ENTERPRISE_MCP_SERVERS fest."),
       );
       continue;
     }
     if (status.configured && !status.local) {
-      if (k !== "slack") button(box, "Verbindung testen", () => submit("test"));
+      if (k !== "slack") button(box, uiText("Verbindung testen"), () => submit("test"));
       if (!status.managed)
-        button(box, "Trennen", () => submit("disconnect"), true);
+        button(box, uiText("Trennen"), () => submit("disconnect"), true);
       continue;
     }
     if (!state.writable) {
       add(
         box,
         "p",
-        "Der Betreiber muss zuerst den Verschlüsselungsschlüssel einrichten.",
+        uiText("Der Betreiber muss zuerst den Verschlüsselungsschlüssel einrichten."),
       );
       continue;
     }
     if (k === "slack") {
-      field("team", "Workspace-ID (T…)");
-      field("app", "App-ID (A…)");
+      field("team", uiText("Workspace-ID (T…)"));
+      field("app", uiText("App-ID (A…)"));
       field("secret", "Signing Secret", "password");
     }
     if (k === "mail") {
       add(
         box,
         "p",
-        "IMAP über TLS · Nur Lesezugriff auf den Posteingang. Nutze ein freigegebenes Testpostfach mit App-Passwort. Konten mit verpflichtendem OAuth werden hier nicht unterstützt.",
+        uiText("IMAP über TLS · Nur Lesezugriff auf den Posteingang. Nutze ein freigegebenes Testpostfach mit App-Passwort. Konten mit verpflichtendem OAuth werden hier nicht unterstützt."),
       );
-      field("host", "IMAP-Server", "text", state.hosts);
-      field("login", "E-Mail-Adresse", "email");
-      field("secret", "App-Passwort", "password");
+      field("host", uiText("IMAP-Server"), "text", state.hosts);
+      field("login", uiText("E-Mail-Adresse"), "email");
+      field("secret", uiText("App-Passwort"), "password");
     }
     if (k === "project" || k === "meeting") {
       field(
         "ids",
         k === "project"
-          ? "ClickUp-Listen-IDs, mit Komma trennen"
-          : "Fathom-Recording-IDs, mit Komma trennen",
+          ? uiText("ClickUp-Listen-IDs, mit Komma trennen")
+          : uiText("Fathom-Recording-IDs, mit Komma trennen"),
       );
-      field("secret", "API-Token", "password");
+      field("secret", uiText("API-Token"), "password");
       add(
         box,
         "p",
-        "Bis zu fünf IDs. Die Abfrage umfasst die erste Ergebnisseite.",
+        uiText("Bis zu fünf IDs. Die Abfrage umfasst die erste Ergebnisseite."),
         "small",
       );
     }
     if (k === "mcp") {
-      field("name", "MCP-Server", "text", state.mcpServers);
-      field("secret", "Persönliches Zugriffstoken", "password");
+      field("name", uiText("MCP-Server"), "text", state.mcpServers);
+      field("secret", uiText("Persönliches Zugriffstoken"), "password");
     }
     button(
       box,
-      k === "slack" ? "Slack einrichten" : "Prüfen und verbinden",
+      k === "slack" ? uiText("Slack einrichten") : uiText("Prüfen und verbinden"),
       () => submit("connect"),
     );
   }

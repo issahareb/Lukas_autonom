@@ -10,24 +10,24 @@ async function openOperations() {
   entry(grid, "Microsoft Teams", s.teams);
   entry(
     grid,
-    "KI-Modelle",
+    uiText("KI-Modelle"),
     s.models.map((m) => m.split(":").pop()).join(" · "),
   );
-  add(box, "h3", "Systemassistent");
+  add(box, "h3", uiText("Systemassistent"));
   add(
     box,
     "p",
-    "Nur lesend · Eigene Messwerte der letzten 24 Stunden · Eine Anfrage pro Diagnose",
+    uiText("Nur lesend · Eigene Messwerte der letzten 24 Stunden · Eine Anfrage pro Diagnose"),
     "small",
   );
   const question = add(box, "textarea");
-  question.placeholder = "Wie hoch war mein Tokenverbrauch?";
+  question.placeholder = uiText("Wie hoch war mein Tokenverbrauch?");
   question.maxLength = 1200;
   const row = add(box, "div", undefined, "row");
   for (const [name, q] of [
-    ["Verbrauch", "Welche Agenten verbrauchen die meisten Tokens?"],
-    ["Verbindungen", "Warum funktioniert meine Teams-Anbindung nicht?"],
-    ["Modelle", "Wie wechsle ich das Modell?"],
+    [uiText("Verbrauch"), uiText("Welche Agenten verbrauchen die meisten Tokens?")],
+    [uiText("Verbindungen"), uiText("Warum funktioniert meine Teams-Anbindung nicht?")],
+    [uiText("Modelle"), uiText("Wie wechsle ich das Modell?")],
   ])
     button(
       row,
@@ -39,8 +39,8 @@ async function openOperations() {
     );
   const answer = add(box, "p");
   answer.setAttribute("role", "status");
-  button(box, "System prüfen", async () => {
-    answer.textContent = "Analysiere …";
+  button(box, uiText("System prüfen"), async () => {
+    answer.textContent = uiText("Analysiere …");
     try {
       const r = await api("/api/diagnose", { query: question.value });
       answer.textContent = r.model + " · " + r.answer;
@@ -51,17 +51,17 @@ async function openOperations() {
   if (s.restart)
     button(
       box,
-      "Runtime neu starten",
+      uiText("Runtime neu starten"),
       async () => {
         const { nonce } = await api("/api/restart", { preview: true });
         if (
           !confirm(
-            "Runtime jetzt neu starten? Die Demo ist kurz nicht erreichbar. Laufende Aufträge verhindern den Neustart.",
+            uiText("Runtime jetzt neu starten? Die Demo ist kurz nicht erreichbar. Laufende Aufträge verhindern den Neustart."),
           )
         )
           return;
         await api("/api/restart", { nonce });
-        answer.textContent = "Neustart freigegeben …";
+        answer.textContent = uiText("Neustart freigegeben …");
         for (let i = 0; i < 30; i++) {
           await new Promise((r) => setTimeout(r, 1000));
           if (
@@ -70,27 +70,27 @@ async function openOperations() {
               () => false,
             )
           ) {
-            answer.textContent = "Runtime wieder erreichbar.";
+            answer.textContent = uiText("Runtime wieder erreichbar.");
             return;
           }
         }
-        answer.textContent = "Neustart noch nicht bestätigt.";
+        answer.textContent = uiText("Neustart noch nicht bestätigt.");
       },
       true,
     );
   const builder = $("flowBuilder");
   empty(builder);
-  add(builder, "h3", "Workflow-Builder");
+  add(builder, "h3", uiText("Workflow-Builder"));
   add(
     builder,
     "p",
-    "Wähle zwei bis vier Agenten. Jeder erhält die vorherigen Ergebnisse. Jeder Schritt und die unabhängige Prüfung zählen je als Auftrag. Die ausgewählten Modelle erhalten die bisherigen Beiträge. Ein anderes enthaltenes OpenAI-Modell erhält für die Prüfung Auftrag, Antworten und Quellenbelege.",
+    uiText("Wähle zwei bis vier Agenten. Jeder erhält die vorherigen Ergebnisse. Jeder Schritt und die unabhängige Prüfung zählen je als Auftrag. Die ausgewählten Modelle erhalten die bisherigen Beiträge. Ein anderes enthaltenes OpenAI-Modell erhält für die Prüfung Auftrag, Antworten und Quellenbelege."),
     "small",
   );
   const presets = add(builder, "div", undefined, "row");
   const name = add(builder, "input");
   name.maxLength = 60;
-  name.placeholder = "Name des Ablaufs";
+  name.placeholder = uiText("Name des Ablaufs");
   const choices = add(builder, "div", undefined, "row");
   const sequence = add(builder, "div", undefined, "list");
   let members = [];
@@ -102,7 +102,7 @@ async function openOperations() {
     )) {
       button(
         choices,
-        "+ " + a.title,
+        "+ " + uiText(a.title),
         () => {
           members.push(a.id);
           draw();
@@ -116,7 +116,7 @@ async function openOperations() {
       if (i)
         button(
           item,
-          "Nach oben",
+          uiText("Nach oben"),
           () => {
             [members[i - 1], members[i]] = [k, members[i - 1]];
             draw();
@@ -125,7 +125,7 @@ async function openOperations() {
         );
       button(
         item,
-        "Entfernen",
+        uiText("Entfernen"),
         () => {
           members.splice(i, 1);
           draw();
@@ -136,24 +136,24 @@ async function openOperations() {
   };
   draw();
   const query = add(builder, "textarea");
-  query.placeholder = "Auftrag für diesen Durchlauf";
+  query.placeholder = uiText("Auftrag für diesen Durchlauf");
   query.maxLength = 2000;
   // Selection only. The operator supplies the subject and starts the usual
   // permission-checked, metered workflow with its independent review.
   for (const [label, ids, task] of [
-    ["Rechnungseingang", ["knowledge", "analyst", "writer"],
-      "Prüfe die freigegebene Rechnung anhand der angegebenen Dokument-ID. Nenne Nummer, Lieferant, Betrag, Währung und Fälligkeit mit Quellen. Prüfe Summen und mögliche Duplikate im verfügbaren Bestand. Fehlende Belege und Abweichungen zur menschlichen Prüfung kennzeichnen. Keine Buchung oder Zahlung."],
-    ["Kundenanfrage", ["knowledge", "analyst", "writer"],
-      "Erstelle aus der freigegebenen Kundenanfrage und den gültigen Konditionen einen Antwortentwurf mit Quellen und offenen Fragen. Kennzeichne ihn zur menschlichen Freigabe. Kein Versand und keine Zusagen."],
-    ["Angebotsentwurf", ["knowledge", "analyst", "writer"],
-      "Vergleiche die freigegebene Anfrage mit belegten Leistungen und Preisen. Erstelle einen Angebotsentwurf mit Mengen, Preisen, Quellen, Annahmen und offenen Fragen zur Freigabe. Kein Versand und keine erfundenen Konditionen."]
+    [uiText("Rechnungseingang"), ["knowledge", "analyst", "writer"],
+      uiText("Prüfe die freigegebene Rechnung anhand der angegebenen Dokument-ID. Nenne Nummer, Lieferant, Betrag, Währung und Fälligkeit mit Quellen. Prüfe Summen und mögliche Duplikate im verfügbaren Bestand. Fehlende Belege und Abweichungen zur menschlichen Prüfung kennzeichnen. Keine Buchung oder Zahlung.")],
+    [uiText("Kundenanfrage"), ["knowledge", "analyst", "writer"],
+      uiText("Erstelle aus der freigegebenen Kundenanfrage und den gültigen Konditionen einen Antwortentwurf mit Quellen und offenen Fragen. Kennzeichne ihn zur menschlichen Freigabe. Kein Versand und keine Zusagen.")],
+    [uiText("Angebotsentwurf"), ["knowledge", "analyst", "writer"],
+      uiText("Vergleiche die freigegebene Anfrage mit belegten Leistungen und Preisen. Erstelle einen Angebotsentwurf mit Mengen, Preisen, Quellen, Annahmen und offenen Fragen zur Freigabe. Kein Versand und keine erfundenen Konditionen.")]
   ]) {
     if (!ids.every(id => state.agents.some(a => a.id === id) && connected(id))) continue;
     button(presets, label, () => {
-      if ((query.value.trim() || name.value.trim() || members.length) && !confirm("Aktuellen Entwurf ersetzen?")) return;
+      if ((query.value.trim() || name.value.trim() || members.length) && !confirm(uiText("Aktuellen Entwurf ersetzen?"))) return;
       members = [...ids];
       name.value = label;
-      query.value = task + "\nDokument-ID oder Referenz: ";
+      query.value = task + uiText("\nDokument-ID oder Referenz: ");
       draw();
       query.focus();
     }, true);
@@ -166,17 +166,17 @@ async function openOperations() {
     output.hidden = false;
     for (let i = 0; i < 240 && ["pending", "busy"].includes(r.state); i++) {
       output.textContent =
-        "Abgeschlossen · " +
+        uiText("Abgeschlossen · ") +
         (r.step || 0) +
-        " Schritte. " +
-        (r.total === r.step ? "Ergebnis wird geprüft …" : "Agenten arbeiten …");
+        uiText(" Schritte. ") +
+        (r.total === r.step ? uiText("Ergebnis wird geprüft …") : uiText("Agenten arbeiten …"));
       await new Promise((resolve) => setTimeout(resolve, 750));
       if (!output.isConnected || !token) return;
       r = await api("/api/flows", { action: "status", id: r.id });
     }
     output.textContent = r.answer
-      ? "Geprüft mit " + r.reviewer + "\n\n" + r.answer
-      : r.error || "Noch in Bearbeitung. Öffne den Bereich später erneut.";
+      ? uiText("Geprüft mit ") + r.reviewer + "\n\n" + r.answer
+      : uiError(r.error) || uiText("Noch in Bearbeitung. Öffne den Bereich später erneut.");
   }
   if (latest)
     void watch(latest).catch((e) => {
@@ -189,7 +189,7 @@ async function openOperations() {
     if (
       old &&
       old.members.join() !== members.join() &&
-      !confirm("Gespeicherten Ablauf überschreiben?")
+      !confirm(uiText("Gespeicherten Ablauf überschreiben?"))
     )
       return;
     const selection = members.slice();
@@ -199,14 +199,17 @@ async function openOperations() {
     list();
     return n;
   };
-  button(actions, "Speichern", save, true);
-  button(actions, "Speichern & starten", async () => {
-    if (!query.value.trim()) throw Error("Bitte Auftrag eingeben.");
-    if (query.value.trimEnd().endsWith("Dokument-ID oder Referenz:")) throw Error("Bitte Dokument-ID oder Referenz ergänzen.");
+  button(actions, uiText("Speichern"), save, true);
+  button(actions, uiText("Speichern & starten"), async () => {
+    if (!query.value.trim()) throw Error(uiText("Bitte Auftrag eingeben."));
+    // A saved template may have been created in either language.
+    const reference = "Dokument-ID oder Referenz:";
+    if ([reference, enterpriseEnglish[reference]].some(label => query.value.trimEnd().endsWith(label)))
+      throw Error(uiText("Bitte Dokument-ID oder Referenz ergänzen."));
     const n = await save();
     if (!n) return;
     output.hidden = false;
-    output.textContent = "Agenten arbeiten …";
+    output.textContent = uiText("Agenten arbeiten …");
     try {
       const r = await api("/api/flows", {
         action: "run",
@@ -225,7 +228,7 @@ async function openOperations() {
       const d = entry(saved, f.name, f.members.map(title).join(" → "));
       button(
         d,
-        "Laden",
+        uiText("Laden"),
         () => {
           name.value = f.name;
           members = f.members.slice();
@@ -235,9 +238,9 @@ async function openOperations() {
       );
       button(
         d,
-        "Löschen",
+        uiText("Löschen"),
         async () => {
-          if (confirm("Ablauf löschen?")) {
+          if (confirm(uiText("Ablauf löschen?"))) {
             await api("/api/flows", { action: "delete", name: f.name });
             flows.splice(flows.indexOf(f), 1);
             list();

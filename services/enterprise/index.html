@@ -618,6 +618,14 @@
       .nav-foot .status-dot {
         flex-shrink: 0;
       }
+      #language {
+        width: auto;
+        max-width: 6rem;
+        padding: 6px;
+        min-height: 42px;
+        margin: 0;
+      }
+      header { flex-wrap: wrap; gap: 8px; }
       #themeToggle {
         min-width: 42px;
         min-height: 42px;
@@ -845,6 +853,11 @@
           </div>
         </div>
         <div class="headerActions">
+          <select id="language" aria-label="Sprache">
+            <option value="auto">Auto</option>
+            <option value="de">DE</option>
+            <option value="en">EN</option>
+          </select>
           <button
             id="themeToggle"
             class="secondary"
@@ -1249,6 +1262,7 @@
             Wähle die Laufzeit je Testkonto. Rechte und Slack-Identitäten werden
             serverseitig kontrolliert.
           </p>
+          <p id="accountCapacity" class="notice" aria-live="polite"></p>
           <div id="people" class="list"></div>
           <h3 style="margin-top: 24px">Mitarbeiter einladen</h3>
           <div class="row">
@@ -1279,14 +1293,13 @@
           </p>
         </section>
         <footer>
-          Testbetrieb: maximal 40 Aufträge pro Tag insgesamt, 10 pro Benutzer, 3
-          Modellrunden pro Auftrag. Jeder Gruppenbeitrag zählt als eigener
-          Auftrag. Die Verbindung zu externen Diensten prüfst Du unter Plugins.
+          <span id="usageLimits"></span>
           <br />L.U.K.A.S. wurde entwickelt von
           <a href="https://issahareb.me" target="_blank" rel="noopener">Issa Hareb</a>.
         </footer>
       </div>
     </main>
+    <script src="/language.js"></script>
     <script src="/operations.js"></script>
     <script src="/providers.js"></script>
     <script src="/workspace.js"></script>

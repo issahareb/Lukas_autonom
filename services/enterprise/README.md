@@ -1,6 +1,25 @@
 # L.U.K.A.S. Enterprise — reale Evaluation
 
-Diese isolierte Instanz verwendet den vorhandenen L.U.K.A.S.-Modellclient, das Modellrouting, die Provider-Auswahl und die Verbrauchsmessung. Sie verwendet **keine private Owner-Memory, keine produktiven Tools und keine fiktiven Antworten**. Alle externen Integrationen sind lesend. Der Dienst liegt in `main` (`services/enterprise`), baut auf `@workspace/lukas-core` auf und wird als eigener Railway-Dienst mit eigener Datenbank betrieben. Status: Evaluation, kein fertiges Produkt (eine Organisation pro Installation, höchstens 11 aktive Konten, Anmeldung per persönlichem Schlüssel oder über Microsoft Entra ID, 40 Aufträge pro Tag).
+[English](README.en.md) · [Prüfanleitung](../../docs/engineering/INDEPENDENT-REVIEW.md)
+
+Diese isolierte Instanz verwendet den vorhandenen L.U.K.A.S.-Modellclient, das Modellrouting, die Provider-Auswahl und die Verbrauchsmessung. Die private Erinnerung des persönlichen Lukas bleibt getrennt. Datenquellen werden lesend genutzt. ClickUp-Aufgaben benötigen eine ausdrückliche Freigabe. Der Dienst liegt in `main` (`services/enterprise`), baut auf `@workspace/lukas-core` auf und wird als eigener Railway-Dienst mit eigener Datenbank betrieben. Status: Evaluation, kein fertiges Produkt (eine Organisation pro Installation, optionales Kontolimit, Anmeldung per persönlichem Schlüssel oder über Microsoft Entra ID, 40 Aufträge pro Tag).
+
+## Kontolimit
+
+Ohne `ENTERPRISE_ACCOUNT_LIMIT` oder mit `unlimited` gibt es keine feste
+Kontogrenze. Wer die bisherige Grenze behalten möchte, setzt vor dem Update
+`ENTERPRISE_ACCOUNT_LIMIT=11` auf allen Replikaten. Zulässig sind positive
+ganze Zahlen. Ungültige Werte verhindern den Start. Für die Geschäftsführung
+ist ein Platz reserviert. Aktive Konten zählen bis zum Ablauf, aktive
+48-Stunden-Einladungen bereits vor der ersten Anmeldung. Das Teamfenster zeigt
+die Belegung. Ein belegter letzter Platz blockiert neue Konten und
+Reaktivierungen mit HTTP 409. Ein neuer Start mit einer zusätzlichen
+`ENTERPRISE_TRIAL_SHA256`-Einladung benötigt ebenfalls Platz.
+
+Ein niedrigeres Limit löscht oder sperrt niemanden. Änderungen an Rechten und
+Deaktivierungen bleiben möglich. Die Tagesgrenzen und die Begrenzung auf drei
+gleichzeitige Aufträge gelten weiter. Die Zahl der Konten sagt nichts über
+den geprüften Durchsatz aus.
 
 ## Rollen
 - **Geschäftsführung**: alle Konten, Wissen, Plugins, Modelle und das gesamte Audit.
@@ -49,7 +68,7 @@ Owner anmelden; persönliche Mitarbeiterkonten anlegen; Wissensrechte und Agente
 Obsidian: manuell im Web importieren oder `ENTERPRISE_URL=... ENTERPRISE_OWNER_TOKEN=... node services/enterprise/import-vault.mjs /pfad/zum/vault`. Importiert echte Markdown-Dateien als getrennte Quellen, standardmäßig nur für Owner. Kein automatischer Löschabgleich.
 
 ## Grenzen
-Evaluation, kein vollständiges IAM: persönliche zufällige Schlüssel oder Entra-Anmeldung ohne Gruppenabgleich (Konten werden einzeln zugeordnet), 48 Stunden ab erster Anmeldung oder 14 Tage ab Anlage, höchstens 11 aktive Konten, eine Organisation, eine explizit freigegebene Mailbox je Nutzer, als einzige Schreibaktion das Anlegen einer ClickUp-Aufgabe nach Freigabe (siehe Freigaben), begrenzte Quellenabfragen und Modellrunden. Skills werden als persönliche Textanweisungen installiert. API-Zugänge und Slack-Installation sind notwendige Voraussetzungen für echte externe Integrationstests. Mac-Dauerbetrieb muss auf der Zielhardware getestet werden. Kein Zugriff auf produktive Konten oder private Erinnerungen. Der Gesamtverbrauch pro Aufgabe wird anhand der Provider-Nutzung erfasst, unbekannte Usage bleibt null. Dokumentänderungen verwerfen davon abhängige Kontexte. Rechteentzug betrifft den jeweiligen Benutzer.
+Evaluation, kein vollständiges IAM: persönliche zufällige Schlüssel oder Entra-Anmeldung ohne Gruppenabgleich (Konten werden einzeln zugeordnet), 48 Stunden ab erster Anmeldung oder 14 Tage ab Anlage, optionales Kontolimit, eine Organisation, eine explizit freigegebene Mailbox je Nutzer, als einzige Schreibaktion das Anlegen einer ClickUp-Aufgabe nach Freigabe (siehe Freigaben), begrenzte Quellenabfragen und Modellrunden. Skills werden als persönliche Textanweisungen installiert. API-Zugänge und Slack-Installation sind notwendige Voraussetzungen für echte externe Integrationstests. Mac-Dauerbetrieb muss auf der Zielhardware getestet werden. Kein Zugriff auf produktive Konten oder private Erinnerungen. Der Gesamtverbrauch pro Aufgabe wird anhand der Provider-Nutzung erfasst, unbekannte Usage bleibt null. Dokumentänderungen verwerfen davon abhängige Kontexte. Rechteentzug betrifft den jeweiligen Benutzer.
 
 ## Gruppen, Skills und Integrationen
 
