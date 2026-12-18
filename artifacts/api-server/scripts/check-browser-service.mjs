@@ -21,7 +21,23 @@ try{
  await bedienePage('same-session',[{art:'tippe',wahl:'#password',text:'{{PASSWORT}}'}],{PASSWORT:'test-secret'});
  assert.equal(JSON.parse(calls.at(-1).options.body).sitzung,'same-session');
  assert.match(await webSearch('kommende Proteste'),/Verified source/);
- assert.equal(calls.at(-1).url,'http://browser.internal:8080/search');
+ assert.equal(calls.at(-1).url,'http://browser.internal:8080/search-independent');
+ assert.equal(calls.filter(c=>c.url.includes('duckduckgo')).length,1);
+ assert.equal(JSON.parse(calls.at(-1).options.body).query,'kommende Proteste');
+ for(const status of [401,429]){
+   calls=[];
+   globalThis.fetch=async url=>{calls.push(String(url));return new Response('',{status,headers:{'retry-after':'17'}})};
+   await assert.rejects(webSearch('test'),err=>err.status===status && (status!==429||err.retryAfter==='17'));
+   assert.equal(calls.length,1);
+ }
+ calls=[];
+ globalThis.fetch=async url=>{
+   calls.push(String(url));
+   return String(url).includes('duckduckgo') ? new Response('empty',{status:202}) :
+     Response.json({ok:true,results:[{title:'Other source',url:'https://example.com/'}]});
+ };
+ assert.match(await webSearch('news'),/Other source/);
+ assert.equal(calls.at(-1),'http://browser.internal:8080/search');
  globalThis.fetch=async()=>{throw Error('fetch failed')};
  await assert.rejects(()=>renderPage('https://example.com'),/Railway-Browser/);
  await assert.rejects(()=>bedienePage('test',[{art:'klicke',wahl:'Submit'}]),/keine automatische Wiederholung/i);

@@ -1,10 +1,21 @@
 # Glossary — German names in the code, in English
 
-L.U.K.A.S. was written in German: identifiers, comments, prompts and the
-dashboard. This page maps the German names you will meet to what they mean, so
-the code can be read without speaking German. New code may be written in
-English; existing names are kept, because database tables, API routes and
-stored records depend on them.
+[English guide](engineering/OFFLINE-REVIEW.md) · [Deutscher Leitfaden](engineering/OFFLINE-REVIEW.de.md)
+
+Source identifiers, comments and prompts include German. New contributions can
+use English. The following aliases refer to the same implementations as the
+original exports. Existing import paths and serialized field names stay valid.
+
+| Existing export | English export | Source |
+|---|---|---|
+| `Arbeitsschleife` | `AgentLoop` | [Loop](../lib/lukas-core/src/agent/arbeitsschleife.ts) |
+| `merkeVerbrauch` | `recordUsage` | [Model client](../lib/lukas-core/src/modell/model-client.ts) |
+| `waehleWerkzeuge` | `selectTools` | [Tool selection](../artifacts/api-server/src/lib/werkzeug-auswahl.ts) |
+| `verdichteWerkzeugErgebnisse` / `ersparnis` | `compactToolResults` / `charactersSaved` | [Compaction](../lib/lukas-core/src/modell/verdichten.ts) |
+| `mitErgebnisAblage` / `legeAb` / `liesAusschnitt` | `withResultStore` / `storeResult` / `readResultSlice` | [Result store](../lib/lukas-core/src/modell/ergebnis-ablage.ts) |
+
+Keep `lies_ergebnis` as the tool name and `cacheLesen` and `cacheSchreiben`
+as receipt fields. A character count alone cannot show token or currency savings.
 
 ## Concepts
 

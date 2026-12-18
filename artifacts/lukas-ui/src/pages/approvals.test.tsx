@@ -16,6 +16,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { SprachProvider } from "@/lib/i18n";
 import Approvals from "./approvals";
 
 type Ruf = { url: string; init?: RequestInit };
@@ -184,4 +185,53 @@ it("zeigt eine abgelehnte Serverantwort statt eine erfolgreiche Entscheidung vor
   await userEvent.click(screen.getByRole("button", { name: /Erlauben/ }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Entscheidung nicht gespeichert");
   expect(screen.getByText("email_send")).toBeInTheDocument();
+});
+
+describe("English approval controls", () => {
+  it.each([
+    ["Allow once", "allow"],
+    ["Allow for this task", "allow-auftrag"],
+    ["Deny", "deny"],
+  ])("preserves the action and payload for %s", async (label, action) => {
+    const calls = mitFreigaben([{ ...offen, riskTier: "R2" }]);
+    render(<SprachProvider start="en"><Approvals /></SprachProvider>);
+    expect(await screen.findByText("email_send")).toBeInTheDocument();
+    expect(screen.getByText("sensitive")).toBeInTheDocument();
+    expect(screen.getByText(/kunde@example\.com/)).toHaveTextContent("Angebot");
+    await waitFor(() => expect(screen.getByText(/Defaults are up to 30 minutes and 25 calls/)).toBeVisible());
+    await userEvent.click(screen.getByRole("button", { name: label }));
+    const posts = calls.filter(r => r.init?.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0].url).toBe(`/api/lukas/approvals/42/${action}`);
+    expect(posts[0].init?.body).toBeUndefined();
+  });
+
+  it.each([
+    ["email_send", "R3", 1],
+    ["mcp_call", "R2", 1],
+    ["email_send", "R2", null],
+    ["other_tool", "unknown", 1],
+  ])("does not offer task-wide approval for %s, %s, conversation %s", async (tool, riskTier, conversationId) => {
+    const calls = mitFreigaben([{ ...offen, riskTier, tool, conversationId }]);
+    render(<SprachProvider start="en"><Approvals /></SprachProvider>);
+    expect(await screen.findByText(String(tool))).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Allow once" })).toBeVisible());
+    expect(screen.queryByRole("button", { name: "Allow for this task" })).not.toBeInTheDocument();
+    if (riskTier === "R3") expect(screen.getByText("high risk")).toBeInTheDocument();
+    expect(calls.some(r => r.init?.method === "POST")).toBe(false);
+  });
+
+  it("keeps the newest server response when an earlier refresh arrives late", async () => {
+    let finish!: (response: Response) => void;
+    const slow = new Promise<Response>(resolve => { finish = resolve; });
+    vi.stubGlobal("fetch", vi.fn().mockReturnValueOnce(slow).mockResolvedValueOnce(Response.json([])));
+    render(<SprachProvider start="en"><Approvals /></SprachProvider>);
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText("Nothing pending")).toBeVisible();
+    const response = Response.json([offen]);
+    finish(response);
+    await waitFor(() => expect(response.bodyUsed).toBe(true));
+    expect(screen.queryByRole("button", { name: "Allow once" })).not.toBeInTheDocument();
+    expect(screen.getByText("Nothing pending")).toBeVisible();
+  });
 });

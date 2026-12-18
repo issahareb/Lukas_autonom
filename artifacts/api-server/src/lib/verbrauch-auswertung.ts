@@ -13,10 +13,35 @@ export function belegSerialisierung(value: unknown): string {
 }
 export function belegHash(value: unknown): string { return createHash('sha256').update(belegSerialisierung(value)).digest('hex'); }
 export function aufrufGemessen(c: Aufruf): boolean {
-  return [c.eingabe,c.ausgabe,c.cacheLesen].every(x => typeof x === 'number' && Number.isFinite(x) && x >= 0) &&
-    (c.provider === 'openai' || (typeof c.cacheSchreiben === 'number' && Number.isFinite(c.cacheSchreiben) && c.cacheSchreiben >= 0));
+  const known = (value: number | null) => value !== null && Number.isSafeInteger(value) && value >= 0;
+  return known(c.eingabe) && known(c.ausgabe) && known(c.cacheLesen) &&
+    (known(c.cacheSchreiben) || (c.provider === 'openai' && c.cacheSchreiben == null));
 }
 const gesamt = (c: Aufruf) => (c.eingabe ?? 0) + (c.ausgabe ?? 0) + (c.cacheLesen ?? 0) + (c.cacheSchreiben ?? 0);
+
+/** Keep the same definition of a complete receipt on both report screens.
+ * Retain the individual partial records; never silently treat them as free. */
+export function measuredUsage(calls: readonly Aufruf[]) {
+  let total = 0, missing = 0;
+  for (const call of calls) {
+    if (aufrufGemessen(call)) total += gesamt(call);
+    else missing++;
+  }
+  return { gesamt: total, ohneMesswert: missing };
+}
+
+function appendRow<T>(groups: Map<string, T[]>, key: string, value: T) {
+  const values = groups.get(key);
+  if (values) values.push(value);
+  else groups.set(key, [value]);
+}
+
+/** One pass, preserving the original order of each root's calls. */
+export function byRoot<T extends {rootId: string}>(rows: readonly T[]) {
+  const index = new Map<string, T[]>();
+  for (const row of rows) appendRow(index, row.rootId, row);
+  return index;
+}
 const median = (xs: number[]) => { const a = [...xs].sort((a,b)=>a-b); return a.length ? (a[Math.floor((a.length-1)/2)] + a[Math.floor(a.length/2)]) / 2 : null; };
 export function werteVerbrauchAus(auftraege: Auftrag[], aufrufe: Aufruf[], abnahmen: Abnahme[], von: string, bis: string, jetzt = new Date()) {
   const z = verbrauchsZeitraum({von,bis},jetzt);
@@ -33,9 +58,7 @@ export function werteVerbrauchAus(auftraege: Auftrag[], aufrufe: Aufruf[], abnah
     else r.ohneMesswert++;
     rows.set(key,r);
   }
-  const callsByRoot = new Map<string, Aufruf[]>(), childrenByRoot = new Map<string, Auftrag[]>(), reviewsByRoot = new Map<string, Abnahme>();
-  for(const c of aufrufe) callsByRoot.set(c.rootId,[...(callsByRoot.get(c.rootId) ?? []),c]);
-  for(const a of auftraege) childrenByRoot.set(a.rootId,[...(childrenByRoot.get(a.rootId) ?? []),a]);
+  const callsByRoot = byRoot(aufrufe), childrenByRoot = byRoot(auftraege), reviewsByRoot = new Map<string, Abnahme>();
   for(const r of abnahmen) {
     if(r.erstelltAt>jetzt) continue;
     const old=reviewsByRoot.get(r.rootId);
@@ -48,7 +71,7 @@ export function werteVerbrauchAus(auftraege: Auftrag[], aufrufe: Aufruf[], abnah
     const children = childrenByRoot.get(a.id) ?? [];
     const abgeschlossen = Boolean(a.beendetAt && a.beendetAt <= z.bisExklusiv && children.every(c => c.beendetAt && c.beendetAt <= z.bisExklusiv));
     const vollGemessen = cs.length > 0 && cs.every(c => aufrufGemessen(c) && c.nachweis?.version === 2 && !c.nachweis.nurBeleg && c.gestartetAt >= z.seit && c.gestartetAt < z.bisExklusiv);
-    return { ...a, aufrufIds: cs.map(c=>c.id).sort(), gesamt: cs.filter(aufrufGemessen).reduce((s,c)=>s+gesamt(c),0), ohneMesswert: cs.filter(c=>!aufrufGemessen(c)).length,
+    return { ...a, aufrufIds: cs.map(c=>c.id).sort(), ...measuredUsage(cs),
       abgeschlossen, vollGemessen, abnahme, modelle: [...new Set(cs.map(c=>`${c.provider}:${c.model}`))].sort(),
       dauerMs: a.beendetAt ? a.beendetAt.getTime()-a.gestartetAt.getTime() : null };
   });
@@ -56,7 +79,7 @@ export function werteVerbrauchAus(auftraege: Auftrag[], aufrufe: Aufruf[], abnah
   for (const a of details) {
     const f = a.messung?.fallstudie;
     const key = JSON.stringify([a.quelle,a.messung?.aufgabenart ?? 'unbekannt',f?.serie ?? null,f?.fall ?? null,f?.abnahme ?? null,a.messung?.promptHash ?? null]);
-    groups.set(key,[...(groups.get(key) ?? []),a]);
+    appendRow(groups,key,a);
   }
   const gruppen = [...groups].map(([key,as]) => {
     const a = as[0]; const f = a.messung?.fallstudie;

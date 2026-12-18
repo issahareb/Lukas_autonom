@@ -22,12 +22,12 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=bau --chown=node:node /app /app
 ENV NODE_ENV=production \
-    PORT=8080 \
-    LUKAS_DATEN_DIR=/daten
+    PORT=8080
 USER node
-VOLUME ["/daten"]
+# Storage belongs to the host. Compose mounts the named volume, while Railway
+# provides credentials separately and rejects a Dockerfile VOLUME directive.
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-ENTRYPOINT ["/usr/bin/tini", "--"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/bin/sh", "/app/scripts/container-entrypoint.sh"]
 CMD ["npm", "run", "start:deploy"]

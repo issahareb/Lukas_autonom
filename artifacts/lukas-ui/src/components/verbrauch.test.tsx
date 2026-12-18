@@ -59,3 +59,41 @@ describe("Verbrauch und Guthaben", () => {
     expect(screen.getByText("1.600.100 Tokens")).toBeInTheDocument();
   });
 });
+
+it("formats usage for English, keeps UTC times and preserves the balance payload", async () => {
+  localStorage.setItem("lukas_sprache","en");
+  const fetch = vi.fn(async (_url:string, init?: RequestInit) =>
+    init?.method==="PUT" ? new Response("", {status:200}) : Response.json(bericht));
+  vi.stubGlobal("fetch",fetch);
+  render(<Verbrauch />);
+  expect(await screen.findByText("1,600,100 tokens")).toBeInTheDocument();
+  expect(screen.getByText("$42.50")).toBeInTheDocument();
+  expect(screen.getByText(/Manually confirmed/)).toHaveTextContent("UTC");
+  expect(screen.getByText(/This saved balance/)).toHaveTextContent("does not update automatically");
+  expect(screen.getByText("2 minutes")).toBeInTheDocument();
+  await userEvent.click(screen.getByText("Record balance"));
+  await userEvent.type(screen.getByLabelText("OpenAI organization"),"Test GmbH");
+  await userEvent.type(screen.getByLabelText("Balance in USD"),"17.25");
+  await userEvent.click(screen.getByRole("button",{name:"Save current balance"}));
+  expect(await screen.findByRole("status")).toHaveTextContent("Balance saved");
+  const put=fetch.mock.calls.find(([,init])=>init?.method==="PUT")!;
+  expect(put[0]).toBe("/api/lukas/openai-guthaben");
+  expect(JSON.parse(String(put[1]?.body))).toEqual({usd:17.25,organisation:"Test GmbH"});
+});
+it("distinguishes no measurement, incomplete receipts and an explicitly measured zero", async () => {
+  localStorage.setItem("lukas_sprache","en");
+  const context = {systemZeichen:1024,verlaufZeichen:0,ergebnisZeichen:500,schemaZeichen:100,werkzeuge:2};
+  const partial={id:"x",model:"model-a",quelle:"autonomie",phase:"start",status:"ok",eingabe:24,ausgabe:null,cacheLesen:0,cacheSchreiben:null,kontext:context};
+  const item={id:"1",conversationId:42,quelle:"autonomie",status:"antwort",gestartetAt:bericht.stand,gesamt:0,ohneMesswert:1,aufrufe:[partial]};
+  const data={...bericht,tageswerte:[bericht.tageswerte[1]],modelle:[],guthaben:null,
+    auftraege:[item,{...item,id:"2",ohneMesswert:0,aufrufe:[{...partial,ausgabe:0,eingabe:0,cacheSchreiben:0}]}]};
+  vi.stubGlobal("fetch",vi.fn().mockResolvedValue(Response.json(data)));
+  render(<Verbrauch/>);
+  expect(await screen.findByText("No measurements for this period.")).toBeInTheDocument();
+  expect(screen.getByText(/No complete token record/)).toHaveTextContent("Autonomous work");
+  expect(screen.getByText(/1 incomplete record/)).toHaveTextContent("partial total");
+  expect(screen.getAllByText(/ · 0 tokens · /)).toHaveLength(1);
+  expect(screen.getByText(/Input 24/)).toHaveTextContent("Output unknown");
+  expect(screen.getAllByText(/instructions and knowledge 1,024/)).toHaveLength(2);
+  expect(screen.getByText("No confirmed balance yet")).toBeInTheDocument();
+});

@@ -1,7 +1,9 @@
 # Documentation
 
-Most documents are in German; [GLOSSARY.md](GLOSSARY.md) translates the German
-names used in the code. Start with the architecture, then the security model.
+Start with the operator and review guide in [English](engineering/OFFLINE-REVIEW.md)
+or [Deutsch](engineering/OFFLINE-REVIEW.de.md). The [glossary](GLOSSARY.md)
+explains common German terms and the English aliases available in code.
+Several detailed guides remain in German.
 
 ## Architecture and decisions
 

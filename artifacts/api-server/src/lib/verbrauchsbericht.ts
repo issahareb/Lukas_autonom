@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { byRoot, measuredUsage } from "./verbrauch-auswertung";
 import { verbrauchsZeitraum } from "./verbrauch-zeitraum";
 import { db, tageskostenTable, liveVerbrauchTable, openaiGuthabenTable, verbrauchAuftraege, verbrauchAufrufe } from "@workspace/db";
 import { gte, lt, lte, and, isNull, desc, inArray } from "drizzle-orm";
@@ -61,12 +62,12 @@ export async function verbrauchsbericht(zeitraum: number | {von?: unknown; bis?:
     db.select().from(verbrauchAuftraege).where(and(isNull(verbrauchAuftraege.parentId), gte(verbrauchAuftraege.gestartetAt,z.seit), lt(verbrauchAuftraege.gestartetAt,z.bisExklusiv))).orderBy(desc(verbrauchAuftraege.gestartetAt)).limit(30),
   ]);
   const aufrufe = auftraege.length ? await db.select().from(verbrauchAufrufe).where(inArray(verbrauchAufrufe.rootId, auftraege.map(a => a.id))).orderBy(verbrauchAufrufe.gestartetAt) : [];
+  const callsByRoot = byRoot(aufrufe);
   return { ...fasseVerbrauchZusammen(kosten, live, tage, new Date(z.bis+"T12:00:00Z")), stand:jetzt.toISOString(), zeitraum:z, guthaben: guthaben[0] ?? null,
     cacheHinweis: "OpenAI meldet keine separate Cache-Schreibzahl. Dort ist 0 in älteren Summen kein separat gemessener Wert. Die Eingabe enthält bereits alle nicht aus dem Cache gelesenen Tokens.",
     auftraege: auftraege.map(a => {
-      const calls = aufrufe.filter(c => c.rootId === a.id);
-      return { ...a, aufrufe: calls, gesamt: calls.reduce((s,c) => s + (c.eingabe ?? 0) + (c.ausgabe ?? 0) + (c.cacheLesen ?? 0) + (c.cacheSchreiben ?? 0), 0),
-        ohneMesswert: calls.filter(c => c.eingabe === null).length };
+      const calls = callsByRoot.get(a.id) ?? [];
+      return { ...a, aufrufe: calls, ...measuredUsage(calls) };
     }),
   };
 }
@@ -74,8 +75,8 @@ export async function verbrauchsbericht(zeitraum: number | {von?: unknown; bis?:
 export function formatiereVerbrauch(bericht: ReturnType<typeof fasseVerbrauchZusammen>) {
   const rows = bericht.modelle;
   return `Dauerhaft erfasster Verbrauch: ${bericht.tageswerte[0]?.tag} bis ${bericht.tageswerte.at(-1)?.tag} (UTC), Stand ${bericht.stand}. Dieselbe Datenquelle wie im Dashboard; Serverneustarts setzen diese Werte NICHT zurück.\n` +
-    rows.map(m => `${m.model} [${m.quelle}]: ${m.aufrufe} Aufrufe; frische Eingabe ${m.eingabe}; Ausgabe inkl. Denken ${m.ausgabe}; Cache-Lesen ${m.cacheLesen} (${m.eingabe + m.cacheLesen > 0 ? Math.round(100 * m.cacheLesen / (m.eingabe + m.cacheLesen)) : 0} % der Eingabe); Cache-Schreiben ${m.provider === "openai" ? "nicht separat gemeldet" : m.cacheSchreiben}; Gesamt ${m.gesamt}.`).join("\n") +
-    `\nGesamt: ${rows.reduce((s,m) => s + m.gesamt, 0)} Tokens. Jede gemeldete Kategorie genau einmal. OpenAI-Eingabe enthält bereits Cache-Schreibvorgänge, soweit diese nicht als Cache-Lesen gemeldet sind. Keine zusätzliche Schreibzahl erfinden. Der laufende Auftrag ist noch nicht abgeschlossen. Tage ohne Messung sind kein belegter Nullverbrauch. Telefon-/Live-Minuten und externe Gebühren sind keine Texttokens.`;
+    rows.map(m => `${m.model} [${m.quelle}]: ${m.aufrufe} Aufrufe; frische Eingabe ${m.eingabe}; Ausgabe inkl. Denken ${m.ausgabe}; Cache-Lesen ${m.cacheLesen} (${m.eingabe + m.cacheLesen + m.cacheSchreiben > 0 ? Math.round(100 * m.cacheLesen / (m.eingabe + m.cacheLesen + m.cacheSchreiben)) : 0} % der Eingabe); Cache-Schreiben ${m.provider === "openai" && !m.cacheSchreiben ? "nicht separat gemeldet" : m.cacheSchreiben}; Gesamt ${m.gesamt}.`).join("\n") +
+    `\nGesamt: ${rows.reduce((s,m) => s + m.gesamt, 0)} Tokens. Jede gemeldete Kategorie genau einmal. Die Cachequote bezieht sich auf den gesamten gemeldeten Eingang. Fehlende Cacheangaben können im Tagesaggregat wie null erscheinen. Der laufende Auftrag ist noch nicht abgeschlossen. Tage ohne Messung sind kein belegter Nullverbrauch. Telefon-/Live-Minuten und externe Gebühren sind keine Texttokens.`;
 }
 
 export async function bestaetigeGuthaben(usd: number, organisation: string) {

@@ -9,7 +9,7 @@ import { MESSVERSION, messRevision, aufgabenart, pruefeFallstudie, type Fallstud
 
 type Auftrag = { id: string; rootId: string; parentId: string | null; quelle: string; conversationId?: number; status: string; gestartetAt: Date; beendetAt?: Date; messung: { version: number; revision: string | null; aufgabenart: string; promptHash?: string; fallstudie?: Fallstudie } };
 const auftrag = new AsyncLocalStorage<Auftrag>();
-type Usage = { eingabe: number; ausgabe: number; cacheLesen: number; cacheSchreiben: number | null };
+type Usage = { eingabe: number; ausgabe: number; cacheLesen: number | null; cacheSchreiben: number | null };
 type ToolSchema = { schemaZeichen: number; schemaBytes: number; werkzeuge: number; schemaFormat: "openai-responses" };
 type Nachweis = { version: number; revision: string | null; profil?: string; responseId?: string; gemeldetesModell?: string; usage?: Record<string, unknown>; nurBeleg?: boolean };
 const aufruf = new AsyncLocalStorage<{ usage?: Usage; schema?: ToolSchema; nachweis?: Nachweis }>();

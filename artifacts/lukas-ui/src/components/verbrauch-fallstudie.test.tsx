@@ -21,3 +21,17 @@ describe('Token-Fallstudie',()=>{
   expect(screen.getByText(/Noch nicht belastbar/)).toBeInTheDocument();
  });
 });
+
+it("explains incomplete evidence in English without translating case identifiers",async()=>{
+  localStorage.setItem("lukas_sprache","en");
+  const data={...bericht,vergleich:[{...bericht.vergleich[0],gruende:["Laufender UTC-Tag im Vergleich."]}]};
+  vi.stubGlobal("fetch",vi.fn().mockResolvedValue(Response.json(data)));
+  render(<VerbrauchFallstudie/>);
+  expect(await screen.findByText(/Insufficient evidence/)).toHaveTextContent("fix-1");
+  expect(screen.getByText(/Complete token records for 8 of 9 calls/)).toBeInTheDocument();
+  expect(screen.getByText(/Its cost is unknown/)).toBeInTheDocument();
+  expect(screen.getByText(/includes the current UTC day/)).toBeInTheDocument();
+  expect(screen.getByText(/Tokens per confirmed success/)).toHaveTextContent("1,000 → Unverified");
+  expect(screen.getByText(/Record SHA-256/)).toHaveTextContent("abc123");
+  expect(screen.getByLabelText("Comparison start")).toBeInTheDocument();
+});

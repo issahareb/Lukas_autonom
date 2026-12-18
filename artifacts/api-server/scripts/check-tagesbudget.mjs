@@ -62,7 +62,7 @@ await build({
   logLevel: "silent",
 });
 
-const { verbucheTag, tagesstand, budgetTor, budgetHinweis } = await import(`file://${out}`);
+const { verbucheTag, tagesstand, budgetTor, budgetHinweis, noteUnmeasuredUsage } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
 let fehler = 0;
@@ -144,6 +144,49 @@ delete process.env.LUKAS_TAGESBUDGET_WARNUNG;
   try { await tagesstand(); } catch { geworfen = true; }
   globalThis.__zeilen = [];
   pruefe("eine kaputte Datenbank kippt die Budgetprüfung nicht", !geworfen);
+}
+
+// A configured limit is meaningful only if we can check the ledger.
+{
+  const rows = globalThis.__zeilen;
+  const broken = new Proxy([], {get: () => { throw Error("offline fixture"); }});
+  globalThis.__zeilen = broken;
+  process.env.LUKAS_TAGESBUDGET_STOPP = "5000";
+  const locked = await budgetTor();
+  pruefe("unavailable ledger pauses unattended work", !locked.weiter && locked.stand.problem === "read");
+  pruefe("owner exception remains explicit", (await budgetTor({ istBetreiber:true })).weiter);
+  pruefe("missing ledger is not reported as zero", (await budgetHinweis()).includes("nicht zuverlässig"));
+  process.env.LUKAS_TAGESBUDGET_STOPP = "0";
+  pruefe("disabled limit stays disabled", (await budgetTor()).weiter);
+  globalThis.__zeilen = rows;
+  for (const limit of ["invalid","NaN","-1","1.25","Infinity"]) {
+    process.env.LUKAS_TAGESBUDGET_STOPP = limit;
+    const invalid = await budgetTor();
+    pruefe("invalid limit does not silently disable the stop", !invalid.weiter && invalid.stand.problem === "invalid-limit");
+  }
+  process.env.LUKAS_TAGESBUDGET_STOPP = "5000";
+  pruefe("temporary read failure can recover", (await budgetTor()).weiter);
+  globalThis.__zeilen = broken;
+  await verbucheTag({provider:"local",model:"offline",rein:10,raus:1});
+  globalThis.__zeilen = rows;
+  noteUnmeasuredUsage("local");
+  pruefe("unbilled local inference does not create a missing receipt", (await budgetTor()).weiter);
+  process.env.LUKAS_LOCAL_BILLABLE = "true";
+  noteUnmeasuredUsage("local");
+  const missing = await budgetTor();
+  pruefe("an unmeasured response from a paid proxy prevents fresh autonomous work",
+    !missing.weiter && missing.stand.problem === "invalid-usage");
+  pruefe("a gap leaves operator override explicit", (await budgetTor({ istBetreiber:true })).weiter);
+  delete process.env.LUKAS_LOCAL_BILLABLE;
+  const before = globalThis.__zeilen.length;
+  await verbucheTag({provider:"openai",model:"fixture",rein:-10,raus:1});
+  pruefe("invalid counters cannot reduce a total", globalThis.__zeilen.length===before);
+  globalThis.__zeilen = broken;
+  await verbucheTag({provider:"openai",model:"fixture",rein:10,raus:1});
+  globalThis.__zeilen = rows;
+  const missed = await budgetTor();
+  pruefe("a later read cannot repair a lost booking", !missed.weiter && missed.stand.problem === "write");
+  delete process.env.LUKAS_TAGESBUDGET_STOPP;
 }
 
 if (fehler > 0) process.exit(1);

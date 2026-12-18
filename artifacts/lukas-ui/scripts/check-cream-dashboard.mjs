@@ -21,8 +21,9 @@ const base=`http://127.0.0.1:${server.address().port}`;
 let browser;
 const check=async(name,fn)=>{const start=Date.now();try{await fn();results.push({name,ok:true,ms:Date.now()-start});console.log('PASS '+name);}catch(e){results.push({name,ok:false,ms:Date.now()-start,error:String(e.message).slice(0,1500)});console.log('FAIL '+name+': '+String(e.message).split('\n')[0]);}};
 const status={mood:'focused',energy:'normal',obsession:'Synthetic audit',note:'',activeGoalsCount:0,memoriesCount:0,lastActive:stamp};
-async function fixture(viewport,fail=[]){
-  const context=await browser.newContext({viewport});
+async function fixture(viewport,fail=[],locale='de-DE'){
+  // Exercise system language selection, independent of the runner's default.
+  const context=await browser.newContext({viewport,locale});
   await context.addInitScript(()=>localStorage.setItem('lukas_token','synthetic-local-audit'));
   const page=await context.newPage(),errors=[],writes=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -79,8 +80,14 @@ const shots=process.env.CREAM_SCREENSHOTS;
 try{
   browser=await chromium.launch({headless:true,executablePath:process.env.AUDIT_CHROMIUM||undefined,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   if(shots)await mkdir(shots,{recursive:true});
-  for(const viewport of [{width:390,height:844},{width:1440,height:1000}])for(const [path,title] of routes){
-    await check(`${viewport.width}px ${path}`,async()=>{const f=await fixture(viewport);try{
+  const screens = [
+    ...routes.map(([path,title])=>[path,title,'de-DE']),
+    ['/memory','Memory','en-US'],
+    ['/approvals','Approvals','en-US'],
+    ['/diagnostics','Diagnostics','en-US'],
+  ];
+  for(const viewport of [{width:390,height:844},{width:1440,height:1000}])for(const [path,title,locale] of screens){
+    await check(`${viewport.width}px ${path} ${locale}`,async()=>{const f=await fixture(viewport,[],locale);try{
       await f.page.goto(base+path);
       await f.page.getByRole('heading',{level:1,name:title,exact:true}).waitFor({timeout:15000});
       await f.page.waitForTimeout(250);
@@ -110,12 +117,13 @@ try{
         if(shots)await f.page.screenshot({path:resolve(shots,`gehirn-${viewport.width}.png`)});
       }
       if(path==='/memory'){
-        await f.page.getByRole('button',{name:'Neue Erinnerung'}).click();
+        const english=locale==='en-US';
+        await f.page.getByRole('button',{name:english?'New memory':'Neue Erinnerung'}).click();
         const dialog=f.page.getByRole('dialog');await dialog.waitFor();
         const bg=await dialog.evaluate(el=>getComputedStyle(el).backgroundColor);
         assert.ok(luminance(bg)>.7,'Portalled dialog is light');
-        await f.page.getByPlaceholder('Was soll Lukas wissen?').fill('Nur lokaler visueller Test');
-        if(shots)await f.page.screenshot({path:resolve(shots,`dialog-${viewport.width}.png`)});
+        await f.page.getByPlaceholder(english?'What should Lukas remember?':'Was soll Lukas wissen?').fill('Nur lokaler visueller Test');
+        if(shots)await f.page.screenshot({path:resolve(shots,`dialog-${viewport.width}${english?'-en':''}.png`)});
         await f.page.keyboard.press('Escape');
       }
     }finally{await f.context.close();}});

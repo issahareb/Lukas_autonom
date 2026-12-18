@@ -1,63 +1,95 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/*
- * Auftragslokaler Lese-Cache fuer idempotente R0-Werkzeuge.
- *
- * Dieselbe Seite, dieselbe Datei, dieselbe Suche innerhalb weniger Minuten
- * ein zweites Mal zu holen kostet Zeit, Netz und — weil das Ergebnis erneut
- * als frischer Text in den Verlauf geht — Tokens im ungecachten Teil. Das
- * passiert oft: Lukas prueft "noch einmal nach", oder ein zweiter Teilauftrag
- * braucht dieselbe Quelle.
- *
- * Grenzen, bewusst eng:
- *   - nur lesende, idempotente Werkzeuge (Liste unten), nie Gedaechtnis
- *     oder Postfach (die aendern sich durch Lukas selbst)
- *   - Fehler werden nie gemerkt
- *   - 5 Minuten, hoechstens 200 Eintraege
- *   - jede Aktion mit Wirkung (alles ausser R0) leert den Cache: nach einem
- *     Commit oder Deploy muss die Datei frisch gelesen werden
- */
+// Only authorized idempotent reads may share a response within one task.
+// Callers still run policy, provenance and stop checks separately.
 import { auftragsSpeicher } from "./ai/ergebnis-ablage";
+import { aktionsFingerabdruck } from "@workspace/lukas-core/agent/aktionsbuch";
+import { isReusableRead, unusableRead } from "./read-outcome";
 
-const CACHEBAR = new Set(["fetch_url", "browse_page", "github_read_path", "github_search_code", "github_list_repos", "web_search"]);
-const TTL_MS = Number(process.env.LUKAS_LESE_CACHE_TTL_MS ?? 5 * 60_000);
-const MAX = 200;
+const ttl = Number(process.env.LUKAS_LESE_CACHE_TTL_MS ?? 5 * 60_000);
+const maximum = 200;
+type Pending = { ticket: symbol; signal?: AbortSignal; result: Promise<string> };
 const cache = auftragsSpeicher(() => ({
-  ablage: new Map<string, { text: string; bis: number }>(),
-  treffer: 0,
+  entries: new Map<string, { text: string; until: number }>(),
+  pending: new Map<string, Pending>(),
+  hits: 0,
+  generation: 0,
 }));
 
-function stabil(wert: unknown): string {
-  if (Array.isArray(wert)) return `[${wert.map(stabil).join(",")}]`;
-  if (wert && typeof wert === "object") return `{${Object.keys(wert).sort().map(k => `${JSON.stringify(k)}:${stabil((wert as Record<string, unknown>)[k])}`).join(",")}}`;
-  return JSON.stringify(wert ?? null);
-}
+export const canCacheRead = (name: string) => isReusableRead(name) && Number.isFinite(ttl) && ttl > 0;
+type Input = Record<string, unknown>;
 
-export const istCachebar = (name: string) => CACHEBAR.has(name) && TTL_MS > 0;
-const schluessel = (name: string, input: Record<string, unknown>) => `${name}:${stabil(input)}`;
-
-export function leseCacheHole(name: string, input: Record<string, unknown>, jetzt = Date.now()): string | undefined {
-  if (!istCachebar(name)) return undefined;
+/** Only the fingerprint is used as a key. Avoid retaining query URLs as keys. */
+function get(key: string, now: number): string | undefined {
   const state = cache();
-  if (!state) return undefined;
-  const { ablage } = state;
-  const k = schluessel(name, input);
-  const e = ablage.get(k);
-  if (!e) return undefined;
-  if (e.bis <= jetzt) { ablage.delete(k); return undefined; }
-  state.treffer++;
-  return e.text;
+  const entry = state?.entries.get(key);
+  if (!state || !entry) return undefined;
+  if (entry.until <= now) {
+    state.entries.delete(key);
+    return undefined;
+  }
+  state.hits++;
+  return entry.text;
 }
 
-export function leseCacheMerke(name: string, input: Record<string, unknown>, text: string, jetzt = Date.now()): void {
-  if (!istCachebar(name) || typeof text !== "string" || /^\s*(?:Fehler|Error)\b/i.test(text)) return;
-  const ablage = cache()?.ablage;
-  if (!ablage) return;
-  const k = schluessel(name, input);
-  ablage.delete(k);
-  ablage.set(k, { text, bis: jetzt + TTL_MS });
-  while (ablage.size > MAX) ablage.delete(ablage.keys().next().value as string);
+function put(key: string, text: string, now: number): void {
+  if (typeof text !== "string" || unusableRead(text)) return;
+  const entries = cache()?.entries;
+  if (!entries) return;
+  entries.delete(key);
+  entries.set(key, { text, until: now + ttl });
+  while (entries.size > maximum) entries.delete(entries.keys().next().value!);
 }
 
-export function leseCacheLeeren(): void { cache()?.ablage.clear(); }
-export const leseCacheStand = () => ({ eintraege: cache()?.ablage.size ?? 0, treffer: cache()?.treffer ?? 0 });
+export function cachedRead(name: string, input: Input, now = Date.now()): string | undefined {
+  return canCacheRead(name) ? get(aktionsFingerabdruck(name, input), now) : undefined;
+}
+
+export function rememberRead(name: string, input: Input, text: string, now = Date.now()): void {
+  if (canCacheRead(name)) put(aktionsFingerabdruck(name, input), text, now);
+}
+
+export function invalidateReads(): void {
+  const state = cache();
+  if (!state) return;
+  state.generation++;
+  state.entries.clear();
+  state.pending.clear();
+}
+
+export async function readOnce(
+  name: string, input: Input, load: () => Promise<string>, signal?: AbortSignal,
+): Promise<string> {
+  signal?.throwIfAborted();
+  const state = canCacheRead(name) ? cache() : undefined;
+  if (!state) return load();
+  const key = aktionsFingerabdruck(name, input);
+  const known = get(key, Date.now());
+  if (known !== undefined) return known;
+  const current = state.pending.get(key);
+  if (current && current.signal === signal) return current.result;
+
+  // A different cancellation scope must not inherit another reader's abort.
+  // The ticket also protects a fresh read from cleanup by a late response.
+  const generation = state.generation;
+  const ticket = Symbol();
+  const result = (async () => {
+    const text = await load();
+    signal?.throwIfAborted();
+    if (cache() === state && generation === state.generation && state.pending.get(key)?.ticket === ticket)
+      put(key, text, Date.now());
+    return text;
+  })();
+  state.pending.set(key, { ticket, signal, result });
+  try {
+    return await result;
+  } finally {
+    if (state.pending.get(key)?.ticket === ticket) state.pending.delete(key);
+  }
+}
+
+export const leseCacheStand = () => ({ eintraege: cache()?.entries.size ?? 0, treffer: cache()?.hits ?? 0 });
+
+// Existing API names and counter keys remain unchanged.
+export { canCacheRead as istCachebar, cachedRead as leseCacheHole,
+  rememberRead as leseCacheMerke, invalidateReads as leseCacheLeeren };

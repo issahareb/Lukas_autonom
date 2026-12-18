@@ -62,7 +62,7 @@ try {
   }
   browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE_PATH || undefined });
   for (const [name, width, height] of [["desktop", 1440, 1000], ["mobil", 390, 844], ["laptop", 1024, 768], ["tablet", 768, 1024], ["schmal", 320, 740]]) {
-    const context = await browser.newContext({ viewport: { width, height }, reducedMotion: name === "desktop" ? "no-preference" : "reduce" });
+    const context = await browser.newContext({ locale: "de-DE", viewport: { width, height }, reducedMotion: name === "desktop" ? "no-preference" : "reduce" });
     await context.addInitScript(() => {
       if (navigator.mediaDevices) Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: async () => { throw new DOMException("Mikrofonzugriff nicht erlaubt", "NotAllowedError"); } });
     });

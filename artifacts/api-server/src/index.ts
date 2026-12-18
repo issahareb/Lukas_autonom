@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Muss zuerst laden: erzeugt fehlende Geheimnisse, bevor ein anderes Modul process.env liest.
 import { geheimnisStand, GEHEIMNIS_DATEI } from "./lib/geheimnisse";
-import {reviewProbe} from "./lib/review-probe";
+import {requireReviewReceipt} from "./lib/review-receipt";
 import {initReviews} from "./lib/autonomy-review";
 import { sperreSelbststart } from "./lib/notstopp-zustand";
 import { ladeNotstopp, starteNotstoppAbgleich } from "./lib/notstopp";
@@ -59,7 +59,9 @@ if (Number.isNaN(port) || port <= 0) {
  */
 if(process.env.LUKAS_SUPERVISION==="true" && process.env.LUKAS_GOAL_EVENTS_ONLY==="true"){
   try{
-    await reviewProbe();
+    // Deployments and restarts only read a receipt. A missing table or row
+    // must stop autonomous starts without triggering paid model requests.
+    await requireReviewReceipt();
     await initReviews();
   } catch(e){
     const grund = `Startpruefung der Ziel-Ereignisse fehlgeschlagen (${e instanceof Error ? e.name : "unbekannt"})`;

@@ -40,7 +40,7 @@ const dir = mkdtempSync(join(tmpdir(), "kern-check-"));
 const out = join(dir, "kern.mjs");
 try {
   await build({
-    stdin: { contents: `export * from "${kern}/modell/model-client.ts"; export * from "${kern}/haken.ts"; export * from "${kern}/agent/runden.ts"; export * from "${kern}/agent/arbeitsschleife.ts"; export * from "${kern}/agent/memory-relevance.ts"; export { mitFortsetzung } from "${kern}/modell/fortsetzung.ts";`, resolveDir: process.cwd(), loader: "ts" },
+    stdin: { contents: `export * from "${kern}/modell/model-client.ts"; export * from "${kern}/haken.ts"; export * from "${kern}/agent/runden.ts"; export * from "${kern}/agent/arbeitsschleife.ts"; export * from "${kern}/agent/memory-relevance.ts"; export { mitFortsetzung } from "${kern}/modell/fortsetzung.ts"; export * from "${kern}/prompt-filter.ts";`, resolveDir: process.cwd(), loader: "ts" },
     bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "silent", packages: "external",
     plugins: [{ name: "attrappen", setup(b) {
       b.onResolve({ filter: /^@workspace\/(db|integrations-openai-ai)$|(^|\/)logger$/ }, (a) => ({ path: a.path, namespace: "attrappe" }));
@@ -52,6 +52,8 @@ try {
   });
   const m = await import(`file://${out}`);
 
+  assert.strictEqual(m.recordUsage, m.merkeVerbrauch);
+  assert.strictEqual(m.AgentLoop, m.Arbeitsschleife);
   const budget = new m.Arbeitsschleife();
   const fakeRound = async i => ({
     content: "", toolCalls: [{ id: String(i), name: "test", arguments: "{}" }],
@@ -91,7 +93,8 @@ try {
   process.env.ANTHROPIC_API_KEY = "plattform-schluessel";
   process.env.LUKAS_MODEL_FALLBACK_GENERAL = "openai:gpt-x";
   const gebucht = [];
-  m.setzeTagesbudgetHaken(async (b) => { gebucht.push(b); });
+  const gaps = [];
+  m.setzeTagesbudgetHaken(async (b) => { gebucht.push(b); }, provider => gaps.push(provider));
 
   const route = { provider: "anthropic", model: "claude-x", profile: "general", reason: "test" };
   const r = await m.callLukasModel({ route, messages: [{ role: "user", content: "Hallo" }], providerKey: "kunden-schluessel" });
@@ -111,7 +114,18 @@ try {
   const ohne = await m.callLukasModel({ route, messages: [{ role: "user", content: "Hallo" }], providerKey: "kunden-schluessel" });
   ok("fehlender Beleg ist nicht gemessen (keine gemessene Null)", ohne.usage?.measured === false);
 
+  assert.deepEqual(gaps, ["anthropic"]);
+  assert.equal(gebucht.length, 1, "an unmeasured completion must not create a zero booking");
+  for (const fail of [async () => { throw Error("offline"); }, () => { throw Error("sync"); }]) {
+    m.setzeTagesbudgetHaken(fail, provider => gaps.push(provider));
+    const recorded = m.recordUsage("fixture", {prompt_tokens:2,completion_tokens:1}, "local");
+    await new Promise(resolve => setTimeout(resolve,0));
+    ok("accounting errors do not replay completed work", recorded.measured && gaps.at(-1) === "local");
+  }
+  assert.deepEqual(gaps, ["anthropic", "local", "local"]);
   m.setzeTagesbudgetHaken(undefined);
+  m.recordUsage("fixture", null, "other");
+  assert.equal(gaps.length, 3);
   gebucht.length = 0;
   antwort = () => new Response(JSON.stringify({ id: "msg_3", model: "claude-x", content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 5, output_tokens: 1 } }), { status: 200 });
   await m.callLukasModel({ route, messages: [{ role: "user", content: "Hallo" }] });
@@ -130,6 +144,20 @@ try {
   const messages = [{ role: "user", content: "Test" }, assistant, { role: "user", content: "Weiter" }];
   const weiter = (ziel) => m.callLukasModel({ route: ziel, messages, effort: "high", allowFallback: false });
   ok("keine Speicherung der Bloecke im Verlauf oder Ergebnis", !JSON.stringify([messages, start]).includes("test-block"));
+  m.setzePromptFilter(text => text.replaceAll("{{BETREIBER}}","Alex"));
+  const blank = [{role:"assistant",content:null}, {role:"user",content:[{type:"text",text:"{{unknown}}"}]}];
+  const noChange = m.filtereAufruf(blank);
+  assert.strictEqual(noChange.messages[0],blank[0]);
+  assert.strictEqual(noChange.messages[1],blank[1]);
+  const changed = m.mitFortsetzung({ role:"assistant", content:"Hallo {{BETREIBER}}" },start);
+  const parts = [{ type:"text",text:"{{BETREIBER}}" },{ type:"text",text:"as is" }];
+  const updated = m.filtereAufruf([{ role:"user",content:parts }]);
+  assert.equal(updated.messages[0].content[0].text,"Alex");
+  assert.equal(parts[0].text,"{{BETREIBER}}");
+  assert.equal(updated.messages[0].content[1], parts[1]);
+  await m.callLukasModel({route:local,messages:[messages[0],changed,messages[2]],allowFallback:false});
+  ok("No private continuation after a content substitution", sent().messages[1].content === "Hallo Alex" &&
+    !anfragen.at(-1).init.body.includes("test-block") && !JSON.stringify(changed).includes("test-block"));
   await weiter(local);
   ok("Fortsetzung unveraendert", JSON.stringify(sent().messages[1].reasoning_details) === JSON.stringify(details));
   ok("Denktiefe fuer OpenRouter", sent().reasoning?.effort === "high");

@@ -302,7 +302,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     function: {
       name: "web_search",
       description:
-        "Durchsuche das Web nach aktuellen Informationen. Nutze zuerst diese eingebaute Suche statt MCP-Discovery. Bei Anbieterfehlern nutzt sie den unabhängigen Railway-Browser ohne VPS. Nutze das für aktuelle Ereignisse und unsichere Fakten.",
+        "Search the web for current facts and sources. Für Webrecherche direkt nutzen. Prüfe, ob die Primärquelle die genaue Aussage belegt. Bei Widerspruch warnen, keine falsche Behauptung bestätigen.",
       parameters: {
         type: "object",
         properties: {
@@ -576,7 +576,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     function: {
       name: "mcp_find_tool",
       description:
-        "Durchsuche interne Werkzeuge und angebundene MCP-Server — auch die, die gerade nicht in deinem Werkzeugkasten liegen. Suche nur nach Fähigkeiten, die für den aktuellen Auftrag nötig sind. Such hier nach einem Stichwort (z.B. \"upscale\", \"tiktok\", \"voice\", \"website\"), such dir das passende aus und ruf es dann mit mcp_call auf. Ohne Suchbegriff bekommst du die vollständige Liste. Es gibt also nichts, was dir verschlossen wäre — du musst nur nachsehen.",
+        "Find internal or connected tools by keyword. Suche nur fehlende Fähigkeiten. Ohne Suchbegriff nur Katalog. Verwende den exakten Namen und das Schema aus dem Treffer für mcp_call.",
       parameters: {
         type: "object",
         properties: {
@@ -593,7 +593,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     function: {
       name: "mcp_call",
       description:
-        "Ruf ein internes Werkzeug oder ein Werkzeug eines angebundenen MCP-Servers auf, auch eines, das gerade nicht in deinem Werkzeugkasten liegt. Den genauen Namen und sein Eingabeschema bekommst du von mcp_find_tool — halte dich an dieses Schema, sonst weist der Server den Aufruf ab.",
+        "Call a discovered tool by exact name and schema. Nutze autorisierte Schnittstellen und vollständige Datensätze statt Vorschauen. Prüfe Seitenfolge, Änderungen und Widersprüche.",
       parameters: {
         type: "object",
         properties: {

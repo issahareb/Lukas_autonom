@@ -31,10 +31,6 @@ export const memoriesTable = {}; export const goalsTable = {}; export const diar
 export const eq = () => ({});
 export const and = () => ({});
 export const isNull = () => ({});
-export const istCachebar = () => false;
-export const leseCacheHole = () => undefined;
-export const leseCacheMerke = () => {};
-export const leseCacheLeeren = () => {};
 export const logger = { warn() {}, info() {}, error() {} };
 
 // Das Policy-Gate laesst hier alles durch; geprueft wird das Lesen, nicht die Freigabe.
@@ -103,7 +99,8 @@ export const verbrauchsUebersicht = () => [];
 );
 
 await build({
-  entryPoints: ["src/lib/lukas-tools.ts"],
+  stdin: { contents: 'export { executeLukasTool } from "./src/lib/lukas-tools"; export { withResultStore } from "./src/lib/ai/ergebnis-ablage";',
+    loader: "ts", resolveDir: process.cwd() },
   bundle: true,
   format: "esm",
   platform: "node",
@@ -117,14 +114,14 @@ await build({
         // Alles Lokale ausser der Einstiegsdatei durch die Attrappe ersetzen.
         b.onResolve({ filter: /^\.\// }, (args) =>
           // Werkzeugauswahl und Katalog (reine Daten) bleiben echt.
-          args.importer.endsWith("lukas-tools.ts") && !["./werkzeug-auswahl", "./lukas-tools-katalog"].includes(args.path) ? { path: attrappe } : undefined,
+          args.importer.endsWith("lukas-tools.ts") && !["./werkzeug-auswahl", "./lukas-tools-katalog", "./lese-cache"].includes(args.path) ? { path: attrappe } : undefined,
         );
       },
     },
   ],
 });
 
-const { executeLukasTool } = await import(out);
+const { executeLukasTool, withResultStore } = await import(out);
 const historyFilter = { suche: "11880", richtung: "eingehend", limit: 20, offset: 10 };
 assert.equal(await executeLukasTool("telefon_status", historyFilter), "mock phone status");
 assert.deepEqual(globalThis.__phoneStatusArgs, historyFilter, "History filters reach the phone reader through the real dispatcher");
@@ -146,6 +143,28 @@ globalThis.__gh = async (pfad) => {
   if (pfad.includes("kaputt")) throw new Error("GitHub API 404: Not Found");
   return datei(pfad);
 };
+
+// The same read can arrive via either schema. Every call, including a cache
+// hit, must have its own authorization decision. No real network is used.
+await withResultStore(async () => {
+  const request = {repo:"demo",path:"one.md"};
+  const start = () => executeLukasTool("github_read_path",request);
+  const discovered = () => executeLukasTool("mcp_call",{tool:"github_read_path",args:request});
+  const before = globalThis.__policyCalls.length;
+  const [a,b] = await Promise.all([start(),discovered()]);
+  assert.equal(a,b);
+  assert.equal(abrufe.length,1);
+  assert.equal(globalThis.__policyCalls.length,before+2);
+  globalThis.__deny = "github_read_path";
+  try {
+    assert.equal(await discovered(),"test denied");
+    assert.equal(globalThis.__policyCalls.length,before+3);
+  } finally { delete globalThis.__deny; }
+  assert.equal(await start(),a);
+  assert.equal(abrufe.length,1);
+  assert.equal(globalThis.__policyCalls.length,before+4);
+});
+console.log("PASS one shared read, four distinct authorization checks, denial honored");
 
 // ── 1. Einzelner Pfad, alte Aufrufform ─────────────────────────────────────
 abrufe = [];

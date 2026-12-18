@@ -22,7 +22,7 @@ let browser;
 const check=async(name,fn)=>{const start=Date.now();try{await fn();results.push({name,ok:true,ms:Date.now()-start});console.log('PASS '+name);}catch(e){results.push({name,ok:false,ms:Date.now()-start,error:String(e.message).slice(0,1500)});console.log('FAIL '+name+': '+String(e.message).split('\n').slice(0,8).join('\n    '));}};
 const status={mood:'focused',energy:'normal',obsession:'Synthetic audit',note:'',activeGoalsCount:0,memoriesCount:0,lastActive:stamp};
 async function fixture(viewport,fail=[]){
-  const context=await browser.newContext({viewport});
+  const context=await browser.newContext({viewport,locale:'de-DE'});
   await context.addInitScript(()=>localStorage.setItem('lukas_token','synthetic-local-audit'));
   const page=await context.newPage(),errors=[],writes=[];
   page.on('pageerror',e=>errors.push(e.message));

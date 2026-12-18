@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { aktualisiereWartet } from "@/hooks/use-wartet";
 import { ShieldCheck, RefreshCw, Check, CheckCheck, X, Clock, Search, History } from "lucide-react";
 import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/seite";
-import { freigabe } from "@/lib/worte";
+import { approvalLabel, approvalScope, offersTaskApproval, riskLabel } from "@/lib/approval-labels";
+import { useSprache } from "@/lib/i18n";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -22,24 +23,13 @@ type Approval = {
   expired: boolean;
 };
 
-/*
- * Die Risikostufe faerbt die Pille. R0/R1 bleiben grau: sie sind harmlos, und
- * alles einzufaerben nimmt der Farbe ihre Aussage.
- */
+// Preserve the same risk colours when switching languages.
 const TIER_TON = {
   R0: "neutral",
   R1: "neutral",
   R2: "warnung",
   R3: "schlecht",
 } as const;
-
-/** Was die Stufen bedeuten — sonst steht dort nur "R2" und niemand weiss es. */
-const TIER_WORT: Record<string, string> = {
-  R0: "harmlos",
-  R1: "harmlos",
-  R2: "heikel",
-  R3: "riskant",
-};
 
 const STATUS_TON = {
   pending: "warnung",
@@ -50,6 +40,7 @@ const STATUS_TON = {
 } as const;
 
 export default function Approvals() {
+  const { t, locale } = useSprache();
   const [filter, setFilter] = useState<"offen" | "verlauf" | "alle">("offen");
   const [suche, setSuche] = useState("");
   const [busy, setBusy] = useState<number | null>(null);
@@ -64,47 +55,47 @@ export default function Approvals() {
     return token ? { Authorization: `Bearer ${token}` } : {};
   };
 
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const request = ++latest.current;
     setLoading(true);
     try {
       const res = await fetch(`${BASE}/api/lukas/approvals`, { headers: authHeaders() });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const daten = await res.json();
-      /*
-       * Geprueft, statt blind uebernommen. Antwortet etwas anderes als eine
-       * Liste — ein Fehlerobjekt mit 200, die HTML-Seite eines Proxys —,
-       * wirft der .filter() weiter unten, und React reisst die GANZE Seite
-       * mit: schwarzer Bildschirm statt einer leeren Liste. Auf der
-       * Startseite ist genau das schon einmal passiert.
-       */
-      if (!Array.isArray(daten)) throw new Error("unerwartete Antwort vom Server");
+      // A proxy can return an error object with status 200.
+      if (!Array.isArray(daten)) throw new Error(t("unerwartete Antwort vom Server"));
+      if (request !== latest.current) return;
       setRows(daten);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Fehler");
+      if (request === latest.current) setError(err instanceof Error ? err.message : t("Fehler"));
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     load();
     // Offene Freigaben sollen zeitnah auftauchen, während Lukas wartet.
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
+    const timer = setInterval(load, 5000);
+    return () => clearInterval(timer);
   }, [load]);
 
   const decide = async (id: number, action: "allow" | "deny" | "allow-auftrag") => {
-    if (busy !== null) return;
+    if (busy !== null || error) return;
     setBusy(id);
     setDecisionError(null);
     try {
       const res = await fetch(`${BASE}/api/lukas/approvals/${id}/${action}`, { method: "POST", headers: authHeaders() });
-      if (!res.ok) throw new Error(`Entscheidung nicht gespeichert (HTTP ${res.status}). Bitte erneut versuchen.`);
+      if (!res.ok) {
+        setDecisionError(t("Entscheidung nicht gespeichert (HTTP {status}). Bitte erneut prüfen.", { status: res.status }));
+        return;
+      }
       await load();
       void aktualisiereWartet();
-    } catch (err) {
-      setDecisionError(err instanceof Error ? err.message : "Entscheidung nicht gespeichert.");
+    } catch {
+      setDecisionError(t("Entscheidung nicht bestätigt. Bitte vor einem neuen Versuch den Stand prüfen."));
     } finally {
       setBusy(null);
     }
@@ -112,7 +103,7 @@ export default function Approvals() {
 
   const pending = rows.filter((r) => r.status === "pending" && !r.expired);
   const rest = rows.filter((r) => !(r.status === "pending" && !r.expired));
-  const matches = (r: Approval) => `${r.tool} ${r.argumentsPreview}`.toLocaleLowerCase("de").includes(suche.trim().toLocaleLowerCase("de"));
+  const matches = (r: Approval) => `${r.tool} ${r.argumentsPreview}`.toLocaleLowerCase(locale).includes(suche.trim().toLocaleLowerCase(locale));
   const shownPending = filter === "verlauf" ? [] : pending.filter(matches);
   const shownRest = filter === "offen" ? [] : rest.filter(matches);
   const changeFilter = (next: typeof filter) => { setFilter(next); setLimit(20); };
@@ -121,36 +112,36 @@ export default function Approvals() {
     <Seite
       breit
       icon={ShieldCheck}
-      titel="Freigaben"
-      unterzeile="Aktionen, die Lukas nur mit deiner ausdrücklichen Zustimmung ausführen darf."
+      titel={t("Freigaben")}
+      unterzeile={t("Aktionen, die Lukas nur mit deiner ausdrücklichen Zustimmung ausführen darf.")}
       aktionen={
         <button
           type="button"
           onClick={load}
           className="flex items-center gap-2 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-muted/60"
         >
-          <RefreshCw className="h-4 w-4" /> Aktualisieren
+          <RefreshCw className="h-4 w-4" /> {t("Aktualisieren")}
         </button>
       }
     >
-      {rows.length > 0 && <div className="workspace-stats" aria-label="Freigaben im Überblick">
-        <div className="workspace-stat"><Clock /><div><strong>{(loading || error) && !rows.length ? "–" : pending.length}</strong><span>Warten auf dich</span></div></div>
-        <div className="workspace-stat"><CheckCheck /><div><strong>{(loading || error) && !rows.length ? "–" : rows.filter(r => r.status === "allowed" || r.status === "used").length}</strong><span>Freigegeben</span></div></div>
-        <div className="workspace-stat"><History /><div><strong>{(loading || error) && !rows.length ? "–" : rest.length}</strong><span>Im Verlauf</span></div></div>
+      {rows.length > 0 && <div className="workspace-stats" aria-label={t("Freigaben im Überblick")}>
+        <div className="workspace-stat"><Clock /><div><strong>{(loading || error) && !rows.length ? "–" : pending.length}</strong><span>{t("Warten auf dich")}</span></div></div>
+        <div className="workspace-stat"><CheckCheck /><div><strong>{(loading || error) && !rows.length ? "–" : rows.filter(r => r.status === "allowed" || r.status === "used").length}</strong><span>{t("Freigegeben")}</span></div></div>
+        <div className="workspace-stat"><History /><div><strong>{(loading || error) && !rows.length ? "–" : rest.length}</strong><span>{t("Im Verlauf")}</span></div></div>
       </div>}
-      <div className="workspace-filters" aria-label="Freigaben filtern">
-        {([{ key: "offen", label: "Offen", count: pending.length }, { key: "verlauf", label: "Verlauf", count: rest.length }, { key: "alle", label: "Alle", count: rows.length }] as const).map(item => <button key={item.key} type="button" aria-pressed={filter === item.key} onClick={() => changeFilter(item.key)}>{item.label}<span>{item.count}</span></button>)}
-        <label className="workspace-search"><Search size={17} /><input type="search" aria-label="Freigaben suchen" placeholder="Aktion oder Inhalt suchen" value={suche} onChange={e => { setSuche(e.target.value); setLimit(20); }} /></label>
+      <div className="workspace-filters" aria-label={t("Freigaben filtern")}>
+        {([{ key: "offen", label: t("Offen"), count: pending.length }, { key: "verlauf", label: t("Verlauf"), count: rest.length }, { key: "alle", label: t("Alle"), count: rows.length }] as const).map(item => <button key={item.key} type="button" aria-pressed={filter === item.key} onClick={() => changeFilter(item.key)}>{item.label}<span>{item.count}</span></button>)}
+        <label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Freigaben suchen")} placeholder={t("Aktion oder Inhalt suchen")} value={suche} onChange={e => { setSuche(e.target.value); setLimit(20); }} /></label>
       </div>
       {decisionError && <Fehler text={decisionError} />}
-      {loading && rows.length === 0 && <Laedt was="Freigaben werden geladen…" />}
-      {error && <Fehler text={`Die Freigaben liessen sich nicht laden: ${error}`} />}
+      {loading && rows.length === 0 && <Laedt was={t("Freigaben werden geladen…")} />}
+      {error && <Fehler text={t("Die Freigaben liessen sich nicht laden. {fehler}", { fehler: error })} />}
 
       {pending.length === 0 && filter === "offen" && !suche && !loading && !error && (
         <Leer
           icon={ShieldCheck}
-          titel="Nichts offen"
-          hinweis="Lukas wartet gerade auf keine Freigabe. Sobald er etwas Heikles vorhat, steht es hier."
+          titel={t("Nichts offen")}
+          hinweis={t("Lukas wartet gerade auf keine Freigabe. Sobald er etwas Heikles vorhat, steht es hier.")}
         />
       )}
 
@@ -181,15 +172,15 @@ export default function Approvals() {
                         kein Wort der Umgangssprache. */}
                     <span className="font-mono text-[15px] font-medium break-all">{r.tool}</span>
                     <Chip ton={TIER_TON[r.riskTier as keyof typeof TIER_TON] ?? "neutral"}>
-                      {TIER_WORT[r.riskTier] ?? r.riskTier}
+                      {riskLabel(r.riskTier, t)}
                     </Chip>
                   </div>
                   <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                     <Clock className="h-3 w-3" />
-                    läuft ab um{" "}
-                    {new Date(r.expiresAt).toLocaleTimeString("de-DE", {
+                    {t("läuft ab um")}{" "}
+                    {new Date(r.expiresAt).toLocaleTimeString(locale, {
                       hour: "2-digit",
-                      minute: "2-digit",
+                      minute: "2-digit", timeZoneName: "short",
                     })}
                   </p>
                 </div>
@@ -202,45 +193,43 @@ export default function Approvals() {
               <div className="approval-actions mt-4">
                 <button
                   type="button"
-                  disabled={busy !== null}
+                  disabled={busy !== null || !!error}
                   onClick={() => decide(r.id, "allow")}
                   className="flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03]"
                 >
-                  <Check className="h-4 w-4" /> Erlauben
+                  <Check className="h-4 w-4" /> {t("Erlauben")}
                 </button>
                 {/* Bei R3 bewusst nicht: Geld, Zugangsdaten und
                     Unumkehrbares bleiben Einzelentscheidungen. */}
-                {r.riskTier !== "R3" && r.tool !== "mcp_call" && (r.conversationId ?? 0) > 0 && (
+                {offersTaskApproval(r) && (
                   <button
                     type="button"
-                    disabled={busy !== null}
-                  onClick={() => decide(r.id, "allow-auftrag")}
-                    title="Gilt für dieses Werkzeug in dieser Unterhaltung — 30 Minuten, höchstens 25 Aufrufe"
+                    disabled={busy !== null || !!error}
+                    onClick={() => decide(r.id, "allow-auftrag")}
+                    title={approvalScope(t)}
                     className="flex items-center gap-1.5 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-[var(--hd-hover)]"
                   >
-                    <CheckCheck className="h-4 w-4" /> Für die Aufgabe
+                    <CheckCheck className="h-4 w-4" /> {t("Für die Aufgabe")}
                   </button>
                 )}
                 <button
                   type="button"
-                  disabled={busy !== null}
+                  disabled={busy !== null || !!error}
                   onClick={() => decide(r.id, "deny")}
                   className="flex items-center gap-1.5 rounded-full bg-destructive/12 px-4 py-2 text-sm text-[color:var(--bad)] transition-colors hover:bg-destructive/20"
                 >
-                  <X className="h-4 w-4" /> Ablehnen
+                  <X className="h-4 w-4" /> {t("Ablehnen")}
                 </button>
               </div>
 
-              <details className="approval-details"><summary>Geltungsbereich der Freigabe</summary><p className="mt-2 leading-relaxed">
-                <strong className="font-medium text-foreground/80">Erlauben</strong> gilt nur für
-                genau diese Argumente und nur einmal — ändert Lukas ein Zeichen, braucht es eine
-                neue Freigabe.{" "}
-                {r.riskTier !== "R3" && r.tool !== "mcp_call" && (r.conversationId ?? 0) > 0 && (
-                  <>
-                    <strong className="font-medium text-foreground/80">Für die Aufgabe</strong>{" "}
-                    gilt für dieses Werkzeug in dieser Unterhaltung, 30 Minuten lang und höchstens
-                    25 Aufrufe — für einen Auftrag, den du einmal erteilt hast und nicht sechsmal
-                    bestätigen willst.
+              {offersTaskApproval(r) && <p className="mt-2 text-xs text-muted-foreground">{approvalScope(t)}</p>}
+              <details className="approval-details"><summary>{t("Geltungsbereich der Freigabe")}</summary><p className="mt-2 leading-relaxed">
+                <strong className="font-medium text-foreground/80">{t("Erlauben")}</strong>{" "}
+                {t("gilt einmal für genau diese Argumente. Bei Änderungen ist eine neue Freigabe nötig.")}
+                {offersTaskApproval(r) && (
+                  <>{" "}
+                    <strong className="font-medium text-foreground/80">{t("Für die Aufgabe")}</strong>{" "}
+                    {t("gilt für dieses Werkzeug in derselben Unterhaltung, auch mit anderen Argumenten. Standardmäßig endet die Freigabe nach 30 Minuten oder 25 Aufrufen, je nachdem, was zuerst eintritt.")}
                   </>
                 )}
               </p></details>
@@ -250,17 +239,17 @@ export default function Approvals() {
         </AnimatePresence>
       </div>
 
-      {!loading && !error && (suche || filter !== "offen") && shownPending.length + shownRest.length === 0 && <Leer icon={Search} titel="Keine passenden Freigaben" hinweis="Ändere die Suche oder den ausgewählten Bereich." />}
+      {!loading && !error && (suche || filter !== "offen") && shownPending.length + shownRest.length === 0 && <Leer icon={Search} titel={t("Keine passenden Freigaben")} hinweis={t("Ändere die Suche oder den ausgewählten Bereich.")} />}
       {shownRest.length > 0 && <section>
-        <div className="workspace-subhead"><h2>Entscheidungsverlauf</h2><p>{shownRest.length} Einträge</p></div>
+        <div className="workspace-subhead"><h2>{t("Entscheidungsverlauf")}</h2><p>{shownRest.length === 1 ? t("1 Eintrag") : t("{n} Einträge", { n: shownRest.length })}</p></div>
         <div className="approval-history">{shownRest.slice(0, limit).map(r => {
           const stand = r.expired && r.status === "pending" ? "expired" : r.status;
           return <div key={r.id} className="approval-history-row">
-            <div><span className="font-mono text-[13px] break-all">{r.tool}</span><time dateTime={r.decidedAt ?? r.createdAt}>{new Date(r.decidedAt ?? r.createdAt).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</time></div>
-            <div className="flex flex-wrap gap-2"><Chip ton={TIER_TON[r.riskTier as keyof typeof TIER_TON] ?? "neutral"}>{TIER_WORT[r.riskTier] ?? r.riskTier}</Chip><Chip ton={STATUS_TON[stand]}>{stand === "used" ? "benutzt" : freigabe(stand)}</Chip></div>
+            <div><span className="font-mono text-[13px] break-all">{r.tool}</span><time dateTime={r.decidedAt ?? r.createdAt}>{new Date(r.decidedAt ?? r.createdAt).toLocaleString(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</time></div>
+            <div className="flex flex-wrap gap-2"><Chip ton={TIER_TON[r.riskTier as keyof typeof TIER_TON] ?? "neutral"}>{riskLabel(r.riskTier, t)}</Chip><Chip ton={STATUS_TON[stand]}>{approvalLabel(stand, t)}</Chip></div>
           </div>;
         })}</div>
-        {shownRest.length > limit && <button type="button" className="mt-4 min-h-11 w-full rounded-xl bg-muted/60 text-sm" onClick={() => setLimit(n => n + 20)}>Weitere Entscheidungen anzeigen</button>}
+        {shownRest.length > limit && <button type="button" className="mt-4 min-h-11 w-full rounded-xl bg-muted/60 text-sm" onClick={() => setLimit(n => n + 20)}>{t("Weitere Entscheidungen anzeigen")}</button>}
       </section>}
 
     </Seite>

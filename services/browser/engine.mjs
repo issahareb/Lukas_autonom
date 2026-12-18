@@ -6,6 +6,20 @@ import { mkdir, readFile, writeFile, realpath } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { publicTarget } from './proxy.mjs';
 
+// An explicit rejection by the direct search provider rules it out even as
+// the last fallback. Only these server-defined destinations can be selected.
+export function searchProviders(operation, text) {
+  const query = encodeURIComponent(String(text || '').slice(0,1000));
+  const providers = [
+    {kind:'bing',url:'https://www.bing.com/search?q='+query,selector:'li.b_algo h2 a'},
+    {kind:'google',url:'https://www.google.com/search?q='+query,selector:'a:has(h3)'},
+  ];
+  if (operation === 'search') providers.push(
+    {kind:'ddg',url:'https://html.duckduckgo.com/html/?q='+query,selector:'a.result__a'},
+  );
+  return providers;
+}
+
 export async function extractSearchResults(page, kind) {
   return page.evaluate(kind => {
     const nodes = kind === 'bing' ? [...document.querySelectorAll('li.b_algo')] : kind === 'google' ? [...document.querySelectorAll('a:has(h3)')] : [...document.querySelectorAll('.result')];
@@ -114,14 +128,8 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       timer = setTimeout(() => { void close(state.key); }, 150000);
       let page = state.page;
       let status = null;
-      if (operation === 'search') {
-        const query = encodeURIComponent(String(input.query || '').slice(0,1000));
-        const providers = [
-          {kind:'bing',url:'https://www.bing.com/search?q='+query,selector:'li.b_algo h2 a'},
-          {kind:'google',url:'https://www.google.com/search?q='+query,selector:'a:has(h3)'},
-          {kind:'ddg',url:'https://html.duckduckgo.com/html/?q='+query,selector:'a.result__a'},
-        ];
-        for (const provider of providers) {
+      if (operation === 'search' || operation === 'search-independent') {
+        for (const provider of searchProviders(operation,input.query)) {
           try {
             status = await navigate(page, provider.url);
             if (status && status >= 400) continue;

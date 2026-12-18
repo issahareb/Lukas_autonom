@@ -163,6 +163,9 @@ export function passeKontextAn(
   }
 
   const dropped = nonSystem.length - kept.length;
+  // No eviction in a long single turn. Keep the original prefix, including
+  // the position of safety and progress messages. No spurious archive hint.
+  if (dropped === 0) return { messages, weggelassen: 0 };
   const archiveHint: OpenAI.Chat.Completions.ChatCompletionSystemMessageParam = {
     role: "system",
     content:

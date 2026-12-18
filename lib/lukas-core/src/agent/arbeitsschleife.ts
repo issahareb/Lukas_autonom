@@ -1,43 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { attemptKey } from "./attempt-key";
+
 /*
- * Wie lange Lukas an einem Zug arbeiten darf.
- *
- * Vorher stand hier eine Zahl: nach 8 (spaeter 12) Werkzeugrunden war Schluss,
- * egal wie gut es lief. Das ist genau die falsche Grenze. Wenn er fuer eine
- * Recherche 15 Seiten lesen oder 20 Befehle absetzen muss, DANN SOLL ER DAS.
- * Er hat einen eigenen Server; ihn nach zwoelf Handgriffen anzuhalten macht
- * ihn zu einem Chat-Fenster mit Extras.
- *
- * Das eigentliche Problem war nie die Anzahl, sondern das Im-Kreis-Laufen: ein
- * Werkzeug, das dreimal identisch aufgerufen wird, bringt beim vierten Mal auch
- * nichts Neues. Dagegen hilft keine Obergrenze, sondern ein Hinweis an ihn.
- *
- * Deshalb hier drei Dinge, und keine Bremse:
- *
- *  1. Er bekommt gesagt, wenn er sich wiederholt — mit der Aufforderung,
- *     entweder etwas anderes zu probieren oder ehrlich zu sagen, dass er nicht
- *     weiterkommt.
- *  2. Er bekommt ab und zu eine Standortbestimmung: "du bist bei Runde N,
- *     laeuft es noch?". Kein Stopp, nur die Frage.
- *  3. Eine sehr hohe Notbremse gegen eine echte Endlosschleife. Die ist nicht
- *     gegen Lukas gerichtet, sondern gegen einen Fehler, der eine Schleife nie
- *     verlassen wuerde — und sie liegt so hoch, dass normale Arbeit sie nie
- *     sieht.
- *
- * Was dabei fehlte, und zwar vollstaendig: ein Budget. Die Rundenzahl ist ein
- * schlechtes Mass fuer Aufwand — 200 Runden koennen zehn Minuten oder drei
- * Stunden sein, ein paar tausend Tokens oder eine Million. Und die
- * Wiederholungserkennung greift nur bei EXAKT gleichen Argumenten:
- * search("foo"), search("foo latest"), search("foo 2026") ist formal nie
- * dasselbe und laeuft trotzdem im Kreis.
- *
- * Deshalb zusaetzlich:
- *
- *  4. Ein Budget aus Zeit UND Tokens. Bei 100 % bekommt er einen Hinweis und
- *     soll zum Ende kommen; bei 150 % ist Schluss. Bewusst zwei Stufen: ein
- *     harter Abbruch mitten in der Arbeit wirft weg, was er schon hat.
- *  5. Erkennung AEHNLICHER Aufrufe, nicht nur identischer.
+ * Repetition, progress and resource hints are advisory. A repeated status
+ * check can be useful. The hard stops below are separate and do not infer
+ * failure from wording or tool counts. Time and tokens are accounted per turn.
  */
 
 /** Notbremse gegen echte Endlosschleifen. Kein Arbeitslimit. */
@@ -118,6 +86,23 @@ export class Arbeitsschleife {
   private budgetGemeldet = false;
   private runde = 0;
   readonly begonnen = Date.now();
+  // Optional external task duration. Normal interactive sessions are unaffected.
+  private readonly duration = Number(process.env.LUKAS_TASK_SECONDS) * 1000;
+  private checkpoint = 0;
+  private lastContinuation?: string;
+
+  remainingMs(): number {
+    return Number.isFinite(this.duration) && this.duration > 0
+      ? Math.max(0, this.duration - (Date.now() - this.begonnen)) : Infinity;
+  }
+
+  allowContinuation(text: string): boolean {
+    const normalized = text.trim().replace(/\s+/g, " ");
+    if (this.lastContinuation === normalized || this.remainingMs() < 15000) return false;
+    this.lastContinuation = normalized;
+    return true;
+  }
+
 
   /** Was dieser Zug bisher verbraucht hat. Wird nach jedem Modellaufruf gefuettert. */
   verbucht(usage?: { rein: number; raus: number }): void {
@@ -142,11 +127,12 @@ export class Arbeitsschleife {
 
   /** Nur Notbremse und Budget — sonst laeuft er, solange er arbeitet. */
   darfWeiter(): boolean {
-    return this.runde < NOTBREMSE && this.budgetAnteil() < 1.5;
+    return this.remainingMs() > 0 && this.runde < NOTBREMSE && this.budgetAnteil() < 1.5;
   }
 
   /** Warum Schluss war, falls Schluss war. Fuer Protokoll und Antwort. */
   abbruchGrund(): string | null {
+    if (!this.remainingMs()) return "Aufgabenfrist erreicht";
     if (this.runde >= NOTBREMSE) return `Notbremse nach ${this.runde} Runden`;
     if (this.budgetAnteil() >= 1.5) {
       const minuten = Math.round((Date.now() - this.begonnen) / 60000);
@@ -169,9 +155,27 @@ export class Arbeitsschleife {
    */
   hinweise(aufrufe: Array<{ name: string; arguments: string }>): Hinweis[] {
     const raus: Hinweis[] = [];
+    this.lastContinuation = undefined; // A tool round may have changed the state.
+    const left = this.remainingMs();
+    // For longer, externally timed tasks, reserve time to correct a first
+    // draft. Keep the two-notice limit and never shorten the actual deadline.
+    const first = this.duration >= 180_000 ? .65 : .5;
+    const stage = !Number.isFinite(left) ? 0 : left <= this.duration * .15 ? 2 : left <= this.duration * first ? 1 : 0;
+    if (stage > this.checkpoint && left > 0) {
+      this.checkpoint = stage;
+      const instruction = stage === 1
+        ? "Sichere einen nutzbaren Zwischenstand am verlangten Ort. Prüfe Abdeckung und harte Bedingungen. Bei unveränderten Fehlern wechsle die Methode."
+        : "Sichere und validiere jetzt das Ergebnis. Keine neuen Nebenpfade. Berichte offene Punkte ehrlich.";
+      raus.push({ role: "system", content: "Noch höchstens " + Math.floor(left / 1000) + " Sekunden. " + instruction });
+    }
 
+    const inRound = new Set<string>();
+    const novel: typeof aufrufe = [];
     for (const a of aufrufe) {
-      const schluessel = `${a.name}:${a.arguments}`;
+      const schluessel = attemptKey(a);
+      if (inRound.has(schluessel)) continue;
+      inRound.add(schluessel);
+      if (!this.gesehen.has(schluessel)) novel.push(a);
       const anzahl = (this.gesehen.get(schluessel) ?? 0) + 1;
       this.gesehen.set(schluessel, anzahl);
 
@@ -180,11 +184,8 @@ export class Arbeitsschleife {
         raus.push({
           role: "system",
           content:
-            `Du hast "${a.name}" jetzt ${anzahl}× mit exakt denselben Argumenten aufgerufen. ` +
-            `Beim nächsten Mal kommt dasselbe zurück. Probier einen anderen Weg — andere ` +
-            `Argumente, ein anderes Werkzeug, eine andere Quelle. Wenn du nicht weiterkommst: ` +
-            `sag das offen und beschreibe, woran es hängt. Das ist kein Scheitern, sondern ` +
-            `die brauchbarere Antwort. Weitermachen ist ausdrücklich erlaubt — im Kreis laufen nicht.`,
+            "Ein Werkzeug wurde mehrfach mit denselben Argumenten aufgerufen. Prüfe, ob sich der Zustand ändern konnte. " +
+            "Weitermachen ist ausdrücklich erlaubt. Wenn du nicht weiterkommst, nutze einen anderen freigegebenen Weg oder benenne die Lücke.",
         });
       }
     }
@@ -195,22 +196,23 @@ export class Arbeitsschleife {
      * laeuft ein Modell im Kreis, ohne die Wiederholungssperre oben je
      * auszuloesen.
      */
-    for (const a of aufrufe) {
+    for (const a of novel) {
+      const schluessel = "aehnlich:" + a.name;
+      if (this.gemeldet.has(schluessel)) continue;
       const menge = wortmenge(a.arguments);
       const vorher = this.aufrufeJeWerkzeug.get(a.name) ?? [];
-      const nahe = vorher.filter((m) => aehnlich(m, menge)).length;
+      let nahe = 0;
+      for (const m of vorher) if (aehnlich(m, menge) && ++nahe === 3) break;
       vorher.push(menge);
       this.aufrufeJeWerkzeug.set(a.name, vorher);
 
-      const schluessel = `aehnlich:${a.name}`;
-      if (nahe >= 3 && !this.gemeldet.has(schluessel)) {
+      if (nahe >= 3) {
+        this.aufrufeJeWerkzeug.delete(a.name);
         this.gemeldet.add(schluessel);
         raus.push({
           role: "system",
           content:
-            `Du hast "${a.name}" jetzt mehrfach sehr ähnlich aufgerufen — ` +
-            `andere Worte, dieselbe Frage. Das bringt dieselben Ergebnisse. Wechsel das ` +
-            `Werkzeug oder die Quelle, oder sag, dass du hier nicht weiterkommst.`,
+            "Du hast ein Werkzeug mehrfach sehr ähnlich aufgerufen. Falls neue Belege ausbleiben, wechsle das Werkzeug oder die Quelle.",
         });
       }
     }
@@ -246,7 +248,8 @@ export class Arbeitsschleife {
       });
     }
 
-    return raus;
+    // No repeated system strings even if several tools trip the same rule.
+    return [...new Map(raus.map(item => [item.content, item])).values()];
   }
 
   /** Für den Fall, dass die Notbremse wirklich gegriffen hat. */
@@ -254,3 +257,5 @@ export class Arbeitsschleife {
     return this.runde >= NOTBREMSE;
   }
 }
+
+export { Arbeitsschleife as AgentLoop };

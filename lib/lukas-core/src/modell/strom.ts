@@ -69,14 +69,27 @@ export async function leseChatStrom(body: ReadableStream<Uint8Array> | null, onD
   const erg: ChatStromErgebnis = { content: "", toolCalls: [], finishReason: "stop" };
   const werkzeuge = new Map<number, { id: string; name: string; arguments: string }>();
   const denkweg: any[] = [];
+  let done = false, finish = false, malformed = false;
   for await (const { data } of sseEreignisse(body)) {
-    if (data === "[DONE]") break;
+    if (data === "[DONE]") { done = true; break; }
     let chunk: any;
-    try { chunk = JSON.parse(data); } catch { continue; }
+    try { chunk = JSON.parse(data); } catch { malformed = true; continue; }
     if (chunk.error) throw new Error(`Stream: ${JSON.stringify(chunk.error).slice(0, 500)}`);
     if (chunk.id && !erg.id) erg.id = String(chunk.id);
     if (chunk.model && !erg.model) erg.model = String(chunk.model);
-    if (chunk.usage) erg.usage = chunk.usage;
+    // Some compatible endpoints split totals and cache details across events.
+    // These are cumulative snapshots, never increments.
+    if (chunk.usage) {
+      const usage = erg.usage ??= {};
+      for (const [k, v] of Object.entries(chunk.usage)) {
+        if (v == null || k === "__proto__") continue;
+        if (k.endsWith("_tokens_details") && typeof v === "object" && !Array.isArray(v)) {
+          // A later partial snapshot may contain explicit null placeholders.
+          const fields = Object.entries(v).filter(([key, value]) => key !== "__proto__" && value != null);
+          usage[k] = { ...usage[k], ...Object.fromEntries(fields) };
+        } else usage[k] = v;
+      }
+    }
     const choice = chunk.choices?.[0];
     if (!choice) continue;
     const delta = choice.delta ?? {};
@@ -97,7 +110,13 @@ export async function leseChatStrom(body: ReadableStream<Uint8Array> | null, onD
       if (tc.function?.arguments) w.arguments += String(tc.function.arguments);
       werkzeuge.set(idx, w);
     }
-    if (choice.finish_reason) erg.finishReason = String(choice.finish_reason);
+    if (choice.finish_reason) { finish = true; erg.finishReason = String(choice.finish_reason); }
+  }
+  // A dropped tool fragment could otherwise turn missing arguments into {}.
+  // Some compatible servers send a terminal choice instead of a DONE marker.
+  if (werkzeuge.size && (malformed || (!finish && !done) ||
+      (finish && !["stop", "tool_calls", "function_call"].includes(erg.finishReason)))) {
+    throw new Error("Incomplete tool call stream");
   }
   erg.toolCalls = [...werkzeuge.entries()].sort((a, b) => a[0] - b[0]).map(([i, w]) => ({
     id: w.id || `tool_${Date.now()}_${i}`, name: w.name, arguments: w.arguments || "{}",

@@ -95,7 +95,19 @@ export function mcpOutput(
       })
       .join("\n")
       .trim() || "(leere Antwort)";
-  if (result.isError)
-    throw Error("FEHLER vom MCP-Server: " + text.slice(0, 12000));
-  return text.slice(0, 12000);
+  // Make truncation explicit before the result enters the history, including
+  // on the first read. Keep the end of diagnostics and pagination metadata.
+  const capped = limitToolText(text);
+  if (result.isError) throw Error("FEHLER vom MCP-Server: " + capped);
+  return capped;
+}
+
+
+function limitToolText(text: string): string {
+  if (text.length <= 12_000) return text;
+  const start = /[\uD800-\uDBFF]/.test(text[8_899]) ? 8_899 : 8_900;
+  const end = text.length - 2_900 + Number(/[\uDC00-\uDFFF]/.test(text[text.length - 2_900]));
+  return text.slice(0, start) +
+    "\n[MCP: " + (end - start) + " Zeichen ausgelassen. Nur Auszug. Vollständigkeit mit gezielten Bereichen oder Folgeseiten prüfen.]\n" +
+    text.slice(end);
 }

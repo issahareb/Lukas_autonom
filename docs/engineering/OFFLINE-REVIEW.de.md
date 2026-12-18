@@ -1,0 +1,114 @@
+# L.U.K.A.S. lokal betreiben und prüfen
+
+[English](OFFLINE-REVIEW.md) · [Code-Glossar](../GLOSSARY.md) · [Systemüberblick](../../README.de.md)
+
+Deutsche Ausgabe · Revision 1 · geprüft am 18. Dezember 2026
+
+## Erste Änderung in einer getrennten Kopie
+
+Eine leere Arbeitskopie des zu prüfenden Stands mit vorhandenen Abhängigkeiten
+laut Lockdatei verwenden. Die folgenden Prüfungen liefen unter Linux mit
+Node 24.22.3. Für eine vollständige Installation gibt es die Anleitung zum
+[Betrieb](../../README.de.md#betrieb). Für diese Prüfungen braucht keine
+Produktinstanz zu laufen.
+
+Zugangsdaten und Datenbankadressen aus der Testumgebung entfernen, externe
+Verbindungen sperren und ausschließlich synthetische Gespräche verwenden.
+Der letzte Test benötigt einen lokalen Datenbankport auf der Loopback-Adresse.
+Die folgenden Befehle im Stammordner der Arbeitskopie ausführen.
+
+```sh
+set -eu
+node node_modules/typescript/bin/tsc -b artifacts/api-server lib/api-client-react --pretty false
+node node_modules/typescript/bin/tsc -p artifacts/lukas-ui/tsconfig.json --noEmit --pretty false
+git ls-files -co --exclude-standard -z | node scripts/i18n-inventory.mjs --stdin --check
+(
+  cd artifacts/api-server
+  for test in openapi policy-wahrheit erfolgsbeleg faktenpruefung tagesbudget \
+              context-reuse retry-strategy websuche-wege memory-offline token-sparen kern
+  do
+    node "scripts/check-$test.mjs"
+  done
+)
+(
+  cd artifacts/lukas-ui
+  NODE_ENV=test node ../../node_modules/vitest/vitest.mjs run --maxWorkers=2 --coverage
+)
+node scripts/check-pglite-protocol.mjs
+```
+
+Das Sprachinventar nennt Fundstellen und mögliche deutsche Bezeichner. Die
+Prüfung kontrolliert für jeden erkannten direkten Aufruf von `t("…")` die
+englische Übersetzung samt Platzhaltern. Freie JSX-Texte, Attribute, dynamische
+Schlüssel und Modellanweisungen separat prüfen. Bei Änderungen beide Sprachen
+und die automatische Wahl testen. Werkzeugnamen, Argumentvorschauen,
+gespeicherte Schlüssel und URLs unverändert lassen. Für beide Sprachen die
+tatsächliche Anfrage, Aktion und Fehleranzeige kontrollieren.
+
+## Hinweise zum Betrieb
+
+- **Freigaben.** Werkzeug und Argumente prüfen. Eine Einzelfreigabe gilt
+  einmalig für diesen Aufruf. Eine Aufgabenfreigabe kann andere Argumente
+  desselben Werkzeugs in der Unterhaltung einschließen. Standard sind 30 Minuten
+  und 25 Aufrufe. Die Werte lassen sich über `LUKAS_AUFTRAG_MINUTEN` und
+  `LUKAS_AUFTRAG_AUFRUFE` ändern. Für R3 und `mcp_call` sind Einzelentscheidungen
+  erforderlich. Der Server prüft den Geltungsbereich.
+- **Stopp und Wiederaufnahme.** Den Not-Stopp im Dashboard auslösen und den
+  gespeicherten Zustand über `GET /api/lukas/notstopp` kontrollieren. Bereits
+  ausgeführte Schreibvorgänge oder angenommene Anfragen können bestehen bleiben.
+  Bei unklarem Ausgang vor einer Wiederholung Zielsystem und Aktionsbuch
+  abgleichen. Der ausführende Prozess setzt den Stopp sofort. Andere Prozesse
+  lesen den Zustand regelmäßig neu ein.
+- **Verbrauch.** `GET /api/lukas/verbrauch` verwendet UTC-Tage. Fehlende
+  Belege und gemessene Nullwerte getrennt ausweisen. `LUKAS_LOCAL_BILLABLE=true`
+  zählt einen kostenpflichtigen lokalen Proxy mit. `LUKAS_TAGESBUDGET_STOPP=0`
+  deaktiviert den Stopp. Bei einer positiven Grenze pausieren automatische
+  Starts, wenn der Zähler unlesbar ist oder bekannte Messlücken bestehen.
+  Im Arbeitsspeicher vermerkte Lücken können beim Neustart verloren gehen.
+  Ausdrückliche Betreiberanfragen bleiben möglich. Der [Budgetleitfaden](BUDGET.md)
+  erklärt die getrennten Reservierungen pro Versuch und deren Grenzen.
+- **Persönlicher Export.** `GET /api/lukas/sicherung/export` gibt nach Anmeldung
+  sensible JSON-Daten aus. Verschlüsselt und privat aufbewahren. Vor dem
+  Wiederherstellen in einer getrennten Kopie vollständiges JSON, das Format
+  `lukas-export` und die Importvorschau prüfen. Tresorwerte und MCP-OAuth-Tokens
+  sind ausgenommen. Freitext kann dennoch Geheimnisse enthalten. Der persönliche
+  Export deckt ausgewählte Daten ab. Eine geprüfte Datenbanksicherung bleibt
+  erforderlich.
+- **Enterprise-Evaluation.** Eine Installation pro Organisation vorsehen.
+  Die [Kontenanlage](../../services/enterprise/server.mjs) zählt aktive Konten
+  mit gültigem Zugang sowie aktive, noch ungenutzte 48-Stunden-Zugänge. Bei
+  elf gezählten Konten blockiert sie ein weiteres Konto. Die Kapazität bei
+  gleichzeitiger Nutzung braucht eine eigene Prüfung.
+
+## Wegweiser durch den Quellcode
+
+| Modul | Einstieg | Prüfgegenstand |
+|---|---|---|
+| [Richtlinien](../../artifacts/api-server/src/lib/policy.ts) | `checkPolicy` | Rechte, Risiko und Freigabe je Aktion |
+| [Erfolgsmeldungen](../../artifacts/api-server/src/lib/erfolgsbeleg.ts) | `unbelegteErfolge` | Erkannte Behauptungen und Werkzeugergebnisse im selben Zug |
+| [Autonomie](../../artifacts/api-server/src/lib/autonomy.ts) | `runAutonomyCycle` | Startbedingungen, Fortschritt, optionale Kontrolle |
+| [Wissensansicht](../../artifacts/api-server/src/lib/gehirn.ts) | `baueGehirn`, `gehirnVault` | Graph und Export. Für die Suche siehe [memory-retrieval.ts](../../artifacts/api-server/src/lib/memory-retrieval.ts). |
+| [Skills](../../artifacts/api-server/src/lib/skill-lernen.ts) | `skillImportieren`, `skillPflege` | Import, Belege und Pflege |
+| [Stimmung](../../artifacts/api-server/src/lib/emotion-engine.ts) | `computeAffect` | Aus Ereignissen berechnete Signale und ihre Grenzen |
+| [Kontrolle](../../artifacts/api-server/src/lib/supervision.ts) | `pickReviewer`, `checkDraft` | Auswahl, Belege und Verbrauch. Die [Vorprüfung](../../artifacts/api-server/src/lib/autonomy-review.ts) hält eine Ablehnung in der Episode fest, ohne eine Modellmessung anzulegen. |
+| [Faktenprüfung](../../artifacts/api-server/src/lib/faktenpruefung.ts) | `pruefeSatz` | Belegte Zahlen und Quelltext. Weitergehende Aussagen brauchen Primärquellen. |
+| [Tagesverbrauch](../../artifacts/api-server/src/lib/tagesbudget.ts) | `budgetTor` | UTC-Zähler und Ausnahme für den Betreiber |
+
+## Aussagekraft der Prüfungen
+
+Quellstand, Prüfsumme der Lockdatei, Laufzeitumgebung, Testdaten, Befehle sowie
+Erfolge und Fehlschläge festhalten. Das Dashboard verwendet eine simulierte
+Browserumgebung. Die [Gedächtnistests](../../artifacts/api-server/scripts/check-memory-offline.mjs)
+spielen Migrationen in der eingebetteten Datenbank PGlite ein. Der
+[Protokolltest](../../scripts/check-pglite-protocol.mjs) verwendet lokale
+Clients und eine flüchtige Datenbank. Die API-Prüfung vergleicht Methoden
+und Pfade statisch. Jede Prüfung beantwortet eine andere Frage.
+
+Für eine unabhängige Prüfung die Ergebnisse in einer sauberen Kopie nachstellen,
+die genaue Umgebung dokumentieren und Rechte, Wiederherstellung sowie
+Datentrennung getrennt prüfen. Für Langzeitstabilität geordneten Neustart und
+Absturz unterscheiden. Reale Laufzeit, Unterbrechungen, verlorenen Zustand,
+doppelte Aktionen und den abschließenden Abgleich festhalten. Ausgangspunkt
+ist die [interne Sicherheitsprüfung](SECURITY-REVIEW.md). Vertrauliche Hinweise
+über [SECURITY.md](../../SECURITY.md) melden. Interne Tests allein belegen
+weder eine unabhängige Prüfung noch die Verfügbarkeit des Dienstes.

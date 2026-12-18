@@ -23,8 +23,18 @@ export type TagesBuchung = {
 let tagesbudget: ((b: TagesBuchung) => Promise<unknown>) | undefined;
 
 /** Das Produkt meldet hier, wie ein Modellaufruf dauerhaft pro Tag gebucht wird. */
-export function setzeTagesbudgetHaken(fn: ((b: TagesBuchung) => Promise<unknown>) | undefined): void {
+export function setzeTagesbudgetHaken(
+  fn: ((b: TagesBuchung) => Promise<unknown>) | undefined,
+  missing?: (provider: string) => void,
+): void {
   tagesbudget = fn;
+  onMissing = fn ? missing : undefined;
+}
+
+// A separate signal avoids a synthetic zero in legacy accounting callbacks.
+let onMissing: ((provider: string) => void) | undefined;
+export function missingUsageHook(): typeof onMissing {
+  return onMissing;
 }
 
 export function tagesbudgetHaken(): ((b: TagesBuchung) => Promise<unknown>) | undefined {

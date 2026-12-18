@@ -5,9 +5,17 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { publicTarget, startProxy } from './proxy.mjs';
-import { createEngine, extractSearchResults } from './engine.mjs';
+import { createEngine, extractSearchResults, searchProviders } from './engine.mjs';
 import { chromium } from 'playwright';
 import { startServer } from './server.mjs';
+
+test('independent search only uses alternate providers',()=>{
+  const text='sample &next=1';
+  const independent=searchProviders('search-independent', text);
+  assert.deepEqual(independent.map(x=>new URL(x.url).hostname),['www.bing.com','www.google.com']);
+  for(const provider of independent)assert.equal(new URL(provider.url).searchParams.get('q'),text);
+  assert.deepEqual(searchProviders('search',text).map(x=>x.kind),['bing','google','ddg']);
+});
 
 test('network validation rejects internal, mapped, rebinding and non-web destinations',async()=>{
   for(const url of ['http://127.0.0.1','http://2130706433','http://10.0.0.1','http://169.254.169.254','http://[::1]','http://[::ffff:7f00:1]','http://[fd00::1]','http://[2002:7f00:1::]','file:///etc/passwd','https://user:password@example.com','https://example.com:22']) await assert.rejects(()=>publicTarget(url));
@@ -17,8 +25,8 @@ test('network validation rejects internal, mapped, rebinding and non-web destina
 });
 
 test('RPC requires authentication and does not execute malformed requests',async()=>{
-  const dir=await mkdtemp(tmpdir()+'/lukas-rpc-');let calls=0;
-  const app=await startServer({token:'x'.repeat(40),port:0,dataDir:dir,engine:{ready:async()=>{},close:async()=>{},run:async()=>{calls++;return{ok:true};}}});
+  const dir=await mkdtemp(tmpdir()+'/lukas-rpc-');let calls=0, last;
+  const app=await startServer({token:'x'.repeat(40),port:0,dataDir:dir,engine:{ready:async()=>{},close:async()=>{},run:async(op)=>{calls++;last=op;return{ok:true};}}});
   try{
     const url=`http://localhost:${app.server.address().port}`;
     assert.equal((await fetch(url+'/operate',{method:'POST',body:'{}'})).status,401);
@@ -27,6 +35,10 @@ test('RPC requires authentication and does not execute malformed requests',async
     assert.equal(calls,0);
     assert.equal((await fetch(url+'/render',{method:'POST',headers:{authorization:'Bearer '+'x'.repeat(40)},body:'{}'})).status,200);
     assert.equal(calls,1);
+    assert.equal((await fetch(url+'/search-independent',{method:'POST',body:'{}'})).status,401);
+    assert.equal(calls,1);
+    assert.equal((await fetch(url+'/search-independent',{method:'POST',headers:{authorization:'Bearer '+'x'.repeat(40)},body:'{}'})).status,200);
+    assert.equal(last,'search-independent');
   }finally{await app.close();await rm(dir,{recursive:true,force:true});}
 });
 

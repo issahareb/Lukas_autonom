@@ -1,13 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/*
- * Not-Stopp: ein Griff, der ALLES mit Wirkung anhaelt.
- *
- * Steht auf der Startseite, nicht in den Einstellungen: wer ihn braucht, hat
- * keine Zeit zum Suchen. Aktiv ist er nicht zu uebersehen und mit einem Klick
- * aufzuheben. Daneben stehen Aktionen, deren Ausgang unklar ist — die darf
- * Lukas erst wiederholen, wenn der Betreiber sie hier als geklaert markiert.
- */
+// Keep the emergency stop on the home screen and the list of unresolved
+// actions available for operator review. Only the server confirms a change.
+import { useT } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { OctagonX, Play, CircleHelp } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -23,6 +18,7 @@ function kopf(json = false): Record<string, string> {
 }
 
 export function Notstopp() {
+  const t = useT();
   const [stand, setStand] = useState<Stand | null>(null);
   const [unklar, setUnklar] = useState<Aktion[]>([]);
   const [fehler, setFehler] = useState("");
@@ -38,12 +34,12 @@ export function Notstopp() {
       if (a.ok) setUnklar(await a.json());
     } catch { /* Startseite bleibt nutzbar; der naechste Abgleich versucht es erneut. */ }
   }, []);
-  useEffect(() => { void laden(); const t = setInterval(laden, 30_000); return () => clearInterval(t); }, [laden]);
+  useEffect(() => { void laden(); const timer = setInterval(laden, 30_000); return () => clearInterval(timer); }, [laden]);
 
   const setze = async (aktiv: boolean) => {
     let grund = "";
     if (aktiv) {
-      const eingabe = window.prompt("Not-Stopp: alle Aktionen mit Wirkung und alle selbst gestarteten Läufe anhalten. Grund (optional):", "");
+      const eingabe = window.prompt(t("Not-Stopp: alle Aktionen mit Wirkung und alle selbst gestarteten Läufe anhalten. Grund (optional):"), "");
       if (eingabe === null) return;
       grund = eingabe;
     }
@@ -58,8 +54,12 @@ export function Notstopp() {
   };
 
   const klaere = async (id: number) => {
-    const r = await fetch(`${BASE}/api/lukas/aktionen/${id}/geklaert`, { method: "POST", headers: kopf() });
-    if (r.ok) setUnklar(u => u.filter(a => a.id !== id));
+    setFehler("");
+    try {
+      const r = await fetch(`${BASE}/api/lukas/aktionen/${id}/geklaert`, { method: "POST", headers: kopf() });
+      if (!r.ok) throw new Error();
+      setUnklar(u => u.filter(a => a.id !== id));
+    } catch { setFehler("Prüfung konnte nicht gespeichert werden."); }
   };
 
   if (!stand) return null;
@@ -68,29 +68,29 @@ export function Notstopp() {
       {stand.aktiv ? (
         <div className="notstopp-zeile">
           <OctagonX size={18} aria-hidden="true" />
-          <p><strong>Not-Stopp aktiv.</strong> Lukas führt nichts mit Wirkung aus und startet nichts von selbst.{stand.grund ? ` Grund: ${stand.grund}` : ""}</p>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setze(false)}><Play size={14} aria-hidden="true" /> Aufheben</Button>
+          <p><strong>{t("Not-Stopp aktiv.")}</strong> {t("Lukas führt nichts mit Wirkung aus und startet nichts von selbst.")}{stand.grund && <> {t("Grund")} · {stand.grund}</>}</p>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setze(false)}><Play size={14} aria-hidden="true" /> {t("Aufheben")}</Button>
         </div>
       ) : (
         <div className="notstopp-zeile">
-          {stand.startsperre && <p className="notstopp-hinweis">Selbst gestartete Arbeit gesperrt: {stand.startsperre}</p>}
-          <Button size="sm" variant="destructive" disabled={busy} onClick={() => setze(true)} aria-label="Not-Stopp: alles anhalten">
-            <OctagonX size={14} aria-hidden="true" /> Not-Stopp
+          {stand.startsperre && <p className="notstopp-hinweis">{t("Selbst gestartete Arbeit gesperrt")} · {stand.startsperre}</p>}
+          <Button size="sm" variant="destructive" disabled={busy} onClick={() => setze(true)} aria-label={t("Not-Stopp: alles anhalten")}>
+            <OctagonX size={14} aria-hidden="true" /> {t("Not-Stopp")}
           </Button>
         </div>
       )}
       {unklar.length > 0 && (
-        <ul className="notstopp-unklar" aria-label="Aktionen mit unklarem Ausgang">
+        <ul className="notstopp-unklar" aria-label={t("Aktionen mit unklarem Ausgang")}>
           {unklar.map(a => (
             <li key={a.id}>
               <CircleHelp size={15} aria-hidden="true" />
-              <span><strong>{a.werkzeug}</strong> — Ausgang unklar. {a.ergebnis.slice(0, 160)}</span>
-              <Button size="sm" variant="ghost" onClick={() => klaere(a.id)}>Geprüft</Button>
+              <span><strong>{a.werkzeug}</strong> · {t("Ausgang unklar.")} {a.ergebnis.slice(0, 160)}</span>
+              <Button size="sm" variant="ghost" onClick={() => klaere(a.id)}>{t("Geprüft")}</Button>
             </li>
           ))}
         </ul>
       )}
-      {fehler && <p className="notstopp-hinweis" role="status">{fehler}</p>}
+      {fehler && <p className="notstopp-hinweis" role="status">{t(fehler)}</p>}
     </div>
   );
 }

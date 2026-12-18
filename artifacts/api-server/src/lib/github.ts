@@ -59,9 +59,9 @@ export async function githubRequest(
         `; x-ratelimit-reset=${reset}`;
     }
 
-    throw new Error(
+    throw Object.assign(new Error(
       `GitHub API ${method} ${apiPath} ${res.status}${rateLimitDetails}: ${body.slice(0, 300)}`,
-    );
+    ), {status: res.status, retryAfter: res.status === 429 ? res.headers.get("retry-after") : undefined});
   }
   return res.status === 204 ? null : res.json();
 }

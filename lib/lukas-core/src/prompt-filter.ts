@@ -26,11 +26,14 @@ export function filtereText(text: string): string {
 function filtereInhalt(content: unknown): unknown {
   if (typeof content === "string") return filtereText(content);
   if (Array.isArray(content)) {
-    return content.map((teil) =>
-      teil && typeof teil === "object" && typeof (teil as { text?: unknown }).text === "string"
-        ? { ...(teil as object), text: filtereText((teil as { text: string }).text) }
-        : teil,
-    );
+    let updated: unknown[] | undefined;
+    content.forEach((part, index) => {
+      if (!part || typeof part !== "object" || typeof part.text !== "string") return;
+      const text = filtereText(part.text);
+      if (text === part.text) return;
+      (updated ??= content.slice())[index] = { ...part, text };
+    });
+    return updated ?? content;
   }
   return content;
 }
@@ -38,11 +41,19 @@ function filtereInhalt(content: unknown): unknown {
 /** Nachrichten und Werkzeugdefinitionen in einem Durchgang. Unveraendert, wenn nichts zu tun ist. */
 export function filtereAufruf<M extends { content?: unknown }, T>(messages: M[], tools?: T[]): { messages: M[]; tools?: T[] } {
   if (!filter) return { messages, tools };
-  const neu = messages.map((m) => (m && "content" in m ? { ...m, content: filtereInhalt(m.content) } : m)) as M[];
+  // Per-model continuation data is attached to the original object via a
+  // WeakMap. Keep identity on no-ops, never transfer it across actual edits.
+  let updated: M[] | undefined;
+  messages.forEach((message, index) => {
+    if (!message || !("content" in message)) return;
+    const content = filtereInhalt(message.content);
+    if (content === message.content) return;
+    (updated ??= messages.slice())[index] = { ...message, content };
+  });
   let werkzeuge = tools;
   if (tools?.length) {
     const roh = JSON.stringify(tools);
     if (roh.includes("{{")) werkzeuge = JSON.parse(filtereText(roh)) as T[];
   }
-  return { messages: neu, tools: werkzeuge };
+  return { messages: updated ?? messages, tools: werkzeuge };
 }

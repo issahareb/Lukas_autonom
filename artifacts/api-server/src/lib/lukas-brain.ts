@@ -3,7 +3,7 @@
 import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
 import { agentenRunden } from "../../../../lib/lukas-core/src/agent/runden";
 import { runTeamBatch as runToolBatch } from "./team-batch";
-import { FailedAttempts, validateToolCall } from "./tool-batch";
+import { skippedForCooldown, FailedAttempts, validateToolCall } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
 import { pruefeEndantwort, type WerkzeugAusgang } from "./erfolgsbeleg";
 import { istMisserfolg } from "./werkzeug-ergebnis";
@@ -16,7 +16,7 @@ import { nimmBilder, entwerteAlteBilder } from "./bildablage";
 import { BILD_HINWEIS, werkzeugbildNachricht } from "../../../../lib/lukas-core/src/modell/medien";
 import { merkeErfahrung } from "./lernen";
 import { buildSystemPrompt } from "./system-prompt";
-import { verdichteWerkzeugErgebnisse, ersparnis } from "./ai/verdichten";
+import { ensureResultReader } from "./result-reader";
 import { KontextRegler, kontextSignaleDerRunde } from "@workspace/lukas-core/modell/kontext-stufe";
 import { eskalierteRoute } from "../../../../lib/lukas-core/src/modell/eskalation";
 import { fuehleWerkzeug } from "./emotion-engine";
@@ -189,28 +189,11 @@ export async function runLukasTurn(opts: {
         }));
     // Budget bewusst offen lassen — siehe callOpenAI: bei Reasoning-Modellen
     // teilen sich Denken und Antwort dasselbe max_output_tokens.
-    /*
-     * Alte Werkzeug-Ergebnisse eindampfen, BEVOR der Aufruf rausgeht.
-     *
-     * Ein fetch_url liefert bis zu 15.000 Zeichen. Die haengen danach im
-     * Gespraech und gehen bei jeder weiteren Runde vollstaendig wieder mit —
-     * im nicht gecachten Teil, also zum vollen Preis. Nach fuenf
-     * Recherche-Runden werden 45.000 Zeichen Rohtext in Runde sechs, sieben
-     * und acht erneut bezahlt.
-     *
-     * Das Gespraech selbst bleibt unangetastet: `convo` traegt weiter den
-     * vollen Text, gekuerzt wird nur die Fassung fuer diesen einen Aufruf.
-     * Was gespeichert wird, soll vollstaendig sein.
-     */
-    const canRetrieve = opts.tools === undefined || tools.some(t => t.type === "function" && t.function.name === "lies_ergebnis");
-    const fuerModell = verdichteWerkzeugErgebnisse(convo, canRetrieve, kontext.einstellung);
-    const gespart = ersparnis(convo, fuerModell);
-    if (gespart > 0) {
-      logger.info({ gespart, runde: i }, "Alte Werkzeug-Ergebnisse gekürzt");
-      // Der Kuerzungshinweis nennt lies_ergebnis — dann muss es auch da sein (hinten an: Praefix bleibt stabil).
-      if (opts.tools === undefined && !tools.some((t) => t.type === "function" && t.function.name === "lies_ergebnis")) {
-        tools = mergeDiscoveredTools(tools, await allLukasTools("lies_ergebnis"), blockedTools);
-      }
+    // The shared model client compacts the filtered transcript exactly once.
+    // Duplicate-only savings do not require a tool. Preserve closed scopes.
+    if (opts.tools === undefined) {
+      tools = await ensureResultReader(tools, blockedTools, convo, allLukasTools, kontext.einstellung);
+      opts.signal?.throwIfAborted();
     }
 
     // Optional: schwere Aufgabe -> Premium-Modell (nur mit Freigabe im Dashboard, nie bei festem Profil).
@@ -222,7 +205,7 @@ export async function runLukasTurn(opts: {
       cacheKey: `lukas-${opts.conversationId ?? "ohne"}`,
       route: premium ?? route,
       tools,
-      messages: fuerModell,
+      messages: convo,
       signal: opts.signal,
       kontext: kontext.einstellung,
       ...(fehlrunden >= 2 ? { effort: "high" as const } : {}),
@@ -301,6 +284,7 @@ export async function runLukasTurn(opts: {
         opts.signal?.throwIfAborted();
         if (err instanceof Error && err.name === "AbortError") throw err;
         logger.warn({ err, tool: tc.name }, "Lukas tool failed (brain)");
+        failedAttempts.observeError(tc, err);
         const remainingTools = werkzeugeNachFehler(tools, tc.name, err);
         for (const name of gesperrteWerkzeugNamen(tc.name, err)) blockedTools.add(name);
         tools = remainingTools;
@@ -372,14 +356,15 @@ export async function runLukasTurn(opts: {
     }
     observe(result, toolMessages.map(message => String(message.content ?? "")));
     convo.push(...toolMessages);
-    hinweise.push(...failedAttempts.record(result.toolCalls,
-      toolMessages.map(message => istMisserfolg(String(message.content ?? "")))));
+    const answers = toolMessages.map(message => String(message.content ?? ""));
+    const failures = answers.map(text => istMisserfolg(text));
+    hinweise.push(...failedAttempts.record(result.toolCalls, failures, answers));
     /*
      * Adaptive Denktiefe: scheitert eine ganze Runde zweimal in Folge, denkt
      * das naechste Modell gruendlicher nach, statt denselben Fehler billig zu
      * wiederholen. Ein Erfolg setzt zurueck — die Regel kostet im Normalfall nichts.
      */
-    const rundeGescheitert = toolMessages.length > 0 && toolMessages.every((m) => istMisserfolg(String((m as { content?: unknown }).content ?? "")));
+    const rundeGescheitert = failures.length > 0 && failures.every(Boolean) && !answers.every(skippedForCooldown);
     fehlrunden = rundeGescheitert ? fehlrunden + 1 : 0;
     for (const signal of kontextSignaleDerRunde({ runde: i, werkzeuge: result.toolCalls.map(call => call.name), fensterVoll, fehlrunden })) {
       if (kontext.melde(signal, i)) logger.info({ runde: i, kontextStufe: kontext.einstellung.stufe, signal }, "Kontextfenster vergroessert");
@@ -411,7 +396,7 @@ export async function runLukasTurn(opts: {
       convo.push(werkzeugbildNachricht(bild));
     }
 
-    convo.push(...hinweise);
+    convo.push(...new Map(hinweise.map(h => [h.content, h])).values());
   }
 
   opts.signal?.throwIfAborted();

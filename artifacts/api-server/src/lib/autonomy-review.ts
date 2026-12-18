@@ -85,6 +85,18 @@ export async function submitReview(
  * kein Modell. Gibt null zurueck, wenn das Modell urteilen soll.
  */
 const KEINE_ARBEIT = new Set(["feel", "set_expression", "set_status", "write_diary", "melde_dich_beim_betreiber", "frage_betreiber", "query_memory", "skill_lesen", "lies_ergebnis"]);
+type ReviewStep = { tool: string; ok: boolean };
+const productive = (step: ReviewStep) => step.ok === true && !KEINE_ARBEIT.has(step.tool);
+
+/** Retain recent outcomes and at least one successful work step if present.
+ * Copy only the allowlisted fields, never arguments or customer content. */
+export function addReviewStep(steps: ReviewStep[], step: ReviewStep) {
+  steps.push({ tool: step.tool, ok: step.ok });
+  if (steps.length <= 60) return;
+  const keepFirst = productive(steps[0]) && !steps.slice(1).some(productive);
+  steps.splice(keepFirst ? 1 : 0, 1);
+}
+
 export function vorpruefung(evidence: string): { pass: false; reason: "unsupported"; routine: ("outcome" | "sources")[]; reviewer: string; tokens: number; hinweis: string } | null {
   let schritte: { tool?: unknown; ok?: unknown }[];
   try { schritte = JSON.parse(evidence || "[]"); } catch { return null; }
@@ -143,13 +155,18 @@ export async function processReview() {
         ).rowCount
       )
         throw Error("Review expired");
-      await remember(
-        client.query.bind(client),
-        scope,
-        String(job.episode),
-        kind,
-        verdict,
-      );
+      // Only a measured model review belongs in the learning log, which
+      // requires a positive token count. A zero-cost precheck is recorded
+      // in the episode in this same transaction. Never invent a token.
+      if (!vorab) {
+        await remember(
+          client.query.bind(client),
+          scope,
+          String(job.episode),
+          kind,
+          verdict,
+        );
+      }
       await client.query(
         "UPDATE lukas_episodes SET summary=$2,details=details || $3::jsonb WHERE id=$1",
         [

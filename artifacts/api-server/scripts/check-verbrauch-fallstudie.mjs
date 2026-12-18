@@ -20,6 +20,14 @@ try {
  assert.throws(()=>m.verbrauchsZeitraum({von:'2026-11-12',bis:'2026-11-13',vergleichVon:'2026-11-07',vergleichBis:'2026-11-07'},now));
  assert.equal(m.aufgabenart('Prüfe das Repository und Code'),'coding');assert.equal(m.aufgabenart('SEO für Muster'),'analyse');
  assert.throws(()=>m.pruefeFallstudie({serie:'x',fall:'y'}));
+ const cycle={prompt_tokens_details:{cached_tokens:9},customer_123:100};
+ cycle.output_tokens_details=cycle;
+ assert.deepEqual(m.usageBeleg(cycle),{prompt_tokens_details:{cached_tokens:9}});
+ assert.deepEqual(m.usageBeleg({cacheReadInputTokens:0, customer_account:234, cost:0.00005,
+   cache_creation:{ephemeral_5m_input_tokens:27,project_61:3},total_tokens:12.3,output_tokens:-1,
+   cost_details:{upstream_inference_cost:0.00004,raw:44},trace:{total_tokens:500}}),
+   {cacheReadInputTokens:0,cost:0.00005,cache_creation:{ephemeral_5m_input_tokens:27},
+    cost_details:{upstream_inference_cost:0.00004}});
  assert.deepEqual(m.usageBeleg({input_tokens:100,output_tokens:4,output_tokens_details:{reasoning_tokens:2},secret:'no',prompt:'no'}),{input_tokens:100,output_tokens:4,output_tokens_details:{reasoning_tokens:2}});
  let jobs=[],calls=[],accept=[];
  function sample(id,date,tokens,quelle='chat',kind='coding') {
@@ -41,6 +49,14 @@ try {
  accept.push({id:'latest',rootId:'new0',ergebnis:'fehlgeschlagen',beleg:'assertion failed',pruefer:'tester',erstelltAt:now});assert.equal(compare().find(r=>r.kanal==='chat').bewertung,'schlechter');
  jobs.find(j=>j.id==='new0').beendetAt=new Date('2026-11-14T10:00:00Z');assert.equal(compare().find(r=>r.kanal==='chat').bewertung,'nicht_belastbar');
  assert.equal(m.aufrufGemessen({...calls[0],provider:'anthropic',cacheSchreiben:null}),false);assert.equal(m.aufrufGemessen(calls[0]),true);
+ const complete={...calls[0],rootId:'root-a',eingabe:20,ausgabe:5,cacheLesen:2,cacheSchreiben:null};
+ const zero={...complete,rootId:'root-b',eingabe:0,ausgabe:0,cacheLesen:0};
+ const partial=[{...complete,ausgabe:null},{...complete,cacheLesen:null},{...complete,provider:'local'}, {...complete,cacheSchreiben:-1}, {...complete,ausgabe:1.2}];
+ const groups=m.byRoot([complete,zero,...partial]);
+ assert.deepEqual(groups.get('root-a'),[complete,...partial]);
+ assert.deepEqual(m.measuredUsage(groups.get('root-a')),{gesamt:27,ohneMesswert:5});
+ assert.deepEqual(m.measuredUsage(groups.get('root-b')),{gesamt:0,ohneMesswert:0});
+ assert.deepEqual(m.measuredUsage(partial),{gesamt:0,ohneMesswert:5});
  assert.equal(m.belegHash({a:1,b:{c:2,d:3}}),m.belegHash({b:{d:3,c:2},a:1}));
  assert.notEqual(m.belegHash({rows:calls}),m.belegHash({rows:calls.slice(1)}));
  // The connector-readable view must survive JSONB date serialization, identify

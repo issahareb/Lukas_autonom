@@ -21,16 +21,44 @@ export function pruefeFallstudie(value: unknown): Fallstudie | undefined {
       typeof v.abnahme !== 'string' || !v.abnahme.trim() || v.abnahme.length > 2000) throw new RangeError('Fallstudie benötigt serie, fall und ein Abnahmekriterium.');
   return { serie: v.serie as string, fall: v.fall as string, abnahme: v.abnahme.trim() };
 }
-/** Provider usage only: never persist arbitrary response text, keys or prompts. */
+// Accept numeric usage counters only. A provider can return arbitrary keys
+// (including identifiers) even when all of the values happen to be numbers.
+const counters = new Set([
+  'input_tokens', 'output_tokens', 'prompt_tokens', 'completion_tokens', 'total_tokens',
+  'inputTokens', 'outputTokens', 'totalTokens', 'inputTokenCount', 'outputTokenCount',
+  'cache_read_input_tokens', 'cache_creation_input_tokens', 'cache_write_input_tokens',
+  'cacheReadInputTokens', 'cacheWriteInputTokens', 'cacheReadInputTokenCount', 'cacheWriteInputTokenCount',
+  'cached_tokens', 'cache_creation_tokens', 'cache_write_tokens', 'reasoning_tokens',
+  'ephemeral_1h_input_tokens', 'ephemeral_5m_input_tokens', 'audio_tokens', 'text_tokens', 'image_tokens',
+  'accepted_prediction_tokens', 'rejected_prediction_tokens', 'web_search_requests', 'web_fetch_requests',
+  'audio_prompt_tokens', 'audio_completion_tokens', 'reasoningTokens', 'video_tokens', 'num_media_prompt_tokens',
+]);
+const amounts = new Set([
+  'cost', 'cost_usd', 'upstream_inference_cost', 'upstream_inference_prompt_cost',
+  'upstream_inference_completions_cost',
+]);
+const detailGroups = new Set([
+  'prompt_tokens_details', 'completion_tokens_details', 'input_tokens_details', 'output_tokens_details',
+  'cost_details', 'cache_creation', 'server_tool_use',
+]);
+
+/** Only retain the supported top-level fields and one layer of provider details. */
 export function usageBeleg(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const out: Record<string, unknown> = {};
-  for (const [k,v] of Object.entries(value)) {
-    if (!/^[a-zA-Z0-9_]{1,80}$/.test(k)) continue;
-    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out[k] = v;
-    else if (v && typeof v === 'object' && !Array.isArray(v)) out[k] = usageBeleg(v);
+  function pick(input: unknown, nested: boolean): Record<string, unknown> | undefined {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
+    const out: Record<string, unknown> = {};
+    for (const [key, count] of Object.entries(input)) {
+      if (!nested && detailGroups.has(key)) {
+        const group = pick(count, true);
+        if (group && Object.keys(group).length) out[key] = group;
+      } else if (typeof count === 'number' && Number.isFinite(count) && count >= 0 &&
+          ((counters.has(key) && Number.isSafeInteger(count)) || amounts.has(key))) {
+        out[key] = count;
+      }
+    }
+    return out;
   }
-  return out;
+  return pick(value, false);
 }
 export const METHODIK = {
   version: MESSVERSION,

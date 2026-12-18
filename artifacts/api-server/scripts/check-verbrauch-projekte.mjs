@@ -46,6 +46,7 @@ export * from '@workspace/db';
     { model: "gpt-live-1", quelle: "telefon", sekunden: null, beendet: false, gestartetAt: jetzt },
   ];
   const r = m.fasseVerbrauchZusammen(costs, live, 14, jetzt);
+  assert.match(m.formatiereVerbrauch(r), /Cache-Lesen 30 \(38 % der Eingabe\)/, "reads divided by fresh + reads + writes");
   assert.equal(r.tageswerte.length, 14);
   const yesterday = r.tageswerte.at(-2), today = r.tageswerte.at(-1);
   assert.equal(yesterday.gesamt, 1_600_100, "each cache class counted once");

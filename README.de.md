@@ -29,16 +29,11 @@ Unterschied kann Zufall sein.
 
 Entwickelt von **Issa Hareb** ([issahareb.me](https://issahareb.me)). Jede Installation beginnt frisch: keine Erinnerungen, keine Firma, keine fremde Telefonnummer. Beim ersten Start fragt ein Einrichtungsassistent, wer ihn betreibt.
 
-> **Sprache.** Lukas antwortet in der Sprache, in der man ihm schreibt — im
-> Betreiber-Chat, im Website-Chat und am Telefon. Code, Prompts und
-> Dashboard-Beschriftungen sind deutsch, weil er in Deutschland für deutsche
-> Betriebe entstanden ist. Eine komplette Umbenennung würde auch
-> Datenbanktabellen, API-Routen und gespeicherte Datensätze umbenennen und
-> wird bewusst nicht in einem Rutsch gemacht; stattdessen ordnet
-> **[docs/GLOSSARY.md](docs/GLOSSARY.md)** jedem deutschen Begriff (Tabellen,
-> Routen, Funktionsverben, Prüfungen) den englischen zu. Neue Module dürfen
-> englisch geschrieben werden.
-
+> **Sprachen.** Das Dashboard unterstützt Deutsch, Englisch und automatische
+> Sprachwahl. Einige Bereiche, Prompts und Kommentare sind weiterhin deutsch.
+> Der [Betriebs- und Prüfguide](docs/engineering/OFFLINE-REVIEW.de.md) und das
+> [englische Glossar](docs/GLOSSARY.md) erklären die Einstiegspunkte. Bestehende
+> API-Pfade, Werkzeugnamen und gespeicherte Schlüssel bleiben erhalten.
 
 ## Lizenz
 
@@ -174,7 +169,7 @@ Stand heute:
 | | Stand in `main` |
 |---|---|
 | Mandanten | eine Organisation pro Installation (eine Instanz pro Kunde) |
-| Konten | höchstens 11 aktive Konten |
+| Konten | Die Anlage prüft eine Grenze von 11 gezählten Konten je Installation. Aktive, noch ungenutzte 48-Stunden-Zugänge zählen mit. |
 | Anmeldung | persönliche Zugangsschlüssel (Testschlüssel für 48 Stunden oder 14 Tage) oder Microsoft Entra ID (OIDC mit PKCE); kein SAML, kein Gruppenabgleich |
 | Rollen | Geschäftsführung: alles · Admin: legt Mitarbeiterkonten an und bearbeitet sie, nur mit Agenten, die er selbst hat · Mitarbeiter: die freigegebenen Agenten |
 | Anschlüsse | Datenquellen nur lesend (IMAP, ClickUp, Fathom, Markdown/Obsidian); in Enterprise ClickUp-Aufgaben anlegen nach Freigabe durch die Person; Slack und Teams als Chat-Kanäle |
@@ -219,6 +214,12 @@ Nötig ist nur `DATABASE_URL` (setzt Compose). Fehlen `LUKAS_API_TOKEN` oder
 wird nichts erzeugt: ein Tresorschlüssel in einem Wegwerf-Container nähme beim
 nächsten Deploy jeden gespeicherten KI-Schlüssel mit.
 
+Compose bindet das benannte Volume `lukas-daten` unter `/daten` ein. Bei
+`docker run` das vorhandene Datenvolume mit `-v lukas-daten:/daten` einbinden
+(den tatsächlichen Namen einsetzen). Bei Updates dasselbe Volume weiterverwenden.
+Das Image wählt `/daten` nur bei einem vorhandenen Mount automatisch aus. Ohne
+persistenten Speicher beide Geheimnisse über die Plattform setzen.
+
 **Aus dem Quellcode:**
 
 ```bash
@@ -253,7 +254,7 @@ Start, Sperre, API-Zugriff und Neustart mit temporären Daten. Port 5000 muss fr
 
 ```bash
 npm run typecheck         # tsc über alle Pakete, die check-*.mjs, Bench-Prüfungen und die Frontend-Tests
-npm run test -w @workspace/lukas-ui   # nur die Frontend-Tests (162 in 27 Dateien)
+npm run test -w @workspace/lukas-ui   # nur die Dashboard-Tests
 npm run bench:vertrieb -w @workspace/api-server        # Vertriebs-Eval offline (Playbook deckt alle Szenarien)
 npm run bench:vertrieb:live -w @workspace/api-server   # echte Verkaufsgespräche + Richter, braucht einen Modellschlüssel
 npm run bench:swe:smoke -w @workspace/api-server       # SWE-Coding-Agent Ende zu Ende, geskriptetes Modell + echter Container
@@ -288,7 +289,8 @@ Umgebung (z. B. `OPENAI_API_KEY`) ist optional. Ohne den Token bleibt die privat
 | `LUKAS_SUPERVISION` | unabhängige Prüfung autonomer Ergebnisse durch ein anderes Modell |
 | `LUKAS_REVIEW_MODELS` | erlaubte Prüfmodelle, Komma-Liste `anbieter:modell` |
 | `LUKAS_GOAL_EVENTS_ONLY` | erlaubt trotz Pause genau den ereignisgesteuerten Ziel-Lauf (nur mit Supervision). Scheitert die Startprüfung der Prüfmodelle, bleibt nur die selbst gestartete Arbeit aus; Chat und Telefon laufen weiter |
-| `LUKAS_TAGESBUDGET_WARNUNG` / `_STOPP` | Token-Tagesgrenzen; Stopp 0 heißt aus |
+| `LUKAS_TAGESBUDGET_WARNUNG` / `LUKAS_TAGESBUDGET_STOPP` | UTC-Tagesgrenzen in Tokens für automatische Starts. 0 deaktiviert den Stopp. Ausdrückliche Betreiberanfragen bleiben möglich. |
+| `LUKAS_LOCAL_BILLABLE` | `true` zählt auch die lokale Route, etwa bei einem kostenpflichtigen Proxy. |
 | `LUKAS_STABILE_WERKZEUGE_MAX` | Obergrenze des cache-stabilen Werkzeugsatzes pro Unterhaltung (Standard 24) |
 | `LUKAS_ALARM_EMAIL` | feste Adresse für Alarm-Mails bei dringenden Meldungen; leer = keine |
 | `LUKAS_TAGESBERICHT_EMAIL`, `LUKAS_TAGESBERICHT_STUNDE`, `LUKAS_TAGESBERICHT` | Tagesbericht zusätzlich per Mail an diese feste Adresse; Stunde in deutscher Zeit (Standard 7); `aus` schaltet ihn ab |
@@ -304,21 +306,20 @@ hinweg, bis er aufgehoben wird.
 
 ## Wie hier geprüft wird
 
-97 Skripte unter `artifacts/api-server/scripts/check-*.mjs` und 12 Bench-Läufe
-unter `bench/`. Sie bündeln das echte Modul mit esbuild, ersetzen nur
-Datenbank, Netz und Modellanbieter durch Attrappen — und prüfen nicht, dass
-Code *existiert*, sondern dass er **wirkt**. Dazu kommen ein Layout-Check des
-Dashboards im echten Browser auf fünf Breiten und Browser-Abläufe in CI.
-
-**Gemessen, nicht geschätzt** (beides sind Untergrenzen in CI, ein Rückgang macht sie rot):
+Der [Leitfaden für die lokale Prüfung](docs/engineering/OFFLINE-REVIEW.de.md)
+trennt Tests mit Attrappen, Prüfungen in einer eingebetteten Datenbank und
+Nachweise, für die eine unabhängige Umgebung nötig ist. Die Dashboard- und
+API-Werte wurden am 18. Dezember 2026 in dieser Arbeitskopie geprüft.
+Die Server-Abdeckung und die Gedächtniswerte sind ältere interne Messungen.
+Ein simuliertes Jahr liefert keinen Nachweis für ein Jahr Dauerbetrieb.
 
 | Was | Ergebnis | Wie |
 |---|---|---|
 | Testabdeckung Server | 71,4 % Zeilen, 79,0 % Funktionen; 42 von 203 Dateien noch ohne Prüfung | `npm run abdeckung -w @workspace/api-server`: die ganze Prüfkette unter V8-Abdeckung, über Sourcemaps auf `src/` zurückgerechnet; unberührte Dateien zählen mit 0 % |
-| Testabdeckung Dashboard | 54,0 % Zeilen (195 Tests) | `npm run test:abdeckung -w @workspace/lukas-ui` |
+| Testabdeckung Dashboard | 59,22 % Zeilen (3.027 von 5.111), 259 Tests in 39 Dateien | `npm run test:abdeckung -w @workspace/lukas-ui` |
 | Gedächtnisabruf | Trefferquote@5 100 %, MRR 0,96, 0 veraltete Fakten, enthält sich bei 4 von 4 Fragen ohne Wissen | `bench/gedaechtnis-eval-sql.mjs` gegen echtes Postgres, ohne Embeddings (Untergrenze); vor der Grundform-Verbesserung: 72 %, MRR 0,64, 1 von 4 |
 | Langzeitgedächtnis (simuliertes Jahr) | 2.958 Notizen über 365 Tage: 11 von 12 Fakten von vor 10–12 Monaten unter den ersten 5, 6 von 6 versionierte Änderungen ohne eine veraltete Version, neuere Version oben bei 5 von 6 unmarkierten Änderungen, 10 von 12 Notizen bei Fragen, die drei davon brauchen, Suche p95 unter 50 ms. Was fehlt, sind Synonyme („allergisch“ gegen „keine Nüsse“), dafür braucht es Embeddings | `bench/gedaechtnis-langzeit-sql.mjs` gegen echtes Postgres, deterministisch, ohne Embeddings (Untergrenze); vor der Gewichtung seltener Wörter: 10 von 12 und 8 von 12 |
-| API-Doku | 114 Operationen, 0 undokumentierte Routen | `scripts/check-openapi.mjs`, Ratsche auf 0 |
+| API-Doku | 141 Operationen, keine erkannte Route ohne Eintrag | `cd artifacts/api-server && node scripts/check-openapi.mjs` |
 
 Der Gedächtnis-Satz ist klein (23 Erinnerungen, 18 Fragen plus 10 nach dem
 Abstimmen geschriebene, zurückgehaltene). Die zurückgehaltenen Fragen schaffte
@@ -460,18 +461,13 @@ eines mit bekannten Lücken.
   einen echten Browser und den ganzen Token-Weg gegen einen echten HTTP-Server.
   Was fehlt: dass ein `docker exec` auf dem Droplet wirklich so antwortet, wie
   die Attrappe behauptet.
-- **Die OpenAPI-Spezifikation deckt jede Route ab und driftet nicht.**
-  `lib/api-spec/openapi.yaml` beschreibt alle 114 Operationen (Webhooks
-  eingeschlossen, aber nicht im erzeugten Client). `scripts/check-openapi.mjs`
-  erzwingt in CI, dass die Spec keine Route verspricht, die der Server nicht
-  hat, und dass keine Route undokumentiert bleibt. `npm run codegen` läuft sauber durch,
-  und die CI schlägt fehl, sobald erzeugter Client oder Zod-Schemas von der
-  Spec abweichen. Mehrere Dashboard-Seiten rufen weiter mit `fetch` direkt auf
-  statt über den erzeugten Client.
-- **Das Dashboard ist an den kritischen Stellen geprüft, nicht überall.** 166
-  Tests decken Freigaben, Not-Stopp, Meldungen, Kennzahlen, Startseite, Zugänge, Chat,
-  Gehirn, Telefon und Telefonanfragen ab. Studio und Gedächtnis haben keine
-  Tests.
+- **API-Verträge.** Der [statische Abgleich](artifacts/api-server/scripts/check-openapi.mjs)
+  vergleicht Methoden und Pfade mit [OpenAPI](lib/api-spec/openapi.yaml).
+  Er prüft die erkannten Routen. Berechtigungen, Nutzdaten und die Antwort
+  eines laufenden Dienstes brauchen eigene Tests.
+- **Dashboard.** Die Tests prüfen unter anderem Freigaben, Not-Stopp,
+  Antwortentwürfe und Verbrauchsdaten. Die Zeilenabdeckung ist lückenhaft.
+  Eine unabhängige Prüfung und ein Langzeitnachweis stehen aus.
 - **Erledigt wird erst seit Kurzem gezählt.** Daumen hoch/runter im Chat
   bucht jetzt eine Abnahme des zugehörigen Auftrags; damit lassen sich Tokens
   pro *erfolgreich erledigter* Aufgabe messen. Autonome Läufe und Telefon

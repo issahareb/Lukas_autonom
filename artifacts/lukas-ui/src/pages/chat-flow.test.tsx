@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { StrictMode } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearHandoff, queueChat, readHandoff } from '@/lib/chat-draft';
@@ -153,6 +153,7 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     await user.click(screen.getByRole('button',{name:'Senden'}));
     const p=(o:unknown)=>schreibe(`data: ${JSON.stringify(o)}\n\n`);
     await waitFor(()=>expect(vi.mocked(fetch).mock.calls.some(([u])=>String(u).endsWith('/messages'))).toBe(true));
+    expect(screen.getByRole('button',{name:'Antwort stoppen'})).toBeInTheDocument();
     p({savedMessageId:9});
     expect(await screen.findByRole('button',{name:/Denkt nach/})).toHaveAttribute('aria-expanded','false');
     p({denken:'Ich prüfe mein Selbstbild.'});
@@ -174,7 +175,10 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     expect(screen.queryByText('Auf GPT')).not.toBeInTheDocument();
     p({content:'Ich laufe auf openai:gpt-6.3-terra.'});
     expect(await screen.findByText('Ich laufe auf openai:gpt-6.3-terra.')).toBeInTheDocument();
-    p({done:true});schliesse();
+    // Wait for the final frame and post-stream state updates before cleanup.
+    await act(async () => { p({done:true}); schliesse(); });
+    expect(screen.queryByRole('button',{name:'Antwort stoppen'})).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox',{name:'Nachricht an Lukas'})).toBeEnabled();
   });
   it('zeigt gespeicherte Arbeit eingeklappt: Dauer, Schrittzahl, Zeitleiste in Reihenfolge',async()=>{
     sessionStorage.setItem('lukas_active_chat','51');

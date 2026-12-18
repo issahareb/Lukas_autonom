@@ -1,6 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { workReferences, hasWorkReference } from "@workspace/lukas-core/agent/work-references";
+import { auftragsSpeicher } from "./ai/ergebnis-ablage";
+
+// A just-inserted user request is not an independent source. Match both
+// representations written by the chat, without deleting their history.
+const currentInput = auftragsSpeicher(() => ({ id: 0, copy: "" }));
+export function markCurrentInput(id: number, speaker: string, text: string) {
+  const local = currentInput();
+  if (!local) return;
+  local.id = id;
+  local.copy = (speaker + ": " + text.trim()).slice(0, 4000);
+}
+export function isCurrentInput(id: number): boolean {
+  return currentInput()?.id === id;
+}
+export function isCurrentCopy(category: string, content: string): boolean {
+  return category === "conversation" && currentInput()?.copy === content;
+}
+
 // Keep entity constraints separate from semantic ranking. The suffix of a
 // reference and the spelling of a surname can identify a different customer.
 // This narrows a retrieval result, and does not replace access checks.
@@ -15,27 +34,29 @@ export function identityConstraint(question: string) {
   const q = question.normalize("NFC").replaceAll("'", "’");
   // A hyphenated product name without digits or an ordinary date is not a
   // record number. Match whole tokens, including prefixes and suffixes.
+  const work = workReferences(q);
   const refs = new Set(
-    tokens(q).filter((t) =>
+    tokens(q).filter((t) => !/^(?:pr|issue)-\d+$/i.test(t) &&
       /^[a-z]{2,12}[-_]\d{3,}(?:[-_][a-z0-9]+)*$/u.test(t),
     ),
   );
   const people: string[] = [];
   for (const match of q.matchAll(
-    /(?:^|[^\p{L}\p{N}])(?:[Hh]errn?|[Ff]rau)\s+(?:(?:Dr|Prof)\.\s+)*(\p{Lu}[\p{L}’-]{1,})(?=$|[^\p{L}’-])/gu,
+    /(?:^|[^\p{L}\p{N}])(?:[Hh]errn?|[Ff]rau|(?:Mr|Mrs|Ms)\.?)\s+(?:(?:Dr|Prof)\.\s+)*(\p{Lu}[\p{L}’-]{1,})(?=$|[^\p{L}’-])/gu,
   )) {
     // Multiple capitalised words can denote a full name. Avoid interpreting
     // a first name as a unique surname in a more complicated query.
     const rest = q.slice(match.index! + match[0].length);
     if (!/^\s+\p{Lu}/u.test(rest))
-      people.push(match[1]!.toLocaleLowerCase("de"));
+      people.push(match[1]!.toLocaleLowerCase("de").replace(/’s$/u, ""));
   }
-  if (!refs.size && !people.length) return () => true;
+  if (!refs.size && !people.length && !work.length) return () => true;
   return (text: string) => {
     const seen = new Set(tokens(text));
     return (
+      hasWorkReference(work, text) &&
       (!refs.size || [...refs].some((key) => seen.has(key))) &&
-      (!people.length || people.some((name) => seen.has(name)))
+      (!people.length || people.some((name) => seen.has(name) || seen.has(name + "’s")))
     );
   };
 }

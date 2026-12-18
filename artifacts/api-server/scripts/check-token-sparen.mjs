@@ -26,7 +26,7 @@ writeFileSync(eintrag, `
 export * from "${src("lese-cache.ts")}";
 export * from "${src("ai/ergebnis-ablage.ts")}";
 export { verdichteWerkzeugErgebnisse } from "${src("ai/verdichten.ts")}";
-export { vorpruefung } from "${src("autonomy-review.ts")}";
+export { vorpruefung, addReviewStep } from "${src("autonomy-review.ts")}";
 export { reasoningEffort } from "${src("ai/model-client.ts")}";
 `);
 const out = join(dir, "t.mjs");
@@ -34,6 +34,8 @@ await build({
   entryPoints: [eintrag], bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "silent",
   packages: "external",
   plugins: [{ name: "a", setup(b) {
+    b.onResolve({ filter: /^@workspace\/lukas-core\/agent\/aktionsbuch$/ },
+      () => ({ path: join(process.cwd(), "../../lib/lukas-core/src/agent/aktionsbuch.ts") }));
     b.onResolve({ filter: /^@workspace\/|(^|\/)logger$/ }, () => ({ path: attrappe }));
   } }],
 });
@@ -145,8 +147,16 @@ pruefe("kein globaler Lese-Cache", m.leseCacheStand().eintraege === 0);
   pruefe("alle Arbeitsschritte gescheitert: abgelehnt mit Anzahl", alleKaputt?.pass === false && /alle 2 Arbeitsschritte/.test(alleKaputt.hinweis));
   pruefe("ein erfolgreicher Arbeitsschritt: das Modell urteilt", m.vorpruefung(JSON.stringify([{ tool: "feel", ok: true }, { tool: "github_read_path", ok: true }])) === null);
   pruefe("kaputter Beleg: das Modell urteilt (keine falsche Ablehnung)", m.vorpruefung("{kaputt") === null);
+  const steps = [];
+  for (let i=0;i<60;i++) m.addReviewStep(steps,{tool:"feel",ok:true});
+  m.addReviewStep(steps,{tool:"read_file",ok:true,arguments:"private fixture",result:"private text"});
+  pruefe("late completed work survives the evidence limit",steps.length===60 && m.vorpruefung(JSON.stringify(steps))===null);
+  for (let i=0;i<65;i++) m.addReviewStep(steps,{tool:"write_file",ok:false});
+  pruefe("later failures cannot erase the only successful work step",steps.length===60 && steps[0].tool==="read_file" && steps.at(-1).ok===false && !JSON.stringify(steps).includes("private"));
+  m.addReviewStep(steps,{tool:"write_file",ok:true});
+  pruefe("newest successful work can replace an old one",steps.length===60 && steps.at(-1).ok && steps.every(x=>x.tool==="write_file"));
   const g = m.vorpruefung("[]");
-  pruefe("Urteil passt ins Prüfprotokoll", g.reason === "unsupported" && g.tokens === 0 && g.routine.length >= 2);
+  pruefe("Ablehnung ohne Modell hat null Tokens", g.reason === "unsupported" && g.tokens === 0 && g.routine.length >= 2);
 }
 
 // ── Adaptive Denktiefe ───────────────────────────────────────────────────

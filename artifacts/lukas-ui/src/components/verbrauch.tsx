@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { useSprache } from "@/lib/i18n";
 import VerbrauchFallstudie from "./verbrauch-fallstudie";
 import { useCallback, useEffect, useState } from "react";
 
@@ -16,10 +17,20 @@ type Bericht = {
 };
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const headers = () => ({ Authorization: `Bearer ${localStorage.getItem("lukas_token") ?? ""}` });
-const zahl = (n: number) => n.toLocaleString("de-DE", { maximumFractionDigits: 2 });
 const statusText: Record<string, string> = {laeuft:"Noch kein Abschluss erfasst", antwort:"Antwort erstellt", blockiert:"Zugangsblockade", fehler:"Fehler", abgebrochen:"Abgebrochen"};
 const quellen: Record<string, string> = { unteragent: "Unteragent", chat: "Chat", autonomie: "Autonome Arbeit", reflexion: "Reflexion", moltbook: "Moltbook", studio: "Studio", ausgabe: "Antwortpolitur", telefon: "Telefonie", sprache: "Sprachchat", portfolio: "Portfolio", sonstige: "Sonstige", unzugeordnet: "Ältere Daten ohne Zuordnung" };
 export default function Verbrauch() {
+  const { t, locale } = useSprache();
+  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+  const zahl = (n: number) => number.format(n);
+  const tokens = (n: number) => n === 1 ? t("1 Token") : t("{count} Tokens", { count: zahl(n) });
+  const source = (key: string) => Object.prototype.hasOwnProperty.call(quellen, key) ? t(quellen[key]) : key;
+  const status = (key: string) => Object.prototype.hasOwnProperty.call(statusText, key) ? t(statusText[key]) : key;
+  const dates = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+  const stamp = (value: string) => {
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? dates.format(date) + " UTC" : t("unbekannt");
+  };
   const [daten, setDaten] = useState<Bericht | null>(null);
   const [fehler, setFehler] = useState("");
   const [betrag, setBetrag] = useState("");
@@ -48,68 +59,72 @@ export default function Verbrauch() {
     } catch { setMeldung("Speichern fehlgeschlagen. Der bisherige Stand bleibt erhalten."); }
     finally { setSpeichert(false); }
   };
-  const gesamt = daten?.tageswerte.reduce((s, t) => s + t.gesamt, 0) ?? 0;
-  return <section className="space-y-4" aria-label="Verbrauch und OpenAI-Guthaben">
-    <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">Verbrauch im Detail</h2><button onClick={laden} className="rounded-full border px-4 py-2 text-sm">Aktualisieren</button></div>
+  const reported = daten?.tageswerte.filter(day => day.erfasst) ?? [];
+  const gesamt = reported.reduce((sum, day) => sum + day.gesamt, 0);
+  return <section className="space-y-4" aria-label={t("Verbrauch und OpenAI-Guthaben")}>
+    <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">{t("Verbrauch im Detail")}</h2><button onClick={laden} className="rounded-full border px-4 py-2 text-sm">{t("Aktualisieren")}</button></div>
     <VerbrauchFallstudie />
-    {fehler && <p role="alert" className="text-sm text-[color:var(--warn)]">{fehler}</p>}
-    {!daten && !fehler && <p role="status">Verbrauch wird geladen …</p>}
+    {fehler && <p role="alert" className="text-sm text-[color:var(--warn)]">{t(fehler)}</p>}
+    {!daten && !fehler && <p role="status">{t("Verbrauch wird geladen …")}</p>}
     {daten && <>
       <div className="card-soft rounded-3xl p-5 space-y-2">
-        <p className="text-sm text-muted-foreground">Erfasste Modell-Tokens · 14 UTC-Tage</p>
-        <p className="text-3xl font-semibold tabular-nums">{zahl(gesamt)}</p>
-        <p className="text-xs text-muted-foreground">Eingabe + Cache-Lesen + Cache-Schreiben + Ausgabe, jeweils einmal. Kein vollständiger Rechnungsabgleich. Stand: {new Date(daten.stand).toLocaleString("de-DE")}</p>
+        <p className="text-sm text-muted-foreground">{daten.tageswerte.length === 1 ? t("Erfasste Modell-Tokens · 1 UTC-Tag") : t("Erfasste Modell-Tokens · {days} UTC-Tage", {days:zahl(daten.tageswerte.length)})}</p>
+        <p className="text-3xl font-semibold tabular-nums">{reported.length ? zahl(gesamt) : t("Keine Messdaten für diesen Zeitraum.")}</p>
+        <p className="text-xs text-muted-foreground">{t("Eingabe + Cache-Lesen + Cache-Schreiben + Ausgabe, jeweils einmal. Kein vollständiger Rechnungsabgleich.")} {t("Stand")} {stamp(daten.stand)}</p>
       </div>
-      <div className="card-soft rounded-3xl p-5 space-y-3"><h3 className="font-medium">OpenAI-Guthaben</h3>
-        <p className="text-2xl font-semibold">{daten.guthaben ? new Intl.NumberFormat("de-DE", {style:"currency",currency:"USD"}).format(daten.guthaben.usd) : "Noch kein bestätigter Stand"}</p>
-        {daten.guthaben && <p className="text-xs text-muted-foreground">{daten.guthaben.organisation} · Manuell bestätigt am {new Date(daten.guthaben.bestaetigtAt).toLocaleString("de-DE")}</p>}
-        <p className="text-sm text-muted-foreground">Gespeicherter Guthabenstand, keine Live-Abfrage. Nutzung, Aufladungen und abgelaufene Credits seit diesem Zeitpunkt sind nicht verrechnet.</p>
-        <a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noreferrer" className="inline-block text-sm underline">Aktuelles Guthaben bei OpenAI ansehen</a>
-        <details><summary className="cursor-pointer text-sm">Guthabenstand übernehmen</summary><form onSubmit={speichern} className="mt-3 flex flex-col gap-3">
-          <label className="text-sm">OpenAI-Organisation<input aria-label="OpenAI-Organisation" value={organisation} onChange={e=>setOrganisation(e.target.value)} maxLength={120} required className="mt-1 block w-full rounded-xl border bg-background p-3" /></label>
-          <label className="text-sm">Guthaben in USD<input aria-label="Guthaben in USD" inputMode="decimal" value={betrag} onChange={e=>setBetrag(e.target.value)} required className="mt-1 block w-full rounded-xl border bg-background p-3" /></label>
-          <button disabled={speichert} className="rounded-full bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">{speichert ? "Speichert …" : "Als aktuellen Stand speichern"}</button>
-        </form></details>{meldung && <p role="status" className="text-sm">{meldung}</p>}
+      <div className="card-soft rounded-3xl p-5 space-y-3"><h3 className="font-medium">{t("OpenAI-Guthaben")}</h3>
+        <p className="text-2xl font-semibold">{daten.guthaben ? new Intl.NumberFormat(locale, {style:"currency",currency:"USD"}).format(daten.guthaben.usd) : t("Noch kein bestätigter Stand")}</p>
+        {daten.guthaben && <p className="text-xs text-muted-foreground">{daten.guthaben.organisation} · {t("Manuell bestätigt am")} {stamp(daten.guthaben.bestaetigtAt)}</p>}
+        <p className="text-sm text-muted-foreground">{t("Gespeicherter Guthabenstand, keine Live-Abfrage. Nutzung, Aufladungen und abgelaufene Credits seit diesem Zeitpunkt sind nicht verrechnet.")}</p>
+        <a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noreferrer" className="inline-block text-sm underline">{t("Aktuelles Guthaben bei OpenAI ansehen")}</a>
+        <details><summary className="cursor-pointer text-sm">{t("Guthabenstand übernehmen")}</summary><form onSubmit={speichern} className="mt-3 flex flex-col gap-3">
+          <label className="text-sm">{t("OpenAI-Organisation")}<input aria-label={t("OpenAI-Organisation")} value={organisation} onChange={e=>setOrganisation(e.target.value)} maxLength={120} required className="mt-1 block w-full rounded-xl border bg-background p-3" /></label>
+          <label className="text-sm">{t("Guthaben in USD")}<input aria-label={t("Guthaben in USD")} inputMode="decimal" value={betrag} onChange={e=>setBetrag(e.target.value)} required className="mt-1 block w-full rounded-xl border bg-background p-3" /></label>
+          <button disabled={speichert} className="rounded-full bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">{speichert ? t("Speichert …") : t("Als aktuellen Stand speichern")}</button>
+        </form></details>{meldung && <p role="status" className="text-sm">{t(meldung)}</p>}
       </div>
-      <details className="card-soft rounded-3xl p-5"><summary className="cursor-pointer font-medium">Verbrauch nach Tag</summary>
+      <details className="card-soft rounded-3xl p-5"><summary className="cursor-pointer font-medium">{t("Verbrauch nach Tag")}</summary>
       <div className="grid gap-2 sm:grid-cols-2">
-        {[...daten.tageswerte].reverse().map(t => <details key={t.tag} className="card-soft rounded-2xl p-4">
-          <summary className="cursor-pointer text-sm"><span>{t.tag}</span><strong className="ml-3 tabular-nums">{t.erfasst ? `${zahl(t.gesamt)} Tokens` : "Keine Tokenmessung"}</strong></summary>
+        {[...daten.tageswerte].reverse().map(day => <details key={day.tag} className="card-soft rounded-2xl p-4">
+          <summary className="cursor-pointer text-sm"><span>{day.tag}</span><strong className="ml-3 tabular-nums">{day.erfasst ? tokens(day.gesamt) : t("Keine Tokenmessung")}</strong></summary>
           <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
-            <dt>Modellaufrufe</dt><dd>{zahl(t.aufrufe)}</dd>
-            <dt>Frische Eingabe</dt><dd>{t.erfasst ? zahl(t.eingabe) : "–"}</dd>
-            <dt>Ausgabe inkl. Denken</dt><dd>{t.erfasst ? zahl(t.ausgabe) : "–"}</dd>
-            <dt>Cache gelesen</dt><dd>{t.erfasst ? zahl(t.cacheLesen) : "–"}</dd>
-            <dt>Cache geschrieben · gemeldeter Anteil</dt><dd>{t.erfasst ? zahl(t.cacheSchreiben) : "–"}</dd>
-            <dt>Live-Minuten gemeldet</dt><dd>{t.liveSitzungen ? zahl(t.liveSekunden / 60) : "–"}</dd>
+            <dt>{t("Modellaufrufe")}</dt><dd>{zahl(day.aufrufe)}</dd>
+            <dt>{t("Frische Eingabe")}</dt><dd>{day.erfasst ? zahl(day.eingabe) : "–"}</dd>
+            <dt>{t("Ausgabe inkl. Denken")}</dt><dd>{day.erfasst ? zahl(day.ausgabe) : "–"}</dd>
+            <dt>{t("Cache gelesen")}</dt><dd>{day.erfasst ? zahl(day.cacheLesen) : "–"}</dd>
+            <dt>{t("Cache geschrieben · gemeldeter Anteil")}</dt><dd>{day.erfasst ? zahl(day.cacheSchreiben) : "–"}</dd>
+            <dt>{t("Live-Minuten gemeldet")}</dt><dd>{day.liveSitzungen > day.liveOhneMesswert ? zahl(day.liveSekunden / 60) : "–"}</dd>
           </dl>
-          {!t.erfasst && <p className="mt-2 text-xs text-muted-foreground">Ohne Messdaten ist kein Nullverbrauch belegt.</p>}
-          {(t.liveOhneMesswert > 0 || t.liveOffen > 0) && <p className="mt-2 text-xs text-[color:var(--warn)]">Live: {t.liveOhneMesswert} ohne Messwert, {t.liveOffen} ohne bestätigtes Ende. Werte können unvollständig sein.</p>}
+          {!day.erfasst && <p className="mt-2 text-xs text-muted-foreground">{t("Ohne Messdaten ist kein Nullverbrauch belegt.")}</p>}
+          {(day.liveOhneMesswert > 0 || day.liveOffen > 0) && <p className="mt-2 text-xs text-[color:var(--warn)]">{t("Live-Sitzungen ohne Messwert {missing} · ohne bestätigtes Ende {open}. Werte können unvollständig sein.", {missing:zahl(day.liveOhneMesswert),open:zahl(day.liveOffen)})}</p>}
         </details>)}
       </div>
       </details>
-      <details className="card-soft rounded-3xl p-5" open><summary className="cursor-pointer font-medium">Nach Modell und Bereich</summary>
-        <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Modell / Bereich", "Aufrufe", "Eingabe", "Ausgabe", "Cache lesen", "Cache schreiben", "Gesamt"].map(h => <th key={h} className="p-2 whitespace-nowrap">{h}</th>)}</tr></thead>
-          <tbody>{daten.modelle.map(m => <tr key={`${m.provider}:${m.model}:${m.quelle}`} className="border-t border-border"><td className="p-2">{m.model}<div className="text-xs text-muted-foreground">{m.provider} · {quellen[m.quelle] ?? m.quelle}</div></td>{[m.aufrufe,m.eingabe,m.ausgabe,m.cacheLesen,m.cacheSchreiben,m.gesamt].map((v,i) => <td key={i} className="p-2 tabular-nums">{i === 4 && m.provider === "openai" ? "Nicht separat gemeldet" : zahl(v)}</td>)}</tr>)}</tbody></table></div>
-        {!daten.modelle.length && <p className="mt-2 text-sm text-muted-foreground">Keine Modellmessungen für diesen Zeitraum.</p>}
+      <details className="card-soft rounded-3xl p-5" open><summary className="cursor-pointer font-medium">{t("Nach Modell und Bereich")}</summary>
+        <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Modell / Bereich", "Aufrufe", "Eingabe", "Ausgabe", "Cache lesen", "Cache schreiben", "Gesamt"].map(h => <th key={h} className="p-2 whitespace-nowrap">{t(h)}</th>)}</tr></thead>
+          <tbody>{daten.modelle.map(m => <tr key={`${m.provider}:${m.model}:${m.quelle}`} className="border-t border-border"><td className="p-2">{m.model}<div className="text-xs text-muted-foreground">{m.provider} · {source(m.quelle)}</div></td>{[m.aufrufe,m.eingabe,m.ausgabe,m.cacheLesen,m.cacheSchreiben,m.gesamt].map((v,i) => <td key={i} className="p-2 tabular-nums">{i === 4 && m.provider === "openai" ? t("Nicht separat gemeldet") : zahl(v)}</td>)}</tr>)}</tbody></table></div>
+        {!daten.modelle.length && <p className="mt-2 text-sm text-muted-foreground">{t("Keine Modellmessungen für diesen Zeitraum.")}</p>}
       </details>
-      {daten.cacheHinweis && <p className="text-xs text-muted-foreground">{daten.cacheHinweis}</p>}
-      <details className="card-soft rounded-3xl p-5"><summary className="cursor-pointer font-medium">Letzte Aufträge · inklusive Unteragenten</summary>
-        <p className="mt-3 text-xs text-muted-foreground">Ab dieser Version erfasst. „Antwort erstellt“ bestätigt eine Antwort, nicht automatisch die fachliche Erledigung. Kontextgrößen sind Zeichen, keine geschätzten Tokens. Ein fehlender Abschluss kann einen laufenden Auftrag oder einen Serverneustart bedeuten.</p>
+      {daten.cacheHinweis && <p className="text-xs text-muted-foreground">{t(daten.cacheHinweis)}</p>}
+      <details className="card-soft rounded-3xl p-5"><summary className="cursor-pointer font-medium">{t("Letzte Aufträge · inklusive Unteragenten")}</summary>
+        <p className="mt-3 text-xs text-muted-foreground">{t("Nur vollständige Einzelmessungen zählen zur Auftragssumme. „Antwort erstellt“ bestätigt allein die Antwort. Kontextgrößen sind in Zeichen angegeben. Bei fehlendem Abschluss läuft der Auftrag möglicherweise noch oder der Server wurde neu gestartet.")}</p>
         {(daten.auftraege ?? []).map(a => <details key={a.id} className="mt-3 border-t pt-3">
-          <summary className="cursor-pointer text-sm">{new Date(a.gestartetAt).toLocaleString("de-DE")} · {quellen[a.quelle] ?? a.quelle} · {zahl(a.gesamt)} Tokens · {statusText[a.status] ?? a.status}</summary>
-          <p className="my-2 text-xs break-all">Auftrag {a.id}{a.conversationId ? ` · Chat #${a.conversationId}` : ""} · {a.aufrufe.length} Aufrufe{a.ohneMesswert ? ` · ${a.ohneMesswert} ohne Messwert, Summe unvollständig` : ""}</p>
+          <summary className="cursor-pointer text-sm">{stamp(a.gestartetAt)} · {source(a.quelle)} · {a.aufrufe.length > a.ohneMesswert ? tokens(a.gesamt) : t("Keine vollständige Tokenmessung")} · {status(a.status)}</summary>
+          <p className="my-2 text-xs break-all">{t("Auftrag")} {a.id}{a.conversationId ? ` · Chat #${a.conversationId}` : ""} · {a.aufrufe.length === 1 ? t("1 Aufruf") : t("{count} Aufrufe",{count:zahl(a.aufrufe.length)})}
+            {a.ohneMesswert > 0 && <> · {a.ohneMesswert === 1 ? t("1 unvollständiger Beleg · Summe unvollständig") : t("{count} unvollständige Belege · Summe unvollständig", {count:zahl(a.ohneMesswert)})}</>}</p>
           {a.aufrufe.map(c => <div key={c.id} className="mb-2 rounded-xl bg-background/50 p-3 text-xs space-y-1">
-            <p>{c.model} · {quellen[c.quelle] ?? c.quelle} · {c.phase} · {c.status}</p>
-            <p>Eingabe {c.eingabe ?? "unbekannt"} · Ausgabe {c.ausgabe ?? "unbekannt"} · Cache gelesen {c.cacheLesen ?? "unbekannt"} · geschrieben {c.cacheSchreiben ?? "nicht separat gemeldet"}</p>
-            <p>Kontext in Zeichen: Regeln/Wissen {c.kontext.systemZeichen}, Dialog {c.kontext.verlaufZeichen}, Werkzeugergebnisse {c.kontext.ergebnisZeichen}, Werkzeugbeschreibungen {c.kontext.schemaZeichen} ({c.kontext.werkzeuge} Werkzeuge).</p>
+            <p>{c.model} · {source(c.quelle)} · {c.phase} · {c.status}</p>
+            <p>{t("Eingabe")} {c.eingabe == null ? t("unbekannt") : zahl(c.eingabe)} · {t("Ausgabe")} {c.ausgabe == null ? t("unbekannt") : zahl(c.ausgabe)} · {t("Cache gelesen")} {c.cacheLesen == null ? t("unbekannt") : zahl(c.cacheLesen)} · {t("geschrieben")} {c.cacheSchreiben == null ? t("nicht separat gemeldet") : zahl(c.cacheSchreiben)}</p>
+            <p>{t("Kontext in Zeichen · Regeln/Wissen {system}, Dialog {history}, Werkzeugergebnisse {results}, Werkzeugbeschreibungen {schema} · Werkzeuge {tools}.",
+              {system:zahl(c.kontext.systemZeichen),history:zahl(c.kontext.verlaufZeichen),results:zahl(c.kontext.ergebnisZeichen),schema:zahl(c.kontext.schemaZeichen),tools:zahl(c.kontext.werkzeuge)})}</p>
           </div>)}
         </details>)}
-        {!daten.auftraege?.length && <p className="mt-3 text-sm">Noch keine Aufträge mit Einzelmessung erfasst.</p>}
+        {!daten.auftraege?.length && <p className="mt-3 text-sm">{t("Noch keine Aufträge mit Einzelmessung erfasst.")}</p>}
       </details>
-      <div className="card-soft rounded-3xl p-5 space-y-2"><h3 className="font-medium">Sprache und Telefonie</h3>
-        <p className="text-xs text-muted-foreground">GPT Live meldet Sekunden statt Tokens. Minuten werden dem UTC-Starttag der Sitzung zugeordnet. Backend-Delegationen stehen zusätzlich in der Modelltabelle. Telnyx-/ElevenLabs-Gebühren sind nicht enthalten; ältere Sitzungen wurden nicht nachträglich erfasst.</p>
-        {daten.liveModelle.length ? daten.liveModelle.map(l => <p key={`${l.model}:${l.quelle}`} className="text-sm">{quellen[l.quelle] ?? l.quelle} · {l.model}: <strong>{zahl(l.sekunden / 60)} Minuten</strong> in {l.sitzungen} Sitzungen{l.ohneMesswert || l.offen ? ` (${l.ohneMesswert} ohne Messwert, ${l.offen} ohne bestätigtes Ende)` : ""}</p>) : <p className="text-sm text-muted-foreground">Noch keine Live-Sitzungen erfasst.</p>}
+      <div className="card-soft rounded-3xl p-5 space-y-2"><h3 className="font-medium">{t("Sprache und Telefonie")}</h3>
+        <p className="text-xs text-muted-foreground">{t("GPT Live meldet die Dauer in Sekunden. Minuten zählen zum UTC-Starttag der Sitzung. Backend-Delegationen stehen zusätzlich in der Modelltabelle. Gebühren von Telnyx und ElevenLabs sind ausgeschlossen. Ältere Sitzungen fehlen.")}</p>
+        {daten.liveModelle.length ? daten.liveModelle.map(l => <p key={`${l.model}:${l.quelle}`} className="text-sm">{source(l.quelle)} · {l.model} · <strong>{l.sitzungen <= l.ohneMesswert ? t("unbekannt") : l.sekunden === 60 ? t("1 Minute") : t("{count} Minuten", {count:zahl(l.sekunden / 60)})}</strong> · {l.sitzungen === 1 ? t("1 Sitzung") : t("{count} Sitzungen",{count:zahl(l.sitzungen)})}
+          {(l.ohneMesswert > 0 || l.offen > 0) && <> ({t("{missing} ohne Messwert, {open} ohne bestätigtes Ende",{missing:zahl(l.ohneMesswert),open:zahl(l.offen)})})</>}</p>) : <p className="text-sm text-muted-foreground">{t("Noch keine Live-Sitzungen erfasst.")}</p>}
       </div>
 
     </>}
