@@ -10,7 +10,8 @@
  */
 import assert from "node:assert/strict";
 import { build } from "esbuild";
-import { mkdtempSync, readFileSync, rmSync, statSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, existsSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -51,6 +52,32 @@ try {
   const env4 = { LUKAS_DATEN_DIR: join(daten, "voll"), LUKAS_API_TOKEN: "a".repeat(20), LUKAS_TRESOR_SCHLUESSEL: "b".repeat(20) };
   ladeOderErzeugeGeheimnisse(env4);
   assert.equal(existsSync(join(daten, "voll", GEHEIMNIS_DATEI)), false); n++;
+
+  if (process.platform === "linux") {
+    // Use a private mount table fixture. Nothing is mounted on the test host.
+    const entry = readFileSync(new URL("../../../scripts/container-entrypoint.sh",import.meta.url),"utf8");
+    const start = entry.replaceAll("/proc/self/mounts", '"$TEST_MOUNTS"');
+    assert.notEqual(start, entry);
+    const mounts = join(daten,"mount table");
+    for (const [table,setting,expected] of [
+      ["",undefined,"unset"],
+      ["/dev/test /daten-other ext4 rw 0 0",undefined,"unset"],
+      ["/dev/test /daten ext4 rw 0 0",undefined,"/daten"],
+      ["/dev/test /daten ext4 ro 0 0",undefined,"/daten"],
+      ["tmpfs /daten tmpfs rw 0 0",undefined,"unset"],
+      ["ramfs /daten ramfs rw 0 0",undefined,"unset"],
+      ["/dev/test /daten ext4 rw 0 0","", ""],
+      ["/dev/test /daten ext4 rw 0 0","/custom data","/custom data"],
+    ]) {
+      writeFileSync(mounts,table+"\n");
+      const env={PATH:process.env.PATH,TEST_MOUNTS:mounts};
+      if (setting!==undefined) env.LUKAS_DATEN_DIR=setting;
+      const run=spawnSync("/bin/sh",["-c",start,"entry","/bin/sh","-c",
+        'printf "%s|%s" "${LUKAS_DATEN_DIR-unset}" "$1"; exit 33',"child","two words"],{env,encoding:"utf8"});
+      assert.equal(run.status,33);
+      assert.equal(run.stdout,expected+"|two words",table); n++;
+    }
+  }
 
   console.log(`check-geheimnisse: ${n} Prüfungen ok`);
 } finally {

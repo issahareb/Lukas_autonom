@@ -31,8 +31,12 @@ const roh = join(arbeit, "v8");
 const ablage = join(arbeit, "buendel");
 mkdirSync(roh); mkdirSync(ablage);
 
-const kette = JSON.parse(readFileSync(join(server, "package.json"), "utf8")).scripts.typecheck
-  .split("&&").map((s) => s.trim())
+// Include the same offline group run by typecheck. The coverage runner
+// spawns node entries directly and otherwise skips nested npm scripts.
+const scripts = JSON.parse(readFileSync(join(server, "package.json"), "utf8")).scripts;
+const kette = scripts.typecheck.split("&&")
+  .flatMap((s) => s.trim() === "npm run test:offline-core" ? scripts["test:offline-core"].split("&&") : [s])
+  .map((s) => s.trim())
   .filter((s) => s.startsWith("node ") && !s.startsWith("node --check"));
 
 const env = {
