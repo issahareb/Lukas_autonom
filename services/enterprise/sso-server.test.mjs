@@ -136,6 +136,20 @@ try {
         assert.equal(await page.isVisible("#access"), false);
         assert.equal(await page.getAttribute('#entraLogin a', "href"), "/oidc/login");
         assert.match(await page.textContent("#entraError"), /keinem aktiven Zugang/);
+        // A blocked stylesheet can still be fetched with HTTP 200. Check
+        // both the active CSS rules and the actual layout at phone width.
+        for (const width of [390, 1440]) {
+          await page.setViewportSize({width, height: 844});
+          const styles = await page.evaluate(() => {
+            const css = [...document.styleSheets].find(s => s.href === new URL("/workspace.css", location.href).href);
+            return {
+              applied: !!css?.cssRules.length,
+              modes: getComputedStyle(document.querySelector("#chat .modes")).display,
+            };
+          });
+          assert.equal(styles.applied, true, "workspace.css must apply at " + width + "px");
+          if (width === 390) assert.equal(styles.modes, "grid");
+        }
         assert.deepEqual(errors, []);
       } finally {
         await browser.close();
