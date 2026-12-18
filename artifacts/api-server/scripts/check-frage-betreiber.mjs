@@ -27,6 +27,10 @@ try {
   assert.equal(mitRueckfrageKontext({...assistant,steps:[{...assistant.steps[0],tool:'fetch_url'}]},17),assistant.content);
   assert.equal(rueckfrageRoutingText([user,assistant,answer],answer.content,17),user.content);
   assert.equal(rueckfrageRoutingText([user,assistant,answer],answer.content,18),answer.content);
+  const english={role:'user',content:'Answer to your follow-up question\n1. Short'};
+  assert.equal(rueckfrageRoutingText([user,assistant,english],english.content,17),user.content);
+  assert.equal(rueckfrageRoutingText([user,assistant,english],english.content,18),english.content);
+  assert.equal(rueckfrageRoutingText([user,{...assistant,steps:[]},english],english.content,17),english.content);
   assert.equal(rueckfrageRoutingText([user,assistant,answer],'Neuer Auftrag',17),'Neuer Auftrag');
   console.log('PASS frage_betreiber: structured private-chat question, bounded choices, credential rejection, stable conversation scope and spoken telephone fallback.');
 }finally{rmSync(dir,{recursive:true,force:true});}

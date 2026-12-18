@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { useSprache } from "@/lib/i18n";
 import { useState } from "react";
 import {
   useGetGoals,
@@ -16,7 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Trash2, CheckCircle2, Target, Clock, AlertCircle, RotateCcw, Search } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
-import { de } from "date-fns/locale";
+import { de, enUS } from "date-fns/locale";
 import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/seite";
 import { prioritaet, zielstand } from "@/lib/worte";
 
@@ -31,6 +32,7 @@ const STAND_SYMBOL: Record<string, React.ReactNode> = {
 const FILTER = ["all", "active", "completed", "failed"];
 
 export default function Goals() {
+  const { t, locale } = useSprache();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -56,7 +58,7 @@ export default function Goals() {
     setOpen(false);
     setTitle("");
     setDescription("");
-    } catch { setWriteError("Das Ziel konnte nicht gespeichert werden. Dein Entwurf bleibt erhalten."); }
+    } catch { setWriteError(t("Das Ziel konnte nicht gespeichert werden. Dein Entwurf bleibt erhalten.")); }
   };
 
   const handleStatusChange = async (id: number, status: string) => {
@@ -64,7 +66,7 @@ export default function Goals() {
     try {
     await updateGoal.mutateAsync({ id, data: { status } });
     qc.invalidateQueries({ queryKey: getGetGoalsQueryKey() });
-    } catch { setWriteError("Der Zielstatus konnte nicht geändert werden."); }
+    } catch { setWriteError(t("Der Zielstatus konnte nicht geändert werden.")); }
   };
 
   const handleDelete = async (id: number) => {
@@ -72,7 +74,7 @@ export default function Goals() {
     try {
     await deleteGoal.mutateAsync({ id });
     qc.invalidateQueries({ queryKey: getGetGoalsQueryKey() });
-    } catch { setWriteError("Das Ziel konnte nicht gelöscht werden."); }
+    } catch { setWriteError(t("Das Ziel konnte nicht gelöscht werden.")); }
   };
 
   const aktiv = goals.filter((g) => g.status === "active").length;
@@ -82,35 +84,35 @@ export default function Goals() {
     <Seite
       breit
       icon={Target}
-      titel="Ziele"
-      unterzeile={`${aktiv} aktiv, ${erledigt} erledigt`}
+      titel={t("Ziele")}
+      unterzeile={t("{v1} aktiv, {v2} erledigt", { v1: aktiv, v2: erledigt })}
       aktionen={
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button className="gap-2 rounded-full">
-              <Plus className="h-4 w-4" /> Neues Ziel
+              <Plus className="h-4 w-4" /> {t("Neues Ziel")}
             </Button>
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Ziel anlegen</DialogTitle>
+              <DialogTitle>{t("Ziel anlegen")}</DialogTitle>
             </DialogHeader>
             <div className="space-y-4 pt-2">
-              <Input placeholder="Worum geht es?" value={title} onChange={(e) => setTitle(e.target.value)} />
+              <Input placeholder={t("Worum geht es?")} value={title} onChange={(e) => setTitle(e.target.value)} />
               <Textarea
-                placeholder="Was genau ist das Ziel? Warum ist es wichtig?"
+                placeholder={t("Was genau ist das Ziel? Warum ist es wichtig?")}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 className="min-h-[100px] text-sm"
               />
               <div className="space-y-2">
-                <label className="text-xs text-muted-foreground">Wie wichtig?</label>
+                <label className="text-xs text-muted-foreground">{t("Wie wichtig?")}</label>
                 <Select value={priority} onValueChange={setPriority}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="high">Wichtig</SelectItem>
-                    <SelectItem value="medium">Mittel</SelectItem>
-                    <SelectItem value="low">Nebenbei</SelectItem>
+                    <SelectItem value="high">{t("Wichtig")}</SelectItem>
+                    <SelectItem value="medium">{t("Mittel")}</SelectItem>
+                    <SelectItem value="low">{t("Nebenbei")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -119,7 +121,7 @@ export default function Goals() {
                 className="w-full rounded-full"
                 disabled={!title.trim() || !description.trim() || createGoal.isPending}
               >
-                Ziel setzen
+                {t("Ziel setzen")}
               </Button>
               {writeError && <Fehler text={writeError} />}
             </div>
@@ -149,17 +151,17 @@ export default function Goals() {
                     : "bg-muted/60 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                 }`}
               >
-                {zielstand(s)}
+                {zielstand(s, t)}
                 <span className="ml-1.5 opacity-60">{anzahl}</span>
               </button>
             );
           })}
-          <label className="workspace-search"><Search size={17} /><input type="search" aria-label="Ziele suchen" placeholder="Ziel suchen" value={search} onChange={e => setSearch(e.target.value)} /></label>
+          <label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Ziele suchen")} placeholder={t("Ziel suchen")} value={search} onChange={e => setSearch(e.target.value)} /></label>
         </div>
       }
     >
-      {isLoading && <Laedt was="Ziele werden geladen…" />}
-      {isError && <><Fehler text="Die Ziele konnten nicht geladen werden." /><Button variant="outline" onClick={() => void refetch()}>Erneut laden</Button></>}
+      {isLoading && <Laedt was={t("Ziele werden geladen…")} />}
+      {isError && <><Fehler text={t("Die Ziele konnten nicht geladen werden.")} /><Button variant="outline" onClick={() => void refetch()}>{t("Erneut laden")}</Button></>}
       {!open && writeError && <Fehler text={writeError} />}
 
       <div className="goal-grid">
@@ -173,7 +175,7 @@ export default function Goals() {
                     {g.title}
                   </h2>
                   <Chip ton={PRIO_TON[g.priority as keyof typeof PRIO_TON] ?? "neutral"}>
-                    {prioritaet(g.priority)}
+                    {prioritaet(g.priority, t)}
                   </Chip>
                 </div>
                 <p className="mt-1.5 text-sm leading-relaxed break-words text-muted-foreground">
@@ -182,7 +184,7 @@ export default function Goals() {
 
                 {g.progress && (
                   <div className="mt-3 rounded-2xl bg-muted/60 px-4 py-3">
-                    <p className="text-[11px] text-muted-foreground">Wie weit er ist</p>
+                    <p className="text-[11px] text-muted-foreground">{t("Wie weit er ist")}</p>
                     <p className="mt-1 text-sm leading-relaxed break-words">{g.progress}</p>
                   </div>
                 )}
@@ -195,14 +197,14 @@ export default function Goals() {
                         onClick={() => handleStatusChange(g.id, "completed")}
                         className="flex items-center gap-1.5 rounded-full bg-[var(--ok-soft)] px-3.5 py-1.5 text-xs text-[color:var(--ok)] transition-colors hover:bg-[var(--ok-soft)]"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Erledigt
+                        <CheckCircle2 className="h-3.5 w-3.5" /> {t("Erledigt")}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleStatusChange(g.id, "failed")}
                         className="flex items-center gap-1.5 rounded-full bg-destructive/12 px-3.5 py-1.5 text-xs text-[color:var(--bad)] transition-colors hover:bg-destructive/20"
                       >
-                        <AlertCircle className="h-3.5 w-3.5" /> Gescheitert
+                        <AlertCircle className="h-3.5 w-3.5" /> {t("Gescheitert")}
                       </button>
                     </>
                   ) : (
@@ -211,13 +213,13 @@ export default function Goals() {
                       onClick={() => handleStatusChange(g.id, "active")}
                       className="flex items-center gap-1.5 rounded-full bg-muted/60 px-3.5 py-1.5 text-xs transition-colors hover:bg-muted/60"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" /> Wieder aufnehmen
+                      <RotateCcw className="h-3.5 w-3.5" /> {t("Wieder aufnehmen")}
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => handleDelete(g.id)}
-                    aria-label={`Ziel „${g.title}“ löschen`}
+                    aria-label={t("Ziel „{v1}“ löschen", { v1: g.title })}
                     /*
                      * Auf dem Handy gibt es kein Hover — mit opacity-0 waere
                      * der Knopf dort nie erreichbar. Sichtbar, und erst ab sm
@@ -228,7 +230,7 @@ export default function Goals() {
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                   <span className="ml-auto text-[11px] text-muted-foreground">
-                    {formatDistanceToNow(new Date(g.createdAt), { addSuffix: true, locale: de })}
+                    {formatDistanceToNow(new Date(g.createdAt), { addSuffix: true, locale: locale === "de-DE" ? de : enUS })}
                   </span>
                 </div>
               </div>
@@ -240,10 +242,10 @@ export default function Goals() {
       {!isLoading && !isError && filtered.length === 0 && (
         <Leer
           icon={Target}
-          titel={search ? "Keine passenden Ziele" : filter === "all" ? "Noch keine Ziele" : `Nichts unter „${zielstand(filter)}“`}
+          titel={search ? t("Keine passenden Ziele") : filter === "all" ? t("Noch keine Ziele") : t("Nichts unter „{v1}“", { v1: zielstand(filter, t) })}
           hinweis={
             filter === "all"
-              ? "Ein Ziel sagt Lukas, woran er zwischen euren Gesprächen arbeiten soll."
+              ? t("Ein Ziel sagt Lukas, woran er zwischen euren Gesprächen arbeiten soll.")
               : undefined
           }
         />

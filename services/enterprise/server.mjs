@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { accountChanges, accountLimit, AccountLimitReached, countedAccounts } from "./account-capacity.mjs";
 import { sourceEvidence } from "./review-evidence.mjs";
 import { operations, setup } from "./operations.mjs";
 import { workflows } from "./flow-worker.mjs";
@@ -17,6 +18,8 @@ import { enterpriseTurn, maxModelRounds, mitAktionsbuch, aktionsFingerabdruck } 
 import { schema as actionsSchema, createActions, KINDS, kindForAgent } from "./actions.mjs";
 if (process.env.ENTERPRISE_ISOLATED_DB !== "true" || !process.env.DATABASE_URL)
   throw Error("Dedicated enterprise database required");
+const capacity = accountLimit(process.env.ENTERPRISE_ACCOUNT_LIMIT);
+const changeAccount = accountChanges(transaction, capacity);
 const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
   connectionTimeoutMillis: 10000,
@@ -159,10 +162,10 @@ if (inviteHash) {
   const guestName = (process.env.ENTERPRISE_TRIAL_NAME || "Gast")
     .trim()
     .slice(0, 80);
-  const invite = await q(
+  const invite = await changeAccount((client) => client.query(
     "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at,trial_48h) VALUES($1,$2,'employee',$3,$4,'-infinity',true) ON CONFLICT(token_hash) DO NOTHING",
     [id(), guestName, inviteHash, AGENT_IDS],
-  );
+  ));
   const check = (
     await q(
       "SELECT active,trial_48h,activated_at,role FROM enterprise_users WHERE token_hash=$1",
@@ -238,7 +241,7 @@ const json = (res, status, data) => {
 };
 const html = readFileSync(new URL("./index.html", import.meta.url));
 const files = new Map(
-  ["providers.js", "workspace.js", "workspace.css", "operations.js"].map(
+  ["language.js", "providers.js", "workspace.js", "workspace.css", "operations.js"].map(
     (name) => ["/" + name, readFileSync(new URL("./" + name, import.meta.url))],
   ),
 );
@@ -1001,6 +1004,7 @@ const server = http.createServer(async (req, res) => {
           : [],
         docs,
         users,
+        accountCapacity: managesPeople(user) ? { used: await countedAccounts(q), limit: capacity } : undefined,
         runs,
         events,
         backups,
@@ -1068,14 +1072,7 @@ const server = http.createServer(async (req, res) => {
       const agents = grants(p.agents),
         token = crypto.randomBytes(32).toString("base64url"),
         uid = id();
-      await transaction(async (c) => {
-        await c.query("SELECT pg_advisory_xact_lock(7162038)");
-        const n = (
-          await c.query(
-            "SELECT count(*)::int AS n FROM enterprise_users WHERE active AND (expires_at>now() OR (trial_48h AND activated_at IS NULL))",
-          )
-        ).rows[0].n;
-        if (n >= 11) throw Error("Account limit");
+      await changeAccount(async (c) => {
         await c.query(
           "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at,trial_48h,entra_id) VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN '-infinity'::timestamptz ELSE now()+interval '14 days' END,$6,$7)",
           [
@@ -1102,7 +1099,7 @@ const server = http.createServer(async (req, res) => {
       const slackId = p.slackId || null;
       if (slackId && !/^[UW][A-Z0-9]{5,30}$/.test(slackId))
         throw Error("Invalid Slack ID");
-      await transaction(async (c) => {
+      await changeAccount(async (c) => {
         const prior = (
           await c.query(
             "SELECT * FROM enterprise_users WHERE id=$1 FOR UPDATE",
@@ -1199,6 +1196,8 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     if (!res.headersSent && e instanceof Forbidden)
       return json(res, 403, { error: e.message });
+    if (!res.headersSent && e instanceof AccountLimitReached)
+      return json(res, 409, { code: "account_limit", limit: capacity, error: "Kontolimit erreicht. Deaktiviere zuerst ein anderes Konto." });
     if (!res.headersSent && e instanceof DocumentConflict)
       return json(res, 409, {error: "Dokumentbestand geändert. Bitte Liste aktualisieren und Freigaben prüfen."});
     if (!res.headersSent)

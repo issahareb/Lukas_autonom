@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { t as translate } from "@/lib/i18n";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle } from "lucide-react";
 
@@ -68,10 +69,9 @@ export class Fehlergrenze extends Component<
           <span className="flex h-16 w-16 items-center justify-center rounded-full bg-destructive/10">
             <AlertTriangle className="h-7 w-7 text-destructive" />
           </span>
-          <h1 className="mt-5 text-xl font-semibold tracking-tight">Diese Seite ist gestolpert</h1>
+          <h1 className="mt-5 text-xl font-semibold tracking-tight">{translate("Diese Seite ist gestolpert")}</h1>
           <p className="mt-2 text-sm text-pretty text-muted-foreground">
-            Der Rest von Lukas läuft weiter — du kommst über das Menü überall sonst hin. Was genau
-            schiefging, steht unter Diagnose und in der Browser-Konsole.
+            {translate("Der Rest von Lukas läuft weiter — du kommst über das Menü überall sonst hin. Was genau schiefging, steht unter Diagnose und in der Browser-Konsole.")}
           </p>
           {/*
             Die Meldung selbst, nicht versteckt. Sie ist technisch, aber sie
@@ -85,7 +85,7 @@ export class Fehlergrenze extends Component<
             onClick={() => this.setState({ fehler: null })}
             className="mt-5 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-transform hover:scale-105"
           >
-            Nochmal versuchen
+            {translate("Nochmal versuchen")}
           </button>
         </div>
       </div>

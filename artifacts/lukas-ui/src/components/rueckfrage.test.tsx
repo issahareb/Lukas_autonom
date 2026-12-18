@@ -3,6 +3,7 @@
 import {render,screen,waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {expect,it,vi} from 'vitest';
+import { SprachProvider } from "@/lib/i18n";
 import {RueckfrageFenster,rueckfrageAus,type Rueckfrage} from './rueckfrage';
 const frage:Rueckfrage={surface:'lukas-rueckfrage',id:'q',conversationId:9,fragen:[{frage:'Welcher Termin?',optionen:['Montag','Dienstag']}]};
 it('behält Antworten nach Schließen und nach einem Sendeproblem',async()=>{
@@ -14,6 +15,14 @@ it('behält Antworten nach Schließen und nach einem Sendeproblem',async()=>{
   expect(send).toHaveBeenCalledTimes(1);
   expect(send.mock.calls[0][0]).toBe('Antwort auf deine Rückfrage:\n1. Antwort: Mittwoch');
   expect(send.mock.calls[0][0]).not.toContain('Welcher Termin?');
+});
+it("sends an English follow-up without inserting the original question", async () => {
+  const send = vi.fn(async (_text: string) => true);
+  const user = userEvent.setup();
+  render(<SprachProvider start="en"><RueckfrageFenster frage={{ ...frage, id: "english" }} busy={false} antworten={send} /></SprachProvider>);
+  await user.type(screen.getByRole("textbox"), "Wednesday");
+  await user.click(screen.getByRole("button", { name: "Send reply" }));
+  await waitFor(() => expect(send).toHaveBeenCalledWith("Answer to your follow-up question\n1. Wednesday"));
 });
 it('akzeptiert nur erfolgreiche strukturierte Fragen des aktiven Gesprächs',()=>{
   const step={tool:'frage_betreiber',input:'{}',ok:true,result:JSON.stringify(frage),ms:1};

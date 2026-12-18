@@ -111,6 +111,7 @@ try {
       else { unexpected.push(method + " " + path); body = {}; }
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     });
+    await page.route(url => new URL(url).origin !== origin, route => route.abort());
     await page.goto(origin);
     await page.getByText(status.obsession, { exact: true }).waitFor();
     await page.evaluate(() => document.fonts.ready);

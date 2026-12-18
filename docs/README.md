@@ -3,6 +3,8 @@
 Start with the operator and review guide in [English](engineering/OFFLINE-REVIEW.md)
 or [Deutsch](engineering/OFFLINE-REVIEW.de.md). The [glossary](GLOSSARY.md)
 explains common German terms and the English aliases available in code.
+See the [contribution guide](../CONTRIBUTING.md) for a first change and the
+[independent review procedure](engineering/INDEPENDENT-REVIEW.md) to check a release.
 Several detailed guides remain in German.
 
 ## Architecture and decisions
@@ -12,6 +14,8 @@ Several detailed guides remain in German.
 | [ARCHITEKTUR.md](ARCHITEKTUR.md) | System overview with diagrams |
 | [architektur-entscheidungen.md](architektur-entscheidungen.md) | What was built, what was decided differently, and why |
 | [SICHERHEITSMODELL.md](SICHERHEITSMODELL.md) | Trust boundaries, attacks, remaining risk |
+| [Enterprise](../services/enterprise/README.en.md) | Deployment, seats, sign-in, permissions and recovery |
+| [Shared core](../lib/lukas-core/README.en.md) | Key modules, boundaries and checks |
 | [GLOSSARY.md](GLOSSARY.md) | German names in the code, in English |
 | [projekt-kontext.md](projekt-kontext.md) | Project context in the canonical memory |
 | [intelligence-v2.md](intelligence-v2.md) | Events and result checks for the personal agent |

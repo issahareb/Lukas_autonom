@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { apiMessage } from "@/lib/api-message";
+import { useT, useSprache } from "@/lib/i18n";
 import { useState, useEffect, useCallback } from "react";
 import {
   useGenerateHiggsfieldPrompt,
@@ -30,7 +32,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
-import { de } from "date-fns/locale";
+import { de, enUS } from "date-fns/locale";
 import { PageHeader } from "@/components/page-header";
 import { Fehler } from "@/components/seite";
 
@@ -48,6 +50,7 @@ interface GeneratedPromptData {
 }
 
 function JobStatusBadge({ status }: { status: string }) {
+  const t = useT();
   const configs: Record<string, { color: string; icon: React.ReactNode }> = {
     pending: { color: "bg-[var(--warn-soft)] text-[color:var(--warn)] border-[color:var(--warn-line)]", icon: <Clock className="w-3 h-3" /> },
     processing: { color: "bg-[var(--info-soft)] text-[color:var(--info)] border-[color:var(--info-line)]", icon: <Loader2 className="w-3 h-3 animate-spin" /> },
@@ -57,10 +60,10 @@ function JobStatusBadge({ status }: { status: string }) {
   const cfg = configs[status] ?? configs.pending;
   // Kein GESCHREI in Grossbuchstaben — der Zustand auf Deutsch reicht.
   const text: Record<string, string> = {
-    pending: "wartet",
-    processing: "läuft",
-    completed: "fertig",
-    failed: "fehlgeschlagen",
+    pending: t("wartet"),
+    processing: t("läuft"),
+    completed: t("fertig"),
+    failed: t("fehlgeschlagen"),
   };
   return (
     <span className={`text-xs px-2.5 py-0.5 rounded-full border flex items-center gap-1.5 ${cfg.color}`}>
@@ -69,7 +72,8 @@ function JobStatusBadge({ status }: { status: string }) {
   );
 }
 
-function JobCard({ job }: { job: { id: number; requestId?: string | null; status: string; prompt: string; vision?: string | null; mediaType: string; resultUrl?: string | null; createdAt: string } }) {
+function JobCard({ job }: { job: { id: number; requestId?: string | null; status: string; prompt: string; vision?: string | null; mediaType: string; resultUrl?: string | null; error?: string | null; createdAt: string } }) {
+  const { t, locale } = useSprache();
   const qc = useQueryClient();
   const { data: statusData } = useGetMediaStatus(job.requestId!, {
     query: {
@@ -93,7 +97,7 @@ function JobCard({ job }: { job: { id: number; requestId?: string | null; status
       {resultUrl && displayStatus === "completed" && (
         <div className="mb-3 rounded-md overflow-hidden bg-black aspect-video relative">
           {job.mediaType === "image" ? (
-            <img src={resultUrl} alt="Generated" className="w-full h-full object-contain" />
+            <img src={resultUrl} alt={t("Erzeugtes Bild")} className="w-full h-full object-contain" />
           ) : (
             <video src={resultUrl} controls className="w-full h-full" />
           )}
@@ -109,22 +113,22 @@ function JobCard({ job }: { job: { id: number; requestId?: string | null; status
         <JobStatusBadge status={displayStatus} />
       </div>
       {/* Fehlgeschlagene Jobs zeigen jetzt den echten Grund statt nur "FAILED" */}
-      {displayStatus === "failed" && (job as { error?: string | null }).error && (
+      {displayStatus === "failed" && job.error && (
         <div className="mt-3 text-xs bg-[var(--bad-soft)] border border-[color:var(--bad-line)] text-[color:var(--bad)] rounded-md px-3 py-2 break-words">
-          {(job as { error?: string | null }).error}
+          {apiMessage(job.error, t)}
         </div>
       )}
       <div className="flex items-center gap-3 mt-3 pt-3 border-t border-border/50">
         <span className={`text-xs flex items-center gap-1 ${job.mediaType === "video" ? "text-purple-800" : "text-[color:var(--info)]"}`}>
           {job.mediaType === "video" ? <Film className="w-3 h-3" /> : <Image className="w-3 h-3" />}
-          {job.mediaType === "video" ? "Video" : "Bild"}
+          {job.mediaType === "video" ? "Video" : t("Bild")}
         </span>
         <span className="text-xs text-muted-foreground ml-auto">
-          {formatDistanceToNow(new Date(job.createdAt), { addSuffix: true, locale: de })}
+          {formatDistanceToNow(new Date(job.createdAt), { addSuffix: true, locale: locale === "de-DE" ? de : enUS })}
         </span>
         {resultUrl && (
           <a href={resultUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-foreground hover:underline flex items-center gap-1">
-            Öffnen <ExternalLink className="w-3 h-3" />
+            {t("Öffnen")} <ExternalLink className="w-3 h-3" />
           </a>
         )}
       </div>
@@ -133,6 +137,7 @@ function JobCard({ job }: { job: { id: number; requestId?: string | null; status
 }
 
 export default function Studio() {
+  const t = useT();
   const qc = useQueryClient();
   const [step, setStep] = useState<Step>("vision");
   const [mediaType, setMediaType] = useState<MediaType>("image");
@@ -215,7 +220,7 @@ export default function Studio() {
     setAspectRatio(result.aspectRatio ?? "16:9");
     setDurationSec(result.duration ?? 5);
     setStep("prompt");
-    } catch { setActionError("Der Prompt konnte nicht erstellt werden. Deine Eingaben bleiben erhalten."); }
+    } catch { setActionError(t("Der Prompt konnte nicht erstellt werden. Deine Eingaben bleiben erhalten.")); }
   };
 
   const handleGenerate = async () => {
@@ -238,7 +243,7 @@ export default function Studio() {
       setStep("done");
     } catch {
       setStep("prompt");
-      setActionError("Die Generierung konnte nicht bestätigt werden. Prüfe die Warteschlange vor einer Wiederholung.");
+      setActionError(t("Die Generierung konnte nicht bestätigt werden. Prüfe die Warteschlange vor einer Wiederholung."));
     }
   };
 
@@ -262,7 +267,7 @@ export default function Studio() {
         <PageHeader
           icon={Wand2}
           title="Studio"
-          subtitle="Vision eingeben → KI erstellt perfekten Prompt → Higgsfield generiert"
+          subtitle={t("Vision eingeben → KI erstellt perfekten Prompt → Higgsfield generiert")}
         >
           {/* Steps indicator */}
           <div className="flex items-center gap-2 flex-wrap">
@@ -273,7 +278,7 @@ export default function Studio() {
                   ["vision", "prompt", "generating", "done"].indexOf(step) > i ? "bg-primary/30 text-foreground" : "bg-secondary text-muted-foreground"
                 }`}>{i + 1}</div>
                 <span className="text-xs text-muted-foreground hidden sm:block">
-                  {s === "vision" ? "Vision" : s === "prompt" ? "Prompt" : s === "generating" ? "Rendern" : "Fertig"}
+                  {s === "vision" ? "Vision" : s === "prompt" ? "Prompt" : s === "generating" ? t("Rendern") : t("Fertig")}
                 </span>
                 {i < 3 && <ChevronRight className="w-3 h-3 text-muted-foreground" />}
               </div>
@@ -284,8 +289,8 @@ export default function Studio() {
         <ScrollArea className="lg:flex-1">
           <div className="space-y-6 max-w-2xl py-5 sm:py-6">
             {catalogError && <>
-              <Fehler text="Der Modellkatalog konnte nicht geladen werden. Dein Entwurf bleibt erhalten." />
-              <Button variant="outline" onClick={() => setReload(n => n + 1)}>Modellkatalog erneut laden</Button>
+              <Fehler text={t("Der Modellkatalog konnte nicht geladen werden. Dein Entwurf bleibt erhalten.")} />
+              <Button variant="outline" onClick={() => setReload(n => n + 1)}>{t("Modellkatalog erneut laden")}</Button>
             </>}
             {actionError && <Fehler text={actionError} />}
             {/* Step 1: Vision */}
@@ -297,7 +302,7 @@ export default function Studio() {
                     onClick={() => setMediaType("image")}
                     className="flex-1 gap-2"
                   >
-                    <Image className="w-4 h-4" /> Bild
+                    <Image className="w-4 h-4" /> {t("Bild")}
                   </Button>
                   <Button
                     variant={mediaType === "video" ? "default" : "outline"}
@@ -309,11 +314,11 @@ export default function Studio() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs text-muted-foreground">Deine Vision</label>
+                  <label className="text-xs text-muted-foreground">{t("Deine Vision")}</label>
                   <Textarea
                     placeholder={mediaType === "image"
-                      ? "z.B. Eine Frau in einem nebligen japanischen Wald bei Sonnenaufgang, cinematisch..."
-                      : "z.B. Ein Sportwagen rast durch eine neonbeleuchtete Stadt, Kamera folgt von hinten..."
+                      ? t("z.B. Eine Frau in einem nebligen japanischen Wald bei Sonnenaufgang, cinematisch...")
+                      : t("z.B. Ein Sportwagen rast durch eine neonbeleuchtete Stadt, Kamera folgt von hinten...")
                     }
                     value={vision}
                     onChange={(e) => setVision(e.target.value)}
@@ -322,9 +327,9 @@ export default function Studio() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs text-muted-foreground">Stil (optional)</label>
+                  <label className="text-xs text-muted-foreground">{t("Stil (optional)")}</label>
                   <Input
-                    placeholder="cinematisch, anime, watercolor, hyperrealistic, dark..."
+                    placeholder={t("cinematisch, anime, watercolor, hyperrealistic, dark...")}
                     value={style}
                     onChange={(e) => setStyle(e.target.value)}
                     className="text-sm"
@@ -333,9 +338,9 @@ export default function Studio() {
 
                 {mediaType === "video" && (
                   <div className="space-y-2">
-                    <label className="text-xs text-muted-foreground">Referenzbild-URL (optional, als Ausgangsbild)</label>
+                    <label className="text-xs text-muted-foreground">{t("Referenzbild-URL (optional, als Ausgangsbild)")}</label>
                     <Input
-                      placeholder="https://example.com/bild.jpg"
+                      placeholder={t("https://example.com/bild.jpg")}
                       value={imageUrl}
                       onChange={(e) => setImageUrl(e.target.value)}
                       className="text-sm"
@@ -349,9 +354,9 @@ export default function Studio() {
                   className="w-full gap-2 h-12"
                 >
                   {generatePrompt.isPending ? (
-                    <><Loader2 className="w-4 h-4 animate-spin" /> Lukas denkt nach…</>
+                    <><Loader2 className="w-4 h-4 animate-spin" /> {t("Lukas denkt nach…")}</>
                   ) : (
-                    <><Sparkles className="w-4 h-4" /> Prompt erstellen</>
+                    <><Sparkles className="w-4 h-4" /> {t("Prompt erstellen")}</>
                   )}
                 </Button>
               </div>
@@ -361,16 +366,16 @@ export default function Studio() {
             {step === "prompt" && generatedPrompt && (
               <div className="space-y-5 animate-in fade-in slide-in-from-bottom-4 duration-300">
                 <div className="bg-primary/5 border border-primary/20 rounded-lg p-4">
-                  <div className="text-xs text-foreground mb-2">LUKAS' BEGRÜNDUNG:</div>
+                  <div className="text-xs text-foreground mb-2">{t("LUKAS' BEGRÜNDUNG:")}</div>
                   <p className="text-sm text-muted-foreground leading-relaxed">{generatedPrompt.reasoning}</p>
                 </div>
 
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs text-muted-foreground">Prompt — du kannst ihn ändern</label>
+                    <label className="text-xs text-muted-foreground">{t("Prompt — du kannst ihn ändern")}</label>
                     {chosenModel !== generatedPrompt.suggestedModel && (
                       <Badge variant="outline" className="text-xs">
-                        Lukas wollte {generatedPrompt.suggestedModel}
+                        {t("Lukas wollte")} {generatedPrompt.suggestedModel}
                       </Badge>
                     )}
                   </div>
@@ -383,7 +388,7 @@ export default function Studio() {
 
                 {generatedPrompt.negativePrompt && (
                   <div className="space-y-2">
-                    <label className="text-xs text-muted-foreground">Was vermieden werden soll</label>
+                    <label className="text-xs text-muted-foreground">{t("Was vermieden werden soll")}</label>
                     <div className="bg-secondary/50 rounded p-3 text-xs text-muted-foreground">
                       {generatedPrompt.negativePrompt}
                     </div>
@@ -392,14 +397,14 @@ export default function Studio() {
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <label htmlFor="studio-model" className="text-xs text-muted-foreground">Modell</label>
+                    <label htmlFor="studio-model" className="text-xs text-muted-foreground">{t("Modell")}</label>
                     <select
                       id="studio-model"
                       value={knownModel ? chosenModel : ""}
                       onChange={(e) => setChosenModel(e.target.value)}
                       className="w-full bg-secondary/50 rounded-full bg-muted/60 px-4 py-2.5 text-sm outline-none transition-colors focus:bg-muted/60"
                     >
-                      {!knownModel && <option value="" disabled>Bitte verfügbares Modell wählen</option>}
+                      {!knownModel && <option value="" disabled>{t("Bitte verfügbares Modell wählen")}</option>}
                       {modelle.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.id} — {m.wofuer}
@@ -418,7 +423,7 @@ export default function Studio() {
                       {["16:9", "9:16", "1:1", "4:3", "3:4"].map((r) => (
                         <option key={r} value={r}>
                           {r}
-                          {r === "9:16" ? " (Hochkant, TikTok/Reels)" : r === "16:9" ? " (Quer)" : ""}
+                          {r === "9:16" ? t(" (Hochkant, TikTok/Reels)") : r === "16:9" ? t(" (Quer)") : ""}
                         </option>
                       ))}
                     </select>
@@ -427,7 +432,7 @@ export default function Studio() {
                   {/* Dauer gibt es nur beim Video. Bei einem Bild ergibt sie keinen Sinn. */}
                   {mediaType === "video" && (
                     <div className="space-y-1.5">
-                      <label className="text-xs text-muted-foreground">Dauer in Sekunden</label>
+                      <label className="text-xs text-muted-foreground">{t("Dauer in Sekunden")}</label>
                       <Input
                         type="number"
                         min={1}
@@ -442,10 +447,10 @@ export default function Studio() {
 
                 <div className="flex gap-3">
                   <Button variant="outline" onClick={handleReset} className="flex-1">
-                    Zurück
+                    {t("Zurück")}
                   </Button>
                   <Button onClick={handleGenerate} disabled={!editedPrompt.trim() || !knownModel} className="flex-1 gap-2">
-                    <Send className="w-4 h-4" /> An Higgsfield senden
+                    <Send className="w-4 h-4" /> {t("An Higgsfield senden")}
                   </Button>
                 </div>
               </div>
@@ -461,8 +466,8 @@ export default function Studio() {
                   </div>
                 </div>
                 <div className="text-center space-y-2">
-                  <div className="font-bold text-lg">HIGGSFIELD RENDERT...</div>
-                  <div className="text-sm text-muted-foreground">Deine Vision wird zum Leben erweckt</div>
+                  <div className="font-bold text-lg">{t("HIGGSFIELD RENDERT...")}</div>
+                  <div className="text-sm text-muted-foreground">{t("Deine Vision wird zum Leben erweckt")}</div>
                 </div>
               </div>
             )}
@@ -472,11 +477,11 @@ export default function Studio() {
               <div className="flex flex-col items-center justify-center py-12 space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-300">
                 <CheckCircle2 className="w-16 h-16 text-[color:var(--ok)]" />
                 <div className="text-center space-y-2">
-                  <div className="font-bold text-lg">Auftrag läuft</div>
-                  <div className="text-sm text-muted-foreground">Den Fortschritt siehst du in der Warteschlange</div>
+                  <div className="font-bold text-lg">{t("Auftrag läuft")}</div>
+                  <div className="text-sm text-muted-foreground">{t("Den Fortschritt siehst du in der Warteschlange")}</div>
                 </div>
                 <Button onClick={handleReset} className="gap-2">
-                  <Wand2 className="w-4 h-4" /> NEUE VISION
+                  <Wand2 className="w-4 h-4" /> {t("NEUE VISION")}
                 </Button>
               </div>
             )}
@@ -487,19 +492,19 @@ export default function Studio() {
       {/* Right: Job list */}
       <div className="studio-queue w-full lg:w-80 shrink-0 flex flex-col">
         <div className="border-b border-border p-4">
-          <h2 className="text-sm font-medium">Warteschlange</h2>
-          <p className="text-xs text-muted-foreground mt-1">{jobs.length} Jobs total</p>
+          <h2 className="text-sm font-medium">{t("Warteschlange")}</h2>
+          <p className="text-xs text-muted-foreground mt-1">{jobs.length} {t("Jobs total")}</p>
         </div>
         <ScrollArea className="lg:flex-1 p-4">
           <div className="space-y-3">
             {jobs.map((job) => (
               <JobCard key={job.id} job={job} />
             ))}
-            {jobsError && <><Fehler text="Die Medienaufträge konnten nicht geladen werden." /><Button variant="outline" onClick={() => void refetchJobs()}>Erneut laden</Button></>}
+            {jobsError && <><Fehler text={t("Die Medienaufträge konnten nicht geladen werden.")} /><Button variant="outline" onClick={() => void refetchJobs()}>{t("Erneut laden")}</Button></>}
             {!jobsLoading && !jobsError && jobs.length === 0 && (
               <div className="text-center py-12">
                 <Film className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
-                <p className="text-xs text-muted-foreground">Noch keine Aufträge</p>
+                <p className="text-xs text-muted-foreground">{t("Noch keine Aufträge")}</p>
               </div>
             )}
           </div>

@@ -309,7 +309,7 @@ async function loeseIsoliert(o: CoderOptionen) {
         break;
       } catch (err) {
         const fehler = err instanceof Error ? err.message : String(err);
-        log({ runde, versuch, fehler });
+        log({ runde, versuch, fehler, model: `${route.provider}:${route.model}`, requestedEffort: effort ?? null });
         const pause = (o.wiederholPauseMs ?? Number(process.env.LUKAS_SWE_WIEDERHOL_MS ?? 5000)) * 4 ** (versuch - 1);
         if (versuch >= 4 || Date.now() + pause > deadline) break;
         await new Promise((ok) => setTimeout(ok, pause));
@@ -319,7 +319,7 @@ async function loeseIsoliert(o: CoderOptionen) {
     schleife.verbucht(r.usage);
     kostenUsd += r.kostenUsd ?? 0;
     fensterVoll = r.kontextVoll === true;
-    log({ runde, model: `${r.route.provider}:${r.route.model}`, text: r.content, calls: r.toolCalls, usage: r.usage });
+    log({ runde, model: `${r.route.provider}:${r.route.model}`, requestedEffort: effort ?? null, text: r.content, calls: r.toolCalls, usage: r.usage });
 
     if (r.toolCalls.length === 0 && !r.content && (r.usage?.raus ?? 0) >= ausgabeGrenze && abgeschnitten < 4) {
       abgeschnitten++;
@@ -370,7 +370,7 @@ async function loeseIsoliert(o: CoderOptionen) {
     usage.input += v.rein ?? 0; usage.output += v.raus ?? 0; usage.cacheRead += v.ausCache ?? 0; usage.cacheWrite += v.inCache ?? 0;
   }
   usage.costUsd = Math.round(kostenUsd * 10000) / 10000;
-  const ergebnis = { finish: ende, runden: runde + (ende === "stop" ? 1 : 0), patch, usage, dauerSek: Math.round((Date.now() - start) / 1000), kontext: kontext.bericht() };
+  const ergebnis = { reasoningEffort: festeDenktiefe ?? "adaptive", finish: ende, runden: runde + (ende === "stop" ? 1 : 0), patch, usage, dauerSek: Math.round((Date.now() - start) / 1000), kontext: kontext.bericht() };
   writeFileSync(join(o.out, "result.json"), JSON.stringify({ ...ergebnis, patch: undefined, patchBytes: patch.length }, null, 2));
   return ergebnis;
 }

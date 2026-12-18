@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { useSprache } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { aktualisiereWartet } from "@/hooks/use-wartet";
@@ -7,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Inbox, AlertTriangle, Check, Loader2, Send } from "lucide-react";
 import { Seite, Chip, Leer, Laedt, staffel } from "@/components/seite";
 import { formatDistanceToNow } from "date-fns";
-import { de } from "date-fns/locale";
+import { de, enUS } from "date-fns/locale";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -41,6 +42,7 @@ function authHeaders(): Record<string, string> {
  * an der offenen Meldung und nicht hinter einem Klick.
  */
 export default function Meldungen() {
+  const { t, locale } = useSprache();
   const [rows, setRows] = useState<Meldung[]>([]);
   const [laedt, setLaedt] = useState(true);
   const [entwuerfe, setEntwuerfe] = useState<Record<number, string>>({});
@@ -53,7 +55,7 @@ export default function Meldungen() {
     fetch(`${BASE}/api/lukas/meldungen`, { headers: authHeaders() })
       .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
       .then((d: Meldung[]) => { setRows(Array.isArray(d) ? d : []); setFehler(""); })
-      .catch(() => setFehler("Meldungen konnten nicht aktualisiert werden."))
+      .catch(() => setFehler(t("Meldungen konnten nicht aktualisiert werden.")))
       .finally(() => setLaedt(false));
   }, []);
 
@@ -65,7 +67,7 @@ export default function Meldungen() {
   }, [laden]);
 
   const antworten = async (id: number, erledigen = false) => {
-    const antwort = erledigen ? "Als erledigt bestätigt." : (entwuerfe[id] ?? "").trim();
+    const antwort = erledigen ? t("Als erledigt bestätigt.") : (entwuerfe[id] ?? "").trim();
     if (!antwort) return;
     setSendet(id);
     try {
@@ -78,7 +80,7 @@ export default function Meldungen() {
       setEntwuerfe((v) => ({ ...v, [id]: "" }));
       laden();
       void aktualisiereWartet();
-    } catch { setFehler("Antwort konnte nicht gespeichert werden. Dein Entwurf bleibt erhalten."); } finally {
+    } catch { setFehler(t("Antwort konnte nicht gespeichert werden. Dein Entwurf bleibt erhalten.")); } finally {
       setSendet(null);
     }
   };
@@ -90,7 +92,7 @@ export default function Meldungen() {
       if (!r.ok) throw new Error();
       laden();
       void aktualisiereWartet();
-    } catch { setFehler("Meldung konnte nicht bestätigt werden."); }
+    } catch { setFehler(t("Meldung konnte nicht bestätigt werden.")); }
     finally { setSendet(null); }
   };
   const zusammenfassen = async (id: number) => {
@@ -100,7 +102,7 @@ export default function Meldungen() {
       if (!r.ok) throw new Error();
       laden();
       void aktualisiereWartet();
-    } catch { setFehler("Meldungen konnten nicht zusammengefasst werden."); }
+    } catch { setFehler(t("Meldungen konnten nicht zusammengefasst werden.")); }
     finally { setSendet(null); }
   };
   const offen = rows.filter((m) => m.status === "offen");
@@ -111,31 +113,31 @@ export default function Meldungen() {
   return (
     <Seite
       icon={Inbox}
-      titel="Meldungen"
-      unterzeile="Was Lukas von dir braucht, um weiterzuarbeiten."
+      titel={t("Meldungen")}
+      unterzeile={t("Was Lukas von dir braucht, um weiterzuarbeiten.")}
       aktionen={
         <Chip ton={offen.length > 0 ? "warnung" : "neutral"}>
-          {offen.length > 0 ? `${offen.length} offen` : "nichts offen"}
+          {offen.length > 0 ? t("{v1} offen", { v1: offen.length }) : t("nichts offen")}
         </Chip>
       }
     >
       <div className="space-y-9">
         {laedt && <Laedt />}
         {fehler && <p role="alert" className="text-sm text-[color:var(--warn)]">{fehler}</p>}
-        {alt.length > 0 && <div className="card-soft rounded-3xl p-4 text-sm space-y-2"><p>{alt.length} ältere Meldung(en) ohne aktuelle Bestätigung. Sie bleiben offen, gelten aber nicht automatisch als aktuelle Störung.</p><button onClick={() => setAlteZeigen(v => !v)} className="underline">{alteZeigen ? "Ältere Meldungen einklappen" : "Ältere Meldungen prüfen"}</button></div>}
+        {alt.length > 0 && <div className="card-soft rounded-3xl p-4 text-sm space-y-2"><p>{alt.length} {t("ältere Meldung(en) ohne aktuelle Bestätigung. Sie bleiben offen, gelten aber nicht automatisch als aktuelle Störung.")}</p><button onClick={() => setAlteZeigen(v => !v)} className="underline">{alteZeigen ? t("Ältere Meldungen einklappen") : t("Ältere Meldungen prüfen")}</button></div>}
 
         {!laedt && !fehler && rows.length === 0 && (
           <Leer
             icon={Inbox}
-            titel="Lukas hat sich noch nicht gemeldet"
-            hinweis="Hier landet, was er von dir braucht, um weiterzukommen — eine Entscheidung, ein Zugang, eine Antwort."
+            titel={t("Lukas hat sich noch nicht gemeldet")}
+            hinweis={t("Hier landet, was er von dir braucht, um weiterzukommen — eine Entscheidung, ein Zugang, eine Antwort.")}
           />
         )}
 
         {offen.length > 0 && (
           <section className="space-y-3">
             <h2 className="px-1 text-[11px] tracking-wide text-muted-foreground">
-              Wartet auf dich ({offen.length})
+              {t("Wartet auf dich (")}{offen.length})
             </h2>
             <AnimatePresence initial={false}>
             {sichtbar.map((m, i) => (
@@ -154,7 +156,7 @@ export default function Meldungen() {
                     {m.dringend && (
                       <AlertTriangle
                         className="w-4 h-4 text-[color:var(--warn)] shrink-0 mt-1"
-                        aria-label="dringend"
+                        aria-label={t("dringend")}
                       />
                     )}
                     {/* Kein truncate: der Betreff ist die wichtigste Zeile der
@@ -162,21 +164,21 @@ export default function Meldungen() {
                     <span className="text-pretty">{m.betreff}</span>
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    {formatDistanceToNow(new Date(m.createdAt), { addSuffix: true, locale: de })}
+                    {formatDistanceToNow(new Date(m.createdAt), { addSuffix: true, locale: locale === "de-DE" ? de : enUS })}
                   </div>
                 </div>
 
-                {m.veraltet && <p className="text-xs text-[color:var(--warn)]">Aktualität ungeprüft</p>}
-                {m.geprueftAt && <p className="text-xs text-muted-foreground">Von dir bestätigt: {new Date(m.geprueftAt).toLocaleString("de-DE")}</p>}
-                <div className="flex flex-wrap gap-3 text-sm"><button disabled={sendet === m.id} onClick={() => bestaetigen(m.id)} className="rounded-full border px-3 py-2">Weiterhin aktuell</button><button disabled={sendet === m.id} onClick={() => antworten(m.id, true)} className="rounded-full border px-3 py-2">Als erledigt markieren</button></div>
-                {offen.length > 1 && <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">Doppelte Meldung zuordnen</summary><div className="mt-2 space-y-2"><p className="text-xs text-muted-foreground">Der Inhalt wird an die gewählte Meldung angehängt; das Anliegen bleibt dort offen.</p><select aria-label={`Zusammenführen: ${m.betreff}`} className="w-full rounded-xl border bg-background p-2" value={mergeZiele[m.id] ?? ""} onChange={e => setMergeZiele(v => ({ ...v, [m.id]: e.target.value }))}><option value="">Offene Zielmeldung wählen</option>{offen.filter(z => z.id !== m.id).map(z => <option value={z.id} key={z.id}>{z.betreff}</option>)}</select><button disabled={!mergeZiele[m.id] || sendet === m.id} onClick={() => zusammenfassen(m.id)} className="rounded-full border px-3 py-2 disabled:opacity-40">In gewählte Meldung zusammenführen</button></div></details>}
+                {m.veraltet && <p className="text-xs text-[color:var(--warn)]">{t("Aktualität ungeprüft")}</p>}
+                {m.geprueftAt && <p className="text-xs text-muted-foreground">{t("Von dir bestätigt:")} {new Date(m.geprueftAt).toLocaleString(locale)}</p>}
+                <div className="flex flex-wrap gap-3 text-sm"><button disabled={sendet === m.id} onClick={() => bestaetigen(m.id)} className="rounded-full border px-3 py-2">{t("Weiterhin aktuell")}</button><button disabled={sendet === m.id} onClick={() => antworten(m.id, true)} className="rounded-full border px-3 py-2">{t("Als erledigt markieren")}</button></div>
+                {offen.length > 1 && <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{t("Doppelte Meldung zuordnen")}</summary><div className="mt-2 space-y-2"><p className="text-xs text-muted-foreground">{t("Der Inhalt wird an die gewählte Meldung angehängt; das Anliegen bleibt dort offen.")}</p><select aria-label={t("Zusammenführen: {v1}", { v1: m.betreff })} className="w-full rounded-xl border bg-background p-2" value={mergeZiele[m.id] ?? ""} onChange={e => setMergeZiele(v => ({ ...v, [m.id]: e.target.value }))}><option value="">{t("Offene Zielmeldung wählen")}</option>{offen.filter(z => z.id !== m.id).map(z => <option value={z.id} key={z.id}>{z.betreff}</option>)}</select><button disabled={!mergeZiele[m.id] || sendet === m.id} onClick={() => zusammenfassen(m.id)} className="rounded-full border px-3 py-2 disabled:opacity-40">{t("In gewählte Meldung zusammenführen")}</button></div></details>}
                 <p className="text-sm leading-relaxed whitespace-pre-wrap text-pretty">{m.text}</p>
 
                 <div className="space-y-2 pt-1">
                   <Textarea
                     value={entwuerfe[m.id] ?? ""}
                     onChange={(e) => setEntwuerfe((v) => ({ ...v, [m.id]: e.target.value }))}
-                    placeholder="Deine Antwort — ein Satz reicht meistens."
+                    placeholder={t("Deine Antwort — ein Satz reicht meistens.")}
                     className="min-h-[80px] resize-none rounded-2xl border-0 bg-muted/60 text-sm"
                   />
                   <div className="flex justify-end">
@@ -191,7 +193,7 @@ export default function Meldungen() {
                       ) : (
                         <Send className="h-4 w-4" />
                       )}
-                      Antworten
+                      {t("Antworten")}
                     </button>
                   </div>
                 </div>
@@ -203,7 +205,7 @@ export default function Meldungen() {
 
         {erledigt.length > 0 && (
           <section className="space-y-3">
-            <h2 className="px-1 text-[11px] tracking-wide text-muted-foreground">Erledigt</h2>
+            <h2 className="px-1 text-[11px] tracking-wide text-muted-foreground">{t("Erledigt")}</h2>
             {erledigt.map((m) => (
               <div key={m.id} className="card-soft space-y-2 rounded-3xl p-4 opacity-80">
                 <div className="flex items-start justify-between gap-3">
@@ -213,14 +215,14 @@ export default function Meldungen() {
                   </div>
                   <span className="text-xs text-muted-foreground shrink-0">
                     {m.erledigtAt
-                      ? formatDistanceToNow(new Date(m.erledigtAt), { addSuffix: true, locale: de })
+                      ? formatDistanceToNow(new Date(m.erledigtAt), { addSuffix: true, locale: locale === "de-DE" ? de : enUS })
                       : ""}
                   </span>
                 </div>
                 <p className="text-sm text-muted-foreground whitespace-pre-wrap">{m.text}</p>
                 {m.antwort && (
                   <div className="rounded-2xl bg-primary/10 px-3.5 py-2.5 text-sm whitespace-pre-wrap">
-                    <span className="text-xs text-muted-foreground block mb-0.5">{m.antwort.startsWith("Zusammengeführt in Meldung #") ? "Zusammenführung" : "Deine Antwort"}</span>
+                    <span className="text-xs text-muted-foreground block mb-0.5">{m.antwort.startsWith("Zusammengeführt in Meldung #") ? t("Zusammenführung") : t("Deine Antwort")}</span>
                     {m.antwort}
                   </div>
                 )}

@@ -206,7 +206,7 @@ try {
     const browser = await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE_PATH});
     try {
       for (const width of [390, 1440]) {
-        const page = await browser.newPage({ viewport: { width, height: 844 } });
+        const page = await browser.newPage({ locale: "de-DE", viewport: { width, height: 844 } });
         page.setDefaultTimeout(5000);
         const errors = [];
         page.on("pageerror", error => errors.push(error.name));
@@ -279,6 +279,41 @@ try {
         assert.deepEqual(errors, []);
         await page.close();
         console.log("PASS Chromium", width);
+        const english = await browser.newPage({ locale: "en-US", viewport: { width, height: 844 } });
+        english.setDefaultTimeout(5000);
+        english.on("pageerror", error => errors.push(error.name));
+        await english.route("**/*", route => new URL(route.request().url()).origin === base
+          ? route.continue() : route.abort());
+        await english.goto(base);
+        assert.equal(await english.locator("html").getAttribute("lang"), "en");
+        assert.equal(await english.innerText("#signin"), "Sign in");
+        assert.equal(await english.getAttribute("#language", "aria-label"), "Language");
+        await english.fill("#key", uid());
+        await english.click("#signin");
+        await english.locator("#loginError").filter({hasText: "invalid or expired"}).waitFor();
+        await english.fill("#key", owner);
+        await english.click("#signin");
+        await english.waitForSelector("#workspace");
+        assert.match(await english.innerText("#identity"), /owner/i);
+        assert.match(await english.innerText("#agentCards"), /Analysis & strategy/);
+        assert.match(await english.innerText("#usageLimits"), /40 tasks per day.*10 per person/);
+        await english.click("#teamNav");
+        assert.match(await english.innerText("#accountCapacity"), /Accounts in use/);
+        assert.equal(await english.locator("#personRole").inputValue(), "employee");
+        assert.ok(await english.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        english.once("dialog", dialog => dialog.dismiss());
+        await english.selectOption("#language", "de");
+        assert.equal(await english.inputValue("#language"), "auto");
+        english.once("dialog", dialog => dialog.accept());
+        await Promise.all([english.waitForEvent("load"), english.selectOption("#language", "de")]);
+        await english.waitForSelector("html[lang=de]");
+        assert.equal(await english.innerText("#signin"), "Anmelden");
+        assert.equal(await english.inputValue("#key"), "");
+        assert.equal(await english.evaluate(() => localStorage.getItem("enterpriseLanguage")), "de");
+        assert.equal(await english.evaluate(value => JSON.stringify([localStorage, sessionStorage]).includes(value), owner), false);
+        assert.deepEqual(errors, []);
+        await english.close();
+        console.log("PASS English login, roles, team, limits and language switch", width);
       }
     } finally {
       await browser.close();
@@ -682,7 +717,9 @@ try {
   );
   const w = dom.window;
   w.scrollTo = () => {};
-  const js = readFileSync(new URL("./workspace.js", import.meta.url), "utf8");
+  w.localStorage.setItem("enterpriseLanguage", "de");
+  const js = ["language.js", "workspace.js"].map(file =>
+    readFileSync(new URL(file, import.meta.url), "utf8")).join("\n");
   w.fixture = await state();
   w.eval(js + "\nstate=window.fixture;render()");
   const el = (id) => w.document.getElementById(id);
@@ -707,6 +744,7 @@ try {
     });
     try {
       const page = await browser.newPage({
+        locale: "de-DE",
         viewport: { width: 390, height: 844 },
       });
       page.setDefaultTimeout(5500);

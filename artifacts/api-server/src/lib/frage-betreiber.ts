@@ -52,6 +52,9 @@ export function rueckfrageRoutingText(history: ChatNachricht[], content: string,
   while (assistantIndex >= 0 && previous[assistantIndex].role !== 'assistant') assistantIndex--;
   if (assistantIndex < 0) return content;
   const question = gespeicherteRueckfrage(previous[assistantIndex], conversationId);
-  if (!question || !content.startsWith('Antwort auf deine Rückfrage:\n')) return content;
+  // Match the dashboard's two reply headers only after checking the stored
+  // question and conversation scope. Keep previous German chat history valid.
+  if (!question || !(content.startsWith('Antwort auf deine Rückfrage:\n') ||
+      content.startsWith('Answer to your follow-up question\n'))) return content;
   return previous.slice(0, assistantIndex).reverse().find(m => m.role === 'user')?.content || content;
 }

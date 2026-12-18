@@ -54,6 +54,20 @@ jobs:
       # npm ci statt install: baut exakt das, was in package-lock.json steht.
       - run: npm ci
 
+      - name: Offline installer and evidence checks
+        run: |
+          bash -n install.sh
+          python3 -B scripts/test_installer.py
+          for script in artifacts/api-server/bench/swe/claw/*.sh; do bash -n "$script"; done
+          python3 -B artifacts/api-server/bench/swe/claw/test_auswertung.py
+          python3 -B artifacts/api-server/bench/swe/claw/test_evidence.py
+          python3 -B artifacts/api-server/bench/swe/claw/test_paths.py
+
+      - name: German and English interface checks
+        run: |
+          node scripts/i18n-inventory.mjs --check > "$RUNNER_TEMP/language-inventory.json"
+          node services/enterprise/language.test.mjs
+
       - name: Installed npm inventory (CycloneDX)
         run: node scripts/npm-inventory.mjs "$RUNNER_TEMP/lukas-inventory"
 
@@ -94,7 +108,10 @@ jobs:
           node scripts/check-telefon.mjs
           node scripts/check-betrieb.mjs
           node scripts/check-moltbook.mjs
-          node scripts/check-abhaengigkeiten.mjs
+          node --import tsx scripts/check-package-compatibility.mjs
+          node ../../scripts/check-dependency-audit.mjs
+          node scripts/check-abhaengigkeiten.mjs --strict
+          npm --prefix ../../services/browser audit --audit-level=moderate
 
       # Neuinstallation und Upgrade gegen ein echtes Postgres, auf demselben
       # Weg wie der Deploy (npm run db:deploy). Vorher deckte `db:push` jeden
@@ -179,6 +196,10 @@ jobs:
           node services/enterprise/build.mjs
           npm run db:deploy
           node services/enterprise/regression.mjs
+          node services/enterprise/account-capacity.test.mjs
+          node services/enterprise/isolation-evidence.test.mjs
+          node services/enterprise/isolation.test.mjs > "$RUNNER_TEMP/enterprise-isolation.jsonl"
+          node services/enterprise/isolation-evidence.mjs "$RUNNER_TEMP/enterprise-isolation.jsonl" 0
           node services/enterprise/identity.test.mjs
           node services/enterprise/sso-server.test.mjs
           node services/enterprise/actions.test.mjs

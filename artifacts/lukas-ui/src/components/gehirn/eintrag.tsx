@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { apiMessage } from "@/lib/api-message";
+import { useT } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, ArrowLeft, Check, ChevronRight, Copy, Loader2, X } from "lucide-react";
 import { ARTEN, BEREICHE, bereich, type Knoten } from "./modell";
@@ -22,6 +24,7 @@ const farbe = (k: Knoten) =>
 
 /** Vollständiger Text und Beziehungen teilen dieselbe Navigation. */
 export function GehirnEintrag(props: Props) {
+  const t = useT();
   const { knoten, verbindungen } = props;
   const [ansicht, setAnsicht] = useState<"inhalt" | "verbindungen">("inhalt");
   const [kopiert, setKopiert] = useState(false);
@@ -58,7 +61,7 @@ export function GehirnEintrag(props: Props) {
     } catch {
       if (sequence === copySequence.current)
         setFehler(
-          "Kopieren ist hier nicht verfügbar. Du kannst den Text markieren und kopieren.",
+          t("Kopieren ist hier nicht verfügbar. Du kannst den Text markieren und kopieren."),
         );
     }
   }
@@ -71,7 +74,7 @@ export function GehirnEintrag(props: Props) {
       await props.onPdf();
     } catch (err) {
       setFehler(
-        err instanceof Error ? err.message : "PDF konnte nicht erstellt werden.",
+        err instanceof Error ? apiMessage(err.message, t) : t("PDF konnte nicht erstellt werden."),
       );
     } finally {
       setPdfLaedt(false);
@@ -87,38 +90,38 @@ export function GehirnEintrag(props: Props) {
             className="gehirn-reader-back"
             onClick={props.zurueck ? props.onZurueck : props.onSchliessen}
             aria-label={
-              props.zurueck ? "Zum vorherigen Eintrag" : "Zur Gedächtniskarte"
+              props.zurueck ? t("Zum vorherigen Eintrag") : t("Zur Gedächtniskarte")
             }
           >
             <ArrowLeft size={18} aria-hidden="true" />
-            {props.zurueck ? "Zurück" : "Karte"}
+            {props.zurueck ? t("Zurück") : t("Karte")}
           </button>
           <span className="gehirn-eyebrow" style={{ color: farbe(knoten) }}>
-            {ARTEN[knoten.art] ?? knoten.art}
+            {Object.hasOwn(ARTEN, knoten.art) ? t(ARTEN[knoten.art]) : knoten.art}
           </span>
           <button
             type="button"
             className="gehirn-icon-button"
             onClick={props.onSchliessen}
-            aria-label="Auswahl schließen"
+            aria-label={t("Auswahl schließen")}
           >
             <X size={20} aria-hidden="true" />
           </button>
         </div>
-        <div className="gehirn-reader-tabs" aria-label="Eintragsansicht">
+        <div className="gehirn-reader-tabs" aria-label={t("Eintragsansicht")}>
           <button
             type="button"
             aria-pressed={ansicht === "inhalt"}
             onClick={() => setAnsicht("inhalt")}
           >
-            Inhalt
+            {t("Inhalt")}
           </button>
           <button
             type="button"
             aria-pressed={ansicht === "verbindungen"}
             onClick={() => setAnsicht("verbindungen")}
           >
-            Verbindungen <span>{verbindungen.length}</span>
+            {t("Verbindungen")} <span>{verbindungen.length}</span>
           </button>
         </div>
       </div>
@@ -136,7 +139,7 @@ export function GehirnEintrag(props: Props) {
               ) : (
                 <Copy size={16} aria-hidden="true" />
               )}
-              {kopiert ? "Kopiert" : "Text kopieren"}
+              {kopiert ? t("Kopiert") : t("Text kopieren")}
             </button>
             <button
               type="button"
@@ -149,10 +152,10 @@ export function GehirnEintrag(props: Props) {
               ) : (
                 <ArrowDownToLine size={16} aria-hidden="true" />
               )}
-              {pdfLaedt ? "PDF wird erstellt …" : "Als PDF herunterladen"}
+              {pdfLaedt ? t("PDF wird erstellt …") : t("Als PDF herunterladen")}
             </button>
             <span className="gehirn-sr" role="status">
-              {kopiert ? "Text kopiert." : ""}
+              {kopiert ? t("Text kopiert.") : ""}
             </span>
             {fehler && (
               <p className="gehirn-note" role="alert">
@@ -163,12 +166,12 @@ export function GehirnEintrag(props: Props) {
               <p className="gehirn-content">{knoten.text}</p>
             ) : (
               <p className="gehirn-note">
-                Zu diesem Knoten ist kein weiterer Text gespeichert.
+                {t("Zu diesem Knoten ist kein weiterer Text gespeichert.")}
               </p>
             )}
             {Object.keys(knoten.daten).length > 0 && (
               <details className="gehirn-reader-metadata">
-                <summary>Details zum Eintrag</summary>
+                <summary>{t("Details zum Eintrag")}</summary>
                 <dl className="gehirn-metadata">
                   {Object.entries(knoten.daten).map(([key, value]) => (
                     <div key={key}>
@@ -183,23 +186,22 @@ export function GehirnEintrag(props: Props) {
         ) : (
           <>
             <div className="gehirn-connections-heading">
-              <h3>Direkte Verbindungen</h3>
+              <h3>{t("Direkte Verbindungen")}</h3>
               <label>
-                Umfeld
+                {t("Umfeld")}
                 <select
-                  aria-label="Verbindungstiefe"
+                  aria-label={t("Verbindungstiefe")}
                   value={props.tiefe}
                   onChange={(e) => props.onTiefe(Number(e.target.value))}
                 >
-                  <option value={1}>1 Ebene</option>
-                  <option value={2}>2 Ebenen</option>
+                  <option value={1}>{t("1 Ebene")}</option>
+                  <option value={2}>{t("2 Ebenen")}</option>
                 </select>
               </label>
             </div>
             {props.gefiltert && (
               <p className="gehirn-note">
-                Der Bereichsfilter begrenzt den Raum. Hier stehen alle direkten
-                Beziehungen.
+                {t("Der Bereichsfilter begrenzt den Raum. Hier stehen alle direkten Beziehungen.")}
               </p>
             )}
             <div className="gehirn-connection-list">
@@ -223,7 +225,7 @@ export function GehirnEintrag(props: Props) {
             </div>
             {!verbindungen.length && (
               <p className="gehirn-note">
-                Für diesen Eintrag sind noch keine Beziehungen gespeichert.
+                {t("Für diesen Eintrag sind noch keine Beziehungen gespeichert.")}
               </p>
             )}
             {verbindungen.length > limit && (
@@ -232,7 +234,7 @@ export function GehirnEintrag(props: Props) {
                 className="gehirn-button"
                 onClick={() => setLimit((v) => v + 60)}
               >
-                Weitere Verbindungen ({verbindungen.length - limit})
+                {t("Weitere Verbindungen (")}{verbindungen.length - limit})
               </button>
             )}
           </>

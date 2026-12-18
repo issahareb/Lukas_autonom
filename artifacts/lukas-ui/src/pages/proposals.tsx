@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { apiMessage } from "@/lib/api-message";
+import { useSprache, useT } from "@/lib/i18n";
 import { useEffect, useState, useCallback } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -67,6 +69,7 @@ function OpenProposal({
   proposal: Proposal;
   onDone: () => void;
 }) {
+  const { t, locale } = useSprache();
   const [showFiles, setShowFiles] = useState(false);
   const [openFile, setOpenFile] = useState<string | null>(null);
   const [comment, setComment] = useState("");
@@ -75,7 +78,7 @@ function OpenProposal({
 
   const decide = async (action: "accept" | "reject" | "revise") => {
     if (action === "revise" && !comment.trim()) {
-      setError("Schreib kurz dazu, was Lukas anders machen soll.");
+      setError(t("Schreib kurz dazu, was Lukas anders machen soll."));
       return;
     }
     setBusy(true);
@@ -92,7 +95,7 @@ function OpenProposal({
       }
       onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Fehler");
+      setError(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
     } finally {
       setBusy(false);
     }
@@ -111,7 +114,7 @@ function OpenProposal({
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
           {proposal.repo} ·{" "}
-          {new Date(proposal.createdAt).toLocaleString("de-DE", {
+          {new Date(proposal.createdAt).toLocaleString(locale, {
             day: "2-digit",
             month: "2-digit",
             hour: "2-digit",
@@ -122,14 +125,14 @@ function OpenProposal({
 
       <div className="space-y-3">
         <div>
-          <h3 className="text-xs text-muted-foreground mb-1">Was passiert</h3>
+          <h3 className="text-xs text-muted-foreground mb-1">{t("Was passiert")}</h3>
           <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">
             {proposal.summary}
           </p>
         </div>
         {proposal.reasoning && (
           <div>
-            <h3 className="text-xs text-muted-foreground mb-1">Warum</h3>
+            <h3 className="text-xs text-muted-foreground mb-1">{t("Warum")}</h3>
             <p className="text-sm leading-relaxed text-muted-foreground whitespace-pre-wrap break-words">
               {proposal.reasoning}
             </p>
@@ -143,8 +146,8 @@ function OpenProposal({
           className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
         >
           {showFiles ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-          {proposal.files.length} {proposal.files.length === 1 ? "Datei" : "Dateien"}
-          {!showFiles && " — ansehen"}
+          {proposal.files.length} {proposal.files.length === 1 ? t("Datei") : t("Dateien")}
+          {!showFiles && t(" — ansehen")}
         </button>
 
         {showFiles && (
@@ -158,7 +161,7 @@ function OpenProposal({
                   {/* Mono: das ist ein Dateipfad. */}
                   <span className="truncate font-mono">{f.path}</span>
                   <span className="shrink-0 text-muted-foreground">
-                    {f.content.split("\n").length} Zeilen
+                    {f.content.split("\n").length} {t("Zeilen")}
                   </span>
                 </button>
                 {openFile === f.path && (
@@ -176,7 +179,7 @@ function OpenProposal({
         <textarea
           value={comment}
           onChange={(e) => setComment(e.target.value)}
-          placeholder="Kommentar (nötig zum Zurückschicken, sonst optional)…"
+          placeholder={t("Kommentar (nötig zum Zurückschicken, sonst optional)…")}
           rows={2}
           className="w-full resize-y rounded-2xl bg-muted/60 px-4 py-3 text-sm outline-none transition-colors placeholder:text-muted-foreground/60 focus:bg-muted/60"
           data-testid={`proposal-comment-${proposal.id}`}
@@ -189,7 +192,7 @@ function OpenProposal({
             onClick={() => decide("accept")}
             className="flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03] disabled:opacity-40 disabled:hover:scale-100"
           >
-            <Check className="h-4 w-4" /> Annehmen
+            <Check className="h-4 w-4" /> {t("Annehmen")}
           </button>
           <button
             type="button"
@@ -197,7 +200,7 @@ function OpenProposal({
             onClick={() => decide("revise")}
             className="flex items-center gap-1.5 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-[var(--hd-hover)] disabled:opacity-40"
           >
-            <Undo2 className="h-4 w-4" /> Mit Kommentar zurück
+            <Undo2 className="h-4 w-4" /> {t("Mit Kommentar zurück")}
           </button>
           <button
             type="button"
@@ -205,20 +208,18 @@ function OpenProposal({
             onClick={() => decide("reject")}
             className="flex items-center gap-1.5 rounded-full bg-destructive/12 px-4 py-2 text-sm text-[color:var(--bad)] transition-colors hover:bg-destructive/20 disabled:opacity-40"
           >
-            <X className="h-4 w-4" /> Ablehnen
+            <X className="h-4 w-4" /> {t("Ablehnen")}
           </button>
         </div>
         <p className="text-[11px] text-muted-foreground">
           {proposal.targetBranch ? (
             <>
-              Beim Annehmen geht die Änderung direkt auf{" "}
-              <span className="font-mono">{proposal.targetBranch}</span> — den Branch, den Railway
-              baut. Sie ist damit ein paar Minuten später live. Vorher passiert nichts.
+              {t("Beim Annehmen geht die Änderung direkt auf")}{" "}
+              <span className="font-mono">{proposal.targetBranch}</span> {t("— den Branch, den Railway baut. Sie ist damit ein paar Minuten später live. Vorher passiert nichts.")}
             </>
           ) : (
             <>
-              Erst beim Annehmen wird die Änderung geschrieben. Achtung: es ist kein Deploy-Branch
-              gesetzt, sie landet auf dem Default-Branch und wird nicht ausgeliefert.
+              {t("Erst beim Annehmen wird die Änderung geschrieben. Achtung: es ist kein Deploy-Branch gesetzt, sie landet auf dem Default-Branch und wird nicht ausgeliefert.")}
             </>
           )}
         </p>
@@ -228,6 +229,7 @@ function OpenProposal({
 }
 
 export default function Proposals() {
+  const t = useT();
   const [rows, setRows] = useState<Proposal[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -239,11 +241,11 @@ export default function Proposals() {
       const daten = await res.json();
       // Geprueft statt blind uebernommen: eine unerwartete Antwort wuerde im
       // .filter() werfen und die ganze Seite schwarz machen.
-      if (!Array.isArray(daten)) throw new Error("unerwartete Antwort vom Server");
+      if (!Array.isArray(daten)) throw new Error(t("unerwartete Antwort vom Server"));
       setRows(daten);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Fehler");
+      setError(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
     } finally {
       setLoading(false);
     }
@@ -262,26 +264,26 @@ export default function Proposals() {
   return (
     <Seite
       icon={Lightbulb}
-      titel="Vorschläge"
-      unterzeile="Änderungen, die Lukas an seinem eigenen Code vornehmen möchte."
+      titel={t("Vorschläge")}
+      unterzeile={t("Änderungen, die Lukas an seinem eigenen Code vornehmen möchte.")}
       aktionen={
         <button
           type="button"
           onClick={load}
           className="flex items-center gap-2 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-muted/60"
         >
-          <RefreshCw className="h-4 w-4" /> Aktualisieren
+          <RefreshCw className="h-4 w-4" /> {t("Aktualisieren")}
         </button>
       }
     >
-      {loading && rows.length === 0 && <Laedt was="Vorschläge werden geladen…" />}
-      {error && <Fehler text={`Die Vorschläge liessen sich nicht laden: ${error}`} />}
+      {loading && rows.length === 0 && <Laedt was={t("Vorschläge werden geladen…")} />}
+      {error && <Fehler text={t("Die Vorschläge liessen sich nicht laden: {v1}", { v1: error })} />}
 
       {!loading && !error && open.length === 0 && (
         <Leer
           icon={Lightbulb}
-          titel="Nichts offen"
-          hinweis="Lukas hat gerade keinen Vorschlag für dich. Fällt ihm beim Arbeiten etwas an seinem Code auf, landet es hier."
+          titel={t("Nichts offen")}
+          hinweis={t("Lukas hat gerade keinen Vorschlag für dich. Fällt ihm beim Arbeiten etwas an seinem Code auf, landet es hier.")}
         />
       )}
 
@@ -304,17 +306,17 @@ export default function Proposals() {
 
       {rest.length > 0 && (
         <div className="mt-9">
-          <h2 className="px-1 text-[11px] tracking-wide text-muted-foreground">Verlauf</h2>
+          <h2 className="px-1 text-[11px] tracking-wide text-muted-foreground">{t("Verlauf")}</h2>
           <div className="mt-2.5 space-y-2.5">
             {rest.map((r, idx) => (
               <Karte key={r.id} verzoegerung={staffel(idx)} className="!p-4">
                 <div className="flex items-center justify-between gap-3">
                   <span className="truncate text-sm">{r.title}</span>
-                  <Chip ton={STATUS_TON[r.status] ?? "neutral"}>{STATUS_WORT[r.status]}</Chip>
+                  <Chip ton={STATUS_TON[r.status] ?? "neutral"}>{t(STATUS_WORT[r.status])}</Chip>
                 </div>
                 {r.comment && (
                   <p className="mt-1.5 text-xs break-words text-muted-foreground">
-                    Dein Kommentar: {r.comment}
+                    {t("Dein Kommentar:")} {r.comment}
                   </p>
                 )}
                 {r.appliedResult && (
@@ -335,7 +337,7 @@ export default function Proposals() {
                     className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-3 py-1.5 text-xs transition-colors hover:bg-muted/60"
                   >
                     <GitPullRequest className="h-3.5 w-3.5" />
-                    Pull Request ansehen
+                    {t("Pull Request ansehen")}
                   </a>
                 )}
               </Karte>

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { useT } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, AlertTriangle } from "lucide-react";
 import { beschrifte, dauer, kernAus, SchrittDetails, type ToolStep } from "@/components/tool-steps";
@@ -40,6 +41,7 @@ export function Arbeitsverlauf({ eintraege, live = false, dauerMs, aktuellesWerk
   /** Werkzeug, das gerade laeuft (noch ohne Ergebnis). */
   aktuellesWerkzeug?: string | null;
 }) {
+  const t = useT();
   const [offen, setOffen] = useState(false);
   const [details, setDetails] = useState<ToolStep | null>(null);
   const liste = useRef<HTMLOListElement>(null);
@@ -54,11 +56,11 @@ export function Arbeitsverlauf({ eintraege, live = false, dauerMs, aktuellesWerk
 
   const letzter = eintraege[eintraege.length - 1];
   const titel = live
-    ? aktuellesWerkzeug ? `${beschrifte(aktuellesWerkzeug).label} …`
-      : letzter?.art === "gedanke" ? letzteZeile(letzter.text) || "Denkt nach …"
-      : letzter?.art === "schritt" ? "Denkt nach …"
-      : "Denkt nach …"
-    : `${anzahlSchritte ? "Gearbeitet" : "Nachgedacht"}${dauerMs ? ` für ${zeitText(dauerMs)}` : ""}`;
+    ? aktuellesWerkzeug ? `${beschrifte(aktuellesWerkzeug, t).label} …`
+      : letzter?.art === "gedanke" ? letzteZeile(letzter.text) || t("Denkt nach …")
+      : letzter?.art === "schritt" ? t("Denkt nach …")
+      : t("Denkt nach …")
+    : `${anzahlSchritte ? t("Gearbeitet") : t("Nachgedacht")}${dauerMs ? t(" für {v1}", { v1: zeitText(dauerMs) }) : ""}`;
 
   return (
     <div className="arbeitsverlauf mb-2 min-w-0">
@@ -69,13 +71,13 @@ export function Arbeitsverlauf({ eintraege, live = false, dauerMs, aktuellesWerk
         onClick={() => setOffen((o) => !o)}
       >
         <span className={`truncate ${live ? "text-schimmer" : ""}`}>{titel}</span>
-        {!live && anzahlSchritte > 0 && <span className="arbeitsverlauf-zahl">· {anzahlSchritte} {anzahlSchritte === 1 ? "Schritt" : "Schritte"}</span>}
+        {!live && anzahlSchritte > 0 && <span className="arbeitsverlauf-zahl">· {anzahlSchritte} {anzahlSchritte === 1 ? t("Schritt") : t("Schritte")}</span>}
         {!live && fehler > 0 && <span className="arbeitsverlauf-fehler"><AlertTriangle size={12} aria-hidden="true" /> {fehler}</span>}
         <ChevronRight size={14} className={`shrink-0 transition-transform duration-200 ${offen ? "rotate-90" : ""}`} aria-hidden="true" />
       </button>
 
       {offen && (
-        <ol ref={liste} className="arbeitsverlauf-liste" aria-label="Arbeitsschritte">
+        <ol ref={liste} className="arbeitsverlauf-liste" aria-label={t("Arbeitsschritte")}>
           {eintraege.map((e, i) => e.art === "gedanke" ? (
             <li key={i} className="arbeitsverlauf-gedanke">{e.text.trim()}</li>
           ) : (
@@ -86,9 +88,9 @@ export function Arbeitsverlauf({ eintraege, live = false, dauerMs, aktuellesWerk
             </li>
           ))}
           {live && aktuellesWerkzeug && (
-            <li className="arbeitsverlauf-schritt is-laeuft"><span className="text-schimmer">{beschrifte(aktuellesWerkzeug).label} …</span></li>
+            <li className="arbeitsverlauf-schritt is-laeuft"><span className="text-schimmer">{beschrifte(aktuellesWerkzeug, t).label} …</span></li>
           )}
-          {!live && <li className="arbeitsverlauf-ende">Fertig</li>}
+          {!live && <li className="arbeitsverlauf-ende">{t("Fertig")}</li>}
         </ol>
       )}
       <SchrittDetails schritt={details} onClose={() => setDetails(null)} />
@@ -97,7 +99,8 @@ export function Arbeitsverlauf({ eintraege, live = false, dauerMs, aktuellesWerk
 }
 
 function SchrittZeile({ schritt }: { schritt: ToolStep }) {
-  const { label, icon: Icon } = beschrifte(schritt.tool);
+  const t = useT();
+  const { label, icon: Icon } = beschrifte(schritt.tool, t);
   const kern = kernAus(schritt.input);
   return (
     <>

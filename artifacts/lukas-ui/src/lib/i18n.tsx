@@ -45,6 +45,11 @@ export function aktiveSprache(wahl: SprachWahl = gespeicherteWahl()): Sprache {
   return wahl === "auto" ? spracheAusSystem(systemSprachen()) : wahl;
 }
 
+/** Use at the time of formatting outside React. Components use the context locale. */
+export function currentLocale(): string {
+  return aktiveSprache() === "de" ? "de-DE" : "en-US";
+}
+
 export function uebersetze(sprache: Sprache, text: string, werte?: Record<string, string | number>): string {
   const roh = sprache === "en" && Object.prototype.hasOwnProperty.call(EN, text) ? EN[text] : text;
   return werte ? roh.replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(werte, k) ? String(werte[k]) : m)) : roh;
@@ -71,6 +76,9 @@ export function SprachProvider({ children, start }: { children: ReactNode; start
   const sprache = aktiveSprache(wahl);
   useEffect(() => {
     document.documentElement.lang = sprache;
+    const description = uebersetze(sprache, "Lukas — dein persönlicher Assistent für Gespräche, Erinnerungen und Ziele.");
+    for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="description"], meta[property="og:description"], meta[name="twitter:description"]'))
+      meta.content = description;
   }, [sprache]);
   const setzeWahl = useCallback((w: SprachWahl) => {
     try { if (w === "auto") localStorage.removeItem(SPEICHER); else localStorage.setItem(SPEICHER, w); } catch { /* privat */ }

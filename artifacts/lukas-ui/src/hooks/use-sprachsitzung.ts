@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { apiMessage } from "@/lib/api-message";
+import { t as translate, useT } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMeldeLukasZustand } from "@/lib/lukas-zustand";
 
@@ -50,8 +52,8 @@ function iceSammeln(s: Sitzung, peer: RTCPeerConnection): Promise<void> {
       err ? reject(err) : resolve();
     };
     const aenderung = () => { if (peer.iceGatheringState === "complete") fertig(); };
-    const timer = setTimeout(() => fertig(new Error("Die Sprachverbindung konnte nicht aufgebaut werden.")), 10_000);
-    s.iceAbbrechen = () => fertig(new Error("Sprachaufbau abgebrochen."));
+    const timer = setTimeout(() => fertig(new Error(translate("Die Sprachverbindung konnte nicht aufgebaut werden."))), 10_000);
+    s.iceAbbrechen = () => fertig(new Error(translate("Sprachaufbau abgebrochen.")));
     peer.addEventListener("icegatheringstatechange", aenderung);
     aenderung();
   });
@@ -78,6 +80,7 @@ function transkript(s: Sitzung, event: Record<string, unknown>): Gespraechszeile
 }
 /** GPT Live: SDP über unsere geschützte API, Audio direkt per WebRTC. */
 export function useSprachsitzung() {
+  const t = useT();
   const [status, setStatus] = useState<SprachStatus>("aus");
   useMeldeLukasZustand("sprache", status === "spricht" ? "speaking" : status === "hoert" ? "listening" : status === "verbindet" ? "thinking" : "idle");
   const [fehler, setFehler] = useState<string | null>(null);
@@ -112,10 +115,10 @@ export function useSprachsitzung() {
       setMikro(null); setAusgabe(null); setStatus("fehler"); setFehler(text);
     };
     setStatus("verbindet"); setFehler(null); setZeilen([]);
-    s.startTimer = setTimeout(() => fehlgeschlagen("Der Aufbau der Sprachverbindung dauert zu lange. Bitte erneut versuchen."), 45_000);
+    s.startTimer = setTimeout(() => fehlgeschlagen(t("Der Aufbau der Sprachverbindung dauert zu lange. Bitte erneut versuchen.")), 45_000);
     try {
       if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === "undefined")
-        throw new Error("Dieser Browser unterstützt den Sprachchat nicht. Bitte einen aktuellen Browser mit Mikrofonzugriff verwenden.");
+        throw new Error(t("Dieser Browser unterstützt den Sprachchat nicht. Bitte einen aktuellen Browser mit Mikrofonzugriff verwenden."));
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
@@ -128,13 +131,13 @@ export function useSprachsitzung() {
       for (const track of stream.getAudioTracks()) {
         // Offen lassen: GPT Live hört und spricht gleichzeitig.
         peer.addTrack(track, stream);
-        track.addEventListener("ended", () => fehlgeschlagen("Der Mikrofonzugriff wurde beendet."));
+        track.addEventListener("ended", () => fehlgeschlagen(t("Der Mikrofonzugriff wurde beendet.")));
       }
       peer.addEventListener("track", (event) => {
         if (!aktuell()) return;
         const remote = event.streams[0] ?? new MediaStream([event.track]);
         audio.srcObject = remote; setAusgabe(audio);
-        void audio.play().catch(() => fehlgeschlagen("Die Audio-Wiedergabe wurde blockiert. Bitte den Sprachchat erneut über „Sprechen“ starten."));
+        void audio.play().catch(() => fehlgeschlagen(t("Die Audio-Wiedergabe wurde blockiert. Bitte den Sprachchat erneut über „Sprechen“ starten.")));
         if (s.messung) return;
         try {
           const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -157,12 +160,12 @@ export function useSprachsitzung() {
       peer.addEventListener("connectionstatechange", () => {
         if (!aktuell()) return;
         clearTimeout(s.netzTimer);
-        if (peer.connectionState === "failed" || peer.connectionState === "closed") fehlgeschlagen("Die Sprachverbindung wurde unterbrochen.");
-        else if (peer.connectionState === "disconnected") s.netzTimer = setTimeout(() => fehlgeschlagen("Die Sprachverbindung wurde unterbrochen."), 5000);
+        if (peer.connectionState === "failed" || peer.connectionState === "closed") fehlgeschlagen(t("Die Sprachverbindung wurde unterbrochen."));
+        else if (peer.connectionState === "disconnected") s.netzTimer = setTimeout(() => fehlgeschlagen(t("Die Sprachverbindung wurde unterbrochen.")), 5000);
       });
       const channel = s.channel = peer.createDataChannel("oai-events");
-      channel.addEventListener("close", () => fehlgeschlagen("Die Sprachverbindung wurde beendet."));
-      channel.addEventListener("error", () => fehlgeschlagen("Die Sprachverbindung ist fehlgeschlagen."));
+      channel.addEventListener("close", () => fehlgeschlagen(t("Die Sprachverbindung wurde beendet.")));
+      channel.addEventListener("error", () => fehlgeschlagen(t("Die Sprachverbindung ist fehlgeschlagen.")));
       channel.addEventListener("message", ({ data }) => {
         if (!aktuell() || typeof data !== "string") return;
         let event: Record<string, unknown>;
@@ -175,7 +178,7 @@ export function useSprachsitzung() {
         } else if (event.type === "session.closed") beenden();
         else if (event.type === "error") {
           const detail = event.error as { message?: unknown } | undefined;
-          fehlgeschlagen(typeof detail?.message === "string" ? detail.message.slice(0, 500) : "Die Sprachsitzung meldet einen Fehler.");
+          fehlgeschlagen(typeof detail?.message === "string" ? detail.message.slice(0, 500) : t("Die Sprachsitzung meldet einen Fehler."));
         }
       });
       await peer.setLocalDescription(await peer.createOffer());
@@ -183,7 +186,7 @@ export function useSprachsitzung() {
       await iceSammeln(s, peer);
       if (!aktuell()) return;
       const offer = peer.localDescription?.sdp;
-      if (!offer) throw new Error("Die Sprachverbindung konnte kein Verbindungsangebot erstellen.");
+      if (!offer) throw new Error(t("Die Sprachverbindung konnte kein Verbindungsangebot erstellen."));
       const response = await fetch("/api/lukas/live-session", {
         method: "POST", credentials: "same-origin", headers: kopf(s.token),
         body: JSON.stringify({ sdp: offer }), signal: AbortSignal.timeout(45_000),
@@ -194,9 +197,9 @@ export function useSprachsitzung() {
       if (typeof body?.closeToken === "string") s.closeToken = body.closeToken;
       if (!aktuell()) { serverSchliessen(s); return; }
       if (typeof body?.sdp !== "string" || !body.sdp || !s.sessionId || !s.closeToken)
-        throw new Error("Der Server hat keine gültige Sprachverbindung geliefert.");
+        throw new Error(t("Der Server hat keine gültige Sprachverbindung geliefert."));
       await peer.setRemoteDescription({ type: "answer", sdp: body.sdp });
-    } catch (err) { fehlgeschlagen(err instanceof Error ? err.message : "Die Sprachverbindung konnte nicht gestartet werden."); }
+    } catch (err) { fehlgeschlagen(err instanceof Error ? apiMessage(err.message, t) : t("Die Sprachverbindung konnte nicht gestartet werden.")); }
   }, [beenden]);
   const aktiv = status === "bereit" || status === "hoert" || status === "spricht";
   return { status, fehler, zeilen, mikro, ausgabe, aktiv, starten, beenden };

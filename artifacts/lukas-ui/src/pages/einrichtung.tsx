@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { apiMessage } from "@/lib/api-message";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Briefcase, Check, Globe, Sparkles, User } from "lucide-react";
@@ -75,7 +76,7 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
   const zwischenspeichern = async () => {
     setKnopf("laedt"); setFehler(null);
     try { await api("/lukas/profil", { method: "PUT", body: profil }); weiter(); }
-    catch (e) { setFehler(e instanceof Error ? e.message : t("Speichern fehlgeschlagen")); setKnopf("bereit"); }
+    catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Speichern fehlgeschlagen")); setKnopf("bereit"); }
   };
 
   const abschliessen = async () => {
@@ -84,7 +85,7 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
       await api("/lukas/einrichtung/abschliessen", { body: profil });
       setKnopf("ok");
       onFertig({ vorname });
-    } catch (e) { setFehler(e instanceof Error ? e.message : t("Abschließen fehlgeschlagen")); setKnopf("bereit"); }
+    } catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Abschließen fehlgeschlagen")); setKnopf("bereit"); }
   };
 
   useEffect(() => {

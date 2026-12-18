@@ -27,6 +27,11 @@ Regeln:
 - Keine Passwörter, Zugangsdaten oder Kartennummern.
 - Ohne Einleitung und ohne Schlusswort, nur die Liste.`;
 
+export function importPrompt(provider: KiAnbieter, t: (key: string, vars?: Record<string, string>) => string) {
+  if (provider.id === "claude") return t("{v1}\n- Wenn du frühere Chats durchsuchen kannst, nutze das, bevor du antwortest.", { v1: t(KERN) });
+  return t(provider.prompt);
+}
+
 export const KI_ANBIETER: KiAnbieter[] = [
   {
     id: "chatgpt", name: "ChatGPT", farbe: "#10a37f", kuerzel: "GPT", logo: "openai",

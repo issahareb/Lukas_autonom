@@ -14,7 +14,7 @@ const server=http.createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 let browser;
 try{
-  browser=await chromium.launch({headless:true});
+  browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE_PATH || undefined});
   const page=await browser.newPage({locale:'de-DE',viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>localStorage.setItem('lukas_token','local-browser-fixture'));
@@ -42,6 +42,7 @@ try{
     return route.fulfill({json:body});
   });
   const base=`http://127.0.0.1:${server.address().port}`;
+  await page.route(url=>new URL(url).origin!==base,route=>route.abort());
   await page.goto(base);await page.getByRole('textbox',{name:'Frage an Lukas'}).fill('Hero-Anfrage vollständig');await page.getByRole('button',{name:'Senden',exact:true}).click();
   await page.getByRole('textbox',{name:'Nachricht an Lukas'}).waitFor();await page.getByText('Gespeicherte Testantwort',{exact:true}).waitFor();
   assert.equal(creates,1);assert.equal(sent.length,1);assert.equal(sent[0].content,'Hero-Anfrage vollständig');

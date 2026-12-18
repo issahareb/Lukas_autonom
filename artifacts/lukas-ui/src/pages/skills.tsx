@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { apiMessage } from "@/lib/api-message";
+import { useT } from "@/lib/i18n";
 import { useState } from "react";
 import {
   useListSkills,
@@ -37,6 +39,7 @@ const ABSCHNITTE: { status: Status; titel: string; hinweis: string }[] = [
  * um sie ungesehen zu übernehmen. Warnungen markieren verdächtige Stellen.
  */
 export default function Skills() {
+  const t = useT();
   const qc = useQueryClient();
   const { data, isLoading, isError, refetch } = useListSkills();
   const setStatus = useSetSkillStatus();
@@ -52,7 +55,7 @@ export default function Skills() {
 
   const status = async (id: number, s: Status) => {
     try { await setStatus.mutateAsync({ id, data: { status: s } }); await neu(); }
-    catch { setMeldung({ ok: false, text: "Status konnte nicht geändert werden." }); }
+    catch { setMeldung({ ok: false, text: t("Status konnte nicht geändert werden.") }); }
   };
 
   const importiere = async () => {
@@ -67,7 +70,7 @@ export default function Skills() {
       await neu();
     } catch (err) {
       const text = (err as { data?: { error?: string } })?.data?.error;
-      setMeldung({ ok: false, text: text ?? "Import fehlgeschlagen." });
+      setMeldung({ ok: false, text: text ? apiMessage(text, t) : t("Import fehlgeschlagen.") });
     }
   };
 
@@ -76,45 +79,45 @@ export default function Skills() {
     try {
       const r = await lernen.mutateAsync();
       const teile = [
-        `${r.laeufe} Läufe angesehen`,
-        r.neu.length ? `neu: ${r.neu.join(", ")}` : "kein neuer Ablauf mit 3 erfolgreichen Wiederholungen",
-        r.befoerdert.length ? `freigegeben nach Probe: ${r.befoerdert.join(", ")}` : "",
-        r.zurueck.length ? `zurück in Entwurf: ${r.zurueck.join(", ")}` : "",
-        r.schwach.length ? `schwache Quote: ${r.schwach.join(", ")}` : "",
+        t("{v1} Läufe angesehen", { v1: r.laeufe }),
+        r.neu.length ? t("neu: {v1}", { v1: r.neu.join(", ") }) : t("kein neuer Ablauf mit 3 erfolgreichen Wiederholungen"),
+        r.befoerdert.length ? t("freigegeben nach Probe: {v1}", { v1: r.befoerdert.join(", ") }) : "",
+        r.zurueck.length ? t("zurück in Entwurf: {v1}", { v1: r.zurueck.join(", ") }) : "",
+        r.schwach.length ? t("schwache Quote: {v1}", { v1: r.schwach.join(", ") }) : "",
       ].filter(Boolean);
       setMeldung({ ok: true, text: teile.join(" · ") });
       await neu();
-    } catch { setMeldung({ ok: false, text: "Lernen fehlgeschlagen." }); }
+    } catch { setMeldung({ ok: false, text: t("Lernen fehlgeschlagen.") }); }
   };
 
   return (
     <Seite
       icon={GraduationCap}
       titel="Skills"
-      unterzeile="Was Lukas gelernt hat. Neues bleibt Entwurf, bis du es erprobst oder freigibst. „Aus Erledigtem lernen“ macht aus Abläufen, die er schon dreimal erfolgreich erledigt hat, einen Skill-Entwurf."
+      unterzeile={t("Was Lukas gelernt hat. Neues bleibt Entwurf, bis du es erprobst oder freigibst. „Aus Erledigtem lernen“ macht aus Abläufen, die er schon dreimal erfolgreich erledigt hat, einen Skill-Entwurf.")}
       aktionen={
         <button
           type="button"
           onClick={jetztLernen}
           disabled={lernen.isPending}
-          title="Lukas sieht sich seine Chats der letzten Zeit an. Hat er denselben Ablauf mindestens dreimal erfolgreich erledigt, legt er daraus einen Skill-Entwurf an. Erprobte Skills mit guter Quote werden freigegeben, schwache gehen zurück in den Entwurf."
+          title={t("Lukas sieht sich seine Chats der letzten Zeit an. Hat er denselben Ablauf mindestens dreimal erfolgreich erledigt, legt er daraus einen Skill-Entwurf an. Erprobte Skills mit guter Quote werden freigegeben, schwache gehen zurück in den Entwurf.")}
           className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03] disabled:opacity-40 disabled:hover:scale-100"
         >
-          <Sparkles className="h-4 w-4" /> {lernen.isPending ? "Schaut sich die Arbeit an…" : "Aus Erledigtem lernen"}
+          <Sparkles className="h-4 w-4" /> {lernen.isPending ? t("Schaut sich die Arbeit an…") : t("Aus Erledigtem lernen")}
         </button>
       }
     >
       <div className="space-y-6">
         <section className="card-soft space-y-3 rounded-3xl p-5">
-          <h2 className="font-medium">Skill lernen</h2>
+          <h2 className="font-medium">{t("Skill lernen")}</h2>
           <p className="text-sm text-muted-foreground">
-            Link zu einer SKILL.md (GitHub-Ordner geht auch) oder den Inhalt einfügen. Format: YAML-Kopf mit
-            <code className="mx-1 font-mono">name</code>und<code className="mx-1 font-mono">description</code>, darunter die Anleitung.
+            {t("Link zu einer SKILL.md (GitHub-Ordner geht auch) oder den Inhalt einfügen. Format: YAML-Kopf mit")}
+            <code className="mx-1 font-mono">name</code>{t("und")}<code className="mx-1 font-mono">description</code>{t(", darunter die Anleitung.")}
           </p>
           {quelle.includes("\n") ? (
             <Textarea aria-label="SKILL.md" value={quelle} onChange={(e) => setQuelle(e.target.value)} rows={8} className="font-mono text-xs" />
           ) : (
-            <Input aria-label="SKILL.md-Link oder Inhalt" placeholder="https://github.com/…/SKILL.md" value={quelle} onChange={(e) => setQuelle(e.target.value)}
+            <Input aria-label={t("SKILL.md-Link oder Inhalt")} placeholder="https://github.com/…/SKILL.md" value={quelle} onChange={(e) => setQuelle(e.target.value)}
               onPaste={(e) => { const t = e.clipboardData.getData("text"); if (t.includes("\n")) { e.preventDefault(); setQuelle(t); } }} />
           )}
           <div className="flex items-center justify-between gap-3">
@@ -127,7 +130,7 @@ export default function Skills() {
               disabled={!quelle.trim() || importieren.isPending}
               className="flex shrink-0 items-center gap-2 rounded-full bg-muted px-4 py-2 text-sm font-medium transition-transform hover:scale-[1.03] disabled:opacity-40 disabled:hover:scale-100"
             >
-              <Download className="h-4 w-4" /> Importieren
+              <Download className="h-4 w-4" /> {t("Importieren")}
             </button>
           </div>
         </section>
@@ -135,13 +138,13 @@ export default function Skills() {
         {isLoading && <Laedt />}
         {isError && (
           <div className="space-y-2">
-            <Fehler text="Die Skills konnten nicht geladen werden." />
-            <button type="button" onClick={() => refetch()} className="text-sm text-primary">Erneut laden</button>
+            <Fehler text={t("Die Skills konnten nicht geladen werden.")} />
+            <button type="button" onClick={() => refetch()} className="text-sm text-primary">{t("Erneut laden")}</button>
           </div>
         )}
         {!isLoading && !isError && skills.length === 0 && (
-          <Leer icon={GraduationCap} titel="Noch keine Skills"
-            hinweis="Sobald Lukas einen Ablauf dreimal erfolgreich erledigt hat, schlägt er hier einen Skill vor. Oder importiere eine SKILL.md." />
+          <Leer icon={GraduationCap} titel={t("Noch keine Skills")}
+            hinweis={t("Sobald Lukas einen Ablauf dreimal erfolgreich erledigt hat, schlägt er hier einen Skill vor. Oder importiere eine SKILL.md.")} />
         )}
 
         {ABSCHNITTE.map(({ status: s, titel, hinweis }) => {
@@ -151,56 +154,56 @@ export default function Skills() {
           return (
             <section key={s} className="space-y-3" aria-label={titel}>
               <div className="flex items-baseline justify-between px-1">
-                <h2 className="font-medium">{titel} <span className="text-muted-foreground">· {liste.length}</span></h2>
+                <h2 className="font-medium">{t(titel)} <span className="text-muted-foreground">· {liste.length}</span></h2>
                 {s === "archiviert" && (
                   <button type="button" onClick={() => setArchivSichtbar((v) => !v)} className="text-sm text-primary">
-                    {zu ? "Zeigen" : "Ausblenden"}
+                    {zu ? t("Zeigen") : t("Ausblenden")}
                   </button>
                 )}
               </div>
-              {!zu && <p className="px-1 text-sm text-muted-foreground">{hinweis}</p>}
+              {!zu && <p className="px-1 text-sm text-muted-foreground">{t(hinweis)}</p>}
               {!zu && liste.map((k, i) => (
                 <Karte key={k.id} verzoegerung={staffel(i)} className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-sm font-medium">{k.name}</span>
                     <Chip>v{k.version}</Chip>
-                    {k.herkunft && <Chip ton={k.herkunft === "destilliert" ? "akzent" : k.herkunft === "import" ? "info" : "neutral"}>{HERKUNFT[k.herkunft]}</Chip>}
+                    {k.herkunft && <Chip ton={k.herkunft === "destilliert" ? "akzent" : k.herkunft === "import" ? "info" : "neutral"}>{t(HERKUNFT[k.herkunft])}</Chip>}
                     {(k.erfolge ?? 0) + (k.fehlschlaege ?? 0) > 0 && (
                       <Chip ton={(k.fehlschlaege ?? 0) > (k.erfolge ?? 0) ? "schlecht" : "gut"}>
-                        {k.erfolge} von {(k.erfolge ?? 0) + (k.fehlschlaege ?? 0)} gewerteten Läufen positiv
+                        {k.erfolge} {t("von")} {(k.erfolge ?? 0) + (k.fehlschlaege ?? 0)} {t("gewerteten Läufen positiv")}
                       </Chip>
                     )}
-                    {k.nutzungen > 0 && <span className="text-xs text-muted-foreground">{k.nutzungen}× gelesen</span>}
+                    {k.nutzungen > 0 && <span className="text-xs text-muted-foreground">{k.nutzungen}{t("× gelesen")}</span>}
                   </div>
                   <p className="text-sm">{k.beschreibung}</p>
                   {(k.warnungen ?? []).length > 0 && (
-                    <div className="flex flex-wrap items-center gap-2" aria-label="Warnungen">
+                    <div className="flex flex-wrap items-center gap-2" aria-label={t("Warnungen")}>
                       <AlertTriangle className="h-4 w-4 text-[color:var(--warn)]" />
                       {(k.warnungen ?? []).map((w) => <Chip key={w} ton="warnung">{w}</Chip>)}
                     </div>
                   )}
                   {typeof k.quelle?.url === "string" && (
-                    <p className="truncate text-xs text-muted-foreground">Quelle: {k.quelle.url}</p>
+                    <p className="truncate text-xs text-muted-foreground">{t("Quelle:")} {k.quelle.url}</p>
                   )}
                   <button type="button" onClick={() => setOffen(offen === k.id ? null : k.id)} aria-expanded={offen === k.id}
                     className="flex items-center gap-1 text-sm text-primary">
-                    <ChevronDown className={`h-4 w-4 transition-transform ${offen === k.id ? "rotate-180" : ""}`} /> Anleitung
+                    <ChevronDown className={`h-4 w-4 transition-transform ${offen === k.id ? "rotate-180" : ""}`} /> {t("Anleitung")}
                   </button>
                   {offen === k.id && (
                     <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-2xl bg-muted/60 p-4 text-xs leading-relaxed">{k.anleitung}</pre>
                   )}
                   <div className="flex flex-wrap gap-2">
                     {s === "entwurf" && <>
-                      <Aktion onClick={() => status(k.id, "probe")} icon={FlaskConical} haupt>Erproben</Aktion>
-                      <Aktion onClick={() => status(k.id, "aktiv")} icon={Check}>Direkt freigeben</Aktion>
-                      <Aktion onClick={() => status(k.id, "archiviert")} icon={Archive}>Verwerfen</Aktion>
+                      <Aktion onClick={() => status(k.id, "probe")} icon={FlaskConical} haupt>{t("Erproben")}</Aktion>
+                      <Aktion onClick={() => status(k.id, "aktiv")} icon={Check}>{t("Direkt freigeben")}</Aktion>
+                      <Aktion onClick={() => status(k.id, "archiviert")} icon={Archive}>{t("Verwerfen")}</Aktion>
                     </>}
                     {s === "probe" && <>
-                      <Aktion onClick={() => status(k.id, "aktiv")} icon={Check} haupt>Freigeben</Aktion>
-                      <Aktion onClick={() => status(k.id, "entwurf")} icon={Undo2}>Zurück in Entwurf</Aktion>
+                      <Aktion onClick={() => status(k.id, "aktiv")} icon={Check} haupt>{t("Freigeben")}</Aktion>
+                      <Aktion onClick={() => status(k.id, "entwurf")} icon={Undo2}>{t("Zurück in Entwurf")}</Aktion>
                     </>}
-                    {s === "aktiv" && <Aktion onClick={() => status(k.id, "archiviert")} icon={Archive}>Archivieren</Aktion>}
-                    {s === "archiviert" && <Aktion onClick={() => status(k.id, "entwurf")} icon={Undo2}>Als Entwurf zurückholen</Aktion>}
+                    {s === "aktiv" && <Aktion onClick={() => status(k.id, "archiviert")} icon={Archive}>{t("Archivieren")}</Aktion>}
+                    {s === "archiviert" && <Aktion onClick={() => status(k.id, "entwurf")} icon={Undo2}>{t("Als Entwurf zurückholen")}</Aktion>}
                   </div>
                 </Karte>
               ))}

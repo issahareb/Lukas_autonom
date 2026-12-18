@@ -11,7 +11,7 @@
   "dependencies": {
     "@workspace/db": "*",
     "@workspace/integrations-openai-ai": "*",
-    "csv-parse": "6.1.0",
+    "csv-parse": "7.0.3",
     "ical.js": "2.2.1",
     "openai": "^6.48.0",
     "pino": "^9.14.0",

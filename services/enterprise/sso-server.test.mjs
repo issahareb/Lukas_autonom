@@ -123,34 +123,42 @@ try {
     assert.match(ev.event, /^entra_denied:/);
   });
   if (process.env.ENTERPRISE_BROWSER_TEST === "1")
-    await check("Anmeldeseite zeigt nur „Mit Microsoft anmelden“", async () => {
+    await check("Exclusive Microsoft sign-in in German and English", async () => {
       const { chromium } = await import("playwright");
       const browser = await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE_PATH});
       try {
-        const page = await browser.newPage();
-        const errors = [];
-        page.on("pageerror", (e) => errors.push(e.message));
-        await page.route("**/*", (r) => (new URL(r.request().url()).origin === base ? r.continue() : r.abort()));
-        await page.goto(base + "/?anmeldung=abgelehnt");
-        await page.waitForSelector("#entraLogin:not([hidden])");
-        assert.equal(await page.isVisible("#access"), false);
-        assert.equal(await page.getAttribute('#entraLogin a', "href"), "/oidc/login");
-        assert.match(await page.textContent("#entraError"), /keinem aktiven Zugang/);
-        // A blocked stylesheet can still be fetched with HTTP 200. Check
-        // both the active CSS rules and the actual layout at phone width.
-        for (const width of [390, 1440]) {
-          await page.setViewportSize({width, height: 844});
-          const styles = await page.evaluate(() => {
-            const css = [...document.styleSheets].find(s => s.href === new URL("/workspace.css", location.href).href);
-            return {
-              applied: !!css?.cssRules.length,
-              modes: getComputedStyle(document.querySelector("#chat .modes")).display,
-            };
-          });
-          assert.equal(styles.applied, true, "workspace.css must apply at " + width + "px");
-          if (width === 390) assert.equal(styles.modes, "grid");
+        for (const [locale, signIn, accessError] of [
+          ["de-DE", "Mit Microsoft anmelden", /keinem aktiven Zugang/],
+          ["en-US", "Sign in with Microsoft", /has no active access/],
+        ]) {
+          const page = await browser.newPage({ locale });
+          const errors = [];
+          page.on("pageerror", (e) => errors.push(e.message));
+          await page.route("**/*", (r) => (new URL(r.request().url()).origin === base ? r.continue() : r.abort()));
+          await page.goto(base + "/?anmeldung=abgelehnt");
+          await page.waitForSelector("#entraLogin:not([hidden])");
+          assert.equal(await page.isVisible("#access"), false);
+          assert.equal(await page.getAttribute('#entraLogin a', "href"), "/oidc/login");
+          assert.equal(await page.getAttribute("html", "lang"), locale.slice(0, 2));
+          assert.equal((await page.textContent("#entraLogin a")).trim(), signIn);
+          assert.match(await page.textContent("#entraError"), accessError);
+          // A blocked stylesheet can still be fetched with HTTP 200. Check
+          // both the active CSS rules and the actual layout at phone width.
+          for (const width of [390, 1440]) {
+            await page.setViewportSize({width, height: 844});
+            const styles = await page.evaluate(() => {
+              const css = [...document.styleSheets].find(s => s.href === new URL("/workspace.css", location.href).href);
+              return {
+                applied: !!css?.cssRules.length,
+                modes: getComputedStyle(document.querySelector("#chat .modes")).display,
+              };
+            });
+            assert.equal(styles.applied, true, "workspace.css must apply at " + width + "px");
+            if (width === 390) assert.equal(styles.modes, "grid");
+          }
+          assert.deepEqual(errors, []);
+          await page.close();
         }
-        assert.deepEqual(errors, []);
       } finally {
         await browser.close();
       }

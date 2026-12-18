@@ -9,14 +9,13 @@ checkpoint made of code that decides which of those may run without asking.
 This README describes what **exists** (as of December 2026). What is missing is
 listed under [Current limits](#current-limits), with the same care.
 
-**Coding benchmark:** L.U.K.A.S. solved **289 of 350 tasks (82.6%)** on the full
-[Claw-SWE-Bench](https://github.com/TokenRhythm/claw-swe-bench) using the official
-harness with DeepSeek V4.1 Flash. This is one self-reported run with adaptive
-reasoning, not the fixed reasoning setting used for the published comparison.
-Estimated API cost under the benchmark's pricing formula: **\$21.77**.
-[Independent evaluation requested](https://github.com/TokenRhythm/claw-swe-bench/issues/5).
-See the [run report](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)
-and [How it is tested](#how-it-is-tested).
+**Claw-SWE-Bench.** In one self-reported run with adaptive reasoning, Lukas
+solved **278/350 (79.4%)** on the first pass and **289/350 (82.6%)** after
+retrying 16 tasks interrupted by exhausted OpenRouter credit. The per-task
+patches, transcripts and `report.json` files were lost with the rented server.
+Only aggregate results survive. The published comparisons average three fixed
+`xhigh` runs, so these numbers establish no rank.
+[Results and costs](#how-it-is-tested) · [Run the adapter](artifacts/api-server/bench/swe/claw/README.md) · [Independent evaluation request](https://github.com/TokenRhythm/claw-swe-bench/issues/5)
 
 **Grok 4.7 business benchmark.** L.U.K.A.S. spent **28.0% less per correct
 decision** by fetching the case and policy before calling Grok. Both the
@@ -27,11 +26,11 @@ up front to Grok, the measured saving was 2.7% and could reflect noise.
 
 Created by **Issa Hareb** ([issahareb.me](https://issahareb.me)). Every installation starts fresh: no memories, no company, no phone number of anyone else. A setup wizard asks the new operator who they are on first start.
 
-> **Languages.** The dashboard supports German, English and automatic language
-> selection. Some screens, prompts and comments remain in German. The
-> [operator and review guide](docs/engineering/OFFLINE-REVIEW.md) and
-> [glossary](docs/GLOSSARY.md) explain the main entry points. Existing API
-> routes, tool names and stored keys remain compatible.
+> **Languages**
+> Choose English, German or automatic language selection on the dashboard
+> and in Enterprise. The installer uses your locale or `LUKAS_INSTALL_LANG`.
+> Some engineering notes, source comments and model instructions are in German.
+> [Contributing](CONTRIBUTING.md) · [Operator guide](docs/engineering/OFFLINE-REVIEW.md) · [Code glossary](docs/GLOSSARY.md)
 
 ## License
 
@@ -162,19 +161,19 @@ scripts/                    setup helpers (telephony, code sandbox, case study)
 docs/                       architecture, security model, benchmarks, decisions
 ```
 
-**Enterprise (evaluation, not a finished product).** `services/enterprise` is in
-`main`, builds on the shared core and runs as its own Railway service with its
-own empty database. CI runs its regression on every change. What it is today:
+**[Enterprise evaluation](services/enterprise/README.en.md)** uses the shared
+core and runs as a separate Railway service with its own PostgreSQL database.
+CI checks it against a disposable database on every change.
 
 | | Status in `main` |
 |---|---|
 | Tenancy | one organisation per installation (one instance per customer) |
-| Accounts | The creation route checks a limit of 11 counted accounts per installation. Active 48-hour trials awaiting first use count toward the limit. |
+| Accounts | No fixed seat limit by default. Operators can set `ENTERPRISE_ACCOUNT_LIMIT` for [creation and reactivation](docs/engineering/OFFLINE-REVIEW.md#enterprise-account-capacity). Daily usage limits still apply. |
 | Login | personal access keys (48-hour or 14-day trial keys) or Microsoft Entra ID sign-in (OIDC with PKCE); no SAML, no group sync |
 | Roles | management: everything · admin: creates and edits employee accounts, only with agents the admin holds · employee: the agents granted to them |
 | Integrations | data sources read-only (IMAP, ClickUp, Fathom, Markdown/Obsidian); in Enterprise, ClickUp tasks can be created after a person approves them; Slack and Teams as chat channels |
 | Limits | 40 jobs per day per installation, 10 per person, 3 at a time |
-| Backups | operator's job (database backups); controlled backups exist only on the unmerged maintenance line |
+| Backups | Operators can [create, verify and rehearse a restore](docs/engineering/INDEPENDENT-REVIEW.md#recovery) with the encrypted PostgreSQL backup tool. Operators manage storage, keys and scheduling. |
 
 Use it as a guided demo: one instance per prospect, test documents only,
 time-limited keys for management and employees. Details:
@@ -192,6 +191,11 @@ curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/instal
 # with your own domain + automatic HTTPS:
 curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh | LUKAS_DOMAIN=lukas.example.com bash
 ```
+
+The installer uses English by default and German on German systems. Override
+the language with `LUKAS_INSTALL_LANG=en` or `de` before `bash`. On Windows use
+a [WSL 2 Linux shell with Docker integration](https://docs.docker.com/desktop/features/wsl/).
+On macOS start Docker Desktop first.
 
 It prints the dashboard URL and, on first install only, the login token. The
 setup wizard then asks for an AI provider — keys are stored encrypted, models are
@@ -256,7 +260,7 @@ npm run test -w @workspace/lukas-ui   # dashboard tests only
 npm run bench:vertrieb -w @workspace/api-server        # offline sales eval (playbook covers all scenarios)
 npm run bench:vertrieb:live -w @workspace/api-server   # real sales conversations + judge, needs a model key
 npm run bench:swe:smoke -w @workspace/api-server       # SWE coding agent end to end, scripted model + real container
-npm run bench:swe:eigene -w @workspace/api-server      # Lukas solves 7 own coding tasks (hidden tests), needs a model key
+npm run bench:swe:eigene -w @workspace/api-server      # 7-task Python smoke test, model calls can cost money
 ```
 
 **Deployment:** Railway builds from `main` (`railway.json`). `start:deploy`
@@ -321,23 +325,35 @@ The memory set is small (23 memories, 18 questions plus 10 held-out ones written
 after tuning). The held-out questions were also answered by the old retrieval, so
 they show the fix did not overfit, not that it generalises further.
 
-**Coding benchmark (Claw-SWE-Bench, official harness, DeepSeek-V4.1-Flash via
-OpenRouter like the leaderboard).** Version 3 of the coding route solved **289 of
-all 350 tasks (82.6 %)**: 43 of 50 `verified_mini_50` (86 %) and 246 of 300
-multilingual (82.0 %). For comparison, the leaderboard lists Hermes at 81.7 %
-and OpenClaw at 79.8 % with the same model, but as the mean of 3 runs; this is a
-single run. By the leaderboard's own cost formula (fixed DeepSeek list price,
-not the invoice) the 350 tasks cost **\$21.77, \$0.062 per task** (Hermes
-\$36, OpenClaw \$50, Meta-Harness \$13); actually paid via OpenRouter:
-\$14.38. Not an official entry: the leaderboard agents ran with fixed
-`reasoning_effort: xhigh`, Lukas with the model's default and an adaptive raise
-after failures. 16 tasks hit an empty OpenRouter account mid-run and were
-retried once, documented in the reports. Method, token totals and
-caveats: **[docs/benchmark-kosten.md](docs/benchmark-kosten.md)** (German).
+### Claw-SWE-Bench
 
-| System (DeepSeek-V4.1-Flash) | solved, 350 tasks | cost by leaderboard formula | per solved task |
-|---|--:|--:|--:|
-| **Lukas v3** (1 run) | **82.6 %** | **\$21.77** | **\$0.075** |
+[Claw-SWE-Bench](https://github.com/TokenRhythm/claw-swe-bench) uses the official
+SWE-bench harness. These are **two snapshots of one self-reported run** of
+DeepSeek V4.1 Flash via OpenRouter on 16 December 2026. **Only summary figures
+survive.** The server was deleted with the patches, transcripts and per-task
+`report.json` files. Individual results cannot be verified.
+
+| Lukas v3, adaptive reasoning | Solved | Rate | Formula cost |
+|---|---:|---:|---:|
+| First pass, interruptions included | 278/350 | 79.4% | Unknown |
+| Same run after 16 retries, aggregate only | 289/350 | 82.6% | \$21.77 |
+
+OpenRouter ran out of credit during 18 tasks (HTTP 402). Two were already
+solved and retained. Retrying the other 16 added 11 solves. One empty patch
+timed out and counts as unsolved, leaving 349 evaluated tasks. The final total
+includes 43/50 Python and 246/300 multilingual tasks. For retried tasks the
+published cost uses the second attempt only. OpenRouter usage for the retained
+attempts was reported as **\$14.38**. Total key spend that day was **\$17.48**,
+including discarded attempts, a separate run and short tests.
+
+The [published comparison](https://claw-swe-bench.github.io/) used the same
+model with fixed `xhigh` reasoning and averaged three full runs. Lukas used
+the model default and increased effort after failures. These protocols differ.
+The first pass was below both Hermes and OpenClaw. The retry-adjusted figure
+does not establish an advantage in accuracy or cost.
+
+| Published reference, fixed `xhigh` | Mean solved over 3 runs | Formula cost per 350 | Per solve |
+|---|---:|---:|---:|
 | Hermes Agent | 81.7 % | \$36 | \$0.126 |
 | OpenClaw | 79.8 % | \$50 | \$0.179 |
 | nanobot | 79.6 % | \$78 | \$0.280 |
@@ -346,10 +362,13 @@ caveats: **[docs/benchmark-kosten.md](docs/benchmark-kosten.md)** (German).
 | Meta-Harness | 74.9 % | \$13 | \$0.050 |
 | GenericAgent | 71.5 % | \$12 | \$0.048 |
 
-Leaderboard rows: mean of 3 runs, as published. One run over 350 tasks varies by
-about ±2 points, so the lead over Hermes is within noise; the honest reading is
-"level with the best, at 40 % lower cost". No agent solves more for less.
-Full results, token totals and the retry log: **[lukas-v3-350-1.md](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)** (German).
+[Historical report and retry list](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md) · [Price formula and token totals](docs/benchmark-kosten.md) (German)
+
+**Coding smoke test.** Lukas passed [7/7 small Python tasks](artifacts/api-server/bench/swe/eigene/ergebnis.md).
+The [tests](artifacts/api-server/bench/swe/eigene/aufgaben.mjs) and [reference solutions](artifacts/api-server/bench/swe/eigene/loesungen.mjs)
+are in this repository. Use this set to check the coding pipeline. For a
+comparison, start with the official [`verified_mini_50` split](artifacts/api-server/bench/swe/claw/README.md)
+and identical settings for each agent. A mini run covers only Python.
 
 The bar: **every important promise needs a counter-test.** Remove the defence,
 and the test must fail. If it does not, it was not a test. Examples where
@@ -378,7 +397,7 @@ one with known gaps.
 | Judging the value of its own goals | **Added**: goal balance — measured effort per goal next to the stated benefit, visible in the autonomous briefing |
 | Screenshots sent to the model provider | **Switchable**: `LUKAS_BROWSER_BILDER=aus` or a domain block list |
 | Tailored to the developer's company | **Fixed**: no owner data in the repository; setup wizard, profile and company knowledge per installation |
-| Code mostly in German | Answers in every language; glossary; no mass rename (see top) |
+| Language | English and German interfaces. The [glossary](docs/GLOSSARY.md) maps German identifiers to their meaning. Existing stored keys and API routes stay compatible. |
 | Security residual risks | Not public; reporting process in [SECURITY.md](SECURITY.md) |
 | Restore tested in production | **Open** (see below); export, reset of personal data and re-import are tested against a real Postgres in CI |
 | SSH/Docker integration | **Open**, simulated in tests (see below) |
@@ -451,14 +470,16 @@ one with known gaps.
   compares detected HTTP methods and paths with [OpenAPI](lib/api-spec/openapi.yaml).
   Authorization, payloads and live responses require separate tests.
 - **Dashboard.** Tests cover approvals, emergency stop, reply drafts and usage
-  records, among other flows. Line coverage is partial. An independent review
-  and evidence of long-term reliability remain outstanding.
+  records, among other flows. Line coverage is partial.
+- **External review.** Independent security and reliability reports are still
+  outstanding. The [review procedure](docs/engineering/INDEPENDENT-REVIEW.md)
+  covers isolation, restarts, evidence checks and backup recovery.
 - **"Done" has only just started to be counted.** Thumbs up/down in chat now
   books an acceptance of the corresponding task, so tokens per *successfully
   completed* task become measurable. Autonomous runs and phone calls are not
-  accepted yet. For coding there is a fixed catalogue: 7 own tasks with hidden
-  tests and a Claw-SWE-Bench adapter (`artifacts/api-server/bench/swe/`);
-  results under [How it is tested](#how-it-is-tested).
+  accepted yet. For coding, see the Python smoke test and
+  [Claw-SWE-Bench instructions](artifacts/api-server/bench/swe/claw/README.md)
+  under [How it is tested](#how-it-is-tested).
 
 **Functional**
 

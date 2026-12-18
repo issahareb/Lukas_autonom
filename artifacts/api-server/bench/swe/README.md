@@ -1,5 +1,7 @@
 # Lukas auf SWE-Aufgaben (Claw-SWE-Bench + eigene Aufgaben)
 
+[English setup and evidence guide](claw/README.md)
+
 Lukas löst echte Software-Issues: Repository verstehen, Fehler reproduzieren,
 beheben, prüfen. Dafür gibt es einen eigenen Coding-Lauf, der Lukas'
 Modellschicht nutzt (Routing, Prompt-Cache, Ergebnis-Verdichtung mit
@@ -31,10 +33,10 @@ Werkzeuge laufen per `docker exec` im Container.
 | `claw/bilder.sh` | Lädt SWE-bench-Images (Standard: `mirror.gcr.io`) und taggt sie passend |
 | `claw/lauf.sh` | Inferenz + offizielle Auswertung, auf Wunsch in Stapeln (`STAPEL=10`) |
 | `claw/netz-ca.sh` | Gibt den Auswertungs-Images das Zertifikat eines TLS-Proxys (sonst scheitern Tests, die das Internet brauchen) |
-| `claw/auswertung.py` | Fasst einen Lauf aus den offiziellen Berichten zusammen, mit Ranglistenvergleich |
+| `claw/auswertung.py` | Fasst einen Lauf aus den offiziellen Berichten zusammen und weist Lücken aus |
 | `claw/pipeline-probe.mjs` | Prüft die Kette mit dem Gold-Patch (muss „resolved“ ergeben) |
 | `claw/mini10.txt` | 10 Instanzen aus dem offiziellen `verified_mini_50` (5 Django, 5 Sphinx) |
-| `eigene/` | 7 eigene Aufgaben mit versteckten Tests und Referenzlösungen |
+| `eigene/` | 7 eigene Python-Funktionstests mit öffentlich einsehbaren Tests und Musterlösungen |
 
 ## Werkzeuge und Schutz
 
@@ -60,22 +62,19 @@ Werkzeuge laufen per `docker exec` im Container.
   OpenAI-Weg nimmt dort seine höchste Stufe `high`. Ein Tippfehler bricht ab,
   statt still adaptiv zu laufen.
 
-## Einrichten (einmalig)
+## Einrichten
+
+Die [englische Anleitung in fünf Schritten](claw/README.md) nennt die genaue
+Revision von [TokenRhythm/claw-swe-bench](https://github.com/TokenRhythm/claw-swe-bench),
+die Prüfsummen der Aufgabensätze und den Weg zur Belegsicherung. Damit beide
+Anleitungen dieselbe Revision verwenden, stehen die Befehle dort zentral.
+`CLAW_ROOT` legt das Arbeitsverzeichnis fest, `CLAW_BENCH` den Checkout,
+`SWEBENCH_WORK_DIR` den Ort der Auswertung. Das Konto benötigt für die
+Einrichtung keinen Modellschlüssel. Ein echter Modelllauf kann Kosten auslösen.
+
+Für die internen sieben Funktionstests im Verzeichnis `artifacts/api-server`:
 
 ```bash
-# 1. Claw-SWE-Bench und zwei Python-Umgebungen
-git clone https://github.com/opensquilla/claw-swe-bench /home/user/bench/claw-swe-bench
-uv venv /home/user/bench/runner-env && uv pip install --python /home/user/bench/runner-env/bin/python -r /home/user/bench/claw-swe-bench/requirements.txt
-uv venv /home/user/bench/swe-bench-env && uv pip install --python /home/user/bench/swe-bench-env/bin/python "swebench==4.1.0"
-#    swebench 4.x: Version 5 kennt --namespace nicht mehr, das der Bench übergibt.
-
-# 2. Adapter registrieren (baut den Coder, kopiert lukas.py, trägt "lukas" ein)
-bash bench/swe/claw/install.sh /home/user/bench/claw-swe-bench
-
-# 3. Images für die Teilmenge laden (~1,5 GB je Instanz, geteilte Schichten)
-bash bench/swe/claw/bilder.sh bench/swe/claw/mini10.txt
-
-# 4. Image für die eigenen Aufgaben
 docker build -t lukas-aufgabe:py bench/swe/eigene
 ```
 
@@ -102,22 +101,16 @@ und als Schlüssel einen Platzhalter wie `proxy-injected` eintragen.
 npm run bench:swe:smoke      # Kette ohne Modell prüfen
 npm run bench:swe:pruefen    # eigene Aufgaben validieren (Original scheitert, Referenz besteht)
 npm run bench:swe:eigene     # Lukas löst die eigenen Aufgaben → bench/swe/eigene/ergebnis.md
-bash bench/swe/claw/lauf.sh lukas-mini10-1                       # Claw-SWE-Bench, 10 Instanzen
-bash bench/swe/claw/lauf.sh lukas-mini50-1 /home/user/bench/claw-swe-bench/config/verified_mini_50.txt
 ```
 
-### Vergleichbar zur Rangliste
+### Vergleich mit anderen Agenten
 
-Die Rangliste rechnet alle Agenten mit `deepseek/deepseek-v4.1-flash` über
-OpenRouter, 3600 s und 300 Runden je Aufgabe. Derselbe Aufbau für Lukas, in
-Stapeln zu 10 (Images werden nach jedem Stapel wieder gelöscht):
-
-```bash
-LUKAS_LOCAL_BASE_URL=https://openrouter.ai/api/v1 LUKAS_LOCAL_API_KEY=<schlüssel> \
-STAPEL=10 CLAW_WORKERS=2 bash bench/swe/claw/lauf.sh lukas-ds-mini50-1 \
-  /home/user/bench/claw-swe-bench/config/verified_mini_50.txt \
-  --model local:deepseek/deepseek-v4.1-flash --max_turns 300
-```
+Die kleine Vergleichsmenge `verified_mini_50` umfasst 50 Python-Aufgaben.
+Verwende für alle Agenten dieselbe offizielle Liste und den Modus
+`CLAW_SINGLE_PASS=1` mit `--reasoning_effort xhigh` aus der
+[Anleitung](claw/README.md). Für den Vergleich mit dem veröffentlichten Mittel
+sind drei getrennte, vollständige Läufe mit jeweils 350 Aufgaben erforderlich.
+Der historische adaptive Lauf ist separat zu behandeln.
 
 Netz: Lukas' Arbeitscontainer läuft mit `--network none` (das Modell wird vom
 Host gerufen). Das ist strenger als bei der Rangliste, deren Agenten genau
@@ -143,11 +136,13 @@ Instanz) und der Bericht des offiziellen Harness im Arbeitsverzeichnis.
 
 | Lauf | Gelöst | Tokens (frisch / Cache / Ausgabe) | Details |
 |---|---|---|---|
-| Eigene Aufgaben | **7 / 7** | 32.876 / 78.663 / 7.532 | `eigene/ergebnis.md` |
+| Interner Python-Funktionstest | **7 / 7** | 32.876 / 78.663 / 7.532 | `eigene/ergebnis.md` |
 | Claw-SWE-Bench `lukas-mini10-1` (Verified, 5 Django + 5 Sphinx) | **7 / 10** | 181.245 / 537.512 / 16.037 | `claw/ergebnisse/lukas-mini10-1.md` |
 
-Beide mit Lukas' Standard-Code-Route, ausgewertet mit versteckten Tests bzw. dem
-offiziellen SWE-bench-Harness. Zehn Instanzen sind eine kleine Stichprobe.
+Beide nutzten die Standard-Code-Route. Die sieben Aufgaben prüfen die
+Verkabelung. Tests und Lösungen stehen im Repository und eignen sich nicht
+zur Rangfolge von Agenten. Auch die zehn Aufgaben aus dem offiziellen
+SWE-bench-Harness sind nur eine kleine Stichprobe.
 
 ### Lite-80 auswerten
 

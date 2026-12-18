@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { useT } from "@/lib/i18n";
 import { Link } from "wouter";
 import { Compass } from "lucide-react";
 
@@ -16,6 +17,7 @@ import { Compass } from "lucide-react";
  * Sackgasse.
  */
 export default function NotFound() {
+  const t = useT();
   return (
     <div className="relative flex h-full items-center justify-center overflow-hidden px-6">
       <div
@@ -30,15 +32,15 @@ export default function NotFound() {
         <span className="flex h-16 w-16 items-center justify-center rounded-full bg-muted/60">
           <Compass className="h-7 w-7 text-muted-foreground/50" />
         </span>
-        <h1 className="mt-5 text-2xl font-semibold tracking-tight">Hier ist nichts</h1>
+        <h1 className="mt-5 text-2xl font-semibold tracking-tight">{t("Hier ist nichts")}</h1>
         <p className="mt-2 max-w-sm text-sm text-pretty text-muted-foreground">
-          Die Seite gibt es nicht — jedenfalls nicht unter dieser Adresse.
+          {t("Die Seite gibt es nicht — jedenfalls nicht unter dieser Adresse.")}
         </p>
         <Link
           href="/"
           className="mt-6 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-transform hover:scale-105"
         >
-          Zurück zur Übersicht
+          {t("Zurück zur Übersicht")}
         </Link>
       </div>
     </div>

@@ -2,7 +2,7 @@
 
 [Deutsch](OFFLINE-REVIEW.de.md) · [Code glossary](../GLOSSARY.md) · [System overview](../../README.md)
 
-English edition · revision 1 · checked 18 December 2026
+English edition · revision 2 · checked 18 December 2026
 
 ## A safe first change
 
@@ -36,8 +36,9 @@ node scripts/check-pglite-protocol.mjs
 ```
 
 The inventory emits file locations and candidate names. A passing result means
-every detected literal `t("…")` has an English entry with the same placeholders.
-Inspect plain JSX, attributes, dynamic keys and model instructions separately.
+each detected literal translation call and static route error has a language
+entry with the expected placeholders. It also flags likely German text in JSX
+and visible attributes. Inspect dynamic labels and model instructions separately.
 For a translation change, check both language settings and automatic selection.
 Keep tool names, argument previews, saved keys and URLs byte-for-byte intact.
 Test the actual request path, action and error state in both languages.
@@ -67,11 +68,24 @@ Test the actual request path, action and error state in both languages.
   isolated copy. The exporter omits vault values and MCP OAuth tokens. Text
   fields may still contain secrets. A personal export covers selected data
   and cannot replace a tested database backup.
-- **Enterprise evaluation.** Use one installation per organization. The
-  [account creation route](../../services/enterprise/server.mjs) counts active
-  accounts with unexpired access and active, unactivated 48-hour trials. A
-  count of eleven blocks another creation. Concurrency capacity requires
-  separate evidence.
+- **Enterprise evaluation.** Use one installation per organization. Account
+  capacity and concurrent workload are separate settings.
+
+## Enterprise account capacity
+
+Before upgrading, set `ENTERPRISE_ACCOUNT_LIMIT=11` on all replicas to keep
+the former limit. An unset value or `unlimited` removes the fixed cap. Other
+values must be positive integers. One seat is reserved for the owner. Active
+unexpired accounts and active trials waiting for first sign-in take one seat
+each. Account managers see the count. The [admission check](../../services/enterprise/account-capacity.mjs)
+serializes creates, reactivations and startup trial invitations on PostgreSQL.
+A full installation returns HTTP 409 (`account_limit`) on growth. A fresh
+startup invitation needs a free seat. Reducing the limit preserves existing
+access and permits deactivation. Keep the same setting on every replica.
+Daily and parallel job limits still apply. No throughput guarantee follows
+from the absence of a seat cap.
+
+[Independent review procedure](INDEPENDENT-REVIEW.md) · [Security notes](SECURITY-REVIEW.md)
 
 ## Source map for reviewers
 

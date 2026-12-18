@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { useT } from "@/lib/i18n";
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
@@ -123,7 +124,9 @@ export function Leer({
 }
 
 /** Wird geladen. Bewusst zurueckhaltend — es ist kein Ereignis. */
-export function Laedt({ was = "Wird geladen…" }: { was?: string }) {
+export function Laedt({ was: label }: { was?: string }) {
+  const t = useT();
+  const was = label ?? t("Wird geladen…");
   return <div className="laedt-skelett" role="status" aria-label={was}>
     {[0, 1, 2].map((i) => <span key={i} style={{ animationDelay: `${i * 120}ms` }} />)}
     <span className="sr-only">{was}</span>

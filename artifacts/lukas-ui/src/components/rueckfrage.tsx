@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { useT } from "@/lib/i18n";
 import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
@@ -18,6 +19,7 @@ export function rueckfrageAus(steps: ToolStep[], conversationId: number | null):
   return null;
 }
 export function RueckfrageFenster({ frage, busy, antworten }: { frage: Rueckfrage; busy: boolean; antworten: (text: string) => Promise<boolean> }) {
+  const t = useT();
   const [open, setOpen] = useState(true);
   const [answers, setAnswers] = useState<string[]>(() => {
     try { const saved = JSON.parse(sessionStorage.getItem(`lukas_question_${frage.id}`) ?? 'null'); if (Array.isArray(saved) && saved.length === frage.fragen.length && saved.every(x => typeof x === 'string')) return saved; } catch { /* Keep a usable form. */ }
@@ -28,30 +30,30 @@ export function RueckfrageFenster({ frage, busy, antworten }: { frage: Rueckfrag
   useEffect(() => { try { sessionStorage.setItem(`lukas_question_${frage.id}`, JSON.stringify(answers)); } catch {} }, [answers, frage.id]);
   const change = (i: number, text: string) => setAnswers(a => a.map((value, j) => i === j ? text : value));
   return <>
-    <button type="button" className="rounded-full border px-4 py-2 text-sm" onClick={() => setOpen(true)}>Rückfrage beantworten</button>
+    <button type="button" className="rounded-full border px-4 py-2 text-sm" onClick={() => setOpen(true)}>{t("Rückfrage beantworten")}</button>
     <Dialog.Root open={open} onOpenChange={setOpen}>
       {open && <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[80] bg-muted" />
         <Dialog.Content className="fixed left-1/2 top-1/2 z-[81] max-h-[85dvh] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border bg-background p-6 text-foreground shadow-xl">
-          <Dialog.Title className="pr-8 text-xl font-semibold">Lukas hat eine Rückfrage</Dialog.Title>
-          <Dialog.Description className="mt-2 text-sm text-muted-foreground">Deine Antwort gehört zu diesem Gespräch. Du kannst eine Option wählen oder selbst antworten.</Dialog.Description>
-          <Dialog.Close aria-label="Rückfrage später beantworten" className="absolute right-5 top-5 p-1"><X size={20} /></Dialog.Close>
+          <Dialog.Title className="pr-8 text-xl font-semibold">{t("Lukas hat eine Rückfrage")}</Dialog.Title>
+          <Dialog.Description className="mt-2 text-sm text-muted-foreground">{t("Deine Antwort gehört zu diesem Gespräch. Du kannst eine Option wählen oder selbst antworten.")}</Dialog.Description>
+          <Dialog.Close aria-label={t("Rückfrage später beantworten")} className="absolute right-5 top-5 p-1"><X size={20} /></Dialog.Close>
           <form className="mt-5 space-y-5" onSubmit={async e => {
             e.preventDefault(); if (busy || sending || answers.some(a => !a.trim())) return;
             setSending(true); setError('');
             try {
-              const text = "Antwort auf deine Rückfrage:\n" + answers.map((answer, i) => `${i + 1}. Antwort: ${answer.trim()}`).join('\n');
+              const text = t("Antwort auf deine Rückfrage:\n") + answers.map((answer, i) => t("{n}. Antwort: {answer}", { n: i + 1, answer: answer.trim() })).join('\n');
               if (await antworten(text)) { try { sessionStorage.removeItem(`lukas_question_${frage.id}`); } catch {} setOpen(false); }
-              else setError('Die Antwort konnte nicht bestätigt werden. Deine Eingabe bleibt erhalten.');
-            } catch { setError('Senden fehlgeschlagen. Deine Eingabe bleibt erhalten.'); }
+              else setError(t("Die Antwort konnte nicht bestätigt werden. Deine Eingabe bleibt erhalten."));
+            } catch { setError(t("Senden fehlgeschlagen. Deine Eingabe bleibt erhalten.")); }
             finally { setSending(false); }
           }}>
             {frage.fragen.map((f, i) => <fieldset key={i} className="space-y-2" disabled={busy || sending}>
               <legend className="mb-2 font-medium">{f.frage}</legend>
               {f.optionen?.map((o, j) => <label key={j} className="flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm"><input type="radio" name={`question-${frage.id}-${i}`} checked={answers[i] === o} onChange={() => change(i,o)} /><span>{o}</span></label>)}
-              <label className="block text-sm">Deine Antwort<textarea aria-label={`Antwort auf ${f.frage}`} className="mt-1 min-h-20 w-full rounded-xl border bg-background p-3" maxLength={5000} value={answers[i]} onChange={e => change(i,e.target.value)} /></label>
+              <label className="block text-sm">{t("Deine Antwort")}<textarea aria-label={t("Antwort auf {v1}", { v1: f.frage })} className="mt-1 min-h-20 w-full rounded-xl border bg-background p-3" maxLength={5000} value={answers[i]} onChange={e => change(i,e.target.value)} /></label>
             </fieldset>)}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-            <div className="flex justify-end gap-3"><button type="button" className="rounded-full border px-4 py-2" onClick={() => setOpen(false)}>Später</button><button type="submit" className="rounded-full bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50" disabled={busy || sending || answers.some(a => !a.trim())}>{sending ? 'Wird gesendet …' : 'Antwort senden'}</button></div>
+            <div className="flex justify-end gap-3"><button type="button" className="rounded-full border px-4 py-2" onClick={() => setOpen(false)}>{t("Später")}</button><button type="submit" className="rounded-full bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50" disabled={busy || sending || answers.some(a => !a.trim())}>{sending ? t("Wird gesendet …") : t("Antwort senden")}</button></div>
           </form>
         </Dialog.Content></Dialog.Portal>}
     </Dialog.Root>

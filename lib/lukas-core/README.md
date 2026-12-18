@@ -1,5 +1,7 @@
 # L.U.K.A.S.-Kern (`@workspace/lukas-core`)
 
+[English](README.en.md) · [Glossar](../../docs/GLOSSARY.md)
+
 Der gemeinsame Kern, auf dem beide Produkte aufbauen: der persönliche Lukas
 (`artifacts/api-server`) und Lukas Enterprise. Wird der Kern klüger,
 sparsamer oder selbstständiger, profitieren beide im selben Commit.

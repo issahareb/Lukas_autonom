@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { apiMessage } from "@/lib/api-message";
+import { currentLocale, t as translate, useSprache, useT } from "@/lib/i18n";
 import { Fragment, useState, useRef, useEffect, useCallback, useLayoutEffect } from "react";
 import {
   useListAnthropicConversations,
@@ -58,8 +60,8 @@ function formatSize(bytes: number) {
 function chatTime(iso: string) {
   const d = new Date(iso);
   const sameDay = d.toDateString() === new Date().toDateString();
-  const time = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-  return sameDay ? time : `${d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} ${time}`;
+  const time = d.toLocaleTimeString(currentLocale(), { hour: "2-digit", minute: "2-digit" });
+  return sameDay ? time : `${d.toLocaleDateString(currentLocale(), { day: "2-digit", month: "2-digit" })} ${time}`;
 }
 
 function relativeDay(iso: string) {
@@ -68,10 +70,10 @@ function relativeDay(iso: string) {
   d.setHours(0, 0, 0, 0);
   now.setHours(0, 0, 0, 0);
   const days = Math.round((now.getTime() - d.getTime()) / 86400000);
-  if (days === 0) return "Heute";
-  if (days === 1) return "Gestern";
-  if (days < 7) return `vor ${days} Tagen`;
-  return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit" });
+  if (days === 0) return translate("Heute");
+  if (days === 1) return translate("Gestern");
+  if (days < 7) return translate("vor {v1} Tagen", { v1: days });
+  return d.toLocaleDateString(currentLocale(), { day: "2-digit", month: "2-digit", year: "2-digit" });
 }
 
 function renderWithLinks(text: string) {
@@ -102,11 +104,12 @@ function Bubble({
   onBewerten?: (gut: boolean, notiz: string) => Promise<boolean>;
   children: React.ReactNode;
 }) {
+  const t = useT();
   const [bewertet, setBewertet] = useState<"gut" | "schlecht" | null>(null);
   async function bewerte(gut: boolean) {
     if (!onBewerten || bewertet) return;
     // Bei "runter" ein Satz, was nicht stimmte — genau der landet als Korrektur in Lukas' Prompt.
-    const notiz = gut ? "" : window.prompt("Was war nicht gut? (ein Satz reicht, optional)") ?? "";
+    const notiz = gut ? "" : window.prompt(t("Was war nicht gut? (ein Satz reicht, optional)")) ?? "";
     if (await onBewerten(gut, notiz)) setBewertet(gut ? "gut" : "schlecht");
   }
   const [copied, setCopied] = useState(false);
@@ -139,15 +142,15 @@ function Bubble({
       {zeit && (
         <div className="chat-message-meta">
           {wartet && <Loader2 className="w-3 h-3 animate-spin" />}
-          <span>{own ? "Du" : "Lukas"}</span><span aria-hidden="true">·</span>{zeit}
-          {copyText && <button type="button" className="chat-copy" onClick={copy} aria-label={copied ? "Kopiert" : "Nachricht kopieren"}>{copied ? <Check size={13} /> : <Copy size={13} />}<span>{copied ? "Kopiert" : "Kopieren"}</span></button>}
+          <span>{own ? t("Du") : "Lukas"}</span><span aria-hidden="true">·</span>{zeit}
+          {copyText && <button type="button" className="chat-copy" onClick={copy} aria-label={copied ? t("Kopiert") : t("Nachricht kopieren")}>{copied ? <Check size={13} /> : <Copy size={13} />}<span>{copied ? t("Kopiert") : t("Kopieren")}</span></button>}
           {onBewerten && (
             <span className="chat-feedback">
-              <button type="button" className="chat-copy" onClick={() => bewerte(true)} disabled={bewertet !== null} aria-pressed={bewertet === "gut"} aria-label="Gute Antwort"><ThumbsUp size={13} /></button>
-              <button type="button" className="chat-copy" onClick={() => bewerte(false)} disabled={bewertet !== null} aria-pressed={bewertet === "schlecht"} aria-label="Schlechte Antwort"><ThumbsDown size={13} /></button>
+              <button type="button" className="chat-copy" onClick={() => bewerte(true)} disabled={bewertet !== null} aria-pressed={bewertet === "gut"} aria-label={t("Gute Antwort")}><ThumbsUp size={13} /></button>
+              <button type="button" className="chat-copy" onClick={() => bewerte(false)} disabled={bewertet !== null} aria-pressed={bewertet === "schlecht"} aria-label={t("Schlechte Antwort")}><ThumbsDown size={13} /></button>
             </span>
           )}
-          <span role="status">{copyError ? "Kopieren fehlgeschlagen" : bewertet ? "Danke, ist notiert" : ""}</span>
+          <span role="status">{copyError ? t("Kopieren fehlgeschlagen") : bewertet ? t("Danke, ist notiert") : ""}</span>
         </div>
       )}
     </div>
@@ -162,6 +165,7 @@ function mitGedanke(v: VerlaufEintrag[], text: string): VerlaufEintrag[] {
 }
 
 export default function Chat() {
+  const { t, locale } = useSprache();
   const qc = useQueryClient();
   const openMenu = useAppNavigation();
   const voice = useSprachsitzung();
@@ -288,7 +292,7 @@ export default function Chat() {
     const NACHFRAGE_MS = 4000;
     let frist = Date.now() + GEDULD_MS;
 
-    const t = setInterval(() => {
+    const poll = setInterval(() => {
       // Jedes "ich arbeite noch" verlaengert die Geduld — siehe lib/geduld.ts.
       const schritt = warteSchritt(Date.now(), convRef.current?.laeuft ?? false, frist);
       frist = schritt.frist;
@@ -296,15 +300,15 @@ export default function Chat() {
       if (schritt.aufgeben) {
         setWartetAufNachzuegler(false);
         setStreamError(
-          "Die Verbindung war weg und er meldet auch keine laufende Arbeit mehr. " +
-            "Lad die Seite neu — falls er doch fertig geworden ist, steht die Antwort dann da.",
+          t("Die Verbindung war weg und er meldet auch keine laufende Arbeit mehr. ") +
+            t("Lad die Seite neu — falls er doch fertig geworden ist, steht die Antwort dann da."),
         );
         return;
       }
       qc.invalidateQueries({ queryKey: getGetAnthropicConversationQueryKey(activeId) });
     }, NACHFRAGE_MS);
-    return () => clearInterval(t);
-  }, [wartetAufNachzuegler, activeId, qc]);
+    return () => clearInterval(poll);
+  }, [wartetAufNachzuegler, activeId, qc, t]);
 
   /*
    * Zurueck im Tab — sofort nachsehen.
@@ -365,10 +369,10 @@ export default function Chat() {
     if (createConvo.isPending || sendLock.current || createLock.current) return;
     createLock.current = true; setCreating(true);
     try {
-      const res = await createConvo.mutateAsync({ data: { title: `Chat ${new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}` } });
+      const res = await createConvo.mutateAsync({ data: { title: `Chat ${new Date().toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}` } });
       selectConversation(res.id);
       qc.invalidateQueries({ queryKey: getListAnthropicConversationsQueryKey() });
-    } catch { setNavigationError('Das neue Gespräch konnte nicht angelegt werden. Deine Eingabe bleibt erhalten.'); }
+    } catch { setNavigationError(t("Das neue Gespräch konnte nicht angelegt werden. Deine Eingabe bleibt erhalten.")); }
     finally { createLock.current = false; setCreating(false); }
   };
 
@@ -409,12 +413,12 @@ export default function Chat() {
       const res = await fetch(`${BASE}/api/attachments/${activeId}`, { method: "POST", headers: authHeaders(), body: form });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
-        throw new Error(body?.detail || body?.error || `Upload fehlgeschlagen (${res.status})`);
+        throw new Error(body?.detail || body?.error || t("Upload fehlgeschlagen ({v1})", { v1: res.status }));
       }
       const uploaded = (await res.json()) as Attachment[];
       setPending((prev) => [...prev, ...uploaded]);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Upload fehlgeschlagen");
+      setUploadError(err instanceof Error ? apiMessage(err.message, t) : t("Upload fehlgeschlagen"));
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -426,7 +430,7 @@ export default function Chat() {
       const response = await fetch(`${BASE}/api/attachments/file/${id}`, { method: "DELETE", headers: authHeaders() });
       if (!response.ok) throw new Error();
       setPending(prev => prev.filter(a => a.id !== id));
-    } catch { setUploadError('Der Anhang konnte nicht entfernt werden und bleibt ausgewählt. Bitte vor dem Senden erneut versuchen.'); }
+    } catch { setUploadError(t("Der Anhang konnte nicht entfernt werden und bleibt ausgewählt. Bitte vor dem Senden erneut versuchen.")); }
   };
 
   const handleCancel = useCallback(() => {
@@ -459,7 +463,7 @@ export default function Chat() {
     sendLock.current = true;
     let confirmed = false;
     const preserveDraft = provided !== undefined && text !== input;
-    const msg = text.trim() || "(Datei angehängt)";
+    const msg = text.trim() || t("(Datei angehängt)");
     const controller = new AbortController();
     abortRef.current?.abort();
     abortRef.current = controller;
@@ -526,7 +530,7 @@ export default function Chat() {
       });
       if (!response.ok) {
         const detail = await response.json().catch(() => null);
-        throw new Error(detail?.detail || detail?.error || `Chat fehlgeschlagen (${response.status})`);
+        throw new Error(detail?.detail || detail?.error || t("Chat fehlgeschlagen ({v1})", { v1: response.status }));
       }
 
       const reader = response.body?.getReader();
@@ -590,7 +594,7 @@ export default function Chat() {
           }
           // Ein Fehler gehört sichtbar in den Chat, nicht in die Konsole.
           if (parsed.error) {
-            setStreamError(String(parsed.error));
+            setStreamError(apiMessage(String(parsed.error), t));
             if (!confirmed) {
               if (!preserveDraft) setInput(text);
               setPending(pending); done = true; abschlussGesehen = true;
@@ -613,7 +617,7 @@ export default function Chat() {
        * es nach ihrer Frist ehrlich. Nur stillschweigend nichts tun ist
        * falsch.
        */
-      if (!confirmed && !controller.signal.aborted && !abschlussGesehen) throw new Error("Die Speicherung deiner Nachricht konnte nicht bestätigt werden. Prüfe vor erneutem Senden den Verlauf.");
+      if (!confirmed && !controller.signal.aborted && !abschlussGesehen) throw new Error(t("Die Speicherung deiner Nachricht konnte nicht bestätigt werden. Prüfe vor erneutem Senden den Verlauf."));
       if (!abschlussGesehen && (!controller.signal.aborted || stillstand)) {
         setStreamError(null);
         setWartetAufNachzuegler(true);
@@ -626,7 +630,7 @@ export default function Chat() {
       if (stillstand) {
         // Haengende Leitung beendet: auf die gespeicherte Antwort warten.
         if (confirmed) { setStreamError(null); setWartetAufNachzuegler(true); }
-        else setStreamError("Die Verbindung ist abgerissen, bevor deine Nachricht bestätigt war. Prüfe den Verlauf, bevor du sie erneut sendest.");
+        else setStreamError(t("Die Verbindung ist abgerissen, bevor deine Nachricht bestätigt war. Prüfe den Verlauf, bevor du sie erneut sendest."));
       } else if (err instanceof DOMException && err.name === "AbortError") {
         // Vom Stopp-Knopf — kein Fehler.
       } else {
@@ -638,7 +642,7 @@ export default function Chat() {
          * sah aus wie verschwunden.
          */
         if (!confirmed) {
-          setStreamError(err instanceof Error ? err.message : 'Senden fehlgeschlagen. Die Eingabe bleibt erhalten.');
+          setStreamError(err instanceof Error ? apiMessage(err.message, t) : t("Senden fehlgeschlagen. Die Eingabe bleibt erhalten."));
         } else {
           setStreamError(null); setWartetAufNachzuegler(true);
         }
@@ -671,14 +675,14 @@ export default function Chat() {
     if (!transfer) return;
     const open = async () => {
       try {
-        const id = transfer.conversationId ?? (await createConvo.mutateAsync({ data: { title: `Chat ${new Date().toLocaleTimeString('de-DE', {hour:'2-digit',minute:'2-digit'})}` } })).id;
+        const id = transfer.conversationId ?? (await createConvo.mutateAsync({ data: { title: `Chat ${new Date().toLocaleTimeString(locale, {hour:'2-digit',minute:'2-digit'})}` } })).id;
         const next = { ...transfer, conversationId: id };
         saveHandoff(next); saveDraft(id, transfer.content);
         setActiveId(id); setInput(transfer.content); setHandoff(next);
         qc.invalidateQueries({ queryKey: getListAnthropicConversationsQueryKey() });
-        if (transfer.attempted) { setNavigationError('Die Zustellung deiner Anfrage ist noch nicht bestätigt. Prüfe zuerst den Gesprächsverlauf; dein Entwurf bleibt erhalten.'); setHandoff(null); }
+        if (transfer.attempted) { setNavigationError(t("Die Zustellung deiner Anfrage ist noch nicht bestätigt. Prüfe zuerst den Gesprächsverlauf; dein Entwurf bleibt erhalten.")); setHandoff(null); }
         if (transfer.mode === 'draft') { clearHandoff(transfer.id); setHandoff(null); }
-      } catch { setNavigationError('Deine Anfrage ist gesichert. Das Gespräch konnte nicht geöffnet werden. Bitte erneut versuchen.'); }
+      } catch { setNavigationError(t("Deine Anfrage ist gesichert. Das Gespräch konnte nicht geöffnet werden. Bitte erneut versuchen.")); }
     };
     void open();
   }, []);
@@ -705,44 +709,44 @@ export default function Chat() {
   const isMobile = useIsMobile();
   const showList = !isMobile || activeId === null;
   const showChat = !isMobile || activeId !== null;
-  const visibleConvos = convos.filter((c) => c.title.toLocaleLowerCase("de-DE").includes(conversationSearch.trim().toLocaleLowerCase("de-DE"))).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const visibleConvos = convos.filter((c) => c.title.toLocaleLowerCase(locale).includes(conversationSearch.trim().toLocaleLowerCase(locale))).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
   return (
     <div className="chat-page" data-chat-view={activeId ? "thread" : "list"}>
-      {navigationError && <div role="alert" className="p-3 text-sm">{navigationError}<button type="button" onClick={() => { handoffStarted.current = false; window.location.reload(); }}>Erneut versuchen</button></div>}
+      {navigationError && <div role="alert" className="p-3 text-sm">{navigationError}<button type="button" onClick={() => { handoffStarted.current = false; window.location.reload(); }}>{t("Erneut versuchen")}</button></div>}
       <div className="chat-workspace">
         {showList && (
-          <aside className="chat-sidebar" aria-label="Gespräche">
+          <aside className="chat-sidebar" aria-label={t("Gespräche")}>
             <div className="chat-sidebar-heading">
-              <p className="chat-kicker">Dein Gesprächsraum</p><div><h1>Gespräche</h1><span>{convos.length}</span></div>
+              <p className="chat-kicker">{t("Dein Gesprächsraum")}</p><div><h1>{t("Gespräche")}</h1><span>{convos.length}</span></div>
               <Button onClick={handleNew} className="chat-new-button" disabled={createConvo.isPending || creating || streaming || uploading}>
-                <Plus className="w-4 h-4" aria-hidden="true" /> Neuer Chat
+                <Plus className="w-4 h-4" aria-hidden="true" /> {t("Neuer Chat")}
               </Button>
               <label className="chat-search">
                 <Search size={16} aria-hidden="true" />
-                <input type="search" value={conversationSearch} onChange={(e) => setConversationSearch(e.target.value)} placeholder="Gespräche suchen" aria-label="Gespräche suchen" />
+                <input type="search" value={conversationSearch} onChange={(e) => setConversationSearch(e.target.value)} placeholder={t("Gespräche suchen")} aria-label={t("Gespräche suchen")} />
               </label>
             </div>
             <div className="chat-conversation-list">
-              {loadingConvos && <p className="chat-list-status" role="status">Gespräche werden geladen …</p>}
+              {loadingConvos && <p className="chat-list-status" role="status">{t("Gespräche werden geladen …")}</p>}
               {visibleConvos.map((c, index) => (
                 <Fragment key={c.id}>
                 {(index === 0 || relativeDay(c.createdAt) !== relativeDay(visibleConvos[index - 1].createdAt)) && <h2 className="chat-list-day">{relativeDay(c.createdAt)}</h2>}
                 <div className={"chat-conversation-item " + (activeId === c.id ? "is-selected" : "")}>
                   <button type="button" disabled={streaming || uploading || createConvo.isPending || creating} onClick={() => selectConversation(c.id)} className="chat-conversation-select" aria-current={activeId === c.id ? "true" : undefined}>
                     <MessageSquare size={17} aria-hidden="true" />
-                    <span><span>{c.title}</span><small>Begonnen {chatTime(c.createdAt)}</small></span>
+                    <span><span>{c.title}</span><small>{t("Begonnen")} {chatTime(c.createdAt)}</small></span>
                   </button>
-                  <button type="button" onClick={(e) => handleDelete(c.id, e)} className="chat-conversation-delete" aria-label={c.title + " löschen"}>
+                  <button type="button" onClick={(e) => handleDelete(c.id, e)} className="chat-conversation-delete" aria-label={t("{v1} löschen", { v1: c.title })}>
                     <Trash2 size={16} aria-hidden="true" />
                   </button>
                 </div>
                 </Fragment>
               ))}
-              {!loadingConvos && convos.length === 0 && <p className="chat-list-status">Hier entsteht dein Gesprächsverlauf.</p>}
-              {!loadingConvos && convos.length > 0 && visibleConvos.length === 0 && <p className="chat-list-status">Keine Gespräche zu „{conversationSearch}“.</p>}
+              {!loadingConvos && convos.length === 0 && <p className="chat-list-status">{t("Hier entsteht dein Gesprächsverlauf.")}</p>}
+              {!loadingConvos && convos.length > 0 && visibleConvos.length === 0 && <p className="chat-list-status">{t("Keine Gespräche zu „{query}“.", { query: conversationSearch })}</p>}
             </div>
-            <p className="chat-sidebar-footer">Platz für Gedanken, die weiterführen.</p>
+            <p className="chat-sidebar-footer">{t("Platz für Gedanken, die weiterführen.")}</p>
           </aside>
         )}
 
@@ -751,22 +755,22 @@ export default function Chat() {
             {activeId ? (
               <>
                 <div className="chat-thread-heading">
-                  {isMobile && <button type="button" onClick={openMenu} className="app-menu-toggle" aria-label="Menü öffnen" aria-haspopup="dialog"><Menu size={22} /></button>}
+                  {isMobile && <button type="button" onClick={openMenu} className="app-menu-toggle" aria-label={t("Menü öffnen")} aria-haspopup="dialog"><Menu size={22} /></button>}
                   <LukasAvatar className="chat-thread-avatar" expression={face} mood={voice.status === "spricht" ? "speaking" : voice.aktiv ? "listening" : streaming || voice.status === "verbindet" ? "thinking" : "idle"} />
-                  <div className="chat-thread-title"><span>Lukas</span><small>{streaming ? "Denkt nach …" : voiceRunning ? "Sprachchat aktiv" : activeConv?.title ?? "Gespräch"}</small></div>
-                  {isMobile && <button type="button" onClick={() => selectConversation(null)} className="chat-header-button" aria-label="Zurück zur Liste" title="Gespräche"><MessageSquare size={20} /></button>}
-                  <button type="button" onClick={handleNew} disabled={createConvo.isPending || creating || streaming || uploading} className="chat-header-button" aria-label="Neuer Chat" title="Neuer Chat"><SquarePen size={20} /></button>
+                  <div className="chat-thread-title"><span>Lukas</span><small>{streaming ? t("Denkt nach …") : voiceRunning ? t("Sprachchat aktiv") : activeConv?.title ?? t("Gespräch")}</small></div>
+                  {isMobile && <button type="button" onClick={() => selectConversation(null)} className="chat-header-button" aria-label={t("Zurück zur Liste")} title={t("Gespräche")}><MessageSquare size={20} /></button>}
+                  <button type="button" onClick={handleNew} disabled={createConvo.isPending || creating || streaming || uploading} className="chat-header-button" aria-label={t("Neuer Chat")} title={t("Neuer Chat")}><SquarePen size={20} /></button>
                 </div>
 
                 <div ref={scrollRef} onScroll={handleScroll} className="chat-scroll">
                   <div className="chat-messages">
                     {activeConv && allMessages.length === 0 && !optimisticMsg && !streaming && !wartetAufNachzuegler && (
                       <div className="chat-thread-empty">
-                        <span className="chat-kicker">Ein neuer Anfang</span>
-                        <h2>Was hast du vor?</h2>
-                        <p>Erzähl Lukas, was dich beschäftigt.</p>
+                        <span className="chat-kicker">{t("Ein neuer Anfang")}</span>
+                        <h2>{t("Was hast du vor?")}</h2>
+                        <p>{t("Erzähl Lukas, was dich beschäftigt.")}</p>
                         <div className="chat-suggestions">
-                          {["Was ist heute wichtig?", "Lass uns meine Ziele sortieren."].map((vorschlag) => (
+                          {[t("Was ist heute wichtig?"), t("Lass uns meine Ziele sortieren.")].map((vorschlag) => (
                             <button type="button" key={vorschlag} onClick={() => { setInput(vorschlag); textareaRef.current?.focus(); }}>{vorschlag}<ArrowUp size={15} aria-hidden="true" /></button>
                           ))}
                         </div>
@@ -820,7 +824,7 @@ export default function Chat() {
                     })}
 
                     {optimisticMsg && (
-                      <Bubble own zeit="senden…" wartet>
+                      <Bubble own zeit={t("senden…")} wartet>
                         <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">
                           {renderWithLinks(optimisticMsg)}
                         </div>
@@ -844,11 +848,10 @@ export default function Chat() {
                         <div className="min-w-0 max-w-[85%] rounded-2xl rounded-bl-sm border border-[color:var(--warn-line)] bg-[var(--warn-soft)] px-4 py-3">
                           <div className="text-sm font-medium text-[color:var(--warn)] mb-1 flex items-center gap-2">
                             <Loader2 className="w-4 h-4 animate-spin" />
-                            Verbindung war weg
+                            {t("Verbindung war weg")}
                           </div>
                           <div className="text-xs text-muted-foreground">
-                            Lukas arbeitet weiter — seine Antwort wird gespeichert und erscheint
-                            hier, sobald sie fertig ist.
+                            {t("Lukas arbeitet weiter — seine Antwort wird gespeichert und erscheint hier, sobald sie fertig ist.")}
                           </div>
                         </div>
                       </div>
@@ -859,7 +862,7 @@ export default function Chat() {
                       <div className="flex min-w-0 animate-in fade-in slide-in-from-left-3 duration-300">
                         <div className="min-w-0 max-w-[85%] rounded-2xl rounded-bl-sm border border-destructive/30 bg-destructive/10 px-4 py-3">
                           <div className="text-sm font-medium text-destructive mb-1">
-                            Die Antwort ist nicht angekommen
+                            {t("Die Antwort ist nicht angekommen")}
                           </div>
                           <div className="text-xs text-muted-foreground break-words">{streamError}</div>
                         </div>
@@ -870,7 +873,7 @@ export default function Chat() {
 
                 {!atBottom && (
                   <button onClick={() => { setAtBottom(true); scrollToBottom(); }} className="chat-jump-latest">
-                    <ArrowDown className="w-3.5 h-3.5" /> Neueste
+                    <ArrowDown className="w-3.5 h-3.5" /> {t("Neueste")}
                   </button>
                 )}
 
@@ -884,11 +887,11 @@ export default function Chat() {
                             <div key={a.id} className="flex max-w-[240px] items-center gap-2 rounded-2xl bg-muted/60 py-1.5 pl-2 pr-1">
                               {a.kind === "image" ? <img src={`${BASE}${a.url}`} alt={a.filename} className="w-8 h-8 rounded-lg object-cover shrink-0" /> : <Icon className="w-4 h-4 text-foreground shrink-0" />}
                               <div className="min-w-0"><div className="text-xs truncate">{a.filename}</div><div className="text-[10px] text-muted-foreground">{formatSize(a.sizeBytes)}</div></div>
-                              <button onClick={() => removePending(a.id)} className="text-muted-foreground hover:text-destructive shrink-0 p-1" aria-label={`${a.filename} entfernen`}><X className="w-3.5 h-3.5" /></button>
+                              <button onClick={() => removePending(a.id)} className="text-muted-foreground hover:text-destructive shrink-0 p-1" aria-label={t("{v1} entfernen", { v1: a.filename })}><X className="w-3.5 h-3.5" /></button>
                             </div>
                           );
                         })}
-                        {uploading && <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" /> lädt hoch…</div>}
+                        {uploading && <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {t("lädt hoch…")}</div>}
                         {uploadError && <div className="text-xs text-destructive">{uploadError}</div>}
                       </div>
                     )}
@@ -897,40 +900,40 @@ export default function Chat() {
                       <VoiceStatus voice={voice} />
                       <div className="chat-composer-controls">
                       <input ref={fileInputRef} type="file" multiple className="hidden" onChange={(e) => handleFiles(e.target.files)} />
-                      <button onClick={() => fileInputRef.current?.click()} disabled={streaming || uploading} className="chat-attach-button" aria-label="Datei anhängen" data-testid="button-attach">
+                      <button onClick={() => fileInputRef.current?.click()} disabled={streaming || uploading} className="chat-attach-button" aria-label={t("Datei anhängen")} data-testid="button-attach">
                         <Paperclip className="w-5 h-5" />
                       </button>
-                      <textarea ref={textareaRef} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown} placeholder="Schreibe Lukas …" aria-label="Nachricht an Lukas" rows={1} disabled={streaming} className="chat-input" />
+                      <textarea ref={textareaRef} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown} placeholder={t("Schreibe Lukas …")} aria-label={t("Nachricht an Lukas")} rows={1} disabled={streaming} className="chat-input" />
                       <VoiceButton voice={voice} />
                       {streaming ? (
-                        <button onClick={handleCancel} className="chat-send-button chat-send-button--stop" aria-label="Antwort stoppen" data-testid="button-stop-response">
+                        <button onClick={handleCancel} className="chat-send-button chat-send-button--stop" aria-label={t("Antwort stoppen")} data-testid="button-stop-response">
                           <Square className="w-5 h-5 fill-current" />
                         </button>
                       ) : (
-                        <button onClick={() => void handleSend()} disabled={(!input.trim() && pending.length === 0)} className="chat-send-button" aria-label="Senden">
+                        <button onClick={() => void handleSend()} disabled={(!input.trim() && pending.length === 0)} className="chat-send-button" aria-label={t("Senden")}>
                           <ArrowUp className="w-5 h-5" />
                         </button>
                       )}
                     </div>
                     </div>
-                    <p className="chat-composer-hint">Enter zum Senden · Shift+Enter für eine neue Zeile</p>
+                    <p className="chat-composer-hint">{t("Enter zum Senden · Shift+Enter für eine neue Zeile")}</p>
                   </div>
                 </div>
               </>
             ) : (
               <div className="chat-welcome">
                 <div className="chat-welcome-symbol" aria-hidden="true"><MessageSquare size={30} strokeWidth={1.3} /></div>
-                <span className="chat-kicker">Raum für deine Ideen</span>
-                <h2>Große Dinge beginnen<br />mit einem Gespräch.</h2>
-                <p>Gedanken sortieren. Pläne entwickeln. Gemeinsam den nächsten Schritt finden.</p>
-                <Button onClick={handleNew} className="chat-welcome-action" disabled={createConvo.isPending || creating || streaming || uploading}><Plus className="w-4 h-4" aria-hidden="true" /> Neues Gespräch</Button>
+                <span className="chat-kicker">{t("Raum für deine Ideen")}</span>
+                <h2>{t("Große Dinge beginnen")}<br />{t("mit einem Gespräch.")}</h2>
+                <p>{t("Gedanken sortieren. Pläne entwickeln. Gemeinsam den nächsten Schritt finden.")}</p>
+                <Button onClick={handleNew} className="chat-welcome-action" disabled={createConvo.isPending || creating || streaming || uploading}><Plus className="w-4 h-4" aria-hidden="true" /> {t("Neues Gespräch")}</Button>
               </div>
             )}
           </div>
         )}
       </div>
       {question && <div className="absolute bottom-24 right-5 z-30"><RueckfrageFenster key={question.id} frage={question} busy={streaming} antworten={text => handleSend(text, question.id)} /></div>}
-      {!activeId && <div className="chat-list-voice"><VoiceStatus voice={voice} /><div><span>Lieber sprechen?</span><VoiceButton voice={voice} /></div></div>}
+      {!activeId && <div className="chat-list-voice"><VoiceStatus voice={voice} /><div><span>{t("Lieber sprechen?")}</span><VoiceButton voice={voice} /></div></div>}
     </div>
   );
 }
@@ -938,17 +941,19 @@ export default function Chat() {
 
 type VoiceSession = ReturnType<typeof useSprachsitzung>;
 function VoiceButton({ voice }: { voice: VoiceSession }) {
+  const t = useT();
   const running = voice.aktiv || voice.status === "verbindet";
-  return <button type="button" className={"chat-voice-button" + (running ? " is-active" : "")} onClick={running ? voice.beenden : voice.starten} aria-label={voice.status === "verbindet" ? "Sprachaufbau abbrechen" : running ? "Sprachchat beenden" : "Sprachchat starten"} aria-pressed={running} data-testid={running ? "button-voice-stop" : "button-voice-start"}>
+  return <button type="button" className={"chat-voice-button" + (running ? " is-active" : "")} onClick={running ? voice.beenden : voice.starten} aria-label={voice.status === "verbindet" ? t("Sprachaufbau abbrechen") : running ? t("Sprachchat beenden") : t("Sprachchat starten")} aria-pressed={running} data-testid={running ? "button-voice-stop" : "button-voice-start"}>
     {voice.status === "verbindet" ? <Loader2 size={20} className="animate-spin" /> : running ? <MicOff size={20} /> : <AudioLines size={22} />}
   </button>;
 }
 function VoiceStatus({ voice }: { voice: VoiceSession }) {
+  const t = useT();
   const running = voice.aktiv || voice.status === "verbindet";
   if (!running && !voice.fehler && !voice.zeilen.length) return null;
-  const label = voice.status === "verbindet" ? "Verbindung wird aufgebaut …" : voice.status === "spricht" ? "Lukas spricht" : voice.aktiv ? "Ich höre dir zu" : "Sprachchat beendet";
+  const label = voice.status === "verbindet" ? t("Verbindung wird aufgebaut …") : voice.status === "spricht" ? t("Lukas spricht") : voice.aktiv ? t("Ich höre dir zu") : t("Sprachchat beendet");
   return <div className="chat-voice-details">
     <div className="chat-voice-status" role="status"><span className={running ? "is-live" : ""} />{voice.fehler || label}</div>
-    {voice.zeilen.length > 0 && <details><summary>Gespräch mitlesen</summary><div className="chat-voice-transcript">{voice.zeilen.map((line, i) => <p key={i}><strong>{line.role === "user" ? "Du" : "Lukas"}</strong> {line.text}</p>)}</div></details>}
+    {voice.zeilen.length > 0 && <details><summary>{t("Gespräch mitlesen")}</summary><div className="chat-voice-transcript">{voice.zeilen.map((line, i) => <p key={i}><strong>{line.role === "user" ? t("Du") : "Lukas"}</strong> {line.text}</p>)}</div></details>}
   </div>;
 }

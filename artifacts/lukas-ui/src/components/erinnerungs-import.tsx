@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { apiMessage } from "@/lib/api-message";
+import { useSprache, useT } from "@/lib/i18n";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, ClipboardCopy, FileUp, Loader2, Sparkles, ArrowLeft, FileJson, MoreHorizontal, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { KI_ANBIETER, type KiAnbieter } from "@/lib/ki-anbieter";
+import { KI_ANBIETER, importPrompt, type KiAnbieter } from "@/lib/ki-anbieter";
 import { KiLogo } from "@/components/ki-logo";
 import { api, leseDatei, type ErinnerungsVorschlag } from "@/lib/lukas-api";
 
@@ -62,6 +64,7 @@ export function ErinnerungsImport({ onFertig, onAbschluss, onZustand, steuerung 
   onZustand?: (z: ImportZustand) => void;
   steuerung?: Ref<ImportSteuerung>;
 }) {
+  const { t, locale } = useSprache();
   const [anbieter, setAnbieter] = useState<KiAnbieter | null>(null);
   const [text, setText] = useState("");
   const [kopiert, setKopiert] = useState(false);
@@ -99,8 +102,8 @@ export function ErinnerungsImport({ onFertig, onAbschluss, onZustand, steuerung 
 
   const kopieren = async () => {
     if (!anbieter) return;
-    try { await navigator.clipboard.writeText(anbieter.prompt); setKopiert(true); setTimeout(() => setKopiert(false), 2000); }
-    catch { setFehler("Kopieren ging nicht — markiere den Text und kopiere ihn selbst."); }
+    try { await navigator.clipboard.writeText(importPrompt(anbieter, t)); setKopiert(true); setTimeout(() => setKopiert(false), 2000); }
+    catch { setFehler(t("Kopieren ging nicht — markiere den Text und kopiere ihn selbst.")); }
   };
 
   const aufteilen = async () => {
@@ -122,10 +125,10 @@ export function ErinnerungsImport({ onFertig, onAbschluss, onZustand, steuerung 
       }
       setVorschlaege(gefunden);
       setGewaehlt(new Set(gefunden.map((_, i) => i)));
-      if (!gefunden.length) setFehler("Darin habe ich keine Erinnerungen gefunden.");
+      if (!gefunden.length) setFehler(t("Darin habe ich keine Erinnerungen gefunden."));
     } catch (e) {
       if (gefunden.length) { setVorschlaege(gefunden); setGewaehlt(new Set(gefunden.map((_, i) => i))); }
-      setFehler((e instanceof Error ? e.message : "Aufteilen fehlgeschlagen") + (gefunden.length ? ` — ${gefunden.length} bis dahin gefundene Erinnerungen stehen unten.` : ""));
+      setFehler((e instanceof Error ? apiMessage(e.message, t) : t("Aufteilen fehlgeschlagen")) + (gefunden.length ? t(" — {v1} bis dahin gefundene Erinnerungen stehen unten.", { v1: gefunden.length }) : ""));
     } finally { setFortschritt(null); }
   };
 
@@ -149,10 +152,10 @@ export function ErinnerungsImport({ onFertig, onAbschluss, onZustand, steuerung 
         setFortschritt((f) => f && { ...f, fertig: Math.min(i + SPEICHER_BLOCK, eintraege.length) });
       }
       setVorschlaege(null); setText("");
-      abgeschlossen(anbieter, gespeichert, `${gespeichert} Erinnerungen aus ${anbieter.name} übernommen.`);
+      abgeschlossen(anbieter, gespeichert, t("{v1} Erinnerungen aus {v2} übernommen.", { v1: gespeichert, v2: t(anbieter.name) }));
     } catch (e) {
       if (gespeichert) onFertig?.(gespeichert);
-      setFehler((e instanceof Error ? e.message : "Speichern fehlgeschlagen") + (gespeichert ? ` (${gespeichert} wurden schon gespeichert.)` : ""));
+      setFehler((e instanceof Error ? apiMessage(e.message, t) : t("Speichern fehlgeschlagen")) + (gespeichert ? t(" ({v1} wurden schon gespeichert.)", { v1: gespeichert }) : ""));
     } finally { setFortschritt(null); }
   };
 
@@ -163,7 +166,7 @@ export function ErinnerungsImport({ onFertig, onAbschluss, onZustand, steuerung 
       const daten = JSON.parse(await leseDatei(datei, 30 * 1024 * 1024));
       const r = await api<{ uebersicht: Record<string, number>; erstelltAm: string | null }>("/lukas/sicherung/import/vorschau", { body: { daten } });
       setExportVorschau({ daten, ...r });
-    } catch (e) { setFehler(e instanceof SyntaxError ? "Die Datei ist kein gültiges JSON." : e instanceof Error ? e.message : "Datei konnte nicht gelesen werden"); }
+    } catch (e) { setFehler(e instanceof SyntaxError ? t("Die Datei ist kein gültiges JSON.") : e instanceof Error ? apiMessage(e.message, t) : t("Datei konnte nicht gelesen werden")); }
     finally { setLaedtDatei(false); if (dateiFeld.current) dateiFeld.current.value = ""; }
   };
 
@@ -174,17 +177,17 @@ export function ErinnerungsImport({ onFertig, onAbschluss, onZustand, steuerung 
       const r = await api<{ eingelesen: Record<string, number> }>("/lukas/sicherung/import", { body: { daten: exportVorschau.daten, auswahl: teile } });
       const summe = Object.values(r.eingelesen).reduce((a, b) => a + b, 0);
       setExportVorschau(null);
-      abgeschlossen(anbieter, summe, `Übernommen: ${Object.entries(r.eingelesen).map(([k, v]) => `${v} ${k}`).join(", ") || "nichts"}.`);
-    } catch (e) { setFehler(e instanceof Error ? e.message : "Einlesen fehlgeschlagen"); }
+      abgeschlossen(anbieter, summe, t("Übernommen: {v1}.", { v1: Object.entries(r.eingelesen).map(([k, v]) => `${v} ${k}`).join(", ") || "nichts" }));
+    } catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Einlesen fehlgeschlagen")); }
     finally { setLaedtDatei(false); }
   };
 
   // Was der Weiter-Knopf des Assistenten gerade tun soll.
   const aktion: ImportZustand["aktion"] =
-    phase === "vorschau" ? { text: `${gewaehlt.size} übernehmen`, aus: !gewaehlt.size }
-    : phase === "export" ? { text: "Übernehmen" }
-    : phase === "eingabe" && !anbieter?.datei && text.trim() ? { text: "Weiter" }
-    : phase === "laeuft" ? { text: fortschritt?.was === "speichern" ? "Speichert …" : "Liest …", aus: true }
+    phase === "vorschau" ? { text: t("{v1} übernehmen", { v1: gewaehlt.size }), aus: !gewaehlt.size }
+    : phase === "export" ? { text: t("Übernehmen") }
+    : phase === "eingabe" && !anbieter?.datei && text.trim() ? { text: t("Weiter") }
+    : phase === "laeuft" ? { text: fortschritt?.was === "speichern" ? t("Speichert …") : t("Liest …"), aus: true }
     : null;
   const weiterRef = useRef<() => void>(() => {});
   weiterRef.current = () => {
@@ -205,10 +208,10 @@ export function ErinnerungsImport({ onFertig, onAbschluss, onZustand, steuerung 
         <p role="status" className="ki-ok"><Check size={15} /> {ergebnis.text}</p>
         {offen.length > 0 && (
           <div className="ki-nochmal">
-            <p className="ki-titel">Nutzt du noch eine andere KI, deren Erinnerungen du mitbringen willst?</p>
+            <p className="ki-titel">{t("Nutzt du noch eine andere KI, deren Erinnerungen du mitbringen willst?")}</p>
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => { setErgebnis(null); setAnbieter(null); }}><Plus size={16} /> Ja, weitere KI wählen</Button>
-              {onAbschluss && <Button variant="outline" onClick={onAbschluss}>Nein, weiter</Button>}
+              <Button onClick={() => { setErgebnis(null); setAnbieter(null); }}><Plus size={16} /> {t("Ja, weitere KI wählen")}</Button>
+              {onAbschluss && <Button variant="outline" onClick={onAbschluss}>{t("Nein, weiter")}</Button>}
             </div>
           </div>
         )}
@@ -218,21 +221,21 @@ export function ErinnerungsImport({ onFertig, onAbschluss, onZustand, steuerung 
 
   if (!anbieter) {
     return (
-      <div className="ki-raster" role="list">
+      <div className="ki-raster" role="group" aria-label={t("App auswählen")}>
         {KI_ANBIETER.map((a, i) => {
           const fertig = a.id in erledigt;
           return (
             <motion.button
-              key={a.id} type="button" role="listitem" className={`ki-karte${fertig ? " ki-karte--fertig" : ""}`}
+              key={a.id} type="button" className={`ki-karte${fertig ? " ki-karte--fertig" : ""}`}
               disabled={fertig} aria-disabled={fertig}
-              aria-label={fertig ? `${a.name}: bereits übernommen (${erledigt[a.id]})` : a.name}
+              aria-label={fertig ? t("{v1}: bereits übernommen ({v2})", { v1: t(a.name), v2: erledigt[a.id] }) : t(a.name)}
               initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04, type: "spring", stiffness: 260, damping: 24 }}
               whileHover={fertig ? undefined : { y: -3 }} whileTap={fertig ? undefined : { scale: 0.97 }}
               onClick={() => { if (!fertig) { setAnbieter(a); setErgebnis(null); } }}
             >
               {fertig && <span className="ki-karte-haken" aria-hidden="true"><Check size={12} strokeWidth={3} /></span>}
               <AnbieterLogo a={a} />
-              <span className="ki-name">{a.name}</span>
+              <span className="ki-name">{t(a.name)}</span>
             </motion.button>
           );
         })}
@@ -242,12 +245,12 @@ export function ErinnerungsImport({ onFertig, onAbschluss, onZustand, steuerung 
 
   return (
     <motion.div ref={oben} className="ki-ablauf" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }}>
-      <button type="button" className="ki-zurueck" onClick={zurueck} disabled={laedt}><ArrowLeft size={15} aria-hidden="true" /> Andere App wählen</button>
+      <button type="button" className="ki-zurueck" onClick={zurueck} disabled={laedt}><ArrowLeft size={15} aria-hidden="true" /> {t("Andere App wählen")}</button>
       <div className="ki-kopf">
         <AnbieterLogo a={anbieter} />
         <div>
-          <p className="ki-titel">{anbieter.name}</p>
-          <p className="ki-hinweis">{anbieter.hinweis}</p>
+          <p className="ki-titel">{t(anbieter.name)}</p>
+          <p className="ki-hinweis">{t(anbieter.hinweis)}</p>
         </div>
       </div>
 
@@ -256,31 +259,31 @@ export function ErinnerungsImport({ onFertig, onAbschluss, onZustand, steuerung 
       ) : anbieter.datei ? (
         exportVorschau ? (
           <div className="ki-auswahl">
-            <p className="text-sm text-muted-foreground">Export{exportVorschau.erstelltAm ? ` vom ${new Date(exportVorschau.erstelltAm).toLocaleString("de-DE")}` : ""}. Was soll übernommen werden?</p>
-            {IMPORT_TEILE.map((t) => (
-              <label key={t.key} className="ki-haken">
-                <input type="checkbox" checked={teile[t.key]} onChange={(e) => setTeile((s) => ({ ...s, [t.key]: e.target.checked }))} />
-                <span>{t.label}</span>
-                <span className="ki-anzahl">{exportVorschau.uebersicht[t.tabelle] ?? 0}</span>
+            <p className="text-sm text-muted-foreground">Export{exportVorschau.erstelltAm ? t(" vom {date}", { date: new Date(exportVorschau.erstelltAm).toLocaleString(locale) }) : ""}{t(". Was soll übernommen werden?")}</p>
+            {IMPORT_TEILE.map((part) => (
+              <label key={part.key} className="ki-haken">
+                <input type="checkbox" checked={teile[part.key]} onChange={(e) => setTeile((s) => ({ ...s, [part.key]: e.target.checked }))} />
+                <span>{t(part.label)}</span>
+                <span className="ki-anzahl">{exportVorschau.uebersicht[part.tabelle] ?? 0}</span>
               </label>
             ))}
-            {!gesteuert && <Button onClick={exportEinlesen} disabled={laedt}>{laedt ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />} Übernehmen</Button>}
+            {!gesteuert && <Button onClick={exportEinlesen} disabled={laedt}>{laedt ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />} {t("Übernehmen")}</Button>}
           </div>
         ) : (
           <>
             <input ref={dateiFeld} type="file" accept="application/json,.json" className="sr-only" onChange={(e) => exportWaehlen(e.target.files?.[0])} />
             <Button variant="outline" onClick={() => dateiFeld.current?.click()} disabled={laedt}>
-              {laedt ? <Loader2 className="animate-spin" size={16} /> : <FileUp size={16} />} Export-Datei wählen
+              {laedt ? <Loader2 className="animate-spin" size={16} /> : <FileUp size={16} />} {t("Export-Datei wählen")}
             </Button>
           </>
         )
       ) : vorschlaege ? (
         <div className="ki-vorschau">
-          <p className="ki-hinweis">So hat Lukas deinen Text aufgeteilt. Nimm den Haken weg bei allem, was nicht stimmt — nur Angehaktes wird gespeichert.</p>
+          <p className="ki-hinweis">{t("So hat Lukas deinen Text aufgeteilt. Nimm den Haken weg bei allem, was nicht stimmt — nur Angehaktes wird gespeichert.")}</p>
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm text-muted-foreground">{gewaehlt.size} von {vorschlaege.length} ausgewählt</p>
+            <p className="text-sm text-muted-foreground">{gewaehlt.size} {t("von")} {vorschlaege.length} {t("ausgewählt")}</p>
             <button type="button" className="text-sm underline" onClick={() => setGewaehlt(gewaehlt.size === vorschlaege.length ? new Set() : new Set(vorschlaege.map((_, i) => i)))}>
-              {gewaehlt.size === vorschlaege.length ? "Keine" : "Alle"}
+              {gewaehlt.size === vorschlaege.length ? t("Keine") : t("Alle")}
             </button>
           </div>
           <ul className="ki-liste">
@@ -295,25 +298,25 @@ export function ErinnerungsImport({ onFertig, onAbschluss, onZustand, steuerung 
             ))}
           </ul>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => setVorschlaege(null)}>Text ändern</Button>
-            {!gesteuert && <Button onClick={uebernehmen} disabled={laedt || !gewaehlt.size}><Check size={16} /> {gewaehlt.size} übernehmen</Button>}
+            <Button variant="outline" onClick={() => setVorschlaege(null)}>{t("Text ändern")}</Button>
+            {!gesteuert && <Button onClick={uebernehmen} disabled={laedt || !gewaehlt.size}><Check size={16} /> {t("{v1} übernehmen", { v1: gewaehlt.size })}</Button>}
           </div>
         </div>
       ) : (
         <>
           <div className="ki-prompt">
             <div className="ki-prompt-kopf">
-              <span>1. Diesen Prompt in {anbieter.name} abschicken</span>
-              <button type="button" onClick={kopieren}>{kopiert ? <><Check size={14} /> Kopiert</> : <><ClipboardCopy size={14} /> Kopieren</>}</button>
+              <span>{t("1. Diesen Prompt in {app} abschicken", { app: t(anbieter.name) })}</span>
+              <button type="button" onClick={kopieren}>{kopiert ? <><Check size={14} /> {t("Kopiert")}</> : <><ClipboardCopy size={14} /> {t("Kopieren")}</>}</button>
             </div>
-            <pre>{anbieter.prompt}</pre>
+            <pre>{importPrompt(anbieter, t)}</pre>
           </div>
-          <label className="ki-label" htmlFor="ki-antwort">2. Die Antwort hier einfügen</label>
-          <Textarea id="ki-antwort" rows={7} value={text} onChange={(e) => setText(e.target.value)} placeholder="- Ich heiße …&#10;- Ich arbeite als …" />
-          <p className="ki-hinweis">3. {gesteuert ? "Weiter" : "In Erinnerungen aufteilen"}: Lukas zerlegt den Text in einzelne Erinnerungen. Du siehst sie danach als Liste und entscheidest, was gespeichert wird.</p>
+          <label className="ki-label" htmlFor="ki-antwort">{t("2. Die Antwort hier einfügen")}</label>
+          <Textarea id="ki-antwort" rows={7} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("- Ich heiße …\n- Ich arbeite als …")} />
+          <p className="ki-hinweis">3. {gesteuert ? t("Weiter") : t("In Erinnerungen aufteilen")}{t(": Lukas zerlegt den Text in einzelne Erinnerungen. Du siehst sie danach als Liste und entscheidest, was gespeichert wird.")}</p>
           {!gesteuert && (
             <Button onClick={aufteilen} disabled={laedt || !text.trim()}>
-              <Sparkles size={16} /> In Erinnerungen aufteilen
+              <Sparkles size={16} /> {t("In Erinnerungen aufteilen")}
             </Button>
           )}
         </>
@@ -327,26 +330,27 @@ export function ErinnerungsImport({ onFertig, onAbschluss, onZustand, steuerung 
 }
 
 function FortschrittsAnzeige({ f }: { f: Fortschritt }) {
+  const t = useT();
   const sekunden = Math.max(0, Math.round((Date.now() - f.seit) / 1000));
   const lesen = f.was === "lesen";
   // Ein Teil laeuft gerade: halben Schritt anzeigen, damit der Balken nicht steht.
   const anteil = f.gesamt ? Math.min(1, (f.fertig + (f.fertig < f.gesamt ? 0.5 : 0)) / f.gesamt) : 0;
   const titel = lesen
-    ? f.gesamt > 1 ? `Lese Teil ${Math.min(f.fertig + 1, f.gesamt)} von ${f.gesamt} …` : "Lukas liest deinen Text …"
-    : `Speichere ${f.gesamt} Erinnerungen …`;
+    ? f.gesamt > 1 ? t("Lese Teil {v1} von {v2} …", { v1: Math.min(f.fertig + 1, f.gesamt), v2: f.gesamt }) : t("Lukas liest deinen Text …")
+    : t("Speichere {v1} Erinnerungen …", { v1: f.gesamt });
   return (
     <div className="ki-fortschritt" role="status" aria-live="polite">
       <div className="flex items-center justify-between gap-2 text-sm">
         <span className="font-medium"><Loader2 size={14} className="mr-1 inline animate-spin" aria-hidden="true" />{titel}</span>
         <span className="text-muted-foreground tabular-nums">{sekunden} s</span>
       </div>
-      <div className="ki-balken" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(anteil * 100)} aria-label="Fortschritt">
+      <div className="ki-balken" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(anteil * 100)} aria-label={t("Fortschritt")}>
         <span style={{ width: `${Math.max(6, anteil * 100)}%` }} />
       </div>
       <p className="ki-hinweis">
         {lesen
-          ? `${f.gefunden} Erinnerungen gefunden${f.gesamt > 1 ? ` · lange Texte lese ich in ${f.gesamt} Teilen` : ""}. Jede Angabe wird einzeln erkannt und einer Kategorie zugeordnet${f.gesamt > 1 ? "" : " — bei vielen Einträgen dauert das bis zu einer Minute"}.`
-          : `${f.fertig} von ${f.gesamt} gespeichert.`}
+          ? t("{v1} Erinnerungen gefunden{v2}. Jede Angabe wird einzeln erkannt und einer Kategorie zugeordnet{v3}.", { v1: f.gefunden, v2: f.gesamt > 1 ? t(" · lange Texte lese ich in {v1} Teilen", { v1: f.gesamt }) : "", v3: f.gesamt > 1 ? "" : t(" — bei vielen Einträgen dauert das bis zu einer Minute") })
+          : t("{v1} von {v2} gespeichert.", { v1: f.fertig, v2: f.gesamt })}
       </p>
     </div>
   );

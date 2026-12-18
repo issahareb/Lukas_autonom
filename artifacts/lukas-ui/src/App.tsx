@@ -3,7 +3,7 @@
 import { Suspense, lazy, useEffect } from "react";
 import { ThemeProvider } from "next-themes";
 import { MotionConfig } from "framer-motion";
-import { SprachProvider } from "@/lib/i18n";
+import { SprachProvider, useT } from "@/lib/i18n";
 import { registriereVorlader, useUebergangsOrt } from "@/lib/uebergang";
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -63,11 +63,12 @@ registriereVorlader(`${BASIS}/gehirn`, ladeGehirn);
 const queryClient = new QueryClient();
 
 function Router() {
+  const t = useT();
   useVorladen();
   return (
     <Layout>
       <Suspense
-        fallback={<div className="seite-laedt" aria-label="Lädt" />}
+        fallback={<div className="seite-laedt" aria-label={t("Lädt")} />}
       >
       <Switch>
         <Route path="/" component={Dashboard} />
