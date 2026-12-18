@@ -19,6 +19,14 @@ veröffentlichten Vergleichs. Geschätzte API-Kosten nach der Vergleichsformel:
 Details im [Laufbericht](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)
 und unter [Wie hier geprüft wird](#wie-hier-geprüft-wird).
 
+**Geschäftsfälle mit Grok 4.7.** L.U.K.A.S. holte Fall und Regel vor dem
+Modellaufruf und sparte so **28,0 % Modellkosten pro richtiger Entscheidung**.
+Beide Varianten lösten **196 von 200** Durchgängen richtig (100 synthetische
+Fälle, jeweils zweimal). Die Modellaufrufe sanken von 600 auf 200. Bekam Grok
+dieselben Daten fertig vorbereitet, blieben 2,7 % Ersparnis. Dieser kleine
+Unterschied kann Zufall sein.
+[Ergebnisse, Grenzen und Offline-Prüfung](docs/benchmarks/grok-4.7/README.de.md)
+
 Entwickelt von **Issa Hareb** ([issahareb.me](https://issahareb.me)). Jede Installation beginnt frisch: keine Erinnerungen, keine Firma, keine fremde Telefonnummer. Beim ersten Start fragt ein Einrichtungsassistent, wer ihn betreibt.
 
 > **Sprache.** Lukas antwortet in der Sprache, in der man ihm schreibt — im

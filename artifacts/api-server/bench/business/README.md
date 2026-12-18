@@ -1,4 +1,12 @@
-# Paired Grok business pilot
+# Grok 4.7 business benchmarks
+
+[Published results and data](../../../../docs/benchmarks/grok-4.7/README.md) · [Deutsch](../../../../docs/benchmarks/grok-4.7/README.de.md)
+
+The linked workflow study ran 100 synthetic cases twice with three arms.
+See the [protocol](PROTOCOL.md) and [replication decision](REPLICATION.md).
+The 12-case pilot below used a different design and is reported separately.
+
+## Paired Grok business pilot
 
 This is a small, public engineering pilot. It measures the extra effect of the scoped L.U.K.A.S. turn loop relative to a minimal direct function-call loop. It does not evaluate the Grok consumer app, long-term memory, full personal prompts, or a live deployment.
 

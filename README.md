@@ -18,6 +18,13 @@ Estimated API cost under the benchmark's pricing formula: **\$21.77**.
 See the [run report](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)
 and [How it is tested](#how-it-is-tested).
 
+**Grok 4.7 business benchmark.** L.U.K.A.S. spent **28.0% less per correct
+decision** by fetching the case and policy before calling Grok. Both the
+workflow and Grok using tools passed **196/200** trials (100 synthetic cases
+run twice). Model calls fell from 600 to 200. With the same data supplied
+up front to Grok, the measured saving was 2.7% and could reflect noise.
+[Results, limitations and offline verification](docs/benchmarks/grok-4.7/README.md)
+
 Created by **Issa Hareb** ([issahareb.me](https://issahareb.me)). Every installation starts fresh: no memories, no company, no phone number of anyone else. A setup wizard asks the new operator who they are on first start.
 
 > **Language.** Lukas answers in the language you write in — owner chat, website
