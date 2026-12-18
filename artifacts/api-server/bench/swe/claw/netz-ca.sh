@@ -11,10 +11,10 @@
 # patch. The official harness runs them with normal internet access.
 # Lukas' own task container still runs with --network none (see lukas.py).
 #
-#   bash netz-ca.sh instances.txt [ca-file]   (default: $SSL_CERT_FILE or /root/.ccr/ca-bundle.crt)
+#   bash netz-ca.sh instances.txt [ca-file]   (or set NETZ_CA)
 set -uo pipefail
 DATEI="${1:?instance file}"
-CA="${2:-${NETZ_CA:-/root/.ccr/ca-bundle.crt}}"
+CA="${2:-${NETZ_CA:?set NETZ_CA or pass a CA file}}"
 [ -s "$CA" ] || { echo "CA-Datei fehlt: $CA"; exit 1; }
 KONTEXT="$(mktemp -d)"
 trap 'rm -rf "$KONTEXT"' EXIT

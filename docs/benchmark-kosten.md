@@ -1,6 +1,9 @@
 # Claw-SWE-Bench: Kosten nach der Formel der Rangliste
 
-Stand: 16. Dezember 2026, alle 350 Aufgaben gelaufen und bewertet. Ergebnisbericht:
+Am 16. Dezember 2026 wurden 349 von 350 Aufgaben bewertet. Eine Zeitüberschreitung
+zählt als ungelöst. Zunächst waren 278/350 (79,4 %) gelöst, nach 16 Wiederholungen
+289/350 (82,6 %). Nur Summen sind erhalten. Patches, Transkripte und Einzelurteile
+gingen mit dem Mietserver verloren. Siehe den
 [`lukas-v3-350-1.md`](../artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md).
 
 ## Wie die Rangliste Kosten rechnet
@@ -45,8 +48,7 @@ Cache-Lesen. Der Cache-Anteil am Eingang liegt bei 95,9 %.
 
 Zur Lösungsquote: Die Rangliste nennt mit demselben Modell Hermes 81,7 % und
 OpenClaw 79,8 %, jeweils als Mittel aus 3 Läufen über alle 350 Aufgaben. Lukas'
-82,6 % stammen aus einem Lauf und sind daher ein starker Hinweis, kein
-Ranglistenplatz.
+beide Ergebnisse stammen aus demselben adaptiven Lauf. Daraus lässt sich kein Rang ableiten.
 
 **Wiederholte Aufgaben:** Ab etwa 14:03 UTC war das OpenRouter-Konto leer
 (402 „Insufficient credits“), 18 Aufgaben brachen ab. 16 davon wurden nach dem
@@ -74,10 +76,9 @@ Kosten für alle 350 Aufgaben, wie in der Rangliste veröffentlicht (dort
 | Meta-Harness | 13 $ | 0,037 $ |
 | GenericAgent | 12 $ | 0,034 $ |
 
-Nach derselben Formel ist Lukas günstiger als Hermes, OpenClaw und die anderen
-großen Agenten. Meta-Harness und GenericAgent sind günstiger als Lukas. Der
-niedrige tatsächliche Betrag (14,38 $) kommt zum Teil vom günstigeren
-OpenRouter-Anbieter, nicht nur von Lukas.
+Die einheitliche Preisformel macht die aufgezeichneten Tokenmengen vergleichbar.
+Die unterschiedliche Denktiefe und der Ausschluss verworfener Versuche verhindern
+eine belastbare Aussage zur Ersparnis des Agenten.
 
 ## Was die Zahlen erklären — und was nicht
 

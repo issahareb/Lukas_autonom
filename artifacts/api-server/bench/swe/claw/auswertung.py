@@ -18,21 +18,8 @@ import math
 from collections import Counter
 import json
 import os
+import re
 from pathlib import Path
-
-# Claw-SWE-Bench leaderboard, base model DeepSeek-V4.1-Flash, mean of 3 runs over
-# all 350 instances (50 Verified-Mini + 300 Multilingual). Source:
-# https://claw-swe-bench.github.io/ (Table 2). No per-subset numbers are published.
-RANGLISTE_DEEPSEEK = [
-    ("Hermes Agent", 81.7, 96.9),
-    ("OpenClaw", 79.8, 97.3),
-    ("nanobot", 79.6, 84.2),
-    ("DeepSeek Harness", 76.5, 96.3),
-    ("ZeroClaw", 76.1, 95.3),
-    ("Meta-Harness", 74.9, 86.6),
-    ("GenericAgent", 71.5, 88.1),
-]
-
 
 # Language of each benchmark repository (SWE-bench Verified-Mini is all Python).
 SPRACHE = {
@@ -67,16 +54,22 @@ def main() -> None:
     ap.add_argument("run_id", help="run_id, or the summary name with --teil")
     ap.add_argument("instance_file", nargs="?")
     ap.add_argument("--teil", nargs=2, action="append", metavar=("RUN_ID", "FILE"), default=[])
-    ap.add_argument("--bench", default="/home/user/bench/claw-swe-bench")
-    ap.add_argument("--work", default="/home/user/bench/work")
-    ap.add_argument("--out", default=str(Path(__file__).resolve().parent / "ergebnisse"))
+    root = Path(os.getenv("CLAW_ROOT") or Path.home() / "bench")
+    ap.add_argument("--bench", default=os.getenv("CLAW_BENCH") or str(root / "claw-swe-bench"))
+    ap.add_argument("--work", default=os.getenv("SWEBENCH_WORK_DIR"))
+    ap.add_argument("--out", default=os.getenv("CLAW_RESULTS") or str(Path(__file__).resolve().parent / "ergebnisse"))
     ap.add_argument("--lite80", action="store_true", help="Nur vollständige Läufe mit 10 Instanzen pro Sprache akzeptieren")
     a = ap.parse_args()
 
+    if not a.work:
+        a.work = str((root if os.getenv("CLAW_ROOT") else Path(a.bench).resolve().parent) / "work")
     teile = a.teil or [(a.run_id, a.instance_file)]
     if any(f is None for _, f in teile):
         ap.error("instance_file or --teil is required")
     paare = [(rid, l.strip()) for rid, f in teile for l in open(f) if l.strip()]
+    if not all(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", value)
+               for value in [a.run_id, *(item for pair in paare for item in pair)]):
+        ap.error("Invalid run or instance identifier")
     if not paare or len({iid for _, iid in paare}) != len(paare):
         ap.error("Leere Liste oder doppelte Instanz. Pro Aufgabe ist nur ein Versuch zulässig.")
     if a.lite80 and Counter(sprache(iid) for _, iid in paare) != {lang: 10 for lang in {*SPRACHE.values(), "Python"}}:
@@ -84,7 +77,7 @@ def main() -> None:
     quellen = " + ".join(f"`{os.path.basename(f)}`" for _, f in teile)
     rows, tot = [], {"input": 0, "output": 0, "cacheRead": 0}
     for rid, iid in paare:
-        rep_files = glob.glob(os.path.join(a.work, "logs/run_evaluation", rid, "*", iid, "report.json"))
+        rep_files = glob.glob(os.path.join(glob.escape(a.work), "logs/run_evaluation", rid, "*", iid, "report.json"))
         verdict, f2p_fail, p2p_fail = "keine Auswertung", [], []
         if len(rep_files) > 1:
             ap.error(f"{iid}: mehrere offizielle Berichte, Zuordnung prüfen")
@@ -157,20 +150,11 @@ def main() -> None:
         zeichen = {"gelöst": "✅", "ungelöst": "❌"}.get(r["ergebnis"], "⚠️ " + r["ergebnis"])
         md.append(f"| {r['instance']} | {zeichen} | {r['runden']} | {r['sek']}s | {r['patchBytes']} B | "
                   f"{u.get('input', 0)} | {u.get('cacheRead', 0)} | {u.get('output', 0)} |")
+    # A subset, incomplete pass or adaptive result must never get a ranking.
     md += [
         "",
-        "## Zum Vergleich: Rangliste mit DeepSeek-V4.1-Flash",
-        "",
-        "| System | gelöst (Pass@1) | Cache-Anteil |",
-        "|---|--:|--:|",
-    ]
-    md += [f"| {s} | {p:.1f} % | {c:.1f} % |" for s, p, c in RANGLISTE_DEEPSEEK]
-    md += [
-        "",
-        "Achtung: Die Ranglistenwerte sind Mittel aus 3 Läufen über **alle 350 Instanzen** "
-        "(50 Verified-Mini in Python + 300 Multilingual in Java, Go, Rust, JS/TS, C/C++, Ruby, PHP). "
-        "Werte nur für die 50 Verified-Mini-Instanzen veröffentlicht die Rangliste nicht. "
-        "Ein Lauf über einen Teil ist ein Hinweis, kein Ranglistenplatz.",
+        "Einzelner Lauf. Für einen Vergleich sind derselbe Aufgabensatz, dieselbe feste Denktiefe, "
+        "mehrere unabhängige Läufe und prüfbare Einzelbelege nötig.",
     ]
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)

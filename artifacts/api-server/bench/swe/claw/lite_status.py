@@ -2,13 +2,16 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Read-only status for the two Lite-80 runs. Writes only a small JSON to stdout."""
 import json
+import os
 from pathlib import Path
 import sys
 
 RUNS = {"lukas-v2-lite80-multi": 70, "lukas-v2-lite80-verified": 10}
 
 
-def status(root):
+def status(root, bench=None, work=None):
+    work = work or root / "work"
+    bench = bench or root / "claw-swe-bench"
     log = root / "lite.log"
     finished = False
     if log.is_file():
@@ -17,8 +20,8 @@ def status(root):
             finished = any(line.strip() == b"LITE FERTIG" for line in stream)
     out = {"completion_marker": finished, "stop_file": (root / "lite.stopp").exists(), "runs": {}}
     for run, expected in RUNS.items():
-        reports = root / "work/logs/run_evaluation" / run
-        results = root / "claw-swe-bench/artifacts" / run
+        reports = work / "logs/run_evaluation" / run
+        results = bench / "artifacts" / run
         ids, valid, duplicate, malformed = set(), {}, 0, 0
         for file in reports.glob("*/*/report.json"):
             iid = file.parent.name
@@ -42,4 +45,10 @@ def status(root):
 
 
 if __name__ == "__main__":
-    print(json.dumps(status(Path(sys.argv[1] if len(sys.argv) > 1 else "/root/bench")), indent=2))
+    if len(sys.argv) > 1:
+        result = status(Path(sys.argv[1]))
+    else:
+        bench = Path(os.environ["CLAW_BENCH"]) if os.getenv("CLAW_BENCH") else None
+        root = Path(os.getenv("CLAW_ROOT") or (bench.parent if bench else Path.home() / "bench"))
+        result = status(root, bench, Path(os.getenv("SWEBENCH_WORK_DIR") or root / "work"))
+    print(json.dumps(result, indent=2))

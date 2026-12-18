@@ -65,14 +65,13 @@ fixed 400,000-character window, before this mechanism existed. If #2 lands, a
 
 ## Unofficial result (one run, our own hardware)
 
-One run over all 350 instances with `deepseek/deepseek-v4.1-flash`, 3600 s and
-300 turns, without a fixed reasoning effort: 289/350 resolved (82.6 %),
-$21.77 by the paper's cost formula, $0.062 per instance. 16 instances were
-retried after infrastructure failures (documented per instance). This is a
-single run, not the mean of three, and the detailed per-instance reports were
-lost with the machine. We'd be glad if you ran it yourselves, with
-`--reasoning_effort xhigh` for parity with the other claws, and placed it only
-on that basis. Full write-up:
+On the first pass Lukas solved 278/350 (79.4%). After 16 retries prompted by
+exhausted OpenRouter credit it reached 289/350 (82.6%). The server was
+deleted with its patches, transcripts and evaluation reports. Only aggregate
+figures remain. This was one adaptive run with DeepSeek V4.1 Flash, 3,600 s
+and 300 turns. The $21.77 formula cost excludes discarded attempts.
+A comparison with the published mean would require three fresh fixed
+`xhigh` runs. The historical account is available at
 https://github.com/issahareb/Lukas_autonom/blob/main/artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md
 
 ## Licence
