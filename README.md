@@ -17,12 +17,29 @@ Only aggregate results survive. The published comparisons average three fixed
 `xhigh` runs, so these numbers establish no rank.
 [Results and costs](#how-it-is-tested) · [Run the adapter](artifacts/api-server/bench/swe/claw/README.md) · [Independent evaluation request](https://github.com/TokenRhythm/claw-swe-bench/issues/5)
 
-**Grok 4.7 business benchmark.** L.U.K.A.S. spent **28.0% less per correct
-decision** by fetching the case and policy before calling Grok. Both the
-workflow and Grok using tools passed **196/200** trials (100 synthetic cases
-run twice). Model calls fell from 600 to 200. With the same data supplied
-up front to Grok, the measured saving was 2.7% and could reflect noise.
-[Results, limitations and offline verification](docs/benchmarks/grok-4.7/README.md)
+**Grok 4.7 · Run 1.** With two known records, L.U.K.A.S. saved **28.0% per
+correct decision** against Grok using tools. Each passed **196/200** trials
+(100 synthetic cases tested twice). Calls fell from 600 to 200. With the
+same data prepared for Grok, the saving was 2.7% and could reflect noise.
+[Run 1 results and offline grading](docs/benchmarks/grok-4.7/README.md)
+
+**Grok 4.7 · Run 2.** What if the next record depends on what Grok just read?
+An experimental L.U.K.A.S. extension used the same model on 90 synthetic cases.
+Each cell shows passes and API cost in USD per correct decision, including misses.
+
+| Who fetches the records? | Choices or updates | All cases |
+|---|---:|---:|
+| Grok chooses each read | 56/60 · 0.011094 | 82/90 · 0.010412 |
+| Simple prefetch | 54/60 · 0.007914 | 81/90 · 0.007843 |
+| L.U.K.A.S. | 56/60 · 0.007566 | 80/90 · 0.007650 |
+
+On the 60 choice or update cases, L.U.K.A.S. saved **31.8%** versus Grok
+choosing each read. The primary comparison with simple prefetch showed a
+smaller, uncertain **4.4%** saving. Across all 90 cases L.U.K.A.S. passed
+two fewer than Grok. We report one completed run after an interrupted attempt.
+[Run 2 method, restart and limitations](docs/benchmarks/grok-4.7-dynamic/README.md) ·
+[Decision table](docs/benchmarks/grok-4.7-dynamic/decisions.csv) ·
+[Check the arithmetic offline](docs/benchmarks/grok-4.7-dynamic/verify.py)
 
 Created by **Issa Hareb** ([issahareb.me](https://issahareb.me)). Every installation starts fresh: no memories, no company, no phone number of anyone else. A setup wizard asks the new operator who they are on first start.
 
