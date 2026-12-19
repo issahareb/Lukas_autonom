@@ -330,6 +330,15 @@ environment. The dashboard and API figures were checked locally on 18 December
 2026 for this working tree. Server coverage and memory figures are historical
 internal measurements. A simulated year cannot establish real operating life.
 
+**Six hours of access and restart checks.** On 19 December 2026 three
+local tests ran in parallel on the [release from PR #105](https://github.com/issahareb/Lukas_autonom/pull/105).
+They checked **65,754 HTTP responses** across 36 planned process restarts.
+The total includes 22,823 expected denials and conflicts. The tests used
+synthetic data. They leave production uptime and independent review open.
+[Results and limitations](docs/engineering/six-hour-checks/README.md) ·
+[1,081 observations](docs/engineering/six-hour-checks/observations.csv) ·
+[Check the counts offline](docs/engineering/six-hour-checks/verify.py)
+
 | What | Result | How |
 |---|---|---|
 | Server test coverage | 71.4 % lines, 79.0 % functions; 42 of 203 files still untested | `npm run abdeckung -w @workspace/api-server`: the whole check chain under V8 coverage, mapped back to `src/` via sourcemaps; untouched files count as 0 % |
