@@ -17,6 +17,8 @@ const enterpriseEnglish = {
   "Aktualisieren": "Refresh",
   "Agenten": "Agents",
   "Wissen": "Knowledge",
+  "Entwicklung": "Development",
+  "Studio": "Studio",
   "Cockpit": "Overview",
   "Verbunden": "Connected",
   "Dein Arbeitsbereich": "Your workspace",

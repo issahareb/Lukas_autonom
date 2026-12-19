@@ -113,6 +113,7 @@ cookie banner covers the button.
 | **Learning** | Every tool call records its outcome; after three failures the prompt states **why** it failed. Answers can be rated in chat (thumbs up/down), corrections flow back, and each rating is booked as an acceptance of the task it came from. With supervision: learned review checklists (2–5 steps), reused only after repeated confirmation. **Skills**: proven workflows as reusable instructions — only name and one line in the prompt, the full instruction on demand (`skill_lesen`); Lukas can only draft, the owner activates. **Learning new skills**: daily, workflows that succeeded at least three times with the same tools are distilled into a draft (when, inputs, prerequisites, steps, done-criteria, failure cases); `SKILL.md` files (open format used by Claude, Hermes, OpenClaw) can be imported by link or text, also by Lukas himself (`skill_importieren`). Secrets are stripped, suspicious instructions flagged. The **Skills** page (Knowledge) lets the owner trial a draft: after 2 successful runs it becomes active, after 2 failed runs it drops back; active skills with a weak success rate are flagged | `lib/lernen.ts`, `lib/reflection.ts`, `lib/supervision.ts`, `lib/skills.ts`, `lib/skill-lernen.ts` |
 | **Feelings** | Derived from the situation instead of named; each feeling carries a consequence for the next action | `lib/bewertung.ts`, `lib/emotion-engine.ts` |
 | **Web** | read (`browse_page`), **operate** (`browser_do`), search, fetch — through a dedicated browser service on Railway, no VPS needed | `lib/browser*.ts`, `services/browser` |
+| **[Private development](docs/engineering/RAILWAY-DEVELOPMENT.md)** | Start a web prototype once. L.U.K.A.S. tests it on mobile and desktop, fixes problems and returns screenshots for review. Optional SQLite checks reopen saved records. Accept to download the tested source. Railway Sandboxes are opt-in and billed separately. | `lib/lukas-core/src/development`, `lib/development-view` |
 | **Code** | Per-conversation sandbox and a shell on the droplet (both via SSH), reading and searching GitHub, change proposals the owner accepts in the dashboard | `lib/code-sandbox.ts`, `lib/github.ts`, `lib/proposals.ts` |
 | **Communication** | Dashboard chat (SSE), WhatsApp, reading and sending email (with approval), SMS via ClickSend (in and out) | `routes/*`, `lib/sms.ts`, `lib/email.ts`, `lib/whatsapp.ts` |
 | **Phone** | Inbound and outbound calls via Twilio or Telnyx with an OpenAI Realtime voice; call notes and phone enquiries in the dashboard; callback queue; an owner line with call briefs; diagnostics and webhook repair. Credentials and number come only from your own environment variables; without them the dashboard shows a guide and a **"Set up with Lukas"** button that has Lukas walk you through the connection step by step (`telefon_einrichtung`) | `lib/telefon*.ts`, `lib/ai/live-session.ts`, `lib/rueckrufe.ts` |
@@ -189,6 +190,7 @@ CI checks it against a disposable database on every change.
 | Login | personal access keys (48-hour or 14-day trial keys) or Microsoft Entra ID sign-in (OIDC with PKCE); no SAML, no group sync |
 | Roles | management: everything · admin: creates and edits employee accounts, only with agents the admin holds · employee: the agents granted to them |
 | Integrations | data sources read-only (IMAP, ClickUp, Fathom, Markdown/Obsidian); in Enterprise, ClickUp tasks can be created after a person approves them; Slack and Teams as chat channels |
+| Development | [Isolated prototypes](docs/engineering/RAILWAY-DEVELOPMENT.md) for the owner and explicitly enabled users. Synthetic data only. Each model attempt counts toward existing quotas. |
 | Limits | 40 jobs per day per installation, 10 per person, 3 at a time |
 | Backups | Operators can [create, verify and rehearse a restore](docs/engineering/INDEPENDENT-REVIEW.md#recovery) with the encrypted PostgreSQL backup tool. Operators manage storage, keys and scheduling. |
 
@@ -460,8 +462,9 @@ one with known gaps.
   conversation with a model, not a numbered script, and effects have to be
   checked first. A cut-off email, SMS or command is not repeated until the
   owner clears it.
-- **Shell and sandbox depend on the droplet.** Both run over SSH; if the key does
-  not match, they fail while browser, search and chat keep working.
+- **The shell and conversation sandbox depend on the droplet.** Both run over
+  SSH. The optional [Development workspace](docs/engineering/RAILWAY-DEVELOPMENT.md)
+  uses a separate Railway project and has its own budget and permissions.
 - **Learning is narrow.** It learns from tool-call outcomes, chat ratings and —
   with supervision — reviewed checklists. Goal effort is measured, the benefit
   is Lukas' own statement unless the owner records an acceptance. It is not

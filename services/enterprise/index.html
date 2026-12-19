@@ -787,6 +787,7 @@
       }
     </style>
     <link rel="stylesheet" href="/workspace.css" />
+    <link rel="stylesheet" href="/development.css" />
   </head>
   <body>
     <main>
@@ -1068,6 +1069,11 @@
                 d="M12 18V5m0 1C9 3 5 3 3 5v14c3-2 6-2 9 0 3-2 6-2 9 0V5c-2-2-6-2-9 1Z"
               /></svg
             >Wissen</button
+          ><button id="developmentNav" class="secondary" data-jump="development" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 7 2 12l5 5m10-10 5 5-5 5M14 4l-4 16" /></svg
+            ><span class="lab-nav-wide">Entwicklung</span><span class="lab-nav-short">Studio</span></button
           ><button class="secondary" data-jump="ops">
             <svg
               viewBox="0 0 24 24"
@@ -1235,6 +1241,10 @@
               Import-Skript im Repository bereit.
             </p>
           </div>
+        </section>
+        <section id="development" hidden>
+          <h2>Entwicklung</h2>
+          <div id="developmentView"></div>
         </section>
         <section id="ops" hidden>
           <h2>Mission Control</h2>
