@@ -1,6 +1,6 @@
 # Grok 4.7 · Run 2 · Decisions with branching rules and updates
 
-[Deutsch](README.de.md) · 19 December 2026 · Self-reported experiment ·
+[Project README](../../../README.md) · 19 December 2026 · Self-reported experiment ·
 [Run 1](../grok-4.7/README.md) · [Decision table](decisions.csv) · [Offline check](verify.py)
 
 **How much does an agent add when a small program can already follow clear

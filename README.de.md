@@ -18,32 +18,13 @@ Nur Summen blieben erhalten. Die Rangliste mittelt drei Läufe mit festem
 `xhigh`. Daraus lässt sich hier kein Rang ableiten.
 [Ergebnisse und Kosten](#wie-hier-geprüft-wird) · [Adapter einrichten](artifacts/api-server/bench/swe/claw/README.md) · [Unabhängige Auswertung angefragt](https://github.com/TokenRhythm/claw-swe-bench/issues/5)
 
-**Grok 4.7 · Lauf 1.** Bei zwei vorab bekannten Belegen sparte L.U.K.A.S.
-**28,0 % je richtiger Entscheidung** gegenüber Grok mit Werkzeugen. Beide
-lösten **196 von 200** Durchgängen richtig (100 synthetische Fälle, je zweimal).
-Die Zahl der Aufrufe sank von 600 auf 200. Erhielt Grok dieselben Daten
-vorbereitet, blieben 2,7 % Ersparnis. Dieser Unterschied kann Zufall sein.
-[Erster Lauf und Offline-Prüfung](docs/benchmarks/grok-4.7/README.de.md)
-
-**Grok 4.7 · Lauf 2.** Was passiert, wenn erst ein Beleg zeigt, welche Regel
-gilt? Eine experimentelle Erweiterung von L.U.K.A.S. nutzte dasselbe Modell
-für 90 synthetische Fälle. Die Tabelle zeigt Treffer und API-Kosten in USD
-je richtiger Lösung. Die Kosten der Fehlversuche zählen mit.
-
-| Wer holt die Belege? | Auswahl oder Nachtrag | Alle Fälle |
-|---|---:|---:|
-| Grok wählt selbst | 56/60 · 0,011094 | 82/90 · 0,010412 |
-| Einfacher Vorabruf | 54/60 · 0,007914 | 81/90 · 0,007843 |
-| L.U.K.A.S. | 56/60 · 0,007566 | 80/90 · 0,007650 |
-
-In den 60 Fällen mit Auswahl oder Nachtrag sparte L.U.K.A.S. **31,8 %**
-gegenüber Grok mit freier Werkzeugwahl. Im Hauptvergleich mit dem einfachen
-Vorabruf waren es **4,4 %**. Dieser kleine Vorteil ist unsicher. Über alle
-90 Fälle löste L.U.K.A.S. zwei weniger als Grok. Die Zahlen stammen aus
-einem vollständigen Durchlauf nach einem abgebrochenen Versuch.
-[Zweiter Lauf, Neustart und Grenzen](docs/benchmarks/grok-4.7-dynamic/README.de.md) ·
-[Einzelwerte](docs/benchmarks/grok-4.7-dynamic/decisions.csv) ·
-[Zahlen offline prüfen](docs/benchmarks/grok-4.7-dynamic/verify.py)
+**Geschäftsfälle mit Grok 4.7.** L.U.K.A.S. holte Fall und Regel vor dem
+Modellaufruf und sparte so **28,0 % Modellkosten pro richtiger Entscheidung**.
+Beide Varianten lösten **196 von 200** Durchgängen richtig (100 synthetische
+Fälle, jeweils zweimal). Die Modellaufrufe sanken von 600 auf 200. Bekam Grok
+dieselben Daten fertig vorbereitet, blieben 2,7 % Ersparnis. Dieser kleine
+Unterschied kann Zufall sein.
+[Ergebnisse, Grenzen und Offline-Prüfung](docs/benchmarks/grok-4.7/README.de.md)
 
 Entwickelt von **Issa Hareb** ([issahareb.me](https://issahareb.me)). Jede Installation beginnt frisch: keine Erinnerungen, keine Firma, keine fremde Telefonnummer. Beim ersten Start fragt ein Einrichtungsassistent, wer ihn betreibt.
 
