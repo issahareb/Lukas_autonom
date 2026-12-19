@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-only
 """Recompute the reported aggregates offline with the Python standard library."""
 
 import csv
