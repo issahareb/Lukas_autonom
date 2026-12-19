@@ -9,7 +9,13 @@ checkpoint made of code that decides which of those may run without asking.
 This README describes what **exists** (as of December 2026). What is missing is
 listed under [Current limits](#current-limits), with the same care.
 
-**Claw-SWE-Bench.** In one self-reported run with adaptive reasoning, Lukas
+**Claw-SWE-Bench.** In a [fixed `xhigh` run on 350 tasks](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md),
+Lukas solved **270/350 (77.1%)** in the original grader reports and
+**277/350 (79.1%)** after re-evaluating unchanged patches under repaired
+test conditions. The report separates five additional cases and includes
+the per-task results. OpenRouter charges were **\$16.07**.
+
+In an earlier self-reported run with adaptive reasoning, Lukas
 solved **278/350 (79.4%)** on the first pass and **289/350 (82.6%)** after
 retrying 16 tasks interrupted by exhausted OpenRouter credit. The per-task
 patches, transcripts and `report.json` files were lost with the rented server.
@@ -354,7 +360,9 @@ they show the fix did not overfit, not that it generalises further.
 ### Claw-SWE-Bench
 
 [Claw-SWE-Bench](https://github.com/TokenRhythm/claw-swe-bench) uses the official
-SWE-bench harness. These are **two snapshots of one self-reported run** of
+SWE-bench harness. The [19 December fixed-effort report](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md)
+includes [350 individual results](docs/benchmarks/claw-swe-xhigh-2026-12-19/results.csv) and an offline check.
+The table below gives **two snapshots of the earlier self-reported run** of
 DeepSeek V4.1 Flash via OpenRouter on 16 December 2026. **Only summary figures
 survive.** The server was deleted with the patches, transcripts and per-task
 `report.json` files. Individual results cannot be verified.
@@ -373,7 +381,7 @@ attempts was reported as **\$14.38**. Total key spend that day was **\$17.48**,
 including discarded attempts, a separate run and short tests.
 
 The [published comparison](https://claw-swe-bench.github.io/) used the same
-model with fixed `xhigh` reasoning and averaged three full runs. Lukas used
+model with fixed `xhigh` reasoning and averaged three full runs. In the earlier run, Lukas used
 the model default and increased effort after failures. These protocols differ.
 The first pass was below both Hermes and OpenClaw. The retry-adjusted figure
 does not establish an advantage in accuracy or cost.
