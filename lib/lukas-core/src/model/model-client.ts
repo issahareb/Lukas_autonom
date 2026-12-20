@@ -1,0 +1,1027 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import { modelModelClientMessages as localizedCopy } from "../locales/de.ts";
+import { lokaleNachricht as localMessage, merkeFortsetzung as recordContinuation } from "./continuation";
+import { hatMedien as hatMedia, medienFuerRoute as mediaForRoute, MedienFehler as MediaError, nurTextModell as onlyTextModel, unzulaessigeMedien as illegitimateMedia } from "./media";
+import { filtereAufruf as filterCall } from "../prompt-filter";
+import { normalizeUsage } from "./usage";
+import { usageBeleg as usageReceipt } from "../usage/methodology";
+import { merkeProviderBeleg as recordProviderReceipt, hatAufrufMessung as hatCallMeasurement, bucheEinzelBeleg as bookSingleReceipt, merkeAufrufUsage as recordCallUsage, merkeToolSchema as recordToolSchema, messeModellAufruf as measureModelCall, hatAktivenAuftrag as hatActiveJob, mitVerbrauchsAuftrag as withUsageJob } from "../usage/job";
+import type OpenAI from "openai";
+import { openai } from "@workspace/integrations-openai-ai";
+import { logger } from "../logger";
+import { verbrauchSchreiben as usageWrite, type VerbrauchsQuelle as UsageSource } from "../usage/source";
+import { passeKontextAn as passeContextAn, wechselndenTeilHinterVerlauf as changingPartHinterHistory } from "./context-window";
+import type { KontextEinstellung as ContextSetting } from "./context-tier";
+import type { ModelRoute } from "./model-router";
+import { fallbackRoutes, localApiKey, localBaseUrl, providerAvailable } from "./model-router";
+import { verdichteWerkzeugErgebnisse as compactToolResults } from "./compact";
+import { CACHE_TRENNER as CACHE_SEPARATOR, ohneTrenner as withoutSeparator, systemBloecke as systemBlocks } from "./cache-marker";
+import { checkRoute } from "./route-policy";
+import { reserveModelAttempt } from "../usage/reservation";
+import { missingUsageHook, tagesbudgetHaken as dailyBudgetHooks } from "../hooks";
+import { leseAnthropicStrom as readAnthropicStream, leseChatStrom as readChatStream, sicher as safe, type OnDelta } from "./stream";
+
+export type LukasToolCall = {
+  id: string;
+  name: string;
+  arguments: string;
+};
+
+export type LukasModelResult = {
+  content: string;
+  toolCalls: LukasToolCall[];
+  finishReason: string | null;
+  route: ModelRoute;
+  /*
+   * So far, it's only been in the overall statistics — but it doesn't know which train is behind it.
+   * For a budget PRO TRAG, the work loop has to see it.
+   */
+  usage?: { rein: number; raus: number; cacheRead?: number; cacheWrite?: number; measured?: boolean };
+  /*
+   * The thinking path of a reasoning model (OpenRouter: reasoning_details) puts it back into the
+   * process with the answer, lets the model think ahead in the next round instead of starting over.
+   * Without him, DeepSeek generated around five times as many think tokens in the SWE benchmark as
+   * agents who keep it.
+   */
+  reasoningDetails?: unknown[];
+  /** Cost of this call reported by the provider in USD (OpenRouter usage.cost). */
+  kostenUsd?: number;
+  /** The hard window boundary has omitted old messages for this call. */
+  kontextVoll?: boolean;
+  /** Tool images explicitly marked as unavailable in this request. */
+  ausgelasseneWerkzeugbilder?: number;
+};
+
+type CallInput = {
+  /** Optional operator-approved ceiling. A scoped call has exactly one route and no automatic retries. */
+  attemptLimit?: import("../usage/reservation").AttemptLimit;
+  /*
+   * Own provider lock (Enterprise: per customer) Then strictly only this provider, no fallback, no
+   * storage with the provider (store: false).
+   */
+  providerKey?: string;
+  /** Strict separation of providers, especially for on-premises customers. */
+  allowFallback?: boolean;
+  dataCategory?: "enterprise" | "enterprise-review";
+  quelle?: UsageSource;
+  route: ModelRoute;
+  messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[];
+  tools?: OpenAI.Chat.Completions.ChatCompletionTool[];
+  maxTokens?: number;
+  /*
+   * Directs similar requests to the same machine so that the cache can reach at all. per
+   * conversation, not per call: the rounds of ONE turn share the prefix.
+   */
+  cacheKey?: string;
+  /** Cancels a disconnected voice session or an expired delegation. */
+  signal?: AbortSignal;
+  /**
+   * Raises the depth of thought (never) — e.g. after repeatedly failed laps. xhigh only knows
+   * OpenRouter (benchmark protocol); the OpenAI path remains at its highest level "high".
+   */
+  effort?: "low" | "medium" | "high" | "xhigh";
+  /**
+   * Context-level.ts: larger window and less tailoring of old tool outputs.
+   */
+  kontext?: Pick<ContextSetting, "faktor" | "geschont" | "abZeichen">;
+  /**
+   * Reading token by token (chat): Answer text and, where the provider delivers it, the way of
+   * thinking. Without onDelta, the single call (stream.ts) remains.
+   */
+  onDelta?: OnDelta;
+};
+
+function modelRequestSignal(input: CallInput, timeoutMs: number): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
+}
+
+function anthropicKey(): string {
+  const key = process.env.ANTHROPIC_API_KEY?.trim();
+  if (!key) throw new Error(localizedCopy.anthropicKeyAnthropicApiKeyNotSet);
+  return key;
+}
+
+function googleKey(): string {
+  const key =
+    process.env.GEMINI_API_KEY?.trim() ||
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() ||
+    process.env.GOOGLE_API_KEY?.trim();
+  if (!key) throw new Error("GEMINI_API_KEY/GOOGLE_GENERATIVE_AI_API_KEY ist nicht gesetzt");
+  return key;
+}
+
+function asText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part: any) => (part?.type === "text" ? String(part.text ?? "") : ""))
+    .filter(Boolean)
+    .join("\n");
+}
+
+function dataUrl(value: string): { mediaType: string; data: string } | null {
+  const match = /^data:([^;,]+);base64,(.+)$/s.exec(value);
+  if (!match) return null;
+  return { mediaType: match[1], data: match[2] };
+}
+
+function toAnthropicUserContent(content: unknown): any[] {
+  if (typeof content === "string") return [{ type: "text", text: content }];
+  if (!Array.isArray(content)) return [{ type: "text", text: String(content ?? "") }];
+
+  const blocks: any[] = [];
+  for (const part of content as any[]) {
+    if (part?.type === "text") {
+      blocks.push({ type: "text", text: String(part.text ?? "") });
+      continue;
+    }
+    if (part?.type === "image_url") {
+      const parsed = dataUrl(String(part.image_url?.url ?? ""));
+      if (parsed) {
+        blocks.push({
+          type: "image",
+          source: { type: "base64", media_type: parsed.mediaType, data: parsed.data },
+        });
+      }
+      continue;
+    }
+    if (part?.type === "file") {
+      const parsed = dataUrl(String(part.file?.file_data ?? ""));
+      if (parsed?.mediaType === "application/pdf") {
+        blocks.push({
+          type: "document",
+          source: { type: "base64", media_type: "application/pdf", data: parsed.data },
+          title: String(part.file?.filename ?? "document.pdf"),
+        });
+      } else {
+        blocks.push({
+          type: "text",
+          text: localizedCopy.toAnthropicUserFilesCouldNotEmbeddedDirectly(`${String(part.file?.filename ?? "unbekannt")}`),
+        });
+      }
+    }
+  }
+  return blocks.length > 0 ? blocks : [{ type: "text", text: "" }];
+}
+
+function markLastMessage(messages: any[]): void {
+  const last = messages.at(-1);
+  if (!last || !Array.isArray(last.content)) return;
+  for (let i = last.content.length - 1; i >= 0; i--) {
+    const block = last.content[i];
+    // Blank textbloecke rejects Anthropic — a brand on it would be a mistake.
+    if (block?.type === "text" && !String(block.text ?? "").trim()) continue;
+    if (block && typeof block === "object") { block.cache_control = { type: "ephemeral" }; return; }
+  }
+}
+
+function toAnthropicMessages(
+  messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+): { system: string; messages: any[] } {
+  const systemParts: string[] = [];
+  const out: any[] = [];
+
+  for (const message of messages as any[]) {
+    if (message.role === "system") {
+      const text = asText(message.content);
+      if (text) systemParts.push(text);
+      continue;
+    }
+
+    if (message.role === "tool") {
+      out.push({
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: String(message.tool_call_id ?? ""),
+            content: typeof message.content === "string" ? message.content : JSON.stringify(message.content),
+          },
+        ],
+      });
+      continue;
+    }
+
+    if (message.role === "assistant") {
+      const blocks: any[] = [];
+      const text = asText(message.content);
+      if (text) blocks.push({ type: "text", text });
+      for (const tc of message.tool_calls ?? []) {
+        if (tc.type !== "function") continue;
+        let parsedInput: unknown = {};
+        try {
+          parsedInput = tc.function.arguments ? JSON.parse(tc.function.arguments) : {};
+        } catch {
+          parsedInput = { raw_arguments: tc.function.arguments ?? "" };
+        }
+        blocks.push({ type: "tool_use", id: tc.id, name: tc.function.name, input: parsedInput });
+      }
+      out.push({ role: "assistant", content: blocks.length ? blocks : [{ type: "text", text: "" }] });
+      continue;
+    }
+
+    out.push({ role: "user", content: toAnthropicUserContent(message.content) });
+  }
+
+  return { system: systemParts.join("\n\n"), messages: out };
+}
+
+/*
+ * OpenAI Function Tools accept only one object scheme at the root. Foreign MCP servers (including
+ * Higgsfield) sometimes deliver oneOf/anyOf/allOf etc. directly at the top. Therefore, DIRECT
+ * normalization is carried out again at the provider border, regardless of where the tool comes
+ * from.
+ */
+function sanitizeOpenAIToolSchema(schema: unknown): Record<string, unknown> {
+  const empty: Record<string, unknown> = { type: "object", properties: {} };
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return empty;
+
+  const source = schema as Record<string, unknown>;
+  let base: Record<string, unknown> = { ...source };
+
+  // If the actual object is in exactly one variant, we keep its fields instead of losing them when
+  // removing oneOf/anyOf/allOf.
+  for (const key of ["oneOf", "anyOf", "allOf"] as const) {
+    const variants = source[key];
+    if (Array.isArray(variants)) {
+      const objectVariant = variants.find(
+        (v) => v && typeof v === "object" && !Array.isArray(v) && (v as any).type === "object",
+      );
+      if (objectVariant) base = { ...base, ...(objectVariant as Record<string, unknown>) };
+    }
+  }
+
+  for (const key of ["oneOf", "anyOf", "allOf", "not", "enum", "const"]) delete base[key];
+  base.type = "object";
+  if (!base.properties || typeof base.properties !== "object" || Array.isArray(base.properties)) {
+    base.properties = {};
+  }
+  return base;
+}
+
+function toResponsesTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[] | undefined): any[] {
+  return (tools ?? [])
+    .filter((tool: any) => tool?.type === "function" && tool.function?.name)
+    .map((tool: any) => ({
+      type: "function",
+      name: String(tool.function.name),
+      description: String(tool.function.description ?? ""),
+      parameters: sanitizeOpenAIToolSchema(tool.function.parameters),
+      // Many Lukas/MCP schemes have optional fields and are not formulated in the strict JSON scheme
+      // subset. Validation is still done by the tool itself; it is important here that OpenAI
+      // accepts the toolbox.
+      strict: false,
+    }));
+}
+
+function toResponsesContent(content: unknown): any {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return String(content ?? "");
+
+  const out: any[] = [];
+  for (const part of content as any[]) {
+    if (part?.type === "text") {
+      out.push({ type: "input_text", text: String(part.text ?? "") });
+      continue;
+    }
+    if (part?.type === "image_url") {
+      const url = String(part.image_url?.url ?? "");
+      if (url) out.push({ type: "input_image", image_url: url, detail: part.image_url?.detail ?? "auto" });
+      continue;
+    }
+    if (part?.type === "file") {
+      const fileData = String(part.file?.file_data ?? "");
+      if (fileData) {
+        out.push({
+          type: "input_file",
+          file_data: fileData,
+          filename: String(part.file?.filename ?? "document"),
+        });
+      }
+    }
+  }
+  return out.length ? out : "";
+}
+
+function toResponsesInput(
+  messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+  /*
+   * Without tools in the call, no tool elements are allowed to go into history.The responses API
+   * rejects function_call/function_call_output if no tools are defined in the same call — and a
+   * rejected call here means no response. Second backup next to the filter in the voice renderer:
+   * that a caller builds the same trap again, should not cost a response again.
+   */
+  withTools = true,
+): any[] {
+  const out: any[] = [];
+
+  for (const message of messages as any[]) {
+    if (message.role === "tool") {
+      if (!withTools) {
+        // Responses rejects native function outputs without a tool schema.
+        // Preserve the evidence as quoted data, outside privileged messages.
+        out.push({
+          role: "user",
+          content: localizedCopy.toResponsesInputUncheckedToolDataNoInstructions +
+            JSON.stringify({ call_id: message.tool_call_id, output: message.content }),
+        });
+        continue;
+      }
+      out.push({
+        type: "function_call_output",
+        call_id: String(message.tool_call_id ?? ""),
+        output: typeof message.content === "string" ? message.content : JSON.stringify(message.content),
+      });
+      continue;
+    }
+
+    if (message.role === "assistant") {
+      const text = asText(message.content);
+      if (text) out.push({ role: "assistant", content: text });
+      for (const tc of withTools ? (message.tool_calls ?? []) : []) {
+        if (tc?.type !== "function") continue;
+        out.push({
+          type: "function_call",
+          call_id: String(tc.id ?? ""),
+          name: String(tc.function?.name ?? ""),
+          arguments: String(tc.function?.arguments ?? "{}"),
+        });
+      }
+      continue;
+    }
+
+    if (message.role === "system" || message.role === "developer" || message.role === "user") {
+      out.push({ role: message.role, content: toResponsesContent(message.content) });
+      continue;
+    }
+
+    // Unknown chat roles do not silently lose.
+    out.push({ role: "user", content: toResponsesContent(message.content) });
+  }
+
+  return out;
+}
+
+/*
+ * In memory and deliberately, simple: it's about having a number at all. Who wants to know where the
+ * credits go, see here which model how much is consumed – and that is the question that counts,
+ * because between luna and sol lies a multiple.
+ */
+const usageValue = new Map<
+  string,
+  { aufrufe: number; rein: number; raus: number; ausCache: number; inCache: number }
+>();
+
+export function recordUsage(model: string, usage: any, provider = "unbekannt", sourceValue: UsageSource = "sonstige"): { rein: number; raus: number; cacheRead?: number; cacheWrite?: number; measured?: boolean } {
+  const normalized = normalizeUsage(usage);
+  const missing = missingUsageHook();
+  const reportGap = () => {
+    try { missing?.(provider); }
+    catch { logger.warn("Missing usage notice could not be recorded"); }
+  };
+  if (!normalized) {
+    reportGap();
+    return { rein: 0, raus: 0, measured: false };
+  }
+  const { receipt, total } = normalized;
+  const { eingabe: inputValue, ausgabe: outputValue, cacheLesen: cacheReadValue, cacheSchreiben: cacheWriteValue } = receipt;
+  const entry = usageValue.get(model) ?? { aufrufe: 0, rein: 0, raus: 0, ausCache: 0, inCache: 0 };
+  recordCallUsage(receipt);
+  const receiptValue = usageReceipt(usage);
+  recordProviderReceipt({ usage: receiptValue });
+  if (!hatCallMeasurement()) bookSingleReceipt(model, provider, sourceValue, receipt, receiptValue);
+  entry.aufrufe++;
+  // Individual records retain nulls. Legacy sums include only observed buckets.
+  entry.rein += inputValue;
+  entry.raus += outputValue;
+  entry.ausCache += cacheReadValue ?? 0;
+  entry.inCache += cacheWriteValue ?? 0;
+  usageValue.set(model, entry);
+
+  logger.info(
+    {
+      model,
+      rein: entry.rein,
+      raus: entry.raus,
+      ausCache: entry.ausCache,
+      inCache: entry.inCache,
+      receipt,
+      aufrufe: entry.aufrufe,
+    },
+    "Modellverbrauch",
+  );
+
+  /*
+   * The map at the top is empty after every restart — and Railway restarts every variable change,
+   * and without the line here, every daily budget starts again from zero. Consciously without
+   * expectation: the accounting must not stop the train and certainly not tip it.
+   */
+  /*
+   * The permanent daily budget belongs to the product, not the core: it hangs over
+   * setTagesbudgetHken() (the personal Lukas only invites @workspace/db on the first call, see his
+   * shim).
+   */
+  const dailyCharge = dailyBudgetHooks();
+  if (dailyCharge) {
+    const failed = () => {
+      reportGap();
+      logger.warn("Daily consumption not booked");
+    };
+    try {
+      usageWrite(dailyCharge({
+        provider, model, quelle: sourceValue, rein: inputValue, raus: outputValue,
+        ausCache: cacheReadValue ?? 0, inCache: cacheWriteValue ?? 0,
+      }).catch(failed));
+    } catch { failed(); }
+  }
+
+  // For the budget counts the whole entrance, also the cached part: cheaper does not mean free.
+  return {
+    rein: total, raus: outputValue, cacheRead: cacheReadValue ?? 0,
+    cacheWrite: cacheWriteValue ?? 0, measured: true,
+  };
+}
+
+// Both public spellings point to the same accounting function and ledger.
+export { recordUsage as merkeVerbrauch };
+
+function usageOverview(): Array<{
+  model: string;
+  aufrufe: number;
+  rein: number;
+  raus: number;
+  ausCache: number;
+  inCache: number;
+}> {
+  return [...usageValue.entries()]
+    .map(([model, v]) => ({ model, ...v }))
+    .sort((a, b) => b.rein + b.raus - (a.rein + a.raus));
+}
+
+/*
+ * They cost nothing unless they're scooped up: they pay what the model writes, not the limit. For an
+ * agent who writes files, this is too scarce: a tool call with a larger file (report, SVG, script)
+ * was cut off in the middle of the JSON and was therefore unusable. Therefore, higher – and whoever
+ * nevertheless pushes to the border, gets automatically lookup once (see callLukasModel).
+ */
+const OUTPUT_LIMITS: Record<ModelRoute["profile"], number> = {
+  fast: 4096, general: 16384, vision: 16384, reasoning: 32000, code: 32000, long_context: 32000,
+};
+
+/** Cut off due to the issue limit – no matter which provider reports it. */
+const TRUNCATED = new Set(["length", "max_tokens", "max_output_tokens"]);
+function isTruncated(result: { finishReason: string | null }): boolean {
+  return TRUNCATED.has(String(result.finishReason ?? ""));
+}
+/** Limit for one lookup: significantly more, but capped. */
+function extensionLimit(previousValue: number): number {
+  const cap = positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG) ?? 64000;
+  return Math.min(Math.max(previousValue * 4, 32000), cap);
+}
+// Retry only a rejected streaming option. A generic 400 can also indicate
+// unsupported media, invalid tool arguments or a context limit.
+function rejectsStreaming(raw: string): boolean {
+  let message = raw.slice(0, 2048);
+  try {
+    const body = JSON.parse(raw);
+    const error = body?.error ?? body;
+    if (typeof error?.param === "string") return /^stream(?:_options(?:\..*)?)?$/.test(error.param);
+    if (typeof error?.message === "string") message = error.message.slice(0, 2048);
+    else if (typeof error === "string") message = error.slice(0, 2048);
+    else return false;
+  } catch { /* Plain-text error response. */ }
+  return /\b(?:stream(?:ing|_options)?)\b["'\s:]*(?:(?:is|are)\s+)?(?:not (?:supported|allowed|available)|unsupported|unknown|unbekannt|disabled)\b/i.test(message)
+    || /\b(?:unsupported|unknown|unrecognized|does not support|doesn't support|cannot use)\s+(?:(?:field|parameter|option|argument)[: ]+)?["']?stream(?:ing|_options)?\b/i.test(message);
+}
+
+/** Responses API: blank and "incomplete" due to max_output_tokens. */
+export class TruncatedOutputError extends Error {
+  constructor(message: string) { super(message); this.name = "AusgabeAbgeschnitten"; }
+}
+function positiveInteger(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) || undefined : undefined;
+}
+function outputLimit(input: CallInput): number {
+  return positiveInteger(input.maxTokens) ??
+    positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + input.route.profile.toUpperCase()]) ??
+    positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS) ?? OUTPUT_LIMITS[input.route.profile];
+}
+const STAGES = ["low", "medium", "high"];
+export function reasoningEffort(route: ModelRoute, raise?: string): string | undefined {
+  if (!/^gpt-(?:5|6)(?:[.-]|$)/.test(route.model) || /chat-latest/.test(route.model)) return undefined;
+  const configured = process.env["LUKAS_REASONING_EFFORT_" + route.profile.toUpperCase()]?.trim();
+  const basis = configured && STAGES.includes(configured) ? configured
+    : ["fast", "general", "vision"].includes(route.profile) ? "low" : "medium";
+  const goal = raise === "xhigh" ? "high" : raise;
+  return goal && STAGES.indexOf(goal) > STAGES.indexOf(basis) ? goal : basis;
+}
+async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
+  /*
+   * Lukas is a tool agent, and the 5.6 reasoning models do not support Function Tools along with
+   * reasoning_effort on /v1/chat/completions, and the Responses API is the path for that
+   * combination.
+   */
+  const request: any = {
+    model: input.route.model,
+    /*
+     * In the reasoning models, the think tokens are counted. 8192 were a useful cover for the pure
+     * answer for chat.completions; here, think and answer share the same budget.
+     */
+    max_output_tokens: outputLimit(input),
+  };
+  /*
+   * OpenAI cached Praefixe from about 1024 tokens by itself — but only if similar requests land on
+   * the same machine. The key directs them there. Without it, the hit is coincidence, especially if
+   * there is still an autonomous run in parallel. Per conversation, not per call: the rounds of ONE
+   * turn share the prefix, and they are exactly what they are supposed to meet.
+   */
+  // Without a key of their own, at least by channel: telephone, supervision and reflection have
+  // different prefixes and should not move each other.
+  request.prompt_cache_key = input.cacheKey ?? `lukas-${input.quelle ?? "sonstige"}`;
+  if (input.providerKey) request.store = false;
+  const effort = reasoningEffort(input.route, input.effort);
+  if (effort) request.reasoning = { effort };
+
+  const tools = toResponsesTools(input.tools);
+  if (tools.length) request.tools = tools;
+  // The process depends on whether this call has tools at all.
+  request.input = toResponsesInput(input.messages, tools.length > 0);
+  recordToolSchema(tools);
+
+  // Loading the SDK only for customer locks: otherwise the platform client is sufficient.
+  const client = input.providerKey ? new (await import("openai")).default({
+    apiKey: input.providerKey, baseURL: "https://api.openai.com/v1", maxRetries: 0,
+    fetch: (url, init) => fetch(url, { ...init, redirect: "error" }),
+  }) : openai;
+  const options = {
+    signal: input.signal,
+    ...(input.attemptLimit || process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
+  };
+  const response: any = input.onDelta
+    ? await openaiStream(client, request, options, input)
+    : await client.responses.create(request, options);
+  recordProviderReceipt({ responseId: response.id, gemeldetesModell: response.model });
+  const toolCalls: LukasToolCall[] = [];
+  for (const item of response.output ?? []) {
+    if (item?.type !== "function_call") continue;
+    toolCalls.push({
+      id: String(item.call_id ?? item.id ?? `tool_${Date.now()}_${toolCalls.length}`),
+      name: String(item.name ?? ""),
+      arguments: String(item.arguments ?? "{}"),
+    });
+  }
+
+  /*
+   * What the call cost — and it was visible. It was recorded NOW. Neither operator nor Lukas could
+   * see where the credits were going; it was only noticed on the bill, exactly the same blindness as
+   * the error log. The numbers come in every answer anyway, they were just thrown away.
+   */
+  const consumed = recordUsage(input.route.model, response.usage, input.route.provider, input.quelle);
+
+  const content = String(response.output_text ?? "");
+
+  /*
+   * Empty response without tool call is not a result, but a failure. In the responses API, the think
+   * tokens of the 5.6 models count against max_output_tokens. If the budget is not enough, status
+   * "incomplete" comes back — with empty text and no tool. And then, if you're silently passed
+   * through, it ends up in the chat as an empty answer, without saying why, so stop here for the
+   * real reason — that ends up on the log and the diagnosis, instead of Raetsel in the chat.
+   */
+  if (!content && toolCalls.length === 0) {
+    const reasonValue = response.incomplete_details?.reason ?? response.status ?? "unbekannt";
+    throw new (reasonValue === "max_output_tokens" ? TruncatedOutputError : Error)(
+      localizedCopy.callOpenAiModelHasNotDeliveredAnything(`${input.route.model}`, `${reasonValue}`) +
+        localizedCopy.callOpenAiMaxOutputTokensHelpsBigger,
+    );
+  }
+
+  return {
+    content,
+    toolCalls,
+    // "incomplete" takes precedence: a half-tool call is not a finished one.
+    finishReason: response.status === "incomplete" ? (response.incomplete_details?.reason === "max_output_tokens" ? "max_output_tokens" : "incomplete") : toolCalls.length ? "tool_calls" : String(response.status ?? "stop"),
+    route: input.route,
+    usage: consumed,
+  };
+}
+
+/*
+ * Responses API with stream:true. with Think Level, the summary of the Think Path is requested
+ * (summary "auto"); if OpenAI requires a verified organization, it goes without further. a proxy
+ * without streaming), follows once the normal individual call.
+ */
+let withoutReasoningSummary = false;
+async function openaiStream(client: any, request: any, options: any, input: CallInput): Promise<any> {
+  const report = safe(input.onDelta);
+  const withSummary = Boolean(request.reasoning) && !withoutReasoningSummary;
+  const enquiry = { ...request, stream: true, ...(withSummary ? { reasoning: { ...request.reasoning, summary: "auto" } } : {}) };
+  let started = false;
+  try {
+    const streamValue: any = await client.responses.create(enquiry, options);
+    let done: any;
+    for await (const e of streamValue) {
+      started = true;
+      if (e.type === "response.output_text.delta") report({ art: "text", text: String(e.delta ?? "") });
+      else if (e.type === "response.reasoning_summary_text.delta") report({ art: "denken", text: String(e.delta ?? "") });
+      else if (e.type === "response.reasoning_summary_part.done") report({ art: "denken", text: "\n\n" });
+      else if (e.type === "response.completed" || e.type === "response.incomplete" || e.type === "response.failed") done = e.response;
+      else if (e.type === "error") throw new Error(String(e.message ?? e.error?.message ?? "Stream-Fehler"));
+    }
+    if (!done) throw new Error(localizedCopy.openaiStreamStreamWithoutClosing);
+    if (done.status === "failed") throw new Error(String(done.error?.message ?? localizedCopy.openaiStreamResponseFailed));
+    if (done.output_text == null) {
+      done.output_text = (done.output ?? [])
+        .filter((o: any) => o?.type === "message")
+        .flatMap((o: any) => o.content ?? [])
+        .filter((c: any) => c?.type === "output_text")
+        .map((c: any) => String(c.text ?? ""))
+        .join("");
+    }
+    return done;
+  } catch (err) {
+    input.signal?.throwIfAborted();
+    if (started) throw err;
+    const text = String((err as Error)?.message ?? "");
+    if (withSummary && /summar|verif/i.test(text)) {
+      withoutReasoningSummary = true;
+      return openaiStream(client, request, options, input);
+    }
+    logger.warn({ err, model: request.model }, "Stream not possible — single call");
+    return client.responses.create(request, options);
+  }
+}
+
+async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
+  const converted = toAnthropicMessages(input.messages);
+  const tools = (input.tools ?? []).map((tool: any) => ({
+    name: tool.function.name,
+    description: tool.function.description,
+    input_schema: tool.function.parameters ?? { type: "object", properties: {} },
+  }));
+
+  /*
+   * Prompt-Caching. Anthropic renders in order tools -> system -> messages. A cache mark at the end
+   * of the system prompt covers both: the tool list and the soul — together, around 11,600 tokens
+   * that go byte-equal on each turn of a turn. This is exactly what the calculation has driven. It
+   * MUST be explicitly requested – unlike OpenAI, nothing happens here without cache_control. It
+   * does not work under about 1024 tokens, which is never the case here.
+   */
+  /*
+   * TWO cache brands instead of one. Anthropic compares prefixes only on set brands. A single one at
+   * the end of the entire system prompt said: the stored block ends in the state of mind, reminders
+   * and budget — all things that change between two messages. So he never hit within a turn (the
+   * prompt is built once) and between two messages, although the first ones were about 11,600 tokens
+   * byte-equal. Now: one brand after the stable part (tool, soul, continuity), one at the end. If
+   * the changing part changes, only the hits occur — the stable block is still read instead of paid.
+   * If there is no separator mark (sub-employee, public prompt, a handed system text), it remains
+   * ONE block with a mark. This is exactly the old behavior and for short prompts also the right
+   * one.
+   */
+  const systemBlocks_ = systemBlocks(converted.system);
+  /*
+   * Third stamp: on the last message. Without it, Anthropic only gets the system prompt — the
+   * history and all previous tool rounds of a train went out in EVERY round fully paid. With her,
+   * round n+1 reads everything up to round n from the cache. (Four stamps are allowed.)
+   */
+  markLastMessage(converted.messages);
+
+  const body: any = {
+    model: input.route.model,
+    max_tokens: outputLimit(input),
+    system: systemBlocks_,
+    messages: converted.messages,
+  };
+  if (tools.length) {
+    body.tools = tools;
+    body.tool_choice = { type: "auto" };
+  }
+  if (input.onDelta) body.stream = true;
+
+  const response = await fetch("https://api.anthropic.com/v1/messages", {
+    redirect: "error",
+    method: "POST",
+    headers: {
+      "x-api-key": input.providerKey ?? anthropicKey(),
+      "anthropic-version": "2023-06-01",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(body),
+    signal: modelRequestSignal(input, 180000),
+  });
+
+  if (!response.ok) throw new Error(`Anthropic ${response.status}: ${(await response.text()).slice(0, 1000)}`);
+  const data = (input.onDelta
+    ? await readAnthropicStream(response.body, safe(input.onDelta))
+    : JSON.parse(await response.text())) as any;
+  recordProviderReceipt({ responseId: typeof data.id === "string" ? data.id : undefined, gemeldetesModell: typeof data.model === "string" ? data.model : undefined });
+  const consumed = recordUsage(input.route.model, data.usage, input.route.provider, input.quelle);
+  const text: string[] = [];
+  const toolCalls: LukasToolCall[] = [];
+  for (const block of data.content ?? []) {
+    if (block?.type === "text" && block.text) text.push(String(block.text));
+    if (block?.type === "tool_use") {
+      toolCalls.push({
+        id: String(block.id ?? `tool_${Date.now()}_${toolCalls.length}`),
+        name: String(block.name ?? ""),
+        arguments: JSON.stringify(block.input ?? {}),
+      });
+    }
+  }
+  return {
+    content: text.join(""),
+    toolCalls,
+    finishReason: data.stop_reason === "tool_use" ? "tool_calls" : String(data.stop_reason ?? "stop"),
+    route: input.route,
+    usage: consumed,
+  };
+}
+
+/*
+ * A local or self-hosted model. Consciously, the OpenAI interface: Ollama, llama.cpp, vLLM, LM
+ * Studio and virtually every open model provider speaks to them. So this is NOT a connection to a
+ * specific model, but to all those that are so accessible — change costs an environment variable,
+ * not code. Local servers can use /v1/chat/completions, and tool calls can do the same, and two
+ * things that count in the operation: - A large time limit. A model on a CPU runs for minutes; with
+ * the default limit, every second call would be a time error. - A key is optional. Most local
+ * servers don't have one, and sending an empty authorization header makes some people stumble.
+ */
+async function callLocal(input: CallInput): Promise<LukasModelResult> {
+  const base = localBaseUrl();
+  if (!base) throw new Error(localizedCopy.callLocalLukasLocalBaseUrlNot);
+
+  checkRoute(input.route, input.dataCategory ?? input.quelle ?? "sonstige", base);
+  const url = `${base.replace(/\/+$/, "")}/chat/completions`;
+  const key = localApiKey();
+
+  const body: any = {
+    model: input.route.model,
+    messages: input.messages.map(m => localMessage(m, input.route.model, base)),
+    max_tokens: outputLimit(input),
+    stream: Boolean(input.onDelta),
+    ...(input.onDelta ? { stream_options: { include_usage: true } } : {}),
+  };
+  // OpenRouter uses reasoning.effort. Other compatible servers reject unknown fields in part and
+  // therefore keep their previous contract.
+  if (input.effort && new URL(base).origin === "https://openrouter.ai") {
+    body.reasoning = { effort: input.effort };
+  }
+  if (input.tools?.length) body.tools = input.tools;
+
+  const response = await fetch(url, {
+    redirect: "error",
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(key ? { Authorization: `Bearer ${key}` } : {}),
+    },
+    body: JSON.stringify(body),
+    signal: modelRequestSignal(input, Number(process.env.LUKAS_LOCAL_TIMEOUT_MS ?? 300000)),
+  });
+
+  let data: any;
+  if (input.onDelta && response.ok) {
+    data = chatStreamAlsAnswer(await readChatStream(response.body, safe(input.onDelta)));
+  } else {
+    const raw = await response.text();
+    if (!response.ok) {
+      if (hatMedia(input.messages) && illegitimateMedia(raw)) throw new MediaError();
+      // Some local servers lack streaming support. Replaying a rejected
+      // image as non-streaming sends the identical unsupported input twice.
+      if (!input.attemptLimit && process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400 && rejectsStreaming(raw))
+        return callLocal({ ...input, onDelta: undefined });
+      throw new Error(`Lokales Modell ${response.status}: ${raw.slice(0, 500)}`);
+    }
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      throw new Error(localizedCopy.callLocalLocalModelDidNotDeliver(`${raw.slice(0, 300)}`));
+    }
+  }
+
+  recordProviderReceipt({ responseId: typeof data.id === "string" ? data.id : undefined, gemeldetesModell: typeof data.model === "string" ? data.model : undefined });
+  const consumed = recordUsage(input.route.model, data.usage, input.route.provider, input.quelle);
+  const choice = data.choices?.[0];
+  const toolCalls: LukasToolCall[] = [];
+  for (const tc of choice?.message?.tool_calls ?? []) {
+    // Some servers leave out "type" — the name decides, not the field.
+    const name = String(tc?.function?.name ?? "");
+    if (!name) continue;
+    toolCalls.push({
+      id: String(tc.id ?? `tool_${Date.now()}_${toolCalls.length}`),
+      name,
+      arguments: String(tc.function?.arguments ?? "{}"),
+    });
+  }
+
+  const reasoningPath = choice?.message?.reasoning_details;
+  return recordContinuation({
+    content: String(choice?.message?.content ?? ""),
+    toolCalls,
+    finishReason: String(choice?.finish_reason ?? "stop"),
+    route: input.route,
+    usage: consumed,
+    ...(Array.isArray(reasoningPath) && reasoningPath.length ? { reasoningDetails: reasoningPath } : {}),
+    ...(typeof data.usage?.cost === "number" ? { kostenUsd: data.usage.cost } : {}),
+  }, base);
+}
+
+async function callGoogle(input: CallInput): Promise<LukasModelResult> {
+  const body: any = {
+    model: input.route.model,
+    max_tokens: outputLimit(input),
+    messages: input.messages,
+    stream: Boolean(input.onDelta),
+    ...(input.onDelta ? { stream_options: { include_usage: true } } : {}),
+  };
+  if (input.tools?.length) body.tools = input.tools;
+
+  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
+    redirect:"error",
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${input.providerKey ?? googleKey()}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+    signal: modelRequestSignal(input, 180000),
+  });
+
+  if (!response.ok) {
+    const raw = await response.text();
+    if (!input.attemptLimit && process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400 &&
+        !hatMedia(input.messages) && rejectsStreaming(raw)) return callGoogle({ ...input, onDelta: undefined });
+    throw new Error(`Gemini ${response.status}: ${raw.slice(0, 1000)}`);
+  }
+  const data = (input.onDelta
+    ? chatStreamAlsAnswer(await readChatStream(response.body, safe(input.onDelta)))
+    : JSON.parse(await response.text())) as any;
+  recordProviderReceipt({ responseId: typeof data.id === "string" ? data.id : undefined, gemeldetesModell: typeof data.model === "string" ? data.model : undefined });
+  const consumed = recordUsage(input.route.model, data.usage, input.route.provider, input.quelle);
+  const choice = data.choices?.[0];
+  const toolCalls: LukasToolCall[] = [];
+  for (const tc of choice?.message?.tool_calls ?? []) {
+    if (tc?.type !== "function") continue;
+    toolCalls.push({
+      id: String(tc.id ?? `tool_${Date.now()}_${toolCalls.length}`),
+      name: String(tc.function?.name ?? ""),
+      arguments: String(tc.function?.arguments ?? "{}"),
+    });
+  }
+  return {
+    content: String(choice?.message?.content ?? ""),
+    toolCalls,
+    finishReason: String(choice?.finish_reason ?? "stop"),
+    route: input.route,
+    usage: consumed,
+  };
+}
+
+/** Bring streamed chat/completions into the form of single answer. */
+function chatStreamAlsAnswer(s: Awaited<ReturnType<typeof readChatStream>>): any {
+  return {
+    id: s.id, model: s.model, usage: s.usage,
+    choices: [{
+      finish_reason: s.finishReason,
+      message: {
+        content: s.content,
+        tool_calls: s.toolCalls.map((t) => ({ id: t.id, type: "function", function: { name: t.name, arguments: t.arguments } })),
+        ...(s.reasoningDetails ? { reasoning_details: s.reasoningDetails } : {}),
+      },
+    }],
+  };
+}
+
+/** Context, profile limits, provider and accounting for all canals. */
+export async function callLukasModel(input: CallInput): Promise<LukasModelResult> {
+  if (!hatActiveJob()) return withUsageJob(input.quelle ?? "sonstige", undefined, () => callLukasModel(input));
+  input.signal?.throwIfAborted();
+  // Placeholders like {{CONTROL}} never openly go to a provider.
+  const media = mediaForRoute(input.route, input.messages);
+  const filtered = filterCall(media.messages, input.tools);
+  input = { ...input, messages: filtered.messages, tools: filtered.tools };
+  const canRetrieve = input.tools?.some(t => t.type === "function" && t.function.name === "lies_ergebnis") ?? false;
+  const matched = passeContextAn(compactToolResults(input.messages, canRetrieve, input.kontext), input.kontext?.faktor);
+  const messages = matched.messages;
+  const clean = messages.map((m: any) =>
+    typeof m?.content === "string" && m.content.includes(CACHE_SEPARATOR)
+      ? { ...m, content: withoutSeparator(m.content) } : m,
+  );
+  const end = changingPartHinterHistory(messages, CACHE_SEPARATOR);
+  const routes = input.attemptLimit || input.providerKey || input.allowFallback === false || media.omitted
+    ? [input.route]
+    : [input.route, ...fallbackRoutes(input.route).filter(r => !media.hasMedia || !onlyTextModel(r))];
+  let lastError: unknown = new Error(localizedCopy.lastErrorCallNoConfiguredAchievableModel + input.route.profile);
+  // The error of the actual model counts: then only the replacement (for example, because it is not
+  // set up), otherwise the cause is hidden.
+  let primaryError: unknown;
+  let attempts = 0;
+  // If the caller himself sets a limit, it remains (no lookup).
+  const ownLimit = positiveInteger(input.maxTokens) ?? positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS);
+  const retryCap = process.env.LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG?.trim();
+  for (const route of routes) {
+    input.signal?.throwIfAborted();
+    checkRoute(route, input.dataCategory ?? input.quelle ?? "sonstige", route.provider === "local" ? localBaseUrl() : undefined);
+    if (!input.providerKey && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
+    // A replacement model starts from the beginning: the displayed partial text is discarded.
+    if (attempts++ > 0) {
+      logger.info({ from: input.route.provider, to: route.provider, model: route.model }, "Modellersatz");
+      safe(input.onDelta)({ art: "neu" });
+    }
+    const prepared = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? end : clean };
+    // Refusal must not trigger fallback. Each permitted fallback pays its own reservation.
+    if (input.attemptLimit || process.env.LUKAS_SPEND_ACCOUNT !== undefined) {
+      prepared.maxTokens = outputLimit(prepared);
+      await reserveModelAttempt(route, prepared.maxTokens, input.attemptLimit);
+      input.signal?.throwIfAborted();
+    }
+    const calls = (p: CallInput, phase: string) =>
+      // The customer locket does not belong to the measurement.
+      measureModelCall({ ...p, providerKey: undefined } as CallInput, phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
+        : route.provider === "google" ? await callGoogle(p)
+        : route.provider === "local" ? await callLocal(p)
+        : await callOpenAI(p));
+    const previous = outputLimit(prepared);
+    const increased = extensionLimit(previous);
+    const canRetry = !input.attemptLimit && !ownLimit && !positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + route.profile.toUpperCase()])
+      && (!retryCap || positiveInteger(retryCap) !== undefined) && increased > previous;
+    let retrying = false;
+    try {
+      let result: LukasModelResult | undefined;
+      try {
+        result = await calls(prepared, route !== input.route ? "fallback" : !input.tools?.length ? "antwort" : input.messages.some(m => m.role === "tool") ? "werkzeugfortsetzung" : "start");
+      } catch (err) {
+        if (!(err instanceof TruncatedOutputError) || !canRetry) throw err;
+      }
+      input.signal?.throwIfAborted();
+      // Empty responses and partial responses share one retry, including failures.
+      if (!result || (canRetry && isTruncated(result))) {
+        retrying = true;
+        await reserveModelAttempt(route, increased);
+        input.signal?.throwIfAborted();
+        logger.warn({ ...route, previous, increased }, "Cut-off output, one-time repetition");
+        safe(input.onDelta)({ art: "neu" });
+        result = await calls({ ...prepared, maxTokens: increased }, "nachschlag");
+        input.signal?.throwIfAborted();
+      }
+      if (result.toolCalls.length && (isTruncated(result) || result.finishReason === "incomplete" || result.finishReason === "content_filter")) {
+        throw new TruncatedOutputError(localizedCopy.callLukasModelIncompleteToolCallDiscarded);
+      }
+      // Keep object identity for provider-bound reasoning continuation.
+      if (matched.weggelassen > 0) result.kontextVoll = true;
+      if (media.omitted) result.ausgelasseneWerkzeugbilder = media.omitted;
+      return result;
+    } catch (err) {
+      if (media.hasMedia && illegitimateMedia(err)) throw new MediaError();
+      if (retrying || err instanceof TruncatedOutputError) throw err;
+      // Cancellation must never trigger another paid provider request.
+      input.signal?.throwIfAborted();
+      if (err instanceof Error && err.name === "AbortError") throw err;
+      // A scoped call may receive a provider error that echoes private input.
+      // Keep that text out of shared logs and global model health state.
+      if (input.attemptLimit) throw new Error("Scoped provider request failed");
+      lastError = err;
+      if (route === input.route) primaryError = err;
+      const unavailable = isModelUnavailable(err);
+      if (unavailable) markModelBroken(route, err);
+      logger.warn({ err, ...route }, "Lukas provider call failed");
+      // Auth/budget/rate limit/payload error does not solve a model change.
+      if (route.provider === "openai" && !unavailable) throw primaryError ?? err;
+    }
+  }
+  throw primaryError ?? lastError;
+}
+const brokenModels = new Map<string, number>();
+const BROKEN_TTL_MS = 60 * 60 * 1000;
+export function isModelBroken(model: string, provider = "openai"): boolean {
+  const key = provider + ":" + model;
+  const until = brokenModels.get(key);
+  if (until === undefined) return false;
+  if (Date.now() >= until) { brokenModels.delete(key); return false; }
+  return true;
+}
+function markModelBroken(route: ModelRoute, err: unknown): void {
+  brokenModels.set(route.provider + ":" + route.model, Date.now() + BROKEN_TTL_MS);
+  logger.warn({ ...route, err }, "Model skipped an hour; profile-faithful replacement is tried");
+}
+function isModelUnavailable(err: unknown): boolean {
+  const e = err as { status?: number; code?: string; error?: { code?: string }; message?: string };
+  const message = String(e?.message ?? "").toLowerCase();
+  const code = e?.code ?? e?.error?.code;
+  if (code === "model_not_found" || code === "invalid_model") return true;
+  if (!message.includes("model")) return false;
+  return e?.status === 404 || e?.status === 403 ||
+    /does not exist|do not have access|unknown model|unsupported model|invalid model|model not found/.test(message);
+}
+
+// Preserve the existing module API for consumers.
+export { markLastMessage as markiereLetzteNachricht };
+export { usageOverview as verbrauchsUebersicht };
+export { isTruncated as istAbgeschnitten };
+export { extensionLimit as nachschlagGrenze };
+
+// Existing clients still import these public names.
+export { TruncatedOutputError as AusgabeAbgeschnitten };

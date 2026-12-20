@@ -7,9 +7,8 @@ import { MockScreen } from "@/components/MockScreen";
 import { ButtonLink, Counter, Reveal, SectionHeading } from "@/components/primitives";
 
 /**
- * Bildersatz fuer den Studio-Block: ein grosses Interface-Mockup mit zwei
- * ueberlappenden Karten davor — dieselbe Bildidee wie im Referenzdesign,
- * nur ohne Fotomaterial.
+ * Set of images for the studio block: a large interface mockup with two overlapping cards in front
+ * of it — the same image idea as in the reference design, only without photographic material.
  */
 function StudioVisual() {
   return (

@@ -71,6 +71,19 @@ esac
                 self.assertIn(en, self.invoke(fail, LANG="de_AT.UTF-8", LUKAS_INSTALL_LANG="en"))
                 self.assertIn(de, self.invoke(fail, LANG="de_CH.UTF-8"))
 
+    def test_wsl_missing_integration(self):
+        (self.root / "docker").unlink()
+        for var in ("WSL_DISTRO_NAME", "WSL_INTEROP"):
+            result = self.invoke(**{var: "test"})
+            self.assertIn("enable WSL integration", result)
+            self.assertNotIn("get.docker.com", result)
+
+    def test_wsl_with_integration(self):
+        self.assertIn("Lukas is running", self.invoke(ok=True, WSL_DISTRO_NAME="Ubuntu"))
+
+    def test_macos_with_docker_desktop(self):
+        self.assertIn("Lukas is running", self.invoke(ok=True, system="Darwin"))
+
     def test_native_windows(self):
         for system in ("MINGW64_NT", "CYGWIN_NT", "MSYS_NT"):
             message = self.invoke(system=system)

@@ -338,7 +338,7 @@
 .chat-page .chat-thread-avatar { width:52px; height:52px; }
 @media(max-width:767px) { .chat-page .chat-thread-avatar { width:48px; height:48px; } }
 
-/* Arbeitsverlauf (components/arbeitsverlauf.tsx): eine Zeile, aufklappbar zur Zeitleiste. */
+/* Work history (components/work-history.tsx): one line, foldable to the timeline. */
 .arbeitsverlauf-kopf { display: inline-flex; max-width: 100%; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted-foreground); padding: 2px 0; }
 .arbeitsverlauf-kopf:hover { color: var(--foreground); }
 .arbeitsverlauf-zahl { flex-shrink: 0; opacity: .8; }

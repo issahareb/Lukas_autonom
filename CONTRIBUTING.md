@@ -31,8 +31,8 @@ For testing a task or permission flow in isolation, use the
 | Change | Entry point | Focused check |
 |---|---|---|
 | Dashboard, navigation and accessibility | [React source](artifacts/lukas-ui/src) | `npm run test -w @workspace/lukas-ui` |
-| Consent and tool permissions | [Policy](artifacts/api-server/src/lib/policy.ts) | Run `node scripts/check-policy-wahrheit.mjs` and `node scripts/check-consent.mjs` from `artifacts/api-server` |
-| Follow-up questions | [Dialog](artifacts/lukas-ui/src/components/rueckfrage.tsx) and [conversation scope](artifacts/api-server/src/lib/frage-betreiber.ts) | Run `node scripts/check-frage-betreiber.mjs` from `artifacts/api-server` |
+| Consent and tool permissions | [Policy](artifacts/api-server/src/lib/policy.ts) | Run `node scripts/check-policy-consistency.mjs` and `node scripts/check-consent.mjs` from `artifacts/api-server` |
+| Follow-up questions | [Dialog](artifacts/lukas-ui/src/components/clarification.tsx) and [conversation scope](artifacts/api-server/src/lib/ask-operator.ts) | Run `node scripts/check-ask-operator.mjs` from `artifacts/api-server` |
 | Shared model, context and memory logic | [Shared core](lib/lukas-core/src) | `npm run test:offline-core -w @workspace/api-server` uses loopback sockets |
 | Development workspaces | [Worker, Railway adapter and guest](lib/lukas-core/src/development) | [Local browser and database tests](docs/engineering/RAILWAY-DEVELOPMENT.md#offline-verification) with simulated cloud services |
 | API contract | [OpenAPI](lib/api-spec/openapi.yaml) | `npm run codegen` and review the generated changes |
@@ -41,6 +41,20 @@ For testing a task or permission flow in isolation, use the
 | Coding benchmark adapter | [Five-step guide](artifacts/api-server/bench/swe/claw/README.md) | Run the three `test_*.py` files in the adapter directory with Python. They use local fixtures. |
 
 ## Translation changes
+
+Update [README.md](README.md) and [README.de.md](README.de.md) together.
+The [English](docs/operations/README.md) and [German](docs/operations/README.de.md)
+operating guides follow the same rule. Keep matching sections, paragraphs,
+commands, values and links in the same order. Localize the wording and number
+format. Match the destination section when translating an anchor.
+
+Run `python3 -I -S -B scripts/check_docs.py` from the repository root.
+This is the same offline check used in CI. It checks structure, local links,
+result labels and selected figures against [published records](docs/benchmarks/README.md).
+If you rename a table row or column, update the label pair in `scripts/check_docs.py`.
+It cannot assess translation quality, external link availability or the
+independence of a study. Read both versions before merging. For a new result
+include its denominator, protocol, evidence location and limitations in both.
 
 Use `useT()` from [the dashboard language context](artifacts/lukas-ui/src/lib/i18n.tsx)
 in components. Add the German source label and English translation to

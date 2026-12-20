@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { recordsPrompt } from "./backend";
-import type { LukasProvider, ModelRoute } from "../modell/model-router";
+import type { LukasProvider, ModelRoute } from "../model/model-router";
 import {
   assertLab,
   INFRA_RESERVE,
@@ -100,7 +100,7 @@ export type Access = {
 
 export function modelDraft(policy: Policy, edition: Edition): Draft {
   return async (assignment, failure, signal, maximumMicros, measured) => {
-    const { callLukasModel } = await import("../modell/model-client");
+    const { callLukasModel } = await import("../model/model-client");
     assertLab(
       policy.account === (process.env.LUKAS_LAB_SPEND_ACCOUNT ?? process.env.LUKAS_SPEND_ACCOUNT),
       "budget-unavailable",

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libBrowserServiceMessages as localizedCopy } from "../locales/de";
 /** Railway browser RPC. This URL is operator configuration, never model input. */
 export function browserServiceConfigured(): boolean {
   return Boolean(process.env.LUKAS_BROWSER_URL?.trim());
@@ -8,9 +9,9 @@ export function browserServiceConfigured(): boolean {
 export async function browserServiceCall<T>(operation: "render" | "operate" | "search" | "search-independent" | "healthz", input?: unknown): Promise<T> {
   const endpoint = process.env.LUKAS_BROWSER_URL?.trim();
   const token = process.env.LUKAS_BROWSER_TOKEN?.trim();
-  if (!endpoint || !token) throw new Error("Railway-Browser ist nicht vollständig konfiguriert.");
+  if (!endpoint || !token) throw new Error(localizedCopy.browserServiceCallRailwayBrowserNotFullyConfigured);
   const base = new URL(endpoint);
-  if (!["http:", "https:"].includes(base.protocol) || base.username || base.password) throw new Error("Ungültige Browser-Konfiguration.");
+  if (!["http:", "https:"].includes(base.protocol) || base.username || base.password) throw new Error(localizedCopy.browserServiceCallInvalidBrowserConfiguration);
   const controller = AbortSignal.timeout(operation === "healthz" ? 10000 : 165000);
   try {
     const response = await fetch(new URL(`/${operation}`, base), {
@@ -23,6 +24,6 @@ export async function browserServiceCall<T>(operation: "render" | "operate" | "s
     return await response.json() as T;
   } catch {
     // Never retry a form submission or silently route it through SSH.
-    throw new Error("Railway-Browser nicht erreichbar oder Auftrag unterbrochen. Keine automatische Wiederholung; bei Bedienaktionen zuerst den Seitenzustand prüfen. Der VPS wird nicht verwendet.");
+    throw new Error(localizedCopy.browserServiceCallRailwayBrowserUnavailableJobInterrupted);
   }
 }

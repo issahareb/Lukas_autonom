@@ -1,42 +1,43 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libLukasBrainMessages as localizedCopy } from "../locales/de";
 import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
-import { agentenRunden } from "../../../../lib/lukas-core/src/agent/runden";
+import { agentenRunden as agentsRounds } from "../../../../lib/lukas-core/src/agent/rounds";
 import { runTeamBatch as runToolBatch } from "./team-batch";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
-import { pruefeEndantwort, type WerkzeugAusgang } from "./erfolgsbeleg";
-import { istMisserfolg } from "./werkzeug-ergebnis";
-import { markiereAuftrag, mitVerbrauchsAuftrag, auftragsStatus } from "./verbrauch-auftrag";
-import { zugangsFehler, werkzeugeNachFehler, gesperrteWerkzeugNamen, discoveredToolNames, mergeDiscoveredTools } from "./werkzeug-auswahl";
+import { checkFinalAnswer, type ToolOutcome } from "./action-receipts";
+import { istMisserfolg as isFailure } from "./tool-result";
+import { markiereAuftrag as markJob, mitVerbrauchsAuftrag as withUsageJob, auftragsStatus as jobStatus } from "./usage-job";
+import { zugangsFehler as accessError, werkzeugeNachFehler as toolsAfterError, gesperrteWerkzeugNamen as blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "./tool-selection";
 import { randomInt } from "node:crypto";
 import type OpenAI from "openai";
 import { allLukasTools, executeLukasTool } from "./lukas-tools";
-import { nimmBilder, entwerteAlteBilder } from "./bildablage";
-import { BILD_HINWEIS, werkzeugbildNachricht } from "../../../../lib/lukas-core/src/modell/medien";
-import { merkeErfahrung } from "./lernen";
+import { nimmBilder as takeImages, entwerteAlteBilder as invalidateOldImages } from "./image-storage";
+import { BILD_HINWEIS as IMAGE_HINT, werkzeugbildNachricht as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
+import { merkeErfahrung as recordExperience } from "./learning";
 import { buildSystemPrompt } from "./system-prompt";
 import { ensureResultReader } from "./result-reader";
-import { KontextRegler, kontextSignaleDerRunde } from "@workspace/lukas-core/modell/kontext-stufe";
-import { eskalierteRoute } from "../../../../lib/lukas-core/src/modell/eskalation";
-import { fuehleWerkzeug } from "./emotion-engine";
+import { KontextRegler as ContextController, kontextSignaleDerRunde as roundContextSignals } from "@workspace/lukas-core/model/context-tier";
+import { eskalierteRoute as escalatedRoute } from "../../../../lib/lukas-core/src/model/escalation";
+import { fuehleWerkzeug as feelTool } from "./emotion-engine";
 import { logger } from "./logger";
-import { fehlerText, netzDiagnose } from "./fehlertext";
+import { fehlerText as errorText, netzDiagnose as networkDiagnose } from "./error-message";
 import { recordDebugEvent } from "./debug-log";
 import { routeLukasModel, directRoute, modelRoutingSnapshot, previousRoutingTask, activeRoutingTask } from "./ai/model-router";
 import { callLukasModel, type LukasModelResult } from "./ai/model-client";
 import { renderLukasVoice } from "./ai/voice-renderer";
-import type { VerbrauchsQuelle } from "./verbrauch-quelle";
-import { Arbeitsschleife } from "./arbeitsschleife";
+import type { VerbrauchsQuelle as UsageSource } from "./usage-source";
+import { Arbeitsschleife as AgentLoop } from "./agent-loop";
 import type { OwnerCallGrant } from "./owner-call-grant";
 import type { ToolStep } from "@workspace/db";
 import { toolStep } from "./tool-step";
-import { abschlussNachrichten, gestoppteAntwort, ohneScheinaufrufe } from "./abschluss-verlauf";
+import { abschlussNachrichten as completionMessages, gestoppteAntwort as stoppedAnswer, ohneScheinaufrufe as withoutPseudoCalls } from "./final-history";
 
 /*
- * Ein Lukas-Durchlauf ohne Streaming — fuer Kanaele wie WhatsApp.
- * Spezialmodelle arbeiten intern. Sichtbar wird ausschliesslich die stabile
- * Lukas-Ausgabeschicht, damit Providerwechsel keine Identitaetswechsel werden.
+ * A Lukas pass without streaming — for Kanaele like WhatsApp. Special models work internally. Only
+ * the stable Lukas output layer becomes visible so that provider changes do not become identity
+ * changes.
  */
 
 function historyHasMultimodal(history: OpenAI.Chat.Completions.ChatCompletionMessageParam[]): boolean {
@@ -46,24 +47,21 @@ function historyHasMultimodal(history: OpenAI.Chat.Completions.ChatCompletionMes
 
 
 /*
- * Aus einem Fehler eine Zeile machen, die in eine Gefuehlsnotiz passt.
- *
- * Stacktraces und ganze API-Antworten gehoeren ins Diagnoseprotokoll, nicht in
- * die Zeitleiste. Was hier zaehlt, ist der erste Satz: "GitHub API 401: Bad
- * credentials" sagt alles, was man zum Weitersuchen braucht.
+ * Turning an error into a line that fits into a feeling note, stacktraces and entire API responses
+ * belong in the diagnostic protocol, not the timeline. What matters here is the first sentence:
+ * “GitHub API 401: Bad credentials” says everything you need to keep looking.
  */
-function fehlerGrund(err: unknown): string {
+function errorReason(err: unknown): string {
   /*
-   * Ueber fehlerText(), damit die Ursachenkette mitkommt. Vorher stand hier
-   * bei jedem Netzfehler nur "fetch failed" — und weil daraus die Lehren
-   * gebildet werden, hiess es nach drei Fehlschlaegen: "github_read_path
-   * scheitert an: fetch failed". Das ist keine Lehre, das ist eine Zaehlung.
+   * About errorText(), so that the cause chain comes along. Previously, for every network error, it
+   * was only "fetch failed" — and because the lessons are formed from this, it was said after three
+   * mishaps: "github_read_path fails to: fetch failed". This is not a teaching, this is a count.
    */
-  return fehlerText(err).slice(0, 300);
+  return errorText(err).slice(0, 300);
 }
 
 export async function runLukasTurn(opts: {
-  quelle?: VerbrauchsQuelle;
+  quelle?: UsageSource;
   /** Stable private job scope for restart recovery, e.g. autonomy. */
   progressKey?: string;
   history: OpenAI.Chat.Completions.ChatCompletionMessageParam[];
@@ -81,30 +79,28 @@ export async function runLukasTurn(opts: {
   /** Stop future model/tool work when the caller leaves or the task expires. */
   signal?: AbortSignal;
   /*
-   * Fertiger System-Prompt statt Betreibers privatem. Wird fuer Gespraeche mit
-   * Fremden benutzt (WhatsApp von einer unbekannten Nummer): dann darf NICHTS
-   * Privates in den Kontext, also auch nicht ueber buildSystemPrompt().
+   * Ready-made system prompt instead of operator private. Used for conversations with strangers
+   * (WhatsApp from an unknown number): then NOTHING private in the context, i.e. not via
+   * buildSystemPrompt().
    */
   systemPromptOverride?: string;
   /*
-   * Werkzeuge fuer diesen Durchlauf. Standard: aufgabenabhaengig. Ein leeres Array heisst
-   * "reines Gespraech" — das Modell bekommt dann gar nicht erst die
-   * Moeglichkeit, etwas auszuloesen. Das ist die harte Grenze fuer Fremde:
-   * kein Verlass auf eine Prompt-Anweisung, sondern schlicht keine Werkzeuge
-   * im Aufruf.
+   * Standard: task-dependent. An empty array is called "pure conversation" — the model doesn't even
+   * get the ability to solve anything. This is the hard limit for strangers: no reliance on a prompt
+   * statement, but simply no tools in the call.
    */
   tools?: OpenAI.Chat.Completions.ChatCompletionTool[];
   /** A closed adapter owns ALL tool calls for this turn. Never fall through to private tools. */
   scopedExecutor?: (name: string, input: Record<string, unknown>) => Promise<string>;
   /*
-   * Festes Modellprofil statt der Routing-Heuristik. Ein Code-Auftrag gehoert
-   * auf das Code-Modell — die Heuristik kennt nur den Nutzertext und wuesste
-   * nicht, dass hier ein Entwickler am Werk sein soll.
+   * Fixed model profile instead of the routing heuristic. A code job belongs to the code model — the
+   * heuristic only knows the user text and did not know that there should be a developer at work
+   * here.
    */
   profil?: "code" | "reasoning" | "general" | "fast";
   /*
-   * Der Auftragstext bringt Ziele und Tagebuch schon selbst mit (autonomer
-   * Lauf). Dann gehoeren sie nicht ein zweites Mal in den System-Prompt.
+   * The order text brings goals and diary already (autonomous run), then they do not belong a second
+   * time in the system prompt.
    */
   ohneZieleUndTagebuch?: boolean;
 }): Promise<string> {
@@ -116,22 +112,18 @@ export async function runLukasTurn(opts: {
   };
   if (opts.scopedExecutor && (!opts.tools || !opts.systemPromptOverride))
     throw Error("Scoped execution requires explicit tools and prompt");
-  return mitVerbrauchsAuftrag(opts.quelle ?? "sonstige", opts.conversationId, () => withWorkProgress(
+  return withUsageJob(opts.quelle ?? "sonstige", opts.conversationId, () => withWorkProgress(
     opts.systemPromptOverride ? undefined : opts.progressKey ?? (opts.conversationId && opts.conversationId > 0 ? `conversation:${opts.conversationId}` : undefined),
     opts.userText, async () => {
-  markiereAuftrag(opts.userText, undefined, opts.profil);
+  markJob(opts.userText, undefined, opts.profil);
   opts.signal?.throwIfAborted();
   /*
-   * Dashboard-Chats haben eine dauerhafte positive Konversations-ID. Autonome
-   * Laeufe und Mitarbeiter dagegen haben absichtlich keinen Datenbank-Chat —
-   * bisher bedeutete das aber auch: execute_command brach immer mit "Keine
-   * Conversation-ID" ab.
-   *
-   * Eine negative Zufalls-ID gibt jedem solchen Top-Level-Durchlauf eine eigene
-   * temporaere Sandbox. Sie wird genau einmal erzeugt und bleibt ueber alle
-   * Werkzeugrunden stabil; der bestehende Idle-Cleanup raeumt den Container
-   * spaeter auf. Positive Dashboard-IDs und ihre vorhandenen Container bleiben
-   * unveraendert.
+   * Dashboard chats have a permanent positive conversation ID. Autonomous runs and employees, on the
+   * other hand, have deliberately no database chat — but so far this also meant: execute_command
+   * always broke off with "No Conversation ID". A negative random ID gives each such top-level run
+   * its own temporary sandbox, which is created exactly once and remains stable over all tool
+   * rounds; the existing idle cleanup spans the container later. Positive dashboard IDs and their
+   * existing containers remain unchanged.
    */
   const conversationId = opts.conversationId ?? -randomInt(1, 2_147_483_648);
   const previousUserText = previousRoutingTask(opts.history, opts.userText);
@@ -152,16 +144,16 @@ export async function runLukasTurn(opts: {
   ];
 
   let draft = "";
-  const receipts: WerkzeugAusgang[] = [];
+  const receipts: ToolOutcome[] = [];
   const usedTools: string[] = [];
   const blockedTools = new Set<string>();
   const discoveredNames = new Set<string>();
   let hasAttachments = historyHasMultimodal(opts.history);
-  let bildFehlt = false;
+  let imageMissing = false;
 
   /*
-   * Keine feste Rundenzahl mehr. Er arbeitet, solange er vorankommt; wenn er
-   * sich wiederholt, bekommt er das gesagt statt abgeschnitten zu werden.
+   * He works as long as he moves forward; if he repeats himself, he gets told that instead of being
+   * cut off.
    */
   // Scoped runs must use the configured route even when the router would
   // otherwise resolve a missing provider to a different model.
@@ -169,15 +161,15 @@ export async function runLukasTurn(opts: {
     ? modelRoutingSnapshot().find(route => route.profile === opts.profil)
     : undefined;
   if (opts.scopedExecutor && !fixedRoute) throw Error("Scoped execution requires a configured profile");
-  const schleife = new Arbeitsschleife();
+  const loop = new AgentLoop();
   const failedAttempts = new FailedAttempts();
-  let fehlrunden = 0;
-  // Kontextfenster dieses Zuges: beginnt klein, waechst bei Anzeichen einer
-  // schweren Aufgabe, der naechste Zug beginnt wieder klein (kontext-stufe.ts).
-  const kontext = new KontextRegler();
-  let fensterVoll = false;
+  let failedRounds = 0;
+  // Context window of this train: starts small, changes at signs of a difficult task, the next train
+  // starts small again (context-level.ts).
+  const context = new ContextController();
+  let windowFull = false;
   let finalAnswerReceived = false;
-  const runden = agentenRunden(schleife, async (i) => {
+  const rounds = agentsRounds(loop, async (i) => {
     const route = fixedRoute ?? (opts.profil
       ? { ...directRoute(opts.profil), profile: opts.profil }
       : routeLukasModel({
@@ -187,18 +179,18 @@ export async function runLukasTurn(opts: {
           usedTools,
           iteration: i,
         }));
-    // Budget bewusst offen lassen — siehe callOpenAI: bei Reasoning-Modellen
-    // teilen sich Denken und Antwort dasselbe max_output_tokens.
+    // Leave budget consciously open — see callOpenAI : for reasoning models
+    // Thinking and answering share the same max_output_tokens.
     // The shared model client compacts the filtered transcript exactly once.
     // Duplicate-only savings do not require a tool. Preserve closed scopes.
     if (opts.tools === undefined) {
-      tools = await ensureResultReader(tools, blockedTools, convo, allLukasTools, kontext.einstellung);
+      tools = await ensureResultReader(tools, blockedTools, convo, allLukasTools, context.einstellung);
       opts.signal?.throwIfAborted();
     }
 
-    // Optional: schwere Aufgabe -> Premium-Modell (nur mit Freigabe im Dashboard, nie bei festem Profil).
-    const premium = fixedRoute || opts.profil ? null : eskalierteRoute(route, { fehlrunden, runde: i });
-    if (premium) logger.info({ runde: i, auf: `${premium.provider}:${premium.model}`, grund: premium.reason }, "Eskalation auf Premium-Modell");
+    // Optional: heavy task -> Premium model (only with permission in the dashboard, never with a fixed profile).
+    const premium = fixedRoute || opts.profil ? null : escalatedRoute(route, { fehlrunden: failedRounds, runde: i });
+    if (premium) logger.info({ runde: i, auf: `${premium.provider}:${premium.model}`, grund: premium.reason }, "Escalation to premium model");
     return callLukasModel({
       quelle: opts.quelle ?? "sonstige",
       allowFallback: !fixedRoute,
@@ -207,21 +199,21 @@ export async function runLukasTurn(opts: {
       tools,
       messages: convo,
       signal: opts.signal,
-      kontext: kontext.einstellung,
-      ...(fehlrunden >= 2 ? { effort: "high" as const } : {}),
+      kontext: context.einstellung,
+      ...(failedRounds >= 2 ? { effort: "high" as const } : {}),
     });
   }, opts.signal);
-  for await (const { i, result, assistant, hinweise } of runden) {
+  for await (const { i, result, assistant, hinweise: hints } of rounds) {
     opts.signal?.throwIfAborted();
     opts.onModelUsed?.(result.route.provider+":"+result.route.model);
-    fensterVoll = result.kontextVoll === true;
-    if (result.ausgelasseneWerkzeugbilder) bildFehlt = true;
+    windowFull = result.kontextVoll === true;
+    if (result.ausgelasseneWerkzeugbilder) imageMissing = true;
     if (!assistant) {
       observe(result, []);
-      const stopped = gestoppteAntwort(result);
+      const stopped = stoppedAnswer(result);
       if (stopped) {
         workProgressStatus("interrupted");
-        return pruefeEndantwort(stopped, receipts);
+        return checkFinalAnswer(stopped, receipts);
       }
       // Text attached to a tool call is progress. It remains in the history
       // for synthesis, but can never stand in for the final model turn.
@@ -230,7 +222,7 @@ export async function runLukasTurn(opts: {
       break;
     }
     convo.push(assistant);
-    // Hinweise erst nach allen zugehörigen Werkzeugergebnissen einfügen.
+    // Only insert notes after all associated tool results.
     await planWorkBatch(result.toolCalls);
     const toolMessages = await runToolBatch(result.toolCalls, async (tc) => {
       let message: OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -264,19 +256,16 @@ export async function runLukasTurn(opts: {
         await finishWorkStep(tc, toolResult);
         message = { role: "tool", tool_call_id: tc.id, content: checked.hinweis ? `${toolResult}\n\n${checked.hinweis}` : toolResult };
         /*
-         * Und der Ausgang wird gemerkt. Das ist die ganze Lernschleife: was er
-         * getan hat und ob es funktioniert hat. Kostet keinen Modellaufruf, und
-         * beim naechsten Mal steht es im Prompt — aber nur, wenn dasselbe schon
-         * dreimal danebengegangen ist.
+         * And then the output is noticed. That's the whole learning loop: what it did and whether it
+         * worked. It doesn't cost a model call, and next time it's in the prompt — but only if it's
+         * gone wrong three times.
          */
-        if (!opts.scopedExecutor) void merkeErfahrung({ werkzeug: tc.name, eingabe: input, ergebnis: toolResult, conversationId });
-        // Und gefuehlt wird auch — aber nur, wenn dieselbe Sache vorher
-        // wiederholt schiefgegangen ist. Sonst stuenden hier ein Dutzend
-        // belangloser Zeilen pro Zug.
-        if (!opts.scopedExecutor) void fuehleWerkzeug({
+        if (!opts.scopedExecutor) void recordExperience({ werkzeug: tc.name, eingabe: input, ergebnis: toolResult, conversationId });
+        // And they feel it too — but only if the same thing has gone wrong repeatedly before.
+        if (!opts.scopedExecutor) void feelTool({
           werkzeug: tc.name,
           eingabe: input,
-          gelungen: !istMisserfolg(toolResult),
+          gelungen: !isFailure(toolResult),
           runde: i,
           autonom: opts.ohneZieleUndTagebuch === true,
         });
@@ -285,60 +274,53 @@ export async function runLukasTurn(opts: {
         if (err instanceof Error && err.name === "AbortError") throw err;
         logger.warn({ err, tool: tc.name }, "Lukas tool failed (brain)");
         failedAttempts.observeError(tc, err);
-        const remainingTools = werkzeugeNachFehler(tools, tc.name, err);
-        for (const name of gesperrteWerkzeugNamen(tc.name, err)) blockedTools.add(name);
+        const remainingTools = toolsAfterError(tools, tc.name, err);
+        for (const name of blockedToolNames(tc.name, err)) blockedTools.add(name);
         tools = remainingTools;
-        if (zugangsFehler(tc.name, err)) {
-          auftragsStatus("blockiert");
-          hinweise.push({ role: "system", content: "Ein Werkzeug wurde aufgerufen, sein Zugang ist jedoch blockiert. Nenne die konkrete Ursache aus dem Werkzeugergebnis und die fehlende Voraussetzung. Behaupte nicht, das Werkzeug sei grundsätzlich nicht vorhanden oder der Versuch sei nicht erfolgt. Keine Wiederholung oder sachfremde Reparaturversuche; andere unabhängige Teilaufträge mit ihren verfügbaren Werkzeugen weiterführen." });
+        if (accessError(tc.name, err)) {
+          jobStatus("blockiert");
+          hints.push({ role: "system", content: localizedCopy.toolMessagesToolHasBeenCalledBut });
         }
         /*
-         * Auch ins Fehlerprotokoll, nicht nur ins Log.
-         *
-         * Diese Zeile ist beim Merge von Lukas' eigenem Vorschlag #3 einmal
-         * verlorengegangen — er hatte gegen einen aelteren Stand gearbeitet.
-         * Ohne sie sieht er gescheiterte Werkzeuge nirgends, und genau davon
-         * lebt read_diagnostics und die Selbstheilung.
+         * This line was lost once at the merge of Lukas' own proposal #3 - he had been working
+         * against an older stand. Without them, he sees failed tools nowhere, and that is exactly
+         * what makes read_diagnostics and self-healing live.
          */
         recordDebugEvent(`tool:${tc.name}`, err);
-        await finishWorkStep(tc, `Fehler: ${netzDiagnose(err)}`, true);
+        await finishWorkStep(tc, localizedCopy.toolMessagesRunError(`${networkDiagnose(err)}`), true);
         message = {
           role: "tool",
           tool_call_id: tc.id,
           /*
-           * netzDiagnose() statt err.message: bei einem Netzfehler steht die
-           * eigentliche Ursache in err.cause, und die wurde bisher
-           * weggeworfen. Lukas las "fetch failed" und konnte daraus nur
-           * schliessen, es noch einmal zu versuchen — auch dann, wenn ein
-           * zweiter Versuch nie klappen konnte.
+           * netzDiagnosis() instead of err.message: in the event of a network error, the actual
+           * cause is in err.cause, and this has been thrown away so far. Lukas read "fetch failed"
+           * and could only conclude from it to try again - even if a second attempt could never work
+           * out.
            */
-          content: `Fehler: ${netzDiagnose(err)}`,
+          content: localizedCopy.toolMessagesRunError(`${networkDiagnose(err)}`),
         };
-        // Ein geworfener Fehler ist der eindeutigste Misserfolg, den es gibt —
-        // hier wird nichts geraten.
-        if (!opts.scopedExecutor) void merkeErfahrung({
+        // A mistake thrown is the most obvious failure there is — nothing is guessed here.
+        if (!opts.scopedExecutor) void recordExperience({
           werkzeug: tc.name,
           eingabe: input,
-          ergebnis: fehlerGrund(err),
+          ergebnis: errorReason(err),
           gelungen: false,
           conversationId,
         });
         if (!opts.scopedExecutor && tc.name !== "feel") {
           /*
-           * Nicht mehr pauschal "frustration, -0.3, 0.3".
-           *
-           * Vorher war jeder Fehlschlag dasselbe Gefuehl mit denselben Zahlen —
-           * zwanzigmal untereinander. Jetzt entscheidet die Lage, was daraus
-           * wird: lag es an einem Dienst, ist es Aerger; lag es an ihm bei
-           * etwas Wichtigem nach langer Arbeit, ist es Scham; war nichts zu
-           * machen, ist es Enttaeuschung. Und wie stark, haengt daran, ob er
-           * damit rechnen musste — das steht in seinen eigenen Erfahrungen.
+           * No longer a blanket "frustration, -0.3, 0.3"; before that, every failure was the same
+           * feeling with the same numbers, twenty times among each other. Now the situation decides
+           * what becomes of it: if it was due to a service, it is annoying; if it was because of him
+           * in something important after a long work, it is shame; if nothing was to be done, it is
+           * disenchantment. And how strong, depends on whether he had to expect it – that is in his
+           * own experiences.
            */
-          void fuehleWerkzeug({
+          void feelTool({
             werkzeug: tc.name,
             eingabe: input,
             gelungen: false,
-            grund: fehlerGrund(err),
+            grund: errorReason(err),
             runde: i,
             autonom: opts.ohneZieleUndTagebuch === true,
           });
@@ -346,7 +328,7 @@ export async function runLukasTurn(opts: {
       }
       if (opts.onToolStep) {
         const resultText = String(message.content ?? "");
-        await opts.onToolStep(toolStep(tc.name, input, resultText, !istMisserfolg(resultText), Date.now() - started));
+        await opts.onToolStep(toolStep(tc.name, input, resultText, !isFailure(resultText), Date.now() - started));
       }
       return message;
     }, { signal: opts.signal });
@@ -357,17 +339,16 @@ export async function runLukasTurn(opts: {
     observe(result, toolMessages.map(message => String(message.content ?? "")));
     convo.push(...toolMessages);
     const answers = toolMessages.map(message => String(message.content ?? ""));
-    const failures = answers.map(text => istMisserfolg(text));
-    hinweise.push(...failedAttempts.record(result.toolCalls, failures, answers));
+    const failures = answers.map(text => isFailure(text));
+    hints.push(...failedAttempts.record(result.toolCalls, failures, answers));
     /*
-     * Adaptive Denktiefe: scheitert eine ganze Runde zweimal in Folge, denkt
-     * das naechste Modell gruendlicher nach, statt denselben Fehler billig zu
-     * wiederholen. Ein Erfolg setzt zurueck — die Regel kostet im Normalfall nichts.
+     * Adaptive depth of thought: if a whole lap fails twice in a row, the next model thinks more
+     * thoroughly instead of repeating the same mistake cheaply.
      */
-    const rundeGescheitert = failures.length > 0 && failures.every(Boolean) && !answers.every(skippedForCooldown);
-    fehlrunden = rundeGescheitert ? fehlrunden + 1 : 0;
-    for (const signal of kontextSignaleDerRunde({ runde: i, werkzeuge: result.toolCalls.map(call => call.name), fensterVoll, fehlrunden })) {
-      if (kontext.melde(signal, i)) logger.info({ runde: i, kontextStufe: kontext.einstellung.stufe, signal }, "Kontextfenster vergroessert");
+    const roundFailed = failures.length > 0 && failures.every(Boolean) && !answers.every(skippedForCooldown);
+    failedRounds = roundFailed ? failedRounds + 1 : 0;
+    for (const signal of roundContextSignals({ runde: i, werkzeuge: result.toolCalls.map(call => call.name), fensterVoll: windowFull, fehlrunden: failedRounds })) {
+      if (context.melde(signal, i)) logger.info({ runde: i, kontextStufe: context.einstellung.stufe, signal }, "Context window enlarged");
     }
     if (opts.tools === undefined && result.toolCalls.some(call => call.name === "mcp_find_tool")) {
       const ids = new Set(result.toolCalls.filter(call => call.name === "mcp_find_tool").map(call => call.id));
@@ -378,57 +359,47 @@ export async function runLukasTurn(opts: {
     }
 
     /*
-     * Bildschirmfotos aus dieser Runde als echte Bildnachricht nachreichen.
-     *
-     * Sie muessen NACH allen Werkzeugergebnissen kommen: zwischen einer
-     * Assistenten-Nachricht mit tool_calls und den zugehoerigen Ergebnissen
-     * darf nichts stehen, sonst weist die API den ganzen Aufruf zurueck.
-     *
-     * Und hasAttachments wird gesetzt, nicht nur einmal am Anfang gelesen: ab
-     * jetzt braucht dieser Zug ein Modell, das Bilder sehen kann. Ohne das
-     * schickt der Router die naechste Runde womoeglich an ein reines
-     * Textmodell — und dann ist das Bild bestenfalls verschwendet.
+     * You have to come AFTER all tool results: nothing can stand between an assistant message with
+     * tool_calls and the corresponding results, otherwise the API rejects the entire call. And
+     * hasAttachments is set, not just read at the beginning: from now on, this train needs a model
+     * that can see images. Without that, the router may send the next round to a text-only model —
+     * and then the image is wasted at best.
      */
-    const neueBilder = nimmBilder(conversationId);
-    if (neueBilder.length) entwerteAlteBilder(convo);
-    for (const bild of neueBilder) {
+    const newImages = takeImages(conversationId);
+    if (newImages.length) invalidateOldImages(convo);
+    for (const image of newImages) {
       hasAttachments = true;
-      convo.push(werkzeugbildNachricht(bild));
+      convo.push(toolImageMessage(image));
     }
 
-    convo.push(...new Map(hinweise.map(h => [h.content, h])).values());
+    convo.push(...new Map(hints.map(h => [h.content, h])).values());
   }
 
   opts.signal?.throwIfAborted();
   // Finishing on the last allowed round is still a normal completion.
-  const abbruch = finalAnswerReceived ? null : schleife.abbruchGrund();
-  if (abbruch) {
+  const abort = finalAnswerReceived ? null : loop.abbruchGrund();
+  if (abort) {
     workProgressStatus("interrupted");
     logger.warn(
-      { runden: schleife.rundenZahl, tokens: schleife.verbrauchteTokens, grund: abbruch },
-      "Zug wurde beendet, bevor Lukas fertig war",
+      { runden: loop.rundenZahl, tokens: loop.verbrauchteTokens, grund: abort },
+      "Train was finished before Lukas was finished",
     );
   }
 
   /*
-   * Leer heisst nicht "nichts zu sagen" — es heisst, dass er bis zuletzt
-   * gearbeitet hat.
-   *
-   * Genau das stand im Dashboard: "Macher hat nichts zurückgegeben." Der
-   * Mitarbeiter hatte seine Runden mit Werkzeugaufrufen verbracht, und in einer
-   * Werkzeugrunde entsteht kein Text. Im Chat kam deshalb nichts an, obwohl er
-   * die ganze Zeit etwas getan hat.
-   *
-   * Also eine letzte Runde OHNE Werkzeuge. Ohne Werkzeuge bleibt ihm nichts,
-   * als zu formulieren, was er herausgefunden hat.
+   * Empty doesn't mean "not to say" — it says he worked until the last time. That's what the
+   * dashboard said, "maker didn't return anything." The employee had spent his rounds calling tools,
+   * and a round of tools doesn't produce text. So nothing came to the chat, even though he's been
+   * doing something all the time, so one last round WITHOUT tools, without tools, he has nothing
+   * left but to formulate what he's found out.
    */
-  /* Warum die Abschlussrunde scheiterte — fuer die Ersatzantwort unten. */
-  let abschlussFehler: unknown = null;
+  /* Why the closing round failed — for the replacement answer below. */
+  let completionError: unknown = null;
 
   if (!draft) {
-    logger.info({ usedTools }, "Durchlauf ohne Text — Abschlussrunde ohne Werkzeuge");
+    logger.info({ usedTools }, "Run without text — Final round without tools");
     try {
-      const letzte = await callLukasModel({
+      const last = await callLukasModel({
         quelle: opts.quelle ?? "sonstige",
         signal: opts.signal,
         allowFallback: !fixedRoute,
@@ -438,100 +409,90 @@ export async function runLukasTurn(opts: {
           previousUserText: routingTask,
           hasAttachments,
           usedTools,
-          iteration: schleife.rundenZahl,
+          iteration: loop.rundenZahl,
         })),
-        messages: abschlussNachrichten(convo),
+        messages: completionMessages(convo),
       });
-      opts.onModelUsed?.(letzte.route.provider+":"+letzte.route.model);
-      observe(letzte, []);
-      if (letzte.ausgelasseneWerkzeugbilder) bildFehlt = true;
-      schleife.verbucht(letzte.usage);
-      const stopped = gestoppteAntwort(letzte);
+      opts.onModelUsed?.(last.route.provider+":"+last.route.model);
+      observe(last, []);
+      if (last.ausgelasseneWerkzeugbilder) imageMissing = true;
+      loop.verbucht(last.usage);
+      const stopped = stoppedAnswer(last);
       if (stopped) {
         workProgressStatus("interrupted");
-        return pruefeEndantwort(stopped, receipts);
+        return checkFinalAnswer(stopped, receipts);
       }
-      if (!letzte.toolCalls.length) draft = ohneScheinaufrufe(letzte.content || "");
+      if (!last.toolCalls.length) draft = withoutPseudoCalls(last.content || "");
     } catch (err) {
       opts.signal?.throwIfAborted();
       if (err instanceof Error && err.name === "AbortError") throw err;
-      logger.warn({ err }, "Abschlussrunde fehlgeschlagen");
+      logger.warn({ err }, "Final round failed");
       /*
-       * Und ins Fehlerprotokoll, nicht nur ins Log.
-       *
-       * Vorher landete das ausschliesslich in Railways Logansicht. Weder Betreiber
-       * noch Lukas konnten je sehen, dass eine Antwort ausgefallen ist —
-       * read_diagnostics zeigte nichts, die Selbstheilung sah nichts. Genau
-       * die Blindheit, gegen die das Protokoll angetreten ist.
+       * And then it went to the log, not just the log. Before that, it ended up in Railways Log View
+       * only. Neither Operator nor Lukas could ever see that a response had failed —
+       * read_diagnostics showed nothing, self-healing saw nothing. The very blindness that the
+       * Protocol has opposed.
        */
       recordDebugEvent("antwort:abschlussrunde", err);
-      abschlussFehler = err;
+      completionError = err;
     }
   }
 
   /*
-   * SCHWEIGEN IST KEINE ANTWORT.
-   *
-   * Hier stand `return ""`. Damit kam im Chat nichts an — kein Text, keine
-   * Fehlermeldung, nichts. Betreiber konnte nicht unterscheiden, ob Lukas noch
-   * arbeitet, abgestuerzt ist oder ihn einfach ignoriert. Das ist die
-   * schlimmste Antwort von allen, denn sie sieht aus wie Absicht.
-   *
-   * Und es passiert nicht selten: der Zug laeuft ins Rundenlimit oder ins
-   * Budget, die letzte Runde ohne Werkzeuge scheitert an einem Netzfehler —
-   * und beides fuehrte zur selben Stille.
-   *
-   * Jetzt entsteht stattdessen ein Satz aus dem, was wir sicher wissen: was er
-   * getan hat, warum er aufgehoert hat, woran es lag. Das ist keine schoene
-   * Antwort, aber eine ehrliche — und sie sagt Betreiber, ob er noch einmal fragen
-   * soll oder etwas kaputt ist.
+   * STILL IS NOT A RESPONSE. It said 'return'. Nothing came through the chat — no text, no error
+   * message, nothing. Operator couldn't tell if Lukas was still working, is cut off, or just
+   * ignored. This is the worst answer of all, because it looks like intention, and it's not
+   * uncommon: the train goes to the lap limit or budget, the last lap without tools fails because of
+   * a network failure — and both led to the same silence. Now instead, a sentence emerges from what
+   * we know for sure: what he did, why he stopped, why it was. This is not a nice answer, but an
+   * honest one — and it tells Operator whether to ask again or something is broken.
    */
   if (!draft) {
-    const werkzeuge = [...new Set(usedTools)];
-    const teile: string[] = [];
+    const toolsValue = [...new Set(usedTools)];
+    const parts: string[] = [];
 
-    if (werkzeuge.length > 0) {
-      teile.push(
-        `Ich habe in diesem Zug ${schleife.rundenZahl} Runde(n) gearbeitet und dabei ` +
-          `${werkzeuge.join(", ")} benutzt.`,
+    if (toolsValue.length > 0) {
+      parts.push(
+        localizedCopy.runLukasTurnWorkedMoveLapS(`${loop.rundenZahl}`) +
+          `${toolsValue.join(", ")} benutzt.`,
       );
     } else {
-      teile.push("Ich bin in diesem Zug zu keinem Werkzeugaufruf gekommen.");
+      parts.push(localizedCopy.runLukasTurnDidnTComeAnyTool);
     }
 
-    if (abbruch) {
-      teile.push(
-        `Dann war Schluss: ${abbruch}. Das heisst, ich war noch nicht fertig — ` +
-          `frag mich das Gleiche gern noch einmal, dann arbeite ich an der Stelle weiter.`,
+    if (abort) {
+      parts.push(
+        localizedCopy.runLukasTurnThenWasFinishedThatMeans(`${abort}`) +
+          localizedCopy.runLukasTurnAskMeSameAgainThen,
       );
     }
 
-    if (abschlussFehler) {
-      teile.push(
-        `Und die Antwort selbst ist mir dann auch noch misslungen: ` +
-          `${netzDiagnose(abschlussFehler)}`,
+    if (completionError) {
+      parts.push(
+        localizedCopy.runLukasTurnAnswerItselfFailedMeThen +
+          `${networkDiagnose(completionError)}`,
       );
-    } else if (!abbruch) {
-      teile.push(
-        "Zu einer Antwort in Worten bin ich nicht mehr gekommen — das ist ein Fehler " +
-          "von mir, nicht deine Schuld. Sag es mir noch einmal.",
+    } else if (!abort) {
+      parts.push(
+        localizedCopy.runLukasTurnHaveNotComeAnswerWords +
+          localizedCopy.runLukasTurnMeNotFaultTellMe,
       );
     }
 
-    const notfall = teile.join(" ");
+    const emergency = parts.join(" ");
     logger.warn(
-      { runden: schleife.rundenZahl, werkzeuge, abbruch },
-      "Zug ohne Text beendet — Ersatzantwort geschickt",
+      { runden: loop.rundenZahl, werkzeuge: toolsValue, abbruch: abort },
+      "Train without text finished – replacement response sent",
     );
-    recordDebugEvent("antwort:leer", new Error(`${abbruch ?? "kein Text"} nach ${schleife.rundenZahl} Runden`));
+    recordDebugEvent("antwort:leer", new Error(localizedCopy.runLukasTurnRounds(`${abort ?? localizedCopy.noText}`, `${loop.rundenZahl}`)));
     workProgressStatus("interrupted");
-    return notfall;
+    return emergency;
   }
 
   opts.signal?.throwIfAborted();
-  if (bildFehlt) return BILD_HINWEIS + "\n\n" + pruefeEndantwort(draft, receipts);
+  if (imageMissing) return IMAGE_HINT + "\n\n" + checkFinalAnswer(draft, receipts);
   if (fixedRoute) return draft;
   const rendered = await renderLukasVoice({ systemPrompt, conversation: convo, draft, signal: opts.signal });
-  return pruefeEndantwort(rendered, receipts, draft);
+  return checkFinalAnswer(rendered, receipts, draft);
   }));
 }

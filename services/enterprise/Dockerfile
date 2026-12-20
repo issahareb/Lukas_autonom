@@ -5,7 +5,7 @@ COPY artifacts ./artifacts
 COPY lib ./lib
 COPY scripts ./scripts
 COPY services/enterprise ./services/enterprise
-COPY docs/pr38-verification.md docs/prompting-optimierung.md ./docs/
+COPY docs/pr38-verification.md docs/prompt-optimization.md ./docs/
 RUN npm ci --include=dev --no-audit --no-fund
 RUN node services/enterprise/build.mjs
 ENV NODE_ENV=production

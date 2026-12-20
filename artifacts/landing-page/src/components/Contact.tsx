@@ -15,9 +15,8 @@ const budgets = [
 ];
 
 /**
- * Das Formular hat bewusst kein Backend: Beim Absenden wird eine vorbefuellte
- * E-Mail geoeffnet. Sobald ein Endpunkt existiert, ersetzt ein fetch() an
- * dieser Stelle den mailto-Aufruf.
+ * The form deliberately has no backend: when sending, a pre-filled email is opened. As soon as an
+ * endpoint exists, a fetch() replaces the mailto call at this point.
  */
 export function Contact() {
   const [sent, setSent] = useState(false);
@@ -28,12 +27,12 @@ export function Contact() {
     const name = String(data.get("name") ?? "");
     const budget = String(data.get("budget") ?? "");
     const message = String(data.get("message") ?? "");
-    const from = String(data.get("email") ?? "");
+    const sourceValue = String(data.get("email") ?? "");
 
     const subject = `Projektanfrage von ${name}`;
     const body = [
       `Name: ${name}`,
-      `E-Mail: ${from}`,
+      `E-Mail: ${sourceValue}`,
       `Budget: ${budget}`,
       "",
       message,

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { currentLocale, t as translate, useSprache } from "@/lib/i18n";
+import { currentLocale, t as translate, useSprache as useLanguage } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
-import { stimmung, energie } from "@/lib/worte";
+import { stimmung as moodValue, energie as energyValue } from "@/lib/words";
 import { useLocation } from "wouter";
 import { useGetLukasDashboard } from "@workspace/api-client-react";
 import { formatDistanceToNow } from "date-fns";
@@ -23,16 +23,16 @@ import {
   X,
 } from "lucide-react";
 import { motion, type Variants } from "framer-motion";
-import { Zahl, kurz } from "@/components/zahl";
-import { Verlaufslinie } from "@/components/verlaufslinie";
-import { useTelefonStand, useVerbrauchStand, useWebsiteStand } from "@/hooks/use-cockpit";
-import { useEinrichtung } from "@/components/einrichtungs-gate";
-import { offenGesamt, useWartet } from "@/hooks/use-wartet";
-import { morphQuelle } from "@/lib/uebergang";
+import { Zahl as NumberValue, kurz as short } from "@/components/number";
+import { Verlaufslinie as HistoryLine } from "@/components/history-line";
+import { useTelefonStand as usePhoneStand, useVerbrauchStand as useUsageStand, useWebsiteStand } from "@/hooks/use-cockpit";
+import { useEinrichtung as useSetup } from "@/components/setup-gate";
+import { offenGesamt as pendingTotal, useWartet as usePending } from "@/hooks/use-pending";
+import { morphQuelle as morphSource } from "@/lib/transition";
 import { LukasAvatar, type LukasMood } from "@/components/lukas-avatar";
-import { WartetAufDich } from "@/components/wartet-auf-dich";
-import { Notstopp } from "@/components/notstopp";
-import { useSprachsitzung } from "@/hooks/use-sprachsitzung";
+import { WartetAufDich as PendingOnYou } from "@/components/pending-actions";
+import { Notstopp as EmergencyStop } from "@/components/emergency-stop";
+import { useSprachsitzung as useVoiceSession } from "@/hooks/use-voice-session";
 import "./dashboard.css";
 import { queueChat, readHomeDraft, saveHomeDraft } from '@/lib/chat-draft';
 
@@ -78,212 +78,212 @@ function HomeCharacter({ mood }: { mood: LukasMood }) {
   return <LukasAvatar mood={mood} expression={mood === "idle" ? idleFaces[frame].expression : mood === "speaking" ? "neutral" : "curious"} />;
 }
 
-function gruss(name: string | null | undefined, jetzt = new Date()) {
-  const stunde = Number(jetzt.toLocaleString("de-DE", { hour: "numeric", hour12: false, timeZone: "Europe/Berlin" }));
-  const tageszeit = stunde < 5 ? translate("Gute Nacht") : stunde < 11 ? translate("Guten Morgen") : stunde < 18 ? translate("Guten Tag") : translate("Guten Abend");
-  const datum = jetzt.toLocaleDateString(currentLocale(), { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" });
-  const vorname = name?.trim().split(/\s+/)[0];
-  return `${tageszeit}${vorname ? `, ${vorname}` : ""} · ${datum}`;
+function gruss(name: string | null | undefined, now = new Date()) {
+  const hourValue = Number(now.toLocaleString("de-DE", { hour: "numeric", hour12: false, timeZone: "Europe/Berlin" }));
+  const timeOfDay = hourValue < 5 ? translate("Good night") : hourValue < 11 ? translate("Good morning") : hourValue < 18 ? translate("Good afternoon") : translate("Good evening");
+  const datum = now.toLocaleDateString(currentLocale(), { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Berlin" });
+  const firstName = name?.trim().split(/\s+/)[0];
+  return `${timeOfDay}${firstName ? `, ${firstName}` : ""} · ${datum}`;
 }
 
-/* Die Kacheln erscheinen nacheinander — einmal, beim Öffnen. */
+/* The tiles appear one after the other — once, when opened. */
 const raster: Variants = { zu: {}, auf: { transition: { staggerChildren: 0.055, delayChildren: 0.05 } } };
-const kachel: Variants = {
+const cocket: Variants = {
   zu: { opacity: 0, y: 16, scale: 0.985 },
   auf: { opacity: 1, y: 0, scale: 1, transition: { type: "spring", stiffness: 260, damping: 26 } },
 };
 
 export default function Dashboard() {
-  const { t, locale } = useSprache();
+  const { t, locale } = useLanguage();
   const [, navigate] = useLocation();
   const [text, setText] = useState(readHomeDraft);
   useEffect(() => saveHomeDraft(text), [text]);
-  const eingabe = useRef<HTMLTextAreaElement>(null);
-  const sprache = useSprachsitzung();
+  const input = useRef<HTMLTextAreaElement>(null);
+  const language = useVoiceSession();
   const { data, isError, refetch } = useGetLukasDashboard();
-  const telefon = useTelefonStand();
+  const phone = usePhoneStand();
   const website = useWebsiteStand();
-  const einrichtung = useEinrichtung();
-  const verbrauch = useVerbrauchStand();
-  const wartet = useWartet();
-  const offen = offenGesamt(wartet);
-  const tippt = text.trim().length > 0;
-  const mood: LukasMood = sprache.status === "spricht" ? "speaking" : sprache.aktiv ? "listening" : sprache.status === "verbindet" ? "thinking" : "idle";
+  const setup = useSetup();
+  const usage = useUsageStand();
+  const pending = usePending();
+  const pendingValue = pendingTotal(pending);
+  const tip = text.trim().length > 0;
+  const mood: LukasMood = language.status === "spricht" ? "speaking" : language.aktiv ? "listening" : language.status === "verbindet" ? "thinking" : "idle";
   useEffect(() => {
-    const el = eingabe.current;
+    const el = input.current;
     if (el) {
       el.style.height = "auto";
       el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
     }
   }, [text]);
-  function absenden() {
-    const frage = text.trim();
-    if (!frage) return;
-    queueChat(frage, 'send');
+  function send() {
+    const question = text.trim();
+    if (!question) return;
+    queueChat(question, 'send');
     setText("");
     navigate("/chat");
   }
-  /* Die angeklickte Kachel gibt ihr Symbol an den Kopf der Zielseite weiter. */
-  const oeffne = (pfad: string) => (e: React.MouseEvent<HTMLElement>) => {
-    morphQuelle(e.currentTarget.closest(".kachel")?.querySelector(".kachel-symbol") ?? null);
-    navigate(pfad);
+  /* The clicked tile passes its icon to the head of the target page. */
+  const opening = (path: string) => (e: React.MouseEvent<HTMLElement>) => {
+    morphSource(e.currentTarget.closest(".kachel")?.querySelector(".kachel-symbol") ?? null);
+    navigate(path);
   };
   const status = data?.status,
-    tagebuch = data?.recentDiary?.[0],
-    erinnerung = data?.recentMemories?.[0];
-  const letzteZeile = sprache.zeilen[sprache.zeilen.length - 1];
-  const seit = (value: Date | string | null | undefined) => {
+    diary = data?.recentDiary?.[0],
+    reminder = data?.recentMemories?.[0];
+  const lastLine = language.zeilen[language.zeilen.length - 1];
+  const since = (value: Date | string | null | undefined) => {
     if (!value) return undefined;
     const d = new Date(value);
     return Number.isNaN(d.getTime())
       ? undefined
       : formatDistanceToNow(d, { addSuffix: true, locale: locale === "de-DE" ? de : enUS });
   };
-  const sprachText =
-    sprache.status === "spricht"
-      ? t("Lukas spricht")
-      : sprache.status === "hoert"
-        ? t("Ich höre dir zu")
-        : sprache.status === "verbindet"
-          ? t("Verbindung wird aufgebaut")
-          : t("Dein direkter Draht zu Lukas");
-  const ziele = data?.activeGoals?.slice(0, 3) ?? [];
-  const nichtVerfuegbar = isError && !data;
-  const zuletztAktiv = seit(status?.lastActive);
+  const voiceText =
+    language.status === "spricht"
+      ? t("Lukas is speaking")
+      : language.status === "hoert"
+        ? t("I’m listening")
+        : language.status === "verbindet"
+          ? t("Connecting")
+          : t("Talk to Lukas");
+  const goals = data?.activeGoals?.slice(0, 3) ?? [];
+  const notAvailable = isError && !data;
+  const latestActive = since(status?.lastActive);
 
   return (
     <div className="home-page cockpit">
-      <section className={"cockpit-kopf home-conversation " + (sprache.aktiv ? "is-active" : "")} aria-label={t("Mit Lukas sprechen oder schreiben")}>
-        <div className="home-character" data-lukas-landeplatz="" role="img" aria-label={mood === "speaking" ? t("Lukas spricht") : mood === "listening" ? t("Lukas hört zu") : mood === "thinking" ? t("Lukas verbindet") : t("Lukas wartet")}><HomeCharacter mood={mood} /></div>
+      <section className={"cockpit-kopf home-conversation " + (language.aktiv ? "is-active" : "")} aria-label={t("Talk or write to Lukas")}>
+        <div className="home-character" data-lukas-landeplatz="" role="img" aria-label={mood === "speaking" ? t("Lukas is speaking") : mood === "listening" ? t("Lukas is listening") : mood === "thinking" ? t("Lukas is connecting") : t("Lukas is waiting")}><HomeCharacter mood={mood} /></div>
         <div className="cockpit-kopf-text">
-          <p className="cockpit-gruss">{gruss(einrichtung.stand?.profil?.name)}</p>
-          <h1>{sprache.aktiv ? t("Ich bin ganz Ohr.") : <>{t("Was bewegen wir heute")}<span>?</span></>}</h1>
-          <p className="home-voice-state" aria-live="polite">{sprachText}{zuletztAktiv && !sprache.aktiv ? t(" · zuletzt aktiv {v1}", { v1: zuletztAktiv }) : ""}</p>
+          <p className="cockpit-gruss">{gruss(setup.stand?.profil?.name)}</p>
+          <h1>{language.aktiv ? t("I’m all ears.") : <>{t("What shall we work on today")}<span>?</span></>}</h1>
+          <p className="home-voice-state" aria-live="polite">{voiceText}{latestActive && !language.aktiv ? t(" · last active {v1}", { v1: latestActive }) : ""}</p>
         </div>
         <div className="home-composer">
           <textarea
-            ref={eingabe}
+            ref={input}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
-                absenden();
+                send();
               }
             }}
             rows={1}
-            placeholder={sprache.aktiv ? t("Oder schreib mir …") : t("Was hast du vor?")}
-            aria-label={t("Frage an Lukas")}
+            placeholder={language.aktiv ? t("Or write to me …") : t("What’s on your mind?")}
+            aria-label={t("Question for Lukas")}
           />
           <div className="home-composer-actions">
-            <button type="button" className="home-attach" onClick={() => { queueChat(text, 'draft'); navigate('/chat'); }} aria-label={t("Datei anhängen (im Chat)")}>
+            <button type="button" className="home-attach" onClick={() => { queueChat(text, 'draft'); navigate('/chat'); }} aria-label={t("Attach file in chat")}>
               <Paperclip size={19} aria-hidden="true" />
             </button>
-            {tippt && !sprache.aktiv && sprache.status !== "verbindet" ? (
-              <button type="button" className="home-send" onClick={absenden} aria-label={t("Senden")}><ArrowUp size={21} aria-hidden="true" /></button>
+            {tip && !language.aktiv && language.status !== "verbindet" ? (
+              <button type="button" className="home-send" onClick={send} aria-label={t("Send")}><ArrowUp size={21} aria-hidden="true" /></button>
             ) : (
               <button
                 type="button"
-                className={"home-speak " + (sprache.aktiv ? "is-active" : "")}
-                onClick={sprache.aktiv || sprache.status === "verbindet" ? sprache.beenden : sprache.starten}
-                aria-label={sprache.status === "verbindet" ? t("Verbindungsaufbau abbrechen") : sprache.aktiv ? t("Gespräch beenden") : t("Mit Lukas sprechen")}
+                className={"home-speak " + (language.aktiv ? "is-active" : "")}
+                onClick={language.aktiv || language.status === "verbindet" ? language.beenden : language.starten}
+                aria-label={language.status === "verbindet" ? t("Cancel connection") : language.aktiv ? t("End conversation") : t("Talk to Lukas #2")}
               >
-                {sprache.aktiv ? <X size={18} aria-hidden="true" /> : <AudioLines size={18} aria-hidden="true" />}
+                {language.aktiv ? <X size={18} aria-hidden="true" /> : <AudioLines size={18} aria-hidden="true" />}
               </button>
             )}
           </div>
         </div>
-        {sprache.aktiv && letzteZeile && (
+        {language.aktiv && lastLine && (
           <p className="home-transcript">
-            <span>{letzteZeile.role === "user" ? t("Du") : "Lukas"}</span>
-            {letzteZeile.text}
+            <span>{lastLine.role === "user" ? t("You") : "Lukas"}</span>
+            {lastLine.text}
           </p>
         )}
-        {sprache.fehler && <p className="home-voice-error" role="alert">{sprache.fehler}</p>}
+        {language.fehler && <p className="home-voice-error" role="alert">{language.fehler}</p>}
       </section>
 
       {isError && (
         <div className="home-fetch-error" role="alert">
-          <span>{t("Der aktuelle Stand ist gerade nicht erreichbar.")}</span>
-          <button type="button" onClick={() => refetch()}>{t("Erneut laden")}</button>
+          <span>{t("Current status is unavailable.")}</span>
+          <button type="button" onClick={() => refetch()}>{t("Reload")}</button>
         </div>
       )}
 
       <motion.div className="cockpit-raster home-shortcuts" variants={raster} initial="zu" animate="auf">
-        <motion.section variants={kachel} className="kachel kachel--wartet" data-leer={offen === 0 || undefined} aria-labelledby="k-wartet">
+        <motion.section variants={cocket} className="kachel kachel--wartet" data-leer={pendingValue === 0 || undefined} aria-labelledby="k-wartet">
           <header className="kachel-kopf">
             <span className="kachel-symbol"><Inbox size={18} aria-hidden="true" /></span>
-            <h2 id="k-wartet">{offen > 0 ? t("Wartet auf dich") : t("Posteingang")}</h2>
-            {offen > 0 && <span className="kachel-zaehler"><Zahl wert={offen} /></span>}
-            <button type="button" className="kachel-mehr" onClick={oeffne("/approvals")} aria-label={t("Posteingang öffnen")}><ArrowUpRight size={17} /></button>
+            <h2 id="k-wartet">{pendingValue > 0 ? t("Waiting for you") : t("Inbox")}</h2>
+            {pendingValue > 0 && <span className="kachel-zaehler"><NumberValue wert={pendingValue} /></span>}
+            <button type="button" className="kachel-mehr" onClick={opening("/approvals")} aria-label={t("Open inbox")}><ArrowUpRight size={17} /></button>
           </header>
-          <Notstopp />
-          <div className="home-pending"><WartetAufDich kompakt /></div>
-          {offen === 0 && <p className="kachel-ruhe">{t("Alles erledigt. Lukas braucht gerade nichts von dir.")}</p>}
+          <EmergencyStop />
+          <div className="home-pending"><PendingOnYou kompakt /></div>
+          {pendingValue === 0 && <p className="kachel-ruhe">{t("All done. Lukas needs nothing from you right now.")}</p>}
         </motion.section>
 
-        <motion.button variants={kachel} type="button" className="kachel kachel--fokus home-focus" onClick={oeffne("/goals")}>
+        <motion.button variants={cocket} type="button" className="kachel kachel--fokus home-focus" onClick={opening("/goals")}>
           <span className="kachel-kopf">
             <span className="kachel-symbol"><Target size={18} aria-hidden="true" /></span>
-            <span className="kachel-titel">{t("Aktueller Fokus")}</span>
+            <span className="kachel-titel">{t("Current focus")}</span>
             <ArrowUpRight size={18} aria-hidden="true" className="kachel-pfeil" />
           </span>
-          <h3>{status?.obsession || (status ? t("Raum für neue Ideen") : nichtVerfuegbar ? t("Stand nicht verfügbar") : t("Wird geladen …"))}</h3>
+          <h3>{status?.obsession || (status ? t("Room for new ideas") : notAvailable ? t("Status unavailable") : t("Loading … #2"))}</h3>
           <span className="home-mood">
             <span className="home-mood-dot" aria-hidden="true" />
-            <span>{status?.mood ? stimmung(status.mood, t) : (nichtVerfuegbar ? t("Nicht verfügbar") : t("Stimmung lädt …"))}</span>
-            {status && <small>{t("Energie:")} {energie(status.energy, t)}</small>}
+            <span>{status?.mood ? moodValue(status.mood, t) : (notAvailable ? t("Unavailable") : t("Loading mood …"))}</span>
+            {status && <small>{t("Energy")} {energyValue(status.energy, t)}</small>}
           </span>
         </motion.button>
 
-        <motion.button variants={kachel} type="button" className="kachel kachel--zahl" onClick={oeffne("/telefonanfragen")}>
+        <motion.button variants={cocket} type="button" className="kachel kachel--zahl" onClick={opening("/telefonanfragen")}>
           <span className="kachel-kopf">
             <span className="kachel-symbol"><Phone size={18} aria-hidden="true" /></span>
-            <span className="kachel-titel">{t("Telefon")}</span>
+            <span className="kachel-titel">{t("Phone")}</span>
             <ArrowUpRight size={17} aria-hidden="true" className="kachel-pfeil" />
           </span>
-          <span className="kachel-wert">{telefon ? <Zahl wert={telefon.neu} /> : "–"}</span>
-          <span className="kachel-text">{telefon ? (telefon.neu === 1 ? t("neue Anfrage") : t("neue Anfragen")) : t("Telefon nicht erreichbar")}{telefon && telefon.rueckrufe > 0 ? telefon.rueckrufe === 1 ? t(" · 1 Rückruf geplant") : t(" · {count} Rückrufe geplant", { count: telefon.rueckrufe }) : ""}</span>
-          {telefon?.letzte?.zusammenfassung && <span className="kachel-zitat">„{telefon.letzte.zusammenfassung}“</span>}
+          <span className="kachel-wert">{phone ? <NumberValue wert={phone.neu} /> : "–"}</span>
+          <span className="kachel-text">{phone ? (phone.neu === 1 ? t("new inquiry") : t("new inquiries")) : t("Phone unavailable")}{phone && phone.rueckrufe > 0 ? phone.rueckrufe === 1 ? t(" · 1 callback scheduled") : t(" · {count} callbacks scheduled", { count: phone.rueckrufe }) : ""}</span>
+          {phone?.letzte?.zusammenfassung && <span className="kachel-zitat">„{phone.letzte.zusammenfassung}“</span>}
         </motion.button>
 
-        <motion.button variants={kachel} type="button" className="kachel kachel--zahl" onClick={oeffne("/kennzahlen")}>
+        <motion.button variants={cocket} type="button" className="kachel kachel--zahl" onClick={opening("/kennzahlen")}>
           <span className="kachel-kopf">
             <span className="kachel-symbol"><Globe size={18} aria-hidden="true" /></span>
             <span className="kachel-titel">{website?.domain ?? "Website"}</span>
             {website && website.aktiv > 0 && <span className="kachel-live"><i aria-hidden="true" />live</span>}
             <ArrowUpRight size={17} aria-hidden="true" className="kachel-pfeil" />
           </span>
-          <span className="kachel-wert">{website ? <Zahl wert={website.aktiv} /> : "–"}</span>
-          <span className="kachel-text">{website ? t("gerade auf der Seite · {v1} Besuche in 7 Tagen", { v1: website.besuche.toLocaleString(locale) }) : t("Noch keine Website verbunden")}</span>
+          <span className="kachel-wert">{website ? <NumberValue wert={website.aktiv} /> : "–"}</span>
+          <span className="kachel-text">{website ? t("on the site now · {v1} visits in 7 days", { v1: website.besuche.toLocaleString(locale) }) : t("No website connected yet")}</span>
         </motion.button>
 
-        <motion.button variants={kachel} type="button" className="kachel kachel--zahl" onClick={oeffne("/kennzahlen")}>
+        <motion.button variants={cocket} type="button" className="kachel kachel--zahl" onClick={opening("/kennzahlen")}>
           <span className="kachel-kopf">
             <span className="kachel-symbol"><Coins size={18} aria-hidden="true" /></span>
-            <span className="kachel-titel">{t("Verbrauch heute")}</span>
+            <span className="kachel-titel">{t("Usage today")}</span>
             <ArrowUpRight size={17} aria-hidden="true" className="kachel-pfeil" />
           </span>
-          <span className="kachel-wert">{verbrauch ? <Zahl wert={verbrauch.heute} format={kurz} /> : "–"}</span>
-          <span className="kachel-text">{verbrauch ? t("Tokens · {v1} Modellaufrufe", { v1: verbrauch.aufrufeHeute.toLocaleString(locale) }) : t("Verbrauch nicht erreichbar")}</span>
-          {verbrauch && <Verlaufslinie werte={verbrauch.verlauf} className="kachel-linie" label={t("Tokens der letzten 14 Tage")} />}
+          <span className="kachel-wert">{usage ? <NumberValue wert={usage.heute} format={short} /> : "–"}</span>
+          <span className="kachel-text">{usage ? t("tokens · {v1} model calls", { v1: usage.aufrufeHeute.toLocaleString(locale) }) : t("Usage unavailable")}</span>
+          {usage && <HistoryLine werte={usage.verlauf} className="kachel-linie" label={t("Tokens in the last 14 days")} />}
         </motion.button>
 
-        <motion.section variants={kachel} className="kachel kachel--ziele" aria-labelledby="k-ziele">
+        <motion.section variants={cocket} className="kachel kachel--ziele" aria-labelledby="k-ziele">
           <header className="kachel-kopf">
             <span className="kachel-symbol"><Target size={18} aria-hidden="true" /></span>
-            <h2 id="k-ziele">{t("Woran Lukas arbeitet")}</h2>
-            <button type="button" className="kachel-mehr" onClick={oeffne("/goals")} aria-label={t("Alle Ziele")}><ArrowUpRight size={17} /></button>
+            <h2 id="k-ziele">{t("What Lukas is working on")}</h2>
+            <button type="button" className="kachel-mehr" onClick={opening("/goals")} aria-label={t("All goals")}><ArrowUpRight size={17} /></button>
           </header>
-          {ziele.length > 0 ? (
+          {goals.length > 0 ? (
             <ol className="home-goal-list">
-              {ziele.map((ziel, index) => (
-                <li key={ziel.id}>
-                  <button type="button" className="home-goal" onClick={oeffne("/goals")}>
+              {goals.map((goal, index) => (
+                <li key={goal.id}>
+                  <button type="button" className="home-goal" onClick={opening("/goals")}>
                     <span className="home-goal-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
                     <span className="home-goal-copy">
-                      <span>{ziel.title}</span>
-                      <small>{ziel.progress || ziel.description}</small>
+                      <span>{goal.title}</span>
+                      <small>{goal.progress || goal.description}</small>
                     </span>
                   </button>
                 </li>
@@ -291,36 +291,36 @@ export default function Dashboard() {
             </ol>
           ) : (
             <p className="home-empty">
-              {data ? t("Noch keine aktiven Ziele. Gib Lukas eine Richtung.") : nichtVerfuegbar ? t("Deine Ziele sind gerade nicht erreichbar.") : t("Deine Ziele werden geladen …")}
+              {data ? t("No active goals yet. Give Lukas a direction.") : notAvailable ? t("Your goals are currently unavailable.") : t("Loading your goals …")}
             </p>
           )}
-          <button type="button" className="kachel-fuss" onClick={oeffne("/goals")}>
-            {status ? status.activeGoalsCount + t(" aktive Ziele") : nichtVerfuegbar ? t("Ziele nicht verfügbar") : t("Ziele laden …")}
+          <button type="button" className="kachel-fuss" onClick={opening("/goals")}>
+            {status ? status.activeGoalsCount + t(" active goals") : notAvailable ? t("Goals unavailable") : t("Loading goals …")}
           </button>
         </motion.section>
 
-        <motion.section variants={kachel} className="kachel kachel--wissen" aria-labelledby="k-wissen">
+        <motion.section variants={cocket} className="kachel kachel--wissen" aria-labelledby="k-wissen">
           <header className="kachel-kopf">
             <span className="kachel-symbol"><Network size={18} aria-hidden="true" /></span>
-            <h2 id="k-wissen">{t("Zuletzt festgehalten")}</h2>
-            <button type="button" className="kachel-mehr" onClick={oeffne("/gehirn")} aria-label={t("Gehirn öffnen")}><ArrowUpRight size={17} /></button>
+            <h2 id="k-wissen">{t("Recently recorded")}</h2>
+            <button type="button" className="kachel-mehr" onClick={opening("/gehirn")} aria-label={t("Open brain")}><ArrowUpRight size={17} /></button>
           </header>
-          <button type="button" className="kachel-eintrag" onClick={oeffne("/diary")}>
+          <button type="button" className="kachel-eintrag" onClick={opening("/diary")}>
             <BookOpen size={17} aria-hidden="true" />
             <span>
-              <small>{t("Tagebuch")}{tagebuch?.createdAt && seit(tagebuch.createdAt) ? " · " + seit(tagebuch.createdAt) : ""}</small>
-              <span>{tagebuch?.content || (data ? t("Noch kein Eintrag") : nichtVerfuegbar ? t("Nicht verfügbar") : t("Tagebuch lädt …"))}</span>
+              <small>{t("Journal")}{diary?.createdAt && since(diary.createdAt) ? " · " + since(diary.createdAt) : ""}</small>
+              <span>{diary?.content || (data ? t("No entries yet") : notAvailable ? t("Unavailable") : t("Loading journal …"))}</span>
             </span>
           </button>
-          <button type="button" className="kachel-eintrag" onClick={oeffne("/memory")}>
+          <button type="button" className="kachel-eintrag" onClick={opening("/memory")}>
             <Brain size={17} aria-hidden="true" />
             <span>
-              <small>{t("Erinnerung")}</small>
-              <span>{erinnerung?.content || (data ? t("Noch nichts festgehalten") : nichtVerfuegbar ? t("Nicht verfügbar") : t("Erinnerungen laden …"))}</span>
+              <small>{t("Memory #2")}</small>
+              <span>{reminder?.content || (data ? t("Nothing recorded yet") : notAvailable ? t("Unavailable") : t("Loading memories …"))}</span>
             </span>
           </button>
-          <button type="button" className="kachel-fuss" onClick={oeffne("/memory")}>
-            {status ? status.memoriesCount + t(" Erinnerungen") : nichtVerfuegbar ? t("Gedächtnis nicht verfügbar") : t("Gedächtnis lädt …")}
+          <button type="button" className="kachel-fuss" onClick={opening("/memory")}>
+            {status ? status.memoriesCount + t(" memories") : notAvailable ? t("Memory unavailable") : t("Loading memory …")}
           </button>
           {status?.note && <p className="home-status-note">{status.note}</p>}
         </motion.section>

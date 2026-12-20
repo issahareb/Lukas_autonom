@@ -1,41 +1,36 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libWebsitesMessages as localizedCopy } from "../locales/de";
 /*
- * Welche Websites Lukas auswertet — Konfiguration, nicht Code.
- *
- * LUKAS_WEBSITES: eigene Seiten, die Ereignisse an /api/public/website-events
- * schicken. Kommagetrennt "domain:NAME_DER_TOKEN_VARIABLE", etwa
- *   LUKAS_WEBSITES="beispiel.de:BEISPIEL_ACTIVITY_TOKEN,blog.beispiel.de:BLOG_TOKEN"
- * Die Variable nennt nur, WO der Schreibtoken liegt; der Token selbst steht in
- * der genannten Variablen. So bleibt die Liste lesbar, ohne Geheimnisse.
- *
- * LUKAS_WEBSITES_EXTERN: Seiten mit eigener Auswertung, die Lukas nur liest.
- * Kommagetrennt "domain|https://…/overview|NAME_DER_TOKEN_VARIABLE". Die
- * Quelle muss das Format von externAnalyticsSchema liefern und den Token im
- * Kopf x-analytics-token annehmen; abgerufen wird mit ?days=7|30|90|180.
- *
- * Ohne beide Variablen gibt es keine Website-Auswertung, und das Werkzeug
- * lese_website_kennzahlen nennt das ehrlich.
+ * What websites Lukas evaluates — configuration, not code. LUKAS_WEBSITES: own pages that send
+ * events to /api/public/website-events. Comage separated "domain:NAME_DER_TOKEN_VARIABLE", such as
+ * LUKAS_WEBSITES="example.de:BEISPIEL_ACTIVITY_TOKEN,blog.example:de:BLOG_TOKEN" The variable only
+ * indicates where the writing token is located; the token itself is in the variable mentioned. This
+ * leaves the list readable, without secrets. LUKAS_WEBSITES_EXTERN: pages with own evaluation, which
+ * Lukas only reads. Comage separated "domain|https://.../overview|NAME_DER_TOKEN_VARIABLE". The
+ * source must provide the format of externAnalyticsSchema and accept the token in the
+ * x-analytics-token header; retrieved with ?days=7|30|90|180. Without both variables, there is no
+ * website evaluation, and the read_website_Kids tool calls this honest.
  */
 import { z } from "zod";
 
 const DOMAIN = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/;
 const VARNAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 
-export type EigeneWebsite = { domain: string; tokenVar: string };
-export type ExterneWebsite = { domain: string; url: string; tokenVar: string };
+type OwnWebsite = { domain: string; tokenVar: string };
+type ExternalWebsite = { domain: string; url: string; tokenVar: string };
 
-export function eigeneWebsites(): EigeneWebsite[] {
-  return (process.env.LUKAS_WEBSITES ?? "").split(",").map((s) => s.trim()).filter(Boolean).flatMap((eintrag) => {
-    const [domain, tokenVar] = eintrag.split(":").map((t) => t.trim());
+function ownWebsites(): OwnWebsite[] {
+  return (process.env.LUKAS_WEBSITES ?? "").split(",").map((s) => s.trim()).filter(Boolean).flatMap((entry) => {
+    const [domain, tokenVar] = entry.split(":").map((t) => t.trim());
     return domain && DOMAIN.test(domain.toLowerCase()) && tokenVar && VARNAME.test(tokenVar)
       ? [{ domain: domain.toLowerCase(), tokenVar }] : [];
   });
 }
 
-export function externeWebsites(): ExterneWebsite[] {
-  return (process.env.LUKAS_WEBSITES_EXTERN ?? "").split(",").map((s) => s.trim()).filter(Boolean).flatMap((eintrag) => {
-    const [domain, url, tokenVar] = eintrag.split("|").map((t) => t.trim());
+function externalWebsites(): ExternalWebsite[] {
+  return (process.env.LUKAS_WEBSITES_EXTERN ?? "").split(",").map((s) => s.trim()).filter(Boolean).flatMap((entry) => {
+    const [domain, url, tokenVar] = entry.split("|").map((t) => t.trim());
     let ok = false;
     try { ok = new URL(url).protocol === "https:"; } catch { ok = false; }
     return domain && DOMAIN.test(domain.toLowerCase()) && ok && tokenVar && VARNAME.test(tokenVar)
@@ -43,20 +38,20 @@ export function externeWebsites(): ExterneWebsite[] {
   });
 }
 
-export function websiteListe(): Array<{ domain: string; art: "eigen" | "extern" }> {
+function websiteList(): Array<{ domain: string; art: "eigen" | "extern" }> {
   return [
-    ...eigeneWebsites().map((w) => ({ domain: w.domain, art: "eigen" as const })),
-    ...externeWebsites().map((w) => ({ domain: w.domain, art: "extern" as const })),
+    ...ownWebsites().map((w) => ({ domain: w.domain, art: "eigen" as const })),
+    ...externalWebsites().map((w) => ({ domain: w.domain, art: "extern" as const })),
   ];
 }
 
-export function schreibTokenFuer(domain: string): string | undefined {
-  const w = eigeneWebsites().find((e) => e.domain === domain);
+function writeTokenFor(domain: string): string | undefined {
+  const w = ownWebsites().find((e) => e.domain === domain);
   return w ? process.env[w.tokenVar] : undefined;
 }
 
 const number = z.number().finite().nonnegative();
-// Alle anderen Felder der Quelle werden verworfen: hier gehen nur Summen durch.
+// All other fields of the source are discarded: here only sums go through.
 export const externAnalyticsSchema = z.object({
   rangeDays: z.number().int().min(1).max(180),
   summary: z.object({ pageviews: number, sessions: number, avgScrollDepth: number, avgActiveSecondsPerSession: number }),
@@ -65,15 +60,15 @@ export const externAnalyticsSchema = z.object({
   funnel: z.object({ formStartSessions: number, formSubmitSessions: number, bookings: number }),
 });
 
-/** Gemeinsam fuer Dashboard und Werkzeug; der Token bleibt auf dem Server. */
-export async function leseExterneAnalytics(domain: string, days: number) {
-  const quelle = externeWebsites().find((w) => w.domain === domain);
-  if (!quelle) throw new Error(`Für ${domain} ist keine externe Auswertung eingerichtet.`);
-  if (![7, 30, 90, 180].includes(days)) throw new Error("Externe Auswertungen unterstützen 7, 30, 90 oder 180 Tage.");
-  const token = process.env[quelle.tokenVar];
-  if (!token) throw new Error(`Die Auswertung für ${domain} ist noch nicht verbunden (Token fehlt).`);
+/** Common for dashboard and tool; the token remains on the server. */
+async function readExternalAnalytics(domain: string, days: number) {
+  const source = externalWebsites().find((w) => w.domain === domain);
+  if (!source) throw new Error(localizedCopy.readExternalAnalyticsNoExternalEvaluationSetUp(`${domain}`));
+  if (![7, 30, 90, 180].includes(days)) throw new Error(localizedCopy.readExternalAnalyticsExternalEvaluationsSupportDays);
+  const token = process.env[source.tokenVar];
+  if (!token) throw new Error(localizedCopy.readExternalAnalyticsEvaluationNotYetConnectedToken(`${domain}`));
   try {
-    const url = new URL(quelle.url);
+    const url = new URL(source.url);
     url.searchParams.set("days", String(days));
     const response = await fetch(url, {
       headers: { "x-analytics-token": token }, redirect: "error", signal: AbortSignal.timeout(8000),
@@ -83,6 +78,15 @@ export async function leseExterneAnalytics(domain: string, days: number) {
     if (data.rangeDays !== days) throw new Error("Unexpected analytics range");
     return { ...data, fetchedAt: new Date().toISOString() };
   } catch {
-    throw new Error(`Die Messwerte für ${domain} konnten nicht geladen werden. Bitte erneut versuchen.`);
+    throw new Error(localizedCopy.readExternalAnalyticsReadingsCouldNotLoaded(`${domain}`));
   }
 }
+
+// Preserve the existing module API for consumers.
+export type { OwnWebsite as EigeneWebsite };
+export type { ExternalWebsite as ExterneWebsite };
+export { ownWebsites as eigeneWebsites };
+export { externalWebsites as externeWebsites };
+export { websiteList as websiteListe };
+export { writeTokenFor as schreibTokenFuer };
+export { readExternalAnalytics as leseExterneAnalytics };

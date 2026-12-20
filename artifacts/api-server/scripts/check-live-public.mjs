@@ -39,7 +39,7 @@ process.env.LUKAS_WIDGET_HOSTS = "portfolio.example";
 try {
   await build({ entryPoints: ["src/routes/public.ts"], bundle: true, format: "esm", platform: "node", outfile: output,
     plugins: [{ name: "public-live-fixtures", setup(b) {
-      b.onResolve({ filter: /.*/ }, args => args.importer.endsWith("public.ts") ? { path: fixture } : undefined);
+      b.onResolve({ filter: /.*/ }, args => !args.path.endsWith("/locales/de") && args.importer.endsWith("public.ts") ? { path: fixture } : undefined);
     }}],
   });
   await import(pathToFileURL(output).href);

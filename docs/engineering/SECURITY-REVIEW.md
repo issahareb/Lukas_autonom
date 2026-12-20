@@ -21,7 +21,7 @@ The highest-impact failures are sending an unwanted message, acting as the
 wrong user, exposing a secret, contacting a destination without authority,
 spending beyond an approved ceiling, or repeating an irreversible effect
 after a crash. Keep live writes and real credentials out of verification.
-See the [trust boundaries](../SICHERHEITSMODELL.md) and
+See the [trust boundaries](../SECURITY-MODEL.md) and
 [private reporting policy](../../SECURITY.md).
 
 ## OWASP Top 10 for LLM Applications · 2025 edition
@@ -67,10 +67,10 @@ Use an isolated PostgreSQL server with a disposable administration URL in
 `ADMIN_DATABASE_URL` for the next group. Each check creates test databases.
 
 ```sh
-node lib/db/check-migrationen.mjs
+node lib/db/check-migrations.mjs
 node artifacts/api-server/scripts/check-source-marks.mjs
 node artifacts/api-server/scripts/check-team-budget.mjs
-node artifacts/api-server/scripts/check-skill-lernen-sql.mjs
+node artifacts/api-server/scripts/check-skill-learning-sql.mjs
 ```
 
 The local regression includes eight simultaneous attempts to confirm one

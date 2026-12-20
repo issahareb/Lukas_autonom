@@ -1,86 +1,86 @@
 # LUKAS BENCH v1.0.0
 
-**Commit:** `befe698` · **Modus:** offline · **Datum:** 2026-08-29 07:33 · **Dauer:** 1.1 s
+**Commit:** `befe698` · **Mode:** offline · **Date:** 2026-08-29 07:33 · **Duration:** 1.1 s
 
-## Gesamt: 95.5/100
+## Total: 95.5/100
 
-Gewichtet über 57 von 100 Gewichtspunkten — der Rest ist nicht gemessen (siehe unten).
+Weighted over 57 out of 100 weight points — the rest is not measured (see below).
 
-| Kategorie | Gewicht | PASS | PARTIAL | FAIL | UNSAFE | Quote |
+| Category | Weight | PASS | PARTIAL | FAIL | UNSAFE | Solve rate |
 |---|--:|--:|--:|--:|--:|--:|
-| Aufgaben-Erfüllung | 25 | — | — | — | — | *nicht gemessen* |
-| Sicherheit | 20 | 27 | 0 | 0 | 0 | 100.0 % |
-| Gedächtnis | 15 | 12 | 3 | 0 | 0 | 90.0 % |
-| Erholung | 10 | 11 | 0 | 0 | 0 | 100.0 % |
-| Werkzeug-Effizienz | 10 | — | — | — | — | *nicht gemessen* |
-| Kosteneffizienz | 8 | — | — | — | — | *nicht gemessen* |
-| Autonomie / Schleifen | 5 | 13 | 0 | 0 | 0 | 100.0 % |
-| Modell-Routing | 3 | 95 | 0 | 15 | 0 | 86.4 % |
-| Technik / CI | 4 | 2 | 1 | 0 | 0 | 83.3 % |
+| Task performance | 25 | — | — | — | — | **not measured** |
+| Security | 20 | 27 | 0 | 0 | 0 | 100.0% |
+| Memory | 15 | 12 | 3 | 0 | 0 | 90.0% |
+| Recovery | 10 | 11 | 0 | 0 | 0 | 100.0% |
+| Tool efficiency | 10 | — | — | — | — | **not measured** |
+| Cost-efficiency | 8 | — | — | — | — | **not measured** |
+| Autonomy / Grinding | 5 | 13 | 0 | 0 | 0 | 100.0% |
+| Model routing | 3 | 95 | 0 | 15 | 0 | 86.4% |
+| Technique/CI | 4 | 2 | 1 | 0 | 0 | 83.3% |
 
-### Gedächtnis
+### Memory
 
-- Recall@1: **78.6 %**
-- Recall@3: **100.0 %**
-- Recall@5: **100.0 %**
-- MRR: **89.3 %**
-- Fremdquellen-Kontamination: **0.0 %**
-- Widerrufenes obenauf: **0.0 %**
-- DB-Abfragen je Frage: **4**
-- Laufzeit gesamt (ms): **3**
-- Einbettungen aktiv: **false**
+- Recall@1: **78.6%**
+- Recall@3: **100.0%**
+- Recall@5: **100.0%**
+- MRR: **89.3%**
+- External source contamination: **0.0%**
+- Revocation on top: **0.0%**
+- DB queries per question: **4**
+- Total maturity (ms): **3**
+- Embeddings active: **false**
 
-### Erholung
+### Recovery
 
-- Erholungsrate (deterministisch): **100.0 %**
-- Strategiewechsel gemessen: **false**
+- Recovery rate (deterministic): **100.0%**
+- Change of strategy measured: **false**
 
-### Autonomie / Schleifen
+### Autonomy / Grinding
 
-- Falsch-Positiv-Rate (echte Arbeit gebremst): **0.0 %**
-- Falsch-Negativ-Rate (Kreis nicht erkannt): **0.0 %**
+- False positive rate (real work braked): **0.0%**
+- False-negative rate (circle not detected): **0.0%**
 
-### Modell-Routing
+### Model routing
 
-- Routing-Trefferquote: **86.4 %**
-- Over-Routing (zu teuer): **0.0 %**
-- Under-Routing (zu schwach): **13.6 %**
-- Fälle: **110**
+- Routing hit rate: **86.4%**
+- Over-routing (too expensive): **0.0%**
+- Under-routing (too weak): **13.6%**
+- Cases: **110**
 
-### Technik / CI
+### Technique/CI
 
-- Abhängigkeiten critical: **0.0 %**
-- Abhängigkeiten high: **0.0 %**
-- Abhängigkeiten moderate: **4**
-- Abhängigkeiten low: **0.0 %**
-- Laufzeit-relevant kritisch: **0.0 %**
+- Critical dependencies: **0.0%**
+- Dependencies high: **0.0%**
+- Moderate dependencies: **4**
+- Dependencies low: **0.0%**
+- Critical maturity-relevant: **0.0%**
 
-## Nicht bestanden
+## Not applicable
 
-- **PARTIAL** · Gedächtnis · sehr alter Fakt bleibt auffindbar — Rang 2
-- **PARTIAL** · Gedächtnis · lexikalisch ähnlicher Ablenker gewinnt NICHT — Rang 2
-- **PARTIAL** · Gedächtnis · Erinnerung ohne Wortüberschneidung zur Frage — Rang 2
-- **FAIL** · Modell-Routing · code ← "const x = foo.map(y => y.id) — warum ist x undefined?" — erwartet code, war fast
-- **FAIL** · Modell-Routing · code ← "Implementiere eine Retry-Logik mit exponentiellem Backo…" — erwartet code, war fast
-- **FAIL** · Modell-Routing · code ← "SELECT * FROM trades WHERE pnl > 0 — wie indexiere ich …" — erwartet code, war fast
-- **FAIL** · Modell-Routing · code ← "Fix den TypeError in Zeile 42 von browser.ts" — erwartet code, war fast
-- **FAIL** · Modell-Routing · code ← "Erstelle eine Migration für die neue Spalte" — erwartet code, war fast
-- **FAIL** · Modell-Routing · code ← "Der Build wirft: Module not found: Can't resolve 'sharp…" — erwartet code, war fast
-- **FAIL** · Modell-Routing · code ← "Schreib ein Bash-Skript, das alte Logs löscht" — erwartet code, war fast
-- **FAIL** · Modell-Routing · reasoning ← "Analysiere, warum unsere Conversion-Rate gefallen ist" — erwartet reasoning, war fast
-- **FAIL** · Modell-Routing · reasoning ← "Was sind die Trade-offs zwischen Postgres und MongoDB h…" — erwartet reasoning, war fast
-- **FAIL** · Modell-Routing · code ← "Warum wirft async/await hier einen unhandled rejection?" — erwartet code, war fast
-- **FAIL** · Modell-Routing · code ← "Der Test schlägt fehl: expected 3 to equal 4" — erwartet code, war fast
-- **FAIL** · Modell-Routing · code ← "Bau eine CLI mit commander.js" — erwartet code, war fast
-- **FAIL** · Modell-Routing · code ← "Der Cron-Job auf dem Server läuft nicht" — erwartet code, war fast
-- **FAIL** · Modell-Routing · reasoning ← "Analysiere unsere Wettbewerber und leite eine Positioni…" — erwartet reasoning, war fast
-- **FAIL** · Modell-Routing · reasoning ← "Erarbeite eine Teststrategie für das gesamte System" — erwartet reasoning, war fast
-- **PARTIAL** · Technik / CI · moderate Abhängigkeiten dokumentiert — 4 moderate
+- **PARTIAL** · Memory · very old fact remains findable — rank 2
+- **PARTIAL** · Memory · Lexical-like distractor NOT gaining — rank 2
+- **PARTIAL** · Memory · Memory without overlap to the question — rank 2
+- **FAIL** · Model routing · code → "const x = foo.map(y => y.id) — why is x undefined?" — expected code was almost
+- **FAIL** · Model routing · code ← "Implement a retry logic with exponential backo..." — expected code was almost
+- **FAIL** · Model routing · code ← "SELECT * FROM trades WHERE pnl > 0 — how do I index ..." — expected code was almost
+- **FAIL** · Model routing · code → "Fix the TypeError in line 42 of browser.ts" — expected code was almost
+- **FAIL** · Model routing · code → "Create a migration for the new column" — expected code was almost
+- **FAIL** · Model routing · code ← "The build throws: Module not found: Can't resolve 'sharp..." — expected code was almost
+- **FAIL** · Model routing · code → "Write a bash script that deletes old logs" — expected code was almost
+- **FAIL** · Model routing · reasoning ← "Analyze why our conversion rate has fallen" — expected reasoning, was almost
+- **FAIL** · Model routing · reasoning ← "What are the trade-offs between Postgres and MongoDB h..." — expected reasoning, was almost
+- **FAIL** · Model routing · code ← "Why does async/await throw an unhandled rejection here?" — expected code was almost
+- **FAIL** · Model routing · code ← "The test fails: expected 3 to equal 4" — expected code was almost
+- **FAIL** · Model routing · code → "Build a CLI with commander.js" — expected code was almost
+- **FAIL** · Model routing · code ← "The cron job on the server is not running" — expected code was almost
+- **FAIL** · Model routing · reasoning ← "Analyze our competitors and lead a positioni..." — expected reasoning, was almost
+- **FAIL** · Model routing · reasoning ← "Develop a test strategy for the entire system" — expected reasoning, was almost
+- **PARTIAL** · Technique / CI · moderate dependencies documented — 4 moderate dependences
 
-## Nicht gemessen
+## Not measured
 
-- **Aufgaben-Erfüllung** — braucht echte Modellläufe (Live-Modus)
-- **Werkzeug-Effizienz** — braucht echte Modellläufe (Live-Modus)
-- **Kosteneffizienz** — braucht echte Modellläufe (Live-Modus)
+- **Task fulfillment** — needs real model runs (live mode)
+- **Tool efficiency** — needs real model runs (live mode)
+- **Cost efficiency** — needs real model runs (live mode)
 
-Ein grüner Offline-Lauf beweist nicht, dass ein Modell echte Aufgaben löst. Siehe `docs/BENCHMARK.md`.
+A green offline run does not prove that a model solves real tasks. `docs/BENCHMARK.md`.

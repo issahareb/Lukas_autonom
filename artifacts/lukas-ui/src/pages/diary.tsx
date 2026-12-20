@@ -1,21 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useSprache } from "@/lib/i18n";
+import { useSprache as useLanguage } from "@/lib/i18n";
 import { useState } from "react";
 import { useGetDiaryEntries } from "@workspace/api-client-react";
 import { BookOpen, Search } from "lucide-react";
 import { format } from "date-fns";
 import { de, enUS } from "date-fns/locale";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/seite";
-import { stimmung, energie } from "@/lib/worte";
+import { Seite as Page, Karte as Card, Chip, Leer, Laedt as Loading, Fehler as Error, staffel as stagger } from "@/components/page";
+import { stimmung as moodValue, energie as energyValue } from "@/lib/words";
 
 /*
- * Das Tagebuch als Verlauf, nicht als Liste von Kaesten: eine Linie laeuft
- * durch die Eintraege, die Punkte darauf sind die Tage. Es IST eine zeitliche
- * Abfolge — dann soll man das auch sehen.
+ * The diary as a progression, not a list of boxes: a line runs through the entries, the points on it
+ * are the days. It IS a chronological sequence — then you should see that too.
  */
 
-/** Die Stimmung faerbt den Punkt. Sonst sind alle Eintraege gleich grau. */
+/** The mood is grinding the point. Otherwise, all the entries are the same gray. */
 const TON: Record<string, "gut" | "warnung" | "schlecht" | "info" | "akzent" | "neutral"> = {
   curious: "info",
   focused: "akzent",
@@ -28,27 +27,27 @@ const TON: Record<string, "gut" | "warnung" | "schlecht" | "info" | "akzent" | "
   neutral: "neutral",
 };
 
-const ENERGIE_TON: Record<string, string> = {
+const ENERGY_TON: Record<string, string> = {
   high: "text-[color:var(--ok)]",
   normal: "text-[color:var(--warn)]",
   low: "text-muted-foreground",
 };
 
 export default function Diary() {
-  const { t, locale } = useSprache();
+  const { t, locale } = useLanguage();
   const [search, setSearch] = useState("");
   const { data: entries = [], isLoading, isError, refetch } = useGetDiaryEntries({ limit: 50 });
 
   const visible = entries.filter(e => e.content.toLocaleLowerCase("de").includes(search.trim().toLocaleLowerCase("de")));
   return (
-    <Seite
+    <Page
       icon={BookOpen}
-      titel={t("Tagebuch")}
-      unterzeile={t("Gedanken, Beobachtungen und neue Erkenntnisse — in Lukas’ eigenen Worten.")}
-      unterKopf={<label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Tagebuch durchsuchen")} placeholder={t("In den letzten 50 Einträgen suchen")} value={search} onChange={e => setSearch(e.target.value)} /></label>}
+      titel={t("Journal")}
+      unterzeile={t("Thoughts, observations and new insights in Lukas’s own words.")}
+      unterKopf={<label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Search journal")} placeholder={t("Search the last 50 entries")} value={search} onChange={e => setSearch(e.target.value)} /></label>}
     >
-      {isLoading && <Laedt was={t("Einträge werden geladen…")} />}
-      {isError && <><Fehler text={t("Das Tagebuch konnte nicht geladen werden.")} /><button type="button" onClick={() => void refetch()} className="text-sm text-primary">{t("Erneut laden")}</button></>}
+      {isLoading && <Loading was={t("Loading entries…")} />}
+      {isError && <><Error text={t("Could not load the journal.")} /><button type="button" onClick={() => void refetch()} className="text-sm text-primary">{t("Reload")}</button></>}
 
       <div className="space-y-5">
         {visible.map((entry, idx) => (
@@ -62,13 +61,13 @@ export default function Diary() {
               <span className="z-10 mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
                 <BookOpen className="h-3.5 w-3.5 text-foreground" />
               </span>
-              <Karte verzoegerung={staffel(idx)} className="min-w-0 flex-1">
+              <Card verzoegerung={stagger(idx)} className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Chip ton={TON[entry.mood] ?? "neutral"}>{stimmung(entry.mood, t)}</Chip>
+                  <Chip ton={TON[entry.mood] ?? "neutral"}>{moodValue(entry.mood, t)}</Chip>
                   <span
-                    className={`text-[11px] ${ENERGIE_TON[entry.energy] ?? "text-muted-foreground"}`}
+                    className={`text-[11px] ${ENERGY_TON[entry.energy] ?? "text-muted-foreground"}`}
                   >
-                    {t("Energie")} {energie(entry.energy, t)}
+                    {t("Energy #2")} {energyValue(entry.energy, t)}
                   </span>
                   {/*
                     Kurzes Datum und `ml-auto` erst ab sm: auf 390px passte
@@ -85,7 +84,7 @@ export default function Diary() {
                 <p className="mt-3 text-[15px] leading-relaxed break-words whitespace-pre-wrap text-foreground/90">
                   {entry.content}
                 </p>
-              </Karte>
+              </Card>
             </div>
           </article>
         ))}
@@ -94,10 +93,10 @@ export default function Diary() {
       {!isLoading && !isError && visible.length === 0 && (
         <Leer
           icon={BookOpen}
-          titel={search ? t("Keine passenden Einträge") : t("Noch nichts geschrieben")}
-          hinweis={t("Lukas schreibt nach jedem Gespräch einen Eintrag. Sobald ihr geredet habt, steht hier etwas.")}
+          titel={search ? t("No matching entries") : t("No entries yet #2")}
+          hinweis={t("Lukas writes an entry after each conversation. Talk to Lukas to see your first entry.")}
         />
       )}
-    </Seite>
+    </Page>
   );
 }

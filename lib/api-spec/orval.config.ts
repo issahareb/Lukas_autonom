@@ -34,8 +34,8 @@ export default defineConfig({
       override: {
         transformer: titleTransformer,
       },
-      // Anbieter-Aufrufe (WhatsApp, OAuth-Rueckleitung) sind dokumentiert,
-      // aber kein Dashboard ruft sie: kein Client-Code dafuer.
+      // Provider calls (WhatsApp, OAuth routing line) are documented, but no dashboard calls them:
+      // no client code for it.
       filters: { mode: "exclude", tags: ["webhooks"], includeUnreferencedSchemas: true },
     },
     output: {
@@ -64,8 +64,8 @@ export default defineConfig({
       override: {
         transformer: titleTransformer,
       },
-      // Anbieter-Aufrufe (WhatsApp, OAuth-Rueckleitung) sind dokumentiert,
-      // aber kein Dashboard ruft sie: kein Client-Code dafuer.
+      // Provider calls (WhatsApp, OAuth routing line) are documented, but no dashboard calls them:
+      // no client code for it.
       filters: { mode: "exclude", tags: ["webhooks"], includeUnreferencedSchemas: true },
     },
     output: {

@@ -4,15 +4,33 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
+import { readFileSync } from "node:fs";
 import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
 
-// PORT/BASE_PATH kommen auf Replit aus der Umgebung; lokal gelten Defaults.
+// PORT/BASE_PATH come on Replit from the surrounding area; local defaults apply.
 const port = Number(process.env.PORT) > 0 ? Number(process.env.PORT) : 5173;
 const basePath = process.env.BASE_PATH ?? "/";
 
 export default defineConfig({
   base: basePath,
   plugins: [
+    // Keep callbacks issued by older installations working after the rename.
+    {
+      name: "legacy-oauth-callback",
+      configureServer(server) {
+        server.middlewares.use((req, _res, next) => {
+          if (req.url) req.url = req.url.replace(/\/oauth-rueckkehr\.html(?=\?|$)/, "/oauth-return.html");
+          next();
+        });
+      },
+      generateBundle() {
+        this.emitFile({
+          type: "asset",
+          fileName: "oauth-rueckkehr.html",
+          source: readFileSync(path.resolve(import.meta.dirname, "public/oauth-return.html")),
+        });
+      },
+    },
     react(),
     tailwindcss(),
     runtimeErrorOverlay(),

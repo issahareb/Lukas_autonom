@@ -18,13 +18,13 @@
 @keyframes lukas-talk { from {transform:scale(1,.35)} to {transform:scale(.8,1.2)} }
 @media (prefers-reduced-motion:reduce) { .lukas-avatar * {animation:none !important} }
 
-/* ---------- Uebergabe nach der Einrichtung ---------- */
+/* ------ ---- -- ---- --- - --- Transfer after the establishment ---- */
 .uebergabe { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; overflow: hidden; color: var(--hd-ink); cursor: pointer; }
 .uebergabe-grund { position: absolute; inset: 0; background: var(--hd-paper, #f6f5ef); }
 .uebergabe--geht { pointer-events: none; }
 .uebergabe-avatar { transition: filter .9s ease; }
 .uebergabe-avatar--fliegt { filter: drop-shadow(0 8px 14px rgb(0 0 0 / .12)); }
-/* Bis Lukas gelandet ist, gibt es ihn im Dashboard nicht doppelt. */
+/* Until Lukas lands, there is no double it in the dashboard. */
 html[data-lukas-ankunft="unterwegs"] [data-lukas-landeplatz] { opacity: 0; }
 html[data-lukas-ankunft] [data-lukas-landeplatz] { transition: opacity .18s ease; }
 .uebergabe-licht { position: absolute; inset: 0; overflow: hidden; }

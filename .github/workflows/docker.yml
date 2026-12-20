@@ -1,10 +1,7 @@
 name: Docker-Image
 
-# Baut das Lukas-Image und legt es unter ghcr.io/<owner>/<repo> ab.
-# Jeder Commit auf main -> :sha-<commit> (davon installiert install.sh genau
-# einen, festgehalten über die Prüfsumme) und :latest; Tags v* -> :<version>.
-# Jedes veröffentlichte Image wird schlüssellos mit cosign signiert
-# (Sigstore, Identität = dieser Workflow). Pull Requests bauen nur.
+# Publish main and version tags to GHCR. Sign each digest once with cosign.
+# Pull requests build the image without publishing it.
 on:
   push:
     branches: [main]
@@ -21,14 +18,14 @@ on:
 permissions:
   contents: read
   packages: write
-  id-token: write   # schlüsselloses Signieren mit cosign
+  id-token: write   # keyless signing with cosign
 
 concurrency:
   group: docker-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  bauen:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,7 +46,7 @@ jobs:
             type=semver,pattern={{version}}
             type=sha,format=short
       - uses: docker/build-push-action@v6
-        id: bau
+        id: image_build
         with:
           context: .
           platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
@@ -60,12 +57,12 @@ jobs:
           cache-to: type=gha,mode=max
       - uses: sigstore/cosign-installer@v3
         if: github.event_name != 'pull_request'
-      - name: Image signieren
+      - name: Sign the image
         if: github.event_name != 'pull_request'
         env:
-          DIGEST: ${{ steps.bau.outputs.digest }}
+          DIGEST: ${{ steps.image_build.outputs.digest }}
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          # Alle Tags zeigen auf dieselbe Prüfsumme: einmal signieren genügt.
+          # All tags point to the same checksum: signing once is sufficient.
           tag="$(printf '%s\n' "$TAGS" | head -1)"
           cosign sign --yes "${tag%%:*}@${DIGEST}"

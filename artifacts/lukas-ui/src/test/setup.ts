@@ -5,17 +5,13 @@ import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 
 /*
- * Jeder Test faengt bei null an — und zwar auch beim TOKEN.
- *
- * Die Seiten lesen `lukas_token` aus dem localStorage und haengen ihn an jede
- * Anfrage. Bliebe er zwischen Tests stehen, wuerde ein Test, der ohne Token
- * laeuft, zufaellig den des vorherigen benutzen und dabei gruen werden, ohne
- * dass die Sache stimmt.
+ * Each test starts from zero — even with TOKEN. The pages read `lukas_token` from the localStorage
+ * and hang it on every request. If he remained between tests, a test that runs without tokens would
+ * use the previous one and be greened without the fact being true.
  */
 /*
- * Die Oberflaeche richtet sich nach der Systemsprache (lib/i18n.tsx). jsdom
- * meldet en-US — die Tests pruefen aber die deutschen Texte. Englisch hat
- * eigene Tests, die die Sprache ausdruecklich setzen.
+ * The surface is based on the system language (lib/i18n.tsx). jsdom reports en-US — but the tests
+ * check the German texts. English has its own tests that set the language expressively.
  */
 Object.defineProperty(window.navigator, "languages", { configurable: true, get: () => ["de-DE"] });
 Object.defineProperty(window.navigator, "language", { configurable: true, get: () => "de-DE" });
@@ -31,9 +27,8 @@ afterEach(() => {
 });
 
 /*
- * jsdom kennt kein matchMedia. Ohne diese Attrappe stirbt jede Komponente,
- * die irgendwo `use-mobile` benutzt — und das ist das Layout, also praktisch
- * alles.
+ * jsdom doesn't know matchMedia. Without this dummy, every component that uses `use-mobile`
+ * somewhere dies — and that's the layout, so practically everything.
  */
 Object.defineProperty(window, "matchMedia", {
   writable: true,
@@ -49,7 +44,7 @@ Object.defineProperty(window, "matchMedia", {
   }),
 });
 
-// Radix und einige Karten messen; jsdom liefert sonst nichts zurueck.
+// Radix and some cards measure; jsdom returns nothing else.
 globalThis.ResizeObserver ??= class {
   observe() {}
   unobserve() {}

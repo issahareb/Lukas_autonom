@@ -3,6 +3,7 @@
 
 import csv
 import hashlib
+import io
 from collections import Counter
 from decimal import Decimal
 from pathlib import Path
@@ -13,8 +14,13 @@ def check(condition, message):
         raise ValueError(message)
 
 
-with Path(__file__).with_name("results.csv").open(encoding="utf-8", newline="") as src:
-    rows = list(csv.DictReader(src))
+# Pin the first published task table (de111daf). Totals alone allow a pair of
+# verdicts to be exchanged within the same split without changing any score.
+data = Path(__file__).with_name("results.csv").read_bytes().replace(b"\r\n", b"\n")
+check(hashlib.sha256(data).hexdigest() ==
+      "7471defb94dd383ba0998e364f277d09a605edb2ae35ba27ccaa757e1f5a84e6",
+      "Task records differ from the published results.csv at de111daf")
+rows = list(csv.DictReader(io.StringIO(data.decode("utf-8"), newline="")))
 
 ids = [r["instance_id"] for r in rows]
 check(len(ids) == len(set(ids)) == 350, "Expected 350 unique tasks")

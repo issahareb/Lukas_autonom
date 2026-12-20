@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { SprachProvider, useSprache } from "@/lib/i18n";
+import { SprachProvider as LanguageProvider, useSprache as useLanguage } from "@/lib/i18n";
 import Memory from "./memory";
 
 const api = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn(), remove: vi.fn() }));
@@ -17,13 +17,13 @@ vi.mock("@workspace/api-client-react", () => ({
 
 const entry = { id: 33, content: "Übergabe prüfen", category: "personal", importance: 5, tags: [], createdAt: "2026-01-03T17:01:00Z" };
 function Toggle() {
-  const { setzeWahl } = useSprache();
-  return <button onClick={() => setzeWahl("de")}>DE</button>;
+  const { setzeWahl: setPreference } = useLanguage();
+  return <button onClick={() => setPreference("de")}>DE</button>;
 }
 function open() {
   const client = new QueryClient();
   vi.spyOn(client, "invalidateQueries");
-  render(<QueryClientProvider client={client}><SprachProvider><Toggle /><Memory /></SprachProvider></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><LanguageProvider><Toggle /><Memory /></LanguageProvider></QueryClientProvider>);
   return client;
 }
 function start() {

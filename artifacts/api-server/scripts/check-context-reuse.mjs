@@ -10,8 +10,8 @@ const dir = mkdtempSync(join(process.cwd(), ".local-tests-"));
 let m;
 try {
   const outfile = join(dir, "context.mjs");
-  const exports = ["./src/lib/ai/verdichten", "./src/lib/ai/ergebnis-ablage", "./src/lib/mcp-images",
-    "./src/lib/result-reader", "./src/lib/lukas-prompt-auswahl", "./src/lib/werkzeug-auswahl", "./src/lib/lukas-tools-katalog"];
+  const exports = ["./src/lib/ai/compact", "./src/lib/ai/result-store", "./src/lib/mcp-images",
+    "./src/lib/result-reader", "./src/lib/lukas-prompt-selection", "./src/lib/tool-selection", "./src/lib/lukas-tool-catalog"];
   await build({
     stdin:{ contents: exports.map(x => 'export * from "' + x + '";').join("\n"), loader:"ts", resolveDir:process.cwd() },
     outfile, platform:"node", format:"esm", bundle:true,

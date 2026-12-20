@@ -57,11 +57,11 @@ if (process.argv[2] !== "--test") {
   );
   const { pool } = await import("@workspace/db");
   const { withinPlan, currentPlan } =
-    await import("@workspace/lukas-core/verbrauch/goal-budget");
+    await import("@workspace/lukas-core/usage/goal-budget");
   const { withDelegationHolds } =
-    await import("@workspace/lukas-core/verbrauch/delegation-budget");
+    await import("@workspace/lukas-core/usage/delegation-budget");
   const { reserveModelAttempt } =
-    await import("@workspace/lukas-core/verbrauch/reservierung");
+    await import("@workspace/lukas-core/usage/reservation");
   const { plannedMode, plannedBrief } =
     await import("../src/lib/goal-planner.ts");
   const q = (sql, args) => pool.query(sql, args);

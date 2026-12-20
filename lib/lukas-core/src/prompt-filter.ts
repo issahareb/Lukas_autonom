@@ -1,35 +1,30 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Der letzte Schritt vor dem Modell: Platzhalter einsetzen.
- *
- * Prompts, Werkzeugbeschreibungen und Werkzeugergebnisse schreiben den
- * Betreiber als {{BETREIBER}} (siehe api-server/src/lib/betreiber.ts). Die
- * meisten Stellen setzen den Namen selbst ein; dieser Filter ist das Netz
- * darunter. Was hier ankommt, geht nie mit einer offenen Klammer an einen
- * Anbieter, ganz gleich, aus welchem Modul der Text kam.
- *
- * Der Kern kennt das Profil nicht. Die App meldet beim Start eine Funktion an.
+ * The last step before the model: use placeholders. Prompts, tool descriptions and tool results
+ * write the operator as {{BETREIBER}} (see api-server/src/lib/operator.ts). Most places put the name
+ * in, and that filter is the web underneath it, and what gets here never goes to a provider with an
+ * open bracket, no matter what module the text came from. The app logs a function on startup.
  */
 type Filter = (text: string) => string;
 
 let filter: Filter | null = null;
 
-export function setzePromptFilter(f: Filter | null): void {
+function setPromptFilter(f: Filter | null): void {
   filter = f;
 }
 
-export function filtereText(text: string): string {
+function filterText(text: string): string {
   return filter && text.includes("{{") ? filter(text) : text;
 }
 
-function filtereInhalt(content: unknown): unknown {
-  if (typeof content === "string") return filtereText(content);
+function filterContent(content: unknown): unknown {
+  if (typeof content === "string") return filterText(content);
   if (Array.isArray(content)) {
     let updated: unknown[] | undefined;
     content.forEach((part, index) => {
       if (!part || typeof part !== "object" || typeof part.text !== "string") return;
-      const text = filtereText(part.text);
+      const text = filterText(part.text);
       if (text === part.text) return;
       (updated ??= content.slice())[index] = { ...part, text };
     });
@@ -38,22 +33,27 @@ function filtereInhalt(content: unknown): unknown {
   return content;
 }
 
-/** Nachrichten und Werkzeugdefinitionen in einem Durchgang. Unveraendert, wenn nichts zu tun ist. */
-export function filtereAufruf<M extends { content?: unknown }, T>(messages: M[], tools?: T[]): { messages: M[]; tools?: T[] } {
+/** Messages and tool definitions in one go, unchanged when nothing is done. */
+function filterCall<M extends { content?: unknown }, T>(messages: M[], tools?: T[]): { messages: M[]; tools?: T[] } {
   if (!filter) return { messages, tools };
   // Per-model continuation data is attached to the original object via a
   // WeakMap. Keep identity on no-ops, never transfer it across actual edits.
   let updated: M[] | undefined;
   messages.forEach((message, index) => {
     if (!message || !("content" in message)) return;
-    const content = filtereInhalt(message.content);
+    const content = filterContent(message.content);
     if (content === message.content) return;
     (updated ??= messages.slice())[index] = { ...message, content };
   });
-  let werkzeuge = tools;
+  let toolsValue = tools;
   if (tools?.length) {
-    const roh = JSON.stringify(tools);
-    if (roh.includes("{{")) werkzeuge = JSON.parse(filtereText(roh)) as T[];
+    const raw = JSON.stringify(tools);
+    if (raw.includes("{{")) toolsValue = JSON.parse(filterText(raw)) as T[];
   }
-  return { messages: updated ?? messages, tools: werkzeuge };
+  return { messages: updated ?? messages, tools: toolsValue };
 }
+
+// Preserve the existing module API for consumers.
+export { setPromptFilter as setzePromptFilter };
+export { filterText as filtereText };
+export { filterCall as filtereAufruf };

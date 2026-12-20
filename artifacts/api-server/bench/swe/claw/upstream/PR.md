@@ -72,7 +72,7 @@ figures remain. This was one adaptive run with DeepSeek V4.1 Flash, 3,600 s
 and 300 turns. The $21.77 formula cost excludes discarded attempts.
 A comparison with the published mean would require three fresh fixed
 `xhigh` runs. The historical account is available at
-https://github.com/issahareb/Lukas_autonom/blob/main/artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md
+https://github.com/issahareb/Lukas_autonom/blob/main/artifacts/api-server/bench/swe/claw/results/lukas-v3-350-1.md
 
 ## Licence
 

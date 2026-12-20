@@ -1,0 +1,220 @@
+# Operating L.U.K.A.S.
+
+English · [Deutsch](README.de.md) · [Project home](../../README.md) · [Documentation](../README.md)
+
+[Installation](#installation) · [Provider settings](#before-connecting-a-provider) · [Features](#capabilities) · [Updates](#updates-and-recovery) · [Source setup](#development)
+
+## Installation
+
+- **Windows** · If needed, run `wsl --install` in an administrator PowerShell window. Restart when prompted. In Docker Desktop go to *Settings → Resources → WSL Integration* and enable your distribution. Run the remaining commands in Ubuntu from your Linux home directory. [WSL 2 instructions](https://docs.docker.com/desktop/features/wsl/)
+- **macOS** · Select [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) for Apple Silicon or Intel. Wait until Docker is running. In Terminal use `bash install.sh` explicitly even if your default shell is Zsh.
+- **Linux** · Use Bash with `curl` and [Docker Engine](https://docs.docker.com/engine/install/) with Compose. If Docker is missing, the installer can run Docker’s installation script.
+
+Check `docker info` and `docker compose version` in the chosen shell.
+After startup open `http://127.0.0.1:8080` in a browser on the same machine.
+Keep the host and Docker running for continuous operation.
+
+The [quick start](../../README.md#running-it) uses the [installer](../../install.sh).
+It requires Docker Compose v2. The default installation folder is `$HOME/lukas`
+or `/opt/lukas` for root. The installer uses your locale. To force a language,
+set `LUKAS_INSTALL_LANG=en` or `LUKAS_INSTALL_LANG=de` when running it.
+
+The default address is `127.0.0.1:8080` on the machine running L.U.K.A.S.
+For a remote host use an SSH tunnel or HTTPS. For automatic TLS, point your
+domain at the server, allow ports 80 and 443, replace the example hostname and
+run the reviewed script with the domain option.
+
+```bash
+LUKAS_DOMAIN=app.example.org \
+  bash install.sh
+```
+
+**Terminal download** · In an empty directory you can also save the installer
+as follows. Review it before running `bash install.sh`.
+
+```bash
+host=raw.githubusercontent.com
+repo=issahareb/Lukas_autonom
+base=https://$host/$repo/main
+curl -fsSLo install.sh \
+  "$base/install.sh"
+```
+
+### Docker Compose
+
+For manual installation, review [Compose](../../docker-compose.yml), choose a
+private `POSTGRES_PASSWORD` and start with `docker compose up -d` in the checkout.
+Keep the port on loopback. Compose provides `DATABASE_URL` and the named
+`lukas-daten` volume mounted at `/daten`. A manual `docker run` needs the same
+persistent mount, for example `-v lukas-daten:/daten` with the actual volume name.
+
+If `LUKAS_API_TOKEN` and `LUKAS_TRESOR_SCHLUESSEL` are absent, the image can
+generate them when `LUKAS_DATEN_DIR` points at persistent storage. Retrieve
+the login token privately from `/daten/geheimnisse.json`. The file also holds
+the vault key. Keep it out of logs, chat and shared terminals. On ephemeral
+hosts supply both secrets through the platform. Losing the vault key can make
+stored provider credentials unusable.
+
+## Before connecting a provider
+
+Use synthetic data and a restricted provider account for the first check.
+Read the [configuration example](../../.env.example) alongside the settings below.
+For installer-managed setups put custom settings in `lukas.env`. Explicit Compose
+environment entries take precedence over this file. Check the effective settings
+without printing secret values.
+
+**Data flow.** Connected providers can process conversation text, retrieved
+documents, tool output and screenshots. Check the actual destination, permitted
+data classes, retention terms and any required contract. `LUKAS_ROUTE_POLICY`
+can restrict routes for the [shared client](../../lib/lukas-core/src/model/route-policy.ts).
+With no policy, routes are unrestricted by this control. A `local` endpoint may
+proxy a paid remote service. Check browser, telephony and other integrations separately.
+
+**Browser.** Screenshots are enabled by default. Password fields are cleared for
+capture, but other information can remain visible. Set `LUKAS_BROWSER_BILDER=aus`
+or use `LUKAS_BROWSER_BILDER_SPERRE` with a comma-separated list of domains.
+Review page text separately. The [browser service](../../services/browser/engine.mjs)
+can operate on visible text or selectors. Hidden controls can be unreliable.
+
+**Host access.** Leave SSH credentials out unless a dedicated execution host is
+required. Keep `LUKAS_EXECUTION_BACKEND=docker` and `LUKAS_HOST_EXECUTOR_ENABLED=false`.
+The separate remote host tool has its own check. Compose and the example set
+`LUKAS_HOST_APPROVAL=true`. Without that setting [the policy](../../artifacts/api-server/src/lib/policy.ts)
+classifies `execute_on_host` as R1, so a separate approval may be absent.
+Verify the setting on every deployment.
+
+**Untrusted input.** The policy checks the emergency stop and tool permissions.
+Reads and internal actions are generally R0 or R1. External or critical operations
+typically require permission at R2 or R3. Check the tool and arguments before
+approval. After a recognized external read, certain R1 actions require additional
+approval. The default window is 30 minutes. `LUKAS_FREMDINHALT_MINUTEN=0` disables
+this rule. The [restart test](../../artifacts/api-server/scripts/check-source-marks.mjs)
+covers chat IDs and job keys. Without either, the marker lasts only in the process.
+A copied fact may outlive that window or move into another context.
+
+### Spending
+
+- The [daily counter](../../artifacts/api-server/src/lib/daily-budget.ts) records usage
+  after calls. `LUKAS_TAGESBUDGET_WARNUNG` defaults to 2,000,000 tokens per UTC day.
+  `LUKAS_TAGESBUDGET_STOPP` defaults to 0 (off). A positive threshold can stop
+  later autonomous starts. Direct operator requests are exempt from this stop.
+  Set `LUKAS_LOCAL_BILLABLE=true` for a paid local proxy.
+- `LUKAS_SPEND_ACCOUNT` opts the shared client into [pre-call reservations](../engineering/BUDGET.md).
+  The database needs an active account with a balance, expiry and per-route ceilings.
+  Leaving the variable unset disables reservations. If a hard limit is required,
+  keep paid routes disconnected until refusal is tested. Each model attempt
+  reserves a configured amount. An interrupted attempt can keep its reservation.
+- Set separate provider and infrastructure limits. Direct API clients, telephony
+  and hosting can incur charges outside the shared client. Test refusal in a
+  disposable setup before unattended work.
+
+## Capabilities
+
+### Personal
+
+- **Goals.** The [autonomy loop](../../artifacts/api-server/src/lib/autonomy.ts)
+  checks for work every 270 minutes by default. When nothing changed it can skip
+  the model. [Schedules](../../artifacts/api-server/src/lib/schedule.ts) and
+  [goal criteria](../engineering/GOAL-PLANNER.md) support recurring work and
+  explicit acceptance. Owners can rate replies and correct outcomes.
+- **Memory.** [Hybrid retrieval](../../artifacts/api-server/src/lib/memory-retrieval.ts)
+  combines text, vector and keyword signals. Earlier versions of facts remain
+  history. A [knowledge graph](../../artifacts/api-server/src/lib/brain.ts),
+  summaries and [reviewed skills](../engineering/SKILL-EVIDENCE.md) inform later
+  actions. Feedback changes the context supplied to the model.
+- **Tools.** [Specialist agents](../../artifacts/api-server/src/lib/subagents.ts),
+  [external MCP tools](../../artifacts/api-server/src/lib/mcp.ts), web search,
+  GitHub reads and a [conversation sandbox](../../artifacts/api-server/src/lib/code-sandbox.ts)
+  can assist a task. The default container backend needs an SSH host. The owner
+  reviews proposed code changes.
+- **Communication.** Dashboard chat, WhatsApp, email, ClickSend SMS, website chat
+  and voice calls need different integrations. Inbound SMS are recorded for
+  review. The [voice setup](../TELNYX.md) uses a separate provider. Check the
+  configured account and destination before granting permission.
+- **Dashboard.** Setup, knowledge import, website metrics, approvals, notifications,
+  usage, credentials and exports live in the [React UI](../../artifacts/lukas-ui/src/App.tsx).
+  Review alerts separately from system monitoring.
+
+### Enterprise
+
+[Enterprise](../../services/enterprise/README.en.md) has its own process and
+PostgreSQL database. Use a separate installation and secrets per customer.
+Management grants access. Administrators can assign employees only the agents
+they hold. Use access keys or Microsoft Entra ID. There is no fixed account
+ceiling by default. `ENTERPRISE_ACCOUNT_LIMIT` can restrict account creation.
+
+IMAP, ClickUp, Fathom and Markdown/Obsidian supply data. A person approves
+creation of a ClickUp task. Slack and Teams provide chat channels.
+The shared model client does not grant access to all Personal tools.
+
+### Background work
+
+- `LUKAS_AUTONOMY_ENABLED` · `LUKAS_AUTONOMY_INTERVAL_MIN` — Allow autonomous work and set the polling interval.
+- `LUKAS_BACKGROUND_PAUSED` — Pause self-started work. Explicit schedules, chat and calls can continue.
+- `LUKAS_SUPERVISION` · `LUKAS_REVIEW_MODELS` — Select a second model for review. Its calls can incur charges.
+- `LUKAS_GOAL_EVENTS_ONLY` — Permit only the supervised goal-event exception during a pause. The emergency stop still applies.
+- `LUKAS_STABILE_WERKZEUGE_MAX` · `LUKAS_LESE_CACHE_TTL_MS` — Set the size of the stable tool set and the read-cache lifetime.
+- `LUKAS_ALARM_EMAIL` · `LUKAS_TAGESBERICHT_EMAIL` — Configure urgent alerts and delivery of the daily report.
+- `LUKAS_TAGESBERICHT_STUNDE` — Set the hour in German local time (default 7 am). `LUKAS_TAGESBERICHT=aus` turns the report off.
+- `LUKAS_OWNER_NAME` · `LUKAS_EINRICHTUNG_IMPORT` — Provide initial profile and company settings.
+- `LUKAS_WEBSITES` · `LUKAS_WEBSITES_EXTERN` · `LUKAS_PROJEKTE` — Configure website analytics and project recognition.
+- `LUKAS_WIDGET_HOSTS` · `LUKAS_VERTRIEBS_CHAT_ORIGINS` · `LUKAS_ANFRAGEN_EMAIL` — Limit the public widget, chat origins and enquiry destination.
+
+## Updates and recovery
+
+The installer resolves a branch or `LUKAS_REF` to a commit and records the image
+digest. With `cosign` installed it also checks the signature. Running the installer
+again normally saves the database and data directory under `./sicherungen`,
+keeping 5 backups. Keep separate protected copies off the host. A rollback with
+`LUKAS_ZURUECK=1 bash install.sh` restores the previous version and database state.
+Check recent writes first. For Enterprise follow the [backup and recovery procedure](../engineering/INDEPENDENT-REVIEW.md#recovery).
+
+Personal stores the full preview for new individual approvals. Requests
+over 64 KiB are denied. After updating, request individual approvals again.
+Review long drafts carefully as the approval record contains their entire
+text. Existing task grants retain their scope. A failed checkpoint stops
+the autonomous turn. Completed effects remain in place.
+
+Use the persistent emergency stop in the dashboard or `/api/lukas/notstopp`.
+After a restart, inspect [checkpoints](../../artifacts/api-server/src/lib/run-recovery.ts)
+and the [action ledger](../../artifacts/api-server/src/lib/action-ledger.ts).
+Resolve uncertain external effects against the destination before retrying.
+A fresh agent turn can continue from saved state. Do not assume exact replay
+or guaranteed delivery.
+
+For several instances, use PostgreSQL, route chat streams to the same worker
+for their lifetime, and separate `LUKAS_ROLLE=web` and `LUKAS_ROLLE=worker`.
+The [instance bus](../../artifacts/api-server/src/lib/instance-bus.ts) propagates
+stop events. The [Railway configuration](../../railway.json) uses versioned
+migrations before startup. Rehearse restores on a disposable installation
+before working with real customer data.
+
+## Development
+
+Use a fresh checkout with Node.js 22.21 or newer and npm 10 or newer. From
+the root, install locked dependencies and create a local configuration in a
+directory without an existing `.env`. Review all values before enabling a model.
+
+```bash
+npm ci --no-audit --no-fund
+cp .env.example .env
+```
+
+**PostgreSQL.** Configure `DATABASE_URL` for a disposable database before migrations.
+Run the last command in a second terminal.
+
+```bash
+npm run db:deploy
+npm run dev:api
+npm run dev:ui
+```
+
+**PGlite.** For a private, single-process trial leave `DATABASE_URL` unset
+and run `npm run build && npm run start:lokal`. The API listens on
+`127.0.0.1:5000` unless a different port is configured. The default database
+directory is `.lukas-daten/postgres`. Set `LUKAS_DATENORDNER` to move it.
+Keep `.lukas-daten/postgres.zugang/geheimnisse.json` or the configured
+`LUKAS_DATEN_DIR` safe. Back up the database and secrets together while stopped.
+PGlite connections share a session. Use PostgreSQL for concurrent installations.
+
+[Offline checks](../engineering/OFFLINE-REVIEW.md) · [Contributing](../../CONTRIBUTING.md) · [Security reports](../../SECURITY.md) · [Code glossary](../GLOSSARY.md)

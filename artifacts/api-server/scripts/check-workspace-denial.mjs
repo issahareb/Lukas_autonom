@@ -2,10 +2,10 @@
 import {build} from "esbuild";
 import assert from "node:assert/strict";
 const {outputFiles} = await build({
-  stdin:{contents:['workspace-tools','mcp-images','werkzeug-auswahl','tool-batch'].map(m=>'export * from "./src/lib/'+m+'";').join('\n'),resolveDir:process.cwd()},
+  stdin:{contents:['workspace-tools','mcp-images','tool-selection','tool-batch'].map(m=>'export * from "./src/lib/'+m+'";').join('\n'),resolveDir:process.cwd()},
   bundle:true,platform:'node',format:'cjs',write:false,
   plugins:[{name:'mock-images',setup(b){
-    b.onResolve({filter:/bildablage$/},()=>({path:'test',namespace:'mock'}));
+    b.onResolve({filter:/image-storage$/},()=>({path:'test',namespace:'mock'}));
     b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export const bildschirmfotoErlaubt=()=>false, merkeBild=()=>{throw Error("unexpected image")};'}));
   }}]
 });

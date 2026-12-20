@@ -1,20 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesWebsiteAnalyticsMessages as localizedCopy } from "../locales/de";
 import { Router } from 'express';
 import { EventEmitter } from 'node:events';
 import { pool } from '@workspace/db';
-import { gleicherToken } from '../middlewares/schutz';
+import { gleicherToken as sameToken } from '../middlewares/safeguards';
 import { websiteBatch } from '../lib/website-event-schema';
-import { WEBSITE_ANALYTICS_PREFIX, WEBSITE_SUMMARY_SELECT } from '../lib/website-kennzahlen';
-import { schreibTokenFuer, websiteListe, eigeneWebsites, leseExterneAnalytics } from '../lib/websites';
+import { WEBSITE_ANALYTICS_PREFIX, WEBSITE_SUMMARY_SELECT } from '../lib/website-metrics';
+import { schreibTokenFuer as writeTokenFor, websiteListe as websiteList, eigeneWebsites as ownWebsites, leseExterneAnalytics as readExternalAnalytics } from '../lib/websites';
 
 const router=Router(), changes=new EventEmitter();changes.setMaxListeners(100);
 let retentionAt=0;
 router.post("/public/website-events",async(req,res)=>{
   const parsed=websiteBatch.safeParse(req.body);
   if(!parsed.success)return void res.status(400).json({error:'Invalid events'});
-  const b=parsed.data, expected=schreibTokenFuer(b.site);
-  if(!expected||!gleicherToken(req.get('x-activity-token'),expected))return void res.status(401).end();
+  const b=parsed.data, expected=writeTokenFor(b.site);
+  if(!expected||!sameToken(req.get('x-activity-token'),expected))return void res.status(401).end();
   if(b.events.some(e=>e.at<Date.now()-86400000||e.at>Date.now()+60000))return void res.status(400).end();
   try{
     const values:unknown[]=[];
@@ -33,17 +34,17 @@ router.get("/lukas/websites/stream",(req,res)=>{
   req.on('close',()=>{clearInterval(timer);changes.off('change',send)});
 });
 
-router.get("/lukas/websites",(_req,res)=>{res.set('Cache-Control','no-store');res.json({websites:websiteListe()})});
+router.get("/lukas/websites",(_req,res)=>{res.set('Cache-Control','no-store');res.json({websites:websiteList()})});
 
 router.get("/lukas/websites/extern/analytics",async(req,res)=>{
   const days=Number(req.query.days||30);
-  try{res.set('Cache-Control','no-store');res.json(await leseExterneAnalytics(String(req.query.site||''),days))}
-  catch(error){res.status(503).json({error:error instanceof Error?error.message:'Messwerte konnten nicht geladen werden.'})}
+  try{res.set('Cache-Control','no-store');res.json(await readExternalAnalytics(String(req.query.site||''),days))}
+  catch(error){res.status(503).json({error:error instanceof Error?error.message:localizedCopy.measuredValuesCouldNotLoaded})}
 });
 
 router.get("/lukas/websites/analytics",async(req,res)=>{
-  const site=String(req.query.site||eigeneWebsites()[0]?.domain||''),days=Number(req.query.days||7);
-  if(!eigeneWebsites().some(w=>w.domain===site)||![1,7,30,90].includes(days))return void res.status(400).end();
+  const site=String(req.query.site||ownWebsites()[0]?.domain||''),days=Number(req.query.days||7);
+  if(!ownWebsites().some(w=>w.domain===site)||![1,7,30,90].includes(days))return void res.status(400).end();
   const prefix=WEBSITE_ANALYTICS_PREFIX;
   const query=async(sql:string)=>(await pool.query(prefix+sql,[site,days])).rows;
   res.set('Cache-Control','no-store');

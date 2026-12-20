@@ -1,46 +1,36 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { projektSchluessel, projekteImText, aliasSchluessel } from "./projekt-aliasse";
+import { libMemoryGraphMessages as localizedCopy } from "../locales/de";
+import { projektSchluessel as projectKey, projekteImText as projectsInText, aliasSchluessel as aliasKey } from "./project-aliases";
 /*
- * Gezielter Zugriff aufs Gedaechtnis ueber den Graphen — statt alles zu lesen.
- *
- * Bisher lief jede Erinnerungsfrage so: 500 Erinnerungen, 300 Claims, 150
- * Episoden und bis zu 300 Chat-Zeilen aus der Datenbank holen, in JavaScript
- * bewerten, die besten acht behalten. Das ist ein voller Tabellendurchlauf pro
- * Nachricht — und er wird teurer, je mehr Lukas sich merkt. Also genau
- * andersherum als es sein sollte.
- *
- * Die Struktur fuer den gezielten Weg liegt laengst da: `claims` bilden
- * Subjekt -> Praedikat -> Wert, und `upsertClaim` normalisiert das Subjekt
- * ("Beispiel Studio" -> "beispiel_studio"). Das ist ein stabiler Entitaetsschluessel.
- * gehirn.ts baut daraus bereits einen Knoten-Kanten-Graphen — aber nur als
- * Momentaufnahme zum Ansehen, nicht als etwas, das man abfragen kann.
- *
- * Hier wird derselbe Graph abfragbar: Einstiegsknoten aus der Frage bestimmen,
- * von dort ein bis zwei Schritte weit gehen, fertig. Zwei indizierte Abfragen
- * statt eines Tabellendurchlaufs.
- *
- * Wichtig fuer die Richtung: eine Kante kann auf beiden Seiten stehen.
- * "beispiel_studio gegruendet_von anna" und "anna gruendete beispiel_studio" sind
- * derselbe Zusammenhang. Deshalb wird nicht nur ueber `subject` gesucht,
- * sondern auch ueber `value` — sonst findet Lukas die halbe Nachbarschaft nicht.
+ * Targeted access to memory through the graph — instead of reading everything. So far, each memory
+ * question went like this: get 500 memories, 300 claims, 150 episodes, and up to 300 chat lines from
+ * the database, evaluate them in JavaScript, keep the top eight. That's a full table run per message
+ * — and it gets more expensive the more Lukas remembers. So it's the other way around than it should
+ * be. The structure for the targeted path is long there: `claims` form subject -> Praedikat ->
+ * Value, and `upsertClaim` normalizes the subject ("example Studio" -> "example_studio"). This is a
+ * stable Entitaetslockessel. gebran.ts already builds a knot-edge graph from it — but only as a
+ * snapshot to look at, not as something to query. Here, the same graph becomes queried: determine
+ * entry nodes from the question, go one to two steps, complete. Important for the direction: an edge
+ * can stand on both sides. "example_studio gruendet_von anna" and "anna gruendete example_studio"
+ * are the same connection. Therefore, not only is searched about `subject`, but also about `value` -
+ * otherwise Lukas will not find half the neighborhood.
  */
 import { db } from "@workspace/db";
 import { claimsTable, memoriesTable, episodesTable, type Claim } from "@workspace/db";
 import { desc, inArray, or, sql } from "drizzle-orm";
 import { logger } from "./logger";
 
-/** Dieselbe Normalisierung wie in memory-writer.ts — Schluessel muessen passen. */
-export function normEntitaet(s: string): string {
-  return projektSchluessel(s);
+/** The same normalization as in memory-writer.ts — keys must fit. */
+function normEntity(s: string): string {
+  return projectKey(s);
 }
 
 /*
- * Woerter, die als Einstiegsknoten nichts taugen. Ohne diese Liste wird bei
- * "mein Unternehmen Beispiel Studio" auch "mein" und "unternehmen" zum
- * Einstieg — und dann haengt an einem Allerweltswort die halbe Datenbank.
+ * Without this list, "my company example studio" also becomes "my" and "company" as the entry point
+ * — and then, on a universal word, half of the database hangs.
  */
-const STOPP = new Set([
+const STOP = new Set([
   "und", "oder", "aber", "der", "die", "das", "den", "dem", "des", "ein", "eine",
   "einen", "einem", "eines", "ich", "du", "er", "sie", "es", "wir", "ihr", "mein",
   "meine", "meinen", "dein", "deine", "was", "wer", "wie", "wo", "wann", "warum",
@@ -51,170 +41,161 @@ const STOPP = new Set([
 ]);
 
 /**
- * Kandidaten fuer Einstiegsknoten aus einer Frage.
- *
- * Es werden Wortfolgen bis Laenge 3 gebildet, laengste zuerst: "Beispiel Studio"
- * soll VOR "beispiel" treffen, sonst landet man auf einem allgemeineren Knoten
- * als noetig und schleppt dessen ganze Nachbarschaft mit.
+ * Candidates for entry nodes from a question. Word strings up to length 3 are formed, lengthened
+ * first: "Example Studio" should meet "example" BEFORE, otherwise you end up on a more general node
+ * than necessary and drag its entire neighborhood with you.
  */
-export function entitaetskandidaten(frage: string, maximal = 12): string[] {
-  const woerter = frage
+function entityCandidates(question: string, maximal = 12): string[] {
+  const words = question
     .toLowerCase()
     .split(/[^\p{L}\p{N}_-]+/u)
     .map((w) => w.trim())
     .filter(Boolean);
 
-  const kandidaten: string[] = projekteImText(frage).map(p => p.id);
-  for (const laenge of [3, 2, 1]) {
-    for (let i = 0; i + laenge <= woerter.length; i++) {
-      const teil = woerter.slice(i, i + laenge);
-      // Eine Wortfolge, die nur aus Allerweltswoertern besteht, bringt nichts.
-      if (teil.every((w) => STOPP.has(w) || w.length <= 2)) continue;
-      // Einzelwoerter muessen fuer sich tragen; in Folgen darf ein kurzes Wort stehen.
-      if (laenge === 1 && (STOPP.has(teil[0]) || teil[0].length <= 3)) continue;
-      const key = normEntitaet(teil.join(" "));
-      if (key && !kandidaten.includes(key)) kandidaten.push(key);
+  const candidates: string[] = projectsInText(question).map(p => p.id);
+  for (const lengthValue of [3, 2, 1]) {
+    for (let i = 0; i + lengthValue <= words.length; i++) {
+      const part = words.slice(i, i + lengthValue);
+      // A word sequence consisting only of universal words is of no use.
+      if (part.every((w) => STOP.has(w) || w.length <= 2)) continue;
+      // Individual words must carry for themselves; in successions a short word may stand.
+      if (lengthValue === 1 && (STOP.has(part[0]) || part[0].length <= 3)) continue;
+      const key = normEntity(part.join(" "));
+      if (key && !candidates.includes(key)) candidates.push(key);
     }
   }
-  return kandidaten.slice(0, maximal);
+  return candidates.slice(0, maximal);
 }
 
-export type GraphKante = {
+type GraphEdge = {
   von: string;
   praedikat: string;
   nach: string;
   claim: Claim;
-  /** Schritt 1 = direkt am Einstieg, 2 = ein Knoten weiter. */
+  /** Step 1 = directly at the entrance, 2 = one knot further. */
   schritt: number;
 };
 
-export type Nachbarschaft = {
+type Neighborhood = {
   einstieg: string[];
-  kanten: GraphKante[];
-  /** Alle beruehrten Entitaeten, Einstieg eingeschlossen. */
+  kanten: GraphEdge[];
+  /** All the notorious Entities, Entry included. */
   knoten: string[];
   episodenIds: number[];
 };
 
 /**
- * Von den Einstiegsknoten aus durch die Claims laufen.
- *
- * Reine Funktion ueber bereits geladene Zeilen: dadurch laesst sich das
- * Laufverhalten ohne Datenbank pruefen (siehe scripts/check-memory-graph.mjs).
+ * Pure function over already loaded lines: this allows the running behavior to be checked without a
+ * database (see scripts/check-memory-graph.mjs).
  */
-export function laufeGraph(
-  einstieg: string[],
+function runGraph(
+  entry: string[],
   claims: Claim[],
-  tiefe = 2,
-  maxKanten = 24,
-): Nachbarschaft {
-  const besucht = new Set(einstieg);
-  const kanten: GraphKante[] = [];
-  const episodenIds = new Set<number>();
+  depth = 2,
+  maxEdges = 24,
+): Neighborhood {
+  const visited = new Set(entry);
+  const edges: GraphEdge[] = [];
+  const episodesIds = new Set<number>();
 
-  let front = [...einstieg];
+  let front = [...entry];
 
-  for (let schritt = 1; schritt <= tiefe && front.length > 0 && kanten.length < maxKanten; schritt++) {
-    const naechsteFront: string[] = [];
-    const aktuell = new Set(front);
+  for (let step = 1; step <= depth && front.length > 0 && edges.length < maxEdges; step++) {
+    const nextFront: string[] = [];
+    const current = new Set(front);
 
     for (const c of claims) {
-      if (kanten.length >= maxKanten) break;
+      if (edges.length >= maxEdges) break;
 
-      const subjekt = normEntitaet(c.subject);
-      const wert = normEntitaet(c.value);
+      const subjectValue = normEntity(c.subject);
+      const fieldValue = normEntity(c.value);
 
-      // Kante zaehlt, wenn EINE der beiden Seiten an der aktuellen Front liegt.
-      const trifftSubjekt = aktuell.has(subjekt);
-      const trifftWert = aktuell.has(wert);
-      if (!trifftSubjekt && !trifftWert) continue;
+      // Edge counts if ONE of the two sides is on the current front.
+      const matchesSubject = current.has(subjectValue);
+      const matchesValue = current.has(fieldValue);
+      if (!matchesSubject && !matchesValue) continue;
 
-      // Dieselbe Aussage nicht zweimal aufnehmen, wenn beide Seiten passen.
-      if (kanten.some((k) => k.claim.id === c.id)) continue;
+      // Do not record the same statement twice if both sides fit.
+      if (edges.some((k) => k.claim.id === c.id)) continue;
 
-      kanten.push({ von: subjekt, praedikat: c.predicate, nach: wert, claim: c, schritt });
-      if (c.episodeId) episodenIds.add(c.episodeId);
+      edges.push({ von: subjectValue, praedikat: c.predicate, nach: fieldValue, claim: c, schritt: step });
+      if (c.episodeId) episodesIds.add(c.episodeId);
 
-      // Die jeweils andere Seite ist der naechste Knoten.
-      const gegenueber = trifftSubjekt ? wert : subjekt;
-      if (gegenueber && !besucht.has(gegenueber)) {
-        besucht.add(gegenueber);
-        naechsteFront.push(gegenueber);
+      // The other side is the next node.
+      const regarding = matchesSubject ? fieldValue : subjectValue;
+      if (regarding && !visited.has(regarding)) {
+        visited.add(regarding);
+        nextFront.push(regarding);
       }
     }
 
-    front = naechsteFront;
+    front = nextFront;
   }
 
   return {
-    einstieg,
-    kanten,
-    knoten: [...besucht],
-    episodenIds: [...episodenIds],
+    einstieg: entry,
+    kanten: edges,
+    knoten: [...visited],
+    episodenIds: [...episodesIds],
   };
 }
 
 /*
- * Dieselbe Normalisierung wie normEntitaet(), aber in SQL — damit die
- * Wert-Seite einer Kante direkt in der Datenbank verglichen werden kann und
- * nicht erst alle Claims nach Node wandern muessen.
+ * Same normalization as normEntitaet(), but in SQL — so that the value side of an edge can be
+ * compared directly in the database and not all claims have to migrate to node.
  */
-const wertSchluessel = sql<string>`lower(regexp_replace(btrim(${claimsTable.value}), '\\s+', '_', 'g'))`;
+const valueKey = sql<string>`lower(regexp_replace(btrim(${claimsTable.value}), '\\s+', '_', 'g'))`;
 
-/** Claims, die mit einer der gesuchten Entitaeten zu tun haben — auf beiden Seiten. */
-async function claimsUm(schluessel: string[], grenze: number): Promise<Claim[]> {
-  if (schluessel.length === 0) return [];
-  schluessel = aliasSchluessel(schluessel);
+/** Claims related to one of the wanted entities – on both sides. */
+async function claimsUm(keyValue: string[], limitValue: number): Promise<Claim[]> {
+  if (keyValue.length === 0) return [];
+  keyValue = aliasKey(keyValue);
   return db
     .select()
     .from(claimsTable)
-    .where(or(inArray(claimsTable.subject, schluessel), inArray(wertSchluessel, schluessel)))
+    .where(or(inArray(claimsTable.subject, keyValue), inArray(valueKey, keyValue)))
     .orderBy(desc(claimsTable.confidence), desc(claimsTable.observedAt))
-    .limit(grenze);
+    .limit(limitValue);
 }
 
 /**
- * Welche der Kandidaten sind ueberhaupt Knoten im Graphen?
- *
- * Bewusst nur exakte Treffer auf dem normalisierten Schluessel. Ein ILIKE
- * "%bei%" wuerde auch "beispiel" und "beim" fangen und den Einstieg verwaessern —
- * und der ganze Sinn der Uebung ist, GENAU zu treffen.
+ * Which of the candidates are actually nodes in the graph? Consciously, just exact hits on the
+ * normalized key. A "%by%" ILIKE would also be "example" and "when" catching and orphaning the entry
+ * — and the whole point of the exercise is to hit EXACTLY.
  */
-export async function einstiegsknoten(frage: string): Promise<string[]> {
-  const kandidaten = entitaetskandidaten(frage);
-  if (kandidaten.length === 0) return [];
+async function entryNodes(question: string): Promise<string[]> {
+  const candidates = entityCandidates(question);
+  if (candidates.length === 0) return [];
 
   /*
-   * EINE Abfrage, die beide Seiten einer Aussage zurueckgibt.
-   *
-   * Naheliegend waere, erst ueber die Subjekte zu suchen und die Wertseite
-   * danach je Kandidat nachzuschlagen. Das waeren bei zwoelf Kandidaten zwoelf
-   * Roundtrips nacheinander — und damit waere der Vorteil des gezielten
-   * Einstiegs wieder aufgebraucht, bevor der erste Schritt im Graphen getan ist.
+   * A query that returns both sides of a statement, and it would be obvious to search first about
+   * the subjects and then look up the value page for each candidate. These would be two round trips
+   * in a row for two candidates — and thus the advantage of the targeted entry would be used up
+   * again before the first step in the graph is done.
    */
-  const treffer = await db
-    .selectDistinct({ subjekt: claimsTable.subject, wert: wertSchluessel })
+  const hits = await db
+    .selectDistinct({ subjekt: claimsTable.subject, wert: valueKey })
     .from(claimsTable)
-    .where(or(inArray(claimsTable.subject, aliasSchluessel(kandidaten)), inArray(wertSchluessel, aliasSchluessel(kandidaten))));
+    .where(or(inArray(claimsTable.subject, aliasKey(candidates)), inArray(valueKey, aliasKey(candidates))));
 
-  const vorhanden = new Set<string>();
-  for (const t of treffer) {
-    vorhanden.add(normEntitaet(t.subjekt));
-    if (t.wert) vorhanden.add(normEntitaet(String(t.wert)));
+  const existing = new Set<string>();
+  for (const t of hits) {
+    existing.add(normEntity(t.subjekt));
+    if (t.wert) existing.add(normEntity(String(t.wert)));
   }
 
-  // Reihenfolge der Kandidaten beibehalten: laengste Wortfolge zuerst.
-  return kandidaten.filter((k) => vorhanden.has(k)).slice(0, 4);
+  // Maintain order of candidates: longest word sequence first.
+  return candidates.filter((k) => existing.has(k)).slice(0, 4);
 }
 
-export type GraphTreffer = { text: string; score: number; claimId: number; kontext?: string; observedAt?: Date };
+type GraphHits = { text: string; score: number; claimId: number; kontext?: string; observedAt?: Date };
 
 const descriptive = new Set(["ist", "branche", "typ", "kategorie"]);
 
 /** Attach one verified description to a verified, outgoing relation. Keep
  * both sources explicit and do not promote alternatives or sibling projects.
  * The graph walk is bounded. At its limit we cannot exclude competing edges. */
-export function verifiedNeighbour(edge: GraphKante, graph: Nachbarschaft): GraphKante | undefined {
+export function verifiedNeighbour(edge: GraphEdge, graph: Neighborhood): GraphEdge | undefined {
   if (edge.schritt !== 1 || edge.claim.status !== "verified" || edge.claim.confidence < 0.7 ||
       edge.claim.value.length > 120 || edge.claim.sourceType === "moltbook" ||
       !graph.einstieg.includes(edge.von) || graph.einstieg.includes(edge.nach) ||
@@ -226,59 +207,57 @@ export function verifiedNeighbour(edge: GraphKante, graph: Nachbarschaft): Graph
   if (attribute.claim.status !== "verified" || attribute.claim.confidence < 0.7 ||
       attribute.claim.sourceType === "moltbook" || attribute.claim.subject.length > 120 ||
       attribute.claim.value.length > 120 || /[\r\n]/.test(attribute.claim.value) ||
-      projekteImText(attribute.claim.value).length ||
+      projectsInText(attribute.claim.value).length ||
       attribute.nach === edge.von || attribute.nach === edge.nach || !attribute.nach) return;
   return attribute;
 }
 
 /** Keep a neighbour's descriptive attributes with their actual connecting
  * claim. Following an owner's other projects is not descriptive context. */
-export function graphKontext(kante: GraphKante, nachbarschaft: Nachbarschaft): string | undefined {
-  if (kante.schritt !== 2 || !descriptive.has(kante.praedikat)) return;
-  const verbindung = nachbarschaft.kanten.find(k => k.schritt === 1 &&
-    (k.von === kante.von || k.nach === kante.von));
-  if (!verbindung) return;
-  const c = verbindung.claim;
+function graphContext(edgeValue: GraphEdge, neighborhood: Neighborhood): string | undefined {
+  if (edgeValue.schritt !== 2 || !descriptive.has(edgeValue.praedikat)) return;
+  const connection = neighborhood.kanten.find(k => k.schritt === 1 &&
+    (k.von === edgeValue.von || k.nach === edgeValue.von));
+  if (!connection) return;
+  const c = connection.claim;
   return `${c.subject.replace(/_/g, " ")} → ${c.predicate.replace(/_/g, " ")}: "${c.value}" ` +
     `(Status ${c.status}, Vertrauen ${(c.confidence * 100).toFixed(0)}%)`;
 }
 
 /**
- * Nachbarschaft einer Frage als fertige Treffer.
- *
- * Zwei Runden statt eines Tabellendurchlaufs: erst die Claims am Einstieg,
- * dann die der dabei gefundenen Nachbarn. Beides ueber indizierte Spalten.
+ * Neighborhood of a question as a finished hit. Two rounds instead of a table run: first the claims
+ * at the beginning, then the neighbors found, both via indexed columns.
  */
-export async function graphTreffer(
-  frage: string,
-  grenze = 8,
-): Promise<{ treffer: GraphTreffer[]; einstieg: string[]; knoten: string[]; episodenIds: number[] }> {
+async function graphHits(
+  question: string,
+  limitValue = 8,
+): Promise<{ treffer: GraphHits[]; einstieg: string[]; knoten: string[]; episodenIds: number[] }> {
   try {
-    const einstieg = await einstiegsknoten(frage);
-    if (einstieg.length === 0) return { treffer: [], einstieg: [], knoten: [], episodenIds: [] };
+    const entry = await entryNodes(question);
+    if (entry.length === 0) return { treffer: [], einstieg: [], knoten: [], episodenIds: [] };
 
-    // Runde 1: direkte Nachbarschaft.
-    const initial = await claimsUm(einstieg, 60);
-    const runde1 = initial.filter(c => c.status !== "retracted");
-    const nah = laufeGraph(einstieg, runde1, 1, 40);
+    // Round 1: Direct neighborhood.
+    const initial = await claimsUm(entry, 60);
+    const round1 = initial.filter(c => c.status !== "retracted");
+    const nah = runGraph(entry, round1, 1, 40);
 
-    // Runde 2: die dabei entdeckten Knoten, ohne die Einstiege erneut zu laden.
-    const neueKnoten = nah.knoten.filter((k) => !einstieg.includes(k)).slice(0, 8);
-    const adjacent = neueKnoten.length > 0 ? await claimsUm(neueKnoten, 40) : [];
-    const runde2 = adjacent.filter(c => c.status !== "retracted");
+    // Round 2: the detected nodes without reloading the entry points.
+    const newNodes = nah.knoten.filter((k) => !entry.includes(k)).slice(0, 8);
+    const adjacent = newNodes.length > 0 ? await claimsUm(newNodes, 40) : [];
+    const round2 = adjacent.filter(c => c.status !== "retracted");
 
-    const alle = [...runde1, ...runde2];
-    const nachbarschaft = laufeGraph(einstieg, alle, 2, 24);
+    const all = [...round1, ...round2];
+    const neighborhood = runGraph(entry, all, 2, 24);
 
     const attached = new Set<number>();
-    const treffer: GraphTreffer[] = nachbarschaft.kanten.map((k) => {
+    const hits: GraphHits[] = neighborhood.kanten.map((k) => {
       const c = k.claim;
-      const info = initial.length < 60 && adjacent.length < 40 ? verifiedNeighbour(k, nachbarschaft)?.claim : undefined;
+      const info = initial.length < 60 && adjacent.length < 40 ? verifiedNeighbour(k, neighborhood)?.claim : undefined;
       if (info) attached.add(info.id);
-      const richtung = k.schritt === 1 ? "" : ` (über ${k.von})`;
+      const direction = k.schritt === 1 ? "" : localizedCopy.directionHitsAbout(`${k.von}`);
       const status =
         c.status === "verified" ? "verifiziert"
-        : c.status === "corroborated" ? "mehrfach gestützt"
+        : c.status === "corroborated" ? localizedCopy.statusHitsMultipleSided
         : c.status === "contradicted" ? "WIDERSPRÜCHLICH"
         : c.status === "retracted" ? "zurückgezogen"
         : "unbelegt";
@@ -287,71 +266,84 @@ export async function graphTreffer(
         observedAt: c.observedAt,
         kontext: info
           ? `[Quelle #${info.id}, ${info.observedAt.toISOString()}] ${info.subject.replace(/_/g," ")} → ${info.predicate}: ${JSON.stringify(info.value)} (verifiziert, Vertrauen ${(info.confidence * 100).toFixed(0)}%)`
-          : graphKontext(k, nachbarschaft),
+          : graphContext(k, neighborhood),
         text:
-          `[Graph${richtung}] ${c.subject.replace(/_/g, " ")} → ` +
+          `[Graph${direction}] ${c.subject.replace(/_/g, " ")} → ` +
           `${c.predicate.replace(/_/g, " ")}: "${c.value}" ` +
           `(${status}, Vertrauen ${(c.confidence * 100).toFixed(0)}%)`,
-        // Schritt 1 zaehlt voll, Schritt 2 nur noch halb — Naehe schlaegt Ferne.
+        // Step 1 counts full, step 2 only half — Nearly sleeps distance.
         score: c.confidence * (k.schritt === 1 ? 1 : 0.5) * (c.status === "retracted" ? 0.2 : 1),
       };
     });
 
-    treffer.sort((a, b) => b.score - a.score);
+    hits.sort((a, b) => b.score - a.score);
     logger.info(
-      { einstieg, kanten: nachbarschaft.kanten.length, geladen: alle.length },
+      { einstieg: entry, kanten: neighborhood.kanten.length, geladen: all.length },
       "Graph-Retrieval",
     );
     return {
-      treffer: treffer.filter(t => !attached.has(t.claimId)).slice(0, grenze),
-      einstieg,
-      knoten: nachbarschaft.knoten,
-      episodenIds: nachbarschaft.episodenIds,
+      treffer: hits.filter(t => !attached.has(t.claimId)).slice(0, limitValue),
+      einstieg: entry,
+      knoten: neighborhood.knoten,
+      episodenIds: neighborhood.episodenIds,
     };
   } catch (err) {
-    // Faellt der Graph aus, bleibt die bewertete Suche als Weg uebrig.
-    logger.warn({ err }, "Graph-Retrieval fehlgeschlagen — nutze nur die bewertete Suche");
+    // If the graph fails, the rated search remains as a way.
+    logger.warn({ err }, "Graph retrieval failed — use only the rated search");
     return { treffer: [], einstieg: [], knoten: [], episodenIds: [] };
   }
 }
 
-/** Erinnerungen, die an einer der gefundenen Entitaeten haengen. */
-export async function erinnerungenZuKnoten(knoten: string[], grenze = 5) {
-  if (knoten.length === 0) return [];
+/** Memories that hail from one of the found Entities. */
+async function memoriesToNodes(nodes: string[], limitValue = 5) {
+  if (nodes.length === 0) return [];
   try {
-    // Zwei Wege zur selben Entitaet: als Tag gesetzt oder im Text genannt.
-    const bedingungen = aliasSchluessel(knoten).flatMap((k) => {
-      const klartext = k.replace(/_/g, " ");
+    // Two ways to the same entity: set as a tag or named in the text.
+    const conditions = aliasKey(nodes).flatMap((k) => {
+      const plainText = k.replace(/_/g, " ");
       return [
         sql`${memoriesTable.tags} @> ${JSON.stringify([k])}::jsonb`,
-        sql`${memoriesTable.tags} @> ${JSON.stringify([klartext])}::jsonb`,
-        sql`lower(${memoriesTable.content}) like ${"%" + klartext + "%"}`,
+        sql`${memoriesTable.tags} @> ${JSON.stringify([plainText])}::jsonb`,
+        sql`lower(${memoriesTable.content}) like ${"%" + plainText + "%"}`,
       ];
     });
     return await db
       .select()
       .from(memoriesTable)
-      .where(or(...bedingungen))
+      .where(or(...conditions))
       .orderBy(desc(memoriesTable.importance), desc(memoriesTable.createdAt))
-      .limit(grenze);
+      .limit(limitValue);
   } catch (err) {
-    logger.warn({ err }, "Erinnerungen zu Graph-Knoten fehlgeschlagen");
+    logger.warn({ err }, "Memories of Graph Node Failed");
     return [];
   }
 }
 
-/** Episoden, aus denen die gefundenen Aussagen stammen. */
-export async function episodenZuIds(ids: number[], grenze = 3) {
+/** Episodes from which the found statements originate. */
+async function episodesToIds(ids: number[], limitValue = 3) {
   if (ids.length === 0) return [];
   try {
     return await db
       .select()
       .from(episodesTable)
-      .where(inArray(episodesTable.id, ids.slice(0, grenze)))
+      .where(inArray(episodesTable.id, ids.slice(0, limitValue)))
       .orderBy(desc(episodesTable.startedAt))
-      .limit(grenze);
+      .limit(limitValue);
   } catch (err) {
-    logger.warn({ err }, "Episoden zu Graph-Knoten fehlgeschlagen");
+    logger.warn({ err }, "Episodes of Graph Node Failed");
     return [];
   }
 }
+
+// Preserve the existing module API for consumers.
+export { normEntity as normEntitaet };
+export { entityCandidates as entitaetskandidaten };
+export type { GraphEdge as GraphKante };
+export type { Neighborhood as Nachbarschaft };
+export { runGraph as laufeGraph };
+export { entryNodes as einstiegsknoten };
+export type { GraphHits as GraphTreffer };
+export { graphContext as graphKontext };
+export { graphHits as graphTreffer };
+export { memoriesToNodes as erinnerungenZuKnoten };
+export { episodesToIds as episodenZuIds };

@@ -39,7 +39,7 @@ def main():
         for name in INPUTS:
             shutil.copyfile(HERE / "data" / name, out / name)
         for script, target in (("check-gold.py", out / "portfolio.json"),
-                               ("pilots.py", out), ("analyse.py", out)):
+                               ("pilots.py", out), ("analysis.py", out)):
             subprocess.run([sys.executable, "-B", "-E", "-s", "-X", "utf8",
                             str(BENCH / script), str(target)], check=True,
                            cwd=work, stdout=subprocess.DEVNULL)

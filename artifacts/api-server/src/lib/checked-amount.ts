@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libCheckedAmountMessages as localizedCopy } from "../locales/de";
 
 import {
   calculateAmount,
@@ -85,8 +86,8 @@ export async function reviewAmountSnapshot(
     output: "integer",
     question:
       facts.kind === "quote-v1"
-        ? "Wie hoch ist der Gesamtpreis einschließlich Versand und Steuer in Cent?"
-        : "Wie hoch ist der erstattungsfähige Gesamtbetrag in Cent?",
+        ? localizedCopy.questionWhatTotalPriceIncludingShipping
+        : localizedCopy.questionWhatTotalAmountRefundableAmount,
     readCase: async (id) => {
       signal.throwIfAborted();
       if (id !== caseId) throw Error("Invalid case");

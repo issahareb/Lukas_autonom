@@ -10,14 +10,14 @@ import { rm } from "node:fs/promises";
 // Plugins (e.g. 'esbuild-plugin-pino') may use `require` to resolve dependencies
 globalThis.require = createRequire(import.meta.url);
 
-const dienst = path.dirname(fileURLToPath(import.meta.url));
+const service = path.dirname(fileURLToPath(import.meta.url));
 
 async function buildAll() {
-  const distDir = path.resolve(dienst, "dist");
+  const distDir = path.resolve(service, "dist");
   await rm(distDir, { recursive: true, force: true });
 
   await esbuild({
-    entryPoints: ["enterprise-runtime", "wissen"].map(name => path.resolve(dienst, "runtime", name + ".ts")),
+    entryPoints: ["enterprise-runtime", "knowledge"].map(name => path.resolve(service, "runtime", name + ".ts")),
     platform: "node",
     bundle: true,
     format: "esm",
@@ -36,17 +36,15 @@ async function buildAll() {
       "sharp",
       "better-sqlite3",
       "sqlite3",
-      // ffmpeg-static liefert nur einen PFAD auf eine mitgelieferte Binary und
-      // baut ihn aus __dirname zusammen. Gebundelt wird daraus dist/ffmpeg --
-      // dort liegt aber nichts, die Binary bleibt in node_modules. Ergebnis war
-      // ein stiller ENOENT: Videos wurden nie in Frames zerlegt, und Lukas
-      // konnte nur noch raten, warum. Muss extern bleiben.
+      // ffmpeg-static only delivers a PFAD on a supplied binary and assembles it from __dirname.
+      // dist/ffmpeg is bundled from it - but there is nothing there, the binary remains in
+      // node_modules. The result was a silent ENOENT: videos were never broken down into frames, and
+      // Lukas could only guess why.
       "ffmpeg-static",
       /*
-       * undici benutzt intern dynamische require-Aufrufe (node:assert und
-       * Verwandte). Gebundelt in ein ESM-Modul wirft das beim ersten Aufruf
-       * "Dynamic require ... is not supported" — und zwar erst zur Laufzeit,
-       * im Netzschutz, also genau dort, wo ein Ausfall am teuersten ist.
+       * undici uses internally dynamic require calls (node:assert and related), and bundled into an
+       * ESM module, this throws "Dynamic require ... is not supported" at the first call — and only
+       * at runtime, in network protection, where failure is most expensive.
        */
       "undici",
       "ws",

@@ -229,7 +229,7 @@ globalThis.fetch = async (target, init) => {
 const { runLukasTurn } = await import("../../src/lib/lukas-brain.ts");
 const { pool } = await import("@workspace/db");
 const { verbrauchLeeren } =
-  await import("@workspace/lukas-core/verbrauch/quelle");
+  await import("@workspace/lukas-core/usage/source");
 async function direct(prompt, read, signal) {
   const messages = [
     { role: "system", content: system },

@@ -1,43 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Lukas Widget v2 — einbettbarer, frei designbarer Chat/Voice-Assistent.
- *
- * Einbindung (eine Zeile):
- *   <script src="https://DEINE-LUKAS-DOMAIN/widget.js" data-api="https://DEINE-LUKAS-DOMAIN" defer></script>
- *
- * ── Design per data-Attributen ─────────────────────────────────────────────
- *   data-theme          "dark" (Standard) | "light"
- *   data-accent         Hauptfarbe, z.B. "#e11d48"
- *   data-accent2        zweite Gradient-Farbe des Buttons (Standard: accent)
- *   data-bg             Panel-Hintergrund        data-text   Textfarbe
- *   data-radius         Eckenradius, z.B. "0px" oder "24px" (nur Desktop —
- *                       auf Mobil ist das Panel bewusst randlos/vollflächig)
- *   data-position       "bottom-right" (Standard) | "bottom-left"
- *   data-width          Panelbreite  (Standard 380px, nur Desktop)
- *   data-height         Panelhöhe    (Standard 520px, nur Desktop)
- *   data-font           font-family
- *   data-button-icon    Emoji des Buttons (Standard 🤖)
- *   data-title          Titel        data-subtitle  Untertitel
- *   data-greeting       Begrüßung    data-placeholder  Eingabe-Platzhalter
- *
- * ── Voll-Custom per CSS ────────────────────────────────────────────────────
- * Kein Shadow-DOM: die Host-Seite kann mit normalem CSS ALLES überschreiben.
- * Stabile Klassen: .lukas-w .lukas-btn .lukas-panel .lukas-head .lukas-msgs
- * .lukas-m .lukas-m.u .lukas-m.a .lukas-form .lukas-in .lukas-ic .lukas-mic
- * CSS-Variablen: --lukas-accent --lukas-accent-2 --lukas-bg --lukas-panel-bg
- * --lukas-text --lukas-muted --lukas-border --lukas-radius --lukas-width
- * --lukas-height --lukas-font
- *
- * ── Stimme ─────────────────────────────────────────────────────────────────
- *   data-voice="agent"   OpenAI GPT Live API — direkte WebRTC-Verbindung im
- *                        Browser (keine externe SDK-Abhängigkeit), echtes
- *                        Speech-to-Speech, Millisekunden-Latenz. Aus
- *                        Kostenschutz-Gründen ist das Gespräch auf ein paar
- *                        Minuten pro Session gedeckelt.
- *   data-voice="classic" Browser-Spracherkennung + Server-TTS (Standard,
- *                        braucht keine Konfiguration).
- *   data-voice="off"     Mikro-Button ausblenden.
+ * Lukas Widget v2 — Embedded, freely designable chat/voice assistant. Integration (one line):
+ * <script src="https://DEINE-LUKAS-DOMAIN/widget.js" data-api="ht tps://DEIN-LUKAs-DOMAINE"
+ * defer></script> Design by data attributes Strategie ++ • data-theme "dark" (standard) | "light"
+ * data-accent main colour, e.g. "#e11d48" data-acten2 second gradient colour of the button
+ * (standard: accent) data-bg Panel background data-text text color data-radius corner radius, e.g.
+ * "0px" or "24px" (only desktop — on mobile, the panel is deliberately borderless/full-surface)
+ * data-position "bottom-right" (standard) | "bottoM-left" data-width panel width (standard 380px,
+ * desktop only) data-height panel height (standard 520px, only desktop) data-font font-family
+ * data-button-icon emoji of the button (standard ) data-title Title data-subtitle Subtitle
+ * data-greeting Welcome data-placeholder Input placeholder Full-custom per CSS — — — — Not a shadow
+ * DOM: the host page can overwrite EVERYTHING with normal CSS. Stable classes: .lukas-w .lucas-btn
+ * .luKas-panel .luKAs-head .luKas-msgs .lukAS-m.u .lu KAS-form .lukkas-in .luOKAS-ic
+ * .lulkAS-accent-2 --lukAS - bg --lukOS-panel-bg --luKAS-text --lukANS-muted --luk AS-radius
+ * --lukA-width --lukÁs-height --luk s-font Voice Edelstein Strategie Strategie Edelstein Strategie
+ * Edelstein — — —— data-voice="agent" OpenAI GPT Live API — direct web RTC connection in the browser
+ * (no external SDK dependency), true speech-to-speech, millisecond latency. For cost protection
+ * reasons, the call is capped to a few minutes per session. data-voice="classic" browser voice
+ * recognition + server TTS (standard, does not need configuration). data-voICE="off" micro-button
+ * hide.
  */
 (function () {
   "use strict";
@@ -59,7 +41,7 @@
     font: ds.font || "system-ui,-apple-system,sans-serif",
     buttonIcon: ds.buttonIcon || "🤖",
     title: ds.title || "Lukas",
-    // data-owner="Anna" setzt den Namen in die Standardtexte ein.
+    // data-owner="Anna" puts the name in the standard texts.
     subtitle: ds.subtitle || (ds.owner ? ds.owner + "s KI-Agent — frag mich was" : "KI-Agent — frag mich was"),
     greeting:
       ds.greeting ||
@@ -78,13 +60,11 @@
   if (cfg.bg) t.bg = cfg.bg;
   if (cfg.text) t.text = cfg.text;
 
-  // ── Styles (alles über Variablen; Host-CSS kann jede Klasse überschreiben)
-  // Wichtig: Eingabefelder haben mind. 16px Schrift — darunter zoomt iOS
-  // Safari beim Fokussieren automatisch in die Seite hinein (der Effekt, der
-  // sich wie "das Panel ist rein-/rausgezoomt" anfühlt). Auf schmalen
-  // Bildschirmen wird das Panel außerdem komplett vollflächig statt als
-  // kleines schwebendes Fenster, in dem nicht alle Elemente gleichzeitig
-  // sichtbar sind.
+  // Styles (all about variables; host CSS can override any class) Important: Input fields have at
+  // least 16px font — including iOS Safari automatically zooms into the page when focusing (the
+  // effect that feels like "the panel is zoomed in/out"). On narrow screens, the panel is also
+  // completely over the entire surface instead of as a small floating window, in which not all
+  // elements are visible at the same time.
   var css =
     ".lukas-w{--lukas-accent:" + cfg.accent + ";--lukas-accent-2:" + cfg.accent2 + ";--lukas-bg:" + t.bg +
     ";--lukas-panel-bg:" + t.panel + ";--lukas-text:" + t.text + ";--lukas-muted:" + t.muted +
@@ -134,10 +114,9 @@
     ".lukas-panel{position:fixed;inset:0;width:100%;height:100dvh;height:100svh;border-radius:0;border-width:0}" +
     ".lukas-head{padding-top:max(14px,env(safe-area-inset-top))}" +
     ".lukas-close{width:36px;height:36px;font-size:20px}" +
-    // Die fixierte Panel-Overlay-Schicht liegt später im DOM als der
-    // schwebende Button, malt also sonst über ihn drüber — solange das
-    // Panel (jetzt vollflächig) offen ist, braucht es den Button ohnehin
-    // nicht, der eigene Schließen-Button im Header übernimmt das.
+    // The fixed panel overlay layer is later in the DOM than the floating button, so otherwise
+    // paints over it – as long as the panel is open (now over the full area), it does not need the
+    // button anyway, the own closing button in the header takes over.
     ".lukas-panel.open ~ .lukas-btn{display:none}" +
     "}";
   var style = document.createElement("style");
@@ -182,9 +161,9 @@
   var busy = false;
   var voiceMode = false;
 
-  // ── Vorschlags-Chips: ein paar Starter-Fragen beim ersten Öffnen, danach
-  // je EINE konkrete Folgefrage passend zur letzten Antwort (kommt vom
-  // Server mit, siehe `suggestion` im SSE-Stream unten).
+  // Suggestion chips: a few starter questions when first opened, then ONE specific follow-up
+  // question to match the last answer (comes with you from the server, see ‘suggestion’ in the SSE
+  // stream below).
   var isEnglish = document.documentElement.lang && document.documentElement.lang.indexOf("en") === 0;
   var STARTER_QUESTIONS = isEnglish
     ? [
@@ -216,7 +195,7 @@
     });
   }
 
-  // Erst der Mikro-Klick startet eine Sprachsitzung.
+  // Only the micro-click starts a language session.
   var stopVoiceAgent = function () {};
 
   function setOpen(open) {
@@ -253,18 +232,17 @@
     statusBar.textContent = text || "";
   }
 
-  // Transkripte dienen nur der Anzeige. Der bestehende Filter blendet
-  // überwiegend nichtlateinische ASR-Artefakte im deutschen Widget aus.
-  // Das Sprachmodell hört unabhängig davon das Audio.
+  // Transcripts are for display only, and the existing filter hides mostly non-Latin ASR artifacts
+  // in the German widget, and the voice model hears the audio independently.
   function isHallucinatedTranscript(text) {
     var letters = text.match(/\p{L}/gu);
-    // Zu kurz für eine belastbare Aussage — im Zweifel anzeigen.
+    // Too short for a reliable statement — indicate when in doubt.
     if (!letters || letters.length < 3) return false;
     var latin = text.match(/\p{Script=Latin}/gu);
     return (latin ? latin.length : 0) / letters.length < 0.5;
   }
 
-  // ── Klassischer TTS-Pfad: progressive Wiedergabe über GET-URL ─────────
+  // Classical TTS path: progressive rendering via GET URL
   var audioQueue = [];
   var playing = false;
 
@@ -287,7 +265,7 @@
     playNext();
   }
 
-  // ── Text-Chat (SSE) ───────────────────────────────────────────────────
+  // Text Chat (SSE) Strategie Strategie Edelstein — —
   var chatTurn = 0;
   function send(text) {
     if (busy || !text.trim()) return;
@@ -387,7 +365,7 @@
     micBtn.style.display = "none";
   } else if (cfg.voice === "agent") {
 
-    // GPT Live: SDP über Lukas; API-Schlüssel bleiben auf dem Server.
+    // GPT Live: SDP via Lukas; API keys remain on the server.
     var activeAgent = null;
     var SESSION_MAX_MS = 3 * 60 * 1000;
     function closeRemoteSession(session) {
@@ -547,7 +525,7 @@
       });
     });
   } else {
-    // Klassisch: Browser-Spracherkennung + Server-TTS
+    // Classic: Browser Voice Recognition + Server-TTS
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       micBtn.style.display = "none";

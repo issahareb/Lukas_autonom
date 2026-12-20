@@ -1,0 +1,108 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import { libProfileStatusMessages as localizedCopy } from "../locales/de";
+/*
+ * Profile and company knowledge status in memory, WITHOUT database access. The prompt modules of the
+ * public canals are built synchronously and end up in slim bunkers (distribution, telephone, check
+ * scripts). Therefore, only the cache memory is located here; loading and writing makes profile.ts.
+ */
+import { profilJetzt as profileNow } from "./operator";
+
+const AREAS = ["firma", "angebot", "referenzen", "telefon", "sonstiges"] as const;
+type Area = (typeof AREAS)[number];
+const SOURCES = ["text", "datei", "url", "chat", "import"] as const;
+type Source = (typeof SOURCES)[number];
+
+type KnowledgeEntry = {
+  id: number;
+  titel: string;
+  inhalt: string;
+  bereich: Area;
+  oeffentlich: boolean;
+  quelle: Source;
+  quelleDetail: string | null;
+  reihenfolge: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** Ceiling for company knowledge in the prompt of a public channel. */
+const PROMPT_LIMIT = 16_000;
+const ENTRY_LIMIT = 40_000;
+
+let knowledge: KnowledgeEntry[] = [];
+
+function setKnowledge(list: KnowledgeEntry[]): void {
+  knowledge = list;
+}
+
+function knowledgeNow(): KnowledgeEntry[] {
+  return knowledge;
+}
+
+/* ---------- Prompt-Bausteine ---------- */
+
+const AREA_TITLE: Record<Area, string> = {
+  firma: "FIRMA",
+  angebot: localizedCopy.angebotProfitPrice,
+  referenzen: localizedCopy.referenzenReferencesOnlyTheseNothingInvent,
+  telefon: "TELEFON-BRIEFINGS",
+  sonstiges: "WEITERES",
+};
+
+/**
+ * Shared company knowledge as a prompt section. order fixed (range, order, id) so that the text
+ * remains stable. Telephone briefings only for the telephone channel.
+ */
+function publicKnowledge(channel: "web" | "telefon" | "whatsapp"): string {
+  const parts: string[] = [];
+  let lengthValue = 0;
+  for (const b of AREAS) {
+    if (b === "telefon" && channel !== "telefon") continue;
+    const entries = knowledge.filter((w) => w.oeffentlich && w.bereich === b);
+    if (!entries.length) continue;
+    const block = `${AREA_TITLE[b]}:\n` + entries.map((w) => `## ${w.titel}\n${w.inhalt}`).join("\n\n");
+    if (lengthValue + block.length > PROMPT_LIMIT) {
+      parts.push(block.slice(0, Math.max(0, PROMPT_LIMIT - lengthValue)) + localizedCopy.publicKnowledgeAbbreviated);
+      break;
+    }
+    parts.push(block);
+    lengthValue += block.length;
+  }
+  return parts.join("\n\n");
+}
+
+/** Short description of the operator for the PRIVATE prompt (stable part). */
+function operatorSection(): string {
+  const p = profileNow();
+  if (!p?.name) {
+    return localizedCopy.operatorSectionIfAreUsingFacilityAssistant;
+  }
+  const lines = [localizedCopy.linesOperatorSectionOperator(`${p.name}`)];
+  if (p.art === "selbststaendig") {
+    lines.push(localizedCopy.operatorSectionSelfEmployedSupportAlsoBusiness(`${p.firma ? ` — Firma: ${p.firma}` : ""}`, `${p.branche ? ` (${p.branche})` : ""}`));
+  } else if (p.art === "privat") {
+    lines.push(localizedCopy.operatorSectionSupportEverydayLifeOrganizationResearch);
+  }
+  if (p.ort) lines.push(`Ort: ${p.ort}`);
+  if (p.website) lines.push(`Website: ${p.website}`);
+  if (p.ueber) lines.push(localizedCopy.operatorSectionAboutPerson(`${p.ueber.slice(0, 1500)}`));
+  const intern = knowledge.filter((w) => w.bereich !== "telefon");
+  if (intern.length) {
+    lines.push(localizedCopy.operatorSectionCompanyKnowledgeEntriesReadThem(`${intern.length}`, `${intern.slice(0, 12).map((w) => w.titel).join(", ")}`, `${intern.length > 12 ? ", …" : ""}`));
+  }
+  return lines.join("\n");
+}
+
+
+// Preserve the existing module API for consumers.
+export { AREAS as BEREICHE };
+export type { Area as Bereich };
+export { SOURCES as QUELLEN };
+export type { Source as Quelle };
+export type { KnowledgeEntry as WissensEintrag };
+export { ENTRY_LIMIT as EINTRAG_GRENZE };
+export { setKnowledge as setzeWissen };
+export { knowledgeNow as wissenJetzt };
+export { publicKnowledge as oeffentlichesWissen };
+export { operatorSection as betreiberAbschnitt };

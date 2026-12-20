@@ -80,8 +80,11 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       });
       await configureContext(state.context);
       state.context.on('page', page => { page.on('dialog', dialog => dialog.dismiss().catch(() => {})); });
-      state.page = state.context.pages()[0] || await state.context.newPage();
-      state.page.on('dialog', dialog => dialog.dismiss().catch(() => {}));
+      // A persistent Chromium profile can restore a stale tab before routing is ready.
+      // Keep profile storage, then reopen the saved URL through the normal guarded path.
+      const startupPages = state.context.pages();
+      state.page = await state.context.newPage();
+      await Promise.all(startupPages.map(page => page.close()));
       state.lastFile = resolve(dataDir, 'profiles', key, 'last-url.json');
       try { state.lastUrl = JSON.parse(await readFile(state.lastFile, 'utf8')); } catch {}
       state.busy = false;
@@ -108,13 +111,13 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       medien: [...new Set([...document.querySelectorAll('img,video,video source')].map(e => e.currentSrc || e.src).filter(Boolean))].slice(0,80),
       felder: [...document.querySelectorAll('input,textarea,select,button,a,[role=button]')].filter(e => e.getClientRects().length).slice(0,80).map(e => `${e.tagName.toLowerCase()}${e.type ? ':' + e.type : ''} ${e.id ? '#' + e.id : e.name || e.getAttribute('aria-label') || (e.innerText || '').trim().slice(0,80)}`),
     }));
-    let bild = null;
+    let image = null;
     // A page can echo a filled secret anywhere, not only in password fields.
     // Suppress pictures for credential-bearing sessions; text is redacted below.
-    if (picture && !state.secrets.size) bild = (await page.screenshot({ type: 'jpeg', quality: 50, timeout: 5000, mask: [page.locator('input[type=password]')] }).catch(() => null))?.toString('base64') || null;
+    if (picture && !state.secrets.size) image = (await page.screenshot({ type: 'jpeg', quality: 50, timeout: 5000, mask: [page.locator('input[type=password]')] }).catch(() => null))?.toString('base64') || null;
     const url = page.url();
     if (/^https?:/.test(url)) await writeFile(state.lastFile, JSON.stringify(url), { mode: 0o600 });
-    return JSON.parse(clean(JSON.stringify({ ...data, url, bild }), state));
+    return JSON.parse(clean(JSON.stringify({ ...data, url, bild: image }), state));
   }
   async function run(operation, input) {
     if (active >= 2) throw new Error('Browser ausgelastet. Später erneut versuchen.');

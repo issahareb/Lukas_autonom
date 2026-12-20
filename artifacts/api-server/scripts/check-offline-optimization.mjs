@@ -12,8 +12,8 @@ let m;
 try {
   writeFileSync(stub, "export const logger={info(){},warn(){},error(){},debug(){}}; export const openai={};");
   const core = "../../lib/lukas-core/src/";
-  const paths = ["./src/lib/lukas-prompt-auswahl", "./src/lib/werkzeug-auswahl", "./src/lib/lukas-tools-katalog", "./src/lib/chat-work-state",
-    ...["agent/arbeitsschleife", "modell/usage", "modell/context-window", "modell/strom", "modell/verdichten", "modell/model-client"].map(p => core + p)];
+  const paths = ["./src/lib/lukas-prompt-selection", "./src/lib/tool-selection", "./src/lib/lukas-tool-catalog", "./src/lib/chat-work-state",
+    ...["agent/agent-loop", "model/usage", "model/context-window", "model/stream", "model/compact", "model/model-client"].map(p => core + p)];
   await build({
     stdin: { contents: paths.map(p => 'export * from "' + p + '";').join("\n"), loader: "ts", resolveDir: process.cwd() },
     bundle: true, format: "esm", platform: "node", outfile: join(dir, "unit.mjs"),

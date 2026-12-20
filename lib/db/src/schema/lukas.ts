@@ -14,24 +14,19 @@ export const lukasStatusTable = pgTable("lukas_status", {
 });
 
 /*
- * Der Zustand des autonomen Taktes — ueber Neustarts hinweg.
- *
- * DER ANLASS: die Leerlaufbremse lag im Arbeitsspeicher. Nach jedem Neustart
- * war sie leer, und "erster Lauf nach dem Start" loeste sofort einen vollen
- * Agentenlauf aus. An einem Tag mit einem Dutzend Deployments sind das ein
- * Dutzend zusaetzlicher Laeufe — jeder mit Seele, Werkzeugen, Erinnerungen und
- * mehreren Runden. Und weil ein Lauf selbst Ziele und Tagebuch aendert, war
- * danach auch die Signatur anders und der naechste regulaere Takt lief
- * ebenfalls. Eine Bremse, die bei jedem Neustart vergisst, ist keine.
- *
- * Zwei Werte, eine Zeile. Absichtlich keine eigene Tabelle mit Historie: es
- * geht um den Zustand von jetzt, nicht um seine Geschichte.
+ * The state of the autonomous clock — over restarts. THE ONLASS: the idle brake was in the memory.
+ * After each restart it was empty, and "first run after start" immediately triggered a full agent
+ * run. On a day of a dozen deployments, that’s a dozen additional runs — each with soul, tools,
+ * memories, and multiple rounds. And because a run itself changes goals and diary, the signature was
+ * different after that, and the next regular bar was also running, and a brake that forgets every
+ * time it restarts isn't one. Intentionally no table of its own with history: it is about the state
+ * of now, not about its history.
  */
 export const autonomieStandTable = pgTable("lukas_autonomie_stand", {
   id: serial("id").primaryKey(),
-  /** Wann zuletzt wirklich gelaufen wurde. */
+  /** When was last really walked. */
   letzterLauf: timestamp("letzter_lauf", { withTimezone: true }),
-  /** Fingerabdruck der Welt nach diesem Lauf. */
+  /** Fingerprint of the world after this run. */
   stand: text("stand"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
@@ -46,12 +41,12 @@ export const memoriesTable = pgTable("lukas_memories", {
   tags: jsonb("tags").$type<string[]>().notNull().default([]),
   embedding: jsonb("embedding").$type<number[] | null>().default(null),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-  /** Versionierung: eine ersetzte Erinnerung bleibt als Geschichte erhalten, gilt aber nicht mehr. */
+  /** Versioning: a replaced memory is preserved as a story, but no longer applies. */
   gueltigBis: timestamp("gueltig_bis"),
   ersetztDurch: integer("ersetzt_durch"),
 }, (t) => [
-  // Erinnerungen zu einem Graph-Knoten werden ueber tags @> '["schluessel"]'
-  // gesucht. Auf jsonb ist das ohne GIN ein voller Durchlauf.
+  // Memories for a graph node are searched via tags @> '["luessel"]'. On jsonb, without GIN, this is
+  // a full run.
   index("lukas_memories_tags_idx").using("gin", t.tags),
   index("lukas_memories_kategorie_idx").on(t.category),
 ]);
@@ -63,7 +58,7 @@ export const goalsTable = pgTable("lukas_goals", {
   priority: text("priority").notNull().default("medium"),
   status: text("status").notNull().default("active"),
   progress: text("progress").notNull().default("just started"),
-  /** Missionsvertrag: woran "erledigt" pruefbar erkannt wird. Ohne Nachweis dagegen kein completed. */
+  /** Mission contract: where "completed" is verifiably recognized, but without proof no completed. */
   erledigtWenn: text("erledigt_wenn").notNull().default(""),
   nachweis: text("nachweis").notNull().default(""),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -71,10 +66,9 @@ export const goalsTable = pgTable("lukas_goals", {
 });
 
 /**
- * Zielbilanz: welche Arbeitsgaenge (Verbrauchs-Auftraege, root_id) an einem
- * Ziel gearbeitet haben. Daraus ergibt sich, was ein Ziel gekostet hat
- * (Tokens, Modellzeit, Arbeitsgaenge) — als Grundlage, um Nutzen und Aufwand
- * eines selbst gesetzten Ziels gegeneinander abzuwaegen.
+ * Target balance: which work allowances (consumption contractions, root_id) have worked on a target,
+ * which results in what a target has cost (tokens, model time, work allowance) — as a basis for
+ * weighing the benefits and effort of a self-set target against each other.
  */
 export const zielArbeitTable = pgTable("lukas_ziel_arbeit", {
   id: serial("id").primaryKey(),
@@ -100,16 +94,15 @@ export const mediaJobsTable = pgTable("lukas_media_jobs", {
   status: text("status").notNull().default("pending"),
   resultUrl: text("result_url"),
   mediaType: text("media_type").notNull().default("image"),
-  // Klartext-Grund bei status="failed". Vorher landete der Fehler nur in
-  // console.error und der Job war "ohne Fehler fehlgeschlagen" — man sah nur,
-  // DASS es schiefging, nie warum.
+  // Before, the error landed only in console.error and the job had failed without error — you just
+  // saw THAT it went wrong, never why.
   error: text("error"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-// Gefühlsarchiv: jedes emotionale Ereignis wird dauerhaft gespeichert —
-// daraus entstehen aktuelle Stimmung (mit Abklingen) und langfristig Charakter.
+// Emotional archive: each emotional event is permanently stored – this creates current mood (with
+// decay) and long-term character.
 export const emotionsTable = pgTable("lukas_emotions", {
   id: serial("id").primaryKey(),
   emotion: text("emotion").notNull(),
@@ -135,10 +128,9 @@ export const characterTable = pgTable("lukas_character", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-// Fehlerprotokoll fuer Chat/Public-Chat/Custom-LLM/TTS/Voice-Session — im
-// Dashboard einsehbar (GET /api/lukas/debug-log). In der DB statt nur im
-// Arbeitsspeicher, damit es Railway-Redeploys uebersteht (die bei jeder
-// Variablenaenderung passieren).
+// Chat/Public Chat/Custom LLM/TTS/Voice Session error log — visible in the dashboard (GET
+// /api/lukas/debug-log) in the DB instead of just in memory, so that it can survive Railway
+// redeploys (which happen with each variable change).
 export const debugLogTable = pgTable("lukas_debug_log", {
   id: serial("id").primaryKey(),
   scope: text("scope").notNull(),
@@ -163,23 +155,17 @@ export type LukasStatusRow = typeof lukasStatusTable.$inferSelect;
 export type DebugLogRow = typeof debugLogTable.$inferSelect;
 
 /*
- * Modellverbrauch pro Tag.
- *
- * Bisher lag der Verbrauch nur im Arbeitsspeicher (model-client.ts) und war
- * nach jedem Neustart weg — und Railway startet bei jeder Variablenaenderung
- * neu. Damit liess sich die Frage "wie viel hat heute gekostet" nicht
- * beantworten, und ein Tagesbudget schon gar nicht: es haette bei jedem
- * Deployment wieder bei null angefangen.
- *
- * Eine Zeile je Tag, Anbieter, Modell und Quelle. Klein genug, dass niemand sie aufraeumen
- * muss, und genau die Koernung, in der man spaeter sieht, WELCHES Modell
- * teuer war.
+ * Until now, the power consumption was only in memory (model-client.ts) and was gone after every
+ * restart — and Railway restarts with every variable change. This did not answer the question "how
+ * much cost today", and certainly not a daily budget: it would have started from zero again for each
+ * deployment. Small enough that no one has to clean it up, and the very variance in which you can
+ * later see WHAT model was expensive.
  */
 export const tageskostenTable = pgTable(
   "lukas_tageskosten",
   {
     id: serial("id").primaryKey(),
-    /** ISO-Datum in UTC, z.B. "2026-08-29". */
+    /** ISO date in UTC, e.g. "2026-08-29". */
     tag: text("tag").notNull(),
     provider: text("provider").notNull(),
     model: text("model").notNull(),
@@ -197,28 +183,21 @@ export const tageskostenTable = pgTable(
 export type Tageskosten = typeof tageskostenTable.$inferSelect;
 
 /*
- * Versandsperre — dieselbe Aktion nicht zweimal.
- *
- * Bei SMS steckt der Schutz in der Nachrichtentabelle selbst (jede Zeile
- * entsteht vor dem Versand und wirkt als Reservierung). Fuer alles andere mit
- * Aussenwirkung gab es nichts: bricht die Verbindung nach dem Absenden einer
- * Mail ab, haelt der Agent den Aufruf fuer gescheitert und schickt sie
- * erneut.
- *
- * Der eindeutige Index ueber (art, fingerabdruck) ist der eigentliche
- * Mechanismus: der Einfuegeversuch IST die Reservierung. Zwei gleichzeitige
- * Zuege koennen nicht beide gewinnen — einer bekommt den Konfliktfehler und
- * weiss damit, dass der andere schon dran ist. Ein Lesen-dann-Schreiben
- * haette genau dieses Rennen verloren.
+ * With SMS, the protection is in the message table itself (each line is created before the shipment
+ * and acts as a reservation). For everything else with external effect, there was nothing: if the
+ * connection breaks off after sending an e-mail, the agent considers the call to have failed and
+ * sends it again. The unique index of the (art, fingerprint) is the actual mechanism: the insertion
+ * attempt IS the reservation. Two simultaneous moves can not both win — one gets the conflict error
+ * and knows that the other is already on. A reading-then-writing would have lost exactly this race.
  */
 export const versandTable = pgTable(
   "lukas_versand",
   {
     id: serial("id").primaryKey(),
-    /** email | mcp | … — damit sich Fingerabdruecke verschiedener Arten nie treffen. */
+    /** email | mcp | ... — so that fingerprints of different species never meet. */
     art: text("art").notNull(),
     fingerabdruck: text("fingerabdruck").notNull(),
-    /** Was beim ersten Mal herauskam — wird bei einer Wiederholung zurueckgegeben. */
+    /** What came out the first time - is returned on a repetition. */
     ergebnis: text("ergebnis").notNull().default(""),
     erledigt: boolean("erledigt").notNull().default(false),
     createdAt: timestamp("created_at").defaultNow().notNull(),

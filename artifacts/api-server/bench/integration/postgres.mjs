@@ -1,23 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Ein echtes Postgres — kein nachgebautes.
- *
- * Warum das noetig ist: check-betrieb.mjs prueft die Sperre gegen eine
- * Attrappe, in der ICH die Semantik hingeschrieben habe. Der Test bestaetigt
- * damit meine Annahme, nicht Postgres. Was er prinzipiell nicht zeigen kann:
- *
- *  - dass ein Advisory Lock an der SITZUNG haengt und nicht an der Transaktion
- *  - dass zwei getrennte Verbindungen sich tatsaechlich gegenseitig sehen
- *  - dass die Sperre beim Verbindungsabbruch wirklich faellt
- *  - dass ON CONFLICT DO UPDATE beim Tagesbudget so aufaddiert, wie gedacht
- *  - dass die Versandsperre nach ihrem Fenster WIRKLICH wieder aufgeht
- *
- * Genau diese vier Dinge tragen die Autonomie: ohne sie laufen zwei
- * Hintergrundlaeufe gleichzeitig oder die Autonomie nie wieder an.
- *
- * Startet sich seinen eigenen Server (bench/integration/pg-start.sh), damit
- * nichts von einer laufenden Datenbank abhaengt.
+ * A real Postgres — not a replica. Why that's necessary: check-operation.mjs checks the lock against
+ * a dummy in which I wrote the semantics. The test confirms my assumption, not Postgres. What he can
+ * not show in principle: - that an advisory lock is at the SITZUNG and not at the transaction - that
+ * two separate connections actually see each other - that the block really does happen when the
+ * connection is cancelled - that ON CONFLICT DO UPDATE adds up on the daily budget as intended -
+ * that the shipping block REALLY returns after its window These four things carry autonomy: without
+ * them, two background lines run simultaneously or autonomy never restarts. Starts its own server
+ * (bench/integration/pg-start.sh), so that nothing depends on a running database.
  */
 import pg from "pg";
 import { istPglite, PGLITE_GRUND } from "./pglite.mjs";
@@ -34,14 +25,14 @@ export async function lauf() {
   const faelle = [];
   const p = (id, beschreibung, ok, hinweis = "") =>
     faelle.push({ id, beschreibung, ergebnis: ok ? "PASS" : "FAIL", hinweis });
-  // Faelle, die die Grenze ZWISCHEN Sitzungen pruefen: auf PGlite gibt es sie nicht (siehe pglite.mjs).
+  // Faelles that check the border between sessions: on PGlite it does not exist (see pglite.mjs).
   const pglite = await istPglite(URL_);
   const sitzung = (id, beschreibung, ok, hinweis = "") =>
     pglite ? faelle.push({ id, beschreibung, ergebnis: "SKIP", hinweis: PGLITE_GRUND }) : p(id, beschreibung, ok, hinweis);
 
   const SCHLUESSEL = 815_001;
 
-  // ── 1. Zwei echte Verbindungen, eine Sperre ────────────────────────────
+  // 1 Two real connections, one lock —
   const a = new pg.Client({ connectionString: URL_ });
   const b = new pg.Client({ connectionString: URL_ });
   await a.connect();
@@ -53,10 +44,9 @@ export async function lauf() {
   sitzung("pg:zweite-blockiert", "die zweite bekommt sie NICHT", (await holt(b)) === false);
 
   /*
-   * Der Fall, den die Attrappe nie zeigen könnte: dieselbe Verbindung bekommt
-   * die Sperre ein zweites Mal (Postgres zählt pro Sitzung mit). Das heißt,
-   * ein doppeltes Entsperren wäre nötig — gut zu wissen, bevor jemand
-   * mitSperre() verschachtelt.
+   * The case that the dummy could never show: the same connection gets the lock a second time
+   * (Postgres counts per session). that is, a double unlock would be necessary — well to know before
+   * someone nested with lock().
    */
   p("pg:reentrant", "dieselbe Verbindung bekommt sie erneut (Postgres zählt mit)", (await holt(a)) === true);
   await a.query("SELECT pg_advisory_unlock($1)", [SCHLUESSEL]);
@@ -69,18 +59,17 @@ export async function lauf() {
   const c = new pg.Client({ connectionString: URL_ });
   await c.connect();
   await holt(c);
-  await c.end(); // wie ein abgestürzter Prozess
+  await c.end(); // Like a crashed process
   await new Promise((r) => setTimeout(r, 200));
   const nachAbbruch = await holt(a);
   sitzung("pg:abbruch-gibt-frei", "nach dem Verbindungsende ist die Sperre frei — die Autonomie läuft wieder an", nachAbbruch === true);
   if (nachAbbruch) await a.query("SELECT pg_advisory_unlock($1)", [SCHLUESSEL]);
 
-  // ── 3. Advisory Locks sind SITZUNGSweit, nicht transaktionsweit ────────
+  // Advisory locks are SITZUNGSweit, not transaction-wide
   /*
-   * Der Grund, warum lauf-sperre.ts eine eigene Verbindung nimmt und nicht
-   * eine aus dem Pool: aus einem Pool bekäme der nächste Aufrufer dieselbe
-   * Sitzung samt Sperre. Hier wird belegt, dass die Sperre eine
-   * Transaktion überdauert.
+   * The reason why lauf-blocke.ts takes its own connection and not one from the pool: from one pool
+   * the next caller would get the same session and lock, which proves that the lock survives a
+   * transaction.
    */
   await a.query("BEGIN");
   await holt(a);
@@ -88,7 +77,7 @@ export async function lauf() {
   sitzung("pg:sitzungsweit", "die Sperre überlebt COMMIT — sie hängt an der Sitzung", (await holt(b)) === false);
   await a.query("SELECT pg_advisory_unlock($1)", [SCHLUESSEL]);
 
-  // ── 4. ON CONFLICT DO UPDATE addiert wirklich auf ──────────────────────
+  // 4. ON CONFLICT DO UPDATE really adds up to
   await a.query(`
     CREATE TABLE IF NOT EXISTS bench_tageskosten (
       id serial PRIMARY KEY, tag text NOT NULL, provider text NOT NULL, model text NOT NULL,
@@ -101,8 +90,8 @@ export async function lauf() {
        ON CONFLICT (tag, provider, model) DO UPDATE SET aufrufe = bench_tageskosten.aufrufe + 1, rein = bench_tageskosten.rein + $1`,
       [rein],
     );
-  // Gleichzeitig aus ZWEI Verbindungen — genau der Fall, den ein
-  // Lesen-Rechnen-Schreiben verlieren würde.
+  // At the same time, out of TWO connections — exactly the case that a reading-calculation writing
+  // would lose.
   await Promise.all([buche(a, 100), buche(b, 50), buche(a, 25), buche(b, 25)]);
   const { rows } = await a.query("SELECT aufrufe, rein FROM bench_tageskosten");
   p(
@@ -113,21 +102,15 @@ export async function lauf() {
   );
   await a.query("DROP TABLE bench_tageskosten");
 
-  // ── 5. Die Versandsperre laeuft ab — und zwar wirklich ─────────────────
+  // The transit ban expires — really — konzept struktur
   /*
-   * DIE ZUSAGE: "Dieselbe Mail wird zehn Minuten lang nicht zweimal
-   * geschickt." Zwei Haelften, und nur die erste war geprueft.
-   *
-   * Der Fehler, der dadurch durchrutschte: der eindeutige Index geht ueber
-   * (art, fingerabdruck) — OHNE Zeit. Der Lesepfad beachtete das Fenster,
-   * der Schreibpfad konnte danach aber nie wieder einfuegen. Die Sperre galt
-   * damit nicht zehn Minuten, sondern fuer immer: dieselbe Mail zwanzig
-   * Minuten spaeter ging nie raus.
-   *
-   * Geprueft wird gegen ECHTES Postgres, weil genau das an der Datenbank
-   * haengt: am Index, am Fehlercode 23505, und daran, dass ein bedingtes
-   * UPDATE atomar genau einen Gewinner hat. Eine Attrappe wuerde hier meine
-   * Annahme bestaetigen und nicht Postgres.
+   * The same mail is not sent twice for ten minutes. Two halves, and only the first one was checked.
+   * The error that slipped through it: the unique index goes over (art, fingerprint) — WITHOUT time.
+   * The reading path paid attention to the window, but the writing path could never be inserted
+   * again afterwards, so the lock was not ten minutes, but forever: the same mail twenty minutes
+   * later never went out. The reason why we're looking at REAL Postgres is that it's the database,
+   * the index, the error code 23505, and the fact that a conditional UPDATE has exactly one winner
+   * in nuclear terms, and a dummy would confirm my assumption here, not Postgres.
    */
   await a.query(`
     CREATE TABLE IF NOT EXISTS bench_versand (
@@ -137,7 +120,7 @@ export async function lauf() {
       CONSTRAINT bench_versand_uniq UNIQUE (art, fingerabdruck))`);
   await a.query("TRUNCATE bench_versand");
 
-  /* Der Einfuegeversuch IST die Reservierung. */
+  /* The attempt to insert is the reservation. */
   const reserviere = async (client) => {
     try {
       await client.query(
@@ -149,7 +132,7 @@ export async function lauf() {
     }
   };
 
-  /* Und die Uebernahme einer ABGELAUFENEN Zeile ist ein bedingtes UPDATE. */
+  /* And the adoption of a BELEGATED line is a conditional UPDATE. */
   const uebernimm = async (client, fensterMs) =>
     (
       await client.query(
@@ -172,7 +155,7 @@ export async function lauf() {
     `code-erkannt=${zweite.konflikt}`,
   );
 
-  /* Noch INNERHALB des Fensters: die Uebernahme darf NICHT greifen. */
+  /* Even within the window: the takeover must NOT take effect. */
   p(
     "pg:sperre-haelt",
     "innerhalb des Fensters bleibt sie gesperrt",
@@ -180,8 +163,8 @@ export async function lauf() {
   );
 
   /*
-   * Jetzt elf Minuten vorspulen — durch Zurueckdatieren der Zeile, nicht
-   * durch Warten. Das ist derselbe Zustand, den elf echte Minuten erzeugen.
+   * Now, fast forward for eleven minutes — by redating the line, not by waiting — that's the same
+   * state that eleven real minutes create.
    */
   await a.query("UPDATE bench_versand SET created_at = now() - interval '11 minutes'");
   p(
@@ -191,8 +174,8 @@ export async function lauf() {
   );
 
   /*
-   * Und die Uebernahme muss GENAU EINEN Gewinner haben. Sonst waere das
-   * Ablaufen erkauft mit dem Rennen, gegen das die Sperre ueberhaupt da ist.
+   * And the takeover must have EXACTLY ONE winner, otherwise the expiration would be bought with the
+   * race against which the lock is even there.
    */
   await a.query("UPDATE bench_versand SET created_at = now() - interval '11 minutes'");
   const beide = await Promise.all([uebernimm(a, 600_000), uebernimm(b, 600_000)]);

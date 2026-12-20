@@ -1,10 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Sicherung gegen echtes PostgreSQL mit echtem pg_dump/pg_restore:
- * anlegen, prüfen, in eine Wegwerf-Datenbank zurückspielen, Manipulation
- * und vertauschte Dateien erkennen, falscher Schlüssel, Aufbewahrung.
- * Braucht ADMIN_DATABASE_URL (darf Datenbanken anlegen).
+ * Backup against real PostgreSQL with real pg_dump/pg_restore: create, check, play back into a
+ * disposable database, detect manipulation and exchanged files, wrong key, storage.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -23,8 +21,8 @@ const dir = mkdtempSync(join(tmpdir(), "lukas-backup-"));
 chmodSync(dir, 0o700);
 const key = crypto.randomBytes(32).toString("hex");
 const admin = new pg.Client({ connectionString: adminUrl });
-// Ein Abbruch beim Aufräumen (DROP ... WITH (FORCE)) darf die eigentliche
-// Fehlermeldung nicht durch einen Absturz verdecken.
+// A breakdown during cleaning up (DROP ... WITH (FORCE)) must not obscure the actual error message
+// by a crash.
 admin.on("error", () => {});
 await admin.connect();
 let ok = 0;
@@ -54,7 +52,7 @@ try {
   c.on("error", () => {});
   await c.connect();
 
-  await check("ohne Enterprise-Tabellen keine Sicherung", async () => {
+  await check("Without enterprise tables, no backup", async () => {
     const r = run(["create"]);
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /Not an enterprise database/);
@@ -66,14 +64,14 @@ try {
     INSERT INTO enterprise_docs VALUES ('d1','Handbuch');
     INSERT INTO enterprise_events(event) VALUES ('a'),('b'),('c');`);
 
-  await check("Konfiguration wird geprüft", async () => {
+  await check("Configuration is checked", async () => {
     assert.match(run(["create"], { ENTERPRISE_BACKUP_DIR: "relativ" }).stderr, /Backup configuration required/);
     assert.match(run(["create"], { ENTERPRISE_BACKUP_KEY: "kurz" }).stderr, /Backup configuration required/);
     assert.match(run(["create"], { ENTERPRISE_PLUGIN_KEY: key }).stderr, /Backup configuration required/, "nicht der Plugin-Schlüssel");
     assert.match(run(["create"], { ENTERPRISE_ISOLATED_DB: "" }).stderr, /Backup configuration required/);
   });
   let first;
-  await check("Sicherung ist verschlüsselt und im Katalog", async () => {
+  await check("Security is encrypted and in the catalog", async () => {
     first = okRun(["create"]);
     assert.match(first, /^[a-f0-9-]{36}$/);
     const bytes = readFileSync(join(dir, first + ".lukas"));
@@ -83,7 +81,7 @@ try {
     assert.equal(Number(row.bytes), bytes.length);
     assert.equal(row.digest, crypto.createHash("sha256").update(bytes).digest("hex"));
   });
-  await check("prüfen und Probe-Wiederherstellung", async () => {
+  await check("Test and sample recovery", async () => {
     assert.match(okRun(["verify", first]), /verify OK/);
     const out = okRun(["drill", first]);
     assert.match(out, /"users":2,"docs":1,"events":3/);
@@ -93,7 +91,7 @@ try {
     const left = (await admin.query("SELECT count(*)::int n FROM pg_database WHERE datname LIKE 'lukas_drill_%'")).rows[0].n;
     assert.equal(left, 0, "Wegwerf-Datenbank entfernt");
   });
-  await check("veränderte Datei fällt auf", async () => {
+  await check("Changed file is noticeable", async () => {
     const f = join(dir, first + ".lukas");
     const orig = readFileSync(f);
     const bad = Buffer.from(orig);
@@ -102,18 +100,18 @@ try {
     assert.match(run(["verify", first]).stderr, /Archive changed/);
     writeFileSync(f, orig);
   });
-  await check("falscher Schlüssel entschlüsselt nicht", async () => {
+  await check("The wrong key is not decrypted", async () => {
     const r = run(["verify", first], { ENTERPRISE_BACKUP_KEY: crypto.randomBytes(32).toString("hex") });
     assert.notEqual(r.status, 0);
   });
-  await check("umbenannte Datei wird nicht als andere Sicherung angenommen", async () => {
+  await check("renamed file is not accepted as another backup", async () => {
     const fake = crypto.randomUUID();
     copyFileSync(join(dir, first + ".lukas"), join(dir, fake + ".lukas"));
     const r = run(["verify", fake]);
     assert.notEqual(r.status, 0, "ID ist an den Inhalt gebunden");
     rmSync(join(dir, fake + ".lukas"));
   });
-  await check("pg_dump einer anderen Hauptversion wird abgelehnt", async () => {
+  await check("pg_dump of another main version is rejected", async () => {
     const fake = mkdtempSync(join(tmpdir(), "lukas-pgbin-"));
     for (const tool of ["pg_dump", "pg_restore"])
       writeFileSync(join(fake, tool), "#!/bin/sh\necho '" + tool + " (PostgreSQL) 99.0'\n", { mode: 0o755 });
@@ -122,10 +120,10 @@ try {
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /to match the server/);
   });
-  await check("ungültige ID abgelehnt", async () => {
+  await check("Invalid ID rejected", async () => {
     assert.match(run(["verify", "../etc/passwd"]).stderr, /Invalid snapshot ID/);
   });
-  await check("Aufbewahrung hält die neuesten zwei", async () => {
+  await check("Keeping the latest two", async () => {
     const second = okRun(["create"]);
     const third = okRun(["create"]);
     const files = readdirSync(dir).filter((f) => f.endsWith(".lukas")).sort();
@@ -136,7 +134,7 @@ try {
     assert.equal(list.length, 2);
     assert.ok(list[0].startsWith(third));
   });
-  await check("Verzeichnis muss privat sein", async () => {
+  await check("List must be private", async () => {
     chmodSync(dir, 0o755);
     assert.match(run(["create"]).stderr, /Private directory required/);
     chmodSync(dir, 0o700);

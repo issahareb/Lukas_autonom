@@ -1,15 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Einmalige Moltbook-Registrierung für Lukas.
- *
- * Ausführen (vom Repo-Root):
- *   npm run moltbook:register
- *
- * Gibt api_key + claim_url aus. Danach:
- *   1. claim_url im Browser öffnen und den Agenten claimen (mit dem eigenen Account)
- *   2. MOLTBOOK_API_KEY=<api_key> in die .env eintragen
- *   3. API-Server neu starten — der Moltbook-Worker startet automatisch
+ * Run npm run moltbook:register once from the repository root.
+ * Open the returned claim_url with your account and claim the agent.
+ * Store MOLTBOOK_API_KEY=<api_key> in .env and restart the API server.
+ * The Moltbook worker starts automatically. Keep the printed key private.
  */
 const BASE = process.env.MOLTBOOK_BASE_URL ?? "https://www.moltbook.com/api/v1";
 

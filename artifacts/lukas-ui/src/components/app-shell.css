@@ -1,11 +1,11 @@
 /* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* ═══════════════════════════════════════════════════════════════════════
- * APP-SHELL
- * Seitenleiste, Kopf am Handy, untere App-Leiste, Menü, Befehlspalette und
- * die Seitenübergänge. Farben kommen ausschließlich aus den Tokens in
- * index.css — dadurch funktioniert Hell und Dunkel ohne Sonderregeln.
- * ═══════════════════════════════════════════════════════════════════════ */
+/*
+ * ════≡═══=═══≦═══—═══–═══_═══­═══―═══|═══≤═══•═══ ══————–———-——— (APP-SHELL sidebar, head on
+ * mobile, bottom app bar, menu, command pallet, and page transitions). Colors come exclusively
+ * from the tokens in index.css — this makes light and dark work without special rules.
+ * ════=═══—═══≦═══–═══―═══≡═══≤═══•═══¡¡¡¡═══‭‭====
+ */
 @font-face { font-family: "Manrope"; font-style: normal; font-weight: 200 800; font-display: swap; src: url('/fonts/manrope-latin.woff2') format('woff2'); }
 
 html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; background: var(--hd-paper); }
@@ -155,7 +155,7 @@ html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; bac
 .seite-laedt { height: 3px; margin: 0; background: linear-gradient(90deg, transparent, var(--hd-lime), transparent); background-size: 50% 100%; background-repeat: no-repeat; animation: laedt-band 1s var(--ease-in-out) infinite; }
 @keyframes laedt-band { from { background-position: -50% 0; } to { background-position: 150% 0; } }
 
-/* ── Handy: Kopf und App-Leiste ───────────────────────────────────────── */
+/* ── Mobile phone head and app bar ────♠─── ──♠ ── ♠── ‒───∞───‰─── */
 .app-mobile-header, .app-tabbar { display: none; }
 .app-menu-toggle, .chat-header-button { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; background: transparent; border: 0; color: var(--hd-ink); border-radius: 50%; transition: background var(--dur-fast); }
 .app-menu-toggle:hover, .chat-header-button:hover { background: var(--hd-hover); }
@@ -220,7 +220,7 @@ html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; bac
   .app-shell :is(input, textarea, select) { font-size: 16px; }
 }
 
-/* ── Menü (Schublade am Handy) ────────────────────────────────────────── */
+/* ── Menu (mobile drawer) ────♠───∞─── ──♠♠──♠∞──♠―───―──♠—───—──♠‒───‒──♠†───†──♠───‰───◦─── */
 .app-sheet-overlay, .palette-schleier {
   position: fixed;
   inset: 0;
@@ -331,18 +331,18 @@ html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; bac
   .app-shell button:not(.home-speak), .app-sheet-close { min-width: 44px; }
 }
 
-/* ═══════════════════════════════════════════════════════════════════════
- * SEITENÜBERGÄNGE (View Transitions, siehe lib/uebergang.ts)
- *
- * „seite“ ist der sichtbare Inhaltsbereich. Seitensymbol, Titel und die
- * Leuchtpillen haben eigene Namen und gleiten deshalb an ihren neuen Platz.
- * ═══════════════════════════════════════════════════════════════════════ */
+/*
+ * ════≡═══=═══≦═══—═══–═══_═══­═══―═══≤—══————–———=———-———_——— “View transitions” (see
+ * lib/transition.ts) “page” is the visible content area. Side symbols, titles and the luminous
+ * pills have their own names and therefore slide into their new place.
+ * ════=═══—═══≦═══_═══–═══≡═══≤═══―═══≧═══
+ */
 ::view-transition-group(*) { animation-duration: var(--dur-slow); animation-timing-function: var(--ease-out); }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; }
 ::view-transition-group(nav-pille), ::view-transition-group(tab-pille), ::view-transition-group(bereich-pille) { animation-duration: 460ms; animation-timing-function: var(--ease-spring); }
 ::view-transition-old(nav-pille), ::view-transition-old(tab-pille), ::view-transition-old(bereich-pille) { display: none; }
 ::view-transition-new(nav-pille), ::view-transition-new(tab-pille), ::view-transition-new(bereich-pille) { animation: none; }
-/* Die gleitende Pille liegt über dem Seitenbild; multipliziert bleibt die Beschriftung darunter lesbar. */
+/* The sliding pill is above the side picture; multiplied, the label remains legible underneath. */
 html:not(.dark)::view-transition-group(nav-pille), html:not(.dark)::view-transition-group(tab-pille), html:not(.dark)::view-transition-group(bereich-pille) { mix-blend-mode: multiply; }
 ::view-transition-old(seiten-titel), ::view-transition-new(seiten-titel), ::view-transition-old(mobil-titel), ::view-transition-new(mobil-titel) { height: 100%; width: auto; object-fit: none; object-position: left center; }
 
@@ -362,7 +362,7 @@ html[data-richtung="seitlich-zurueck"]::view-transition-new(seite) { animation: 
 @keyframes vt-von-rechts { from { opacity: 0; transform: translateX(48px); } }
 @keyframes vt-von-links { from { opacity: 0; transform: translateX(-48px); } }
 
-/* Design-Wechsel: der neue Look wächst als Kreis aus dem Schalter. */
+/* Design change: the new look grows as a circle from the switch. */
 html[data-designwechsel]::view-transition-old(root) { animation: none; }
 html[data-designwechsel]::view-transition-new(root) { animation: design-kreis 560ms var(--ease-in-out) both; }
 html[data-designwechsel] * { view-transition-name: none !important; }

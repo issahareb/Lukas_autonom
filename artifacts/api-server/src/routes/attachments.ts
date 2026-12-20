@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesAttachmentsMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
 import multer from "multer";
 import { db } from "@workspace/db";
@@ -10,9 +11,8 @@ import { recordDebugEvent } from "../lib/debug-log";
 
 const router = Router();
 
-// 20 MB pro Datei. Bewusst konservativ: die Datei landet Base64-kodiert in
-// Postgres (~33% Aufschlag) und Bilder gehen zusaetzlich als Data-URL in den
-// OpenAI-Request — groessere Uploads wuerden dort teuer bis abgelehnt.
+// Consciously conservative: the file lands base64-encoded in Postgres (~33% markup) and images go as
+// a data URL into the OpenAI request — larger uploads were expensive to rejected there.
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
 const upload = multer({
@@ -20,10 +20,10 @@ const upload = multer({
   limits: { fileSize: MAX_UPLOAD_BYTES, files: 5 },
 });
 
-// Endungs-Fallback: der MIME-Typ kommt vom Client und ist nicht verlaesslich —
-// je nach Betriebssystem/Browser landen auch klare Faelle als
-// "application/octet-stream" hier (im Test genau so bei einer .mp4 passiert).
-// Ohne diesen Fallback wuerde ein Video als "unbekanntes Format" behandelt.
+// Ending fallback: the MIME type comes from the client and is not reliable — depending on the
+// operating system/browser, clear cases end up as "application/octet-stream" here (in the test
+// exactly the same happens with a .mp4). Without this fallback, a video would be treated as an
+// "unknown format".
 const EXT_KIND: Record<string, "image" | "pdf" | "text" | "video"> = {
   png: "image", jpg: "image", jpeg: "image", gif: "image", webp: "image",
   heic: "image", heif: "image", avif: "image", bmp: "image", svg: "image",
@@ -32,7 +32,7 @@ const EXT_KIND: Record<string, "image" | "pdf" | "text" | "video"> = {
   mp4: "video", mov: "video", webm: "video", avi: "video", mkv: "video", m4v: "video",
 };
 
-/** Bilder kann das Modell wirklich sehen, PDFs lesen, Text sowieso. */
+/** Images can really see the model, read PDFs, text anyway. */
 export function attachmentKind(
   mimeType: string,
   filename?: string,
@@ -47,9 +47,7 @@ export function attachmentKind(
   return "other";
 }
 
-// ── UPLOAD ─────────────────────────────────────────────────────────────────
-// Laeuft VOR dem Absenden der Nachricht: Betreiber waehlt Dateien, sie werden
-// hochgeladen und bleiben ohne messageId liegen, bis die Nachricht existiert.
+// UPLOAD
 router.post(
   "/attachments/:conversationId",
   upload.array("files", 5),
@@ -57,7 +55,7 @@ router.post(
     try {
       const conversationId = parseInt(String(req.params.conversationId));
       if (!Number.isFinite(conversationId)) {
-        return void res.status(400).json({ error: "Ungültige conversationId" });
+        return void res.status(400).json({ error: localizedCopy.invalidConversationId });
       }
       const [conv] = await db
         .select()
@@ -66,7 +64,7 @@ router.post(
       if (!conv) return void res.status(404).json({ error: "Conversation not found" });
 
       const files = (req.files as Express.Multer.File[] | undefined) ?? [];
-      if (files.length === 0) return void res.status(400).json({ error: "Keine Datei erhalten" });
+      if (files.length === 0) return void res.status(400).json({ error: localizedCopy.noFileReceived });
 
       const rows = await db
         .insert(attachments)
@@ -101,7 +99,7 @@ router.post(
   },
 );
 
-// ── DATEI AUSLIEFERN ───────────────────────────────────────────────────────
+// SOLVENCY FACTS
 router.get("/attachments/file/:id", async (req, res) => {
   try {
     const id = parseInt(req.params.id);
@@ -121,7 +119,7 @@ router.get("/attachments/file/:id", async (req, res) => {
   }
 });
 
-// ── ANHAENGE EINER KONVERSATION ────────────────────────────────────────────
+// APPROPRIATION OF A CONVERSATION
 router.get("/attachments/:conversationId", async (req, res) => {
   try {
     const conversationId = parseInt(String(req.params.conversationId));
@@ -147,23 +145,23 @@ router.get("/attachments/:conversationId", async (req, res) => {
   }
 });
 
-// ── LOESCHEN (vor dem Absenden wieder abwaehlen) ───────────────────────────
+// LOESCHEN (re-select before sending)
 router.delete("/attachments/file/:id", async (req, res) => {
   try {
     const id = parseInt(req.params.id);
-    // Nur noch nicht abgeschickte Anhaenge duerfen weg — sonst wuerde eine
-    // bereits gesendete Nachricht nachtraeglich ihren Kontext verlieren.
+    // Only not yet sent attachments are allowed to go – otherwise an already sent message would lose
+    // its context afterwards.
     const deleted = await db
       .delete(attachments)
       .where(and(eq(attachments.id, id), isNull(attachments.messageId)))
       .returning();
     if (deleted.length === 0) {
-      return void res.status(404).json({ error: "Nicht gefunden oder bereits gesendet" });
+      return void res.status(404).json({ error: localizedCopy.notFoundAlreadySent });
     }
     res.status(204).end();
   } catch (err) {
     logger.error({ err }, "Attachment delete error");
-    res.status(500).json({ error: "Löschen fehlgeschlagen" });
+    res.status(500).json({ error: localizedCopy.failureDelete });
   }
 });
 

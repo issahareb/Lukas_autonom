@@ -11,11 +11,10 @@ const buttonVariants = cva(
     variants: {
       variant: {
         /*
-         * Ohne Rahmen. Ein 1px-Strich um jeden Knopf war der zweite grosse
-         * Teil des Terminal-Eindrucks: acht umrandete Kaesten nebeneinander
-         * lesen sich wie eine Werkzeugleiste aus den Neunzigern.
-         * Unterschieden wird jetzt ueber die FLAECHE — gefuellt heisst "das
-         * ist die Hauptsache hier", aufgehellt heisst "auch moeglich".
+         * A 1px stroke around each button was the second big part of the terminal impression: eight
+         * bordered boxes next to each other read like a toolbar from the nineties. A distinction is
+         * now made about the FLAECHE — filled means "this is the main thing here", brightened means
+         * "also possible".
          */
         default: "bg-primary text-primary-foreground",
         destructive: "bg-destructive/15 text-[color:var(--bad)] hover:bg-destructive/25",

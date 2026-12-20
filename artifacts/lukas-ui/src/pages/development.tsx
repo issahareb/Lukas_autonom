@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useRef } from "react";
 import { CodeXml } from "lucide-react";
-import { Seite } from "@/components/seite";
+import { Seite } from "@/components/page";
 import { useSprache } from "@/lib/i18n";
 import { authHeaders, BASE } from "@/lib/lukas-api";
 import { mountDevelopment } from "../../../../lib/development-view/view.mjs";

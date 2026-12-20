@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { readLocalizedSource } from "./localized-source.mjs";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
@@ -14,12 +15,12 @@ writeFileSync(stub, [
 ].join("\n"));
 writeFileSync(entry, ["model-router", "model-client", "context-window", "voice-renderer"]
   .map((n) => 'export * from "../src/lib/ai/' + n + '.ts";')
-  .concat('export {checkRoute} from "../../../lib/lukas-core/src/modell/route-policy.ts";').join("\n"));
+  .concat('export {checkRoute} from "../../../lib/lukas-core/src/model/route-policy.ts";').join("\n"));
 await build({
   entryPoints: [entry], outfile: join(dir, "test.mjs"), bundle: true, format: "esm", platform: "node",
   alias: { "@workspace/integrations-openai-ai": stub },
   plugins: [{ name: "providers", setup(b) {
-    b.onResolve({ filter: /(^|\/)(logger|tagesbudget)$/ }, () => ({ path: stub }));
+    b.onResolve({ filter: /(^|\/)(logger|daily-budget)$/ }, () => ({ path: stub }));
   } }], logLevel: "silent",
 });
 const { checkRoute, routeLukasModel, previousRoutingTask, directRoute, callLukasModel, fitLukasContext, renderLukasVoice, isModelBroken } =
@@ -98,12 +99,12 @@ try {
   equal("Billiger Ersatz trotz Core", fallback.route.model, "gpt-4.1-mini");
   equal("Profil bleibt erhalten", fallback.route.profile, "fast");
   equal("Begrenzter Rueckfall", globalThis.__requests.map((r) => r.model), ["missing-luna", "gpt-4.1-mini"]);
-  ok("Keine Cachemarke im Ersatz", !JSON.stringify(globalThis.__requests.at(-1)).includes("LUKAS_CACHE_TRENNER"));
+  ok("No cache mark in replacement", !JSON.stringify(globalThis.__requests.at(-1)).includes("LUKAS_CACHE_TRENNER"));
   await call();
   equal("Defekte ID nicht erneut gefragt", globalThis.__requests.filter((r) => r.model === "missing-luna").length, 1);
   ok("Sperre aktiv", isModelBroken("missing-luna"));
   const now = Date.now;
-  try { Date.now = () => now() + 3_600_001; ok("Sperre laeuft aus", !isModelBroken("missing-luna")); }
+  try { Date.now = () => now() + 3_600_001; ok("Expiry of the lock", !isModelBroken("missing-luna")); }
   finally { Date.now = now; }
   for (const status of [400, 401, 429, 500]) {
     reset(); globalThis.__reply = async () => { throw Object.assign(new Error("request failed"), { status }); };
@@ -169,9 +170,9 @@ try {
   }
   // Exercise the actual tool dispatcher across an asynchronous policy boundary.
   {
-    const source = readFileSync("src/lib/lukas-tools.ts", "utf8");
-    // Dispatcher plus Ausfuehrung (seit dem Aktionsbuch zwei Funktionen hintereinander).
-    const start = source.indexOf("export async function executeLukasTool("), end = source.indexOf("\n}\n", source.indexOf("async function fuehreWerkzeugAus(", start));
+    const source = readLocalizedSource("src/lib/lukas-tools.ts");
+    // Dispatcher plus execution (since the action book two functions in a row).
+    const start = source.indexOf("export async function executeLukasTool("), end = source.indexOf("\n}\n", source.indexOf("async function runToolImplementation(", start));
     assert.ok(start >= 0 && end > start);
     const toolEntry = join(dir, "tool-abort.mjs");
     await build({
@@ -180,9 +181,9 @@ try {
           'const currentPlan = () => globalThis.__testGoal;',
           'const MCP_TOOL_PREFIX = "mcp__";',
           'const checkPolicy = (...args) => globalThis.__abortPolicy(...args);',
-          'const markiereFremdinhalt = () => {};',
-          'const riskFor = () => "R1"; const notstoppAktiv = () => false; const notstoppMeldung = (n) => n;',
-          'const brauchtAktionsbuch = () => false; const mitAktionsbuch = (_n, _i, _c, arbeit) => arbeit();',
+          'const markExternalContent = () => {};',
+          'const riskFor = () => "R1"; const emergencyStopActive = () => false; const emergencyStopNotice = (n) => n;',
+          'const needsActionLedger = () => false; const withActionLedger = (_n, _i, _c, arbeit) => arbeit();',
           'const istCachebar = () => false; const readOnce = (_n, _i, load) => load(); const leseCacheLeeren = () => {};',
           'const executeCommand = (...args) => globalThis.__abortExecute(...args);',
           source.slice(start, end + 3),
@@ -234,7 +235,7 @@ try {
   equal("Politur auf Luna", globalThis.__requests[0].model, "gpt-6-luna");
   process.env.LUKAS_VOICE_HISTORY = "0"; globalThis.__requests = [];
   await renderLukasVoice({ ...voiceOpts, conversation: [{ role: "user", content: "OLD_HISTORY_MARKER" }] });
-  ok("Historienlimit 0 sendet keinen Verlauf", !JSON.stringify(globalThis.__requests[0]).includes("OLD_HISTORY_MARKER"));
+  ok("History limit 0 does not send a history", !JSON.stringify(globalThis.__requests[0]).includes("OLD_HISTORY_MARKER"));
 
   reset(); process.env.LUKAS_CONTEXT_MAX_CHARS = "12000";
   const transaction = [
@@ -246,13 +247,13 @@ try {
   const context = [{ role: "system", content: "S".repeat(4000) }, { role: "user", content: "OLD".repeat(5000) }, { role: "assistant", content: "old answer" }, { role: "user", content: "PREVIOUS" }, { role: "assistant", content: "previous answer" }, ...transaction];
   const packed = fitLukasContext(context);
   ok("Alter Dialog entfernt", !packed.some((m) => String(m.content).startsWith("OLD")));
-  ok("Vorherige Antwort bleibt fuer Folgefragen", packed.some(m => m.content === "previous answer"));
+  ok("Previous answer remains for follow-up questions", packed.some(m => m.content === "previous answer"));
   equal("Aktuelle Frage samt Werkzeugpaaren", packed.slice(-transaction.length), transaction);
-  ok("Kein versteckter 20k-Mindestrest", JSON.stringify(packed).length < 12000);
+  ok("No hidden 20k minimum", JSON.stringify(packed).length < 12000);
   equal("Originalarchiv vollstaendig", context.length, 9);
   const screenshot = { role: "user", content: [{ type: "text", text: "Browser \u2009[Werkzeugbild]" }, { type: "image_url", image_url: { url: "data:image/png;base64,AAA" } }] };
   const withScreenshot = fitLukasContext([...context, screenshot]);
-  ok("Werkzeugbild behaelt urspruengliche Nutzerfrage", withScreenshot.some((m) => m.content === "CURRENT_QUESTION"));
+  ok("Tool image retains original user question", withScreenshot.some((m) => m.content === "CURRENT_QUESTION"));
   equal("Werkzeugbild behaelt beide Ergebnisse", withScreenshot.filter((m) => m.role === "tool").length, 2);
   process.env.LUKAS_CONTEXT_MAX_CHARS = "NaN";
   equal("Ungueltiges Kontextlimit", fitLukasContext(messages), messages);

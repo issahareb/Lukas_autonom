@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 const AUTOPLAY_MS = 7000;
 
-/** Anfangsbuchstabe des Nachnamens fuer das Avatar-Kuerzel. */
+/** First letter of the last name for the Avatar short. */
 function initialOf(name: string): string {
   const parts = name.trim().split(/\s+/);
   return (parts[parts.length - 1] ?? name).charAt(0).toUpperCase();
@@ -29,7 +29,7 @@ export function Testimonials() {
     [items.length],
   );
 
-  // Wechselt von selbst weiter; jede manuelle Bedienung setzt den Takt zurueck.
+  // Changes on its own; every manual operation resets the clock.
   useEffect(() => {
     const timer = window.setInterval(() => go(1), AUTOPLAY_MS);
     return () => window.clearInterval(timer);

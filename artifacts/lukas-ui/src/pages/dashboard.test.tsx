@@ -1,34 +1,26 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Die Startseite.
- *
- * Sie ist das Erste, was man von Lukas sieht, und sie hat nur wenige
- * bewegliche Teile — aber jedes davon sagt etwas aus. Geprüft wird deshalb
- * nicht, ob es hübsch ist (das kann kein Test), sondern ob die Aussagen
- * stimmen:
- *
- *  1. Der Charakter zeigt den Zustand, in dem Lukas WIRKLICH ist. Ein Charakter, der
- *     "hört zu" zeigt, während das Mikro aus ist, ist schlimmer als gar
- *     keine Anzeige.
- *  2. Die Taste rechts wechselt mit dem, was man tut. Wer tippt, will
- *     senden; wer nicht tippt, will reden. Steht dort die falsche, schickt
- *     ein Klick die Frage nicht ab — oder öffnet ungefragt das Mikro.
- *  3. Die Frage geht nicht verloren. Sie wird an den Chat übergeben; kommt
- *     sie dort nicht an, hat man sie umsonst getippt.
+ * The front page. It's the first thing you see about Lukas, and it has few moving parts — but each of
+ * them says something, so it's not whether it's pretty (it can't be a test), but whether the
+ * statements are true: 1. The character shows the state in which Lukas is REALLY. A character who
+ * "listens" while the mic is off is worse than no display at all. 2 The button on the right changes
+ * with what you do. If the wrong one is there, a click does not send the question — or opens the
+ * microphone without asking. 3 The question is not lost. It is passed to the chat; if it does not
+ * arrive there, it has been typed for free.
  */
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const navigiert: string[] = [];
+const navigated: string[] = [];
 vi.mock("wouter", () => ({
-  useLocation: () => ["/", (ziel: string) => navigiert.push(ziel)],
+  useLocation: () => ["/", (goal: string) => navigated.push(goal)],
 }));
 
-// Der Sprachkanal wird gestellt: eine echte WebRTC-Verbindung hat in einem
-// Test nichts verloren, und geprüft wird hier, was die Seite DARAUS macht.
-const sprachStand = {
+// The voice channel is provided: a real WebRTC connection has lost nothing in a test, and here is
+// checked what the site does DARAUS.
+const voiceStand = {
   status: "aus" as string,
   fehler: null as string | null,
   zeilen: [] as { role: "user" | "assistant"; text: string }[],
@@ -38,15 +30,15 @@ const sprachStand = {
   starten: vi.fn(),
   beenden: vi.fn(),
 };
-vi.mock("@/hooks/use-sprachsitzung", () => ({
-  useSprachsitzung: () => sprachStand,
+vi.mock("@/hooks/use-voice-session", () => ({
+  useSprachsitzung: () => voiceStand,
 }));
-vi.mock("@/hooks/use-audio-pegel", () => ({
+vi.mock("@/hooks/use-audio-level", () => ({
   useAudioPegel: () => ({ current: 0 }),
 }));
 
-// Die Kacheln zeigen echte Werte. Hier stehen feste, damit der Test prüft,
-// dass sie ANKOMMEN — nicht, was der Server gerade zufällig liefert.
+// The tiles show real values, and they're fixed here so the test checks that they ARE AWARD — not
+// what the server is delivering randomly.
 const dashboardStand = {
   data: {
     status: {
@@ -69,17 +61,17 @@ const dashboardStand = {
 vi.mock("@workspace/api-client-react", () => ({
   useGetLukasDashboard: () => dashboardStand,
 }));
-// Der Block "Wartet auf dich" holt sich eigene Daten; er hat hier nichts zu
-// prüfen und wird deshalb stillgelegt.
-vi.mock("@/components/wartet-auf-dich", () => ({ WartetAufDich: () => null }));
+// The block "Wait for you" gets its own data; it has nothing to check here and is therefore
+// decommissioned.
+vi.mock("@/components/pending-actions", () => ({ WartetAufDich: () => null }));
 
 import Dashboard from "./dashboard";
 import { readHandoff } from "@/lib/chat-draft";
 
 beforeEach(() => {
-  navigiert.length = 0;
+  navigated.length = 0;
   sessionStorage.clear();
-  Object.assign(sprachStand, {
+  Object.assign(voiceStand, {
     status: "aus",
     fehler: null,
     zeilen: [],
@@ -90,98 +82,98 @@ beforeEach(() => {
 });
 
 describe("Startseite", () => {
-  it("zeigt den Charakter in Ruhe, solange nichts läuft", () => {
+  it("Shows the character in peace as long as nothing is going", () => {
     render(<Dashboard />);
     expect(document.querySelector('.home-character [data-mood="idle"]')).toBeTruthy();
     expect(screen.getByLabelText("Lukas wartet")).toBeTruthy();
   });
 
-  it("zeigt 'hört zu' und 'spricht' genau dann, wenn es auch so ist", () => {
-    sprachStand.status = "hoert";
-    sprachStand.aktiv = true;
+  it("shows 'listen' and 'speak' exactly when it is so", () => {
+    voiceStand.status = "hoert";
+    voiceStand.aktiv = true;
     const { rerender } = render(<Dashboard />);
     expect(document.querySelector('.home-character [data-mood="listening"]')).toBeTruthy();
 
-    sprachStand.status = "spricht";
+    voiceStand.status = "spricht";
     rerender(<Dashboard />);
     expect(document.querySelector('.home-character [data-mood="speaking"]')).toBeTruthy();
   });
 
-  it("bietet die Stimme an, solange nichts getippt ist", () => {
+  it("offer the voice as long as nothing is typed", () => {
     render(<Dashboard />);
     expect(screen.getByLabelText("Mit Lukas sprechen")).toBeTruthy();
     expect(screen.queryByLabelText("Senden")).toBeNull();
   });
 
-  it("wechselt auf Senden, sobald etwas im Feld steht", async () => {
-    const nutzer = userEvent.setup();
+  it("Changes to Send as soon as something is in the field", async () => {
+    const user = userEvent.setup();
     render(<Dashboard />);
-    await nutzer.type(screen.getByLabelText("Frage an Lukas"), "Was ist heute wichtig?");
+    await user.type(screen.getByLabelText("Frage an Lukas"), "Was ist heute wichtig?");
 
     expect(screen.getByLabelText("Senden")).toBeTruthy();
-    // Sonst öffnete ein Klick auf dieselbe Stelle ungefragt das Mikrofon.
+    // Otherwise, a click on the same spot opened the microphone unasked.
     expect(screen.queryByLabelText("Mit Lukas sprechen")).toBeNull();
   });
 
-  it("übergibt die Frage an den Chat und leert das Feld", async () => {
-    const nutzer = userEvent.setup();
+  it("passes the question to the chat and emptys the field", async () => {
+    const user = userEvent.setup();
     render(<Dashboard />);
-    const feld = screen.getByLabelText("Frage an Lukas") as HTMLTextAreaElement;
-    await nutzer.type(feld, "Wie steht es um die Ziele?");
-    await nutzer.click(screen.getByLabelText("Senden"));
+    const field = screen.getByLabelText("Frage an Lukas") as HTMLTextAreaElement;
+    await user.type(field, "Wie steht es um die Ziele?");
+    await user.click(screen.getByLabelText("Senden"));
 
     await waitFor(() => {
       expect(readHandoff()?.content).toBe("Wie steht es um die Ziele?");
       expect(readHandoff()?.mode).toBe("send");
     });
-    expect(navigiert).toContain("/chat");
-    expect(feld.value).toBe("");
+    expect(navigated).toContain("/chat");
+    expect(field.value).toBe("");
   });
 
-  it("schickt keine leere Frage ab", async () => {
-    const nutzer = userEvent.setup();
+  it("Do not send an empty question", async () => {
+    const user = userEvent.setup();
     render(<Dashboard />);
-    // Nur Leerzeichen: die Taste bleibt die Stimme, es gibt nichts zu senden.
-    await nutzer.type(screen.getByLabelText("Frage an Lukas"), "   ");
+    // Only spaces: the key remains the voice, there is nothing to send.
+    await user.type(screen.getByLabelText("Frage an Lukas"), "   ");
     expect(screen.queryByLabelText("Senden")).toBeNull();
     expect(sessionStorage.getItem("lukas_startfrage")).toBeNull();
-    expect(navigiert).toHaveLength(0);
+    expect(navigated).toHaveLength(0);
   });
 
-  it("startet das Gespräch auf Klick und beendet es auf denselben Platz", async () => {
-    const nutzer = userEvent.setup();
+  it("starts the conversation on click and ends it on the same place", async () => {
+    const user = userEvent.setup();
     const { rerender } = render(<Dashboard />);
-    await nutzer.click(screen.getByLabelText("Mit Lukas sprechen"));
-    expect(sprachStand.starten).toHaveBeenCalled();
+    await user.click(screen.getByLabelText("Mit Lukas sprechen"));
+    expect(voiceStand.starten).toHaveBeenCalled();
 
-    sprachStand.status = "hoert";
-    sprachStand.aktiv = true;
+    voiceStand.status = "hoert";
+    voiceStand.aktiv = true;
     rerender(<Dashboard />);
-    await nutzer.click(screen.getByLabelText("Gespräch beenden"));
-    expect(sprachStand.beenden).toHaveBeenCalled();
+    await user.click(screen.getByLabelText("Gespräch beenden"));
+    expect(voiceStand.beenden).toHaveBeenCalled();
   });
 
-  it("zeigt einen Fehler der Sprachverbindung an, statt still zu bleiben", () => {
-    sprachStand.status = "fehler";
-    sprachStand.fehler = "Mikrofon nicht erlaubt";
+  it("indicates a voice connection error instead of remaining silent", () => {
+    voiceStand.status = "fehler";
+    voiceStand.fehler = "Mikrofon nicht erlaubt";
     render(<Dashboard />);
     expect(screen.getByText("Mikrofon nicht erlaubt")).toBeTruthy();
   });
 
-  it("zeigt in den Kacheln, was Lukas wirklich gerade hat", () => {
+  it("Shows in the tiles what Lukas really has right now", () => {
     render(<Dashboard />);
-    // Ohne diese Werte wäre die Seite hübsch und leer — genau das war der
-    // Grund, die alte Übersicht zurückzuholen.
+    // Without these values, the page would be pretty and empty – that was the reason to bring back
+    // the old overview.
     expect(screen.getByText("wach")).toBeTruthy();
     expect(screen.getByText("Die Migrationskette")).toBeTruthy();
     expect(screen.getByText("128 Erinnerungen")).toBeTruthy();
     expect(screen.getByText("3 aktive Ziele")).toBeTruthy();
   });
 
-  it("führt von einer Kachel dorthin, wo mehr davon steht", async () => {
-    const nutzer = userEvent.setup();
+  it("leads from a tile to where more of it stands", async () => {
+    const user = userEvent.setup();
     render(<Dashboard />);
-    await nutzer.click(screen.getByText("128 Erinnerungen"));
-    expect(navigiert).toContain("/memory");
+    await user.click(screen.getByText("128 Erinnerungen"));
+    expect(navigated).toContain("/memory");
   });
 });

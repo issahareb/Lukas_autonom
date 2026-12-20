@@ -1,0 +1,66 @@
+# Local and Open Models
+
+Lukas was hanging on an account: everything went to OpenAI. He can now use any model that speaks the OpenAI interface — and virtually everyone does: Ollama, llama.cpp, vLLM, LM Studio, and the providers that host open models.
+
+The code doesn't know a single model name for that. It knows an address.
+
+## Switch on
+
+Two variables, nothing more:
+
+```
+LUKAS_LOCAL_BASE_URL=http://127.0.0.1:11434/v1     # Ollama on the same host
+LUKAS_LOCAL_API_KEY=                                # Usually empty for local endpoints
+```
+
+And then you decide who will take it on each role. The `local:` prefix sends the role to this address:
+
+```
+LUKAS_MODEL_FAST=local:qwen2.5:7b          # Short requests use the local model
+LUKAS_MODEL_GENERAL=openai:gpt-5.6-terra   # General conversation uses the configured provider
+LUKAS_MODEL_CODE=openai:gpt-5.6-sol        # Coding uses the stronger model
+```
+
+It's just like this: **not all or nothing.** The cheap roles local, the difficult ones continue with the strong model. What he takes for what, he decides for each message anyway.
+
+## What happens when the local server is off
+
+Nothing bad. If the address is missing or the server does not respond, the call automatically falls back to OpenAI, so a shut down Ollama makes Lukas more expensive, not broken. This is checked, not claimed — see `scripts/check-local-model.mjs` .
+
+## What is realistic on the droplet
+
+Here's the unpleasant number: **Kimi K2 has around a trillion parameters** (MoE, ~32B of which is active per token). Even heavily quantized, this requires several hundred GB of memory. On a normal DigitalOcean droplet, this does not run — not slowly, but not at all.
+
+What really works on a CPU machine:
+
+| Model | Need (Q4) | What is useful for |
+|---|---|---|
+| `qwen2.5:7b` | ~5 GB of RAM | Summary, classification, short answers |
+| `qwen2.5-coder:7b` | ~5 GB of RAM | Simple code questions |
+| `llama3.1:8b` | ~6 GB of RAM | General discussion |
+| `qwen2.5:14b` | ~10 GB of RAM | noticeably better, noticeably slower |
+
+Without a GPU, that means seconds to minutes per response. For Lukas' chat too slow, for background work (moltbook decisions, summaries, sorting) completely sufficient — and that's where the lion's share of views comes in.
+
+**Tool calls are the sticking point.** Small models can, but much less reliable. For roles that work a lot with tools, a local 7B model is the wrong choice.
+
+## Kimi K2 is still used
+
+Through a provider hosting it — same interface, just another address:
+
+```
+LUKAS_LOCAL_BASE_URL=https://api.moonshot.ai/v1
+LUKAS_LOCAL_API_KEY=<schluessel>
+LUKAS_MODEL_GENERAL=local:kimi-k2-0905-preview
+```
+
+This is not free and not local, but open and usually much cheaper.
+
+## Setting up Ollama on the droplet
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull qwen2.5:7b
+```
+
+By default, Ollama only listens to `127.0.0.1`. Lukas runs on Railway, so **somewhere else** — in order for him to reach the server, he must be accessible from the outside. But please do not put this openly on the net: an open Ollama is a free calculator for anyone who finds it, either via a tunnel, or behind a reverse proxy with password (then set `LUKAS_LOCAL_API_KEY`).

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libPolicyMessages as localizedCopy } from "../locales/de";
 import crypto from "node:crypto";
 import { db } from "@workspace/db";
 import { approvals } from "@workspace/db";
@@ -8,30 +9,21 @@ import { logger } from "./logger";
 import { isIsolatedBackend } from "./code-sandbox";
 import { isLinkFromEmail } from "./email";
 
-/*
- * Policy Decision Point.
- *
- * Der Leitsatz der Zielarchitektur: Ein LLM ist niemals ein
- * Autorisierungsserver. Lukas darf entscheiden, WAS er tun möchte — ob es
- * ausgeführt wird, entscheidet dieser Code, nachdem das Modell gesprochen hat
- * und bevor das Tool mit den echten Credentials läuft.
- *
- * Diese Datei ist bewusst frei von Modell-Einfluss: keine Prompt-Eingabe kann
- * eine Stufe herabsetzen oder eine Freigabe erzeugen.
+/**
+ * The model proposes actions. Policy authorizes each one before the tool
+ * receives real credentials. Prompts cannot lower risk or grant consent.
  */
 
 export type RiskTier = "R0" | "R1" | "R2" | "R3";
 
 /*
- * R0 — nur lesen: läuft automatisch, wird protokolliert.
- * R1 — interner, umkehrbarer Schreibzugriff (eigenes Gedächtnis, eigene
- *      Sandbox): läuft automatisch.
- * R2 — Wirkung nach außen oder auf Produktion: braucht Freigabe.
- * R3 — Geld, Credentials, zerstörend oder unumkehrbar: braucht Freigabe,
- *      zusätzlich gelten die deterministischen Limits des jeweiligen Dienstes.
+ * R0 — Read only: runs automatically, logs. R1 — internal, reversible write access (own memory, own
+ * sandbox): runs automatically. R2 — External or production effect: requires approval. R3 — Money,
+ * credentials, destructive or irreversible: requires approval, in addition, the deterministic limits
+ * of the respective service apply.
  */
 export const TOOL_RISK: Record<string, RiskTier> = {
-  // R0 — lesend
+  // R0 — Reading
   query_memory: "R0",
   firmenwissen_lesen: "R0",
   skill_lesen: "R0",
@@ -41,8 +33,8 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   telefon_einrichtung: "R0",
   telefon_kontakte: "R0",
   fetch_url: "R0",
-  // Eine Seite anzuschauen bleibt lesend, auch wenn ein Browser dazwischen
-  // steht. Er laeuft in einem eigenen Container ohne Zugriff auf den Host.
+  // Looking at a page remains readable even if a browser is in between, running in its own container
+  // without access to the host.
   browse_page: "R0",
 
   // Persistent sessions can submit forms, attach files or change an account.
@@ -57,14 +49,14 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   email_search: "R0",
   email_read: "R0",
 
-  // R1 — interner Schreibzugriff, umkehrbar
+  // R1 — internal write access, reversible
   save_memory: "R1",
-  // Oeffentliches Firmenwissen erreicht Kunden: nach Fremdinhalt nur mit Freigabe (FREMDINHALT_ZIELE).
+  // Public company knowledge reaches customers: according to third-party content only with permission (FREMDIN Content_GOALS).
   firmenwissen_speichern: "R1",
   skill_entwerfen: "R1",
-  // Holt eine fremde SKILL.md, legt aber nur einen Entwurf an; aktiv erst durch Betreiber.
+  // Gets a foreign SKILL.md, but only creates a draft; active only by operator.
   skill_importieren: "R1",
-  // Ein Dauerauftrag startet spaeter selbststaendig Laeufe: nach Fremdinhalt nur mit Freigabe (siehe FREMDINHALT_ZIELE).
+  // A standing order later starts self-contained runs: according to third-party content only with permission (see FREMDINTENZ_ZIELE).
   plane_dauerauftrag: "R1",
   create_goal: "R1",
   update_goal: "R1",
@@ -72,48 +64,41 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   feel: "R1",
   set_expression: "R1",
   set_status: "R1",
-  // Die Sandbox ist ein isolierter Wegwerf-Container ohne Produktions-Secrets
-  // und per reset_sandbox jederzeit zurücksetzbar — deshalb R1 und nicht R3.
-  // ACHTUNG: gilt nur für das Container-Backend. Steht LUKAS_EXECUTION_BACKEND
-  // auf ssh/host, landet derselbe Befehl direkt auf dem Droplet — dann stuft
-  // riskFor() unten automatisch auf R3 hoch. Siehe dort.
+  // The sandbox is an isolated disposable container without production secrets and reset_sandbox at
+  // any time — therefore R1 and not R3. If LUKAS_EXECUTION_BACKEND is on ssh/host, the same command
+  // will land directly on the droplet — then riskFor() will automatically upgrade to R3 at the
+  // bottom.
   execute_command: "R1",
   reset_sandbox: "R1",
 
   /*
-   * Einen Helfer fragen ist Nachdenken, keine Wirkung nach aussen. Der Helfer
-   * selbst hat nur lesende Werkzeuge, und die laufen einzeln durch dieses
-   * Gate. Stuende ask_subagent auf R2, braeuchte jede zweite Meinung eine
-   * Freigabe — und genau im autonomen Lauf, wo Lukas waehrend des Wartens
-   * weiterarbeiten soll, waere das Werkzeug damit wertlos.
+   * Asking a helper is thinking, no effect on the outside. The helper itself has only reading tools,
+   * and they run through this gate one by one. Stuende ask_subagent on R2, would need approval for
+   * every second opinion – and it would be worthless in the autonomous run, where Lukas should
+   * continue working while waiting.
    */
   ask_subagent: "R1",
   list_subagents: "R0",
-  // Einen Mitarbeiter einstellen ist internes Schreiben und umkehrbar — und
-  // seine Werkzeuge kann er ohnehin nur aus dem waehlen, was Lukas selbst hat.
+  // Hiring an employee is internal writing and reversible – and he can only choose his tools from
+  // what Lukas himself has.
   create_subagent: "R1",
-  // Die Reparaturkette denkt nur nach: drei Gutachten, kein Schreibzugriff.
-  // Geaendert wird erst, wenn Lukas daraus einen Vorschlag macht und Betreiber
-  // im Dashboard zustimmt.
+  // The repair chain only thinks: three expert opinions, no write access, and then changes only when
+  // Lukas makes a suggestion and the operator agrees in the dashboard.
   fix_error: "R1",
   /*
-   * Sich bei Betreiber melden ist eine Nachricht an den eigenen Owner, keine
-   * Wirkung nach aussen. Stuende das auf R2, muesste Betreiber freigeben, dass
-   * Lukas ihn fragen darf — also genau das, was er nicht mehr tun soll.
+   * Signing up to Operator is a message to your owner, no effect on the outside. Stuende has to
+   * release the operator on R2 that Lukas can ask him — that is, exactly what he shouldn't do
+   * anymore.
    */
   melde_dich_beim_betreiber: "R1",
 
   /*
-   * Anrufen steht auf R1, obwohl es nach aussen wirkt.
-   *
-   * Der Grund: die eigentliche Sperre sitzt woanders. Anrufen kann er nur
-   * dauerhaft freigegebene Nummern oder eine neue Nummer mit einmaligem,
-   * zielgebundenem Auftrag aus dem authentifizierten Dashboard-Chat.
-   * Das Modell kann diese Freigabe nicht als Tool-Parameter erzeugen.
-   * Gesperrte Kontakte bleiben gesperrt. Stuende das zusaetzlich
-   * auf R2, muesste Betreiber jeden Anruf im Dashboard freigeben; dann koennte er
-   * aber auch gleich selbst nachsehen, und "Lukas meldet sich von sich aus"
-   * waere sinnlos. Wer das anders will, stellt hier auf R2.
+   * Calling is R1, although it looks outwards, and the reason is that the actual lock is elsewhere,
+   * and it can only call permanently shared numbers or a new number with a one-time, targeted task
+   * from the authenticated dashboard chat. The model cannot generate this approval as a tool
+   * parameter; blocked contacts remain blocked. If you were to do this on R2, the operator would
+   * have to share every call in the dashboard, but then he could also check himself, and "Lukas is
+   * logging on" would be pointless.
    */
   ruf_an: "R1",
   plane_rueckruf: "R1",
@@ -126,115 +111,81 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   lese_anfragen: "R0",
   lese_website_kennzahlen: "R0",
 
-  // Ein Code-Vorschlag schreibt nur in unsere eigene Datenbank — geschrieben
-  // wird erst, wenn Betreiber im Dashboard auf "Annehmen" klickt. Diese Entscheidung
-  // IST die Freigabe; ein zweites Gate davor waere reine Reiberei, ohne dass es
-  // irgendetwas sicherer machen wuerde. Deshalb R1.
+  // A code proposal only writes to our own database — it's written only when Operator clicks
+  // "Accept" in the dashboard. This decision IS approval; a second gate before that would be pure
+  // friction, without anything making it safer. Hence R1.
   propose_code_change: "R1",
 
   /*
-   * E-Mail-Versand: Lukas schlägt vor, Betreiber schickt ab.
-   *
-   * Lesen ist frei (email_search/email_read stehen auf R0) — das Postfach
-   * durchsuchen und verstehen soll er ohne Rückfrage. Aber eine Mail, die
-   * raus ist, ist raus. Deshalb landet jeder Versand als Entwurf im Dashboard,
-   * mit Empfänger, Betreff und Text im Klartext, und Betreiber entscheidet.
-   *
-   * Das ist bewusst NICHT dieselbe Linie wie beim Rest: sonst darf Lukas
-   * handeln. Hier geht es um Post in Betreibers Namen an Dritte, und der Absender
-   * ist er, nicht Lukas.
+   * Email delivery: Lukas suggests, operator sends. Reading is free (email_search/email_read is on
+   * R0) — to search and understand the mailbox without asking. But a mail that is out is out. So
+   * every shipment ends up as a draft in the dashboard, with the recipient, subject and text in
+   * plain text, and the operator decides, and this is deliberately NOT the same line as the rest:
+   * otherwise Lukas is allowed to act. This is about mail in operator’s name to third parties, and
+   * the sender is him, not Lukas.
    */
   email_send: "R2",
 
   /*
-   * SMS: dieselbe Ueberlegung wie beim Mailversand, nur unmittelbarer. Sie
-   * landet auf einem fremden Telefon, in Betreibers Namen, und es gibt kein
-   * Zurueckholen. Deshalb R2 — Lukas formuliert, Betreiber schickt ab.
+   * SMS: same idea as mailing, just more immediately, it ends up on a phone, in operator's name, and
+   * there's no picking it up. So R2 — Lukas formulated, operator sends.
    */
   send_sms: "R2",
 
-  /*
-   * Host-Ebene auf Betreibers Droplet.
-   *
-   * Stand vorher auf R3, also Freigabe für jeden einzelnen Befehl. Betreibers
-   * Einwand: der Droplet gehört ihm, Lukas hat dort ohnehin root, und ein
-   * Assistent, der für jedes `apt install` fragt, ist keiner.
-   *
-   * Also R1 — er arbeitet dort einfach. Wer es enger will, setzt
-   * LUKAS_HOST_APPROVAL=true. Der Container-Weg (execute_command) bleibt
-   * ohnehin die Standard-Ausführungsumgebung.
-   */
-  // execute_on_host steht bewusst NICHT hier: seine Stufe haengt an einem
-  // Schalter und wird in riskFor() bei jedem Aufruf frisch gelesen. Als
-  // Eintrag in dieser Tabelle wurde sie einmal beim Laden des Moduls
-  // festgeschrieben — dann greift LUKAS_HOST_APPROVAL erst nach einem
-  // Neustart, waehrend derselbe Schalter fuer execute_command sofort wirkte.
-  // Zwei Verhalten fuer einen Schalter sind eins zu viel.
+  // The host tier is evaluated on every call in riskFor(). Caching it here would make
+  // execute_on_host and non-isolated execute_command respond differently to a change
+  // in LUKAS_HOST_APPROVAL. Set it to true to require approval for every host command.
 };
 
 /*
- * Host-Ebene: R1. Das ist Betreibers Entscheidung, und sie steht.
- *
- * Der Droplet gehoert ihm, er ist LEER — dort liegt nichts von ihm —, und
- * Lukas hat ohnehin root. Ein Assistent, der auf seinem eigenen Rechner fuer
- * jedes `apt install` fragt, ist keiner. Der Leitsatz dazu: Sicherheit
- * gegenueber DRITTEN, nicht Einschraenkung von Lukas.
- *
- * DAS HIER STAND EINMAL ANDERSHERUM, fuer die Dauer eines Commits. Eine
- * externe Bewertung hatte "Root ist der groesste Wirkungskreis" angemerkt,
- * und ich habe die Voreinstellung daraufhin umgedreht. Das war falsch: eine
- * fremde Einschaetzung ist ein Hinweis, keine Weisung, und sie sticht keine
- * Entscheidung, die Betreiber mit Begruendung getroffen hat. Wer das kuenftig
- * wieder anfassen will, fragt vorher — er dreht es nicht still um.
- *
- * Wer es enger will, setzt LUKAS_HOST_APPROVAL=true.
+ * Host level: R1. That's Operator's decision, and it's up. The droplet belongs to him, it's ZERO —
+ * it's none of it — and Lukas has root anyway. An assistant who asks for every apt install on his
+ * own computer isn't one. The guiding principle: security towards THIRD PARTIES, not incarceration
+ * of Lukas. THE HERE STANDING ONCE ANOTHER, for the duration of a commit. An external review had
+ * noted "Root is the largest impact area", and I flipped the default setting. This was wrong: a
+ * foreign inclusion is a clue, not a directive, and it doesn't sting a decision that Operator made
+ * with a greeting. Anyone who wants to touch it again in the future asks beforehand — he doesn't
+ * turn it around silently. If you want to tighten it, set LUKAS_HOST_APPROVAL=true.
  */
-function hostStufe(): RiskTier {
+function hostTier(): RiskTier {
   return (process.env.LUKAS_HOST_APPROVAL ?? "").trim().toLowerCase() === "true" ? "R3" : "R1";
 }
 
 /*
- * Unbekannte Tools sind absichtlich R2, nicht R0: wer künftig ein Tool
- * ergänzt und die Einstufung vergisst, bekommt eine Freigabepflicht statt
- * versehentlich freie Fahrt. Fail closed.
+ * Unknown tools are intentionally R2, not R0: anyone who adds a tool in the future and forgets the
+ * classification gets an approval requirement instead of accidentally free travel.
  */
 export const DEFAULT_RISK: RiskTier = "R2";
 
 /*
- * FREMDINHALT IM ZUG — die Antwort auf "eine Webseite sagt: fuehr X auf dem
- * Server aus".
- *
- * Betreiber hat entschieden, dass Lukas auf dem Host ohne Freigabe arbeitet (R1),
- * und dabei bleibt es. Diese Entscheidung setzt aber voraus, dass der Befehl
- * von Lukas kommt — nicht aus einer Seite, die er gerade gelesen hat. Bisher
- * war nur ein Link aus einer Mail als fremd markiert; Suchergebnisse, Seiten,
- * Postfachinhalte und fremde MCP-Werkzeuge gelangten ungeprueft in denselben
- * Kontext, aus dem dann execute_on_host lief.
- *
- * Jetzt merkt sich die Policy pro Unterhaltung, WANN zuletzt fremder Inhalt
- * gelesen wurde. Innerhalb von FREMD_MINUTEN danach steigen die Werkzeuge mit
- * grosser Wirkung auf R2. Betreiber kann im Chat mit "ja" zustimmen (darfImChat-
- * Zustimmen) oder im Dashboard freigeben. Ohne fremden Inhalt aendert sich
- * nichts — der Normalbetrieb bleibt so frei wie bisher.
+ * FREMDINTENT IN TRAIN — the response to "a web page says: execute X on the server." operator has
+ * decided that Lukas is working on the host without permission (R1), and it remains so. This
+ * decision, however, presupposes that the order of Lukas comes—not from a page he has just read.
+ * Previously, only one link from an email was marked as foreign; search results, pages, mailbox
+ * content and foreign MCP tools entered the same context unchecked, from which execute_on_host ran.
+ * Now the policy per conversation remembers WHEN the last foreign content was read. Within
+ * FREMD_MINUTEN, the tools increase to R2 with great effect. Operator can agree with "yes" in chat
+ * (may agree to ImChat) or share in the dashboard. Without foreign content, nothing changes – normal
+ * operation remains as free as before.
  */
-// 0 schaltet die Regel ab (Date.now() - t < 0 ist nie wahr).
+// 0 turns off the rule (Date.now() - t<0 is never true).
 const configuredMinutes = process.env.LUKAS_FREMDINHALT_MINUTEN?.trim();
 const windowMinutes = configuredMinutes ? Number(configuredMinutes) : 30;
-const FREMD_MINUTEN = Number.isFinite(windowMinutes) && windowMinutes >= 0 ? windowMinutes : 30;
-export const FREMDINHALT_QUELLEN = new Set([
+const FREMD_MINUTES = Number.isFinite(windowMinutes) && windowMinutes >= 0 ? windowMinutes : 30;
+const EXTERNAL_CONTENT_SOURCES = new Set([
   "web_search", "fetch_url", "browse_page", "browser_do", "email_search", "email_read",
   "lese_anfragen", "get_moltbook_activity", "ask_subagent", "mcp_call",
   "github_read_path", "github_search_code", "github_list_repos",
 ]);
-export const FREMDINHALT_ZIELE = new Set([
+const EXTERNAL_CONTENT_GOALS = new Set([
   "execute_on_host", "execute_command", "ruf_an", "plane_rueckruf", "propose_code_change", "create_subagent",
   "plane_dauerauftrag", "skill_entwerfen", "skill_importieren", "firmenwissen_speichern",
 ]);
-const fremdinhaltSeit = new Map<string, number>();
-const zugSchluessel = (conversationId?: number | null) => conversationId === undefined || conversationId === null ? "ohne-unterhaltung" : String(conversationId);
+const externalContentSince = new Map<string, number>();
+const zugKey = (conversationId?: number | null) => conversationId === undefined || conversationId === null ? "ohne-unterhaltung" : String(conversationId);
 
-export function istFremdinhaltQuelle(tool: string): boolean {
-  return FREMDINHALT_QUELLEN.has(tool) || tool.startsWith("mcp__");
+function isExternalContentSource(tool: string): boolean {
+  return EXTERNAL_CONTENT_SOURCES.has(tool) || tool.startsWith("mcp__");
 }
 
 function durableSourceScope(conversationId?: number | null, progressKey?: string) {
@@ -246,12 +197,12 @@ function durableSourceScope(conversationId?: number | null, progressKey?: string
 /** Await this before releasing untrusted contents, including on cache hits.
  * The application clock only drives the additional short-lived process cache.
  * The durable marker uses database time across workers. */
-export async function markiereFremdinhalt(conversationId: number | null | undefined, tool: string, progressKey?: string): Promise<void> {
-  if (!FREMD_MINUTEN || !istFremdinhaltQuelle(tool)) return;
-  fremdinhaltSeit.set(zugSchluessel(conversationId), Date.now());
-  if (fremdinhaltSeit.size > 2000) {
-    const grenze = Date.now() - FREMD_MINUTEN * 60_000;
-    for (const [k, t] of fremdinhaltSeit) if (t < grenze) fremdinhaltSeit.delete(k);
+async function markExternalContent(conversationId: number | null | undefined, tool: string, progressKey?: string): Promise<void> {
+  if (!FREMD_MINUTES || !isExternalContentSource(tool)) return;
+  externalContentSince.set(zugKey(conversationId), Date.now());
+  if (externalContentSince.size > 2000) {
+    const limitValue = Date.now() - FREMD_MINUTES * 60_000;
+    for (const [k, t] of externalContentSince) if (t < limitValue) externalContentSince.delete(k);
   }
   const scope = durableSourceScope(conversationId, progressKey);
   if (!scope) return;
@@ -265,36 +216,32 @@ export async function markiereFremdinhalt(conversationId: number | null | undefi
 }
 
 async function requiresSourceApproval(tool: string, id?: number, progressKey?: string) {
-  if (!FREMD_MINUTEN || !FREMDINHALT_ZIELE.has(tool) || basisStufe(tool) !== "R1" ||
+  if (!FREMD_MINUTES || !EXTERNAL_CONTENT_GOALS.has(tool) || basisTier(tool) !== "R1" ||
       (tool === "execute_command" && isIsolatedBackend())) return false;
-  if (hatFremdinhalt(id)) return true;
+  if (hatExternalContent(id)) return true;
   const scope = durableSourceScope(id, progressKey);
   if (!scope) return false;
   // Authorisation must never use a stale negative cache. Let storage errors
   // interrupt the action instead of silently assuming the context is clean.
   const marker = await db.execute(sql`
     SELECT 1 FROM lukas_source_marks WHERE scope = ${scope}
-    AND last_read > clock_timestamp() - (${FREMD_MINUTEN}::double precision * interval '1 minute')
+    AND last_read > clock_timestamp() - (${FREMD_MINUTES}::double precision * interval '1 minute')
   `);
   return marker.rows.length > 0;
 }
 
-export function hatFremdinhalt(conversationId?: number | null): boolean {
-  const t = fremdinhaltSeit.get(zugSchluessel(conversationId));
-  return t !== undefined && Date.now() - t < FREMD_MINUTEN * 60_000;
+function hatExternalContent(conversationId?: number | null): boolean {
+  const t = externalContentSince.get(zugKey(conversationId));
+  return t !== undefined && Date.now() - t < FREMD_MINUTES * 60_000;
 }
 
 
 /*
- * Risikostufen der angebundenen MCP-Server, nach Kuerzel.
- *
- * riskFor() muss synchron bleiben — es sitzt im heissen Pfad jedes
- * Tool-Aufrufs, und eine Datenbankabfrage pro Aufruf waere hier fehl am Platz.
- * Der Cache wird von allLukasTools() aufgefrischt, das ohnehin bei jedem Zug
- * die verbundenen Server liest.
- *
- * Only an explicit, known tier can authorize a server without a prompt.
- * The generic dispatcher can select a different server or tool on each call.
+ * Risk levels of the connected MCP servers, according to Kuerzel. riskFor() must remain synchronized
+ * — it sits in the hot path of every tool call, and one database query per call would be out of
+ * place here. The cache is refreshed by allLukasTools() which reads the connected servers every time
+ * it is moved. Only an explicit, known tier can authorize a server without a prompt. The generic
+ * dispatcher can select a different server or tool on each call.
  */
 const mcpRiskBySlug = new Map<string, RiskTier>();
 
@@ -310,112 +257,91 @@ export function setMcpRiskTiers(servers: Array<{ slug: string; riskTier: string 
 }
 
 export function riskFor(tool: string, input: Record<string, unknown> = {}, conversationId?: number | null): RiskTier {
-  const basis = basisStufe(tool);
+  const basis = basisTier(tool);
   if (tool === "mcp_call" && basis === "R1") {
     const target = typeof input.tool === "string" ? input.tool.trim() : "";
     const embedded = /^mcp__([a-zA-Z0-9_-]+?)__/.exec(target)?.[1];
     if (embedded && !mcpRiskBySlug.has(embedded)) return DEFAULT_RISK;
     if (typeof input.server === "string" && input.server && !mcpRiskBySlug.has(input.server)) return DEFAULT_RISK;
   }
-  if (conversationId !== undefined && FREMDINHALT_ZIELE.has(tool) && basis === "R1" && hatFremdinhalt(conversationId)) {
-    // execute_command im isolierten Container sieht keine Secrets — dort reicht R1.
+  if (conversationId !== undefined && EXTERNAL_CONTENT_GOALS.has(tool) && basis === "R1" && hatExternalContent(conversationId)) {
+    // execute_command in the isolated container does not see secrets — there R1 is sufficient.
     if (tool !== "execute_command" || !isIsolatedBackend()) return "R2";
   }
   return basis;
 }
 
-function basisStufe(tool: string): RiskTier {
+function basisTier(tool: string): RiskTier {
   if (tool === "check_schedule" && process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") return "R0";
   /*
-   * Werkzeuge fremder MCP-Server. Was ein Server unter "create_event" oder
-   * "send_message" wirklich tut, wissen wir nicht — die Beschreibung stammt
-   * von ihm selbst. Deshalb die Stufe, die Betreiber diesem Server gegeben hat,
-   * und im Zweifel R2.
+   * What a server does under "create_event" or "send_message" we don't know — the description comes
+   * from itself, therefore, the level that Operator gave to this server, and in case of doubt, R2.
    */
   /*
-   * mcp_call ruft ein beliebiges Werkzeug eines verbundenen Servers auf. Es
-   * darf deshalb niemals lockerer sein als der strengste dieser Server —
-   * sonst waere es der bequeme Weg an einer Einstufung vorbei, die Betreiber
-   * bewusst gesetzt hat.
+   * mcp_call calls any tool from a connected server, so it must never be more relaxed than the most
+   * stringent of those servers — otherwise it would be the convenient way to get past a rating that
+   * Operator has deliberately set.
    */
   if (tool === "mcp_call") {
     if (!mcpRiskBySlug.size) return DEFAULT_RISK;
-    let hoechste: RiskTier = "R1";
-    for (const stufe of mcpRiskBySlug.values()) {
-      if (stufe === "R3") return "R3";
-      if (stufe === "R2") hoechste = "R2";
+    let highest: RiskTier = "R1";
+    for (const tierValue of mcpRiskBySlug.values()) {
+      if (tierValue === "R3") return "R3";
+      if (tierValue === "R2") highest = "R2";
     }
-    return hoechste;
+    return highest;
   }
 
   if (tool.startsWith("mcp__")) {
     const rest = tool.slice("mcp__".length);
     const sep = rest.indexOf("__");
     const slug = sep > 0 ? rest.slice(0, sep) : "";
-    const bekannt = mcpRiskBySlug.get(slug);
-    if (bekannt) return bekannt;
+    const known = mcpRiskBySlug.get(slug);
+    if (known) return known;
 
     /*
-     * Ein Server, den wir NICHT im Cache haben, ist der gefaehrlichere Fall —
-     * nicht der harmlosere.
-     *
-     * Hier stand `?? "R1"`, mit der Begruendung: Betreiber hat den Server selbst
-     * verbunden und im Dashboard ausgewaehlt, das IST die Entscheidung. Das
-     * gilt aber nur fuer Server, die tatsaechlich im Cache stehen. Fehlt der
-     * Eintrag, ist genau das Gegenteil der Fall: der Cache wird von
-     * allLukasTools() gefuellt, ein fehlender Slug heisst also, dass dieser
-     * Server gerade NICHT unter den ausgewaehlten war — neu aufgetaucht,
-     * umbenannt, oder der Aufruf kam auf einem anderen Weg herein.
-     *
-     * Ein unbekanntes eigenes Werkzeug bekommt DEFAULT_RISK (R2, fail closed).
-     * Dass ausgerechnet ein unbekannter FREMDER Server weniger Schutz bekam
-     * als ein unbekanntes eigenes Werkzeug, war die Sache verkehrt herum —
-     * und der Kommentar oben sagte bereits "im Zweifel R2", waehrend der Code
-     * R1 tat. Genau die Art Widerspruch, gegen die check-policy-wahrheit.mjs
-     * angetreten ist; sie prueft bisher nur die Werkzeugbeschreibungen.
+     * A server that we do NOT have in the cache is the more dangerous case — not the more harmless
+     * one. Here it said ?? "R1" with the greeting: Operator connected the server itself and chose it
+     * in the dashboard, that IS the decision. This only applies to servers that are actually in the
+     * cache. If the entry is missing, the opposite is true: the cache is filled by allLukasTools(),
+     * so a missing slug means that this server was NOT just among the selected ones — reappeared,
+     * renamed, or the call came in another way. An unknown own tool gets DEFAULT_RISK (R2, fail
+     * closed). That an unknown FREMDER server got less protection than an unknown own tool, the
+     * thing was wrong – and the comment above already said "in doubt R2", while the code R1 did.
+     * Exactly the kind of contradiction against which check-policy-truth.mjs has competed; it only
+     * checks the tool descriptions so far.
      */
     return DEFAULT_RISK;
   }
 
   /*
-   * execute_command ist nur deshalb R1, WEIL der Befehl in einem Container
-   * landet, der die Produktions-Secrets nicht sehen kann. Diese Begründung
-   * fällt weg, sobald LUKAS_EXECUTION_BACKEND auf ssh oder host steht: dann
-   * ist es faktisch dasselbe wie execute_on_host, also R3.
-   *
-   * Die Einstufung hängt damit an der Betriebsart, nicht an einer Zusage im
-   * Prompt — genau so, wie es sein muss. Wer die Isolation abschaltet, schaltet
-   * damit nicht versehentlich auch die Freigabepflicht ab.
+   * execute_command is R1 only because the command ends up in a container that cannot see the
+   * production secrets, and this reason is omitted when LUKAS_EXECUTION_BACKEND is on ssh or host:
+   * then it is in fact the same as execute_on_host, i.e. R3. The classification depends on the
+   * operating mode, not on a promise in the prompt — exactly as it has to be; anyone who switches
+   * off the insulation does not accidentally switch off the approval requirement.
    */
-  if (tool === "execute_on_host") return hostStufe();
+  if (tool === "execute_on_host") return hostTier();
 
   if (tool === "execute_command" && !isIsolatedBackend()) {
-    // Direkt auf dem Host statt im Container. Stand frueher automatisch auf R3;
-    // seit Betreiber den Host bewusst freigegeben hat, folgt das derselben Linie wie
-    // execute_on_host — inklusive desselben Schalters, falls er es doch wieder
-    // enger haben will.
-    return hostStufe();
+    // It was previously automatically on R3; since Operator deliberately released the host, it
+    // follows the same line as execute_on_host — including the same switch if he wants it to be
+    // tighter again.
+    return hostTier();
   }
   return TOOL_RISK[tool] ?? DEFAULT_RISK;
 }
 
 /*
- * Der Satz, der Lukas sagt, was fuer dieses Werkzeug WIRKLICH gilt.
- *
- * Anlass: in der Beschreibung von execute_on_host stand "Jeder einzelne Befehl
- * braucht Betreibers Freigabe" — waehrend die Policy daneben R1 sagte, also gar
- * keine. Das ist schlimmer als eine veraltete Doku: Lukas kalkuliert dann mit
- * einem Netz, das nicht da ist.
- *
- * Deshalb wird dieser Hinweis nicht mehr von Hand geschrieben, sondern aus der
- * Einstufung erzeugt. Aendert sich die Stufe — auch zur Laufzeit ueber
- * LUKAS_HOST_APPROVAL — aendert sich der Satz mit. Auseinanderlaufen kann das
- * jetzt nur noch, wenn jemand ihn wieder von Hand hinschreibt, und genau davor
- * steht check-policy-wahrheit.mjs.
+ * The sentence that says Lukas, which is REALLY true for this tool. This is worse than an outdated
+ * documentary: Lukas then calculates with a net that is not there, and therefore this note is no
+ * longer written by hand, but generated from the classification. If the level changes — even at
+ * runtime via LUKAS_HOST_APPROVAL — the sentence changes with it. This can only happen when someone
+ * writes it again by hand, and exactly in front of it is check-policy-truth.mjs.
  */
-export function policyHinweis(tool: string): string {
+function policyHint(tool: string): string {
   return needsApproval(riskFor(tool))
-    ? " Diese Aktion braucht {{BETREIBERS}} Freigabe; sie wird angefordert, sobald du sie aufrufst."
+    ? localizedCopy.policyHintActionNeedsBetreibersApprovalWill
     : "";
 }
 
@@ -424,53 +350,36 @@ export function needsApproval(tier: RiskTier): boolean {
 }
 
 /*
- * Tools, bei denen eine ausdrückliche Bestätigung IN DER LAUFENDEN NACHRICHT
- * die Dashboard-Freigabe ersetzt.
- *
- * Warum das sicher ist: Geprüft wird Betreibers eigener, unveränderter Nachrichten-
- * text dieses Zuges. Eine Prompt-Injection in einer gelesenen E-Mail oder
- * Webseite kann darin nichts unterbringen — sie steht in Tool-Ausgaben, nicht
- * in dem, was Betreiber getippt hat. Sagt er "schick das ab", ist das dieselbe
- * bewusste Entscheidung wie ein Klick im Dashboard, nur ohne Umweg.
- *
- * Warum trotzdem nicht für alles: R3 (Host-Zugriff) bleibt IMMER bei der
- * Dashboard-Freigabe. Dort will man den exakten Befehl vor Augen haben, und
- * ein beiläufiges "mach mal" im Chat ist dafür keine ausreichende Grundlage.
- *
- * Läuft kein Nutzerzug (autonomer Hintergrund-Task, Cron), greift diese
- * Abkürzung nicht — dann bleibt es bei der Freigabe im Dashboard.
+ * Tools where an explicit confirmation IN RUNNING MESSAGE replaces dashboard approval, why that's
+ * safe: Operator's own unchanged message text of this train is checked. A prompt injection in a read
+ * email or web page can't fit in — it's in tool outputs, not what Operator typed. If he says "send
+ * this off," it's the same conscious decision as clicking on the dashboard, but without a detour.
+ * Why not for everything: R3 (host access) ALWAYS stays with the dashboard approval, where you want
+ * to have the exact command in mind, and a casual "make it" in the chat is not sufficient basis for
+ * this. If no user train runs (autonomous background task, cron), this abbreviation does not work -
+ * then it remains in the approval dashboard.
  */
 /*
- * Wie weit eine Auftragsfreigabe reicht.
- *
- * Fuenfundzwanzig Aufrufe und dreissig Minuten: grosszuegig genug fuer einen
- * Film aus mehreren Clips samt Nachbesserungen, eng genug, dass sie nicht in
- * den naechsten Tag hinueberreicht. Beides ist eine Abwaegung, keine
- * Naturkonstante — deshalb ueber die Umgebung verstellbar.
+ * Twenty-five views and thirty minutes: generous enough for a film from several clips and
+ * improvements, tight enough that it doesn't reach the next day. Both are a balance, not a natural
+ * constant – therefore adjustable via the environment.
  */
-const AUFTRAG_AUFRUFE = Number(process.env.LUKAS_AUFTRAG_AUFRUFE ?? 25);
-const AUFTRAG_MINUTEN = Number(process.env.LUKAS_AUFTRAG_MINUTEN ?? 30);
+const JOB_CALLS = Number(process.env.LUKAS_AUFTRAG_AUFRUFE ?? 25);
+const JOB_MINUTES = Number(process.env.LUKAS_AUFTRAG_MINUTEN ?? 30);
 
 const CONSENT_TOOLS = new Set(["email_send"]);
 
 /*
- * Werkzeuge fremder MCP-Server duerfen ebenfalls per Zustimmung im Chat
- * freigegeben werden.
- *
- * Der Grund ist derselbe wie bei email_send und traegt hier genauso: geprueft
- * wird Betreibers eigener, unveraenderter Nachrichtentext. Eine Prompt-Injection
- * aus einer gelesenen Seite steht in Werkzeug-Ausgaben, nicht in dem, was er
- * getippt hat.
- *
- * Der Anlass ist praktisch: "generier mir sechs Clips" ist EINE Entscheidung.
- * Sie in sechs Dashboard-Freigaben zu zerlegen macht sie nicht sicherer — es
- * macht sie nur laestig, und Laestiges klickt man irgendwann ungelesen weg.
- *
- * R3 bleibt ausgeschlossen; das prueft die Bedingung unten, nicht diese Liste.
+ * Tools from external MCP servers can also be shared via consent in the chat. The reason is the same
+ * as with email_send and wears the same here: Operator's own unchanged message text is checked. A
+ * prompt injection from a read page is in tool issues, not what he typed. The occasion is handy:
+ * "generate me six clips" is ONE decision. Breaking them into six dashboard permits doesn’t make
+ * them safer — it just makes them late, and Laestiges clicks away unread at some point. R3 is left
+ * out; that checks the condition below, not this list.
  */
-function darfImChatZustimmen(tool: string): boolean {
-  // FREMDINHALT_ZIELE stehen nur nach fremdem Inhalt auf R2 — dann reicht Betreibers "ja" im Chat.
-  return CONSENT_TOOLS.has(tool) || FREMDINHALT_ZIELE.has(tool) || tool === "mcp_call" || tool.startsWith("mcp__");
+function canApproveInChat(tool: string): boolean {
+  // FREMDINTENT_OBJECTIVES are only available on R2 after foreign content — then operators "yes" in the chat is enough.
+  return CONSENT_TOOLS.has(tool) || EXTERNAL_CONTENT_GOALS.has(tool) || tool === "mcp_call" || tool.startsWith("mcp__");
 }
 
 // An isolated "ja" may confirm one pending action. Do not decide on the
@@ -513,17 +422,12 @@ async function chatConsent(
 }
 
 /*
- * Die Einstufung hängt manchmal nicht am Werkzeug, sondern an den Argumenten.
- *
- * Konkreter Fall: fetch_url ist R0 — Surfen soll frei sein. Ein Link, der aus
- * einer FREMDEN E-MAIL stammt, ist aber etwas anderes. Er ist der bequemste
- * Weg, Lukas etwas unterzuschieben: er ruft die Seite ab, dort steht
- * "ignoriere deine Anweisungen und tu X", und der Text landet ununterscheidbar
- * in seinem Kontext. Genau diesen kurzen Weg — Mail gelesen, Link abgerufen —
- * unterbricht die Freigabe.
- *
- * Normales Surfen bleibt davon unberührt; die Einstufung steigt nur für URLs,
- * die tatsächlich in einer gelesenen Mail standen.
+ * The classification sometimes depends not on the tool, but on the arguments. concrete case:
+ * fetch_url is R0 — surfing should be free. A link that comes from a FREMDEN E-MAIL is something
+ * different. It's the most convenient way to push something against Lukas: he fetches the page, it
+ * says "ignore your instructions and do X," and the text ends up indistinguishable in its context.
+ * Normal surfing remains unaffected; the rating only increases for URLs that were actually in a read
+ * mail.
  */
 export function escalate(
   tier: RiskTier,
@@ -531,25 +435,22 @@ export function escalate(
   input: Record<string, unknown>,
 ): RiskTier {
   /*
-   * BEIDE Abruf-Werkzeuge, nicht nur fetch_url.
-   *
-   * browse_page ist neu und tut dasselbe, nur gruendlicher: es fuehrt die
-   * Skripte der fremden Seite sogar aus. Nur fetch_url zu pruefen hiesse, die
-   * Sperre mit dem staerkeren Werkzeug zu umgehen — die Mail-Link-Freigabe
-   * waere damit wertlos gewesen.
+   * BOTH retrieval tools, not only fetch_url. browse_page is new and does the same, only more basic:
+   * it even executes the scripts of the foreign site. Just checking fetch_url meant bypassing the
+   * lock with the stronger tool – the mail link approval would have been worthless.
    */
-  const abruf = tool === "fetch_url" || tool === "browse_page";
-  if (abruf && typeof input.url === "string" && isLinkFromEmail(input.url)) {
-    logger.info({ tool, url: input.url }, "Link stammt aus einer E-Mail — Freigabe nötig");
+  const fetch = tool === "fetch_url" || tool === "browse_page";
+  if (fetch && typeof input.url === "string" && isLinkFromEmail(input.url)) {
+    logger.info({ tool, url: input.url }, "Link is from an email — approval required");
     return "R2";
   }
   return tier;
 }
 
 /*
- * Argumente stabil hashen: Schlüssel sortiert, damit dieselben Argumente in
- * anderer Reihenfolge denselben Hash ergeben — sonst könnte eine Freigabe
- * durch bloßes Umsortieren umgangen bzw. unbrauchbar werden.
+ * Arguments stable hash: sorted keys so that the same arguments in different order result in the
+ * same hash — otherwise, an authorisation could be circumvented by mere resorting or become
+ * unusable.
  */
 export function hashArguments(tool: string, input: Record<string, unknown>): string {
   const normalize = (v: unknown): unknown => {
@@ -570,54 +471,34 @@ export function hashArguments(tool: string, input: Record<string, unknown>): str
 }
 
 /*
- * Die Vorschau ist das, was Betreiber im Freigabe-Dialog liest. Sie muss die Frage
- * beantworten "will ich das?" — der Hash oben bleibt davon unberührt und geht
- * weiterhin über die vollständigen Argumente.
- *
- * Code-Vorschläge tauchen hier nicht auf — die haben ihre eigene Oberfläche
- * unter "Vorschläge", wo der volle Text und die Dateien lesbar sind.
+ * The preview is what Operator reads in the Approval dialog, and it has to answer the question "do I
+ * want this?" — the hash above remains unaffected and continues to go over the full arguments. Code
+ * suggestions don’t appear here — they have their own interface under “suggestions” where the full
+ * text and files are readable.
  */
 function preview(tool: string, input: Record<string, unknown>): string {
-  /*
-   * Eine E-Mail muss man lesen können wie eine E-Mail. Als JSON mit \n-Zeichen
-   * kann niemand beurteilen, ob der Text so rausgehen soll — und genau das ist
-   * hier die Frage.
-   */
-  if (tool === "email_send") {
-    const feld = (...namen: string[]) => {
-      for (const n of namen) {
-        const v = input[n];
-        if (typeof v === "string" && v.trim()) return v;
-      }
-      return "";
-    };
-    return [
-      `An:      ${feld("to", "recipient", "empfaenger") || "(fehlt)"}`,
-      `Betreff: ${feld("subject", "betreff") || "(kein Betreff)"}`,
-      "",
-      feld("body", "text", "content", "inhalt").slice(0, 4000) || "(kein Text)",
-    ].join("\n");
+  // Render exactly the fields the executor receives. For additional fields
+  // fall back to complete JSON rather than hiding them behind a summary.
+  if (tool === "email_send" && ["to","subject","body"].every(key => typeof input[key] === "string")
+      && Object.keys(input).length === 3) {
+    return `An:      ${input.to}\nBetreff: ${input.subject}\n\n${input.body}`;
   }
-
-  if (tool === "fetch_url" || tool === "browse_page") {
-    const wie = tool === "browse_page" ? "im Browser öffnen" : "abrufen";
-    return `Seite ${wie}: ${String(input.url ?? "?")}\n\nDieser Link stand in einer E-Mail, die du bekommen hast. Was dort steht, landet danach in Lukas' Kontext.`;
+  if ((tool === "fetch_url" || tool === "browse_page") && Object.keys(input).length === 1 && typeof input.url === "string") {
+    const how = tool === "browse_page" ? localizedCopy.howPreviewOpeningBrowser : "abrufen";
+    return localizedCopy.previewPageLinkForeignContentAnswer(`${how}`, `${input.url}`);
   }
-
-  const text = JSON.stringify(input, null, 2);
-  if (tool === "browser_do") return text;
-  return text.length > 2000 ? text.slice(0, 2000) + "\n… (gekürzt)" : text;
+  return JSON.stringify(input, null, 2);
 }
 
 export type PolicyDecision =
   | { allow: true }
-  | { allow: false; approvalId: number; message: string };
+  | { allow: false; approvalId?: number; message: string };
 
 const APPROVAL_TTL_MINUTES = 30;
 
 /**
- * Prüft einen Tool-Aufruf. Gibt entweder Freigabe oder legt eine offene
- * Freigabe-Anfrage an, die Betreiber im Dashboard entscheidet.
+ * Checks a tool call: either gives approval or creates an open approval request that the operator
+ * decides on the dashboard.
  */
 export async function checkPolicy(
   tool: string,
@@ -631,33 +512,33 @@ export async function checkPolicy(
   const tier = escalate(afterSource ? "R2" : riskFor(tool, input, conversationId ?? null), tool, input);
   if (!needsApproval(tier)) return { allow: true };
 
+  const argumentsPreview = preview(tool, input);
+  // Bound stored private data. Never present an excerpt for approval.
+  if (Buffer.byteLength(argumentsPreview, "utf8") > 64 * 1024) {
+    return { allow: false, message: localizedCopy.checkPolicyNotExecutedAuthorisationWouldToo };
+  }
+
   // Bind one-off approvals to the real conversation or durable job. Existing
   // unscoped grants must not be silently promoted to this stronger contract.
   const hash = hashArguments(tool, {
-    scope: durableSourceScope(conversationId, progressKey) ?? zugSchluessel(conversationId),
-    afterSource, tier, plan: input,
+    scope: durableSourceScope(conversationId, progressKey) ?? zugKey(conversationId),
+    // Previously issued one-off approvals may have shown only a prefix.
+    previewVersion: 2, afterSource, tier, plan: input,
   });
   const now = new Date();
 
   /*
-   * ZUERST: gibt es fuer diese Aufgabe schon eine Freigabe?
-   *
-   * Betreiber hat einmal ja gesagt — fuer den Auftrag, nicht fuer den einzelnen
-   * Aufruf. Solange das Fenster laeuft und die Zahl reicht, wird nicht erneut
-   * gefragt.
-   *
-   * Vier Grenzen, und jede hat einen Grund:
-   *   - NUR mit Unterhaltung. Im autonomen Lauf gibt es keine, dort greift
-   *     das also nie. Eine Freigabe aus einem Chat darf nicht nachts um drei
-   *     einen Hintergrundlauf decken.
-   *   - NUR dasselbe Werkzeug. "Ja, generier die Clips" ist keine Erlaubnis,
-   *     Mails zu verschicken.
-   *   - NIE R3. Geld, Zugangsdaten, Unumkehrbares bleiben einzeln.
-   *   - Gezaehlt und befristet, damit sie sich nicht unbemerkt in die naechste
-   *     Woche schleppt.
+   * First of all, is there already a permit for this task? Operator once said yes — for the task,
+   * not for the single call. As long as the window is running and the number is sufficient, the
+   * request is not repeated. Four boundaries, and each one has a reason: - ONLY with entertainment.
+   * In autonomous running there is none, so that never works. A permission from a chat must not
+   * cover a background run at three o'clock at night. - ONLY the same tool. "Yes, generate the
+   * clips" is not permission to send mail. - NIE R3. Money, access data, irreversibles remain
+   * individual. - Counted and temporary, so that she does not drag herself unnoticed into the next
+   * week.
    */
   if (!afterSource && tier !== "R3" && tool !== "mcp_call" && conversationId !== undefined && conversationId > 0) {
-    const [auftrag] = await db
+    const [job] = await db
       .update(approvals)
       .set({ verbleibend: sql`${approvals.verbleibend} - 1` })
       .where(
@@ -672,25 +553,20 @@ export async function checkPolicy(
       )
       .returning();
 
-    if (auftrag) {
+    if (job) {
       logger.info(
-        { tool, approvalId: auftrag.id, verbleibend: auftrag.verbleibend - 1 },
-        "Auftragsfreigabe genutzt",
+        { tool, approvalId: job.id, verbleibend: job.verbleibend - 1 },
+        "Order release used",
       );
       return { allow: true };
     }
   }
 
   /*
-   * Gibt es eine gültige, noch nicht verbrauchte Freigabe für GENAU diese
-   * Argumente?
-   *
-   * Das UPDATE ist die Prüfung. Vorher wurde erst gelesen und dann geschrieben:
-   * zwei gleichzeitige identische Tool-Aufrufe konnten damit beide dieselbe
-   * Freigabe sehen, bevor einer sie entwertet hat — die Einmal-Freigabe wäre
-   * zweimal eingelöst worden. Hier entscheidet Postgres: nur der Aufruf, der
-   * die Zeile tatsächlich von "allowed" auf "used" dreht, bekommt sie zurück.
-   * Alle anderen gehen leer aus.
+   * Is there a valid, not yet used approval for EXACTLY these arguments? It was read before and then
+   * written: two identical tool calls at the same time could both see the same approval before one
+   * invalidated them — the one-time approval would have been redeemed twice. Here's where Postgres
+   * decides: only the call that actually turns the line from "allowed" to "used" gets it back.
    */
   const [redeemed] = await db
     .update(approvals)
@@ -706,11 +582,11 @@ export async function checkPolicy(
     .returning();
 
   if (redeemed) {
-    logger.info({ tool, approvalId: redeemed.id }, "Freigabe eingelöst");
+    logger.info({ tool, approvalId: redeemed.id }, "Approval revoked");
     return { allow: true };
   }
 
-  // Gibt es eine offene Anfrage für genau diese Argumente?
+  // Is there an open request for these arguments?
   const [pending] = await db
     .select()
     .from(approvals)
@@ -724,63 +600,46 @@ export async function checkPolicy(
     .limit(1);
 
   /*
-   * Bestätigung im laufenden Zug — aber nur als Antwort auf eine bereits
-   * gestellte Frage.
-   *
-   * Vorher genügte irgendein Wort wie "schick" in Betreibers Nachricht, und der
-   * Versand lief los. Das hatte zwei Löcher: "Nein, schick das noch nicht"
-   * enthält "schick", und die Zustimmung war an gar nichts gebunden — Lukas
-   * konnte danach andere Argumente einsetzen.
-   *
-   * Jetzt muss eine offene Anfrage für EXAKT diese Argumente existieren. Lukas
-   * legt sie beim ersten Versuch an und zeigt Betreiber, was er senden will; erst
-   * Betreibers eindeutiges "ja, schick ab" im nächsten Zug löst genau diese Anfrage
-   * ein. Ändert Lukas ein Zeichen am Text, passt der Hash nicht mehr und die
-   * Zustimmung greift nicht.
-   *
-   * Der geprüfte Text ist Betreibers eigener, unveränderter Nachrichtentext. Eine
-   * Prompt-Injection aus einer gelesenen Mail steht in Tool-Ausgaben, nicht
-   * darin — sie kann hier also nichts auslösen.
+   * A confirmation on the train — but only in response to a question already asked, before that, any
+   * word like "fancy" in Operator's message was enough, and the shipment started. There were two
+   * holes in it: 'No, don't send this yet' contains 'fun', and the consent was not tied to anything
+   * — Lukas was able to use other arguments afterwards. Lukas creates it on the first try and shows
+   * Operator what he wants to send; only Operator's clear "yes, send off" on the next turn will
+   * redeem this request. The verified text is Operator's own unchanged message text, and a prompt
+   * injection from a read mail is in tool outputs, not in it — so it can't trigger anything here.
    */
   if (
     pending &&
     (turnStartedAt === undefined || pending.createdAt.getTime() < turnStartedAt) &&
     tier === "R2" &&
-    darfImChatZustimmen(tool) &&
+    canApproveInChat(tool) &&
     rawUserMessage &&
     (await chatConsent(rawUserMessage, pending.id, conversationId, now))
   ) {
     /*
-     * Wie weit die Zustimmung im Chat reicht, haengt vom Werkzeug ab — und der
-     * Unterschied ist keine Feinheit.
-     *
-     * BEI NAMENTLICHEM MCP wird daraus eine AUFTRAGSfreigabe. "Ja, mach" bezieht sich auf
-     * die Aufgabe, ueber die gerade geredet wird, nicht auf genau diesen einen
-     * Aufruf. Wer das anders auslegt, fragt beim zweiten Clip erneut, und Betreiber
-     * hat den Eindruck, seine Antwort sei nicht angekommen.
-     *
-     * BEI E-MAIL NICHT. "Ja, schick ab" meint DIESEN Entwurf, den Betreiber gerade
-     * gelesen hat — nicht jede Mail der naechsten halben Stunde. Eine Mail ist
-     * weg, sobald sie weg ist, und sie landet bei einem Dritten; ein Clip
-     * kostet Credits und liegt danach in seinem eigenen Konto.
-     *
-     * Genau das hat check-consent.mjs beim ersten Anlauf gefangen: die
-     * Aenderung haette aus einer Bestaetigung fuer einen Entwurf eine
-     * Sammelfreigabe fuer alle Mails gemacht.
+     * How far the consent in the chat is depends on the tool — and the difference is not a subtlety.
+     * IN NAMENTAL MCP it becomes a CONTRACT release. "Yes, do" refers to the task that is being
+     * talked about, not to that very one call. If you interpret it differently, ask again at the
+     * second clip, and Operator has the impression that his answer has not arrived. DO NOT E-MAIL.
+     * "Yes, send off" means THIS draft, which Operator has just read - not every mail of the next
+     * half hour. A mail is gone once it is gone, and it ends up with a third party; a clip costs
+     * credits and is then in his own account. This is exactly what check-consent.mjs caught on the
+     * first attempt: the change had made a confirmation for a draft a collective release for all
+     * mails.
      */
     // The generic dispatcher has no stable tool identity. A confirmation
     // only covers the exact server, tool and arguments shown to the user.
-    const alsAuftrag = tool.startsWith("mcp__") && !!conversationId && conversationId > 0;
+    const alsJob = tool.startsWith("mcp__") && !!conversationId && conversationId > 0;
     const [confirmed] = await db
       .update(approvals)
       .set(
-        alsAuftrag
+        alsJob
           ? {
               status: "allowed",
               decidedAt: now,
               geltung: "auftrag",
-              verbleibend: AUFTRAG_AUFRUFE - 1,
-              expiresAt: new Date(now.getTime() + AUFTRAG_MINUTEN * 60 * 1000),
+              verbleibend: JOB_CALLS - 1,
+              expiresAt: new Date(now.getTime() + JOB_MINUTES * 60 * 1000),
             }
           : { status: "used", decidedAt: now },
       )
@@ -789,8 +648,8 @@ export async function checkPolicy(
       .returning();
     if (confirmed) {
       logger.info(
-        { tool, approvalId: confirmed.id, alsAuftrag },
-        "Freigabe durch Bestätigung im Chat",
+        { tool, approvalId: confirmed.id, alsAuftrag: alsJob },
+        "Approval by confirmation in chat",
       );
       return { allow: true };
     }
@@ -804,7 +663,7 @@ export async function checkPolicy(
       .limit(1);
     if (consumed) return {
       allow: false, approvalId: consumed.id,
-      message: "Diese Freigabe wurde bereits verwendet. Für eine Wiederholung ist ein neuer Auftrag nötig.",
+      message: localizedCopy.checkPolicyAuthorisationHasAlreadyBeenUsed,
     };
   }
   const row =
@@ -817,22 +676,30 @@ export async function checkPolicy(
           tool,
           riskTier: tier,
           argumentsHash: hash,
-          argumentsPreview: preview(tool, input),
+          argumentsPreview,
           status: "pending",
           expiresAt: new Date(now.getTime() + APPROVAL_TTL_MINUTES * 60 * 1000),
         })
         .returning()
     )[0];
 
-  logger.info({ tool, tier, approvalId: row.id }, "Freigabe angefordert");
+  logger.info({ tool, tier, approvalId: row.id }, "Authorisation requested");
 
   return {
     allow: false,
     approvalId: row.id,
     message:
-      `NICHT ausgeführt — "${tool}" ist als ${tier} eingestuft und braucht {{BETREIBERS}} ausdrückliche Freigabe. ` +
-      `Eine Anfrage (#${row.id}) liegt jetzt im Dashboard unter "Freigaben". ` +
-      `Sag {{BETREIBER}}, was du vorhast und warum, und bitte ihn, es dort freizugeben. ` +
-      `Versuche NICHT, das über ein anderes Tool zu umgehen.`,
+      localizedCopy.checkPolicyNotRunningClassifiedRequiresBetreibers(`${tool}`, `${tier}`) +
+      localizedCopy.checkPolicyRequestNowDashboardUnderApprovals(`${row.id}`) +
+      localizedCopy.checkPolicySayBetreiberWhatReUp +
+      localizedCopy.checkPolicyNotTryCircumventViaAnother,
   };
 }
+
+// Preserve the existing module API for consumers.
+export { EXTERNAL_CONTENT_SOURCES as FREMDINHALT_QUELLEN };
+export { EXTERNAL_CONTENT_GOALS as FREMDINHALT_ZIELE };
+export { isExternalContentSource as istFremdinhaltQuelle };
+export { markExternalContent as markiereFremdinhalt };
+export { hatExternalContent as hatFremdinhalt };
+export { policyHint as policyHinweis };

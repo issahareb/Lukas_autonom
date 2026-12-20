@@ -3,12 +3,10 @@
 import type { ReactElement } from "react";
 
 /**
- * Abstrakte Interface-Vorschauen fuer die Projekt- und Studio-Karten.
- *
- * Bewusst aus reinem Markup gebaut statt aus Screenshots: nichts wird
- * nachgeladen, es bleibt in jeder Aufloesung scharf und es gibt keine
- * Bildrechte zu klaeren. Sobald echte Projektbilder vorliegen, ersetzt ein
- * <img> hier einfach das jeweilige Mockup.
+ * Abstract interface previews for the project and studio maps. Consciously built from pure markup
+ * instead of screenshots: nothing is reloaded, it remains sharp in each resolution and there is no
+ * image rights to clear. As soon as real project images are available, an <img> simply replaces the
+ * respective mockup here.
  */
 
 export type MockKind = "site" | "shop" | "video" | "dashboard";

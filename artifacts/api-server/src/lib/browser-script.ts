@@ -1,25 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Das Skript, das IM Browser-Container laeuft.
- *
- * Es steht hier als String, weil es nicht auf Railway ausgefuehrt wird, sondern
- * per docker exec auf Betreibers Droplet — dort, wo der Browser installiert ist.
- * Der Umweg ueber eine Datei waere ein zweiter Ort, an dem dasselbe steht.
- *
- * Was es leistet, und warum jedes Stueck davon noetig ist:
- *
- *  - Es wartet, bis die Seite fertig gebaut ist. Genau daran ist fetch_url
- *    gescheitert: Higgsfield liefert roh nur eine leere Huelle, der Inhalt
- *    entsteht erst im Browser.
- *  - Es scrollt. Viele Seiten laden erst beim Scrollen nach ("unendliche
- *    Liste"); ohne Scrollen sieht man die ersten paar Kacheln und denkt, das
- *    sei alles.
- *  - Es folgt einer "Mehr laden"-Schaltflaeche, solange es eine gibt. Das ist
- *    das Blaettern, das Betreiber meint.
- *  - Es gibt nicht nur Text zurueck, sondern auch Links und Bild-/Video-
- *    Adressen. Bei einer Galerie ist genau das der Inhalt — reiner Text waere
- *    dort fast leer.
+ * The script that runs in the browser container. It's called a string here, because it's not running
+ * on Railway, but via docker exec on Operators Droplet — where the browser is installed. What it
+ * does, and why every piece of it is necessary: - It waits until the page is built. That's exactly
+ * what fetch_url failed: Higgsfield raw only an empty shell, the content is only created in the
+ * browser. - It scrolls. Many pages load only when scrolling ("infinite list"); without scrolling
+ * you see the first few tiles and think that's all. - It follows a "load more" button, as long as
+ * there is one. This is the bluttering that operator means. - It returns not only text, but also
+ * links and image/video addresses. In a gallery, that's exactly what the content is — plain text
+ * would be almost empty there.
  */
 export const BROWSER_SCRIPT = String.raw`
 const { chromium } = require('playwright');
@@ -42,7 +32,7 @@ const scrolls = Number(process.argv[3] || 12);
   const antwort = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
   try { await page.waitForLoadState('networkidle', { timeout: 15000 }); } catch {}
 
-  // Nachladen ausloesen: scrollen, und wenn es einen "Mehr"-Knopf gibt, druecken.
+  // Trigger lazy loading by scrolling and clicking the load-more button if present.
   let mehrGeklickt = 0;
   let letzteHoehe = 0;
   for (let i = 0; i < scrolls; i++) {

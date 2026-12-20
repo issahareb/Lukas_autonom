@@ -20,7 +20,7 @@ let checks = 0;
 const files = [
   ["autonomy", "autonomy.ts", "startAutonomy", "stopAutonomy", "runAutonomyCycle"],
   ["moltbook", "moltbook-worker.ts", "startMoltbookWorker", "stopMoltbookWorker", "runMoltbookCycle"],
-  ["healing", "selbstheilung.ts", "startSelbstheilung", "stopSelbstheilung", "runSelbstheilung"],
+  ["healing", "self-repair.ts", "startSelbstheilung", "stopSelbstheilung", "runSelbstheilung"],
   ["consolidation", "consolidation-worker.ts", "startConsolidationWorker", "stopConsolidationWorker", "runConsolidation"],
 ];
 async function check(name, work) { await work(); checks++; console.log("  OK " + name); }
@@ -35,8 +35,8 @@ try {
   delete process.env.LUKAS_SUPERVISION;
   const names = new Set();
   const dependencies = new Set();
-  // skill-lernen.ts und skills.ts laedt die Konsolidierung dynamisch nach; ihre Importe gehoeren mit in die Attrappe.
-  for (const file of [...files.map(row => row[1]), "reflection.ts", "skill-lernen.ts", "skills.ts"]) {
+  // skill-learning.ts and skills.ts dynamically reloads the consolidation; their imports are part of the dummy.
+  for (const file of [...files.map(row => row[1]), "reflection.ts", "skill-learning.ts", "skills.ts"]) {
     const source = readFileSync(join("src/lib", file), "utf8");
     for (const match of source.matchAll(/import\s*\{([\s\S]*?)\}\s*from\s*["']([^"']+)["']/g)) {
       if (/(?:^|\/)background-pause(?:\.ts)?$/.test(match[2])) continue;
@@ -50,7 +50,7 @@ try {
     }
   }
   const stub = join(dir, "services.mjs");
-  // Betriebseinstellungen (betrieb.ts) sind reine Werte ohne Seiteneffekt: Herzschlag lesen startet nichts.
+  // Operation settings (operation.ts) are pure values without side effect: reading the heartbeat does not start anything.
   const special = new Set(["logger", "moltbookEnabled", "LUKAS_SOUL", "DEFAULT_STATUS", "herzschlag", "ruhetakt", "beiTaktAenderung", "meldeHerzschlagQuelle"]);
   writeFileSync(stub, [
     'function forbidden(name) { globalThis.__backgroundPauseTest.calls.push(name); throw new Error("Unexpected background service: " + name); }',
@@ -75,7 +75,7 @@ try {
     stdin: { contents: entry, sourcefile: "background-pause-test-entry.ts", resolveDir: process.cwd(), loader: "ts" },
     outfile: out, bundle: true, format: "esm", platform: "node", logLevel: "silent",
     plugins: [{ name: "background-service-isolation", setup(b) {
-      b.onResolve({ filter: /.*/ }, args => dependencies.has(args.path) ? { path: stub } : undefined);
+      b.onResolve({ filter: /.*/ }, args => !args.path.endsWith("/locales/de") && dependencies.has(args.path) ? { path: stub } : undefined);
     } }],
   });
   process.env.LUKAS_BACKGROUND_PAUSED = "true";
@@ -144,7 +144,7 @@ try {
       const before = scheduled.length; modules[alias][start]();
       const added = scheduled.slice(before);
       assert.equal(added.length, 2);
-      // Die Autonomie plant ihren Herzschlag selbst nach (einstellbar im Dashboard): zwei Timeouts statt Intervall.
+      // Autonomy plans its own heartbeat (adjustable in the dashboard): two timeouts instead of intervals.
       assert.deepEqual(added.map(timer => timer.kind).sort(), alias === "autonomy" ? ["timeout", "timeout"] : ["interval", "timeout"]);
       assert.equal(activeTimers.size, 2); modules[alias][stop]();
       assert.equal(activeTimers.size, 0, "Startup timeout and recurring interval must both be cancelled");

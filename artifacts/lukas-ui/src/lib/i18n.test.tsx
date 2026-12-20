@@ -4,43 +4,43 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { EN } from "./i18n-en";
-import { aktiveSprache, gespeicherteWahl, SprachProvider, spracheAusSystem, uebersetze, useSprache } from "./i18n";
+import { aktiveSprache as activeLanguage, gespeicherteWahl as savedPreference, SprachProvider as LanguageProvider, spracheAusSystem as languageFromSystem, uebersetze as translateText, useSprache as useLanguage } from "./i18n";
 
 it("keeps all placeholders intact, including repeated placeholders", () => {
   const keys = (value: string) => (value.match(/\{\w+\}/g) ?? []).sort();
   for (const [source, translated] of Object.entries(EN)) {
     expect(translated.trim().length,source).toBeGreaterThan(0);
     expect(keys(translated),source).toEqual(keys(source));
-    expect(uebersetze("de",source)).toBe(source);
+    expect(translateText("de",source)).toBe(source);
   }
-  expect(uebersetze("en","{count} Tokens",{count:"1,207"})).toBe("1,207 tokens");
+  expect(translateText("en","{count} Tokens",{count:"1,207"})).toBe("1,207 tokens");
 });
 it("does not interpret unknown labels, protocol values or inherited properties", () => {
   for (const key of ["neuer Hinweis", "constructor", "__proto__", "toString", "lies_ergebnis"]) {
-    expect(uebersetze("en",key)).toBe(key);
+    expect(translateText("en",key)).toBe(key);
   }
-  expect(uebersetze("en","{constructor} {n} {missing}",{n:0})).toBe("{constructor} 0 {missing}");
-  expect(uebersetze("en","{count} Tokens",{count:"$1 {count}"})).toBe("$1 {count} tokens");
+  expect(translateText("en","{constructor} {n} {missing}",{n:0})).toBe("{constructor} 0 {missing}");
+  expect(translateText("en","{count} Tokens",{count:"$1 {count}"})).toBe("$1 {count} tokens");
 });
 it("retains stored choices and the first supported language behavior", () => {
-  expect(aktiveSprache("auto")).toBe("de");
-  expect(spracheAusSystem([""," DE_at "])).toBe("de");
-  expect(spracheAusSystem(["en-GB","de-DE"])).toBe("en");
-  expect(spracheAusSystem(undefined)).toBe("en");
+  expect(activeLanguage("auto")).toBe("de");
+  expect(languageFromSystem([""," DE_at "])).toBe("de");
+  expect(languageFromSystem(["en-GB","de-DE"])).toBe("en");
+  expect(languageFromSystem(undefined)).toBe("en");
   localStorage.setItem("lukas_sprache","unexpected");
-  expect(gespeicherteWahl()).toBe("auto");
+  expect(savedPreference()).toBe("auto");
   localStorage.setItem("lukas_sprache","en");
-  expect(aktiveSprache()).toBe("en");
+  expect(activeLanguage()).toBe("en");
 });
 it("switches controls locally, retains German fallback and restores automatic mode", async () => {
   const fetch = vi.fn(() => { throw Error("language switch must stay local"); });
   vi.stubGlobal("fetch",fetch);
   function Controls() {
-    const {locale,t,setzeWahl}=useSprache();
-    return <><button onClick={()=>setzeWahl("en")}>{t("Not-Stopp")}</button>
-      <button onClick={()=>setzeWahl("auto")}>{locale}</button></>;
+    const {locale,t,setzeWahl: setPreference}=useLanguage();
+    return <><button onClick={()=>setPreference("en")}>{t("Not-Stopp")}</button>
+      <button onClick={()=>setPreference("auto")}>{locale}</button></>;
   }
-  render(<SprachProvider start="de"><Controls/></SprachProvider>);
+  render(<LanguageProvider start="de"><Controls/></LanguageProvider>);
   await userEvent.click(screen.getByText("Not-Stopp"));
   expect(document.documentElement.lang).toBe("en");
   expect(screen.getByText("Emergency stop")).toBeInTheDocument();

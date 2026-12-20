@@ -2,6 +2,7 @@
 // Read-only survey. Emit positions, counts and declaration names, never UI copy.
 // For sandboxes without child processes, pipe git ls-files -co --exclude-standard -z to --stdin.
 import ts from "typescript";
+import { readLocalizedSource } from "../artifacts/api-server/scripts/localized-source.mjs";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
@@ -27,7 +28,10 @@ const visibleAttributes = /^(?:aria-label|aria-roledescription|title|placeholder
 const namesOfLanguages = new Set(["Deutsch", "English", "Sprache / Language"]);
 for (const file of files) {
   if (!/\.(?:[cm]?[jt]sx?|md|sh|py|sql|ya?ml|css|html|txt|toml|json)$/.test(file)) continue;
-  const text = readFileSync(file, "utf8");
+  // Resolve localized server messages before checking API error coverage.
+  // Otherwise moving a literal into the catalog removes it from the audit.
+  const text = file.startsWith("artifacts/api-server/src/routes/") && file.endsWith(".ts")
+    ? readLocalizedSource(file) : readFileSync(file, "utf8");
   const lines = text.split("\n");
   const loc = { file, lines: lines.length, germanLines: lines.filter(l => german.test(l)).length };
   locations.push(loc);
@@ -104,7 +108,15 @@ for (const file of files) {
   });
   if (candidate) production.filesWithCandidateComments++;
 }
-const missing = calls.filter(([, , key]) => !dict.has(key)).map(([file, n]) => [file, n]);
+const sourceKeys = new Set(dict.keys());
+for (const [original, english] of dict) {
+  if (english === original) continue;
+  let key = english;
+  let variant = 1;
+  while (sourceKeys.has(key)) key = english + " #" + ++variant;
+  sourceKeys.add(key);
+}
+const missing = calls.filter(([, , key]) => !sourceKeys.has(key)).map(([file, n]) => [file, n]);
 for (const [file, line, wire] of apiErrors) {
   if (!dict.has(aliases.get(wire) ?? wire)) missing.push([file, line]);
 }

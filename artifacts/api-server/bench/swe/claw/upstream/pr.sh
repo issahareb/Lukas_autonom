@@ -51,7 +51,7 @@ edit("claw_swebench/config.py", [
 ])
 
 edit("README.md", [
-    # supported claws
+    # Supported claws
     ("| `dsh` | Python venv (`deepseek_harness`) | bind-mount standalone Python + venv + supplied runner | `--model` + rendered provider patch |\n",
      "| `dsh` | Python venv (`deepseek_harness`) | bind-mount standalone Python + venv + supplied runner | `--model` + rendered provider patch |\n"
      "| `lukas` | Node.js bundle ([L.U.K.A.S.](https://github.com/issahareb/Lukas_autonom), built by `lukas/setup.sh`) | none: the agent loop runs on the host, its tools run in the container via `docker exec` | `--model` (OpenRouter slug or `provider:model`) |\n",

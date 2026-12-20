@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libAutonomyReviewMessages as localizedCopy } from "../locales/de";
 import { pool } from "@workspace/db";
 import {
   reviewSchema,
@@ -14,7 +15,7 @@ import {
   supervised,
   goalEventsOnly,
 } from "./background-pause";
-import { budgetTor } from "./tagesbudget";
+import { budgetTor } from "./daily-budget";
 import { logger } from "./logger";
 
 const scope = "personal/autonomy";
@@ -77,16 +78,13 @@ export async function submitReview(
   if (!r.rowCount) throw Error("Episode already finalized");
 }
 /*
- * Deterministische Vorpruefung — vor jedem bezahlten Pruefaufruf.
- *
- * Ein Bericht "Ziel vorangebracht" ohne einen einzigen erfolgreichen
- * Arbeitsschritt ist nicht pruefwuerdig, sondern widerlegt: Gefuehle,
- * Mimik, Status und Tagebuch sind keine Arbeit am Ziel. Dafuer braucht es
- * kein Modell. Gibt null zurueck, wenn das Modell urteilen soll.
+ * Deterministic pre-examination — before every paid review call. A goal-advanced report without a
+ * single successful work step is not testable, but refuted: feelings, facial expressions, status and
+ * diary are not work on the goal. It doesn't need a model. Returns zero if the model is to judge.
  */
-const KEINE_ARBEIT = new Set(["feel", "set_expression", "set_status", "write_diary", "melde_dich_beim_betreiber", "frage_betreiber", "query_memory", "skill_lesen", "lies_ergebnis"]);
+const NONE_WORK = new Set(["feel", "set_expression", "set_status", "write_diary", "melde_dich_beim_betreiber", "frage_betreiber", "query_memory", "skill_lesen", "lies_ergebnis"]);
 type ReviewStep = { tool: string; ok: boolean };
-const productive = (step: ReviewStep) => step.ok === true && !KEINE_ARBEIT.has(step.tool);
+const productive = (step: ReviewStep) => step.ok === true && !NONE_WORK.has(step.tool);
 
 /** Retain recent outcomes and at least one successful work step if present.
  * Copy only the allowlisted fields, never arguments or customer content. */
@@ -97,17 +95,17 @@ export function addReviewStep(steps: ReviewStep[], step: ReviewStep) {
   steps.splice(keepFirst ? 1 : 0, 1);
 }
 
-export function vorpruefung(evidence: string): { pass: false; reason: "unsupported"; routine: ("outcome" | "sources")[]; reviewer: string; tokens: number; hinweis: string } | null {
-  let schritte: { tool?: unknown; ok?: unknown }[];
-  try { schritte = JSON.parse(evidence || "[]"); } catch { return null; }
-  if (!Array.isArray(schritte)) return null;
-  const arbeit = schritte.filter((s) => typeof s?.tool === "string" && !KEINE_ARBEIT.has(s.tool));
-  if (arbeit.some((s) => s.ok === true)) return null;
+function preliminaryTest(evidence: string): { pass: false; reason: "unsupported"; routine: ("outcome" | "sources")[]; reviewer: string; tokens: number; hinweis: string } | null {
+  let stepsValue: { tool?: unknown; ok?: unknown }[];
+  try { stepsValue = JSON.parse(evidence || "[]"); } catch { return null; }
+  if (!Array.isArray(stepsValue)) return null;
+  const work = stepsValue.filter((s) => typeof s?.tool === "string" && !NONE_WORK.has(s.tool));
+  if (work.some((s) => s.ok === true)) return null;
   return {
     pass: false, reason: "unsupported", routine: ["outcome", "sources"], reviewer: "deterministisch", tokens: 0,
-    hinweis: arbeit.length
-      ? `Deterministisch abgelehnt: alle ${arbeit.length} Arbeitsschritte sind gescheitert, kein Beleg für Fortschritt.`
-      : "Deterministisch abgelehnt: kein einziger Arbeitsschritt am Ziel, nur Bericht.",
+    hinweis: work.length
+      ? localizedCopy.hinweisPreliminaryTestDeterministicallyRejectedAllWorkSteps(`${work.length}`)
+      : localizedCopy.hinweisPreliminaryTestDeterministicallyRejectedNotSingleStep,
   };
 }
 export async function processReview() {
@@ -140,9 +138,9 @@ export async function processReview() {
           !job.authors.some((a: string) => a.startsWith("local:")) ||
           x.startsWith("local:"),
       );
-    const vorab = vorpruefung(job.evidence);
-    const reviewer = vorab ? "deterministisch" : await pickReviewer(q, scope, kind, options, job.authors);
-    const verdict = vorab ?? await checkDraft({ ...job, reviewer });
+    const preliminary = preliminaryTest(job.evidence);
+    const reviewer = preliminary ? "deterministisch" : await pickReviewer(q, scope, kind, options, job.authors);
+    const verdict = preliminary ?? await checkDraft({ ...job, reviewer });
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -158,7 +156,7 @@ export async function processReview() {
       // Only a measured model review belongs in the learning log, which
       // requires a positive token count. A zero-cost precheck is recorded
       // in the episode in this same transaction. Never invent a token.
-      if (!vorab) {
+      if (!preliminary) {
         await remember(
           client.query.bind(client),
           scope,
@@ -173,8 +171,8 @@ export async function processReview() {
           job.episode,
           verdict.pass
             ? job.draft.slice(0, 2000)
-            : "Prüfung abgelehnt. Zielerfüllung manuell prüfen.",
-          JSON.stringify({ review: verdict.reason, reviewer, ...(vorab ? { hinweis: vorab.hinweis } : {}) }),
+            : localizedCopy.processReviewTestRejectedTestTargetFulfilment,
+          JSON.stringify({ review: verdict.reason, reviewer, ...(preliminary ? { hinweis: preliminary.hinweis } : {}) }),
         ],
       );
       await client.query("COMMIT");
@@ -189,7 +187,7 @@ export async function processReview() {
       `WITH failed AS (DELETE FROM lukas_review_queue WHERE episode=$1 RETURNING episode) UPDATE lukas_episodes SET summary='Ungeprüft. Keine automatische Wiederholung.' WHERE id IN (SELECT episode FROM failed)`,
       [job.episode],
     );
-    logger.warn("Autonomieprüfung nicht abgeschlossen");
+    logger.warn("Autonomy check not completed");
   }
 }
 export async function claimWake() {
@@ -200,11 +198,10 @@ export async function claimWake() {
   ).rowCount;
 }
 /**
- * Ereignis-Arbeiter: Ziel angelegt/geaendert, Freigabe erteilt, Rueckfrage
- * beantwortet → DB-Trigger → NOTIFY → Lauf (gedrosselt auf hoechstens alle
- * 5 Minuten, claimWake). Mit Aufsicht arbeitet er zusaetzlich die Pruefungen
- * ab; ohne (`nurWecken`) weckt er nur — damit Lukas auf solche Anlaesse nicht
- * bis zum naechsten Herzschlag (Standard 4,5 h) wartet.
+ * Event Worker: Target created/changed, approval granted, back question answered → DB trigger →
+ * NOTIFY → run (throttled to maximum every 5 minutes, claimWake). With supervision, he also
+ * completes the examinations; without (‘only arousing’) he only wakes up – so that Lukas does not
+ * wait for such an application until the next heartbeat (standard 4.5 h).
  */
 export function startReviews(run: () => Promise<boolean>, opts: { nurWecken?: boolean } = {}) {
   let stopped = false,
@@ -231,7 +228,7 @@ export function startReviews(run: () => Promise<boolean>, opts: { nurWecken?: bo
         }
       }
     } catch {
-      logger.warn("Autonomieprüfung oder Ereignisverarbeitung unterbrochen");
+      logger.warn("Autonomy check or event processing interrupted");
     } finally {
       busy = false;
     }
@@ -268,7 +265,7 @@ export function startReviews(run: () => Promise<boolean>, opts: { nurWecken?: bo
     } catch {
       close();
     }
-  })().catch(() => logger.warn("Ereigniswarteschlange nicht verfügbar"));
+  })().catch(() => logger.warn("Event queue not available"));
   return () => {
     stopped = true;
     clearInterval(timer);
@@ -276,3 +273,6 @@ export function startReviews(run: () => Promise<boolean>, opts: { nurWecken?: bo
     release?.();
   };
 }
+
+// Preserve the existing module API for consumers.
+export { preliminaryTest as vorpruefung };
