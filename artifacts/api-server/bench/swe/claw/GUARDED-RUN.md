@@ -88,6 +88,31 @@ does not rebuild them. These controls do not establish external provider
 availability, correctness of every upstream fixture, or independence of a run.
 Do not silently edit test resources, suppress failures or replace results.
 
+## Which evidence survives an interruption?
+
+New plans record the hash of the fully rendered task. The adapter receives
+the issue, instance ID and base commit only. The frozen grader holds the tests.
+Keep both the evidence directory and grader logs outside the agent workspace.
+
+| Last confirmed step | Recovery behavior |
+|---|---|
+| A dispatch marker exists without a recorded worker exit | Stop. The worker may have spent credits. Never send the task again automatically. |
+| Worker exit recorded, no patch capture | After confirming the original container is stopped, collect only from that exact container and image. |
+| Capture saved, upstream prediction or metadata interrupted | Verify the successful worker and original checkpoint. Record a separate submission receipt for the exact cleaned patch. Retain the missing or unfinished fields in the manifest. |
+| Submission sealed, grader not started | Perform the first evaluation, provided the image and host checks still pass. |
+| Evaluation started, no complete test output | Stop and preserve the original attempt. |
+| Complete output, missing report | Run the official parser on the first log and retain a recovery receipt. |
+| Existing report | Compare the first verdict against the pinned parser and bind the report, test output, patch and script to one verification receipt. Subsequent resumes check those bytes. |
+
+The archive keeps `submission.json` and `verified.json` alongside original
+files. The manifest lists `recoveredSubmissions` and each task's `recovered`
+fields. A recovered submission has an exact prediction, original worker,
+transcript, usage and grader evidence. Any unavailable upstream bookkeeping
+remains explicitly missing. Do not describe that as an uninterrupted run.
+No replacement timestamps, predictions ledger entries or upstream statuses
+are written. An inconsistent original stops validation. A checksum records
+integrity relative to a trusted copy. Retain the original digest off-host.
+
 ## Resume without sending the task to the model
 
 ```bash
