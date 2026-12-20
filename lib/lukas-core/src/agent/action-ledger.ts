@@ -35,69 +35,146 @@ function isFailure(result: string): boolean {
     const data = JSON.parse(text);
     // A scheduled callback explicitly says no call has started yet.
     if (data?.status === "geplant" && data.id && data.faellig_am) return false;
-    if (data && typeof data === "object" && !Array.isArray(data) &&
-      ["blocked", "failed", "error", "uncertain", "blockiert", "fehlgeschlagen", "unklar", "verpasst"].includes(data.status)) return true;
-  } catch { /* Most legacy tools still return text. */ }
-  return /^(Fehler:|Error:|NICHT AUSGEF(?:Ü|UE)HRT\b|Die Seite liess sich nicht bedienen|Abgebrochen —|Für die Sitzung)|nicht zugestellt|fehlgeschlagen|konnte nicht|Kein Anruf gestartet|nicht zum Anrufen freigegeben|Zum Anrufen fehlen|Anbieterantwort fehlt/i.test(text.slice(0, 500));
+    if (
+      data &&
+      typeof data === "object" &&
+      !Array.isArray(data) &&
+      ["blocked", "failed", "error", "uncertain", "blockiert", "fehlgeschlagen", "unklar", "verpasst"].includes(
+        data.status,
+      )
+    )
+      return true;
+  } catch {
+    /* Most legacy tools still return text. */
+  }
+  return /^(Fehler:|Error:|NICHT AUSGEF(?:Ü|UE)HRT\b|Die Seite liess sich nicht bedienen|Abgebrochen —|Für die Sitzung)|nicht zugestellt|fehlgeschlagen|konnte nicht|Kein Anruf gestartet|nicht zum Anrufen freigegeben|Zum Anrufen fehlen|Anbieterantwort fehlt/i.test(
+    text.slice(0, 500),
+  );
 }
 
 /** Key independent of the order of arguments. */
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
   if (value && typeof value === "object") {
-    return `{${Object.keys(value as object).sort().map(k => `${JSON.stringify(k)}:${stable((value as Record<string, unknown>)[k])}`).join(",")}}`;
+    return `{${Object.keys(value as object)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stable((value as Record<string, unknown>)[k])}`)
+      .join(",")}}`;
   }
   return JSON.stringify(value ?? null);
 }
 
 /** Same calculation as shippingblocke.fingerprint: existing entries remain valid. */
 function actionFingerprint(tool: string, input: unknown): string {
-  return createHash("sha256").update([tool, stable(input)].map(String).join(" ")).digest("hex").slice(0, 32);
+  return createHash("sha256")
+    .update([tool, stable(input)].map(String).join(" "))
+    .digest("hex")
+    .slice(0, 32);
+}
+
+// This list can only add protection. It never grants access or classifies an
+// unknown tool as safe. An explicit provider contract takes precedence over
+// inference when one is available.
+const PURCHASE =
+  /^(?:(?:place|create|submit|confirm|make)_?(?:purchase_?)?order|purchase|buy|order|checkout|bestellen|bestellung_aufgeben)$/i;
+
+/** An effect key is a conservative interlock, never a permission. Only drop
+ * top-level annotations here. The approval hash still covers the full input.
+ * Preserve old exact keys for reservations made before the upgrade.
+ */
+export function purchaseEffect(tool: string, input: Record<string, unknown> = {}) {
+  const generic = tool === "mcp_call";
+  if (!generic && !tool.startsWith("mcp__")) return null;
+  const name = generic ? String(input.tool ?? "").trim() : tool;
+  const parts = /^mcp__([a-z0-9_-]+?)__(.+)$/i.exec(name);
+  const operation = parts?.[2] ?? name.replace(/^mcp__/, "");
+  if (!PURCHASE.test(operation)) return null;
+  const server = parts?.[1] ?? (generic && typeof input.server === "string" ? input.server : "");
+  const args = generic ? (input.args ?? {}) : input;
+  const material =
+    args && typeof args === "object" && !Array.isArray(args)
+      ? Object.fromEntries(Object.entries(args).filter(([key]) => !/^(?:memo|notes?|comments?)$/i.test(key)))
+      : args;
+  const qualified = "mcp__" + server + "__" + operation;
+  const aliases = [
+    { tool, fingerprint: actionFingerprint(tool, input) },
+    { tool: "mcp_call", fingerprint: actionFingerprint("mcp_call", { server, tool: operation, args }) },
+    { tool: "mcp_call", fingerprint: actionFingerprint("mcp_call", { tool: qualified, args }) },
+    { tool: qualified, fingerprint: actionFingerprint(qualified, args) },
+  ];
+  return {
+    server,
+    operation,
+    key: actionFingerprint("purchase:v1", { server, operation, material }),
+    aliases: aliases.filter(
+      (item, index) => aliases.findIndex((other) => other.fingerprint === item.fingerprint) === index,
+    ),
+  };
 }
 
 /** Errors in which the action may have arrived at the opposite party. */
 function isOutcomeUncertain(err: unknown): boolean {
   const e = err as { name?: string; code?: string; message?: string } | null;
   const text = `${e?.name ?? ""} ${e?.code ?? ""} ${e?.message ?? String(err)}`;
-  return /AbortError|TimeoutError|ETIMEDOUT|ECONNRESET|EPIPE|socket hang up|fetch failed|network|timed? ?out|Zeitlimit/i.test(text);
+  return /AbortError|TimeoutError|ETIMEDOUT|ECONNRESET|EPIPE|socket hang up|fetch failed|network|timed? ?out|Zeitlimit/i.test(
+    text,
+  );
 }
 
 async function withActionLedger(
-  tool: string, input: Record<string, unknown>, context: number | string | undefined,
-  work: () => Promise<string>, book: Book, opt: ActionLedgerOptions = {},
+  tool: string,
+  input: Record<string, unknown>,
+  context: number | string | undefined,
+  work: (reservedId: number) => Promise<string>,
+  book: Book,
+  opt: ActionLedgerOptions = {},
 ): Promise<string> {
   const resolver = opt.klaerer ?? "{{BETREIBER}}";
   const ort = opt.ort ?? localizedCopy.ortWithActionDashboardUnderActions;
-  const fp = actionFingerprint(tool, input);
+  const effect = purchaseEffect(tool, input);
+  const fp = effect?.key ?? actionFingerprint(tool, input);
+  const ledgerTool = effect ? "mcp_call" : tool;
   let id: number;
   try {
-    if ((await book.offeneUnklare(tool, fp)).length) {
-      return localizedCopy.withActionLedgerNotExpectedEarlierAttemptAction(`${tool}`) +
-        localizedCopy.withActionLedgerDonTRepeatDonT(`${resolver}`, `${ort}`);
+    for (const key of [{ tool: ledgerTool, fingerprint: fp }, ...(effect?.aliases ?? [])]) {
+      if ((await book.offeneUnklare(key.tool, key.fingerprint)).length) {
+        return (
+          localizedCopy.withActionLedgerNotExpectedEarlierAttemptAction(`${tool}`) +
+          localizedCopy.withActionLedgerDonTRepeatDonT(`${resolver}`, `${ort}`)
+        );
+      }
     }
-    const reserved = await book.reserviere(tool, fp, context);
-    if (reserved === null)
-      return localizedCopy.withActionLedgerNotExpectedIdenticalActionAlready;
+    const reserved = await book.reserviere(ledgerTool, fp, context);
+    if (reserved === null) return localizedCopy.withActionLedgerNotExpectedIdenticalActionAlready;
     id = reserved;
   } catch (err) {
     opt.log?.error({ err, werkzeug: tool }, localizedCopy.withActionLedgerActionBookNotReachableAction);
     return localizedCopy.withActionLedgerNotExportedActionBookNot(`${tool}`);
   }
   try {
-    const result = await work();
+    const result = await work(id);
     let uncertain = false;
-    try { uncertain = ["uncertain", "unklar"].includes(JSON.parse(result)?.status); }
-    catch { /* Legacy text result. */ }
+    try {
+      const state = JSON.parse(result)?.status;
+      uncertain = ["uncertain", "unklar", "unknown", "disputed"].includes(state) || (!!effect && state === "pending");
+    } catch {
+      /* Legacy text result. */
+    }
     const status: ActionStatus = uncertain ? "unklar" : isFailure(result) ? "fehlgeschlagen" : "erfolgreich";
     try {
       await book.schliesse(id, status, result);
     } catch {
       opt.log?.warn({ id }, localizedCopy.withActionLedgerActionBookClosureNotSaved);
-      return JSON.stringify({ status:"uncertain", reason:"Action acknowledgement could not be recorded. Check before retrying." });
+      return JSON.stringify({
+        status: "uncertain",
+        reason: "Action acknowledgement could not be recorded. Check before retrying.",
+      });
     }
     return result;
   } catch (err) {
-    const status: ActionStatus = isOutcomeUncertain(err) ? "unklar" : "fehlgeschlagen";
+    // A parse error or unexpected SDK failure after an order handoff cannot
+    // establish absence. Only the bound status adapter can do that.
+    const status: ActionStatus = effect || isOutcomeUncertain(err) ? "unklar" : "fehlgeschlagen";
     await book.schliesse(id, status, err instanceof Error ? err.message : String(err)).catch(() => {});
     throw err;
   }

@@ -21,6 +21,7 @@ async function onlyOnce<T>(
   art: string,
   key: string,
   work: () => Promise<T>,
+  actionId?: number,
 ): Promise<DeliveryResult<T>> {
   if (!Number.isSafeInteger(windowMs) || windowMs <= 0) throw Error("Invalid delivery window");
   const since = new Date(Date.now() - windowMs);
@@ -39,7 +40,7 @@ async function onlyOnce<T>(
   } catch (error) {
     if (!isUniquenessConflict(error)) throw error;
     const applied = await db.update(deliveryTable)
-      .set({ ergebnis: "", erledigt: false, createdAt: new Date() })
+      .set({ ergebnis: "", erledigt: false, createdAt: new Date(), actionId:null })
       .where(and(match, eq(deliveryTable.erledigt, true), lt(deliveryTable.createdAt, since)))
       .returning({ id: deliveryTable.id });
     if (!applied.length) return duplicate(await read());
@@ -55,7 +56,7 @@ async function onlyOnce<T>(
   }
   try {
     const saved = await db.update(deliveryTable)
-      .set({ ergebnis: typeof result === "string" ? result.slice(0, 2000) : "", erledigt: true })
+      .set({ ergebnis: typeof result === "string" ? result.slice(0, 2000) : "", erledigt: true, actionId:actionId ?? null })
       .where(and(match, eq(deliveryTable.erledigt, false))).returning({ id: deliveryTable.id });
     if (saved.length !== 1) throw Error("Missing delivery reservation");
   } catch {

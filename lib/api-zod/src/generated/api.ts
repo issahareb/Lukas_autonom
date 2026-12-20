@@ -909,9 +909,26 @@ export const ListAktionenResponseItem = zod.object({
   "ergebnis": zod.string(),
   "unterhaltung": zod.int().nullish(),
   "createdAt": zod.coerce.date(),
-  "updatedAt": zod.coerce.date()
+  "updatedAt": zod.coerce.date(),
+  "canCheckOrder": zod.boolean().optional().describe('A read-only check is available for this unresolved order.')
 })
 export const ListAktionenResponse = zod.array(ListAktionenResponseItem)
+
+
+/**
+ * Operator only. Uses one of three bounded read-only lookups. Saves the evidence without placing or retrying any order.
+ * @summary Check an uncertain order against a pinned provider
+ */
+
+
+
+export const CheckOrderOutcomeParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const CheckOrderOutcomeResponse = zod.object({
+  "status": zod.enum(['applied', 'absent', 'pending', 'disputed', 'manual', 'superseded', 'unavailable'])
+})
 
 
 /**

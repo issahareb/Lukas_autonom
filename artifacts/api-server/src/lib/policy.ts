@@ -8,6 +8,8 @@ import { and, eq, gt, desc, sql } from "drizzle-orm";
 import { logger } from "./logger";
 import { isIsolatedBackend } from "./code-sandbox";
 import { isLinkFromEmail } from "./email";
+import { purchaseEffect } from "@workspace/lukas-core/agent/action-ledger";
+import { authorizePurchase, boundContract, orderReview, orderReviewHash, type PurchaseAuthorization } from "./purchase-policy";
 
 /**
  * The model proposes actions. Policy authorizes each one before the tool
@@ -244,6 +246,7 @@ export function setMcpRiskTiers(servers: Array<{ slug: string; riskTier: string 
 }
 
 export function riskFor(tool: string, input: Record<string, unknown> = {}, conversationId?: number | null): RiskTier {
+  if (purchaseEffect(tool, input)) return "R3";
   const basis = basisTier(tool);
   if (tool === "mcp_call" && basis === "R1") {
     const target = typeof input.tool === "string" ? input.tool.trim() : "";
@@ -478,7 +481,7 @@ function preview(tool: string, input: Record<string, unknown>): string {
 }
 
 export type PolicyDecision =
-  | { allow: true }
+  | { allow: true; authorization?: PurchaseAuthorization }
   | { allow: false; approvalId?: number; message: string };
 
 const APPROVAL_TTL_MINUTES = 30;
@@ -496,10 +499,14 @@ export async function checkPolicy(
   turnStartedAt?: number,
 ): Promise<PolicyDecision> {
   const afterSource = await requiresSourceApproval(tool, conversationId, progressKey);
-  const tier = escalate(afterSource ? "R2" : riskFor(tool, input, conversationId ?? null), tool, input);
+  const purchase = purchaseEffect(tool, input);
+  if (purchase && !purchase.server)
+    return {allow:false, message:"Name the purchase server explicitly so the order can be reviewed."};
+  const contract=purchase ? boundContract(purchase.server,purchase.operation) : null;
+  const tier = purchase ? "R3" : escalate(afterSource ? "R2" : riskFor(tool, input, conversationId ?? null), tool, input);
   if (!needsApproval(tier)) return { allow: true };
 
-  const argumentsPreview = preview(tool, input);
+  const argumentsPreview = contract ? orderReview(contract, input, afterSource) : preview(tool, input);
   // Bound stored private data. Never present an excerpt for approval.
   if (Buffer.byteLength(argumentsPreview, "utf8") > 64 * 1024) {
     return { allow: false, message: localizedCopy.checkPolicyNotExecutedAuthorisationWouldToo };
@@ -507,11 +514,18 @@ export async function checkPolicy(
 
   // Bind one-off approvals to the real conversation or durable job. Existing
   // unscoped grants must not be silently promoted to this stronger contract.
-  const hash = hashArguments(tool, {
-    scope: durableSourceScope(conversationId, progressKey) ?? zugKey(conversationId),
+  const scope = durableSourceScope(conversationId, progressKey) ?? zugKey(conversationId);
+  const hash = contract ? orderReviewHash(tool, scope, argumentsPreview) : hashArguments(tool, {
+    scope,
     // Previously issued one-off approvals may have shown only a prefix.
     previewVersion: 2, afterSource, tier, plan: input,
   });
+  if (purchase) {
+    return authorizePurchase({
+      contract, tool, scope:durableSourceScope(conversationId, progressKey), conversationId,
+      effectKey:purchase.key, payloadHash:hash, preview:argumentsPreview, ttl:APPROVAL_TTL_MINUTES,
+    });
+  }
   const now = new Date();
 
   /*

@@ -60,6 +60,8 @@ export const ownRepoRef = () => null;
 export const MCP_TOOL_PREFIX = "mcp__";
 export const activeServers = async () => [];
 export const callMcpTool = async () => "";
+export const orderChannel = async () => { throw Error("Unexpected order transport"); };
+export const submitOrder = async () => { throw Error("Unexpected purchase"); };
 export const ordneMcpWerkzeuge = (t) => t;
 export const setLukasStatus = async () => {};
 export const recordEmotion = async () => {};

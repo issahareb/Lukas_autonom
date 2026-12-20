@@ -1077,9 +1077,19 @@ const server = http.createServer(async (req, res) => {
       const p = JSON.parse(await body(req, 500));
       if (!Number.isSafeInteger(p.id) || typeof p.approve !== "boolean")
         return json(res, 400, { error: "Ungültige Anfrage" });
+      const expectedPolicy = await policy();
       const r = await actions.decide(user, p.id, p.approve, {
+        review: p.review,
         allowed: (agent) => allowed(user, agent),
         config: (agent) => plugins.config(user.id, agent),
+        authorize: async (client, agent) => {
+          const fresh = await client.query(
+            "SELECT * FROM enterprise_users WHERE id=$1 AND active AND expires_at>clock_timestamp() FOR SHARE",
+            [user.id],
+          );
+          const current = await client.query("SELECT version FROM enterprise_policy WHERE id=1 FOR SHARE");
+          return current.rows[0]?.version === expectedPolicy && allowed(asUser(fresh.rows[0]), agent);
+        },
       });
       if (r.status === 200)
         await audit(user, "actions", (p.approve ? "action_run:" : "action_rejected:") + p.id + ":" + r.result.status);

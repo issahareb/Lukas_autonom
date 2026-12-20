@@ -7,7 +7,7 @@
  * certainty ('unclear') blocks the same action until the management marks it as clarified. First
  * action: create a click-up task in one of the shared lists.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 export const PROCESS = randomUUID();
 
@@ -30,7 +30,22 @@ CREATE TABLE IF NOT EXISTS enterprise_actions (
 );
 CREATE INDEX IF NOT EXISTS enterprise_actions_user ON enterprise_actions(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS enterprise_actions_fp ON enterprise_actions(kind, fingerprint) WHERE status IN ('reserviert','unklar');
+ALTER TABLE enterprise_actions
+  ADD COLUMN IF NOT EXISTS intent_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  ADD COLUMN IF NOT EXISTS provider_key uuid NOT NULL DEFAULT gen_random_uuid(),
+  ADD COLUMN IF NOT EXISTS attempt_id uuid,
+  ADD COLUMN IF NOT EXISTS payload_hash text;
+CREATE UNIQUE INDEX IF NOT EXISTS enterprise_intent_id ON enterprise_actions(intent_id);
+CREATE UNIQUE INDEX IF NOT EXISTS enterprise_attempt_id ON enterprise_actions(attempt_id);
+CREATE UNIQUE INDEX IF NOT EXISTS enterprise_provider_key ON enterprise_actions(provider_key);
 `;
+
+// All currently supported fields are scalar. Bind each proposal to its
+// installation-local UUID, principal, connector and full validated payload.
+function proposalHash(intent, principal, agent, kind, payload) {
+  const fields = Object.keys(payload).sort().map(key => [key, payload[key]]);
+  return createHash("sha256").update(JSON.stringify([intent,principal,agent,kind,fields])).digest("hex");
+}
 
 const text = (v, max) => (typeof v === "string" ? v.trim() : "").slice(0, max);
 
@@ -90,10 +105,15 @@ export const KINDS = {
         }),
       });
       // A 5xx response can come after creation: then the outcome is unclear.
-      if (r.status >= 500) return JSON.stringify({ status: "unklar", detail: "ClickUp antwortete mit " + r.status });
+      if (r.status >= 500 || r.status === 408 || r.status === 202)
+        return JSON.stringify({ status: "unklar", detail: "ClickUp antwortete mit " + r.status });
       if (!r.ok) return JSON.stringify({ status: "fehlgeschlagen", detail: "ClickUp lehnte ab (" + r.status + ")" });
       const data = await r.json().catch(() => ({}));
-      return JSON.stringify({ status: "erfolgreich", id: text(data.id, 100), url: text(data.url, 300) });
+      if (typeof data?.id !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(data.id) ||
+          (data.list !== undefined && String(data.list?.id) !== p.list_id) ||
+          (data.name !== undefined && data.name !== p.name) || data.err || data.error)
+        return JSON.stringify({status:"unklar",detail:"Missing or conflicting ClickUp confirmation."});
+      return JSON.stringify({status:"erfolgreich", id:data.id, url:"https://app.clickup.com/t/" + data.id});
     },
   },
 };
@@ -115,15 +135,16 @@ export function createActions({ q, connect, core, fetcher }) {
       "SELECT count(*)::int n FROM enterprise_actions WHERE user_id=$1 AND status='vorgeschlagen'", [user.id],
     )).rows[0].n;
     if (open >= 20) throw Error("Zu viele offene Vorschläge");
+    const intent = randomUUID();
     const row = (await q(
-      "INSERT INTO enterprise_actions(user_id,agent,kind,payload) VALUES($1,$2,$3,$4) RETURNING id",
-      [user.id, agent, kind, JSON.stringify(payload)],
+      "INSERT INTO enterprise_actions(user_id,agent,kind,payload,intent_id,payload_hash) VALUES($1,$2,$3,$4,$5,$6) RETURNING id",
+      [user.id, agent, kind, JSON.stringify(payload), intent, proposalHash(intent,user.id,agent,kind,payload)],
     )).rows[0];
     return { id: Number(row.id), summary: k.summary(payload) };
   }
 
   /** Book about enterprise_actions: reserves exactly the released proposal. */
-  const book = (actionId,lease) => ({
+  const book = (proposal,lease,attempt,checkAccess) => ({
     async offeneUnklare(kind, fp) {
       return (await q(
         "SELECT id FROM enterprise_actions WHERE kind=$1 AND fingerprint=$2 AND status='unklar' LIMIT 1", [kind, fp],
@@ -135,12 +156,20 @@ export function createActions({ q, connect, core, fetcher }) {
       try {
         await c.query("BEGIN");
         await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["enterprise-aktion:" + fp]);
+        if (!(await checkAccess(c,proposal.agent))) {
+          await c.query("ROLLBACK");
+          return null;
+        }
         const r = await c.query(
-          `UPDATE enterprise_actions SET status='reserviert', fingerprint=$2, process=$3, updated_at=now()
-           WHERE id=$1 AND status='vorgeschlagen'
+          `UPDATE enterprise_actions SET status='reserviert', fingerprint=$2, process=$3, updated_at=now(),
+                  decided_by=$5, decided_at=now(), attempt_id=$11
+           WHERE id=$1 AND status='vorgeschlagen' AND attempt_id IS NULL
+             AND kind=$4 AND user_id=$5 AND agent=$6 AND intent_id=$7 AND payload=$8::jsonb
+             AND payload_hash=$9 AND provider_key=$10
              AND NOT EXISTS (SELECT 1 FROM enterprise_actions WHERE kind=$4 AND fingerprint=$2 AND status IN ('reserviert','unklar'))
            RETURNING id`,
-          [actionId, fp, lease.owner, kind],
+          [proposal.id, fp, lease.owner, kind, proposal.user_id, proposal.agent, proposal.intent_id,
+            JSON.stringify(proposal.payload), proposal.payload_hash, proposal.provider_key, attempt],
         );
         await c.query("COMMIT");
         return r.rows[0] ? Number(r.rows[0].id) : null;
@@ -153,8 +182,8 @@ export function createActions({ q, connect, core, fetcher }) {
     },
     async schliesse(id, status, resultValue) {
       const saved = await q(
-        "UPDATE enterprise_actions SET status=$2, result=$3, updated_at=now() WHERE id=$1 AND status='reserviert' AND process=$4",
-        [id, status, String(resultValue).slice(0, 2000), lease.owner],
+        "UPDATE enterprise_actions SET status=$2, result=$3, updated_at=now() WHERE id=$1 AND status='reserviert' AND process=$4 AND attempt_id=$5",
+        [id, status, String(resultValue).slice(0, 2000), lease.owner,attempt],
       );
       if (saved.rowCount !== 1) throw Error("Action no longer owned by this session");
     },
@@ -176,6 +205,8 @@ export function createActions({ q, connect, core, fetcher }) {
     }
     const k = KINDS[row.kind];
     if (!k || !access.allowed(row.agent)) return { status: 403, error: "Kein Zugriff mehr auf diesen Agenten" };
+    if (access.review !== undefined && access.review !== row.payload_hash)
+      return { status:409, error:"Vorschlag geändert. Bitte die Freigabe erneut prüfen." };
     const config = await access.config(row.agent);
     // Re-examine: rights and lists may have changed since the proposal.
     let payload;
@@ -184,20 +215,32 @@ export function createActions({ q, connect, core, fetcher }) {
     } catch (e) {
       return { status: 409, error: "Vorschlag passt nicht mehr: " + e.message };
     }
-    await q("UPDATE enterprise_actions SET decided_by=$2, decided_at=now() WHERE id=$1", [id, user.id]);
+    if (proposalHash(row.intent_id,row.user_id,row.agent,row.kind,payload)!==row.payload_hash)
+      return { status:409, error:"Vorschlag geändert. Bitte die Freigabe erneut prüfen." };
+    const attempt=randomUUID();
+    let revoked=false;
+    const checkAccess=async (client,agent) => {
+      revoked = access.authorize ? !(await access.authorize(client,agent)) : !access.allowed(agent);
+      return !revoked;
+    };
     let out;
     try {
       out = await leases.run(lease=>core.mitAktionsbuch(
         row.kind, payload, id,
         () => { lease.assertLive(); return k.execute(payload, config, fetcher); },
-        book(id,lease),
+        book(row,lease,attempt,checkAccess),
         { klaerer: "der Geschäftsführung", ort: "unter Freigaben" },
       ));
     } catch (e) {
       // The book has already recorded the outcome (unclear or failed).
       out = "Fehler bei der Ausführung: " + String(e?.name ?? "Fehler");
     }
-    const now = (await q("SELECT status, result FROM enterprise_actions WHERE id=$1", [id])).rows[0];
+    if (revoked) return {status:403,error:"Kein Zugriff mehr auf diesen Agenten"};
+    const now = (await q("SELECT status, result, attempt_id, payload, payload_hash, intent_id, user_id, agent, kind FROM enterprise_actions WHERE id=$1", [id])).rows[0];
+    if (!now || (now.attempt_id !== attempt && now.status !== "vorgeschlagen") ||
+        now.payload_hash !== row.payload_hash ||
+        proposalHash(now.intent_id,now.user_id,now.agent,now.kind,now.payload)!==row.payload_hash)
+      return {status:409,error:"Vorschlag geändert oder bereits entschieden."};
     return { status: 200, result: { status: now.status, detail: out } };
   }
 
@@ -210,11 +253,25 @@ export function createActions({ q, connect, core, fetcher }) {
   }
 
   async function list(user) {
-    return (await q(
-      `SELECT id,user_id,agent,kind,payload,status,result,decided_by,decided_at,created_at FROM enterprise_actions
+    const rows = (await q(
+      `SELECT id,user_id,agent,kind,payload,status,result,decided_by,decided_at,created_at,intent_id,payload_hash FROM enterprise_actions
        WHERE $1::boolean OR user_id=$2 ORDER BY id DESC LIMIT 50`,
       [user.role === "owner", user.id],
-    )).rows.map((r) => ({ ...r, id: Number(r.id), summary: KINDS[r.kind]?.summary(r.payload) ?? r.kind }));
+    )).rows;
+    // A legacy proposal is eligible only after its owner sees it again.
+    // Bind exactly the snapshot returned to the dashboard. Never revive it.
+    for (const row of rows) {
+      if (row.user_id!==user.id || row.status!=="vorgeschlagen" || row.payload_hash!==null) continue;
+      const digest=proposalHash(row.intent_id,row.user_id,row.agent,row.kind,row.payload);
+      const sealed=await q(`UPDATE enterprise_actions SET payload_hash=$2 WHERE id=$1 AND payload_hash IS NULL
+        AND status='vorgeschlagen' AND intent_id=$3 AND user_id=$4 AND agent=$5 AND kind=$6 AND payload=$7::jsonb`,
+        [row.id,digest,row.intent_id,row.user_id,row.agent,row.kind,JSON.stringify(row.payload)]);
+      if (sealed.rowCount===1) row.payload_hash=digest;
+    }
+    return rows.map(({intent_id,payload_hash,...r}) => ({
+      ...r, id: Number(r.id), summary: KINDS[r.kind]?.summary(r.payload) ?? r.kind,
+      ...(r.user_id===user.id && r.status==="vorgeschlagen" ? {review:payload_hash} : {}),
+    }));
   }
 
   /** Skip active peers and drain pre-lease deployments before escalating. */

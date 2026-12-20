@@ -1291,6 +1291,25 @@ export type ListAktionen200Item = {
   unterhaltung?: number | null;
   createdAt: string;
   updatedAt: string;
+  /** A read-only check is available for this unresolved order. */
+  canCheckOrder?: boolean;
+};
+
+export type CheckOrderOutcome200Status = typeof CheckOrderOutcome200Status[keyof typeof CheckOrderOutcome200Status];
+
+
+export const CheckOrderOutcome200Status = {
+  applied: 'applied',
+  absent: 'absent',
+  pending: 'pending',
+  disputed: 'disputed',
+  manual: 'manual',
+  superseded: 'superseded',
+  unavailable: 'unavailable',
+} as const;
+
+export type CheckOrderOutcome200 = {
+  status: CheckOrderOutcome200Status;
 };
 
 export type GetVerbrauchFallstudieParams = {

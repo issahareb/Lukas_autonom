@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 type Stand = { aktiv: boolean; grund: string; geaendertAt: string | null; startsperre: string | null };
-type Action = { id: number; werkzeug: string; ergebnis: string; createdAt: string };
+type Action = { id: number; werkzeug: string; ergebnis: string; createdAt: string; canCheckOrder?: boolean };
 
 function header(json = false): Record<string, string> {
   const token = localStorage.getItem("lukas_token");
@@ -24,6 +24,8 @@ function EmergencyStop() {
   const [uncertain, setUncertain] = useState<Action[]>([]);
   const [errorValue, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState<number | null>(null);
+  const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -63,6 +65,25 @@ function EmergencyStop() {
     } catch { setError(t("Could not save the review.")); }
   };
 
+  const checkStatus = async (id:number) => {
+    if (stand?.aktiv || checking !== null) return;
+    setChecking(id);
+    setNotice("");
+    try {
+      const r = await fetch(`${BASE}/api/lukas/aktionen/${id}/check-status`,{method:"POST",headers:header()});
+      if (!r.ok) throw Error();
+      const {status} = await r.json();
+      if (status==="applied" || status==="absent") {
+        setUncertain(rows=>rows.filter(a=>a.id!==id));
+        setNotice(status==="applied" ? t("Order confirmed by the provider.") : t("Order was not placed. A retry requires approval."));
+      } else {
+        setNotice(status==="pending" ? t("Still unconfirmed. No order was repeated.") : t("Check the provider before marking this action as reviewed."));
+        if (status!=="pending") await load();
+      }
+    } catch { setNotice(t("Provider status unavailable. No order was repeated.")); }
+    finally { setChecking(null); }
+  };
+
   if (!stand) return null;
   return (
     <div className={"notstopp" + (stand.aktiv ? " is-aktiv" : "")} role={stand.aktiv ? "alert" : undefined}>
@@ -86,12 +107,15 @@ function EmergencyStop() {
             <li key={a.id}>
               <CircleHelp size={15} aria-hidden="true" />
               <span><strong>{a.werkzeug}</strong> · {t("Outcome uncertain.")} {a.ergebnis.slice(0, 160)}</span>
-              <Button size="sm" variant="ghost" onClick={() => clarify(a.id)}>{t("Reviewed")}</Button>
+              {a.canCheckOrder && !stand.aktiv && <Button size="sm" variant="outline"
+                disabled={checking !== null} onClick={() => checkStatus(a.id)}>{t("Check order status")}</Button>}
+              <Button size="sm" variant="ghost" disabled={checking===a.id} onClick={() => clarify(a.id)}>{t("Reviewed")}</Button>
             </li>
           ))}
         </ul>
       )}
       {errorValue && <p className="notstopp-hinweis" role="status">{t(errorValue)}</p>}
+      {notice && <p className="notstopp-hinweis" role="status">{notice}</p>}
     </div>
   );
 }

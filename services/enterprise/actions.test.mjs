@@ -117,6 +117,61 @@ try {
     const id = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Abgelehnt" }, config)).id;
     assert.equal((await actions.decide(mia, id, true, access())).result.status, "fehlgeschlagen");
   });
+  await check("A changed proposal cannot inherit authorization from the displayed payload", async () => {
+    clickup = [];
+    answerValue = () => ({ status: 200, body: { id: "would-be-created" } });
+    const {id} = await actions.propose(mia,"project","clickup_task",{list_id:"111",name:"Original"},config);
+    const changed = access();
+    changed.config = async () => {
+      await q("UPDATE enterprise_actions SET payload = payload || jsonb_build_object('name','Changed') WHERE id=$1",[id]);
+      return config;
+    };
+    const decision = await actions.decide(mia,id,true,changed);
+    assert.equal(clickup.length,0);
+    assert.equal(decision.status,409);
+    assert.equal((await q("SELECT decided_by FROM enterprise_actions WHERE id=$1",[id])).rows[0].decided_by,null);
+    assert.equal((await actions.decide(mia,id,true,access())).status,409,"Tampering before lookup is also rejected");
+  });
+  await check("An overlapping refusal cannot be rewritten as a personal approval", async () => {
+    clickup = [];
+    const {id} = await actions.propose(mia,"project","clickup_task",{list_id:"111",name:"Stop"},config);
+    const denied = access();
+    denied.config = async () => {
+      await actions.decide(owner,id,false,access());
+      return config;
+    };
+    const decision=await actions.decide(mia,id,true,denied);
+    assert.equal(decision.status,409);
+    assert.equal((await q("SELECT decided_by FROM enterprise_actions WHERE id=$1",[id])).rows[0].decided_by,owner.id);
+    assert.equal(clickup.length,0);
+  });
+  await check("Proposal, execution attempt and provider identity are distinct", async () => {
+    answerValue = () => ({ status: 200, body: { id: "ct1" } });
+    const {id} = await actions.propose(mia,"project","clickup_task",{list_id:"111",name:"IDs"},config);
+    const before=(await q("SELECT * FROM enterprise_actions WHERE id=$1",[id])).rows[0];
+    assert.ok(before.intent_id && before.provider_key && before.payload_hash);
+    assert.equal(before.attempt_id,null);
+    assert.equal((await actions.decide(mia,id,true,access())).result.status,"erfolgreich");
+    const after=(await q("SELECT * FROM enterprise_actions WHERE id=$1",[id])).rows[0];
+    assert.equal(after.intent_id,before.intent_id);
+    assert.ok(after.attempt_id);
+    assert.equal(new Set([after.intent_id,after.provider_key,after.attempt_id]).size,3);
+    assert.equal(after.payload_hash,before.payload_hash);
+  });
+  await check("Reject stale previews and authority lost while loading the connection", async () => {
+    clickup=[];
+    const {id} = await actions.propose(mia,"project","clickup_task",{list_id:"111",name:"Verify"},config);
+    const invalid=await actions.decide(mia,id,true,{...access(),review:"stale"});
+    assert.equal(invalid.status,409);
+    const current=(await actions.list(mia)).find(row=>row.id===id);
+    assert.match(current.review,/^[a-f0-9]{64}$/);
+    const changed=await actions.decide(mia,id,true,{
+      ...access(),review:current.review,authorize:async()=>false,
+    });
+    assert.equal(changed.status,403);
+    assert.equal(clickup.length,0);
+    assert.equal(await status(id),"vorgeschlagen");
+  });
   let uncertain, second;
   await check("Network error after sending: unclear, the same action remains blocked", async () => {
     clickup = [];

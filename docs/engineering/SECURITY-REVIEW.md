@@ -22,7 +22,8 @@ wrong user, exposing a secret, contacting a destination without authority,
 spending beyond an approved ceiling, or repeating an irreversible effect
 after a crash. Keep live writes and real credentials out of verification.
 See the [trust boundaries](../SECURITY-MODEL.md) and
-[private reporting policy](../../SECURITY.md).
+[private reporting policy](../../SECURITY.md). For current order and mail
+recovery procedures, see [action evidence and recovery](ACTION-EVIDENCE.md).
 
 ## OWASP Top 10 for LLM Applications · 2025 edition
 

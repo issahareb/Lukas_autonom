@@ -203,6 +203,22 @@ try {
   console.log("PASS isolated startup without configured model calls");
   if (process.env.ENTERPRISE_BROWSER_TEST === "1") {
     const { chromium } = await import("playwright");
+    const description = "Review\n<em>literal text</em> " + "X".repeat(3920) + " final terms";
+    const proposal = (await q(
+      `INSERT INTO ${ns}.enterprise_actions(user_id,agent,kind,payload)
+       VALUES ('owner','project','clickup_task',$1) RETURNING id`,
+      [JSON.stringify({name:"Approval fixture",list_id:"111",description,due_date:"2027-01-19"})],
+    )).rows[0];
+    const checkPreview = async (page, buttonLabel) => {
+      await page.click('[data-jump="ops"]');
+      const item = page.locator("#actions .entry").filter({hasText:"Approval fixture"});
+      await item.waitFor();
+      assert.equal(await item.locator("em").count(),0);
+      assert.ok((await item.textContent()).includes(description),"The entire description must be visible before approval");
+      assert.match(await item.textContent(), /111.*2027-01-19/s);
+      assert.equal(await item.getByRole("button",{name:buttonLabel}).count(),1);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    };
     const browser = await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE_PATH});
     try {
       for (const width of [390, 1440]) {
@@ -217,6 +233,7 @@ try {
         await page.click("#signin");
         await page.waitForSelector("#workspace");
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await checkPreview(page,"Freigeben und ausführen");
         await page.click('[data-jump="brain"]');
         const file = (name, body) => ({ name, mimeType: "text/plain", buffer: Buffer.from(body) });
         const first = file("brief.md", "Geprüfte Notiz.");
@@ -294,6 +311,7 @@ try {
         await english.fill("#key", owner);
         await english.click("#signin");
         await english.waitForSelector("#workspace");
+        await checkPreview(english,"Approve and run");
         assert.match(await english.innerText("#identity"), /owner/i);
         assert.match(await english.innerText("#agentCards"), /Analysis & strategy/);
         assert.match(await english.innerText("#usageLimits"), /40 tasks per day.*10 per person/);
@@ -317,6 +335,7 @@ try {
       }
     } finally {
       await browser.close();
+      await q(`DELETE FROM ${ns}.enterprise_actions WHERE id=$1`,[proposal.id]);
     }
   }
   const start = await state();

@@ -17,6 +17,9 @@ import type {
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { logger } from "./logger";
+import { purchaseContract } from "@workspace/lukas-core/agent/order-proof";
+import { notstoppAktiv as emergencyStopActive } from "./emergency-stop-state";
+import type { OrderChannel } from "./order-resolution";
 
 /*
  * Connecting to external MCP servers. An MCP server teaches Lukas tools that we didn't build
@@ -272,6 +275,9 @@ export async function callMcpTool(
 ): Promise<string> {
   const row = await getRow(serverId);
   if (!row.enabled) throw new Error(localizedCopy.callMcpToolMcpServerDisabledDashboard(`${row.name}`));
+  const contract=purchaseContract(process.env.LUKAS_PURCHASE_ADAPTER);
+  if (contract?.server===row.slug && (toolName===contract.tool || toolName===contract.statusTool))
+    throw Error("Use the bound order channel for this operation.");
 
   const client = await connect(row);
   try {
@@ -283,6 +289,45 @@ export async function callMcpTool(
     await client.close().catch(() => {});
   }
 }
+
+// Only the two operator-pinned operations are supported. No schema adaptation,
+// free text, model-provided URLs, unselected tools or silent transport retries.
+export const orderChannel:OrderChannel = async (contract,name,args,signal) => {
+  const current=purchaseContract(process.env.LUKAS_PURCHASE_ADAPTER);
+  if (JSON.stringify(current)!==JSON.stringify(contract) || (name!==contract.tool && name!==contract.statusTool) ||
+      emergencyStopActive()) throw Error("Order channel unavailable");
+  signal.throwIfAborted();
+  const [row,...others]=(await activeServers()).filter(server=>server.slug===contract.server);
+  const valid=(server:McpServer)=> server.enabled && server.status==="connected" && server.url===contract.url &&
+    server.slug===contract.server && [contract.tool,contract.statusTool].every(tool=>
+      server.selectedTools.includes(tool) && server.tools.some(t=>t.name===tool));
+  if (!row || others.length || !valid(row)) throw Error("Order tools unavailable");
+  // Disable discovery, redirects, authorization retries and legacy fallback
+  // for purchases. Pin the already provisioned credential for this request.
+  const token=row.tokens?.access_token;
+  if(typeof token!=="string" || !token.trim()) throw Error("Order credential unavailable");
+  const client=new Client({name:"lukas",version:"1.0.0"});
+  const transport=new StreamableHTTPClientTransport(new URL(contract.url),{
+    fetch: async (target,init) => {
+      signal.throwIfAborted();
+      if (String(target)!==contract.url || emergencyStopActive()) throw Error("Order endpoint changed");
+      const headers=new Headers(init?.headers);
+      headers.set("authorization","Bearer "+token);
+      return fetch(target,{...init,headers,redirect:"error",
+        signal:init?.signal?AbortSignal.any([signal,init.signal]):signal});
+    },
+  });
+  try {
+    await client.connect(transport,{signal,timeout:10_000});
+    const fresh=await getRow(row.id);
+    if (!valid(fresh) || fresh.tokens?.access_token!==token || emergencyStopActive() ||
+      JSON.stringify(purchaseContract(process.env.LUKAS_PURCHASE_ADAPTER))!==JSON.stringify(contract))
+      throw Error("Order channel changed");
+    signal.throwIfAborted();
+    const reply=await client.callTool({name,arguments:args},undefined,{signal,timeout:10_000});
+    return reply.isError ? null : reply.structuredContent;
+  } finally { await client.close().catch(()=>{}); }
+};
 
 /** All servers whose tools Lukas is allowed to use right now. */
 export async function activeServers(): Promise<McpServer[]> {
