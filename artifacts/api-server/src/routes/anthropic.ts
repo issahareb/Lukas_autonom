@@ -5,7 +5,7 @@ import { routesAnthropicMessages as localizedCopy } from "../locales/de";
 import { runTeamBatch as runToolBatch } from "../lib/team-batch";
 import { abschlussNachrichten as completionMessages, gestoppteAntwort as stoppedAnswer, ohneScheinaufrufe as withoutPseudoCalls } from "../lib/final-history";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "../lib/tool-batch";
-import { unsupportedClaims, checkFinalAnswer, correctionHint, selectFinalAnswer, createVerifiedStream, type ToolOutcome } from "../lib/action-receipts";
+import { unsupportedClaims, checkFinalAnswer, correctionHint, receiptCorrection, selectFinalAnswer, createVerifiedStream, type ToolOutcome } from "../lib/action-receipts";
 import { createReceiptBook } from "@workspace/lukas-core/agent/effect-receipt";
 import {childResultSlot,latestInput} from "../lib/child-results";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
@@ -383,6 +383,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const receiptBook=createReceiptBook({task:"conversation:"+convId+":"+turnStartedAt,actor:"owner"});
     let lastRound = "";
     let receiptChecked = false;
+    const correction=receiptCorrection(outcomes,receiptBook);
     let nextHints = 0;
     // Difficulty of this train for the optional premium escalation (escalation.ts).
     let failedRounds = 0;
@@ -492,12 +493,21 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         quelle: "chat",
         cacheKey: `lukas-${convId}`,
         route: roundsRoute,
-        tools: receiptChecked ? [] : offeredTools,
+        tools: receiptChecked ? correction.tools : offeredTools,
         messages: convo,
-        onDelta,
-      }), loop.remainingMs());
+        onDelta: receiptChecked ? undefined : onDelta,
+      }), loop.remainingMs()).catch(error=>{
+        if(!receiptChecked)throw error;
+        // A failed correction must not trigger the unrestricted final round.
+        return undefined;
+      });
       if (stoppedValue()) break;
       if (!result || outOfTime()) {
+        if(receiptChecked) {
+          interrupted=checkFinalAnswer(lastRound,outcomes,"",receiptBook);
+          workProgressStatus("interrupted");
+          break;
+        }
         expired = true;
         break;
       }
@@ -513,24 +523,37 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         break;
       }
       if (result.toolCalls.length === 0) {
-        const unsupported = receiptChecked ? [] : unsupportedClaims(result.content, outcomes,receiptBook);
+        const unsupported = unsupportedClaims(result.content, outcomes,receiptBook);
         interrupted = stoppedAnswer(result);
         if (interrupted) {
           workProgressStatus("interrupted");
           break;
         }
-        if (!result.content?.trim()) break;
-        if (unsupported.length && loop.darfWeiter() && !stoppedValue()) {
-          // One correction round. Validate the final wording again before sending.
-          receiptChecked = true;
-          lastRound=result.content;
-          send({ neustart: true });
-          logger.warn({ conversationId: convId, unbelegt: unsupported, usedTools }, "Success reporting without tool proof — correction round");
-          recordDebugEvent("erfolgsbeleg", `Unbelegt: ${unsupported.join(", ")}`);
-          convo.push({ role: "assistant", content: result.content });
-          convo.push({ role: "system", content: correctionHint(unsupported) });
-          continue;
+        if (receiptChecked || unsupported.length) {
+          const extraFunded=receiptChecked && process.env.LUKAS_EXTRA_CORRECTION==="true" &&
+            !!process.env.LUKAS_SPEND_ACCOUNT && loop.remainingMs()>=15000;
+          const decision=correction.observe(result.content,loop.darfWeiter() && !stopTools(),extraFunded);
+          if(decision.status==="correct"){
+            receiptChecked = true;
+            lastRound=result.content;
+            send({ neustart: true });
+            logger.warn({ conversationId: convId, unbelegt: decision.missing, usedTools }, "Unverified action claim: read-only correction");
+            recordDebugEvent("erfolgsbeleg", `Unbelegt: ${decision.missing.join(", ")}`);
+            convo.push({ role: "assistant", content: result.content });
+            convo.push({ role: "system", content: correctionHint(decision.missing) });
+            continue;
+          }
+          // A correction must never resume the ordinary tool loop, even
+          // when its wording sounds unfinished.
+          lastRound=decision.text;
+          if(decision.status==="incomplete") {
+            interrupted=decision.text;
+            workProgressStatus("interrupted");
+          }
+          stillWorking=false;
+          break;
         }
+        if (!result.content?.trim()) break;
         // Sounds like "not finished yet, as next ...": on the same train (lib/continue working.ts).
         if (nextHints < MAX_NEXT_HINTS && loop.darfWeiter() && !stoppedValue() && worksUnfinished(result.content) && loop.allowContinuation(result.content ?? "")) {
           nextHints++;
@@ -703,7 +726,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       }
     }
 
-    const draft = stillWorking ? internalDraftPieces.join("").trim() : selectFinalAnswer(internalDraftPieces, lastRound);
+    const draft = receiptChecked ? lastRound : stillWorking ? internalDraftPieces.join("").trim() : selectFinalAnswer(internalDraftPieces, lastRound);
+    if(receiptChecked && stillWorking && !interrupted) {
+      interrupted=checkFinalAnswer(lastRound,outcomes,"",receiptBook);
+      workProgressStatus("interrupted");
+    }
 
     /*
      * Stop: no more model call (renderLukasVoice would be exactly that). What has been created until
@@ -717,7 +744,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         await db.insert(messages).values({
           conversationId: convId,
           role: "assistant",
-          content: localizedCopy.saveStoppedTurnStop(`${draft}`),
+          content: localizedCopy.saveStoppedTurnStop(checkFinalAnswer(draft,outcomes,"",receiptBook)),
           steps: stepsValue.length ? stepsValue : null,
         });
       }
@@ -733,7 +760,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
      * with "fetch_url, web_search, execute_command × 6": eight rounds of work, and the chat got
      * nothing.
      */
-    let completion = stillWorking ? "" : draft;
+    let completion = (stillWorking || interrupted) ? "" : draft;
     if (stillWorking && !interrupted && outOfTime()) {
       workProgressStatus("interrupted");
       interrupted = deadlineNotice;

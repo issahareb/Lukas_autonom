@@ -6,6 +6,8 @@ import { callLukasModel } from "./model-client";
 import { routeLukasVoiceModel } from "./model-router";
 import { logger } from "../logger";
 import { hatMedien as hatMedia } from "../../../../../lib/lukas-core/src/model/media";
+import {canPolish,keepFaithfulRewrite} from "@workspace/lukas-core/agent/answer-review";
+import {reviewComplete} from "@workspace/lukas-core/agent/review-verdict";
 
 const VOICE_RULES = localizedCopy.internalLukasOutplanAreLast;
 
@@ -25,7 +27,7 @@ export async function renderLukasVoice(opts: {
   // Lukas is already familiar with the working round; a second token bill is optional.
   if (process.env.LUKAS_VOICE_POLISH?.trim().toLowerCase() !== "true") return draft;
   // Polishing prose never justifies forwarding an attachment to a second route.
-  if (hatMedia(opts.conversation)) return draft;
+  if (hatMedia(opts.conversation) || !canPolish(draft)) return draft;
 
   const route = routeLukasVoiceModel();
 
@@ -68,7 +70,7 @@ export async function renderLukasVoice(opts: {
        * retrieval. The work round has already received all this. For the pure formulation it would
        * be a second transmission of the same private and very large context.
        */
-      content: VOICE_RULES,
+      content: VOICE_RULES+"\nPreserve the exact facts, wording, units, uncertainty and order. Only improve spacing or paragraph breaks, remove duplicate sentences and unnecessary introductory interjections.",
     },
     ...last,
     {
@@ -95,7 +97,8 @@ export async function renderLukasVoice(opts: {
     const budget = Math.min(8192, Math.max(1200, Math.ceil(draft.length / 3) + 700));
     const result = await callLukasModel({ quelle: "ausgabe", route, messages, maxTokens: budget, signal: opts.signal });
     opts.signal?.throwIfAborted();
-    return result.content.trim() || draft;
+    if(result.toolCalls.length || !reviewComplete(result.finishReason)) return draft;
+    return keepFaithfulRewrite(draft,result.content);
   } catch (err) {
     opts.signal?.throwIfAborted();
     if (err instanceof Error && err.name === "AbortError") throw err;

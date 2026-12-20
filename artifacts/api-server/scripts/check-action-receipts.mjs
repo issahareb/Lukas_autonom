@@ -86,9 +86,10 @@ try {
   check("short last round retains the draft", selectFinalAnswer(["Befund A.", "\n\n", "Erledigt."], "Erledigt.") === "Befund A.\n\nErledigt.");
 
   const route = readFileSync("src/routes/anthropic.ts", "utf8");
-  check("The loop checks before the end", /toolCalls\.length === 0\) \{\s*const unsupported = receiptChecked \? \[\] : unsupportedClaims/.test(route));
+  check("The loop checks every answer including a correction", /toolCalls\.length === 0\) \{\s*const unsupported = unsupportedClaims/.test(route));
   check("Each tool result is noted as proof", route.includes("outcomes.push({ name: toolCall.name"));
-  check("at most one round of corrections", (route.match(/receiptChecked = true/g) ?? []).length === 1);
+  check("Corrections always use the guarded empty tool set", route.includes("receiptChecked ? correction.tools : offeredTools"));
+  check("Correction output cannot stream before verification", route.includes("onDelta: receiptChecked ? undefined : onDelta"));
 } finally { await rm(dir, { recursive: true, force: true }); }
 
 if (errorValue) { console.error(`${errorValue} Fehler im Erfolgsbeleg.`); process.exit(1); }

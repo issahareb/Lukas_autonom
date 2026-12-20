@@ -24,7 +24,7 @@ export const openai = {
       if (globalThis.__sollScheitern) {
         throw new Error("400 No tool output found for function call");
       }
-      return { output: [], output_text: "Poliert.", status: "completed" };
+      return { output: [], output_text: globalThis.__rewrite ?? "Poliert.", status: "completed" };
     },
   },
 };
@@ -112,7 +112,27 @@ check("Soul is not sent a second time", !serialised.includes("SOUL_SECRET_MARKER
 check("Memories are not sent a second time", !serialised.includes("MEMORY_MARKER"));
 check("Diary is not sent a second time", !serialised.includes("DIARY_MARKER"));
 check("Targets are not sent a second time", !serialised.includes("GOAL_MARKER"));
-check("The polished answer comes back", answer === "Poliert.");
+check("A rewrite without the facts or uncertainty cannot replace the draft",
+  answer === "Die Seite zeigt drei Clips. Quelle B ist noch unsicher.");
+const protectedDraft = "INV-143 shows a total of 8.50 EUR. Source B is unverified. https://a.example.invalid/9";
+for(const bad of [
+  protectedDraft.replace("8.50", "850"),
+  protectedDraft.replace("EUR", "USD"),
+  protectedDraft.replace("unverified","verified"),
+  protectedDraft.replace("INV-143","INV-144"),
+  protectedDraft.replace("a.example","b.example"),
+  protectedDraft+" I sent the email.",
+  "All done.",
+]) {
+  globalThis.__rewrite=bad;
+  const guarded=await renderLukasVoice({systemPrompt:privateFullContext,conversation:historyWithTool,draft:protectedDraft});
+  check("Lost facts, invented effects and altered evidence are rejected",guarded===protectedDraft);
+}
+globalThis.__rewrite="Die Seite zeigt drei Clips. Quelle B ist noch unsicher.";
+const improved=await renderLukasVoice({systemPrompt:privateFullContext,conversation:historyWithTool,
+  draft:"Die Seite zeigt drei Clips. Die Seite zeigt drei Clips. Quelle B ist noch unsicher."});
+check("Removing genuine redundancy while retaining information is allowed",improved===globalThis.__rewrite);
+delete globalThis.__rewrite;
 
 // If the call fails, the answer must NOT be lost.
 globalThis.__gesendet = [];
@@ -121,9 +141,9 @@ globalThis.__sollScheitern = true;
 const anyway = await renderLukasVoice({
   systemPrompt: privateFullContext,
   conversation: historyWithTool,
-  draft: "Die Seite zeigt drei Clips.",
+  draft: "Die Seite zeigt drei Clips. Quelle B ist noch unsicher.",
 });
-check("If there is a mistake, the draft goes out", anyway === "Die Seite zeigt drei Clips.");
+check("If there is a mistake, the draft goes out", globalThis.__gesendet.length===1 && anyway === "Die Seite zeigt drei Clips. Quelle B ist noch unsicher.");
 
 // Without a draft, there is nothing to formulate — and no appeal.
 globalThis.__gesendet = [];

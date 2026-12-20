@@ -144,6 +144,9 @@ jobs:
           node artifacts/api-server/bench/regression/direct-spend.mjs
           node --import tsx artifacts/api-server/bench/regression/child-results.mjs
           node artifacts/api-server/bench/regression/child-channel.mjs
+          node --import tsx artifacts/api-server/bench/regression/best-answer.mjs
+          node --import tsx artifacts/api-server/bench/regression/verdicts.mjs
+          node --import tsx artifacts/api-server/bench/regression/read-only-correction.mjs
           node artifacts/api-server/scripts/check-goal-planner.mjs
           node artifacts/api-server/scripts/check-memory-robustness.mjs
           node artifacts/api-server/scripts/check-memory-robustness.mjs --context
