@@ -92,6 +92,20 @@ The default job limits remain 10 per person per day, 40 per installation per
 day and three simultaneous jobs. Each group contribution counts. More seats
 do not establish a safe concurrency level or a currency limit.
 
+## Customer choices before startup
+
+Use an isolated standard installation per organization. Managed hosting by Hareb Digital is available on request. Hosting and model billing are separate choices. For a new customer set both lists explicitly in the private root `.env.enterprise` before starting Docker Compose.
+
+```dotenv
+ENTERPRISE_ENABLED_PLUGINS=none
+ENTERPRISE_KEY_PROVIDERS=none
+```
+
+- Enable only contracted connectors, e.g. `mail,teams`. Options are `mail` (IMAP or Graph), `project` (ClickUp or Graph), `meeting` (Fathom), `mcp` (external servers), `teams` and `slack`. Local document lookup retains its existing grants. Verify individual endpoints and accounts within each category.
+- Allow personal keys via `ENTERPRISE_KEY_PROVIDERS=openai,anthropic` or include `google`. Connect in Plugins, obtain owner approval and select the model per agent. Model discovery does not confirm credit. A fresh personal-key-only instance requires no central keys or models for manual chat. Automatic routing and operator-only tasks need separate configuration.
+- For local use, start Ollama and run `ollama pull qwen3:4b`. Set `ENTERPRISE_ALLOWED_MODELS=local:qwen3:4b` and, on the same host, `LUKAS_LOCAL_BASE_URL=http://127.0.0.1:11434/v1`. For Docker Desktop check host access via `host.docker.internal`. Keep ports private. An active route policy requires HTTPS off loopback. See [local models](../../docs/local-models.md).
+- Omitted lists preserve legacy behavior. Recreate the service and test permissions after changes. Restrictions do not erase stored credentials. Drain work and remove and revoke obsolete credentials separately. Check operator accounts, SSO, other applications, public demos and telephony separately. Document recipients, approvals, retention and data flows before activation. Run `node --import tsx services/enterprise/access-policy.test.mjs` for offline checks.
+
 ## Start a dedicated installation
 
 Use Node 22 or later. Set configuration with a private environment or secret

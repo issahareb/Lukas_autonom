@@ -25,7 +25,9 @@ It's just like this: **not all or nothing.** The cheap roles local, the difficul
 
 ## What happens when the local server is off
 
-Nothing bad. If the address is missing or the server does not respond, the call automatically falls back to OpenAI, so a shut down Ollama makes Lukas more expensive, not broken. This is checked, not claimed — see `scripts/check-local-model.mjs` .
+In the main app, switching provider requires `LUKAS_CROSS_PROVIDER=true`. Leave this unset for local operation. A missing model can result in a failed request. The Enterprise chat disables model fallback. A `local:` prefix also supports remote compatible endpoints. Verify the actual URL and independently check each role and any enabled integrations.
+
+For a PC or Mac mini, open [Ollama](https://ollama.com/download), run `ollama pull qwen3:4b`, then rescan in the Local tab. With [LM Studio](https://lmstudio.ai/download), download a model and start its server under Developer. Select the model in Settings. Local inference avoids per-request API fees. Check the license of the specific model before commercial use. Docker Desktop may reach the host at `host.docker.internal` if the server accepts the connection. Keep the port private. A remote Railway instance cannot discover a service on a laptop by scanning its own loopback address.
 
 ## What is realistic on the droplet
 

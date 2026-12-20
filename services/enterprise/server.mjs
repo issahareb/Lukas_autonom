@@ -14,7 +14,7 @@ import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { AGENTS, AGENT_IDS, allowed, graphConfigured, executeSource } from "./sources.mjs";
-import { createDevelopmentService, createActionLease, enterpriseDeveloper, enterpriseTurn, maxModelRounds, mitAktionsbuch as withActionLedger, aktionsFingerabdruck as actionFingerprint } from "./dist/enterprise-runtime.mjs";
+import { providerHelp, createDevelopmentService, createActionLease, enterpriseDeveloper, enterpriseTurn, maxModelRounds, mitAktionsbuch as withActionLedger, aktionsFingerabdruck as actionFingerprint } from "./dist/enterprise-runtime.mjs";
 import { schema as actionsSchema, createActions, KINDS, kindForAgent } from "./actions.mjs";
 if (process.env.ENTERPRISE_ISOLATED_DB !== "true" || !process.env.DATABASE_URL)
   throw Error("Dedicated enterprise database required");
@@ -279,6 +279,7 @@ async function body(req, max = 200000) {
   return Buffer.concat(chunks).toString("utf8");
 }
 const registry = await catalogs({
+  providerHelp,
   q,
   transaction,
   models,
@@ -353,7 +354,6 @@ async function run(
     !(model === "auto" || (await registry.choices(user.id)).includes(model))
   )
     return { error: "Ungültige Anfrage oder Modellwahl" };
-  if (!models.length) return { error: "Noch kein Modell konfiguriert" };
   const a = AGENTS[agent];
   let runId;
   try {
@@ -370,6 +370,8 @@ async function run(
       !(await registry.choices(user.id)).includes(selected)
     )
       return { error: "Modell nicht mehr verfügbar. Bitte Modellwahl prüfen." };
+    if (!models.length && selected === "auto" && !(await registry.bundled()).length)
+      return { error: "Wähle ein freigegebenes eigenes Modell oder bitte die Administration, ein Modell einzurichten." };
     const providerKey = await registry.credential(user.id, selected);
     const spec = selected.replace(/^own:/, "");
     const proof = [];
@@ -519,7 +521,7 @@ async function run(
     await audit(user, agent, "failed");
     return {
       error: runId
-        ? "Auftrag fehlgeschlagen. Modell, Verbindung oder geänderte Rechte prüfen."
+        ? providerHelp(e) ?? "Auftrag fehlgeschlagen. Modell, Verbindung oder geänderte Rechte prüfen."
         : "Demo-Budget erreicht oder Dienst nicht verfügbar",
     };
   }

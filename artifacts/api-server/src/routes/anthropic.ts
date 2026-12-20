@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { providerHelp } from "@workspace/lukas-core/model/provider-help";
 import { routesAnthropicMessages as localizedCopy } from "../locales/de";
 import { runTeamBatch as runToolBatch } from "../lib/team-batch";
 import { abschlussNachrichten as completionMessages, gestoppteAntwort as stoppedAnswer, ohneScheinaufrufe as withoutPseudoCalls } from "../lib/final-history";
@@ -829,13 +830,15 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     });
   } catch (err: unknown) {
     jobStatus("fehler");
-    logger.error({ err }, "Chat error");
-    recordDebugEvent("chat", err);
+    const help = providerHelp(err);
+    const safeError = help ? new Error(help) : err;
+    logger.error({ err: safeError }, "Chat error");
+    recordDebugEvent("chat", safeError);
     /*
      * The reason belonged in the chat, not just in the log. "Stream failed" was worthless to the
      * surface: it only knows content, tool and done and quietly threw away the field.
      */
-    const reasonValue = err instanceof Error ? err.message : String(err);
+    const reasonValue = help ?? (err instanceof Error ? err.message : String(err));
     if (!res.headersSent) {
       res.status(500).json({ error: "Failed to send message", detail: reasonValue });
     } else {
