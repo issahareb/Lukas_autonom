@@ -72,7 +72,7 @@ const check = (was, condition) => {
   }
 };
 
-// ── 1. Der Schlüssel ──────────────────────────────────────────────────────
+// 1. Lookup key
 check(
   "Two sides of the same domain fall on the same key",
   contextOff("browse_page", { url: "https://www.higgsfield.ai/a?x=1" }) ===

@@ -60,9 +60,7 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
 export async function renderLukasVoice({ draft }) { return draft; }
 
 /*
- * Der Modell-Client. Er merkt sich, was ihm vorgelegt wurde — daran haengt
- * die ganze Pruefung — und ruft zweimal browser_do auf, damit es ueberhaupt
- * ein zweites, aelteres Bild gibt, das entwertet werden kann.
+ * Record model input. Two browser actions make it possible to verify removal of the older screenshot.
  */
 export async function callLukasModel({ route, messages, allowFallback }) {
   globalThis.__aufrufe.push({ route, allowFallback, messages: JSON.parse(JSON.stringify(messages)) });

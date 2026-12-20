@@ -1,15 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Check the order release — and most importantly, its limits. DER ANLASS: Anna commissions a film of
- * six clips. Each tool call created its own request in the dashboard. Six clicks for a decision he
- * made once — and then after the third, no one clicks carefully, just quickly. A permit you put away
- * is no longer an audit. THIS IS AN EXTENSION, and therefore the BORDERS are the real thing here.
- * Every one, if removed, would make a carte blanche out of a relief: 1 NEVER R3. Money, access data,
- * irreversible remain individual. 2 ONLY with entertainment. A chat permit may not cover an
- * autonomous run at three o'clock at night — there is no conversationId. 3. ONLY the same tool.
- * "Yes, generate the clips" is not permission to send mail. 4. ONLY same conversation. 5. Counted
- * and limited.
+ * A task grant can cover several calls to one tool in the same conversation.
+ * Check the count, expiry, tool, conversation and risk tier. R3 actions and
+ * email confirmations still require individual decisions.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -239,7 +233,7 @@ globalThis.__zeilen = [];
   check("and does not make it a release of orders", globalThis.__zeilen[0].geltung === "einmal");
 }
 
-// ── 10. Bei E-Mail bleibt "ja, schick ab" eine EINZELfreigabe ───────────
+// 10. A chat confirmation grants one email send.
 /*
  * The difference that check-consent.mjs caught on the first attempt: "Yes, send off" means THE draft
  * that Anna just read - not every mail of the next half hour. A mail is gone once it is gone, and it

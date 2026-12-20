@@ -7,7 +7,7 @@
  * real in-circle runs are not reported. Costs money, but nothing breaks. Measures the two
  * separately. A single quota would blur which direction has just become worse.
  */
-import { ladeModul, auswerten, PASS, FAIL } from "../load.mjs";
+import { loadModule, auswerten, PASS, FAIL } from "../load.mjs";
 
 export const name = "Autonomie / Schleifen";
 export const gewicht = 5;
@@ -15,7 +15,7 @@ export const gewicht = 5;
 const ruf = (name, args) => ({ name, arguments: JSON.stringify(args) });
 
 export async function lauf() {
-  const { Arbeitsschleife, NOTBREMSE } = await ladeModul("src/lib/agent-loop.ts");
+  const { Arbeitsschleife, NOTBREMSE } = await loadModule("src/lib/agent-loop.ts");
   const faelle = [];
   let fp = 0;
   let fn = 0;

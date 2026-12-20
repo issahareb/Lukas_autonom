@@ -32,15 +32,12 @@ export const sql = () => ({});
 export const desc = () => ({});
 
 /*
- * Der gespeicherte Autonomie-Stand. Er ist der Kern der Aenderung: die
- * Leerlaufbremse lag vorher im Arbeitsspeicher und war nach jedem Neustart
- * leer — ein Deploy loeste damit sofort einen vollen Agentenlauf aus.
+ * Persist idle backoff so restarting the service does not trigger a full agent run.
  */
 globalThis.__stand = [];
 export const autonomieStandTable = t("stand");
 
-// Ein OpenAI-SDK, das nur das tut, was model-client davon braucht: antworten
-// und dabei eine Verbrauchsmeldung mitgeben.
+// Stub the SDK response and usage receipt.
 globalThis.__usage = {};
 export const openai = {
   responses: {
@@ -49,9 +46,7 @@ export const openai = {
 };
 globalThis.__welt = { goals: [], approvals: [], meldungen: [], debug: [] };
 export const db = {
-  /* Tabellenbewusst: die Tageskosten schreiben ebenfalls, und sie duerfen den
-     Autonomie-Stand nicht mitbefuellen. Genau das hat dieser Test beim ersten
-     Anlauf getan und eine falsche Zahl geprueft. */
+  /* Keep daily usage writes separate from autonomy state to preserve the expected count. */
   insert: (tab) => ({ values: async (v) => {
     if (tab && tab.__name === "stand") globalThis.__stand.push({ id: 1, ...v });
   } }),

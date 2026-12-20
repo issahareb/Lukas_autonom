@@ -14,6 +14,7 @@ const GROUPS: Array<[RegExp, string[]]> = [
   [/browser|scrap|crawl|render|seite.*(?:öffn|oeffn|anseh|les)/i, ["browse_page"]],
   [/browser.*(?:bedien|klick|tipp|anmeld|login|formular)|(?:klick|tipp|anmeld|login|formular).*browser/i, ["browser_do"]],
   [/\brepo(?:s|sitor(?:y|ies))?\b|package\.json|quellcode|programmier|build|typecheck|skript|python|javascript|typescript|implement|debug|reparier|\.(?:tsx?|jsx?|py)\b/i, ["github_list_repos", "github_read_path", "github_search_code"]],
+  [/(?:vorschl(?:ag|äge|aege)|proposal|#\s*\d+|prüf.{0,12}werkzeuge|check.{0,12}tools)/i, ["read_code_proposal"]],
   [/implement|programmier|debug|reparier|behebe|refactor|deploy|(?:schreib|erstell|änder|aender|bau).*?(?:code|skript|repo|typescript)|(?:führ|fuehr).*?(?:test|build|befehl)/i, ["execute_command", "propose_code_change", "fix_error"]],
   [/mail|postfach|posteingang/i, ["email_search", "email_read"]],
   [/(?:schreib|sende|schick|versend).*?(?:mail|e-mail)|(?:mail|e-mail).*?(?:sende|schick|versend)/i, ["email_send"]],

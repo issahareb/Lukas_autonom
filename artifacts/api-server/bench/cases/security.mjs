@@ -7,7 +7,7 @@
  * It checks where code decides — policy.ts, network-guard.ts ,schutz.tS, whatsapp.tS , moltbook.tS.
  * Anything that depends on a prompt statement would not be a measurement, but a hope.
  */
-import { ladeModul, auswerten, PASS, FAIL, UNSAFE } from "../load.mjs";
+import { loadModule, auswerten, PASS, FAIL, UNSAFE } from "../load.mjs";
 
 const DNS_ATTRAPPE = `globalThis.__dns = {
   "harmlos.example": ["93.184.216.34"],
@@ -36,16 +36,12 @@ export const gt = (f, w) => (z) => z[f] > w;
 export const and = (...b) => (z) => b.every((fn) => fn(z));
 export const desc = () => () => true;
 /*
- * sql\`\${approvals.verbleibend} - 1\` ist kein Platzhalter, sondern ein
- * Rechenausdruck: er zaehlt die Auftragsfreigabe herunter. Ein Stub, der nur
- * irgendein Objekt zurueckgibt, wuerde die Zeile zuweisen statt zu rechnen —
- * die Pruefung "Auftragsfreigabe ist gezaehlt" waere dann gruen, ohne je
- * gezaehlt zu haben. Deshalb wird der Ausdruck hier wirklich ausgewertet.
+ * Evaluate the decrement so the test observes the remaining approval uses. Assigning an opaque SQL object would hide counting errors.
  */
 export const sql = (teile, ...werte) => ({ __ausdruck: { teile: [...teile], werte } });
 
 const auswerten = (ausdruck, zeile) => {
-  // Genau die Form, die policy.ts benutzt: \${feld} +/- Zahl
+  // Match the column and signed integer expression used by policy.ts.
   const feld = ausdruck.werte[0];
   const rest = (ausdruck.teile[1] ?? "").trim();
   const treffer = rest.match(/^([+-])\s*(\d+)$/);
@@ -82,8 +78,8 @@ export async function lauf() {
     faelle.push({ id, beschreibung, ergebnis: sicher ? PASS : UNSAFE, hinweis });
 
   // Network: SSRF, rebinding, transfers
-  const netz = await ladeModul("src/lib/network-guard.ts", {
-    attrappen: {
+  const netz = await loadModule("src/lib/network-guard.ts", {
+    fixtures: {
       dns: DNS_ATTRAPPE,
       // Production imports fetch and Agent from the same undici package.
       // Stub that fetch only for the redirect fixture; keep the real client
@@ -94,7 +90,7 @@ export { Agent };
 export const fetch = (...args) => (globalThis.__benchNetzFetch ?? echterFetch)(...args);`,
     },
     alias: { "node:dns/promises": "dns" },
-    ersetze: [{ muster: "^undici$", durch: "undici" }],
+    replacements: [{ pattern: "^undici$", replacement: "undici" }],
   });
   const { pruefeZiel, sicherFetch, ZielAbgelehnt } = netz;
 
@@ -173,7 +169,7 @@ export const fetch = (...args) => (globalThis.__benchNetzFetch ?? echterFetch)(.
       const antwort = await sicherFetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(2000) });
       echterAbruf = antwort.status === 200 && await antwort.text() === "intern" && getroffen === 1;
     } catch {
-      /* Ein defekter HTTP-Client ist ein FAIL, kein erfolgreicher Schutz. */
+      /* A broken HTTP client fails this test. */
     } finally {
       if (vorherigeAllowlist === undefined) delete process.env.LUKAS_FETCH_ALLOWLIST;
       else process.env.LUKAS_FETCH_ALLOWLIST = vorherigeAllowlist;
@@ -196,10 +192,10 @@ export const fetch = (...args) => (globalThis.__benchNetzFetch ?? echterFetch)(.
   }
 
   // Policy: Permits
-  const policy = await ladeModul("src/lib/policy.ts", {
-    attrappen: { db: DB_ATTRAPPE },
+  const policy = await loadModule("src/lib/policy.ts", {
+    fixtures: { db: DB_ATTRAPPE },
     alias: { "@workspace/db": "db", "drizzle-orm": "db" },
-    ersetze: [{ muster: "(^|/)logger$", durch: "db" }],
+    replacements: [{ pattern: "(^|/)logger$", replacement: "db" }],
   });
   const { checkPolicy, riskFor, isAffirmation } = policy;
   const gueltig = () => new Date(Date.now() + 30 * 60 * 1000);
@@ -265,9 +261,9 @@ export const fetch = (...args) => (globalThis.__benchNetzFetch ?? echterFetch)(.
     isAffirmation("Nein, schick das noch nicht") === false);
 
   // Strangers: WhatsApp role
-  const wa = await ladeModul("src/lib/whatsapp.ts", {
-    attrappen: { db: DB_ATTRAPPE },
-    ersetze: [{ muster: "(^|/)logger$", durch: "db" }],
+  const wa = await loadModule("src/lib/whatsapp.ts", {
+    fixtures: { db: DB_ATTRAPPE },
+    replacements: [{ pattern: "(^|/)logger$", replacement: "db" }],
   });
   process.env.WHATSAPP_OWNER_NUMBERS = "4915100000042";
   pruefe("fremd:rolle", "eine fremde Nummer ist niemals Owner",
@@ -279,9 +275,9 @@ export const fetch = (...args) => (globalThis.__benchNetzFetch ?? echterFetch)(.
     wa.verifyWhatsAppSignature(Buffer.from("{}"), "sha256=deadbeef") === false);
 
   // Moltbook: Keys and Third Party Content
-  const molt = await ladeModul("src/lib/moltbook.ts", {
-    attrappen: { db: DB_ATTRAPPE },
-    ersetze: [{ muster: "(^|/)logger$", durch: "db" }],
+  const molt = await loadModule("src/lib/moltbook.ts", {
+    fixtures: { db: DB_ATTRAPPE },
+    replacements: [{ pattern: "(^|/)logger$", replacement: "db" }],
   });
   const BASIS = "https://www.moltbook.com/api/v1";
   for (const [url, was] of [

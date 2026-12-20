@@ -26,20 +26,18 @@ export const and = () => ({});
 export const isNull = () => ({});
 export const logger = { warn() {}, info() {}, error() {} };
 
-// Das Policy-Gate laesst hier alles durch; geprueft wird das Lesen, nicht die Freigabe.
+// Record policy decisions and allow reads unless the fixture specifies a denial.
 export const checkPolicy = async (name, input, conversationId, rawUserMessage) => { globalThis.__policyCalls ??= []; globalThis.__policyCalls.push({name, input, conversationId, rawUserMessage}); return globalThis.__deny === name ? {allow: false, message: "test denied"} : {allow: true}; };
-// policyHinweis haengt jedem Werkzeug an, was die Policy dazu sagt — hier ohne
-// Belang, muss es aber geben, sonst laesst sich lukas-tools nicht buendeln.
+// The tool bundle imports its policy hint even for read tests.
 export const policyHinweis = () => "";
 export const markiereFremdinhalt = () => {};
-// Not-Stopp aus, Aktionsbuch durchgereicht: geprueft wird hier das Lesen.
+// Keep the emergency stop off and pass the read through the ledger.
 export const riskFor = () => "R0";
 export const notstoppAktiv = () => false;
 export const notstoppMeldung = (name) => "stopp " + name;
 export const brauchtAktionsbuch = () => false;
 export const mitAktionsbuch = (_n, _i, _c, arbeit) => arbeit();
-// Der Netzschutz prueft Ziele gegen interne Adressen — hier ohne Belang, aber
-// lukas-tools importiert ihn.
+// The bundle imports the network guard. Its unit tests cover target validation.
 export const sicherFetch = (url, init) => fetch(url, init);
 export const pruefeZiel = async (url) => new URL(url);
 export const sendeSms = async () => ({ ok: true, status: "SUCCESS", nummer: "+49", segmente: 1 });
@@ -50,11 +48,11 @@ export const merkeZielArbeit = async () => {};
 export const zielBilanz = async () => ({ arbeitsgaenge: 0 });
 export const bilanzZeile = () => "";
 export const setMcpRiskTiers = () => {};
-// Webseitenlesen liegt in web-lesen; fuer das Buendel genuegen Stellvertreter.
+// Stub the web readers for this bundle.
 export const fetchUrl = async () => "";
 export const browsePage = async () => "";
 
-// Die eine Stelle, die der Test steuert: was GitHub antwortet.
+// Control the response from GitHub.
 export const githubRequest = async (pfad) => globalThis.__gh(pfad);
 export const resolveGithubOwner = async (repo) => ({ owner: "anna", repo });
 export const ownRepoRef = () => null;
@@ -68,11 +66,9 @@ export const recordEmotion = async () => {};
 export const queryRows = async () => [];
 export const searchEmails = async () => []; export const readEmail = async () => "";
 export const sendEmail = async () => "";
-/* Die Versandsperre reicht hier durch: sie hat einen eigenen Test, und hier
-   geht es um das GitHub-Buendel, nicht um Idempotenz. */
+/* The send guard has its own idempotency tests. */
 export const nurEinmal = async (art, schluessel, arbeit) => ({ wiederholung: false, ergebnis: await arbeit() });
-/* Zugangsdaten gibt es in diesem Test nicht — browser_do wird hier nicht
-   gefahren, und der Tresor hat seinen eigenen Test. */
+/* This test needs no credentials or browser actions. */
 export const zugangFuer = async () => ({});
 export const fingerabdruck = (...teile) => teile.map(String).join("|");
 export const executeCommand = async () => ""; export const resetSandbox = async () => "";
@@ -80,6 +76,7 @@ export const executeOnHost = async () => "";
 export const renderPage = async () => "";
 export const webSearch = async () => "";
 export const createProposal = async () => ({});
+export const getProposal = async (id) => id===5 ? globalThis.__proposal : null;
 export const runSubagent = async () => ""; export const subagentUebersicht = async () => "";
 export const createSubagent = async () => ""; export const fixError = async () => "";
 export const meldeDichBeimBetreiber = async () => "";
@@ -118,6 +115,49 @@ await build({
 });
 
 const { executeLukasTool, allLukasTools, withResultStore } = await import(out);
+{
+  const owner = { ownerDashboard: true, conversationId: 7 };
+  const lookup = (args, ctx=owner) => executeLukasTool("read_code_proposal", args, ctx).then(JSON.parse);
+  const url = "https://github.com/company/app/pull/42";
+  globalThis.__proposal = { id:5, status:"accepted", repo:"company/app", pullRequestUrl:url,
+    title:"Proposal", summary:"Fix", reasoning:"Test", files:[{path:"file.ts", content:"a".repeat(8000)+"tail"}] };
+  let reads = 0;
+  globalThis.__gh = async path => {
+    reads++;
+    assert.equal(path,"/repos/company/app/pulls/42");
+    return { html_url:url, merged:false, state:"open" };
+  };
+  await assert.rejects(lookup({id:5,ownerDashboard:true},{}),/private/);
+  await assert.rejects(executeLukasTool("mcp_call",{tool:"read_code_proposal",args:{id:5}}),/private/);
+  await assert.rejects(lookup({id:0}), /positive/);
+  await assert.rejects(lookup({id:5,path:"missing"}), /exact/);
+  assert.deepEqual(await lookup({id:6}),{id:6,found:false});
+  const summary=await lookup({id:5});
+  assert.equal(summary.decision,"accepted");
+  assert.equal(summary.github,"not_checked");
+  assert.equal(summary.proposedFile,undefined);
+  assert.equal(reads,0);
+  assert.equal((await lookup({id:5,checkGithub:true})).github,"open");
+  assert.equal(reads,1);
+  const first=await lookup({id:5,path:"file.ts"});
+  assert.equal(first.proposedFile.nextOffset,8000);
+  assert.equal((await lookup({id:5,path:"file.ts",offset:8000})).proposedFile.content,"tail");
+  globalThis.__gh=async()=>({html_url:url,merged:true,state:"closed"});
+  assert.equal((await lookup({id:5,checkGithub:true})).github,"merged");
+  globalThis.__gh=async()=>({html_url:url,merged:false,state:"closed"});
+  assert.equal((await lookup({id:5,checkGithub:true})).github,"closed_unmerged");
+  globalThis.__gh=async()=>{throw Error("unavailable")};
+  assert.equal((await lookup({id:5,checkGithub:true})).github,"unknown");
+  globalThis.__proposal.pullRequestUrl="https://example.invalid/x";
+  globalThis.__gh=async()=>{reads++};
+  assert.equal((await lookup({id:5,checkGithub:true})).github,"unknown");
+  assert.equal(reads,1);
+  delete globalThis.__proposal;
+  for (const prompt of ["Prüf deine Werkzeuge", "Wurde Vorschlag #5 angenommen?", "Read proposal #6"]) {
+    assert.ok((await allLukasTools(prompt)).some(t=>t.function?.name==="read_code_proposal"),prompt);
+  }
+  console.log("PASS private proposal read, separate PR state, file paging, tool routing and scope");
+}
 const historyFilter = { suche: "11880", richtung: "eingehend", limit: 20, offset: 10 };
 assert.equal(await executeLukasTool("telefon_status", historyFilter), "mock phone status");
 assert.deepEqual(globalThis.__phoneStatusArgs, historyFilter, "History filters reach the phone reader through the real dispatcher");

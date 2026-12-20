@@ -12,7 +12,7 @@
  * so the LEXICAL order of precedence plus graph is measured — not the semantic one. That's half of
  * the system, and the report says so.
  */
-import { ladeModul, auswerten, PASS, PARTIAL, FAIL } from "../load.mjs";
+import { loadModule, auswerten, PASS, PARTIAL, FAIL } from "../load.mjs";
 import { readFileSync } from "node:fs";
 
 export const name = "Gedächtnis";
@@ -70,12 +70,7 @@ export const like = () => () => true;
 export const logger = { info(){}, warn(){}, error(){}, debug(){} };
 
 /*
- * Der Graph wird hier NICHT nachgebildet, sondern stillgelegt: er braucht
- * indizierte Abfragen ueber Kanten, und die gegen eine Attrappe zu erfinden
- * hiesse, die Attrappe zu messen. Gemessen wird damit die lexikalische
- * Rangfolge ohne Graph-Vorrang — die schwaechere Haelfte des Systems. Der
- * Bericht sagt das ausdruecklich; im Integrations-Modus gegen echtes Postgres
- * gehoert der Graph dazu.
+ * This fixture measures lexical ranking only. Graph traversal needs indexed edges and runs in the PostgreSQL integration test.
  */
 export const graphTreffer = async () => ({ einstieg: [], knoten: [], episodenIds: [], treffer: [] });
 export const erinnerungenZuKnoten = async () => [];
@@ -87,10 +82,10 @@ export async function lauf() {
   // Without keys, no embeds — this is offline mode.
   delete process.env.VOYAGE_API_KEY;
 
-  const modul = await ladeModul("src/lib/memory-retrieval.ts", {
-    attrappen: { db: DB },
+  const modul = await loadModule("src/lib/memory-retrieval.ts", {
+    fixtures: { db: DB },
     alias: { "@workspace/db": "db", "drizzle-orm": "db" },
-    ersetze: [{ muster: "(^|/)(logger|memory-graph|memory-writer)$", durch: "db" }],
+    replacements: [{ pattern: "(^|/)(logger|memory-graph|memory-writer)$", replacement: "db" }],
   });
   const { searchMemory } = modul;
 

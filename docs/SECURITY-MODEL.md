@@ -70,3 +70,5 @@ The daily warning defaults to 2,000,000 tokens per UTC day. `LUKAS_TAGESBUDGET_S
 Record the outcome of an external action before retrying it. A timeout can follow a successful submission. Check the service's state and the action ledger before issuing a second request. Provider acceptance of a message does not establish delivery.
 
 The repository includes checks for policy enforcement, token handling, memory filtering, public chat, SMS handling, restart behavior and tool descriptions. Tests using doubles cannot establish provider behavior, tenant isolation in a live deployment or resilience to a complete server loss. Rehearse restore procedures with synthetic data. Report sensitive findings privately.
+
+**Code proposals.** Only authenticated Personal dashboard chat can call `read_code_proposal` with an internal proposal ID. File text requires an exact stored path and is returned in pages. The local decision is distinct from GitHub merge status. Optional `checkGithub` reads the linked pull request. This grants no approvals and makes no GitHub changes.

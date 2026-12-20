@@ -54,7 +54,7 @@ class Client {
     return { rows: [] };
   }
   async end() {
-    // Wie bei Postgres: mit der Verbindung fallen ihre Sperren.
+    // Closing a PostgreSQL connection releases its locks.
     for (const s of this.meine) globalThis.__gesperrt.delete(s);
     this.meine.clear();
     globalThis.__verbindungen--;

@@ -15,7 +15,11 @@ knowledge separate. Start a demonstration with synthetic documents.
 
 - [Nordlicht Studio](https://lukas-enterprise-demo-production.up.railway.app/demo) is a guided, offline simulation. Start the Hotel Fjord
   example, compare the quote with the documents, submit a draft and approve or reject it.
-  The staff, group messages and agent replies are fictional. Approval enables a download.
+  The staff, group messages and agent replies are fictional. Approval enables a draft download.
+  Under **Knowledge → Download company data**, save the original fictional team
+  and documents as Markdown. Import that file into the empty workspace or the
+  Company Brain of an isolated installation to test the same case with a model.
+  The file excludes your edits, chats and credentials.
 - [Your own workspace](https://lukas-enterprise-demo-production.up.railway.app/demo/own) starts with empty knowledge. Paste public or
   redacted text or add TXT, Markdown and CSV files up to 24 KB each. Try local
   search, or supply a temporary restricted xAI or OpenAI key and a compatible

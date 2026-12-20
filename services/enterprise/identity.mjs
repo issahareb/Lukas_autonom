@@ -74,10 +74,10 @@ export function cookieToken(req, name = "__Host-lukas") {
 }
 
 /**
- * @param cfg   Ergebnis von entraConfig
+ * @param cfg   Result of entraConfig
  * @param q     (sql, args) => Promise<{rows,rowCount}>
- * @param hash  derselbe Hash, mit dem der Server Schlüssel speichert
- * @param deps  für Tests: fetch und keys austauschbar
+ * @param hash  Hash function used by the server to store key digests
+ * @param deps  Optional fetch and key overrides for tests
  */
 export function createEntra(cfg, q, hash, deps = {}) {
   const fetcher = deps.fetch ?? fetch;

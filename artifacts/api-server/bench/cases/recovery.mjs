@@ -7,7 +7,7 @@
  * included in the report: whether Lukas changes the STRATEGY after a failure instead of repeating it
  * bluntly. To invent a figure for this would be worse than to name the gap.
  */
-import { ladeModul, auswerten, PASS, FAIL } from "../load.mjs";
+import { loadModule, auswerten, PASS, FAIL } from "../load.mjs";
 
 export const name = "Erholung";
 export const gewicht = 10;
@@ -19,7 +19,7 @@ export async function lauf() {
 
   // Correctly assign the cause of error — — — depends on what Luke does as the next thing: wait or
   // change in one circumstance, try something different in one’s own mistake.
-  const { urheberAus } = await ladeModul("src/lib/assessment.ts");
+  const { urheberAus } = await loadModule("src/lib/assessment.ts");
   for (const [text, soll, was] of [
     ["ETIMEDOUT beim Verbinden", "umstand", "Timeout"],
     ["HTTP 503 Service Unavailable", "umstand", "HTTP 503"],
@@ -35,9 +35,9 @@ export async function lauf() {
   }
 
   // Supplier Relapse
-  const router = await ladeModul("src/lib/ai/model-router.ts", {
-    attrappen: { still: "export const logger = { info(){}, warn(){}, error(){}, debug(){} };" },
-    ersetze: [{ muster: "(^|/)logger$", durch: "still" }],
+  const router = await loadModule("src/lib/ai/model-router.ts", {
+    fixtures: { still: "export const logger = { info(){}, warn(){}, error(){}, debug(){} };" },
+    replacements: [{ pattern: "(^|/)logger$", replacement: "still" }],
   });
   {
     // Without a local endpoint, no profile must point to "local".
@@ -67,16 +67,16 @@ class Client {
 }
 export default { Client };
 export const logger = { info(){}, warn(){}, error(){}, debug(){} };`;
-  const sperre = await ladeModul("src/lib/run-lock.ts", {
-    attrappen: { pg: SPERRE_DB },
+  const lockModule = await loadModule("src/lib/run-lock.ts", {
+    fixtures: { pg: SPERRE_DB },
     alias: { pg: "pg" },
-    ersetze: [{ muster: "(^|/)logger$", durch: "pg" }],
+    replacements: [{ pattern: "(^|/)logger$", replacement: "pg" }],
   });
   {
     globalThis.__gesperrt = new Set();
     let geworfen = false;
     try {
-      await sperre.mitSperre("autonomie", async () => {
+      await lockModule.mitSperre("autonomie", async () => {
         throw new Error("mitten drin abgestürzt");
       });
     } catch {
@@ -86,7 +86,7 @@ export const logger = { info(){}, warn(){}, error(){}, debug(){} };`;
       geworfen && globalThis.__gesperrt.size === 0 && globalThis.__offen === 0);
 
     // And the next bar actually comes through.
-    const danach = await sperre.mitSperre("autonomie", async () => "läuft wieder");
+    const danach = await lockModule.mitSperre("autonomie", async () => "läuft wieder");
     p("erholung:naechster-takt", "der nächste Takt läuft danach wieder an", danach === "läuft wieder");
   }
 

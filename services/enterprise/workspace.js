@@ -532,10 +532,10 @@ void (async () => {
       await load();
       signedIn();
     } catch {
-      /* keine Sitzung: Anmeldeknopf bleibt sichtbar */
+      /* Keep sign-in available when there is no session. */
     }
   } catch {
-    /* ohne Statusabfrage bleibt die Schlüsselanmeldung */
+    /* Key sign-in remains available if the status check fails. */
   }
 })();
 $("refresh").onclick = () => act(load);

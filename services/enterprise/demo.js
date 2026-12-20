@@ -343,7 +343,37 @@ function render(next = tab) {
     model: configure,
   })[tab]();
 }
+function download(parent, filename, content) {
+  const url = URL.createObjectURL(
+    new Blob([content], { type: "text/plain;charset=utf-8" }),
+  );
+  const a = element(parent, "a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 function knowledge() {
+  if (!own) {
+    const sample = block(view);
+    element(sample, "h2", "Nordlicht Studio");
+    hint(
+      sample,
+      t(
+        "Import this fictional case into your own test workspace or Company Brain. Includes only the original team and five sample documents.",
+        "Importiere den fiktiven Fall in deinen Testbereich oder ins Firmenwissen von Enterprise. Enthalten sind nur das ursprüngliche Team und die fünf Beispieldokumente.",
+      ),
+    );
+    button(
+      sample,
+      t("Download company data", "Firmendaten herunterladen"),
+      () => {
+        download(sample, "Nordlicht-Studio.md", samplePack);
+      },
+    );
+  }
   const card = block(view);
   if (own) {
     const name = input(card, t("Company", "Firma"), company);
@@ -428,6 +458,15 @@ function knowledge() {
   }
 }
 const seedSources = new Set(docs);
+// Snapshot only the immutable starter content, before any user interaction.
+const samplePack = own
+  ? ""
+  : [
+      "# Nordlicht Studio",
+      t("Fictional training case", "Fiktiver Übungsfall"),
+      ...people.map(([name, role]) => "- " + name + " · " + role),
+      ...docs.map(([title, body]) => "## " + title + "\n\n" + body),
+    ].join("\n\n");
 function team() {
   const panel = block(view);
   const name = input(panel, t("Name", "Name")),
@@ -869,15 +908,7 @@ function review() {
       }
     } else if (item.status === "accepted") {
       button(card, t("Download draft", "Entwurf herunterladen"), () => {
-        const url = URL.createObjectURL(
-          new Blob([item.message[1]], { type: "text/plain;charset=utf-8" }),
-        );
-        const a = element(card, "a");
-        a.href = url;
-        a.download = "lukas-draft.txt";
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        download(card, "lukas-draft.txt", item.message[1]);
       });
     }
   }

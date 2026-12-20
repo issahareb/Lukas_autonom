@@ -30,11 +30,11 @@ as receipt fields. A character count alone cannot show token or currency savings
 | Erinnerung | memory (a stored fact) | `lib/memory-*.ts` |
 | Gedächtnis / Gehirn | memory store / the memory graph ("brain") | `lib/brain.ts`, `lib/memory-graph.ts` |
 | Seele | soul — the agent's core system prompt | `lib/lukas-soul.ts` |
-| Werkzeug | tool | `lib/lukas-tools*.ts`, `lib/werkzeug-*.ts` |
+| Werkzeug | tool | `lib/lukas-tools*.ts`, `lib/tool-*.ts` |
 | Werkzeug-Auswahl | tool selection per request | `lib/tool-selection.ts` |
 | Freigabe | approval (R2/R3 actions) | `lib/policy.ts`, `routes/approvals.ts` |
 | Stufe R0–R3 | risk tier: read / internal / external effect / money or destruction | `lib/policy.ts` |
-| Not-Stopp | emergency stop | `lib/notstopp*.ts` |
+| Not-Stopp | emergency stop | `lib/emergency-stop*.ts` |
 | Aktionsbuch | action ledger (reserve before, settle after) | `lib/action-ledger.ts` |
 | Versandsperre | send lock (no duplicate email) | `lib/send-guard.ts` |
 | Meldung / melden | notification to the operator / to notify | `lib/notify.ts`, `pages/notifications.tsx` |
@@ -43,12 +43,12 @@ as receipt fields. A character count alone cannot show token or currency savings
 | Lauf / Lauf-Wiederaufnahme | run / run checkpointing after interruption | `lib/run-recovery.ts` |
 | Ziel / erledigt_wenn | goal / acceptance criterion | goals |
 | Zielbilanz / Arbeitsgang / Nutzen | goal balance / work run (usage root) / stated benefit | `lib/goal-summary.ts`, table `lukas_ziel_arbeit` |
-| Zeitplan | schedule (recurring jobs) | `lib/zeitplan*.ts` |
-| Verbrauch | usage (tokens, cost) | `lib/verbrauch-*.ts` |
+| Zeitplan | schedule (recurring jobs) | `lib/schedule*.ts` |
+| Verbrauch | usage (tokens, cost) | `lib/usage-*.ts` |
 | Tagesbudget | daily budget | `lib/daily-budget.ts` |
 | Kennzahlen | metrics | `lib/metrics.ts`, `pages/metrics.tsx` |
 | Lernen / Erfahrung | learning / recorded tool outcome | `lib/learning.ts` |
-| Skill-Lernen | distilling reusable skills | `lib/skill-lernen*.ts` |
+| Skill-Lernen | distilling reusable skills | `lib/skill-learning*.ts` |
 | Selbstheilung | self-healing (recurring errors become proposals) | `lib/self-repair.ts` |
 | Vorschlag | (code) proposal | `lib/proposals.ts` |
 | Bewertung | appraisal (derives feelings from events) | `lib/assessment.ts` |
@@ -56,14 +56,14 @@ as receipt fields. A character count alone cannot show token or currency savings
 | Zugänge / Tresor | credentials / encrypted vault | `lib/credentials.ts`, `lib/vault.ts` |
 | Netzschutz | outbound network guard (SSRF) | `lib/network-guard.ts` |
 | Erfolgsbeleg | action receipts for selected completion claims | `lib/action-receipts.ts` |
-| Telefon / Anruf / Rückruf | phone / call / callback | `lib/telefon*.ts`, `lib/callbacks.ts` |
+| Telefon / Anruf / Rückruf | phone / call / callback | `lib/phone*.ts`, `lib/callbacks.ts` |
 | Telefonanfrage | phone enquiry (lead from a call) | `lib/phone-enquiries.ts` |
 | Telefon-Einrichtung | phone setup guide (tool `telefon_einrichtung`) | `lib/phone-setup.ts` |
 | Vertrieb | sales (website chat and business calls) | `lib/sales.ts` |
 | Websites / Website-Kennzahlen | configured websites / website analytics | `lib/websites.ts`, `lib/website-metrics.ts` |
 | Haken | hook | `lib/lukas-core/src/hooks.ts` |
 | Modell / Modellrouting | model / model routing | `lib/lukas-core/src/model/*` |
-| Cache-Trenner | prompt cache boundary marker | `modell/cache-marker.ts` |
+| Cache-Trenner | prompt cache boundary marker | `lib/lukas-core/src/model/cache-marker.ts` |
 
 ## Words in function names
 
@@ -85,7 +85,9 @@ as receipt fields. A character count alone cannot show token or currency savings
 
 ## Checks
 
-Every `scripts/check-*.mjs` prints what it proved on success, in German. The
-name says the subject: `check-freigaben` (approvals), `check-notstopp`
-(emergency stop), `check-urheber` (creator attribution), `check-telefon`
-(phone number handling and call prompts), and so on.
+The [server checks](../artifacts/api-server/scripts/) cover
+[task approvals](../artifacts/api-server/scripts/check-task-approval.mjs),
+[the emergency stop](../artifacts/api-server/scripts/check-emergency-stop.mjs),
+[author attribution](../artifacts/api-server/scripts/check-author.mjs) and
+[phone workflows](../artifacts/api-server/scripts/check-phone.mjs).
+Some fixtures deliberately exercise German input and output.

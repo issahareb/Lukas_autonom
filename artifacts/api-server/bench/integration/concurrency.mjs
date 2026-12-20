@@ -52,7 +52,7 @@ export async function lauf() {
     `import { mitSperre } from ${JSON.stringify(modul)};
 const kennung = process.argv[2];
 const ergebnis = await mitSperre("autonomie", async () => {
-  // Lange genug halten, dass der andere Prozess sicher dagegenläuft.
+  // Hold the lock until the other process has a chance to contend for it.
   await new Promise((r) => setTimeout(r, 1200));
   return "gearbeitet:" + kennung;
 });

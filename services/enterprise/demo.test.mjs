@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Disposable PostgreSQL schema, local server and intercepted provider. No live model calls.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import { isolatedFixture } from "./isolated-fixture.mjs";
 
@@ -14,7 +15,7 @@ try {
   const account = async (app, id) =>
     (
       await app.query(
-        "SELECT expires_at='infinity' AS permanent, round(extract(epoch from (expires_at-now()))/3600) as hours FROM enterprise_users WHERE id=$1",
+        "SELECT expires_at='infinity' AS permanent, CASE WHEN isfinite(expires_at) THEN round(extract(epoch from (expires_at-now()))/3600) END AS hours FROM enterprise_users WHERE id=$1",
         [id],
       )
     ).rows[0];
@@ -162,7 +163,31 @@ try {
     await click(text("Create group", "Gruppe anlegen"));
     await page.getByRole("heading", { name: "Test", exact: true }).waitFor();
     assert.equal(external.length, 0);
+    await tab("knowledge");
+    await page.locator("article input[type=text]").fill("Private addition");
+    await page.locator("textarea").fill("Visitor content");
+    await click(text("Add to knowledge", "Ins Wissen übernehmen"));
+    const pending = page.waitForEvent("download");
+    await click(text("Download company data", "Firmendaten herunterladen"));
+    const pack = await pending;
+    assert.equal(pack.suggestedFilename(), "Nordlicht-Studio.md");
+    const file = await readFile(await pack.path(), "utf8");
+    assert.match(file, /Mira Hahn/);
+    assert.match(file, /Hotel Fjord/);
+    assert.equal(file.match(/^## /gm).length, 5);
+    assert.doesNotMatch(file, /Private addition|Visitor content/);
     await page.goto(demo.base + "/demo/own?lang=" + lang);
+    await page.locator("input[type=file]").setInputFiles({
+      name: pack.suggestedFilename(),
+      mimeType: "text/markdown",
+      buffer: Buffer.from(file),
+    });
+    await page.waitForFunction(() =>
+      document.querySelector("textarea").value.includes("Hotel Fjord"),
+    );
+    await click(text("Add to knowledge", "Ins Wissen übernehmen"));
+    await page.getByText("Nordlicht-Studio.md").waitFor();
+    await page.reload();
     await page.locator("textarea").waitFor();
     await fits();
     await capture("own");

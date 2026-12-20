@@ -309,3 +309,5 @@ keiner. Das ist in dieser Arbeit mehrfach passiert und jedes Mal aufgefallen:
     es *tut*. Der ganze Freigabepfad hing an Kommentaren. Jetzt geprüft: eine
     Freigabe gilt genau einmal, nur für exakt diese Argumente, nie im
     autonomen Lauf — und ein "ja" im Chat gibt niemals R3 frei.
+
+**Interne Codevorschläge.** Nur der angemeldete Personal-Dashboard-Chat kann mit `read_code_proposal` einen gespeicherten Vorschlag per interner ID lesen. Dateitext wird nur auf Anforderung in Abschnitten geladen. Eine Annahme im Dashboard sagt nichts über den Merge aus. Optional prüft `checkGithub` den verknüpften PR per Lesezugriff. Der Abruf erteilt keine Freigabe und schreibt nichts auf GitHub.

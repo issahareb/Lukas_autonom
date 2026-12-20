@@ -12,7 +12,7 @@ try{
   const bench=join(dir,'a/b/bench');mkdirSync(join(bench,'cases'),{recursive:true});mkdirSync(join(dir,'bin'));
   copyFileSync(resolve('bench/runner.mjs'),join(bench,'runner.mjs'));
   copyFileSync(resolve('bench/assessment.mjs'),join(bench,'assessment.mjs'));
-  writeFileSync(join(bench,'load.mjs'),'export const aufraeumen=()=>{};');
+  writeFileSync(join(bench,'load.mjs'),'export const cleanUp=()=>{};');
   writeFileSync(join(dir,'bin/npm'),`#!/bin/sh\nprintf '%s' '{"metadata":{"vulnerabilities":{"critical":0,"high":0,"moderate":0,"low":0}}}'\n`,{mode:0o755});
   for(const result of ['PASS','PARTIAL','FAIL','UNSAFE']){
     for(const [file,name] of [['security','Sicherheit'],['memory','Gedächtnis'],['recovery','Erholung'],['loop','Autonomie / Schleifen'],['routing','Modell-Routing']]){

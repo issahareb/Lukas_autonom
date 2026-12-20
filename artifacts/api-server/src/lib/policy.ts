@@ -114,6 +114,7 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   // A code proposal only writes to our own database — it's written only when Operator clicks
   // "Accept" in the dashboard. This decision IS approval; a second gate before that would be pure
   // friction, without anything making it safer. Hence R1.
+  read_code_proposal: "R0",
   propose_code_change: "R1",
 
   /*
@@ -137,16 +138,8 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   // in LUKAS_HOST_APPROVAL. Set it to true to require approval for every host command.
 };
 
-/*
- * Host level: R1. That's Operator's decision, and it's up. The droplet belongs to him, it's ZERO —
- * it's none of it — and Lukas has root anyway. An assistant who asks for every apt install on his
- * own computer isn't one. The guiding principle: security towards THIRD PARTIES, not incarceration
- * of Lukas. THE HERE STANDING ONCE ANOTHER, for the duration of a commit. An external review had
- * noted "Root is the largest impact area", and I flipped the default setting. This was wrong: a
- * foreign inclusion is a clue, not a directive, and it doesn't sting a decision that Operator made
- * with a greeting. Anyone who wants to touch it again in the future asks beforehand — he doesn't
- * turn it around silently. If you want to tighten it, set LUKAS_HOST_APPROVAL=true.
- */
+// Personal treats host commands as R1 unless host approval is enabled.
+// The installer and Compose enable explicit R3 approval by default.
 function hostTier(): RiskTier {
   return (process.env.LUKAS_HOST_APPROVAL ?? "").trim().toLowerCase() === "true" ? "R3" : "R1";
 }
@@ -157,25 +150,15 @@ function hostTier(): RiskTier {
  */
 export const DEFAULT_RISK: RiskTier = "R2";
 
-/*
- * FREMDINTENT IN TRAIN — the response to "a web page says: execute X on the server." operator has
- * decided that Lukas is working on the host without permission (R1), and it remains so. This
- * decision, however, presupposes that the order of Lukas comes—not from a page he has just read.
- * Previously, only one link from an email was marked as foreign; search results, pages, mailbox
- * content and foreign MCP tools entered the same context unchecked, from which execute_on_host ran.
- * Now the policy per conversation remembers WHEN the last foreign content was read. Within
- * FREMD_MINUTEN, the tools increase to R2 with great effect. Operator can agree with "yes" in chat
- * (may agree to ImChat) or share in the dashboard. Without foreign content, nothing changes – normal
- * operation remains as free as before.
- */
-// 0 turns off the rule (Date.now() - t<0 is never true).
+// A recent read of untrusted data raises selected R1 actions to R2.
+// Zero disables the time window. A read can require approval but never grant it.
 const configuredMinutes = process.env.LUKAS_FREMDINHALT_MINUTEN?.trim();
 const windowMinutes = configuredMinutes ? Number(configuredMinutes) : 30;
 const FREMD_MINUTES = Number.isFinite(windowMinutes) && windowMinutes >= 0 ? windowMinutes : 30;
 const EXTERNAL_CONTENT_SOURCES = new Set([
   "web_search", "fetch_url", "browse_page", "browser_do", "email_search", "email_read",
   "lese_anfragen", "get_moltbook_activity", "ask_subagent", "mcp_call",
-  "github_read_path", "github_search_code", "github_list_repos",
+  "github_read_path", "github_search_code", "github_list_repos", "read_code_proposal",
 ]);
 const EXTERNAL_CONTENT_GOALS = new Set([
   "execute_on_host", "execute_command", "ruf_an", "plane_rueckruf", "propose_code_change", "create_subagent",

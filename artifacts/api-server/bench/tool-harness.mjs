@@ -59,7 +59,7 @@ export async function toolHarness({baselineRef,live=false}={}) {
     ${workspaceImports}
     import {waehleWerkzeuge} from './selection';
     import * as auswahl from './selection';
-    // Aeltere Baselines kennen den stabilen Werkzeugsatz noch nicht.
+    // Older baselines predate the stable tool set.
     const stabilerWerkzeugsatz=(auswahl as any).stabilerWerkzeugsatz??((_k:unknown,g:string[])=>g);
     import {policyHinweis,setMcpRiskTiers} from '../src/lib/policy';
     import {ordneMcpWerkzeuge} from '../src/lib/mcp-selection';

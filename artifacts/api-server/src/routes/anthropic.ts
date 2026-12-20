@@ -569,6 +569,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         }
         try {
           const toolResult = await executeLukasTool(toolCall.name, input, {
+            ownerDashboard: true,
             rawUserMessage: String(content),
             turnStartedAt,
             conversationId: convId,
