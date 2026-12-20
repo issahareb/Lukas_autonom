@@ -97,16 +97,7 @@ export function selfBranch(): string | null {
   return railway || null;
 }
 
-/*
- * Deliver the branch on which to read when ‘repo’ is Lukas’s own repo — otherwise zero (foreign
- * repos normally read their default branch, that is the expected behavior there). The background to
- * why this is even necessary: GitHub’s Contents API and Code Search API ALWAYS read the default
- * branch without “ref”. The default branch of Lukas_autonom is an old Replit output without README
- * and docs/ — all actual code lives on a feature branch. Without this function, github_read_path
- * does not read "Lukas' own code", but a fossil that has nothing to do with the running system.
- * That's exactly what happened on 10 August: a search for "transcribe" found nothing, even though
- * the transcription has been built in for weeks - it was just on the wrong branch.
- */
+// Read our own repository at the deployed ref. Other repositories use their default branch.
 export function ownRepoRef(repo: string): string | null {
   return repo.toLowerCase() === OWN_REPO ? selfBranch() : null;
 }

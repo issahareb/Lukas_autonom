@@ -252,6 +252,11 @@ A `verified_mini_50` pilot covers Python only. A complete comparison needs
 
 ## License
 
+See [distribution, source access and video setup](DISTRIBUTION.md).
+Native npm installations need a system FFmpeg on PATH or an absolute
+FFMPEG_BIN path. Standard application containers include Debian FFmpeg and
+its matching source archive.
+
 Created by **Issa Hareb** ([issahareb.me](https://issahareb.me)).
 Original source code is [AGPL-3.0-only](LICENSE). Preserve attribution under
 section 7(b) as described in [NOTICE](NOTICE). Third-party work, names, logos

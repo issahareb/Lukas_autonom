@@ -38,7 +38,8 @@ case "$*" in
   'image inspect'*) [ "$FAIL" != digest ] && echo ghcr.io/issahareb/lukas_autonom@sha256:12345 ;;
   'compose up'*) [ "$FAIL" != startup ] ;;
   'compose ps'*) exit 0 ;;
-  'pull '*|'compose pull '*) exit 0 ;;
+  'pull '*) [ "$FAIL" != unavailable ] ;;
+  'compose pull '*) exit 0 ;;
   *) exit 98 ;;
 esac
 """)
@@ -83,6 +84,21 @@ esac
 
     def test_macos_with_docker_desktop(self):
         self.assertIn("Lukas is running", self.invoke(ok=True, system="Darwin"))
+
+    def test_blocked_release_keeps_configuration_and_rollback(self):
+        self.invoke("unavailable")
+        self.assertFalse(any(self.home.iterdir()))
+        self.invoke(ok=True)
+        (self.home / "docker-compose.yml.vorher").write_text("previous")
+        (self.home / "docker-compose.yml").write_text("running")
+        snapshot = lambda: {p.name: p.read_bytes() for p in self.home.iterdir()}
+        before = snapshot()
+        for fail in ("unavailable", "digest"):
+            self.invoke(fail, LUKAS_PORT="8077")
+            self.assertEqual(snapshot(), before)
+        self.stub("cosign", "exit 1")
+        self.assertIn("Signature verification failed", self.invoke())
+        self.assertEqual(snapshot(), before)
 
     def test_native_windows(self):
         for system in ("MINGW64_NT", "CYGWIN_NT", "MSYS_NT"):

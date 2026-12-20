@@ -12,7 +12,7 @@ Standing 17.12.2026Applies to everyone working on the repository (People, Claude
 
 | Branch | Content | Next step |
 |---|---|---|
-| `claude/youthful-feynman-1wpewc` | Clean up (vps/, Replit, Mockup Sandbox, Graph), license AGPL with SPDX check, this comparison | PR to `main` |
+| `claude/youthful-feynman-1wpewc` | Clean up (vps/, legacy IDE configuration, Mockup Sandbox, Graph), license AGPL with SPDX check, this comparison | PR to `main` |
 | `feat/docker-installer` (PR #91) | Docker image, one-line installer | Version instead of `latest`, tokens do not issue, backup before update, then merge |
 | `fix/werkzeug-ergebnisse-aufloesen` (PR #92) | Tool Results: IDs → Names, No Unsolicited Fields (Prompt) | additionally enforce in the tool |
 | `feat/modellwahl-dashboard` | Model selection per task in the dashboard | Owners Clarify Stand, Then PR |

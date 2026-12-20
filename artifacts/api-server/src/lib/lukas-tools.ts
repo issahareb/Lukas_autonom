@@ -121,17 +121,7 @@ async function githubListRepos(): Promise<string> {
     .join("\n");
 }
 
-/*
- * GitHub’s Contents API ALWAYS reads the default branch without any “ref” parameters. For Lukas' own
- * repo, this is an old replit fossil without README, without docs/ — the actual running code lives
- * on a feature branch. ownRepoRef() delivers a branch exactly when `repo` is Lukas' own Repo; for
- * foreign repos it remains zero, and you read them normally about their own default branch.
- */
-/*
- * How much text a single read call returns at most — no matter how many files it spreads across —
- * the return value ends up in the context of the next model call, so the budget here is a token
- * decision, not a matter of taste.
- */
+// Bound the amount of repository text added to the next model request.
 const GITHUB_READ_BUDGET = 18000;
 const GITHUB_MAX_PATHS = 6;
 

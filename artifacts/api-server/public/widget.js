@@ -138,10 +138,12 @@
     '<input class="lukas-in" autocomplete="off">' +
     '<button type="button" class="lukas-ic lukas-mic" title="Sprechen">🎤</button>' +
     '<button type="submit" class="lukas-ic lukas-send" title="Senden">➤</button>' +
-    "</form></div>" +
+    '</form><a class="lukas-source" style="align-self:center;font-size:11px;color:var(--lukas-muted);padding:0 6px 6px" target="_blank" rel="noopener noreferrer">Quellcode und Lizenzen</a></div>' +
     '<button class="lukas-btn"></button>';
   document.body.appendChild(root);
 
+  var sourceUrl = new URL(API + "/licenses.txt", document.baseURI);
+  if (/^https?:$/.test(sourceUrl.protocol)) root.querySelector(".lukas-source").href = sourceUrl.href;
   root.querySelector(".lukas-head b").textContent = cfg.title;
   root.querySelector(".lukas-head span").textContent = cfg.subtitle;
   root.querySelector(".lukas-btn").textContent = cfg.buttonIcon;

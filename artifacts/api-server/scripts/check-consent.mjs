@@ -86,7 +86,7 @@ try {
     platform: "node",
     format: "esm",
     logLevel: "error",
-    external: ["pg", "pino", "ssh2", "ffmpeg-static", "drizzle-orm", "imapflow", "mailparser", "nodemailer"],
+    external: ["pg", "pino", "ssh2", "drizzle-orm", "imapflow", "mailparser", "nodemailer"],
     banner: {
       js: "import { createRequire as __cr } from 'node:module'; globalThis.require = __cr(import.meta.url);",
     },
@@ -243,7 +243,7 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
         },
       },
     ],
-    external: ["pg", "pino", "ssh2", "ffmpeg-static", "imapflow", "mailparser", "nodemailer"],
+    external: ["pg", "pino", "ssh2", "imapflow", "mailparser", "nodemailer"],
     banner: {
       js: "import { createRequire as __cr } from 'node:module'; globalThis.require = __cr(import.meta.url);",
     },

@@ -36,11 +36,6 @@ async function buildAll() {
       "sharp",
       "better-sqlite3",
       "sqlite3",
-      // ffmpeg-static only delivers a PFAD on a supplied binary and assembles it from __dirname.
-      // dist/ffmpeg is bundled from it - but there is nothing there, the binary remains in
-      // node_modules. The result was a silent ENOENT: videos were never broken down into frames, and
-      // Lukas could only guess why.
-      "ffmpeg-static",
       /*
        * undici uses internally dynamic require calls (node:assert and related), and bundled into an
        * ESM module, this throws "Dynamic require ... is not supported" at the first call — and only

@@ -57,6 +57,7 @@ const enterpriseEnglish = {
   "14 Tage ab Erstellung": "14 days from creation",
   "Testkonto anlegen": "Create trial account",
   "Den neu erzeugten Schlüssel vertraulich an die betreffende Person übermitteln. Er wird nur einmal angezeigt.": "Share the new key privately with its intended recipient. It appears only once.",
+  "Quellcode und Lizenzen": "Source code and licenses",
   "L.U.K.A.S. wurde entwickelt von": "L.U.K.A.S. was built by",
   "Sprache": "Language",
   "Farbschema wechseln": "Change color scheme",

@@ -20,7 +20,7 @@ const buildValue = async (entry, file) => {
     format: "esm",
     platform: "node",
     outfile: out,
-    external: ["pg", "pino", "ssh2", "ffmpeg-static", "imapflow", "mailparser", "nodemailer", "openai"],
+    external: ["pg", "pino", "ssh2", "imapflow", "mailparser", "nodemailer", "openai"],
     logLevel: "silent",
     banner: { js: "import { createRequire as __cr } from 'node:module'; globalThis.require = __cr(import.meta.url);" },
   });

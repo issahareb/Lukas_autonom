@@ -32,7 +32,7 @@ export async function ladeModul(eintritt, { attrappen = {}, alias = {}, ersetze 
     platform: "node",
     outfile: out,
     alias: Object.fromEntries(Object.entries(alias).map(([k, v]) => [k, pfade[v] ?? v])),
-    external: ["pg", "pino", "ssh2", "ffmpeg-static", "imapflow", "mailparser", "nodemailer", "openai", "undici"],
+    external: ["pg", "pino", "ssh2", "imapflow", "mailparser", "nodemailer", "openai", "undici"],
     plugins: ersetze.length
       ? [
           {

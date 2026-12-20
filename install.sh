@@ -148,16 +148,44 @@ fi
 # 2. Pin the requested revision
 info "Resolving Git revision '$REF'" "Bestimme den Stand von '$REF'"
 COMMIT="$(curl -fsSL -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$REPO/commits/$REF" 2>/dev/null || true)"
-case "$COMMIT" in
-  [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;;
-  *) fail "Could not resolve '$REF'. Check the Git ref and your connection to GitHub." "Stand '$REF' nicht gefunden (GitHub nicht erreichbar oder Name falsch)." ;;
-esac
+[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "Could not resolve '$REF'. Check the Git ref and your connection to GitHub." "Stand '$REF' nicht gefunden (GitHub nicht erreichbar oder Name falsch)."
 SHORT_SHA="${COMMIT:0:7}"
 info "Installing commit $SHORT_SHA" "Installiere Commit $SHORT_SHA"
 
 FIRST_INSTALL=0
 [ -f .env ] || FIRST_INSTALL=1
 OLD_IMAGE="$(read_setting LUKAS_IMAGE)"
+
+# Check availability and signature before touching the installed configuration.
+if [ "${LUKAS_BUILD:-0}" = 1 ]; then
+  info "Building the image from source ($SHORT_SHA)" "Baue das Image aus dem Quellcode ($SHORT_SHA)"
+  (
+    src="$(mktemp -d)"
+    trap 'rm -rf "$src"' EXIT
+    git clone --quiet "https://github.com/$REPO.git" "$src"
+    cd "$src"
+    git checkout --quiet "$COMMIT"
+    $DOCKER build --build-arg "SOURCE_COMMIT=$COMMIT" -t "lukas:$SHORT_SHA" .
+  )
+  NEW_IMAGE="lukas:$SHORT_SHA"
+else
+  TARGET="$IMAGE_REPO:sha-$SHORT_SHA"
+  info "Pulling image $TARGET" "Lade das Image $TARGET"
+  $DOCKER pull --quiet "$TARGET" >/dev/null \
+    || fail "Could not pull the image for $SHORT_SHA. Try again after the build finishes or set LUKAS_BUILD=1." "Image für $SHORT_SHA nicht ladbar (noch nicht gebaut?). Später erneut versuchen oder LUKAS_BUILD=1 setzen."
+  DIGEST="$($DOCKER image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$TARGET" | grep "^$IMAGE_REPO@sha256:" | head -1 || true)"
+  [ -n "$DIGEST" ] || fail "Could not read the image digest." "Prüfsumme des Images nicht lesbar."
+  if command -v cosign >/dev/null 2>&1; then
+    info "Verifying image signature" "Prüfe die Signatur des Images"
+    cosign verify "$DIGEST" \
+      --certificate-identity-regexp "^https://github.com/$REPO/\.github/workflows/docker\.yml@" \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null 2>&1 \
+      || fail "Signature verification failed for $REPO. Installation stopped." "Signatur passt nicht zu $REPO – Installation abgebrochen."
+  else
+    warn "cosign is unavailable. Signature verification skipped. Pinned digest: ${DIGEST#*@}." "cosign nicht installiert – Signatur nicht geprüft (Prüfsumme ist festgehalten: ${DIGEST#*@})."
+  fi
+  NEW_IMAGE="$DIGEST"
+fi
 
 [ -f docker-compose.yml ] && cp docker-compose.yml docker-compose.yml.vorher
 curl -fsSL "https://raw.githubusercontent.com/$REPO/$COMMIT/docker-compose.yml" -o docker-compose.yml.neu \
@@ -191,30 +219,7 @@ if [ "$FIRST_INSTALL" = 0 ] && is_running && [ "${LUKAS_OHNE_SICHERUNG:-0}" != 1
   backup "update"
 fi
 
-# 4. Pull the image and pin its digest
-if [ "${LUKAS_BUILD:-0}" = 1 ]; then
-  info "Building the image from source ($SHORT_SHA)" "Baue das Image aus dem Quellcode ($SHORT_SHA)"
-  rm -rf quelle && git clone --quiet "https://github.com/$REPO.git" quelle
-  (cd quelle && git checkout --quiet "$COMMIT" && $DOCKER build -t "lukas:$SHORT_SHA" .)
-  NEW_IMAGE="lukas:$SHORT_SHA"
-else
-  TARGET="$IMAGE_REPO:sha-$SHORT_SHA"
-  info "Pulling image $TARGET" "Lade das Image $TARGET"
-  $DOCKER pull --quiet "$TARGET" >/dev/null \
-    || fail "Could not pull the image for $SHORT_SHA. Try again after the build finishes or set LUKAS_BUILD=1." "Image für $SHORT_SHA nicht ladbar (noch nicht gebaut?). Später erneut versuchen oder LUKAS_BUILD=1 setzen."
-  DIGEST="$($DOCKER image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$TARGET" | grep "^$IMAGE_REPO@sha256:" | head -1 || true)"
-  [ -n "$DIGEST" ] || fail "Could not read the image digest." "Prüfsumme des Images nicht lesbar."
-  if command -v cosign >/dev/null 2>&1; then
-    info "Verifying image signature" "Prüfe die Signatur des Images"
-    cosign verify "$DIGEST" \
-      --certificate-identity-regexp "^https://github.com/$REPO/\.github/workflows/docker\.yml@" \
-      --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null 2>&1 \
-      || fail "Signature verification failed for $REPO. Installation stopped." "Signatur passt nicht zu $REPO – Installation abgebrochen."
-  else
-    warn "cosign is unavailable. Signature verification skipped. Pinned digest: ${DIGEST#*@}." "cosign nicht installiert – Signatur nicht geprüft (Prüfsumme ist festgehalten: ${DIGEST#*@})."
-  fi
-  NEW_IMAGE="$DIGEST"
-fi
+# 4. Pin the verified image
 if [ -n "$OLD_IMAGE" ] && [ "$OLD_IMAGE" != "$NEW_IMAGE" ]; then write_setting LUKAS_IMAGE_VORHER "$OLD_IMAGE"; fi
 write_setting LUKAS_IMAGE "$NEW_IMAGE"
 write_setting LUKAS_VERSION "$SHORT_SHA"

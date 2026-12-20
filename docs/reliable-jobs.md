@@ -8,7 +8,7 @@ Tested basis: `a889f51` (current main). Focus: the path from the phone job to GP
 - Both tool and prompt selection did not reliably recognize “call me back” as a telephone job.
 - The verified Owner Contact ID stuck in the language session, and is now passed on to the tool on the server side, and “me” is resolved; a mere claim of identity does not grant permission.
 - Chat steps and emotional evaluation set normal tool returns to success, even if the return contained a rejection. A joint evaluation detects concrete Fehler-/Blockiert-/Unklar- results. It remains a heuristic for older free text tools.
-- Work rules prioritize actual execution and confirmed results. The false Replit indication and blanket browser guarantee of success are removed. Model name and voice have not been changed as a replacement for infrastructure.
+- Work rules prioritize actual execution and confirmed results. The obsolete hosting reference and blanket guarantee of browser success have been removed. Model name and voice have not been changed as a replacement for infrastructure.
 
 ## Recall service behaviour
 

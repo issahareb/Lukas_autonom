@@ -2473,8 +2473,8 @@ export const libVaultMessages = {
 } as const satisfies { [K in keyof typeof import("./de").libVaultMessages]: typeof import("./de").libVaultMessages[K] extends string ? string : typeof import("./de").libVaultMessages[K] };
 
 export const libVideoFramesMessages = {
-  reasonExtractVideoFfmpegNotFoundServerNeither: "ffmpeg is not found on the server (neither via ffmpEG-static, ",
-  reasonExtractVideoStillAboutFfmpegBinStill: "still about FFMPEG_BIN, still in the PATH. without ffmpeg no video can be ",
+  invalidFfmpegPath: "Set FFMPEG_BIN to an absolute path to the FFmpeg executable. Video analysis skipped.",
+  missingFfmpeg: "FFmpeg is missing. Install FFmpeg on PATH or set FFMPEG_BIN for video analysis. Video analysis skipped.",
   reasonExtractVideoFfmpegRanThroughButDid: (value0: string) => `ffmpeg ran through, but did not create a single image from "${value0}" - the file probably does not contain an evaluable video track.`,
   reasonExtractVideoFfmpegFailedDisassembling: (value0: string, value1: string) => `ffmpeg ( ${value0} ) failed in disassembling " ${value1} ": `,
 } as const satisfies { [K in keyof typeof import("./de").libVideoFramesMessages]: typeof import("./de").libVideoFramesMessages[K] extends string ? string : typeof import("./de").libVideoFramesMessages[K] };

@@ -6,19 +6,18 @@
  * single file is clear even when it is copied out of the repo.
  *
  *   node scripts/check-spdx.mjs         check, exit 1 on missing headers
- *   node scripts/check-spdx.mjs --fix   add the header where it is missing
+ *   node scripts/check-spdx.mjs --fix --owned PATH   confirm a reviewed file
  *
  * Left out on purpose: generated code (orval writes its own header, see
  * lib/api-spec/orval.config.ts), components taken from shadcn/ui (MIT) and
  * code from the original project template, whose authorship is not ours to
  * restate.
  */
+import { pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const ID = "SPDX-License-Identifier: AGPL-3.0-only";
-const COPYRIGHT = "SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>";
-
 const ENDINGS = /\.(ts|tsx|mjs|cjs|js|py|sh|css)$/;
 const EXCLUDED = [
   /\/generated\//,
@@ -30,45 +29,90 @@ const EXCLUDED = [
   /\.d\.ts$/,
 ];
 
-const comment = (file) =>
-  /\.(py|sh)$/.test(file)
-    ? [`# ${COPYRIGHT}`, `# ${ID}`]
-    : /\.css$/.test(file)
-      ? [`/* ${COPYRIGHT} */`, `/* ${ID} */`]
-      : [`// ${COPYRIGHT}`, `// ${ID}`];
-
-export function sourceFiles() {
-  return execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
-    .split("\0")
-    .filter((d) => d && ENDINGS.test(d) && !EXCLUDED.some((m) => m.test(d)));
+// Railway and source archives can omit Git metadata.
+function archiveFiles(dir = "") {
+  const files = [];
+  for (const entry of readdirSync(dir || ".", { withFileTypes: true })) {
+    const path = dir + entry.name;
+    if (entry.isFile()) files.push(path);
+    else if (
+      entry.isDirectory() &&
+      !entry.name.startsWith(".") &&
+      ![
+        "node_modules",
+        "dist",
+        "tmp",
+        "out-tsc",
+        "coverage",
+        "memory-vault",
+        "graphify-out",
+        "ui-preview",
+      ].includes(entry.name)
+    )
+      files.push(...archiveFiles(path + "/"));
+  }
+  return files;
 }
+export function sourceFiles() {
+  const files = existsSync(".git")
+    ? execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0")
+    : archiveFiles();
+  return files.filter(
+    (d) => d && ENDINGS.test(d) && !EXCLUDED.some((m) => m.test(d)),
+  );
+}
+export { sourceFiles as dateien, withHeader as mitKopf };
 
-export function withHeader(text, file) {
-  if (text.slice(0, 600).includes("SPDX-License-Identifier:")) return text;
+// Only add a license line after an explicit per-file review. Never invent
+// authorship or rewrite another license, copyright notice or generated header.
+const header =
+  /^(?:\s*(?:#|\/\/|\/\*|\*)\s*)SPDX-License-Identifier:\s*([^\s*]+)/m;
+export function withHeader(text, file, confirmed = false) {
+  if (
+    !confirmed ||
+    /copyright|©|SPDX-|@license|@author|all rights reserved|permission is hereby granted|licensed under|auto.?generated/i.test(
+      text,
+    )
+  )
+    return text;
+  const line = /\.(sh|py)$/.test(file)
+    ? "# " + ID
+    : file.endsWith(".css")
+      ? "/* " + ID + " */"
+      : "// " + ID;
   const lines = text.split("\n");
   // Shebang and Python encoding lines must stay first.
   let front = 0;
   if (lines[0]?.startsWith("#!")) front = 1;
   if (/\.py$/.test(file) && /coding[:=]/.test(lines[front] ?? "")) front++;
-  lines.splice(front, 0, ...comment(file));
+  lines.splice(front, 0, line);
   return lines.join("\n");
 }
 
-export { sourceFiles as dateien, withHeader as mitKopf };
-
-const fix = process.argv.includes("--fix");
-const missing = [];
-for (const file of sourceFiles()) {
-  const text = readFileSync(file, "utf8");
-  if (text.slice(0, 600).includes("SPDX-License-Identifier:")) continue;
-  if (fix) writeFileSync(file, withHeader(text, file));
-  else missing.push(file);
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  const [, , mode, flag, owned] = process.argv;
+  const files = sourceFiles();
+  if (
+    mode === "--fix" &&
+    (flag !== "--owned" || !files.includes(owned) || process.argv.length !== 5)
+  ) {
+    throw Error(
+      "Review ownership first. Use --fix --owned PATH for exactly one reviewed file.",
+    );
+  }
+  const missing = [];
+  for (const file of files) {
+    const source = readFileSync(file, "utf8");
+    const result = withHeader(source, file, mode === "--fix" && file === owned);
+    if (source !== result) writeFileSync(file, result);
+    if (result.slice(0, 600).match(header)?.[1] !== "AGPL-3.0-only")
+      missing.push(file);
+  }
+  if (missing.length) {
+    console.error("Review SPDX headers manually:", missing);
+    process.exitCode = 1;
+  } else console.log("SPDX headers checked:", files.length);
 }
-
-if (missing.length) {
-  console.error(`ERROR: ${missing.length} source files lack an SPDX header.`);
-  for (const d of missing.slice(0, 30)) console.error("  " + d);
-  console.error("Verify authorship and license terms before using --fix.");
-  process.exit(1);
-}
-console.log(fix ? "Added missing SPDX headers." : "All checked source files have an SPDX header.");

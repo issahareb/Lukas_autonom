@@ -1078,6 +1078,7 @@ export const EN: Record<string, string> = {
   "Lukas schreibt nach jedem Gespräch einen Eintrag. Sobald ihr geredet habt, steht hier etwas.": "Lukas writes an entry after each conversation. Talk to Lukas to see your first entry.",
 
   // setup-wizard.tsx
+  "Quellcode und Lizenzen": "Source code and licenses",
   "Entwickelt von": "Developed by",
 
   // settings.tsx

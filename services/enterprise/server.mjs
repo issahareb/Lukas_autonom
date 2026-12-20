@@ -756,6 +756,15 @@ const server = http.createServer(async (req, res) => {
         configuredModels: models.length,
       });
     }
+    if (path === "/licenses.txt" && req.method === "GET") {
+      const notices = readFileSync(new URL("./dist/licenses.txt", import.meta.url));
+      res.writeHead(200, {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      });
+      return res.end(notices);
+    }
     if (files.has(path) && req.method === "GET") {
       res.writeHead(200, {
         "content-type": path.endsWith(".js")

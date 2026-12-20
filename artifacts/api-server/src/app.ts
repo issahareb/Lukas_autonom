@@ -108,7 +108,7 @@ if (fs.existsSync(path.join(uiDist, "index.html"))) {
   app.use(
     express.static(uiDist, {
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith("index.html")) {
+        if (filePath.endsWith("index.html") || filePath.endsWith("licenses.txt")) {
           res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
         } else {
           res.setHeader("Cache-Control", "public, max-age=31536000, immutable");

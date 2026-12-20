@@ -4,10 +4,9 @@ import { libVideoFramesMessages as localizedCopy } from "../locales/de";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, writeFile, readFile, readdir, rm } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import ffmpegPath from "ffmpeg-static";
 import { logger } from "./logger";
 
 const execFileAsync = promisify(execFile);
@@ -29,46 +28,32 @@ export type VideoFramesResult =
   | { ok: true; frames: string[]; durationSeconds: number | null } // Base64-JPEGs
   | { ok: false; reason: string };
 
-/*
- * Where is ffmpeg? 'ffmpeg-static' does not export any code, but only a path that it assembles from
- * __dirname. In the build, esbuild also includes this module, and __dirname then points to dist/
- * instead of node_modules/ffmpeg-static/ -- so the path points to the void, while it is local
- * (unbuilt). That is why frame extraction has quietly failed in production and worked locally.
- * build.mjs now keeps 'ffmpeg-static' externally so that the path is right again. Nevertheless, it
- * is checked here instead of trusted, and there are two ways out: FFMPEG_BIN as an explicit override
- * and a ffmpeg from the PATH.
- */
-let cachedBinary: string | null | undefined;
+// Operator configuration only. Skip relative and empty PATH entries. An
+// explicit but invalid override must never execute some other program.
+function executable(candidate: string): boolean {
+  if (!path.isAbsolute(candidate)) return false;
+  try {
+    accessSync(candidate, constants.X_OK);
+    return statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+}
 
-function findOnPath(name: string): string | null {
+function resolveFfmpeg(): string | null {
+  const configured = process.env.FFMPEG_BIN?.trim();
+  if (configured) return executable(configured) ? configured : null;
+  const name = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
   for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
-    if (!dir) continue;
+    if (!path.isAbsolute(dir)) continue;
     const candidate = path.join(dir, name);
-    if (existsSync(candidate)) return candidate;
+    if (executable(candidate)) return candidate;
   }
   return null;
 }
 
-function resolveFfmpeg(): string | null {
-  if (cachedBinary !== undefined) return cachedBinary;
-
-  for (const candidate of [process.env.FFMPEG_BIN?.trim(), ffmpegPath]) {
-    if (candidate && existsSync(candidate)) {
-      cachedBinary = candidate;
-      logger.info({ ffmpeg: candidate }, "ffmpeg found");
-      return cachedBinary;
-    }
-  }
-
-  cachedBinary = findOnPath("ffmpeg");
-  if (cachedBinary) logger.info({ ffmpeg: cachedBinary }, "ffmpeg from PATH");
-  else logger.error({ ffmpegStaticPath: ffmpegPath }, "ffmpeg nowhere found");
-  return cachedBinary;
-}
-
 async function probeDuration(binary: string, file: string): Promise<number | null> {
-  // ffprobe is not included in ffmpeg-static — therefore, read duration from the ffmpEG output.
-  // ffmpec ends here with error code (no output specified), this is expected and not a problem.
+  // FFmpeg prints the duration to stderr when run without an output.
   try {
     await execFileAsync(binary, ["-i", file], { timeout: 20000 });
     return null;
@@ -88,10 +73,9 @@ export async function extractVideoFrames(
   if (!binary) {
     return {
       ok: false,
-      reason:
-        localizedCopy.reasonExtractVideoFfmpegNotFoundServerNeither +
-        localizedCopy.reasonExtractVideoStillAboutFfmpegBinStill +
-        "in Einzelbilder zerlegen.",
+      reason: process.env.FFMPEG_BIN?.trim()
+        ? localizedCopy.invalidFfmpegPath
+        : localizedCopy.missingFfmpeg,
     };
   }
 

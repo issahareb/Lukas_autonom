@@ -5,7 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import esbuildPluginPino from "esbuild-plugin-pino";
-import { rm } from "node:fs/promises";
+import { inventory } from "../../scripts/licenses.mjs";
+import { rm, writeFile } from "node:fs/promises";
 
 // Plugins (e.g. 'esbuild-plugin-pino') may use `require` to resolve dependencies
 globalThis.require = createRequire(import.meta.url);
@@ -36,11 +37,6 @@ async function buildAll() {
       "sharp",
       "better-sqlite3",
       "sqlite3",
-      // ffmpeg-static only delivers a PFAD on a supplied binary and assembles it from __dirname.
-      // dist/ffmpeg is bundled from it - but there is nothing there, the binary remains in
-      // node_modules. The result was a silent ENOENT: videos were never broken down into frames, and
-      // Lukas could only guess why.
-      "ffmpeg-static",
       /*
        * undici uses internally dynamic require calls (node:assert and related), and bundled into an
        * ESM module, this throws "Dynamic require ... is not supported" at the first call — and only
@@ -134,6 +130,7 @@ globalThis.__dirname = __bannerPath.dirname(globalThis.__filename);
     `,
     },
   });
+  await writeFile(path.join(distDir, "licenses.txt"), inventory());
 }
 
 buildAll().catch((err) => {
