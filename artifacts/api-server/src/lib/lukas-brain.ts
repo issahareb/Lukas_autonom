@@ -8,6 +8,7 @@ import { skippedForCooldown, FailedAttempts, validateToolCall } from "./tool-bat
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
 import { checkFinalAnswer, type ToolOutcome } from "./action-receipts";
 import { createReceiptBook } from "@workspace/lukas-core/agent/effect-receipt";
+import {childResultSlot} from "./child-results";
 import { istMisserfolg as isFailure } from "./tool-result";
 import { markiereAuftrag as markJob, mitVerbrauchsAuftrag as withUsageJob, auftragsStatus as jobStatus } from "./usage-job";
 import { zugangsFehler as accessError, werkzeugeNachFehler as toolsAfterError, gesperrteWerkzeugNamen as blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "./tool-selection";
@@ -77,6 +78,7 @@ export async function runLukasTurn(opts: {
     results: string[]) => void;
   onModelUsed?: (name:string)=>void;
   onToolStep?: (step: ToolStep) => Promise<void>;
+  hasPendingUpdate?: () => boolean;
   /** Stop future model/tool work when the caller leaves or the task expires. */
   signal?: AbortSignal;
   /*
@@ -242,10 +244,12 @@ export async function runLukasTurn(opts: {
       const started = Date.now();
       try {
         opts.signal?.throwIfAborted();
-        const toolResult = opts.scopedExecutor
+        const child=childResultSlot(receiptBook,()=>!opts.signal?.aborted && !opts.hasPendingUpdate?.());
+        const staged = opts.scopedExecutor
           ? await opts.scopedExecutor(tc.name, input)
           : await executeLukasTool(tc.name, input, {
           workStep,
+          child,
           receiptBook,
           rawUserMessage: opts.userText,
           turnStartedAt,
@@ -258,14 +262,14 @@ export async function runLukasTurn(opts: {
         // An in-flight external effect cannot be undone, but it must not lead
         // to another tool or model call after the session has ended.
         opts.signal?.throwIfAborted();
-        await finishWorkStep(tc, toolResult);
+        const toolResult=await child.publish(staged, output=>finishWorkStep(tc,output));
         message = { role: "tool", tool_call_id: tc.id, content: checked.hinweis ? `${toolResult}\n\n${checked.hinweis}` : toolResult };
         /*
          * And then the output is noticed. That's the whole learning loop: what it did and whether it
          * worked. It doesn't cost a model call, and next time it's in the prompt — but only if it's
          * gone wrong three times.
          */
-        if (!opts.scopedExecutor) void recordExperience({ werkzeug: tc.name, eingabe: input, ergebnis: toolResult, conversationId });
+        if (!opts.scopedExecutor && staged===toolResult) void recordExperience({ werkzeug: tc.name, eingabe: input, ergebnis: toolResult, conversationId });
         // And they feel it too — but only if the same thing has gone wrong repeatedly before.
         if (!opts.scopedExecutor) void feelTool({
           werkzeug: tc.name,

@@ -421,6 +421,10 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
             description:
               localizedCopy.agentShortNameTeamBasicRole,
           },
+          ...(process.env.LUKAS_STRUCTURED_CHILD_RESULTS === "true" ? {
+            resultSchema: { type:"string",enum:["receipt_facts.v1"],
+              description:"Optional read-only selection of verified fields from this turn's existing action receipts. Omit for a normal text response." },
+          } : {}),
           auftrag: {
             type: "string",
             description:

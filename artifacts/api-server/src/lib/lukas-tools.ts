@@ -317,7 +317,7 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
 
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-type ToolContext = { workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+type ToolContext = { child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
@@ -663,7 +663,11 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     case "github_search_code":
       return await githubSearchCode(String(input.repo), String(input.query));
     case "ask_subagent":
-      return await runSubagent(String(input.agent), String(input.auftrag ?? ""));
+      return await runSubagent(String(input.agent), String(input.auftrag ?? ""), {
+        schema: input.resultSchema,
+        child: ctx.child?.owns(ctx.receiptBook) ? ctx.child : undefined,
+        signal: ctx.signal,
+      });
     case "read_usage": {
       const { fallstudienBericht: caseStudiesReport, formatiereFallstudie: formatCaseStudy } = await import("./usage-case-study");
       return formatCaseStudy(await caseStudiesReport({von:input.von,bis:input.bis,vergleichVon:input.vergleichVon,vergleichBis:input.vergleichBis}));

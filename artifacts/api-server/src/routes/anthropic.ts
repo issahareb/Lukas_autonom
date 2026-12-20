@@ -7,6 +7,7 @@ import { abschlussNachrichten as completionMessages, gestoppteAntwort as stopped
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "../lib/tool-batch";
 import { unsupportedClaims, checkFinalAnswer, correctionHint, selectFinalAnswer, createVerifiedStream, type ToolOutcome } from "../lib/action-receipts";
 import { createReceiptBook } from "@workspace/lukas-core/agent/effect-receipt";
+import {childResultSlot,latestInput} from "../lib/child-results";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { istMisserfolg as isFailure } from "../lib/tool-result";
 import { eskalierteRoute as escalatedRoute } from "../../../../lib/lukas-core/src/model/escalation";
@@ -585,7 +586,10 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
           return { role: "tool" as const, tool_call_id: toolCall.id, content: cancelled };
         }
         try {
-          const toolResult = await executeLukasTool(toolCall.name, input, {
+          const child=childResultSlot(receiptBook, async()=>!stopTools() &&
+            await latestInput(convId,userMessage.id,String(content)) && !stopTools());
+          const staged = await executeLukasTool(toolCall.name, input, {
+            child,
             workStep,
             receiptBook,
             ownerDashboard: true,
@@ -594,12 +598,12 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
             conversationId: convId,
             ownerCallGrant,
           });
-          await finishWorkStep(toolCall, toolResult);
+          const toolResult=await child.publish(staged,output=>finishWorkStep(toolCall,output));
           outcomes.push({ name: toolCall.name, ergebnis: String(toolResult) });
           message = { role: "tool", tool_call_id: toolCall.id, content: checked.hinweis ? `${toolResult}\n\n${checked.hinweis}` : toolResult };
           // Remember output — see lib/learning.ts. No model call, no interpretation, just what
           // happened.
-          void recordExperience({
+          if(staged===toolResult) void recordExperience({
             werkzeug: toolCall.name,
             eingabe: input,
             ergebnis: toolResult,
