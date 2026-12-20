@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiMessage } from "@/lib/api-message";
 import { useT } from "@/lib/i18n";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Building2, Eye, EyeOff, MessageSquare, Pencil, Plus, Trash2, Upload, X, Check, Loader2 } from "lucide-react";
+import { Building2, Eye, EyeOff, ListFilter, MessageSquare, Pencil, Plus, Trash2, Upload, X, Check, Loader2 } from "lucide-react";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,7 @@ import { FirmenwissenImport as CompanyKnowledgeImport } from "@/components/compa
 import { api, BEREICH_NAMEN as AREA_NAMES, type WissensEintrag as KnowledgeEntry } from "@/lib/lukas-api";
 import { queueChat } from "@/lib/chat-draft";
 import "./setup-wizard.css";
+import "./company-knowledge.css";
 
 /*
  * Company knowledge: what Lukas knows about your business and can say in website chat, WhatsApp and
@@ -29,6 +30,7 @@ export default function CompanyKnowledge() {
   const [entries, setEntries] = useState<KnowledgeEntry[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const titleField = useRef<HTMLInputElement>(null);
   const [importPending, setImportPending] = useState(false);
   const [filter, setFilter] = useState<string>("alle");
   const [saving, setSaving] = useState(false);
@@ -41,6 +43,26 @@ export default function CompanyKnowledge() {
       .catch(() => setLoadError(t("Could not load company knowledge.")));
   }, []);
   useEffect(load, [load]);
+
+  const edit = ({ id, titel, inhalt, bereich, oeffentlich }: KnowledgeEntry) => {
+    setImportPending(false);
+    setError(null);
+    setDraft({ id, titel, inhalt, bereich, oeffentlich });
+    // The app shell scrolls independently of the window, including on iOS.
+    requestAnimationFrame(() => {
+      const field = titleField.current;
+      if (!field) return;
+      field.focus({ preventScroll: true });
+      // On desktop the sticky header would cover a top-aligned input.
+      const target = window.matchMedia("(min-width: 768px)").matches
+        ? field.closest(".workspace-page") ?? field
+        : field;
+      target.scrollIntoView({
+        block: "start",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      });
+    });
+  };
 
   const save = async () => {
     if (!draft) return;
@@ -70,6 +92,11 @@ export default function CompanyKnowledge() {
   };
 
   const visible = (entries ?? []).filter((e) => filter === "alle" || e.bereich === filter);
+  const sections = ["alle", ...AREAS].map((id) => ({
+    id,
+    name: id === "alle" ? t("All") : t(AREA_NAMES[id]),
+    count: id === "alle" ? entries?.length ?? 0 : (entries ?? []).filter((e) => e.bereich === id).length,
+  }));
 
   return (
     <Page
@@ -77,19 +104,31 @@ export default function CompanyKnowledge() {
       titel={t("Company knowledge")}
       unterzeile={t("What Lukas knows about your business for website chat, WhatsApp and phone calls. Lukas may share public entries with customers.")}
       aktionen={<>
-        <Button variant="outline" onClick={imChat}><MessageSquare size={16} /> {t("Teach in chat")}</Button>
+        <Button variant="outline" onClick={imChat} aria-label={t("Teach in chat")}>
+          <MessageSquare size={16} />
+          <span className="knowledge-chat-label">{t("Teach in chat")}</span>
+          <span className="knowledge-chat-short" aria-hidden="true">Chat</span>
+        </Button>
         <Button variant="outline" onClick={() => { setImportPending((o) => !o); setDraft(null); }}><Upload size={16} /> {t("Import #2")}</Button>
         <Button onClick={() => { setDraft({ ...LEER }); setImportPending(false); }}><Plus size={16} /> {t("New entry")}</Button>
       </>}
       unterKopf={
-        <div className="segmente" role="tablist" aria-label={t("Filter by section")}>
-          {["alle", ...AREAS].map((b) => (
-            <button key={b} type="button" role="tab" aria-selected={filter === b} onClick={() => setFilter(b)} style={filter === b ? { background: "var(--hd-lime)" } : undefined}>
-              {b === "alle" ? t("All") : t(AREA_NAMES[b])}
-              <span className="segmente-zahl">{b === "alle" ? entries?.length ?? 0 : (entries ?? []).filter((e) => e.bereich === b).length}</span>
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="segmente knowledge-tabs" role="tablist" aria-label={t("Filter by section")}>
+            {sections.map(({ id, name, count }) => (
+              <button key={id} type="button" role="tab" aria-selected={filter === id} onClick={() => setFilter(id)}>
+                {name}
+                <span className="segmente-zahl">{count}</span>
+              </button>
+            ))}
+          </div>
+          <label className="knowledge-filter">
+            <ListFilter size={18} aria-hidden="true" />
+            <select aria-label={t("Filter by section")} value={filter} onChange={(e) => setFilter(e.target.value)}>
+              {sections.map(({ id, name, count }) => <option key={id} value={id}>{name} ({count})</option>)}
+            </select>
+          </label>
+        </>
       }
     >
       <AnimatePresence>
@@ -105,7 +144,7 @@ export default function CompanyKnowledge() {
           <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="mb-5">
             <Card>
               <div className="flex flex-col gap-3">
-                <Input autoFocus placeholder={t("Title (e.g. Website starter package)")} value={draft.titel} onChange={(e) => setDraft({ ...draft, titel: e.target.value })} maxLength={200} />
+                <Input ref={titleField} autoFocus={draft.id == null} className="scroll-mt-10" placeholder={t("Title (e.g. Website starter package)")} value={draft.titel} onChange={(e) => setDraft({ ...draft, titel: e.target.value })} maxLength={200} />
                 <Textarea rows={8} placeholder={t("Describe services, prices, duration and terms as precisely as possible …")} value={draft.inhalt} onChange={(e) => setDraft({ ...draft, inhalt: e.target.value })} />
                 <div className="flex flex-wrap items-center gap-3">
                   <select className="h-10 rounded-xl border border-input bg-background px-3 text-sm" value={draft.bereich} onChange={(e) => setDraft({ ...draft, bereich: e.target.value })} aria-label={t("Section")}>
@@ -127,22 +166,22 @@ export default function CompanyKnowledge() {
       {loadError ? <ErrorValue text={loadError} /> : !entries ? <Loading /> : visible.length === 0 ? (
         <Leer icon={Building2} titel={t("No company knowledge yet")} hinweis={t("Import your website, a file or text, or tell Lukas in chat “Remember this about my company …”.")} />
       ) : (
-        <div className="grid gap-3">
+        <div className="grid grid-cols-1 gap-3">
           {visible.map((e, i) => (
             <Card key={e.id} verzoegerung={stagger(i)}>
-              <div className="flex items-start justify-between gap-3">
+              <div className="knowledge-entry">
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-semibold">{e.titel}</p>
+                  <p className="font-semibold">{e.titel}</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
                     <Chip ton="akzent">{AREA_NAMES[e.bereich] ? t(AREA_NAMES[e.bereich]) : e.bereich}</Chip>
                     <Chip ton={e.oeffentlich ? "gut" : "neutral"}>{e.oeffentlich ? t("public") : t("internal")}</Chip>
                     {e.quelle !== "text" && <Chip>{e.quelle}</Chip>}
                   </div>
                   <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground line-clamp-4">{e.inhalt}</p>
                 </div>
-                <div className="flex shrink-0 gap-1">
+                <div className="knowledge-actions">
                   <Button variant="ghost" size="icon" aria-label={e.oeffentlich ? t("Make internal") : t("Make public")} onClick={() => switching(e)}>{e.oeffentlich ? <Eye size={16} /> : <EyeOff size={16} />}</Button>
-                  <Button variant="ghost" size="icon" aria-label={t("Edit")} onClick={() => { setDraft({ id: e.id, titel: e.titel, inhalt: e.inhalt, bereich: e.bereich, oeffentlich: e.oeffentlich }); setImportPending(false); window.scrollTo({ top: 0, behavior: "smooth" }); }}><Pencil size={16} /></Button>
+                  <Button variant="ghost" size="icon" aria-label={t("Edit")} onClick={() => edit(e)}><Pencil size={16} /></Button>
                   <Button variant="ghost" size="icon" aria-label={t("Delete")} onClick={() => remove(e)}><Trash2 size={16} /></Button>
                 </div>
               </div>
