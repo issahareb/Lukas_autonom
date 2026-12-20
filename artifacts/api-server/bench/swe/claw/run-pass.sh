@@ -72,16 +72,16 @@ lauf() { # run_id list dataset batch_size
   for d in $(seq 1 "$DURCHGAENGE"); do
     warte "$id"
     n=$(offen "$id" "$liste")
-    echo "[$(zeit)] $id: noch $n ohne Bericht (Durchgang $d/$DURCHGAENGE)"
+    echo "[$(zeit)] $id: $n reports pending (pass $d/$DURCHGAENGE)"
     [ "$n" -eq 0 ] && return 0
     platz
     DATENSATZ="$daten" STAPEL="$stapel" bash "$HIER/run.sh" "$id" "$liste" \
-      --model "$MODELL" --max_turns "${MAX_TURNS:-300}" || echo "[$(zeit)] run.sh endete mit Fehler, naechster Durchgang setzt fort"
+      --model "$MODELL" --max_turns "${MAX_TURNS:-300}" || echo "[$(zeit)] run.sh failed. The next pass will resume."
   done
-  echo "[$(zeit)] $id: nach $DURCHGAENGE Durchgaengen $(offen "$id" "$liste") ohne Bericht (Gesamtquote offen)"
+  echo "[$(zeit)] $id: $(offen "$id" "$liste") reports missing after $DURCHGAENGE passes (overall score pending)"
 }
 
-echo "[$(zeit)] Start: $LAUF50 (50) dann $LAUF300 (300)"
+echo "[$(zeit)] Start: $LAUF50 (50) then $LAUF300 (300)"
 lauf "$LAUF50" "$L50" verified "${STAPEL50:-10}"
 python3 "$HIER/scoring.py" "$LAUF50" "$L50" --bench "$CLAW_BENCH" --work "$WORK" || true
 lauf "$LAUF300" "$L300" multilingual "${STAPEL300:-6}"

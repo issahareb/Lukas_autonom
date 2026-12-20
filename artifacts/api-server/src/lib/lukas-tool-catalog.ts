@@ -652,6 +652,24 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   {
     type: "function",
     function: {
+      name: "read_code_proposal",
+      description: localizedCopy.readCodeProposal,
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "integer", minimum: 1, maximum: 2147483647 },
+          path: { type: "string", minLength: 1 },
+          offset: { type: "integer", minimum: 0 },
+          checkGithub: { type: "boolean" },
+        },
+        required: ["id"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "propose_code_change",
       description:
         localizedCopy.suggestSpecificCodeChangeOwn,

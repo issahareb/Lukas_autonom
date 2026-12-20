@@ -77,7 +77,7 @@ try {
       if (path === "/api/lukas/status") body = status;
       else if (path === "/api/healthz") body = { status: "ok" };
       else if (path === "/api/lukas/dashboard") body = dashboard;
-      // Cockpit-Kacheln der Übersicht: feste, leere Beispielstände.
+      // Use empty fixed values in the dashboard cards.
       else if (path === "/api/telefon/anfragen") body = { rows: [], total: 0, limit: 1, offset: 0 };
       else if (path === "/api/lukas/einrichtung") body = { eingerichtet: true, profil: { name: "Anna Beispiel", art: "privat", eingerichtet: true }, urheber: { name: "Urheber", portfolio: "https://example.org", portfolioKurz: "example.org", zeile: "Entwickelt von Urheber" }, anbieter: [], bereiche: [], firmenwissen: 0, telefon: { eingerichtet: false } };
       else if (path === "/api/lukas/websites") body = { websites: [{ domain: "beispiel.de", art: "eigen" }] };

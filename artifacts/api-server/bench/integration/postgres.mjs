@@ -55,7 +55,7 @@ export async function lauf() {
   sitzung("pg:jetzt-frei", "nach dem zweiten ist sie frei", (await holt(b)) === true);
   await b.query("SELECT pg_advisory_unlock($1)", [SCHLUESSEL]);
 
-  // ── 2. Verbindungsabbruch gibt die Sperre frei ─────────────────────────
+  // 2. Disconnecting releases the lock.
   const c = new pg.Client({ connectionString: URL_ });
   await c.connect();
   await holt(c);

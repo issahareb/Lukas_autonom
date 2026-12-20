@@ -850,7 +850,7 @@
             <div class="brand">
               L.U.K.A.S. <span style="color: var(--lime)">ENTERPRISE</span>
             </div>
-            <div class="sub">L.U.K.A.S. ENTERPRISE · PRIVATE EVALUATION</div>
+            <div class="sub">L.U.K.A.S. ENTERPRISE</div>
           </div>
         </div>
         <div class="headerActions">
@@ -932,8 +932,14 @@
         </p>
       </div>
       <section id="login" class="login">
+        <div id="demoChoices" hidden>
+          <h2>Enterprise ausprobieren</h2>
+          <p>Ohne Anmeldung testen. Beim Neuladen wird die Demo zurückgesetzt. Modellanfragen sind optional und kostenpflichtig.</p>
+          <a class="button" href="/demo">Beispielfirma öffnen</a>
+          <a class="button" href="/demo/own">Mit eigenen Daten testen</a>
+        </div>
         <form id="access">
-          <h2>Persönlicher Testzugang</h2>
+          <h2>Persönlicher Zugang</h2>
           <p class="notice">
             Melde Dich mit Deinem persönlichen Zugangsschlüssel an.
           </p>
@@ -1037,7 +1043,7 @@
               </g>
             </svg>
             <div>
-              <strong>LUKAS</strong><small>Enterprise · Evaluation</small>
+              <strong>LUKAS</strong><small>Enterprise</small>
             </div>
           </div>
           <button class="secondary" data-jump="chat" aria-current="page">
@@ -1269,7 +1275,7 @@
         <section id="team" hidden>
           <h2>Team & Berechtigungen</h2>
           <p class="notice">
-            Wähle die Laufzeit je Testkonto. Rechte und Slack-Identitäten werden
+            Rechte und Slack-Identitäten werden
             serverseitig kontrolliert.
           </p>
           <p id="accountCapacity" class="notice" aria-live="polite"></p>
@@ -1292,10 +1298,11 @@
           <div id="newGrants"></div>
           <label for="trialTerm" class="key-only">Laufzeit</label>
           <select id="trialTerm" class="key-only">
+            <option value="standard">Ohne Ablaufdatum</option>
             <option value="48">48 Stunden ab erster Anmeldung</option>
             <option value="14">14 Tage ab Erstellung</option>
           </select>
-          <button id="invite">Testkonto anlegen</button>
+          <button id="invite">Konto anlegen</button>
           <pre id="tokenOut"></pre>
           <p class="small key-only">
             Den neu erzeugten Schlüssel vertraulich an die betreffende Person

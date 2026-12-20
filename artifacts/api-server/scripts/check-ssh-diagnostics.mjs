@@ -153,8 +153,8 @@ for (const [msg, code] of cases) {
 }
 
 process.env.LUKAS_BROWSER_URL = "http://browser.internal:8080";
-const unabhängig = sshDiagnose(new Error("All configured authentication methods failed"));
-check("VPS error does not declare the Railway browser to be failed", /bleiben verfügbar/.test(unabhängig) && !/Sandbox, Browser/.test(unabhängig));
+const independentStatus = sshDiagnose(new Error("All configured authentication methods failed"));
+check("VPS error does not declare the Railway browser to be failed", /bleiben verfügbar/.test(independentStatus) && !/Sandbox, Browser/.test(independentStatus));
 delete process.env.LUKAS_BROWSER_URL;
 
 if (errorValue > 0) process.exit(1);

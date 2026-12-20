@@ -17,7 +17,7 @@ import { queryRows } from "./vps-db";
 import { searchEmails, readEmail, sendEmail } from "./email";
 import { executeCommand, resetSandbox, executeOnHost } from "./code-sandbox";
 import { githubRequest, resolveGithubOwner, ownRepoRef } from "./github";
-import { createProposal } from "./proposals";
+import { createProposal, getProposal } from "./proposals";
 import { MCP_TOOL_PREFIX, activeServers, callMcpTool } from "./mcp";
 import { runSubagent, subagentUebersicht as subagentOverview, createSubagent, fixError } from "./subagents";
 import { meldeDichBeimBetreiber as reportYouDuringOperator } from "./notify";
@@ -224,6 +224,59 @@ async function proposeCodeChange(
   );
 }
 
+/** A proposal decision and a GitHub merge are two separate observations. */
+async function readCodeProposal(input: Record<string, unknown>): Promise<string> {
+  const { id, path, offset = 0, checkGithub = false } = input;
+  if (Object.keys(input).some(k => !["id", "path", "offset", "checkGithub"].includes(k)) ||
+      typeof id !== "number" || !Number.isInteger(id) || id < 1 || id > 2147483647 ||
+      typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0 ||
+      (path === undefined ? offset !== 0 : typeof path !== "string" || !path.trim()) ||
+      typeof checkGithub !== "boolean") {
+    throw Error("Expected a positive proposal ID, optional exact path, character offset and checkGithub flag.");
+  }
+  const row = await getProposal(id);
+  if (!row) return JSON.stringify({ id, found: false });
+  const selected = path === undefined ? [] : row.files.filter(f => f.path === path);
+  if (path !== undefined && selected.length !== 1)
+    throw Error("Expected one exact stored proposal path.");
+  const file = selected[0];
+  if (file && offset > file.content.length) throw Error("Offset exceeds proposed file length.");
+  const end = file ? Math.min(file.content.length, offset + 8000) : 0;
+
+  // Never fetch a URL supplied by the model or follow a stored arbitrary link.
+  const match = row.pullRequestUrl?.match(/^https:\/\/github\.com\/([a-z0-9-]+)\/([a-z0-9_.-]+)\/pull\/([1-9]\d*)$/i);
+  let github = row.pullRequestUrl ? "not_checked" : "no_link_recorded";
+  if (checkGithub && row.pullRequestUrl) {
+    github = "unknown";
+    if (match && ![".", ".."].includes(match[2]) &&
+        [match[2], match[1] + "/" + match[2]].some(repo => repo.toLowerCase() === row.repo.toLowerCase())) {
+      try {
+        const pr = await githubRequest(`/repos/${match[1]}/${match[2]}/pulls/${match[3]}`) as {
+          state?: string; merged?: boolean; html_url?: string;
+        };
+        if (pr.html_url === row.pullRequestUrl && typeof pr.merged === "boolean") {
+          if (pr.merged) github = "merged";
+          else if (pr.state === "closed") github = "closed_unmerged";
+          else if (pr.state === "open") github = "open";
+        }
+      } catch {
+        // Keep the recorded decision usable when GitHub is unavailable.
+      }
+    }
+  }
+  return JSON.stringify({
+    id, found: true, repo: row.repo, decision: row.status, createdAt: row.createdAt, decidedAt: row.decidedAt,
+    title: row.title.slice(0, 300), summary: row.summary.slice(0, 2400),
+    reasoning: row.reasoning.slice(0, 1600), comment: row.comment?.slice(0, 1600),
+    previousAttemptFailed: row.status === "pending" && !!row.appliedResult,
+    branch: row.branchName, baseCommit: row.baseCommit, pullRequestUrl: match?.[0] ?? null, github,
+    files: row.files.slice(0, 30).map(f => ({ path: f.path.slice(0, 500), length: f.content.length })),
+    fileCount: row.files.length,
+    proposedFile: file && { path: file.path, offset, content: file.content.slice(offset, end),
+      nextOffset: end < file.content.length ? end : null },
+  });
+}
+
 async function githubSearchCode(repoInput: string, query: string): Promise<string> {
   const { owner, repo } = await resolveGithubOwner(repoInput);
   const q = `${query} repo:${owner}/${repo}`;
@@ -262,13 +315,17 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
 
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-type ToolContext = { rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+type ToolContext = { ownerDashboard?: boolean; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
   ctx: ToolContext = {},
 ): Promise<string> {
   if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") checkWorkspaceCall(name, input);
+  // Only the authenticated dashboard route can set this flag. Discovery and
+  // model-supplied arguments cannot authorize access to private proposals.
+  if (name === "read_code_proposal" && ctx.ownerDashboard !== true)
+    throw Error("Code proposals are private to the dashboard.");
   // Resolve a discovered built-in to its canonical tool, then apply THAT
   // tool's unchanged policy (including raw owner message and call grants).
   if (name === "mcp_call" && input.tool !== "mcp_call" && LUKAS_TOOLS.some(t => t.type === "function" && t.function.name === input.tool)) {
@@ -611,6 +668,8 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         tools: Array.isArray(input.tools) ? input.tools.map(String) : [],
         zweck: typeof input.zweck === "string" ? input.zweck : undefined,
       });
+    case "read_code_proposal":
+      return readCodeProposal(input);
     case "propose_code_change": {
       // The model is not believed here: the arguments come from a generation and are checked before
       // the write access.

@@ -21,10 +21,7 @@ const mock = join(dir, "attrappe.mjs");
 writeFileSync(
   mock,
   `/*
- * Die Tabellen geben jetzt FELDNAMEN zurueck statt nur ihren eigenen Namen.
- * Ohne das liesse sich die Idempotenz-Abfrage nicht nachstellen: sie fragt
- * nach fingerabdruck UND Zeitfenster, und ein eq(), das blind auf nummer oder
- * id vergleicht, wuerde jede Zeile treffen.
+ * Expose field names so the idempotency query checks both the fingerprint and the time window.
  */
 const t = (name) => new Proxy({ __name: name }, { get: (o, k) => (k === "__name" ? name : String(k)) });
 export const smsNachrichten = t("sms");

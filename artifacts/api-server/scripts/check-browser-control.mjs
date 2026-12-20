@@ -30,8 +30,7 @@ writeFileSync(
   `globalThis.__ssh = [];
 export async function sshExec(befehl, _timeout, eingabe) {
   globalThis.__ssh.push({ befehl, eingabe });
-  // Der Container laeuft und der Browser ist einsatzbereit — hier geht es um
-  // das Bedienen, nicht um die Einrichtung.
+  // The fixture starts with a running container and a ready browser.
   if (befehl.includes('docker ps -a')) return { code: 0, stdout: 'running', stderr: '' };
   if (befehl.includes('executablePath')) return { code: 0, stdout: 'ja', stderr: '' };
   if (befehl.includes('chromium.launch')) return { code: 0, stdout: 'bereit', stderr: '' };

@@ -72,11 +72,20 @@ function formatUsage(u) {
 function render() {
   $("developmentNav").hidden = !state.development;
   if (!state.development && activeTab === "development") activeTab = "chat";
+  const term = $("trialTerm");
+  const mode = state.demo ? "demo" : "standard";
+  if (term.dataset.mode !== mode) {
+    for (const option of term.options) {
+      option.hidden = option.disabled = option.value === "standard" ? state.demo : !state.demo;
+    }
+    term.value = state.demo ? (sso ? "14" : "48") : "standard";
+    term.dataset.mode = mode;
+  }
   const owner = state.user.role === "owner";
   // Admins manage employee accounts within their own rights.
   const manager = owner || state.user.role === "admin";
   const { runsPerUserDay, totalRunsPerDay, maxModelRounds } = state.limits;
-  $("usageLimits").textContent = uiText("The evaluation allows {gesamt} tasks per day across all users, {eigene} per person and up to {runden} model rounds per task. Each group contribution counts as one task. Test external connections under Plugins.", {
+  $("usageLimits").textContent = uiText("Limits: {gesamt} tasks per day across all users, {eigene} per person and up to {runden} model rounds per task. Each group contribution counts as one task. Test external connections under Plugins.", {
     eigene: runsPerUserDay, gesamt: totalRunsPerDay, runden: maxModelRounds,
   });
   $("identity").textContent =
@@ -86,7 +95,7 @@ function render() {
     (state.user.trial
       ? uiText(" · Trial access until ") +
         new Date(state.user.expiresAt).toLocaleString(uiLocale)
-      : "");
+      : state.demo ? uiText(" · Demo") : "");
   $("teamNav").hidden = !manager;
   const capacity = manager && state.accountCapacity;
   $("accountCapacity").textContent = !capacity ? "" : capacity.limit === null
@@ -242,7 +251,7 @@ function render() {
         ["knowledge", "analyst", "writer"].includes(a.id),
       );
     for (const u of state.users) {
-      if (owner && u.role !== "owner" && u.active && Date.parse(u.expires_at) > Date.now())
+      if (owner && u.role !== "owner" && u.active && (u.permanent || Date.parse(u.expires_at) > Date.now()))
         check($("docUsers"), u.id, u.name, false);
       // Admins see admins and management, but only change employees.
       const editable = owner ? true : u.role === "employee";
@@ -256,6 +265,20 @@ function render() {
             : uiText("48 hours from first sign-in · pending"),
           "small",
         );
+      else {
+        add(row, "div", u.permanent ? uiText("No expiry date")
+          : uiText("Access until ") + new Date(u.expires_at).toLocaleString(uiLocale), "small");
+        if (owner && !state.demo && u.active && !u.permanent && Date.parse(u.expires_at) > Date.now()) {
+          const extend = add(row, "button", uiText("Remove expiry"), "secondary");
+          extend.onclick = () => {
+            if (!confirm(uiText("Allow ongoing access for {name}?", { name: u.name }))) return;
+            act(async () => {
+              await api("/api/users/update", { id: u.id, removeExpiry: true });
+              await load();
+            });
+          };
+        }
+      }
       const roles = el("select");
       for (const v of u.id === "owner" ? ["owner"] : owner ? ["admin", "employee"] : editable ? ["employee"] : [u.role]) {
         const o = add(roles, "option", roleLabel(v));
@@ -311,7 +334,7 @@ $("invite").onclick = () =>
       agents: selected($("newGrants")),
     });
     $("tokenOut").textContent = r.token
-      ? uiText("Personal trial key: ") + r.token
+      ? uiText("Personal access key: ") + r.token
       : uiText("Account created. The user can sign in with their Microsoft account.");
     await load();
   });
@@ -495,6 +518,7 @@ function signedIn() {
 void (async () => {
   try {
     const h = await (await fetch("/health", { cache: "no-store" })).json();
+    $("demoChoices").hidden = !h.demo;
     sso = h.sso === true;
     if (!sso) return;
     $("access").hidden = true;
@@ -508,10 +532,10 @@ void (async () => {
       await load();
       signedIn();
     } catch {
-      /* keine Sitzung: Anmeldeknopf bleibt sichtbar */
+      /* Keep sign-in available when there is no session. */
     }
   } catch {
-    /* ohne Statusabfrage bleibt die Schlüsselanmeldung */
+    /* Key sign-in remains available if the status check fails. */
   }
 })();
 $("refresh").onclick = () => act(load);

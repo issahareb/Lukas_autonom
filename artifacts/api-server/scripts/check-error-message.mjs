@@ -69,7 +69,7 @@ const howNode = (causeText, code) => {
   check("in the correct order, outside inwards", text.indexOf("fetch failed") === 0);
 }
 
-// ── 3. Doppeltes wird nicht doppelt genannt ───────────────────────────────
+// 3. Report duplicates once.
 {
   const inside = new Error("fetch failed");
   const outside = Object.assign(new TypeError("fetch failed"), { cause: inside });

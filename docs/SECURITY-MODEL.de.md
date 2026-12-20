@@ -134,8 +134,10 @@ mit festem Schlüssel wird vor dem Zugriff auf externe Quellen die Datenbankzeit
 gespeichert. Dazu gehören auch GitHub-Inhalte. Die Tabelle
 `lukas_source_marks` enthält keine gelesenen Texte. Der Chat hat eine
 Löschverknüpfung. Bei einem Speicherfehler bricht der betroffene Zugriff ab.
-Bei kurzlebigen Sitzungen ohne dauerhaften Schlüssel greift der lokale
-Schutz während der Sitzung. Die Frist ersetzt keine Herkunftsprüfung von
+Sitzungen ohne dauerhaften Schlüssel teilen eine Schutzmarkierung in
+PostgreSQL. Auch nach einem Neustart kann dies eine zusätzliche Freigabe
+in einer anderen nicht zuordenbaren Sitzung auslösen. Daraus entstehen
+keine gemeinsamen Berechtigungen. Die Frist ersetzt keine Herkunftsprüfung von
 älteren Dokumenten. Ein Inhaltsfilter kann keine Freigabe erteilen.
 
 Einmalfreigaben sind an Kontext, Aktion, Risikostufe und Parameter gebunden.
@@ -307,3 +309,5 @@ keiner. Das ist in dieser Arbeit mehrfach passiert und jedes Mal aufgefallen:
     es *tut*. Der ganze Freigabepfad hing an Kommentaren. Jetzt geprüft: eine
     Freigabe gilt genau einmal, nur für exakt diese Argumente, nie im
     autonomen Lauf — und ein "ja" im Chat gibt niemals R3 frei.
+
+**Interne Codevorschläge.** Nur der angemeldete Personal-Dashboard-Chat kann mit `read_code_proposal` einen gespeicherten Vorschlag per interner ID lesen. Dateitext wird nur auf Anforderung in Abschnitten geladen. Eine Annahme im Dashboard sagt nichts über den Merge aus. Optional prüft `checkGithub` den verknüpften PR per Lesezugriff. Der Abruf erteilt keine Freigabe und schreibt nichts auf GitHub.

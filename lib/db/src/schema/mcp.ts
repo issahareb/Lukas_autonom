@@ -33,8 +33,8 @@ export const mcpServers = pgTable("lukas_mcp_servers", {
    * OAuth state. The SDK expects exactly these building blocks: clientInfo result of the Dynamic
    * Client Registration (client_id/secret) tokens access_token, refresh_tokens, expires_in ...
    * codeVerifier PKCE — must survive the redirect, otherwise the exchange of code for tokens fails
-   * oauthState one-time random value; the callback does not carry a bearer token, therefore DAS is
-   * the proof that the Rueckleitung belonged to a login process that we started ourselves
+   * oauthState binds the callback to the sign-in flow using a single-use random value.
+   * The callback carries no bearer token.
    */
   clientInfo: jsonb("client_info").$type<Record<string, unknown>>(),
   tokens: jsonb("tokens").$type<Record<string, unknown>>(),

@@ -40,7 +40,7 @@ export async function resolveGithubOwner() { return { owner: "fpissaip-source", 
 globalThis.__kopf ??= "commit-kopf";     // Kopf-Commit des Zielbranches
 globalThis.__baeume ??= [];              // erzeugte Baeume (je EIN Aufruf = alle Dateien)
 globalThis.__commits ??= [];             // erzeugte Commits mit ihren Eltern
-globalThis.__branches ??= [];            // angelegte Referenzen — erst DAS ist sichtbar
+globalThis.__branches ??= [];            // created references make changes visible
 globalThis.__prs ??= [];
 globalThis.__fehlerBei ??= null;         // Pfadfragment, bei dem die API scheitern soll
 
@@ -49,7 +49,7 @@ export async function githubRequest(pfad, opts) {
     throw new Error("GitHub sagt nein (nachgestellt)");
   }
 
-  // ── Git-Data-API: der Weg, den das Annehmen jetzt geht ──────────────────
+  // Use the Git Data API when applying a proposal.
   if (pfad.includes("/git/ref/heads/")) {
     return { object: { sha: globalThis.__kopf } };
   }
@@ -66,8 +66,7 @@ export async function githubRequest(pfad, opts) {
   }
   if (pfad.endsWith("/git/refs") && opts?.method === "POST") {
     globalThis.__branches.push(opts.body.ref);
-    // Erst mit der Referenz ist die Aenderung ueberhaupt sichtbar. Genau das
-    // zaehlt dieser Test als "geschrieben".
+    // Count a write when the new reference makes it visible.
     for (const e of globalThis.__baeume[globalThis.__baeume.length - 1].tree) {
       globalThis.__geschrieben.push(e.path);
     }
@@ -78,7 +77,7 @@ export async function githubRequest(pfad, opts) {
     return { html_url: "https://example.test/pr/1" };
   }
 
-  // ── Contents-API: nur noch zum Lesen der Blob-SHA ───────────────────────
+  // Use the Contents API only to read the blob SHA.
   const datei = decodeURIComponent(pfad.split("/contents/")[1]?.split("?")[0] ?? "");
   const sha = globalThis.__repo[datei];
   if (!sha) throw new Error("404");

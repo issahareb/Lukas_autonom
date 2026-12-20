@@ -62,16 +62,14 @@ globalThis.__daten = {
   claims: [
     { id: 1, subject: "nova_prime", predicate: "arbeitet_an", value: "einem eigenen Gedächtnis", confidence: 0.8, evidenceLevel: 2, sourceType: "moltbook", sourceId: null, observedAt: D("2026-08-11"), status: "unverified", episodeId: 4, corroborations: 1 },
     { id: 2, subject: "railway", predicate: "baut_von", value: "main", confidence: 0.95, evidenceLevel: 4, sourceType: "eigene_beobachtung", sourceId: null, observedAt: D("2026-08-02"), status: "verified", episodeId: null, corroborations: 3 },
-    // Zeigt auf eine Episode, die es nicht (mehr) gibt — genau so entsteht im
-    // Betrieb eine Kante ins Leere: Episoden werden aufgeraeumt, die Aussage
-    // bleibt. Und Episode 5 hat keine Zusammenfassung, wird also uebersprungen.
+    // Cleanup may remove an episode while retaining a fact that points to it. Episode 5 has no summary and should be skipped.
     { id: 3, subject: "railway", predicate: "startet_mit", value: "db:push", confidence: 0.9, evidenceLevel: 4, sourceType: "eigene_beobachtung", sourceId: null, observedAt: D("2026-08-03"), status: "verified", episodeId: 999, corroborations: 2 },
   ],
   episodes: [
     { id: 4, kind: "moltbook_session", summary: "Gespräch mit Nova Prime.", details: {}, startedAt: D("2026-08-11T10:00:00Z"), endedAt: D("2026-08-11T10:40:00Z") },
     { id: 5, kind: "chat", summary: "", details: {}, startedAt: D("2026-08-12T09:00:00Z"), endedAt: null },
   ],
-  // Heisst genauso wie der Mitarbeiter unten — zwei Notizen, ein Dateiname.
+  // The employee below has the same name. Two notes share one filename.
   strategies: [
     { id: 1, name: "Erst lesen, dann fragen", rule: "Logs vor Rückfrage.", successScore: 0.8, sampleSize: 12, active: true, updatedAt: D("2026-08-01") },
     { id: 2, name: "Scraper", rule: "Für wiederkehrende Seiten den Scraper nehmen.", successScore: 0.6, sampleSize: 3, active: true, updatedAt: D("2026-08-05") },
@@ -176,7 +174,7 @@ check("Theme PDF lists the direct connections of a included entry as context", p
 check("Thematic PDF contains the relationship list", pdfText.includes("VERBINDUNGEN IM AUSZUG"));
 check("Theme PDF has a PDF file name", pdfExport.dateiname.endsWith(".pdf"));
 
-// ── 1. Ein Graph, der sich zeichnen laesst ────────────────────────────────
+// 1. Renderable graph
 check("There are nodes", g.knoten.length > 10);
 check("There are edges", g.kanten.length > 10);
 check("He himself is in it", after.has("lukas"));

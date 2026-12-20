@@ -220,7 +220,9 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
           ENTERPRISE_BROWSER_TEST: "1"
-        run: node services/enterprise/sso-server.test.mjs
+        run: |
+          node services/enterprise/sso-server.test.mjs
+          node services/enterprise/demo.test.mjs
 
       - name: Mobile dashboard workflows with local API fixtures
         run: node artifacts/lukas-ui/scripts/check-browser-flows.mjs

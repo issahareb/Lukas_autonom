@@ -82,8 +82,7 @@ export const db = {
   delete: () => ({ where: () => Promise.resolve([]) }),
 };
 
-/* Alles, was ein Werkzeug ausloesen koennte, zaehlt mit. Wird davon irgendetwas
-   durch eine eingehende SMS angefasst, faellt der Test. */
+/* Fail if an incoming message invokes any tool. */
 globalThis.__werkzeugAufrufe = [];
 const werkzeug = (name) => (...args) => {
   globalThis.__werkzeugAufrufe.push({ name, args });

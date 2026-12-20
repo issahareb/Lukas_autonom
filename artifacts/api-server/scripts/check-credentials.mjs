@@ -147,7 +147,7 @@ globalThis.__protokoll = [];
   check("no field is called 'secret' or 'value'", !/"(geheim|wert)"/.test(raw));
 }
 
-// ── 4. Ohne Schlüssel wird NICHT gespeichert ──────────────────────────────
+// 4. Do not store credentials without an encryption key.
 /*
  * No backlash on plain text, not even "for now"; that's exactly how clear text passwords are
  * created, which no one will find afterwards.

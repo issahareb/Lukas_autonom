@@ -46,11 +46,11 @@ export const db = {
   } }) }) }),
   insert: () => ({ values: async (v) => {
     if (globalThis.__dbSchreibKaputt) {
-      // Bewusst OHNE code: eine Stoerung ist kein Eindeutigkeitskonflikt.
+      // Omit the error code to simulate an outage.
       throw new Error("Verbindung weg");
     }
     if (globalThis.__zeilen.some((z) => z.art === v.art && z.fingerabdruck === v.fingerabdruck)) {
-      // Genau der Fehler, den Postgres wirft — samt SQLSTATE.
+      // Match the PostgreSQL error and SQLSTATE.
       const e = new Error("duplicate key value violates unique constraint");
       e.code = "23505";
       throw e;
@@ -59,11 +59,7 @@ export const db = {
   } }),
   update: () => ({ set: (w) => ({ where: (b) => {
     /*
-     * GENAU EINMAL auswerten. Ein UPDATE mit einer Bedingung auf dem Feld,
-     * das es selbst setzt (created_at), aendert beim ersten Durchlauf genau
-     * die Zeilen, die beim zweiten nicht mehr passen wuerden. Eine Attrappe,
-     * die zweimal filtert, meldet dann null Treffer — und der Test schlaegt
-     * an, obwohl der Code stimmt. Genau das ist hier passiert.
+     * Evaluate the filter once. Updating created_at changes which rows match, so filtering twice would report zero affected rows.
      */
     const treffer = globalThis.__zeilen.filter(b);
     for (const z of treffer) Object.assign(z, w);

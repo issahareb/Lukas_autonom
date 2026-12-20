@@ -95,7 +95,7 @@ const { waehleOhneDoppel: chooseWithoutDuplicate } = mod;
   check("refilled from the rear", remaining[remaining.length - 1].id === 11);
 }
 
-// ── 2. Ohne Überschneidung ändert sich nichts ───────────────────────────
+// 2. Disjoint results remain unchanged.
 {
   const remaining = chooseWithoutDuplicate(allHits.slice(0, 8), 8, new Set([99]));
   check("Without doubles, the same eight remain.", remaining.length === 8 && remaining[0].id === 1);

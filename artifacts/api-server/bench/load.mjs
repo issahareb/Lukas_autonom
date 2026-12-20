@@ -1,45 +1,40 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/*
- * Load modules from real source code — dummies only where it costs money or needs a network. Same
- * way as in the check-*.mjs: esbuild buendelt the TypeScript file, only what is outside is
- * exchanged. The point is that this is NOT a replica, but the code that runs in operation, and a
- * benchmark against a dummy measures the dummy.
- */
+// Bundle real modules with local substitutes for network and paid services.
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const verzeichnisse = [];
-const WURZEL = new URL("..", import.meta.url).pathname;
+const directories = [];
+const root = new URL("..", import.meta.url).pathname;
 
-export async function ladeModul(eintritt, { attrappen = {}, alias = {}, ersetze = [] } = {}) {
-  const dir = mkdtempSync(join(WURZEL, ".bench-"));
-  verzeichnisse.push(dir);
-  const out = join(dir, "modul.mjs");
+export async function loadModule(entry, { fixtures = {}, alias = {}, replacements = [] } = {}) {
+  const dir = mkdtempSync(join(root, ".bench-"));
+  directories.push(dir);
+  const out = join(dir, "module.mjs");
 
-  const pfade = {};
-  for (const [name, quelltext] of Object.entries(attrappen)) {
-    const datei = join(dir, `${name.replace(/[^a-z0-9]/gi, "_")}.mjs`);
-    writeFileSync(datei, quelltext);
-    pfade[name] = datei;
+  const paths = {};
+  for (const [name, source] of Object.entries(fixtures)) {
+    const file = join(dir, `${name.replace(/[^a-z0-9]/gi, "_")}.mjs`);
+    writeFileSync(file, source);
+    paths[name] = file;
   }
 
   await build({
-    entryPoints: [join(WURZEL, eintritt)],
+    entryPoints: [join(root, entry)],
     bundle: true,
     format: "esm",
     platform: "node",
     outfile: out,
-    alias: Object.fromEntries(Object.entries(alias).map(([k, v]) => [k, pfade[v] ?? v])),
+    alias: Object.fromEntries(Object.entries(alias).map(([k, v]) => [k, paths[v] ?? v])),
     external: ["pg", "pino", "ssh2", "imapflow", "mailparser", "nodemailer", "openai", "undici"],
-    plugins: ersetze.length
+    plugins: replacements.length
       ? [
           {
-            name: "attrappen",
+            name: "fixtures",
             setup(b) {
-              for (const { muster, durch } of ersetze) {
-                b.onResolve({ filter: new RegExp(muster) }, () => ({ path: pfade[durch] }));
+              for (const { pattern, replacement } of replacements) {
+                b.onResolve({ filter: new RegExp(pattern) }, () => ({ path: paths[replacement] }));
               }
             },
           },
@@ -52,9 +47,9 @@ export async function ladeModul(eintritt, { attrappen = {}, alias = {}, ersetze 
   return import(`file://${out}`);
 }
 
-export function aufraeumen() {
-  for (const d of verzeichnisse) rmSync(d, { recursive: true, force: true });
-  verzeichnisse.length = 0;
+export function cleanUp() {
+  for (const d of directories) rmSync(d, { recursive: true, force: true });
+  directories.length = 0;
 }
 
 /*

@@ -8,7 +8,7 @@
  */
 import { writeFileSync, appendFileSync, existsSync, readFileSync, mkdirSync } from "node:fs";
 import { execSync } from "node:child_process";
-import { aufraeumen } from "./load.mjs";
+import { cleanUp } from "./load.mjs";
 import { bewerte, GEWICHTE } from "./assessment.mjs";
 
 const VERSION = "1.0.0";
@@ -152,7 +152,7 @@ async function main() {
     JSON.stringify({ commit: bericht.commit, zeitpunkt: bericht.zeitpunkt, version: VERSION, modus, score: bericht.score, unsicher, kategorien: Object.fromEntries(Object.entries(bericht.kategorien).filter(([, k]) => !k.nichtGemessen).map(([n, k]) => [n, k.kennzahlen])) }) + "\n",
   );
 
-  aufraeumen();
+  cleanUp();
   console.log(z.join("\n"));
   process.exitCode = unsicher > 0 || Object.values(kategorien).some(k => (k.FAIL ?? 0) > 0) ? 1 : 0;
 }

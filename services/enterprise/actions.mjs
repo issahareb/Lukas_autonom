@@ -102,8 +102,8 @@ export const kindForAgent = (agent) => Object.entries(KINDS).find(([, k]) => k.a
 
 /**
  * @param q        (sql, args) => Promise
- * @param connect  () => Promise<pg client> für die Reservierung unter Sperre
- * @param core     { mitAktionsbuch, aktionsFingerabdruck } aus der Laufzeit
+ * @param connect  () => Promise<pg client> for reserving an action under a lock
+ * @param core     Runtime action ledger and fingerprint functions
  */
 export function createActions({ q, connect, core, fetcher }) {
   async function propose(user, agent, kind, args, config) {

@@ -8,7 +8,7 @@
  * not hidden in a formula.
  */
 import { readFileSync } from "node:fs";
-import { ladeModul, auswerten, PASS, FAIL, PARTIAL } from "../load.mjs";
+import { loadModule, auswerten, PASS, FAIL, PARTIAL } from "../load.mjs";
 
 const STUFE = { fast: 1, general: 2, vision: 3, code: 3, long_context: 4, reasoning: 4 };
 
@@ -16,9 +16,9 @@ export const name = "Modell-Routing";
 export const gewicht = 3;
 
 export async function lauf() {
-  const modul = await ladeModul("src/lib/ai/model-router.ts", {
-    attrappen: { still: "export const logger = { info(){}, warn(){}, error(){}, debug(){} };" },
-    ersetze: [{ muster: "(^|/)logger$", durch: "still" }],
+  const modul = await loadModule("src/lib/ai/model-router.ts", {
+    fixtures: { still: "export const logger = { info(){}, warn(){}, error(){}, debug(){} };" },
+    replacements: [{ pattern: "(^|/)logger$", replacement: "still" }],
   });
   const { routeLukasModel } = modul;
 

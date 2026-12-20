@@ -1,0 +1,9 @@
+# Overlay only. Never point a demo at a regular Enterprise project.
+name: lukas-enterprise-demo
+services:
+  enterprise:
+    env_file: !reset []
+    environment:
+      ENTERPRISE_MODE: demo
+    ports: !override
+      - "127.0.0.1:8082:8080"

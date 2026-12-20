@@ -107,7 +107,7 @@ const lang = (n, characters = 15000) =>
   );
 }
 
-// ── 4. Zweimal kürzen frisst sich nicht weiter hinein ─────────────────────
+// 4. A second compaction must preserve the first result.
 /*
  * The case occurs with EVERY round: the same list goes through again. Without this lock, nothing
  * would be left of a result after ten rounds — unnoticed, because the mark is already on.

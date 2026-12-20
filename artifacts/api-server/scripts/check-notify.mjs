@@ -27,7 +27,7 @@ globalThis.__id ??= 0;
 
 export const meldungen = { betreff: "betreff", status: "status", id: "id", gelesen: "gelesen", erledigtAt: "erledigtAt", createdAt: "createdAt" };
 
-// Bedingungen werden als Funktion ueber eine Zeile abgebildet.
+// Represent each condition as a row predicate.
 export const eq = (feld, wert) => (z) => z[feld] === wert;
 export const and = (...fns) => (z) => fns.every((f) => f(z));
 export const desc = () => ({});

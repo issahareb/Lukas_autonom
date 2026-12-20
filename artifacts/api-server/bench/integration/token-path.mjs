@@ -113,8 +113,7 @@ export const openai = new OpenAI({
 export const verbucheTag = async () => {};
 export const fitLukasContext = (m) => m;
 export const passeKontextAn = (m) => ({ messages: m, weggelassen: 0 });
-// Vereinfachte Fassung: Marke raus, Text vollständig. Die Verschiebung hinter
-// den Verlauf prüft scripts/check-efficiency.mjs (Abschnitt 2b) am echten Code.
+// Remove the marker and preserve the text. Section 2b of check-efficiency.mjs checks its position in real history.
 export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "system" && typeof x.content === "string" && x.content.includes(t) ? { ...x, content: x.content.split(t).join("\\n") } : x);
 `,
   );
@@ -244,7 +243,7 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
     `rein: ${zeile?.rein}`,
   );
 
-  // ── 3. Die Quote kann nie über 100 % liegen ─────────────────────────────
+  // 3. The ratio cannot exceed 100%.
   /*
    * Exactly the number that was shown in the dashboard 104 %.The denominator is the WHOLE input:
    * freshly paid + read + written.

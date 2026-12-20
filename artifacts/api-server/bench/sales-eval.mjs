@@ -84,7 +84,7 @@ export function harteVerstoesse(antwort) {
   return v;
 }
 
-async function ladeVertrieb() {
+async function loadSales() {
   const dir = await mkdtemp(join(process.cwd(), ".vertrieb-eval-"));
   try {
     const out = join(dir, "vertrieb.mjs");
@@ -151,7 +151,7 @@ async function live(v) {
   return { faelle, modell, richter };
 }
 
-const v = await ladeVertrieb();
+const v = await loadSales();
 const lauf = LIVE ? await live(v) : { faelle: await offline(v) };
 const zaehle = (e) => lauf.faelle.filter((f) => f.ergebnis === e).length;
 const bericht = {
