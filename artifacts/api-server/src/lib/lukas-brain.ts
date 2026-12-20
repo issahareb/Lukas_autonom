@@ -16,7 +16,7 @@ import { randomInt } from "node:crypto";
 import type OpenAI from "openai";
 import { allLukasTools, executeLukasTool } from "./lukas-tools";
 import { nimmBilder as takeImages, entwerteAlteBilder as invalidateOldImages } from "./image-storage";
-import { BILD_HINWEIS as IMAGE_HINT, werkzeugbildNachricht as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
+import { BILD_HINWEIS as IMAGE_HINT, toolImageWithSources as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
 import { merkeErfahrung as recordExperience } from "./learning";
 import { buildSystemPrompt } from "./system-prompt";
 import { ensureResultReader } from "./result-reader";
@@ -382,7 +382,7 @@ export async function runLukasTurn(opts: {
     if (newImages.length) invalidateOldImages(convo);
     for (const image of newImages) {
       hasAttachments = true;
-      convo.push(toolImageMessage(image));
+      convo.push(toolImageMessage(image,result.toolCalls.map(call=>call.name)));
     }
 
     convo.push(...new Map(hints.map(h => [h.content, h])).values());

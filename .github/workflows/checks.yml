@@ -148,6 +148,7 @@ jobs:
           node --input-type=module -e 'await import("@workspace/lukas-core/agent/review-verdict")'
           node --import tsx artifacts/api-server/bench/regression/verdicts.mjs
           node --import tsx artifacts/api-server/bench/regression/read-only-correction.mjs
+          node --input-type=module -e 'await import("@workspace/lukas-core/model/compact")'
           node --import tsx artifacts/api-server/bench/regression/context-evidence.mjs
           node artifacts/api-server/scripts/check-goal-planner.mjs
           node artifacts/api-server/scripts/check-memory-robustness.mjs

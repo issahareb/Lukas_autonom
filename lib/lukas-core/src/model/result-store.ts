@@ -6,6 +6,7 @@ import { modelResultStoreMessages as localizedCopy } from "../locales/de.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac, randomBytes } from "node:crypto";
 import type OpenAI from "openai";
+import { deniedToolImage } from "./media.ts";
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
 const TTL_MS = 30 * 60_000;
@@ -16,7 +17,7 @@ type Store = {
   active: boolean;
   denied: Set<string>;
   revoked: Set<string>;
-  entries: Map<string, { text: string; bis: number }>;
+  entries: Map<string, { text: string; bis: number; sources: Set<string> }>;
 };
 const resultScope = new AsyncLocalStorage<Store>();
 
@@ -57,6 +58,11 @@ export function revokeToolResults(names: ReadonlySet<string>, messages: Message[
   const scope = resultScope.getStore();
   if (!scope?.active || !names.size) return;
   for (const name of names) scope.denied.add(name);
+  for (const [ref,entry] of scope.entries) {
+    if (![...entry.sources].some(name=>scope.denied.has(name))) continue;
+    scope.entries.delete(ref);
+    scope.revoked.add(ref);
+  }
   restrictedView(messages);
 }
 
@@ -71,6 +77,7 @@ export function restrictedView(messages: Message[]): Message[] {
     }
   }
   const view = messages.map((m): Message => {
+    if (deniedToolImage(m,scope.denied)) return {role:"user",content:"[Tool image access revoked.]"};
     if (m.role !== "tool" || !blocked.has(m.tool_call_id)) return m;
     if (typeof m.content === "string") {
       const ref = handle(scope,m.content);
@@ -82,14 +89,16 @@ export function restrictedView(messages: Message[]): Message[] {
   return view;
 }
 
-export function storeResult(text: string, nowValue = Date.now()): string | undefined {
+export function storeResult(text: string, nowValue = Date.now(), source?: string): string | undefined {
   const scope = resultScope.getStore();
   if (!scope?.active) return undefined;
   const storage = scope.entries;
   const ref = handle(scope, text);
-  if (scope.revoked.has(ref) || scope.denied.has("lies_ergebnis")) return undefined;
+  if (scope.revoked.has(ref) || scope.denied.has("lies_ergebnis") || (source && scope.denied.has(source))) return undefined;
+  const sources = storage.get(ref)?.sources ?? new Set<string>();
+  if (source) sources.add(source);
   storage.delete(ref);
-  storage.set(ref, { text, bis: nowValue + TTL_MS });
+  storage.set(ref, { text, bis: nowValue + TTL_MS, sources });
   while (storage.size > resultCapacity) storage.delete(storage.keys().next().value as string);
   return ref;
 }

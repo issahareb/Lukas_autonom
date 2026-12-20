@@ -22,7 +22,7 @@ import { eq, desc, asc, and, isNull } from "drizzle-orm";
 import { allLukasTools, executeLukasTool } from "../lib/lukas-tools";
 import { ownerCallGrantFromMessage } from "../lib/owner-call-grant";
 import { nimmBilder as takeImages, entwerteAlteBilder as invalidateOldImages } from "../lib/image-storage";
-import { BILD_HINWEIS as IMAGE_HINT, werkzeugbildNachricht as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
+import { BILD_HINWEIS as IMAGE_HINT, toolImageWithSources as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
 import { merkeErfahrung as recordExperience, merkeBewertung as recordRating } from "../lib/learning";
 import { abnahmeAusChatBewertung as reviewOffChatRating } from "../lib/usage-case-study";
 import { fuehleWerkzeug as feelTool } from "../lib/emotion-engine";
@@ -717,7 +717,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       if (newImages.length) invalidateOldImages(convo);
       for (const image of newImages) {
         imagesSeen = true;
-        convo.push(toolImageMessage(image));
+        convo.push(toolImageMessage(image,result.toolCalls.map(call=>call.name)));
       }
 
       convo.push(...new Map(hints.map(h => [h.content, h])).values());

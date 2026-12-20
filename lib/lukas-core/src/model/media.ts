@@ -3,7 +3,7 @@
 import { modelMediaMessages as localizedCopy } from "../locales/de.ts";
 
 import type OpenAI from "openai";
-import { BILD_MARKE as IMAGE_MARKER } from "./image-marker";
+import { BILD_MARKE as IMAGE_MARKER } from "./image-marker.ts";
 import type { ModelRoute } from "./model-router";
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -12,11 +12,23 @@ type Route = Pick<ModelRoute, "model" | "provider">;
 // An image supplied by a user must never be silently discarded. A label in
 // arbitrary message text isn't proof of origin. Only the tool loop may mark
 // the actual in-memory image part, and serialization removes the provenance.
-const generated = new WeakSet<object>();
+const generated = new WeakMap<object, readonly string[]>();
+
+export function deniedToolImage(message: Message, denied: ReadonlySet<string>) {
+  if (!Array.isArray(message.content)) return false;
+  return message.content.some(part=>{
+    const sources = generated.get(part);
+    return !!sources && (sources.length===0 || sources.some(source=>denied.has(source)));
+  });
+}
 
 function toolImageMessage(image: { quelle: string; datenUrl: string }): Message {
+  return toolImageWithSources(image,[]);
+}
+
+export function toolImageWithSources(image: { quelle: string; datenUrl: string }, sources: readonly string[]): Message {
   const part = { type: "image_url" as const, image_url: { url: image.datenUrl } };
-  generated.add(part);
+  generated.set(part,[...sources]);
   return {
     role: "user",
     content: [

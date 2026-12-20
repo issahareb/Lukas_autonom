@@ -63,11 +63,11 @@ function foldRepeatedLines(text: string): string {
 }
 
 // Offsets are UTF-16 indices, matching lies_ergebnis. Never split a surrogate pair.
-function shorten(text: string, retrievable: boolean): string {
+function shorten(text: string, retrievable: boolean, source?: string): string {
   if (text.length <= head + tail + 64) return text;
   const start = head - Number(head > 0 && /[\uD800-\uDBFF]/.test(text[head - 1]));
   const end = text.length - tail + Number(tail > 0 && /[\uDC00-\uDFFF]/.test(text[text.length - tail]));
-  const ref = retrievable ? createFrom(text) : undefined;
+  const ref = retrievable ? createFrom(text, undefined, source) : undefined;
   if (compactProfile && !ref) return text;
   const notice = ref
     ? 'lies_ergebnis({ref:"' + ref + '", offset:' + start + '})'
@@ -123,8 +123,12 @@ export function compactToolResults(
     }
   }
   const seen = new Map<string, number>();
+  const sources = new Map<string,string>();
   let changed = false;
   const view = messages.map((message, index) => {
+    if (message.role === "assistant") for (const call of message.tool_calls ?? []) {
+      if (call.type === "function") sources.set(call.id,call.function.name);
+    }
     if (message.role === "user") seen.clear();
     if (message.role !== "tool" || retained.has(index) || typeof message.content !== "string") return message;
     const original = message.content;
@@ -138,7 +142,7 @@ export function compactToolResults(
     const folded = foldedByText.get(original) ?? foldRepeatedLines(original);
     // Never use offsets from the folded view to page through the full result.
     const content = folded.length > Math.max(min, head + tail + 64)
-      ? shorten(original, addressable.has(original)) : folded;
+      ? shorten(original, addressable.has(original), sources.get(message.tool_call_id)) : folded;
     if (content === original) return message;
     changed = true;
     return { ...message, content };
