@@ -92,7 +92,7 @@ from the absence of a seat cap.
 | Module | Entry point | What to check |
 |---|---|---|
 | [Policy](../../artifacts/api-server/src/lib/policy.ts) | `checkPolicy` | Permissions, risk tier and approvals for each action |
-| [Success claims](../../artifacts/api-server/src/lib/erfolgsbeleg.ts) | `unbelegteErfolge` | Recognized claims against tool outcomes in the same turn |
+| [Success claims](../../artifacts/api-server/src/lib/action-receipts.ts) | `unsupportedClaims` | Recognized claims against tool outcomes in the same turn |
 | [Autonomy](../../artifacts/api-server/src/lib/autonomy.ts) | `runAutonomyCycle` | Start conditions, progress and optional review |
 | [Knowledge view](../../artifacts/api-server/src/lib/gehirn.ts) | `baueGehirn`, `gehirnVault` | Graph rendering and export. Retrieval lives in [memory-retrieval.ts](../../artifacts/api-server/src/lib/memory-retrieval.ts). |
 | [Skills](../../artifacts/api-server/src/lib/skill-lernen.ts) | `skillImportieren`, `skillPflege` | Import, evidence and lifecycle |
@@ -100,6 +100,13 @@ from the absence of a seat cap.
 | [Review](../../artifacts/api-server/src/lib/supervision.ts) | `pickReviewer`, `checkDraft` | Reviewer separation, evidence and metering. [Prechecks](../../artifacts/api-server/src/lib/autonomy-review.ts) record a rejection in the episode without adding a model sample. |
 | [Fact checks](../../artifacts/api-server/src/lib/faktenpruefung.ts) | `pruefeSatz` | Supported numbers and source text. Broader claims need primary evidence. |
 | [Daily usage](../../artifacts/api-server/src/lib/tagesbudget.ts) | `budgetTor` | UTC counts and the operator exception |
+
+## Scope of the Personal safeguards
+
+- [Action receipts](../../artifacts/api-server/src/lib/action-receipts.ts) check common English and German wording for emails, SMS, calls and scheduled callbacks. A named recipient alone cannot identify a mailbox. The check compares explicit email addresses and SMS numbers where it recognizes them. A successful call start gives no evidence that someone answered. Wording, identity, message content and quantities are not comprehensively verified.
+- [Approvals](../../artifacts/api-server/src/lib/policy.ts) bind individual consent to the full plan. The dashboard can show the full preview up to 64 KiB. A grant for an entire task still has broader scope. Inspect approvals when upgrading and request individual consent again.
+- [Recovery](../../artifacts/api-server/src/lib/run-recovery.ts) records steps after execution. If storage fails, the autonomous turn stops before another write. A previous external effect can survive. Inspect the destination before retrying. This leaves an interval between the external action and its checkpoint.
+- [Memory](../../artifacts/api-server/src/lib/memory-writer.ts) requires distinct nonempty source IDs before raising an unverified claim to level three. The schema retains only the original ID, so additional repetitions receive no further boost. Historic rows are unchanged. IDs alone cannot prove independent authorship or establish truth.
 
 ## How to interpret the checks
 

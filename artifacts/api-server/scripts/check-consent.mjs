@@ -276,6 +276,22 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
   pruefe("eine Suche braucht keine Freigabe", (await checkPolicy("query_memory", { q: "x" })).allow, true);
   pruefe("und legt auch keine Anfrage an", globalThis.__zeilen.length, 0);
 
+  // Check the actual dashboard record, including data beyond the old cutoffs.
+  globalThis.__zeilen = [];
+  const longBody = "x".repeat(4200) + "\nEND OF MESSAGE";
+  await checkPolicy("email_send", { ...mail, body: longBody }, 1);
+  pruefe("mail body is complete", globalThis.__zeilen[0].argumentsPreview.endsWith(longBody), true);
+  const changed = await checkPolicy("email_send", { ...mail, body: longBody + "!" }, 1, "Ja, schick ab");
+  pruefe("changed suffix is not approved", changed.allow, false);
+  globalThis.__zeilen = [];
+  const longPlan = { text: "x".repeat(2200) + "END OF COMMAND" };
+  await checkPolicy("send_sms", longPlan, 1);
+  pruefe("full SMS is visible", JSON.parse(globalThis.__zeilen[0].argumentsPreview).text, longPlan.text);
+  globalThis.__zeilen = [];
+  const huge = await checkPolicy("email_send", { ...mail, body: "€".repeat(24000) }, 1);
+  pruefe("oversize request is denied", huge.allow, false);
+  pruefe("no truncated request is stored", globalThis.__zeilen.length, 0);
+
   // R2 ohne alles: es entsteht eine offene Anfrage, ausgeführt wird nichts.
   globalThis.__zeilen = [];
   pruefe(

@@ -3,7 +3,7 @@
 import { runTeamBatch as runToolBatch } from "../lib/team-batch";
 import { abschlussNachrichten, gestoppteAntwort, ohneScheinaufrufe } from "../lib/abschluss-verlauf";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "../lib/tool-batch";
-import { unbelegteErfolge, pruefeEndantwort, korrekturHinweis, waehleEndantwort, type WerkzeugAusgang } from "../lib/erfolgsbeleg";
+import { unsupportedClaims, checkFinalAnswer, correctionHint, selectFinalAnswer, type ToolOutcome } from "../lib/action-receipts";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { istMisserfolg } from "../lib/werkzeug-ergebnis";
 import { eskalierteRoute } from "../../../../lib/lukas-core/src/modell/eskalation";
@@ -406,8 +406,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
 
     const internalDraftPieces: string[] = [];
     // Was die Werkzeuge in diesem Zug wirklich geliefert haben — der Beleg
-    // fuer jede "ist raus"-Meldung (lib/erfolgsbeleg.ts).
-    const ausgaenge: WerkzeugAusgang[] = [];
+    // fuer jede "ist raus"-Meldung (lib/action-receipts.ts).
+    const ausgaenge: ToolOutcome[] = [];
     let letzteRunde = "";
     let belegGeprueft = false;
     let weiterHinweise = 0;
@@ -530,7 +530,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
 
       schleife.verbucht(result.usage);
       if (result.toolCalls.length === 0) {
-        const unbelegt = belegGeprueft ? [] : unbelegteErfolge(result.content, ausgaenge);
+        const unbelegt = belegGeprueft ? [] : unsupportedClaims(result.content, ausgaenge);
         unterbrochen = gestoppteAntwort(result);
         if (unterbrochen) {
           workProgressStatus("interrupted");
@@ -544,7 +544,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
           logger.warn({ conversationId: convId, unbelegt, usedTools }, "Erfolgsmeldung ohne Werkzeugbeleg — Korrekturrunde");
           recordDebugEvent("erfolgsbeleg", `Unbelegt: ${unbelegt.join(", ")}`);
           convo.push({ role: "assistant", content: result.content });
-          convo.push({ role: "system", content: korrekturHinweis(unbelegt) });
+          convo.push({ role: "system", content: correctionHint(unbelegt) });
           continue;
         }
         // Klingt nach "noch nicht fertig, als Naechstes …": im selben Zug weiter (lib/weiterarbeiten.ts).
@@ -716,7 +716,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       }
     }
 
-    const draft = nochAmArbeiten ? internalDraftPieces.join("").trim() : waehleEndantwort(internalDraftPieces, letzteRunde);
+    const draft = nochAmArbeiten ? internalDraftPieces.join("").trim() : selectFinalAnswer(internalDraftPieces, letzteRunde);
 
     /*
      * Gestoppt: kein weiterer Modellaufruf (renderLukasVoice waere genau das).
@@ -798,7 +798,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
      * ungeschliffen. Dass ein Formulierungsschritt eine fertige Antwort
      * verschlucken kann, war der Konstruktionsfehler dahinter.
      */
-    let fullResponse = unterbrochen ? pruefeEndantwort(unterbrochen, ausgaenge) : "";
+    let fullResponse = unterbrochen ? checkFinalAnswer(unterbrochen, ausgaenge) : "";
     if (abschluss) {
       try {
         const polished = schleife.remainingMs() < 15000 ? abschluss : await withChatCancellation(convId, signal => renderLukasVoice({
@@ -814,7 +814,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         recordDebugEvent("chat", err);
       }
       if (!fullResponse.trim()) fullResponse = abschluss;
-      fullResponse = pruefeEndantwort(fullResponse, ausgaenge, abschluss);
+      fullResponse = checkFinalAnswer(fullResponse, ausgaenge, abschluss);
     }
 
     /*

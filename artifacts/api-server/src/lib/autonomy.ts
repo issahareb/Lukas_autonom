@@ -15,7 +15,7 @@ import { anlass, laufNotiert } from "./autonomie-anlass";
 import { mitSperre } from "./lauf-sperre";
 import { budgetTor } from "./tagesbudget";
 import { kennzahlenHinweis, meldeAuffaelligkeiten } from "./kennzahlen";
-import { abgerisseneLaeufeAbschliessen, unterbrechungsHinweis, notiereSchritt, wartezeitBisAbrissPruefbar } from "./lauf-wiederaufnahme";
+import { closeInterruptedRuns, recoveryNotice, recordCheckpoint, delayUntilRecoveryCheck } from "./run-recovery";
 import { zielBilanzen, bilanzZeile } from "./ziel-bilanz";
 import { herzschlag, beiTaktAenderung, meldeHerzschlagQuelle } from "./betrieb";
 
@@ -252,11 +252,11 @@ export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = fals
    *
    * Das hier laeuft bereits unter mitSperre("autonomie") — solange irgendwo
    * ein Lauf arbeitet, kommt es gar nicht dran. Zusammen mit der
-   * Altersgrenze in lauf-wiederaufnahme.ts sind das zwei Riegel gegen den
+   * Altersgrenze in run-recovery.ts sind das zwei Riegel gegen den
    * Fall, dass ein noch laufender Zug faelschlich abgeschlossen wird.
    */
-  const abgebrochen = await abgerisseneLaeufeAbschliessen();
-  const unterbrechung = unterbrechungsHinweis(abgebrochen);
+  const abgebrochen = await closeInterruptedRuns();
+  const unterbrechung = recoveryNotice(abgebrochen);
   if (nurBeiUnterbrechung && !unterbrechung) {
     logger.info("Autonomie: Nachprüfung ohne abgerissenen Lauf — nichts zu tun");
     return;
@@ -305,7 +305,7 @@ export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = fals
        */
       onToolStep: async ({tool,ok,result})=>{
         if (review) addReviewStep(evidence, { tool, ok });
-        await notiereSchritt(episode.id,++schritt,tool,ok,result);
+        await recordCheckpoint(episode.id,++schritt,tool,ok,result);
       },
       userText: auftrag,
       // Ziele und Tagebuch stehen oben im Auftrag — nicht noch einmal.
@@ -425,7 +425,7 @@ export function startAutonomy(): void {
     // Vor dem ersten eigenen Lauf: ist ein Lauf des alten Prozesses noch zu
     // jung, um als abgerissen zu gelten, genau dann nachpruefen, wenn er es
     // ist — statt erst im naechsten regulaeren Takt (Stunden spaeter).
-    void wartezeitBisAbrissPruefbar().then((ms) => {
+    void delayUntilRecoveryCheck().then((ms) => {
       if (ms === null) return;
       nachpruefTimer = setTimeout(() => {
         nachpruefTimer = null;

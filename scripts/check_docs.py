@@ -136,7 +136,12 @@ def check_table(pair, name, headers, expected):
             require(label == names[language], f"{hint}: expected {names[language]}, got {label}")
             for cell, score in zip(values, scores, strict=True):
                 value = cell[2:-2] if cell.startswith("**") and cell.endswith("**") else cell
-                require(NUMBER.fullmatch(value) and numbers(value, german=bool(language)) == [score],
+                if name == "claw":
+                    expected_cell = score.replace(".", ",").replace("%", " %") if language else score
+                    valid = value == expected_cell
+                else:
+                    valid = NUMBER.fullmatch(value) and numbers(value, german=bool(language)) == [score]
+                require(valid,
                         f"{hint}: {label} expected {score}, got {cell}")
 
 
@@ -146,17 +151,17 @@ def check_figures(text, german):
     fixed = rows(CLAW / "results.csv")
     solved = [sum(row[key] == "1" for row in fixed)
               for key in ("initial", "reviewed", "technical")]
-    labels = [("Original grader", "Ursprüngliche Bewertung"),
-              ("Patch recheck", "Unveränderte Patches nachgeprüft"),
-              ("With extra cases", "Ergänzende Auswertung")]
-    check_table(pair, "claw",
-                ("Scoring of the same run|Solved|Rate", "Auswertung desselben Laufs|Gelöst|Quote"),
-                [(label, f"{n}/{len(fixed)}", f"{n / len(fixed):.1%}")
-                 for label, n in zip(labels, solved, strict=True)])
-    # The earlier run has no task records. Guard the two published summaries only.
-    check_table(pair, "adaptive", ("Stage|Solved|Rate", "Stand|Gelöst|Quote"), [
-        (("First pass", "Erster Durchgang"), "278/350", "79.4%"),
-        (("After 16 credit-related retries", "Nach 16 neuen Versuchen"), "289/350", "82.6%"),
+    initial, reviewed, supplementary = solved
+    require(reviewed - initial == 7 and supplementary - reviewed == 5,
+            "Check rechecks and supplementary records separately")
+
+    def result(n):
+        return f"{n}/{len(fixed)} ({n / len(fixed):.1%})"
+
+    # One row per agent run. Only the earlier run involved agent retries.
+    check_table(pair, "claw", ("Run|First grading|Final count", "Lauf|Erstwert|Endstand"), [
+        (("`xhigh`", "`xhigh`"), result(initial), result(reviewed)),
+        (("Adaptive", "Adaptiv"), "278/350 (79.4%)", "289/350 (82.6%)"),
     ])
     prices = {"uncached_input": "0.30", "cached_input": "0.006", "output": "1.20"}
     formula = sum(Decimal(rate) * sum(int(row[key]) for row in fixed)

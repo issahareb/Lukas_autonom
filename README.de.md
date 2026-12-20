@@ -85,7 +85,7 @@ LUKAS_DOMAIN=app.example.org \
 ## Was er kann
 
 - **Aufträge weiterverfolgen.** Plane Ziele, greife auf frühere Entscheidungen in
-  PostgreSQL zurück und setze unterbrochene Arbeit ab einem Kontrollpunkt fort.
+  PostgreSQL zurück und nutze gespeicherte Schritte zur Orientierung nach einem Abbruch.
   Bei einer externen Aktion mit unklarem Ausgang kann vor dem nächsten Versuch eine Entscheidung nötig sein.
   Die [Zielbilanz](artifacts/api-server/src/lib/ziel-bilanz.ts) stellt dem gemessenen Aufwand den von L.U.K.A.S. geschätzten Nutzen gegenüber.
 - **Werkzeuge einsetzen.** L.U.K.A.S. liest Dokumente, recherchiert im Web,
@@ -110,8 +110,9 @@ LUKAS_DOMAIN=app.example.org \
   [Telefonie](docs/TELNYX.md) an. Die [Zahlenprüfung](artifacts/api-server/src/lib/faktenpruefung.ts)
   kann unbelegte Preise, Prozentsätze oder Fristen im Website-Chat ersetzen.
   Am Telefon markiert sie bereits gesprochene Aussagen zur Nachprüfung.
-- **Ausgeführte Aktionen prüfen.** Vor der Meldung, dass eine E-Mail verschickt wurde,
-  [prüft L.U.K.A.S. das Werkzeugergebnis](artifacts/api-server/src/lib/erfolgsbeleg.ts).
+- **Ausgeführte Aktionen prüfen.** Bei typischen deutschen und englischen
+  Versandmeldungen [prüft L.U.K.A.S. die Werkzeugbelege](artifacts/api-server/src/lib/action-receipts.ts).
+  Die Annahme durch den Mailserver lässt die Zustellung offen.
   Ein [Tagesbericht](artifacts/api-server/src/lib/tagesbericht.ts) fasst Aktionen, Freigaben und Verbrauch zusammen.
   Bei [wiederkehrenden Fehlern](artifacts/api-server/src/lib/selbstheilung.ts) kann L.U.K.A.S. Korrekturen zur Prüfung vorschlagen.
 
@@ -127,49 +128,31 @@ LUKAS_DOMAIN=app.example.org \
 ## Wie hier geprüft wird
 
 **Die Messungen stammen vom Projekt. Eine unabhängige Wiederholung steht aus.**
-Mit Python 3.11 oder neuer kannst du im Projektordner beide READMEs prüfen und
-die veröffentlichten Tabellen nachrechnen. Das geht offline, ohne API-Schlüssel,
-Docker oder Modellaufrufe.
-
-```sh
-python3 scripts/check_docs.py
-```
-
-[Aussagekraft der Prüfung](docs/benchmarks/README.md) · [Anfrage zur unabhängigen Auswertung](https://github.com/TokenRhythm/claw-swe-bench/issues/5)
 
 ### Claw-SWE-Bench
 
-**Ein Lauf mit festem `xhigh`** und DeepSeek V4.1 Flash über OpenRouter
-am 19. Dezember 2026. Alle drei Zeilen beschreiben dieselben 350 Versuche.
-Maßgeblich ist die ursprüngliche Bewertung. Drei fehlende Patches zählen dort
-als ungelöst.
+**Der letzte Lauf hatte genau einen Lösungsversuch je Aufgabe.**
+Beide Läufe nutzten DeepSeek V4.1 Flash.
 
 <!-- results:claw -->
-| Auswertung desselben Laufs | Gelöst | Quote |
+| Lauf | Erstwert | Endstand |
 |---|---:|---:|
-| Ursprüngliche Bewertung | **270/350** | **77,1 %** |
-| Unveränderte Patches nachgeprüft | 277/350 | 79,1 % |
-| Ergänzende Auswertung | 282/350 | 80,6 % |
+| `xhigh` | 270/350 (77,1 %) | **277/350 (79,1 %)** |
+| Adaptiv | 278/350 (79,4 %) | 289/350 (82,6 %) |
 
-Korrigierte Testbedingungen ergaben 7 weitere Treffer. Die ergänzende Zeile
-berücksichtigt zusätzlich 2 Auslesefehler und 3 wiederhergestellte Patches.
-Die [350 Einzelwerte](docs/benchmarks/claw-swe-xhigh-2026-12-19/results.csv)
-sind öffentlich. Patches, Dialoge und Testprotokolle sind privat. Damit lassen
-sich die Summen nachrechnen. Für eine eigenständige Bewertung der Patches fehlen Unterlagen.
+**19. Dezember 2026 · Festes `xhigh`.**
+Wegen technischer Fehler gab es 20 Nachprüfungen für 16 Aufgaben. Unter
+korrigierten Testbedingungen bestanden 7 weitere unveränderte Patches,
+**ohne weitere Modellaufrufe**. Die [350 Einzelwerte](docs/benchmarks/claw-swe-xhigh-2026-12-19/results.csv)
+lassen sich nachzählen. Patches, Dialoge und Protokolle bleiben privat.
 
 OpenRouter meldete **16,07 USD**. Die gemeinsame Tokenformel ergibt **24,37 USD**
 für denselben Lauf. Beide Beträge schließen die Infrastruktur aus.
-[Verfahren, Änderungen und Kosten](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md)
+[Prüfprotokoll der 7 Treffer und 5 hier ausgeschlossenen Sonderfälle](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md)
 
-**Früherer adaptiver Lauf** · Fehlendes Guthaben führte zu Wiederholungen.
-Nur die Summen sind erhalten. Mit dem gemieteten
-Server wurden die Einzelnachweise gelöscht. [Verlauf](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)
-
-<!-- results:adaptive -->
-| Stand | Gelöst | Quote |
-|---|---:|---:|
-| Erster Durchgang | 278/350 | 79,4 % |
-| Nach 16 neuen Versuchen | 289/350 | 82,6 % |
+**Früherer adaptiver Lauf.** Nach einer Unterbrechung durch fehlendes Guthaben
+gab es 16 neue Lösungsversuche. Nur die [Gesamtergebnisse](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)
+sind erhalten. Mit dem gemieteten Server gingen die Einzelbelege verloren.
 
 Der [veröffentlichte Vergleich](https://claw-swe-bench.github.io/) mittelt 3 Läufe
 mit festem `xhigh`. Für L.U.K.A.S. lässt sich daraus kein Rang ableiten. Die
@@ -213,6 +196,18 @@ umfassten Zugriffsrechte und 36 geplante Neustarts. Die 65.754 HTTP-Antworten
 enthalten 22.823 erwartete Ablehnungen und Konflikte. Die [Beobachtungen](docs/engineering/six-hour-checks/observations.csv)
 beruhen auf Testdaten. Verfügbarkeit im Betrieb, Spitzenlast und Wiederherstellung
 nach Serververlust bleiben offen. [Testabdeckung und Gedächtnis](docs/benchmarks/README.md#engineering-checks)
+
+### Zahlen offline prüfen
+
+Mit Python 3.11 oder neuer kannst du im Projektordner beide READMEs prüfen und
+die veröffentlichten Tabellen nachrechnen. Das geht offline, ohne API-Schlüssel,
+Docker oder Modellaufrufe.
+
+```sh
+python3 scripts/check_docs.py
+```
+
+[Aussagekraft der Prüfung](docs/benchmarks/README.md) · [Anfrage zur unabhängigen Auswertung](https://github.com/TokenRhythm/claw-swe-bench/issues/5)
 
 ## Unabhängige Prüfung
 

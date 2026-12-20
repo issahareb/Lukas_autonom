@@ -5,7 +5,7 @@ import { agentenRunden } from "../../../../lib/lukas-core/src/agent/runden";
 import { runTeamBatch as runToolBatch } from "./team-batch";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
-import { pruefeEndantwort, type WerkzeugAusgang } from "./erfolgsbeleg";
+import { checkFinalAnswer, type ToolOutcome } from "./action-receipts";
 import { istMisserfolg } from "./werkzeug-ergebnis";
 import { markiereAuftrag, mitVerbrauchsAuftrag, auftragsStatus } from "./verbrauch-auftrag";
 import { zugangsFehler, werkzeugeNachFehler, gesperrteWerkzeugNamen, discoveredToolNames, mergeDiscoveredTools } from "./werkzeug-auswahl";
@@ -152,7 +152,7 @@ export async function runLukasTurn(opts: {
   ];
 
   let draft = "";
-  const receipts: WerkzeugAusgang[] = [];
+  const receipts: ToolOutcome[] = [];
   const usedTools: string[] = [];
   const blockedTools = new Set<string>();
   const discoveredNames = new Set<string>();
@@ -221,7 +221,7 @@ export async function runLukasTurn(opts: {
       const stopped = gestoppteAntwort(result);
       if (stopped) {
         workProgressStatus("interrupted");
-        return pruefeEndantwort(stopped, receipts);
+        return checkFinalAnswer(stopped, receipts);
       }
       // Text attached to a tool call is progress. It remains in the history
       // for synthesis, but can never stand in for the final model turn.
@@ -449,7 +449,7 @@ export async function runLukasTurn(opts: {
       const stopped = gestoppteAntwort(letzte);
       if (stopped) {
         workProgressStatus("interrupted");
-        return pruefeEndantwort(stopped, receipts);
+        return checkFinalAnswer(stopped, receipts);
       }
       if (!letzte.toolCalls.length) draft = ohneScheinaufrufe(letzte.content || "");
     } catch (err) {
@@ -529,9 +529,9 @@ export async function runLukasTurn(opts: {
   }
 
   opts.signal?.throwIfAborted();
-  if (bildFehlt) return BILD_HINWEIS + "\n\n" + pruefeEndantwort(draft, receipts);
+  if (bildFehlt) return BILD_HINWEIS + "\n\n" + checkFinalAnswer(draft, receipts);
   if (fixedRoute) return draft;
   const rendered = await renderLukasVoice({ systemPrompt, conversation: convo, draft, signal: opts.signal });
-  return pruefeEndantwort(rendered, receipts, draft);
+  return checkFinalAnswer(rendered, receipts, draft);
   }));
 }

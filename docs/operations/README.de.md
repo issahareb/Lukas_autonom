@@ -170,8 +170,15 @@ geschützte Kopien außerhalb des Servers. `LUKAS_ZURUECK=1 bash install.sh` ste
 die vorherige Version und den damaligen Datenbankstand wieder her. Prüfe zuvor
 neuere Änderungen. Für Enterprise gilt die [Anleitung zur Wiederherstellung](../engineering/INDEPENDENT-REVIEW.md#recovery).
 
+Personal zeigt für neue Einzelfreigaben die vollständige Vorschau. Über
+64 KiB lehnt das System die Anfrage ab. Vor dem Update erteilte Einzelfreigaben
+müssen neu angefragt werden. Prüfe längere Texte, da die Freigabedaten den
+gesamten Entwurf enthalten. Bestehende Auftragsfreigaben gelten weiter.
+Wenn ein Kontrollpunkt nicht gespeichert werden kann, stoppt der autonome Lauf.
+Bereits ausgeführte Aktionen bleiben wirksam.
+
 Nutze den dauerhaften Not-Stopp im Dashboard oder `/api/lukas/notstopp`.
-Prüfe nach einem Neustart [Kontrollpunkte](../../artifacts/api-server/src/lib/lauf-wiederaufnahme.ts)
+Prüfe nach einem Neustart [Kontrollpunkte](../../artifacts/api-server/src/lib/run-recovery.ts)
 und das [Aktionsbuch](../../artifacts/api-server/src/lib/aktionsbuch.ts).
 Kläre externe Aktionen mit ungewissem Ausgang vor einer Wiederholung am Ziel.
 Ein neuer Durchgang kann auf dem gespeicherten Stand aufbauen. Verlasse dich

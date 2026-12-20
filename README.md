@@ -82,7 +82,7 @@ LUKAS_DOMAIN=app.example.org \
 ## What it can do
 
 - **Follow up on work.** Schedule goals, recall earlier decisions from PostgreSQL
-  and continue from checkpoints. An interrupted external action can require a
+  and use saved steps to guide recovery. An interrupted external action can require a
   decision before another attempt. The [goal report](artifacts/api-server/src/lib/ziel-bilanz.ts)
   shows measured effort alongside the agent’s estimate of the benefit.
 - **Use tools.** Read documents, browse the web, delegate to specialist agents,
@@ -106,8 +106,9 @@ LUKAS_DOMAIN=app.example.org \
   [telephony](docs/TELNYX.md). The [number check](artifacts/api-server/src/lib/faktenpruefung.ts)
   can replace unsupported prices, percentages or deadlines in website chat.
   On a call it flags them for review after they have been spoken.
-- **Check completed actions.** Before reporting that an email was sent,
-  L.U.K.A.S. [checks the tool result](artifacts/api-server/src/lib/erfolgsbeleg.ts).
+- **Check completed actions.** L.U.K.A.S. [checks tool receipts](artifacts/api-server/src/lib/action-receipts.ts)
+  for common English and German claims about outgoing messages.
+  Mail server acceptance still leaves delivery unconfirmed.
   A [daily report](artifacts/api-server/src/lib/tagesbericht.ts) summarizes actions, approvals and usage.
   [Recurring errors](artifacts/api-server/src/lib/selbstheilung.ts) can lead to proposed fixes for review.
 
@@ -123,45 +124,31 @@ LUKAS_DOMAIN=app.example.org \
 ## How it is tested
 
 **These are project measurements. Independent replication is pending.**
-From a checkout, use Python 3.11 or later to check both READMEs and recompute
-the published tables. No API key, network, Docker or model calls are needed.
-
-```sh
-python3 scripts/check_docs.py
-```
-
-[What the check establishes](docs/benchmarks/README.md) · [Independent evaluation request](https://github.com/TokenRhythm/claw-swe-bench/issues/5)
 
 ### Claw-SWE-Bench
 
-**One fixed `xhigh` run** with DeepSeek V4.1 Flash via OpenRouter
-on 19 December 2026. All three rows describe the same 350 attempts. The original grader
-result is the baseline. Three missing patches count as unsolved there.
+**The latest run used exactly one agent attempt per task.**
+Both runs used DeepSeek V4.1 Flash.
 
 <!-- results:claw -->
-| Scoring of the same run | Solved | Rate |
+| Run | First grading | Final count |
 |---|---:|---:|
-| Original grader | **270/350** | **77.1%** |
-| Patch recheck | 277/350 | 79.1% |
-| With extra cases | 282/350 | 80.6% |
+| `xhigh` | 270/350 (77.1%) | **277/350 (79.1%)** |
+| Adaptive | 278/350 (79.4%) | 289/350 (82.6%) |
 
-Rechecking unchanged patches after fixing test conditions added 7 passes. The supplementary row also counts
-2 parser discrepancies and 3 recovered patches. The [350 rows](docs/benchmarks/claw-swe-xhigh-2026-12-19/results.csv)
-are public. Patches, transcripts and test logs are private, so readers can
-check the totals but cannot independently grade the patches from this table.
+**19 December 2026 · Fixed `xhigh`.** Technical failures led to
+20 grading checks on 16 tasks. Rechecking unchanged patches after
+repairing test conditions added 7 passes, with **no further model calls**.
+The [350 results](docs/benchmarks/claw-swe-xhigh-2026-12-19/results.csv)
+allow a recount. Patches, transcripts and logs remain private.
 
 OpenRouter reported **USD 16.07**. The common token formula gives **USD 24.37**
 for the same run. Both exclude infrastructure.
-[Protocol, changes and costs](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md)
+[Review of the 7 passes and 5 separate cases excluded above](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md)
 
-**Earlier adaptive run** · Only totals survive. The rented server was deleted
-with its per-task evidence. [Run history](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)
-
-<!-- results:adaptive -->
-| Stage | Solved | Rate |
-|---|---:|---:|
-| First pass | 278/350 | 79.4% |
-| After 16 credit-related retries | 289/350 | 82.6% |
+**Earlier adaptive run.** A credit interruption led to 16 new agent attempts.
+Only [aggregate results](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)
+survive. The task records were lost when the rented server was deleted.
 
 The [published comparison](https://claw-swe-bench.github.io/) averages 3 fixed
 `xhigh` runs. Neither L.U.K.A.S. run establishes a ranking. The
@@ -203,6 +190,17 @@ covered access rules and 36 planned restarts. The 65,754 HTTP responses include
 22,823 expected denials and conflicts. The [observations](docs/engineering/six-hour-checks/observations.csv)
 use synthetic data. Production uptime, peak load and recovery after server loss
 remain unverified. [Coverage and memory tests](docs/benchmarks/README.md#engineering-checks)
+
+### Check the figures offline
+
+From a checkout, use Python 3.11 or later to check both READMEs and recompute
+the published tables. No API key, network, Docker or model calls are needed.
+
+```sh
+python3 scripts/check_docs.py
+```
+
+[What the check establishes](docs/benchmarks/README.md) · [Independent evaluation request](https://github.com/TokenRhythm/claw-swe-bench/issues/5)
 
 ## Independent review
 

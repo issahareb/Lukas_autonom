@@ -48,6 +48,38 @@ try {
   const save=(content,category="fact")=>storage.query(
     "INSERT INTO lukas_memories(content,category,importance,created_at) VALUES($1,$2,7,current_date)",[content,category]);
   await clear();
+  const observe = (subject, sourceId, value = "blue") => api.upsertClaim({
+    subject, sourceId, value, predicate: "colour", sourceType: "fixture",
+    confidence: 0.4, evidenceLevel: 4,
+  });
+  for (const [subject, first, second] of [
+    ["missing", undefined, undefined], ["blank", "  ", "B"], ["unknown", "A", undefined],
+    ["same", " A ", "A"], ["late", undefined, "A"],
+  ]) {
+    await observe(subject, first);
+    const item = await observe(subject, second);
+    assert.deepEqual([item.status, item.evidenceLevel, item.corroborations, item.confidence],
+      ["unverified", 2, 1, 0.4], subject);
+  }
+  await observe("distinct", "A");
+  const supported = await observe("distinct", "B");
+  assert.deepEqual([supported.status, supported.evidenceLevel, supported.corroborations],
+    ["corroborated", 3, 2]);
+  for (const id of ["B", "A", undefined, "C"]) {
+    const repeat = await observe("distinct", id);
+    assert.equal(repeat.corroborations, 2);
+    assert.equal(repeat.confidence, supported.confidence);
+  }
+  await api.verifyClaim(supported.id);
+  const verified = await observe("distinct", "B");
+  assert.deepEqual([verified.status, verified.evidenceLevel, verified.confidence], ["verified", 4, 0.95]);
+  await observe("conflict", "A");
+  await observe("conflict", "B", "red");
+  const conflict = await observe("conflict", "C", "red");
+  assert.equal(conflict.status, "contradicted");
+  assert.equal(conflict.corroborations, 1);
+  console.log("PASS missing and repeated sources, evidence cap, verification and conflicts");
+  await clear();
   const question="Do we have a decision for PR #72?";
   await save("Issue 72 was discussed yesterday.");
   await save("PR #721 was closed.");

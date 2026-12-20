@@ -40,7 +40,7 @@ as receipt fields. A character count alone cannot show token or currency savings
 | Meldung / melden | notification to the operator / to notify | `lib/melden.ts`, `pages/meldungen.tsx` |
 | Wartet auf dich | waiting for you (open items) | `lib/wartet.ts` |
 | Arbeitsschleife | agent work loop (turn budget, rounds) | `lib/arbeitsschleife.ts` |
-| Lauf / Lauf-Wiederaufnahme | run / run checkpointing after interruption | `lib/lauf-wiederaufnahme.ts` |
+| Lauf / Lauf-Wiederaufnahme | run / run checkpointing after interruption | `lib/run-recovery.ts` |
 | Ziel / erledigt_wenn | goal / acceptance criterion | goals |
 | Zielbilanz / Arbeitsgang / Nutzen | goal balance / work run (usage root) / stated benefit | `lib/ziel-bilanz.ts`, table `lukas_ziel_arbeit` |
 | Zeitplan | schedule (recurring jobs) | `lib/zeitplan*.ts` |
@@ -55,7 +55,7 @@ as receipt fields. A character count alone cannot show token or currency savings
 | Tagebuch | diary | `pages/diary.tsx` |
 | Zugänge / Tresor | credentials / encrypted vault | `lib/zugaenge.ts`, `lib/tresor.ts` |
 | Netzschutz | outbound network guard (SSRF) | `lib/netzschutz.ts` |
-| Erfolgsbeleg | proof of success (no "done" without evidence) | `lib/erfolgsbeleg.ts` |
+| Erfolgsbeleg | action receipts for selected completion claims | `lib/action-receipts.ts` |
 | Telefon / Anruf / Rückruf | phone / call / callback | `lib/telefon*.ts`, `lib/rueckrufe.ts` |
 | Telefonanfrage | phone enquiry (lead from a call) | `lib/telefon-anfragen.ts` |
 | Telefon-Einrichtung | phone setup guide (tool `telefon_einrichtung`) | `lib/telefon-einrichtung.ts` |

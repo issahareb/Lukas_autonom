@@ -100,13 +100,11 @@ export type ClaimInput = {
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, "_").slice(0, 120);
 
 /**
- * Claim einfügen ODER bestehenden fortschreiben:
- * - gleiche Aussage (subject+predicate, ähnlicher value) → Korroboration:
- *   corroborations++, confidence steigt, ab 2 unabhängigen Quellen Level 3
- * - gleiches subject+predicate, anderer value → Widerspruch: beide auf
- *   status contradicted, confidence sinkt
+ * Two distinct source IDs can support an assertion. They do not prove
+ * independent authorship. Only explicit verification can assign level four.
  */
 export async function upsertClaim(input: ClaimInput): Promise<Claim> {
+  const sourceId = typeof input.sourceId === "string" ? input.sourceId.trim() || null : null;
   const subject = projektSchluessel(input.subject);
   const predicate = norm(input.predicate);
   const value = input.value.trim().slice(0, 500);
@@ -130,7 +128,7 @@ export async function upsertClaim(input: ClaimInput): Promise<Claim> {
         confidence,
         evidenceLevel: level,
         sourceType: input.sourceType,
-        sourceId: input.sourceId ?? null,
+        sourceId,
         episodeId: input.episodeId ?? null,
       })
       .returning();
@@ -138,27 +136,31 @@ export async function upsertClaim(input: ClaimInput): Promise<Claim> {
   }
 
   const sameValue = existing.value.trim().toLowerCase() === value.toLowerCase();
-  const sameSource = existing.sourceId != null && existing.sourceId === (input.sourceId ?? null);
 
   if (sameValue) {
-    // Korroboration (nur wenn aus anderer Quelle)
-    const corroborations = sameSource ? existing.corroborations : existing.corroborations + 1;
-    const newLevel = corroborations >= 2 && existing.status !== "contradicted"
-      ? Math.max(existing.evidenceLevel, 3)
-      : existing.evidenceLevel;
+    // The schema retains only the original ID. Cap the boost at one:
+    // a third observation could just repeat the second source.
+    const original = existing.sourceId?.trim();
+    const corroborates = existing.status === "unverified" &&
+      existing.corroborations === 1 && !!original && !!sourceId && original !== sourceId;
     const [row] = await db
       .update(claimsTable)
       .set({
-        corroborations,
-        confidence: clamp(existing.confidence + (sameSource ? 0 : 0.15), 0, 0.9),
-        evidenceLevel: newLevel,
-        status: existing.status === "contradicted" ? "contradicted" : corroborations >= 2 ? "corroborated" : existing.status,
+        ...(corroborates ? {
+          corroborations: 2,
+          confidence: Math.max(existing.confidence, Math.min(0.9, existing.confidence + 0.15)),
+          evidenceLevel: Math.max(existing.evidenceLevel, 3),
+          status: "corroborated",
+        } : {}),
         observedAt: new Date(),
-        embedding: null, // Text unverändert, aber Re-Embed schadet nicht — null = neu einbetten
       })
-      .where(eq(claimsTable.id, existing.id))
+      .where(and(eq(claimsTable.id, existing.id), eq(claimsTable.status, existing.status)))
       .returning();
-    return row;
+    // A concurrent verification or contradiction takes precedence.
+    if (row) return row;
+    const [latest] = await db.select().from(claimsTable).where(eq(claimsTable.id, existing.id));
+    if (!latest) throw new Error("Claim removed during update");
+    return latest;
   }
 
   // Widerspruch: alten Claim markieren, neuen als contradicted-verdächtig anlegen
@@ -176,7 +178,7 @@ export async function upsertClaim(input: ClaimInput): Promise<Claim> {
       confidence: clamp(confidence - 0.1, 0.05, 1),
       evidenceLevel: level,
       sourceType: input.sourceType,
-      sourceId: input.sourceId ?? null,
+      sourceId,
       episodeId: input.episodeId ?? null,
       status: "contradicted",
     })
@@ -208,7 +210,7 @@ export function formatClaim(c: Claim): string {
       : c.status === "verified"
       ? "verifiziert"
       : c.status === "corroborated"
-        ? `von ${c.corroborations} Quellen gestützt`
+        ? "mehrfach erfasst, Unabhängigkeit der Quellen ungeprüft"
         : c.status === "contradicted"
           ? "WIDERSPRÜCHLICH"
           : c.evidenceLevel <= 1

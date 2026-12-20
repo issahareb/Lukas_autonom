@@ -357,7 +357,8 @@ Leere Arrays sind völlig okay — nicht jeder Feed ist spannend.`;
         confidence: typeof c.confidence === "number" ? c.confidence : 0.35,
         evidenceLevel: 2,
         sourceType: "moltbook",
-        sourceId: c.sourceId,
+        // Do not accept invented references from model output.
+        sourceId: c.sourceId && validIds.has(c.sourceId) ? c.sourceId : undefined,
         episodeId: episode.id,
       });
     }

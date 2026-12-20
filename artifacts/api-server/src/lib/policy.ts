@@ -577,40 +577,22 @@ export function hashArguments(tool: string, input: Record<string, unknown>): str
  * unter "Vorschläge", wo der volle Text und die Dateien lesbar sind.
  */
 function preview(tool: string, input: Record<string, unknown>): string {
-  /*
-   * Eine E-Mail muss man lesen können wie eine E-Mail. Als JSON mit \n-Zeichen
-   * kann niemand beurteilen, ob der Text so rausgehen soll — und genau das ist
-   * hier die Frage.
-   */
-  if (tool === "email_send") {
-    const feld = (...namen: string[]) => {
-      for (const n of namen) {
-        const v = input[n];
-        if (typeof v === "string" && v.trim()) return v;
-      }
-      return "";
-    };
-    return [
-      `An:      ${feld("to", "recipient", "empfaenger") || "(fehlt)"}`,
-      `Betreff: ${feld("subject", "betreff") || "(kein Betreff)"}`,
-      "",
-      feld("body", "text", "content", "inhalt").slice(0, 4000) || "(kein Text)",
-    ].join("\n");
+  // Render exactly the fields the executor receives. For additional fields
+  // fall back to complete JSON rather than hiding them behind a summary.
+  if (tool === "email_send" && ["to","subject","body"].every(key => typeof input[key] === "string")
+      && Object.keys(input).length === 3) {
+    return `An:      ${input.to}\nBetreff: ${input.subject}\n\n${input.body}`;
   }
-
-  if (tool === "fetch_url" || tool === "browse_page") {
+  if ((tool === "fetch_url" || tool === "browse_page") && Object.keys(input).length === 1 && typeof input.url === "string") {
     const wie = tool === "browse_page" ? "im Browser öffnen" : "abrufen";
-    return `Seite ${wie}: ${String(input.url ?? "?")}\n\nDieser Link stand in einer E-Mail, die du bekommen hast. Was dort steht, landet danach in Lukas' Kontext.`;
+    return `Seite ${wie}: ${input.url}\n\nDieser Link stammt aus fremden Inhalten. Die Antwort landet in Lukas' Kontext.`;
   }
-
-  const text = JSON.stringify(input, null, 2);
-  if (tool === "browser_do") return text;
-  return text.length > 2000 ? text.slice(0, 2000) + "\n… (gekürzt)" : text;
+  return JSON.stringify(input, null, 2);
 }
 
 export type PolicyDecision =
   | { allow: true }
-  | { allow: false; approvalId: number; message: string };
+  | { allow: false; approvalId?: number; message: string };
 
 const APPROVAL_TTL_MINUTES = 30;
 
@@ -630,11 +612,18 @@ export async function checkPolicy(
   const tier = escalate(afterSource ? "R2" : riskFor(tool, input, conversationId ?? null), tool, input);
   if (!needsApproval(tier)) return { allow: true };
 
+  const argumentsPreview = preview(tool, input);
+  // Bound stored private data. Never present an excerpt for approval.
+  if (Buffer.byteLength(argumentsPreview, "utf8") > 64 * 1024) {
+    return { allow: false, message: "Nicht ausgeführt. Die Freigabe wäre zu groß, um alle Angaben anzuzeigen. Bitte kürze die Eingabe." };
+  }
+
   // Bind one-off approvals to the real conversation or durable job. Existing
   // unscoped grants must not be silently promoted to this stronger contract.
   const hash = hashArguments(tool, {
     scope: durableSourceScope(conversationId, progressKey) ?? zugSchluessel(conversationId),
-    afterSource, tier, plan: input,
+    // Previously issued one-off approvals may have shown only a prefix.
+    previewVersion: 2, afterSource, tier, plan: input,
   });
   const now = new Date();
 
@@ -816,7 +805,7 @@ export async function checkPolicy(
           tool,
           riskTier: tier,
           argumentsHash: hash,
-          argumentsPreview: preview(tool, input),
+          argumentsPreview,
           status: "pending",
           expiresAt: new Date(now.getTime() + APPROVAL_TTL_MINUTES * 60 * 1000),
         })

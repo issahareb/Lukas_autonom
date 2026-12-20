@@ -58,9 +58,11 @@ export const db = {
     p.orderBy = (f) => ({ limit: async (n) => (await p).sort((x, y) => x[f] - y[f]).slice(0, n) });
     return p;
   } }) }),
-  update: () => ({ set: (w) => ({ where: async (b) => {
-    for (const z of globalThis.__episoden.filter(b)) Object.assign(z, w);
-  } }) }),
+  update: () => ({ set: (w) => ({ where: (b) => ({ returning: async () => {
+    const changed = globalThis.__episoden.filter(b);
+    for (const z of changed) Object.assign(z, w);
+    return changed;
+  } }) }) }),
   insert: (tab) => ({ values: async (v) => {
     if (globalThis.__dbKaputt) throw new Error("DB weg");
     zeilen(tab).push(v);
@@ -70,7 +72,10 @@ export const logger = { info(){}, warn(){}, error(){}, debug(){} };`,
 );
 
 await build({
-  entryPoints: ["src/lib/lauf-wiederaufnahme.ts"],
+  stdin: {
+    contents: 'export * from "./src/lib/run-recovery"; export { runToolBatch } from "./src/lib/tool-batch";',
+    resolveDir: process.cwd(), loader: "ts",
+  },
   bundle: true,
   format: "esm",
   platform: "node",
@@ -82,7 +87,7 @@ await build({
   logLevel: "silent",
 });
 
-const { abgerisseneLaeufeAbschliessen, unterbrechungsHinweis, notiereSchritt, wartezeitBisAbrissPruefbar } = await import(`file://${out}`);
+const { runToolBatch, closeInterruptedRuns, recoveryNotice, recordCheckpoint, delayUntilRecoveryCheck } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
 let fehler = 0;
@@ -100,7 +105,9 @@ globalThis.__episoden = [
   { id: 7, kind: "autonomer_lauf", startedAt: vorMinuten(90), endedAt: null, summary: "" },
 ];
 {
-  const gefunden = await abgerisseneLaeufeAbschliessen();
+  const gefunden = await closeInterruptedRuns();
+  pruefe("a second check does not close an episode twice",
+    (await closeInterruptedRuns()).length === 0);
   pruefe("der abgerissene Lauf wird gefunden", gefunden.length === 1 && gefunden[0].id === 7);
   pruefe("er wird abgeschlossen", globalThis.__episoden[0].endedAt instanceof Date);
   pruefe(
@@ -114,6 +121,15 @@ globalThis.__episoden = [
   pruefe("die Laufzeit steht dabei", gefunden[0].minuten >= 89 && gefunden[0].minuten <= 91);
 }
 
+// Emulate two readers that both observe the same open row before the update.
+globalThis.__episoden = [
+  { id: 71, kind: "autonomer_lauf", startedAt: vorMinuten(90), endedAt: null, summary: "" },
+];
+{
+  const two = await Promise.all([closeInterruptedRuns(), closeInterruptedRuns()]);
+  pruefe("only one recovery notice for concurrent database updates", two.flat().length === 1);
+}
+
 // ── 3. Ein LAUFENDER Lauf wird nicht angefasst ───────────────────────────
 /*
  * Waehrend eines Deploys laeuft der alte Prozess kurz weiter. Wuerde hier
@@ -125,7 +141,7 @@ globalThis.__episoden = [
   { id: 8, kind: "autonomer_lauf", startedAt: vorMinuten(4), endedAt: null, summary: "" },
 ];
 {
-  const gefunden = await abgerisseneLaeufeAbschliessen();
+  const gefunden = await closeInterruptedRuns();
   pruefe("ein Lauf von vor vier Minuten gilt NICHT als abgerissen", gefunden.length === 0);
   pruefe("und er bleibt offen", globalThis.__episoden[0].endedAt === null);
 }
@@ -135,7 +151,7 @@ globalThis.__episoden = [
   { id: 9, kind: "chat", startedAt: vorMinuten(300), endedAt: null, summary: "" },
 ];
 {
-  const gefunden = await abgerisseneLaeufeAbschliessen();
+  const gefunden = await closeInterruptedRuns();
   pruefe("ein offener Chat ist kein abgerissener autonomer Lauf", gefunden.length === 0);
   pruefe("er wird nicht angefasst", globalThis.__episoden[0].endedAt === null);
 }
@@ -145,16 +161,16 @@ globalThis.__episoden = [
   { id: 10, kind: "autonomer_lauf", startedAt: vorMinuten(300), endedAt: vorMinuten(280), summary: "fertig" },
 ];
 {
-  const gefunden = await abgerisseneLaeufeAbschliessen();
+  const gefunden = await closeInterruptedRuns();
   pruefe("ein abgeschlossener Lauf wird nicht noch einmal erfasst", gefunden.length === 0);
   pruefe("und sein Ergebnis bleibt stehen", globalThis.__episoden[0].summary === "fertig");
 }
 
 // ── 4. Der Hinweis warnt vor dem Wiederholen ─────────────────────────────
 {
-  pruefe("ohne Abbruch gibt es keinen Hinweis", unterbrechungsHinweis([]) === null);
+  pruefe("ohne Abbruch gibt es keinen Hinweis", recoveryNotice([]) === null);
 
-  const text = unterbrechungsHinweis([{ id: 7, begonnen: vorMinuten(90), minuten: 90 }]);
+  const text = recoveryNotice([{ id: 7, begonnen: vorMinuten(90), minuten: 90 }]);
   pruefe("mit Abbruch steht ein Hinweis da", typeof text === "string" && text.length > 50);
   /*
    * Das ist der eigentliche Punkt. Ein Hinweis, der nur "mach weiter" sagt,
@@ -168,7 +184,7 @@ globalThis.__episoden = [
   pruefe("er sagt, zuerst NACHZUSEHEN", /[Ss]ieh nach|nachsehen/.test(text));
   pruefe("und er nennt, wann es war", /\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2}:\d{2}/.test(text));
 
-  const zwei = unterbrechungsHinweis([
+  const zwei = recoveryNotice([
     { id: 7, begonnen: vorMinuten(90), minuten: 90 },
     { id: 8, begonnen: vorMinuten(200), minuten: 25 },
   ]);
@@ -184,7 +200,7 @@ globalThis.__dbKaputt = true;
   let geworfen = false;
   let gefunden = null;
   try {
-    gefunden = await abgerisseneLaeufeAbschliessen();
+    gefunden = await closeInterruptedRuns();
   } catch {
     geworfen = true;
   }
@@ -198,42 +214,42 @@ globalThis.__episoden = [
   { id: 21, kind: "autonomer_lauf", startedAt: vorMinuten(120), endedAt: null, summary: "" },
 ];
 globalThis.__schritte = [];
-await notiereSchritt(21, 1, "github_read_path", true, "README gelesen " + "x".repeat(500));
-await notiereSchritt(21, 2, "email_send", false, { fehler: "SMTP weg" });
-await notiereSchritt(99, 1, "web_search", true, "fremder Lauf");
+await recordCheckpoint(21, 1, "github_read_path", true, "README gelesen " + "x".repeat(500));
+await recordCheckpoint(21, 2, "email_send", false, { fehler: "SMTP weg" });
+await recordCheckpoint(99, 1, "web_search", true, "fremder Lauf");
 {
   pruefe("ein Checkpoint wird auf 200 Zeichen gekürzt", globalThis.__schritte[0].kurz.length === 200);
-  const gefunden = await abgerisseneLaeufeAbschliessen();
+  const gefunden = await closeInterruptedRuns();
   pruefe("der Lauf kennt seine zwei Schritte, nicht die eines anderen Laufs", gefunden[0]?.schritte?.length === 2);
-  const text = unterbrechungsHinweis(gefunden) ?? "";
+  const text = recoveryNotice(gefunden) ?? "";
   pruefe("der Hinweis nennt die Schritte in Reihenfolge", /Schritt 1: github_read_path ok[\s\S]*Schritt 2: email_send FEHLER/.test(text));
   pruefe("und mahnt trotzdem, die Wirkung an der Sache zu prüfen", /an der Sache prüfen/.test(text));
 }
 {
   // Mit Checkpoints kein "steht nirgends" direkt ueber der Liste der Schritte.
-  const mit = unterbrechungsHinweis([{ id: 1, begonnen: new Date(), minuten: 5, schritte: [{ werkzeug: "bash", ok: true, kurz: "" }] }]) ?? "";
-  const ohne = unterbrechungsHinweis([{ id: 1, begonnen: new Date(), minuten: 5 }]) ?? "";
+  const mit = recoveryNotice([{ id: 1, begonnen: new Date(), minuten: 5, schritte: [{ werkzeug: "bash", ok: true, kurz: "" }] }]) ?? "";
+  const ohne = recoveryNotice([{ id: 1, begonnen: new Date(), minuten: 5 }]) ?? "";
   pruefe("mit Checkpoints widerspricht sich der Hinweis nicht", !/steht nirgends/.test(mit) && /steht unten/.test(mit));
-  pruefe("ohne Checkpoints sagt er ehrlich, dass nichts bekannt ist", /steht nirgends/.test(ohne));
+  pruefe("ohne Checkpoints sagt er ehrlich, dass nichts bekannt ist", /keine Checkpoints/.test(ohne));
 }
 
 // ── Nachpruefung nach dem Neustart: junge offene Laeufe ────────────────────
 {
   const jetzt = Date.now();
   globalThis.__episoden = [];
-  pruefe("nichts offen: keine Nachprüfung", (await wartezeitBisAbrissPruefbar(jetzt)) === null);
+  pruefe("nichts offen: keine Nachprüfung", (await delayUntilRecoveryCheck(jetzt)) === null);
   globalThis.__episoden = [
     { id: 31, kind: "autonomer_lauf", startedAt: new Date(jetzt - 10 * 60_000), endedAt: null, summary: "" },
     { id: 32, kind: "autonomer_lauf", startedAt: new Date(jetzt - 25 * 60_000), endedAt: null, summary: "" },
     { id: 33, kind: "chat", startedAt: new Date(jetzt - 1 * 60_000), endedAt: null, summary: "" },
   ];
-  const ms = await wartezeitBisAbrissPruefbar(jetzt);
+  const ms = await delayUntilRecoveryCheck(jetzt);
   pruefe("ein Lauf, der 10 Min. vor dem Abriss begann, wird nach ~21 Min. geprüft, nicht erst im nächsten Takt",
     ms === (30 - 10 + 1) * 60_000);
   globalThis.__episoden = [{ id: 34, kind: "autonomer_lauf", startedAt: new Date(jetzt - 90 * 60_000), endedAt: null, summary: "" }];
-  pruefe("ein schon alter Lauf: sofort prüfbar (0)", (await wartezeitBisAbrissPruefbar(jetzt)) === 0);
+  pruefe("ein schon alter Lauf: sofort prüfbar (0)", (await delayUntilRecoveryCheck(jetzt)) === 0);
   globalThis.__dbKaputt = true;
-  pruefe("kaputte Datenbank: keine Nachprüfung, kein Absturz", (await wartezeitBisAbrissPruefbar(jetzt)) === null);
+  pruefe("kaputte Datenbank: keine Nachprüfung, kein Absturz", (await delayUntilRecoveryCheck(jetzt)) === null);
   globalThis.__dbKaputt = false;
 }
 
@@ -242,15 +258,22 @@ await notiereSchritt(99, 1, "web_search", true, "fremder Lauf");
   const { readFileSync } = await import("node:fs");
   const a = readFileSync("src/lib/autonomy.ts", "utf8");
   pruefe("die Nachprüfung startet nur bei Unterbrechung einen Lauf", /if \(nurBeiUnterbrechung && !unterbrechung\)/.test(a));
-  pruefe("sie wird beim Start geplant, vor dem ersten eigenen Lauf", /wartezeitBisAbrissPruefbar\(\)\.then[\s\S]*\.finally\(safeRun\)/.test(a));
+  pruefe("sie wird beim Start geplant, vor dem ersten eigenen Lauf", /delayUntilRecoveryCheck\(\)\.then[\s\S]*\.finally\(safeRun\)/.test(a));
   pruefe("unter derselben Sperre wie jeder Lauf", /mitSperre\("autonomie", \(\) => runAutonomyCycle\(false, true\)\)/.test(a));
   pruefe("stopAutonomy räumt auch die Nachprüfung ab", /clearTimeout\(nachpruefTimer\)/.test(a));
 }
 globalThis.__dbKaputt = true;
 {
-  let geworfen = false;
-  try { await notiereSchritt(1, 1, "x", true, "y"); } catch { geworfen = true; }
-  pruefe("ein fehlender Checkpoint hält den Lauf nicht auf", !geworfen);
+  const executed = [];
+  let reason = "";
+  try {
+    await runToolBatch([{name:"email_send"}, {name:"send_sms"}], async ({ name }) => {
+      executed.push(name);
+      await recordCheckpoint(1, executed.length, name, true, "fixture");
+    });
+  } catch (error) { reason = error.message; }
+  pruefe("a lost checkpoint requires verification", reason.includes("Aktionsstatus prüfen"));
+  pruefe("no replay or later write after storage failure", executed.join() === "email_send");
 }
 globalThis.__dbKaputt = false;
 

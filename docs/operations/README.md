@@ -161,8 +161,14 @@ keeping 5 backups. Keep separate protected copies off the host. A rollback with
 `LUKAS_ZURUECK=1 bash install.sh` restores the previous version and database state.
 Check recent writes first. For Enterprise follow the [backup and recovery procedure](../engineering/INDEPENDENT-REVIEW.md#recovery).
 
+Personal stores the full preview for new individual approvals. Requests
+over 64 KiB are denied. After updating, request individual approvals again.
+Review long drafts carefully as the approval record contains their entire
+text. Existing task grants retain their scope. A failed checkpoint stops
+the autonomous turn. Completed effects remain in place.
+
 Use the persistent emergency stop in the dashboard or `/api/lukas/notstopp`.
-After a restart, inspect [checkpoints](../../artifacts/api-server/src/lib/lauf-wiederaufnahme.ts)
+After a restart, inspect [checkpoints](../../artifacts/api-server/src/lib/run-recovery.ts)
 and the [action ledger](../../artifacts/api-server/src/lib/aktionsbuch.ts).
 Resolve uncertain external effects against the destination before retrying.
 A fresh agent turn can continue from saved state. Do not assume exact replay
