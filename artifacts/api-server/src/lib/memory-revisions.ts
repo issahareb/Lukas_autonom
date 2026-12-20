@@ -43,7 +43,13 @@ export async function publishMemory(
       ? await tx
           .select({ id: memories.id, category: memories.category })
           .from(memories)
-          .where(and(eq(memories.id, previous), isNull(memories.gueltigBis)))
+          .where(
+            and(
+              eq(memories.id, previous),
+              isNull(memories.gueltigBis),
+              isNull(memories.ersetztDurch),
+            ),
+          )
           .for("update")
       : [];
     if (previous && !old)
@@ -73,7 +79,13 @@ export async function publishMemory(
           gueltigBis: sql`(SELECT created_at FROM lukas_memories WHERE id=${row.id})`,
           ersetztDurch: row.id,
         })
-        .where(and(eq(memories.id, old.id), isNull(memories.gueltigBis)))
+        .where(
+          and(
+            eq(memories.id, old.id),
+            isNull(memories.gueltigBis),
+            isNull(memories.ersetztDurch),
+          ),
+        )
         .returning({ id: memories.id });
       if (updated.length !== 1)
         throw Error("Memory revision lost its predecessor.");

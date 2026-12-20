@@ -48,40 +48,46 @@ async function transaction<T>(work: (c: Client) => Promise<T>): Promise<T> {
 const acquire = (c: Client, name: string) =>
   c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 91))", [name]);
 
-export async function insertRevision(draft: {
+type Draft = {
   name: string;
   beschreibung: string;
   anleitung: string;
   herkunft: string;
   quelle: Record<string, unknown>;
   warnungen: string[];
-}) {
+};
+
+export async function insertRevision(draft: Draft) {
+  return transaction((c) => insertRevisionIn(c, draft));
+}
+
+// A knowledge import owns its transaction. Never publish outside that boundary.
+export async function insertRevisionIn(c: Client, draft: Draft) {
+  if (!privateKnowledgeAllowed()) throw new SkillConflict();
   if (
     [draft.name, draft.beschreibung, draft.anleitung].some(
       (v) => cleanKnowledge(v) !== v,
     )
   )
     throw new RangeError("Remove credentials before saving this procedure.");
-  return transaction(async (c) => {
-    await acquire(c, draft.name);
-    const {
-      rows: [row],
-    } = await c.query<{ id: number; version: number }>(
-      `
+  await acquire(c, draft.name);
+  const {
+    rows: [row],
+  } = await c.query<{ id: number; version: number }>(
+    `
       INSERT INTO lukas_skills (name,beschreibung,anleitung,herkunft,quelle,warnungen,version)
       SELECT $1,$2,$3,$4,$5::jsonb,$6::jsonb,COALESCE(MAX(version),0)+1 FROM lukas_skills WHERE name=$1
       RETURNING id,version`,
-      [
-        draft.name,
-        draft.beschreibung,
-        draft.anleitung,
-        draft.herkunft,
-        JSON.stringify(draft.quelle),
-        JSON.stringify(draft.warnungen),
-      ],
-    );
-    return row;
-  });
+    [
+      draft.name,
+      draft.beschreibung,
+      draft.anleitung,
+      draft.herkunft,
+      JSON.stringify(draft.quelle),
+      JSON.stringify(draft.warnungen),
+    ],
+  );
+  return row;
 }
 
 // Take locks in one order across maintenance, approval, rollback and import.
