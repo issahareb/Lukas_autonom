@@ -13,13 +13,13 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from grader_probe import DATASETS
+from host_capacity import GIB, available, inspect_capacity, local_daemon
 from guarded_infer import MODEL, EFFORT, TIMEOUT, TURNS, container_state, control, run_once
 from pilot import LOCK, SPLITS, account, audit, compare_totals, grade, ledger, lines, selected
 from sealed_patch import Problem, capture, checkpoint, encode, parse, read_bytes, read_json, require, safe_write, sha
 
 HERE = Path(__file__).resolve().parent
 API = "https://openrouter.ai/api/v1"
-GIB = 1024**3
 
 
 def allowed_env(source, *, inference=False):
@@ -27,7 +27,7 @@ def allowed_env(source, *, inference=False):
     permitted = ("PATH", "HOME", "LANG", "TMPDIR", "HF_HOME", "HF_DATASETS_CACHE", "HF_HUB_CACHE",
                  "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "DOCKER_HOST", "DOCKER_CONFIG", "XDG_RUNTIME_DIR")
     env = {k: source[k] for k in permitted if k in source}
-    env.update(SWE_NETWORK_WHITELIST="off", LUKAS_CONTAINER_NETZ="0",
+    env.update(DOCKER_HOST=local_daemon(source), SWE_NETWORK_WHITELIST="off", LUKAS_CONTAINER_NETZ="0",
                HF_DATASETS_OFFLINE="1", HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1",
                PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1", TOKENIZERS_PARALLELISM="false")
     if inference:
@@ -39,12 +39,6 @@ def allowed_env(source, *, inference=False):
         env.update(LUKAS_LOCAL_API_KEY=keys.pop(), LUKAS_LOCAL_BASE_URL=API, LUKAS_MODEL_CODE=MODEL,
                    LUKAS_SWE_REASONING_EFFORT=EFFORT, CLAW_SINGLE_PASS="1")
     return env
-
-
-def available(disk, memory, inodes):
-    require(disk >= 12*GIB, "Less than 12 GiB free after staging images")
-    require(memory >= 10*GIB, "Less than 10 GiB available for the 8 GiB worker and host")
-    require(inodes >= 4096, "Not enough free inodes")
 
 
 def confirm_image(first, second):
@@ -105,19 +99,7 @@ def docker(*args, timeout=60):
 
 
 def capacity(bench, work):
-    info = parse(docker("info", "--format", "{{json .}}"))
-    root = Path(info["DockerRootDir"])
-    require(root.is_absolute() and root.is_dir() and info["OSType"] == "linux" and
-            info["Architecture"] in ("x86_64", "amd64") and info["NCPU"] >= 2, "Use a local x86-64 Linux runner")
-    available_ram = int(re.search(r"^MemAvailable:\s+([0-9]+)", Path("/proc/meminfo").read_text(), re.M)[1])*1024
-    mem = min(available_ram, int(info["MemTotal"]))
-    for path in (bench, work, root):
-        stats = os.statvfs(path)
-        available(stats.f_bavail * stats.f_frsize, mem, stats.f_favail)
-    wall = Path("/sys/fs/cgroup/pids.max")
-    if wall.exists() and wall.read_text().strip().isdigit():
-        remaining = int(wall.read_text()) - int(wall.with_name("pids.current").read_text())
-        require(remaining >= 512, "Insufficient process slots")
+    return inspect_capacity(bench, work, parse(docker("info", "--format", "{{json .}}")))
 
 
 def check_image(iid, contract, *, probe):
@@ -295,6 +277,9 @@ def execute_task(*, action, root, work, python, run, specdir, selection, instanc
         job = verify()
         if job is None:
             return
+        # No first-grading marker if storage or process capacity was lost
+        # while the agent was working. The sealed patch remains gradeable.
+        capacity(root, work)
         require(check_image(iid, task, probe=False) == task["image_id"], "Changed grading image")
         safe_write(folder / "grading.json", encode(job["expected"]))
         try:

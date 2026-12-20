@@ -31,6 +31,23 @@ a fresh patch replay. All answers are scripted. No success rate here estimates
 coding performance. The official parser smoke test in step 3 uses two fabricated
 pytest logs and the installed grader without contacting a model.
 
+## Read the host before staging images
+
+On a dedicated Linux host, select the same local Docker socket for the CLI and the Python SDK. The default is `unix:///var/run/docker.sock`. For a rootless engine set `DOCKER_HOST` to its absolute `unix:///...` socket after verifying the daemon. A named remote context cannot establish local capacity. The operator must be able to read free space for the actual Docker data directory, adapter and grading volumes. Do not loosen permissions to run a check.
+
+From the installed or pristine pinned checkout use these read-only commands. Omit `--split` to inventory both lists at once.
+
+```bash
+"$CLAW_PYTHON" -I -B "$CLAW_ADAPTER/host_check.py" \
+  --bench "$CLAW_BENCH" --work "$SWEBENCH_WORK_DIR"
+```
+
+`HOLD` (exit 2) reports blockers. `PREPARE_ONLY` (exit 0) means the selected lists, aggregate alias counts and minimum host resources passed a local check. Neither outcome allows a paid request. The command starts no container, pulls no images and reports no unrelated image tags. The digest covers the available matching image pairs. It cannot prove the identity of a remote registry or predict peak container growth. Keep it with the private setup log.
+
+The guard takes the smallest visible CPU allocation, process allowance and memory headroom across the host and the runner's cgroup ancestry. It checks v2 and standard v1 controllers, CPU affinity, writable volumes and free inodes. Minimums for this serial protocol are two effective CPUs, 512 free process slots under any finite cgroup limit, 4096 free inodes per relevant volume, 10 GiB of available memory and 12 GiB free disk after staging. Reclaimed cold file cache follows Linux Docker accounting. Review Docker quotas, simultaneous work and space for retained artifacts separately.
+
+During a run capacity is checked again before each new inference and before starting the first evaluation of a nonempty patch. If space runs out after collection, preserve the original directory. Once capacity is restored, `recover` can start the first grade without repeating inference. Finish a prepared run with its original pinned protocol files. A new protocol creates a different plan.
+
 ## Stage dependencies before any paid call
 
 Populate the two Python environments' Hugging Face caches with the same
