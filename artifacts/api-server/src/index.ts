@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { inspectTelefonSetup } from "./lib/telefon-diagnose";
 import { pruefeLetzteTelefonAufnahme } from "./lib/telefon-aufnahme";
 import app from "./app";
+import { development } from "./routes/development";
 import { starteTelefonMithoeren } from "./lib/telefon-mithoeren";
 import { startMoltbookWorker, stopMoltbookWorker } from "./lib/moltbook-worker";
 import { startAutonomy, stopAutonomy } from "./lib/autonomy";
@@ -187,6 +188,7 @@ const server = app.listen(bind, (err) => {
    * LUKAS_ROLLE=worker. Ohne Angabe macht jede Instanz beides.
    */
   if (hintergrundHier()) {
+    void development.start().catch(() => logger.warn("Development workspace unavailable"));
     startVerbrauchsArchiv();
     startRueckrufe();
     startMoltbookWorker();
@@ -208,6 +210,7 @@ const server = app.listen(bind, (err) => {
    */
   const stopMithoeren = starteTelefonMithoeren(server);
   richteAbschiedEin(server, () => {
+    const developmentStopped = development.stop();
     stopVerbrauchsArchiv();
     stopMithoeren();
     stopAutonomy();
@@ -218,6 +221,6 @@ const server = app.listen(bind, (err) => {
     stopZeitplan();
     stopAlarme();
     stoppeTagesbericht();
-    return Promise.all([stopRueckrufe(), shutdownLiveSessions(), stoppeInstanzBus()]).then(() => {});
+    return Promise.all([developmentStopped, stopRueckrufe(), shutdownLiveSessions(), stoppeInstanzBus()]).then(() => {});
   });
 });

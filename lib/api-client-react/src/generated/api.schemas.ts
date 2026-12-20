@@ -7,6 +7,198 @@
  * SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
  * SPDX-License-Identifier: AGPL-3.0-only
  */
+export interface DevelopmentInteraction {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  button: string;
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  outcome: string;
+}
+
+/**
+ * Use a temporary local records API and verify a fresh browser session
+ */
+export type DevelopmentBriefStorage = typeof DevelopmentBriefStorage[keyof typeof DevelopmentBriefStorage];
+
+
+export const DevelopmentBriefStorage = {
+  sqlite: 'sqlite',
+} as const;
+
+export interface DevelopmentBrief {
+  /** Use the same value to retry an identical request */
+  requestId: string;
+  /** Exact model route shown with the reservation */
+  model: string;
+  /**
+     * Exact quoted admission reserve in micro-USD
+     * @minimum 1
+     */
+  maxMicros: number;
+  /**
+     * @minLength 1
+     * @maxLength 3000
+     */
+  brief: string;
+  /**
+     * Required initial text or an empty string
+     * @maxLength 120
+     */
+  check: string;
+  /** Use a temporary local records API and verify a fresh browser session */
+  storage?: DevelopmentBriefStorage;
+  interaction?: DevelopmentInteraction;
+}
+
+export interface DevelopmentRevisionRequest {
+  requestId: string;
+  /** Exact model route shown with the reservation */
+  model: string;
+  /** @minimum 1 */
+  maxMicros: number;
+  /** @pattern ^[a-f0-9]{64}$ */
+  revision: string;
+  /**
+     * @minLength 1
+     * @maxLength 1000
+     */
+  feedback: string;
+}
+
+export interface DevelopmentDecision {
+  /** @pattern ^[a-f0-9]{64}$ */
+  revision: string;
+}
+
+export interface DevelopmentCancel { [key: string]: unknown }
+
+export interface DevelopmentArchive {
+  /** Base64 encoded ZIP archive */
+  zip: string;
+}
+
+export interface DevelopmentId {
+  id: string;
+}
+
+export interface DevelopmentError {
+  error: string;
+}
+
+/**
+ * @nullable
+ */
+export type DevelopmentOverviewQuote = {
+  reservation: number;
+  budget: boolean;
+  busy: boolean;
+} | null;
+
+export type DevelopmentJobState = typeof DevelopmentJobState[keyof typeof DevelopmentJobState];
+
+
+export const DevelopmentJobState = {
+  queued: 'queued',
+  running: 'running',
+  cleaning: 'cleaning',
+  blocked: 'blocked',
+  failed: 'failed',
+  cancelled: 'cancelled',
+  review: 'review',
+  accepted: 'accepted',
+  discarded: 'discarded',
+  superseded: 'superseded',
+  expired: 'expired',
+} as const;
+
+/**
+ * Use a temporary local records API and verify a fresh browser session
+ */
+export type DevelopmentJobStorage = typeof DevelopmentJobStorage[keyof typeof DevelopmentJobStorage];
+
+
+export const DevelopmentJobStorage = {
+  sqlite: 'sqlite',
+} as const;
+
+export type DevelopmentJobResultStepsItemAction = typeof DevelopmentJobResultStepsItemAction[keyof typeof DevelopmentJobResultStepsItemAction];
+
+
+export const DevelopmentJobResultStepsItemAction = {
+  click: 'click',
+  fill: 'fill',
+  expect: 'expect',
+} as const;
+
+export type DevelopmentJobUsageItem = {
+  /** @minimum 0 */
+  input: number;
+  /** @minimum 0 */
+  output: number;
+};
+
+export type DevelopmentJobResultStepsItem = {
+  action: DevelopmentJobResultStepsItemAction;
+  id: string;
+  value: string;
+};
+
+export type DevelopmentJobResult = {
+  title: string;
+  summary: string;
+  revision: string;
+  image: string;
+  steps: DevelopmentJobResultStepsItem[];
+  /**
+     * Initial mobile and desktop screenshots followed by the same views after interaction
+     * @minItems 4
+     * @maxItems 4
+     */
+  screenshots: string[];
+};
+
+export interface DevelopmentJob {
+  id: string;
+  state: DevelopmentJobState;
+  phase: string;
+  stopping: boolean;
+  attempt: number;
+  reservation: number;
+  createdAt: string;
+  expiresAt: string;
+  /** @nullable */
+  error?: string | null;
+  failures: string[];
+  /** Measured token receipts only. Missing measurements are never interpreted as free requests. */
+  usage?: DevelopmentJobUsageItem[];
+  model?: string;
+  title?: string;
+  brief?: string;
+  check?: string;
+  /** Use a temporary local records API and verify a fresh browser session */
+  storage?: DevelopmentJobStorage;
+  interaction?: DevelopmentInteraction;
+  feedback?: string;
+  result?: DevelopmentJobResult;
+}
+
+export interface DevelopmentOverview {
+  enabled: boolean;
+  model?: string;
+  minutes?: number;
+  attempts?: number;
+  /** Retention in hours */
+  retention?: number;
+  /** @nullable */
+  quote?: DevelopmentOverviewQuote;
+  jobs: DevelopmentJob[];
+}
+
 export interface OkAntwort {
   ok: boolean;
 }

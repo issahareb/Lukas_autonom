@@ -19,6 +19,7 @@ const Chat = lazy(() => import("@/pages/chat"));
 import Memory from "@/pages/memory";
 import Goals from "@/pages/goals";
 import Diary from "@/pages/diary";
+import Development from "@/pages/development";
 import Studio from "@/pages/studio";
 import Diagnostics from "@/pages/diagnostics";
 import Approvals from "@/pages/approvals";
@@ -78,6 +79,7 @@ function Router() {
         <Route path="/goals" component={Goals} />
         <Route path="/diary" component={Diary} />
         <Route path="/studio" component={Studio} />
+        <Route path="/development" component={Development} />
         <Route path="/approvals" component={Approvals} />
         <Route path="/meldungen" component={Meldungen} />
         <Route path="/proposals" component={Proposals} />

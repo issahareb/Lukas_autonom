@@ -14,7 +14,7 @@ import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { AGENTS, AGENT_IDS, allowed, graphConfigured, executeSource } from "./sources.mjs";
-import { enterpriseTurn, maxModelRounds, mitAktionsbuch, aktionsFingerabdruck } from "./dist/enterprise-runtime.mjs";
+import { createDevelopmentService, enterpriseDeveloper, enterpriseTurn, maxModelRounds, mitAktionsbuch, aktionsFingerabdruck } from "./dist/enterprise-runtime.mjs";
 import { schema as actionsSchema, createActions, KINDS, kindForAgent } from "./actions.mjs";
 if (process.env.ENTERPRISE_ISOLATED_DB !== "true" || !process.env.DATABASE_URL)
   throw Error("Dedicated enterprise database required");
@@ -245,6 +245,8 @@ const files = new Map(
     (name) => ["/" + name, readFileSync(new URL("./" + name, import.meta.url))],
   ),
 );
+files.set("/development.js", readFileSync(new URL("../../lib/development-view/view.mjs", import.meta.url)));
+files.set("/development.css", readFileSync(new URL("../../lib/development-view/view.css", import.meta.url)));
 const manifest = readFileSync(
   new URL("./slack-manifest.yaml", import.meta.url),
   "utf8",
@@ -725,11 +727,23 @@ const ops = operations({
   hash,
   stop() {
     process.send("drain");
-    server.close(async () => {
-      flows.close();
-      await pool.end();
-      process.exit(0);
-    });
+    closeServer();
+  },
+});
+// This capability is deliberately separate from MCP, plugin and release permissions.
+const development = createDevelopmentService(pool, "enterprise", {
+  allowed: async uid => enterpriseDeveloper(await getUser(uid)),
+  canRun: async () => (await registry.bundled()).includes(process.env.LUKAS_LAB_MODEL),
+  async beforeAttempt(uid) {
+    const user = await getUser(uid);
+    if (!enterpriseDeveloper(user) || !(await registry.bundled()).includes(process.env.LUKAS_LAB_MODEL))
+      throw Error("Development unavailable");
+    const run = await reserve(user, "development", "workspace");
+    return async (ok, usage) => {
+      await q("UPDATE enterprise_runs SET status=$2,model=$3,usage=$4,finished_at=now() WHERE id=$1",
+        [run, ok ? "completed" : "failed", process.env.LUKAS_LAB_MODEL,
+          usage ? JSON.stringify({ rein: usage.input, raus: usage.output }) : null]);
+    };
   },
 });
 const server = http.createServer(async (req, res) => {
@@ -768,7 +782,7 @@ const server = http.createServer(async (req, res) => {
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
         "content-security-policy":
-          "default-src 'none'; script-src 'self'; form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+          "default-src 'none'; img-src 'self' data:; script-src 'self'; form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
       });
       return res.end(html);
     }
@@ -930,6 +944,16 @@ const server = http.createServer(async (req, res) => {
       path === "/api/state" && req.method === "GET",
     );
     if (!user) return json(res, 401, { error: "Anmeldung erforderlich" });
+    if (path === "/api/development" || path.startsWith("/api/development/")) {
+      const subpath = path.slice("/api/development".length);
+      const result = await development.handle(user.id, req.method, subpath,
+        req.method === "POST" ? await body(req, 16384) : undefined);
+      if (req.method === "POST") {
+        const action = ["accept","revise","discard","cancel","download"].find(name => subpath.endsWith("/" + name));
+        await audit(user, "development", (action || "start") + ":" + result.status);
+      }
+      return json(res, result.status, result.body);
+    }
     if (path === "/api/providers" && req.method === "POST")
       return await registry.handle(req, res, user);
     if (
@@ -998,6 +1022,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         user,
         actions: actionList,
+        development: enterpriseDeveloper(user),
         agents: user.agents.map((x) => ({ id: x, ...AGENTS[x] })),
         catalog: managesPeople(user)
           ? AGENT_IDS.filter((x) => own || user.agents.includes(x)).map((x) => ({ id: x, title: AGENTS[x].title }))
@@ -1216,7 +1241,28 @@ setInterval(() => {
     "UPDATE enterprise_runs SET status='interrupted',finished_at=now() WHERE status='running' AND created_at<now()-interval '5 minutes'",
   ).catch(() => {});
 }, 60000).unref();
+let closing = false;
+function closeServer() {
+  if (closing) return;
+  closing = true;
+  const stopped = development.stop();
+  if (process.env.LUKAS_LAB_ENABLED === "true") {
+    // The durable lease covers interrupted cleanup if the host kills us sooner.
+    setTimeout(() => process.exit(0), 20_000).unref();
+  }
+  server.close(async () => {
+    flows.close();
+    await stopped;
+    await pool.end();
+    process.exit(0);
+  });
+}
+if (process.env.LUKAS_LAB_ENABLED === "true") {
+  process.once("SIGTERM", closeServer);
+  process.once("SIGINT", closeServer);
+}
 await preflight(q, models);
+void development.start().catch(() => console.warn("Development workspace unavailable"));
 flows.listen();
 registry.schedule();
 server.listen(

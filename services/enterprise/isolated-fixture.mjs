@@ -31,6 +31,7 @@ export async function isolatedFixture() {
   await admin.connect();
   try {
     await admin.query("CREATE SCHEMA " + ns);
+    await admin.query("SET search_path TO " + ns);
   } catch (error) {
     await admin.end();
     throw error;
@@ -53,11 +54,12 @@ export async function isolatedFixture() {
     const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
     try { await exited; } finally { clearTimeout(timer); child = undefined; }
   }
-  async function start({ limit, invite } = {}) {
+  async function start({ limit, invite, development = false } = {}) {
     await stop();
     const port = await freePort();
     base = "http://127.0.0.1:" + port;
-    child = spawn(process.execPath, [fileURLToPath(new URL("./server.mjs", import.meta.url))], {
+    const entry = development ? "../../scripts/development/enterprise-fixture.mjs" : "./server.mjs";
+    child = spawn(process.execPath, [fileURLToPath(new URL(entry, import.meta.url))], {
       env: {
         PATH: process.env.PATH, NODE_ENV: "production", PORT: String(port), DATABASE_URL: url.href,
         ENTERPRISE_BIND_HOST: "127.0.0.1", ENTERPRISE_ISOLATED_DB: "true",
@@ -78,7 +80,8 @@ export async function isolatedFixture() {
     throw Error("Isolated server did not start");
   }
   return {
-    start, call, owner, get pid() { return child?.pid; },
+    query: (sql, params) => admin.query(sql, params),
+    start, call, owner, get base() { return base; }, get pid() { return child?.pid; },
     create: (name, options = {}) => call("/api/users", owner, { name, role: "employee", agents: [], ...options }),
     edit: (id, active) => call("/api/users/update", owner, { id, active, agents: [], role: "employee" }),
     expire: id => admin.query("UPDATE " + ns + ".enterprise_users SET expires_at=now()-interval '1 minute' WHERE id=$1", [id]),

@@ -3,6 +3,9 @@
 // Some endpoints return English, others German. Map known errors only at
 // presentation time. Preserve the HTTP status, provider data and wire values.
 export const apiErrorKeys = new Map<string, string>([
+  ["invalid-request", "Prüfe deine Eingaben."],
+  ["request-too-large", "Die Anfrage ist zu groß. Kürze deinen Text."],
+  ["denied", "Der Zugriff wurde verweigert."],
   ["Failed to get conversations", "Gespräche konnten nicht geladen werden."],
   ["title required", "Bitte gib einen Titel ein."],
   ["Failed to create conversation", "Gespräch konnte nicht erstellt werden."],

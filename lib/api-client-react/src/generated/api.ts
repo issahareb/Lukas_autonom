@@ -54,6 +54,15 @@ import type {
   CreateVerbrauchAbnahmeBody,
   Dauerauftrag,
   DebugLogEintrag,
+  DevelopmentArchive,
+  DevelopmentBrief,
+  DevelopmentCancel,
+  DevelopmentDecision,
+  DevelopmentError,
+  DevelopmentId,
+  DevelopmentJob,
+  DevelopmentOverview,
+  DevelopmentRevisionRequest,
   DiaryEntry,
   DiaryInput,
   EmotionEvent,
@@ -185,6 +194,693 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getListDevelopmentJobsUrl = () => {
+
+
+
+
+  return `/api/development`
+}
+
+/**
+ * @summary List private prototypes, quotas and next-run reservation
+ */
+export const listDevelopmentJobs = async ( options?: Parameters<typeof customFetch>[1]): Promise<DevelopmentOverview> => {
+
+  return customFetch<DevelopmentOverview>(getListDevelopmentJobsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDevelopmentJobsQueryKey = () => {
+    return [
+    `/api/development`
+    ] as const;
+    }
+
+
+export const getListDevelopmentJobsQueryOptions = <TData = Awaited<ReturnType<typeof listDevelopmentJobs>>, TError = ErrorType<DevelopmentError>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDevelopmentJobs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDevelopmentJobsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDevelopmentJobs>>> = ({ signal }) => listDevelopmentJobs({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDevelopmentJobs>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListDevelopmentJobsQueryResult = NonNullable<Awaited<ReturnType<typeof listDevelopmentJobs>>>
+export type ListDevelopmentJobsQueryError = ErrorType<DevelopmentError>
+
+
+/**
+ * @summary List private prototypes, quotas and next-run reservation
+ */
+
+export function useListDevelopmentJobs<TData = Awaited<ReturnType<typeof listDevelopmentJobs>>, TError = ErrorType<DevelopmentError>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDevelopmentJobs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListDevelopmentJobsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateDevelopmentJobUrl = () => {
+
+
+
+
+  return `/api/development`
+}
+
+/**
+ * @summary Start a private synthetic web prototype
+ */
+export const createDevelopmentJob = async (developmentBrief: DevelopmentBrief, options?: Parameters<typeof customFetch>[1]): Promise<DevelopmentId> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DevelopmentId>(getCreateDevelopmentJobUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(developmentBrief)
+  }
+);}
+
+
+
+
+
+export const getCreateDevelopmentJobMutationKey = () => ['createDevelopmentJob'] as const;
+
+export const getCreateDevelopmentJobMutationOptions = <TError = ErrorType<DevelopmentError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDevelopmentJob>>, TError,CreateDevelopmentJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createDevelopmentJob>>, TError,CreateDevelopmentJobMutationVariables, TContext> => {
+
+const mutationKey = getCreateDevelopmentJobMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createDevelopmentJob>>, CreateDevelopmentJobMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createDevelopmentJob(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateDevelopmentJobMutationResult = NonNullable<Awaited<ReturnType<typeof createDevelopmentJob>>>
+    export type CreateDevelopmentJobMutationBody = BodyType<DevelopmentBrief>
+    export type CreateDevelopmentJobMutationError = ErrorType<DevelopmentError>
+    export type CreateDevelopmentJobMutationVariables = {data: BodyType<DevelopmentBrief>}
+
+    /**
+ * @summary Start a private synthetic web prototype
+ */
+export const useCreateDevelopmentJob = <TError = ErrorType<DevelopmentError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDevelopmentJob>>, TError,CreateDevelopmentJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createDevelopmentJob>>,
+        TError,
+        CreateDevelopmentJobMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateDevelopmentJobMutationOptions(options));
+    }
+
+export const getGetDevelopmentJobUrl = (id: string,) => {
+
+
+
+
+  return `/api/development/${id}`
+}
+
+/**
+ * @summary Read the status and private screenshots of an owned prototype
+ */
+export const getDevelopmentJob = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<DevelopmentJob> => {
+
+  return customFetch<DevelopmentJob>(getGetDevelopmentJobUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDevelopmentJobQueryKey = (id: string,) => {
+    return [
+    `/api/development/${id}`
+    ] as const;
+    }
+
+
+export const getGetDevelopmentJobQueryOptions = <TData = Awaited<ReturnType<typeof getDevelopmentJob>>, TError = ErrorType<DevelopmentError>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDevelopmentJob>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDevelopmentJobQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDevelopmentJob>>> = ({ signal }) => getDevelopmentJob(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDevelopmentJob>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetDevelopmentJobQueryResult = NonNullable<Awaited<ReturnType<typeof getDevelopmentJob>>>
+export type GetDevelopmentJobQueryError = ErrorType<DevelopmentError>
+
+
+/**
+ * @summary Read the status and private screenshots of an owned prototype
+ */
+
+export function useGetDevelopmentJob<TData = Awaited<ReturnType<typeof getDevelopmentJob>>, TError = ErrorType<DevelopmentError>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDevelopmentJob>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetDevelopmentJobQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCancelDevelopmentJobUrl = (id: string,) => {
+
+
+
+
+  return `/api/development/${id}/cancel`
+}
+
+/**
+ * @summary Stop the active job and trigger independent cleanup
+ */
+export const cancelDevelopmentJob = async (id: string,
+    developmentCancel: DevelopmentCancel, options?: Parameters<typeof customFetch>[1]): Promise<DevelopmentId> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DevelopmentId>(getCancelDevelopmentJobUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(developmentCancel)
+  }
+);}
+
+
+
+
+
+export const getCancelDevelopmentJobMutationKey = () => ['cancelDevelopmentJob'] as const;
+
+export const getCancelDevelopmentJobMutationOptions = <TError = ErrorType<DevelopmentError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelDevelopmentJob>>, TError,CancelDevelopmentJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelDevelopmentJob>>, TError,CancelDevelopmentJobMutationVariables, TContext> => {
+
+const mutationKey = getCancelDevelopmentJobMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelDevelopmentJob>>, CancelDevelopmentJobMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  cancelDevelopmentJob(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelDevelopmentJobMutationResult = NonNullable<Awaited<ReturnType<typeof cancelDevelopmentJob>>>
+    export type CancelDevelopmentJobMutationBody = BodyType<DevelopmentCancel>
+    export type CancelDevelopmentJobMutationError = ErrorType<DevelopmentError>
+    export type CancelDevelopmentJobMutationVariables = {id: string;data: BodyType<DevelopmentCancel>}
+
+    /**
+ * @summary Stop the active job and trigger independent cleanup
+ */
+export const useCancelDevelopmentJob = <TError = ErrorType<DevelopmentError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelDevelopmentJob>>, TError,CancelDevelopmentJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cancelDevelopmentJob>>,
+        TError,
+        CancelDevelopmentJobMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCancelDevelopmentJobMutationOptions(options));
+    }
+
+export const getAcceptDevelopmentJobUrl = (id: string,) => {
+
+
+
+
+  return `/api/development/${id}/accept`
+}
+
+/**
+ * @summary Accept a verified revision for download without publishing it
+ */
+export const acceptDevelopmentJob = async (id: string,
+    developmentDecision: DevelopmentDecision, options?: Parameters<typeof customFetch>[1]): Promise<DevelopmentId> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DevelopmentId>(getAcceptDevelopmentJobUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(developmentDecision)
+  }
+);}
+
+
+
+
+
+export const getAcceptDevelopmentJobMutationKey = () => ['acceptDevelopmentJob'] as const;
+
+export const getAcceptDevelopmentJobMutationOptions = <TError = ErrorType<DevelopmentError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acceptDevelopmentJob>>, TError,AcceptDevelopmentJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof acceptDevelopmentJob>>, TError,AcceptDevelopmentJobMutationVariables, TContext> => {
+
+const mutationKey = getAcceptDevelopmentJobMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof acceptDevelopmentJob>>, AcceptDevelopmentJobMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  acceptDevelopmentJob(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AcceptDevelopmentJobMutationResult = NonNullable<Awaited<ReturnType<typeof acceptDevelopmentJob>>>
+    export type AcceptDevelopmentJobMutationBody = BodyType<DevelopmentDecision>
+    export type AcceptDevelopmentJobMutationError = ErrorType<DevelopmentError>
+    export type AcceptDevelopmentJobMutationVariables = {id: string;data: BodyType<DevelopmentDecision>}
+
+    /**
+ * @summary Accept a verified revision for download without publishing it
+ */
+export const useAcceptDevelopmentJob = <TError = ErrorType<DevelopmentError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acceptDevelopmentJob>>, TError,AcceptDevelopmentJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof acceptDevelopmentJob>>,
+        TError,
+        AcceptDevelopmentJobMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAcceptDevelopmentJobMutationOptions(options));
+    }
+
+export const getReviseDevelopmentJobUrl = (id: string,) => {
+
+
+
+
+  return `/api/development/${id}/revise`
+}
+
+/**
+ * @summary Replace a reviewed version with a new run under a fresh reservation
+ */
+export const reviseDevelopmentJob = async (id: string,
+    developmentRevisionRequest: DevelopmentRevisionRequest, options?: Parameters<typeof customFetch>[1]): Promise<DevelopmentId> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DevelopmentId>(getReviseDevelopmentJobUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(developmentRevisionRequest)
+  }
+);}
+
+
+
+
+
+export const getReviseDevelopmentJobMutationKey = () => ['reviseDevelopmentJob'] as const;
+
+export const getReviseDevelopmentJobMutationOptions = <TError = ErrorType<DevelopmentError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviseDevelopmentJob>>, TError,ReviseDevelopmentJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reviseDevelopmentJob>>, TError,ReviseDevelopmentJobMutationVariables, TContext> => {
+
+const mutationKey = getReviseDevelopmentJobMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reviseDevelopmentJob>>, ReviseDevelopmentJobMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  reviseDevelopmentJob(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReviseDevelopmentJobMutationResult = NonNullable<Awaited<ReturnType<typeof reviseDevelopmentJob>>>
+    export type ReviseDevelopmentJobMutationBody = BodyType<DevelopmentRevisionRequest>
+    export type ReviseDevelopmentJobMutationError = ErrorType<DevelopmentError>
+    export type ReviseDevelopmentJobMutationVariables = {id: string;data: BodyType<DevelopmentRevisionRequest>}
+
+    /**
+ * @summary Replace a reviewed version with a new run under a fresh reservation
+ */
+export const useReviseDevelopmentJob = <TError = ErrorType<DevelopmentError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviseDevelopmentJob>>, TError,ReviseDevelopmentJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof reviseDevelopmentJob>>,
+        TError,
+        ReviseDevelopmentJobMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReviseDevelopmentJobMutationOptions(options));
+    }
+
+export const getDiscardDevelopmentJobUrl = (id: string,) => {
+
+
+
+
+  return `/api/development/${id}/discard`
+}
+
+/**
+ * @summary Erase the source and previews for a reviewed revision
+ */
+export const discardDevelopmentJob = async (id: string,
+    developmentDecision: DevelopmentDecision, options?: Parameters<typeof customFetch>[1]): Promise<DevelopmentId> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DevelopmentId>(getDiscardDevelopmentJobUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(developmentDecision)
+  }
+);}
+
+
+
+
+
+export const getDiscardDevelopmentJobMutationKey = () => ['discardDevelopmentJob'] as const;
+
+export const getDiscardDevelopmentJobMutationOptions = <TError = ErrorType<DevelopmentError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof discardDevelopmentJob>>, TError,DiscardDevelopmentJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof discardDevelopmentJob>>, TError,DiscardDevelopmentJobMutationVariables, TContext> => {
+
+const mutationKey = getDiscardDevelopmentJobMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof discardDevelopmentJob>>, DiscardDevelopmentJobMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  discardDevelopmentJob(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DiscardDevelopmentJobMutationResult = NonNullable<Awaited<ReturnType<typeof discardDevelopmentJob>>>
+    export type DiscardDevelopmentJobMutationBody = BodyType<DevelopmentDecision>
+    export type DiscardDevelopmentJobMutationError = ErrorType<DevelopmentError>
+    export type DiscardDevelopmentJobMutationVariables = {id: string;data: BodyType<DevelopmentDecision>}
+
+    /**
+ * @summary Erase the source and previews for a reviewed revision
+ */
+export const useDiscardDevelopmentJob = <TError = ErrorType<DevelopmentError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof discardDevelopmentJob>>, TError,DiscardDevelopmentJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof discardDevelopmentJob>>,
+        TError,
+        DiscardDevelopmentJobMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDiscardDevelopmentJobMutationOptions(options));
+    }
+
+export const getDownloadDevelopmentJobUrl = (id: string,) => {
+
+
+
+
+  return `/api/development/${id}/download`
+}
+
+/**
+ * @summary Download an accepted version as a private source archive
+ */
+export const downloadDevelopmentJob = async (id: string,
+    developmentDecision: DevelopmentDecision, options?: Parameters<typeof customFetch>[1]): Promise<DevelopmentArchive> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DevelopmentArchive>(getDownloadDevelopmentJobUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(developmentDecision)
+  }
+);}
+
+
+
+
+
+export const getDownloadDevelopmentJobMutationKey = () => ['downloadDevelopmentJob'] as const;
+
+export const getDownloadDevelopmentJobMutationOptions = <TError = ErrorType<DevelopmentError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof downloadDevelopmentJob>>, TError,DownloadDevelopmentJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof downloadDevelopmentJob>>, TError,DownloadDevelopmentJobMutationVariables, TContext> => {
+
+const mutationKey = getDownloadDevelopmentJobMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof downloadDevelopmentJob>>, DownloadDevelopmentJobMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  downloadDevelopmentJob(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DownloadDevelopmentJobMutationResult = NonNullable<Awaited<ReturnType<typeof downloadDevelopmentJob>>>
+    export type DownloadDevelopmentJobMutationBody = BodyType<DevelopmentDecision>
+    export type DownloadDevelopmentJobMutationError = ErrorType<DevelopmentError>
+    export type DownloadDevelopmentJobMutationVariables = {id: string;data: BodyType<DevelopmentDecision>}
+
+    /**
+ * @summary Download an accepted version as a private source archive
+ */
+export const useDownloadDevelopmentJob = <TError = ErrorType<DevelopmentError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof downloadDevelopmentJob>>, TError,DownloadDevelopmentJobMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof downloadDevelopmentJob>>,
+        TError,
+        DownloadDevelopmentJobMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDownloadDevelopmentJobMutationOptions(options));
+    }
 
 export const getGetScheduledCallbacksUrl = () => {
 

@@ -15,6 +15,7 @@ import { urheberHinweis } from "@workspace/lukas-core/urheber";
 import { mitVerbrauchsAuftrag, markiereAuftrag } from "@workspace/lukas-core/verbrauch/auftrag";
 import type OpenAI from "openai";
 // Schreibaktionen laufen ueber dasselbe Aktionsbuch wie bei Lukas.
+export { createDevelopmentService, enterpriseDeveloper } from "@workspace/lukas-core/development/service";
 export { mitAktionsbuch, aktionsFingerabdruck } from "@workspace/lukas-core/agent/aktionsbuch";
 
 /**
