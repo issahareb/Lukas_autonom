@@ -12,7 +12,9 @@ listed under [Current limits](#current-limits), with the same care.
 **WildClawBench with GLM-5.** L.U.K.A.S. averaged **46.508% across 60 tasks**
 in our second run, up from 33.045%. Provider charges were **USD 9.50** including
 graders and interrupted attempts. This self-reported result uses a replacement
-audio judge on one task and five technical restarts. Independent validation is welcome.
+audio judge on one task and five technical restarts. Simulating the reported
+[audio grading failure](https://github.com/InternLM/WildClawBench/issues/65)
+would give 45.922% overall. [Independent review requested](https://github.com/InternLM/WildClawBench/issues/68).
 [Report and methodology](docs/benchmarks/wildclaw-glm5-2026-12-20/README.md) · [All 60 scores](docs/benchmarks/wildclaw-glm5-2026-12-20/results.csv)
 
 **Claw-SWE-Bench.** In a [fixed `xhigh` run on 350 tasks](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md),

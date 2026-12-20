@@ -82,6 +82,28 @@ appear alongside them. Each row contributes exactly one score per run.
   46.4417%. Omitting all five affected tasks gives 32.2500% and 48.0036%
   on the same 55 tasks.
 
+## Audio sensitivity on the full 60 tasks
+
+[Issue #65](https://github.com/InternLM/WildClawBench/issues/65) reports that
+the original unavailable audio judge could silently leave audio quality at
+zero. [PR #66](https://github.com/InternLM/WildClawBench/pull/66) proposes
+`gpt-audio` and explicit judge status reporting. Our runs used
+`gpt-audio-mini`. These are distinct judge models.
+
+The Harbor grader weights transcript, translation, audio and visuals by
+2, 1, 3 and 1 respectively. It rounds the task score to four decimal places.
+
+| Run | Transcript | Translation | Audio | Visual | Task 41 | Task 41 if audio were zero | Mean if audio were zero |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.00 | 0.96 | 0.67 | 0.91 | 0.5543 | 0.2671 | 32.5663% |
+| 2 | 0.00 | 0.90 | 0.82 | 1.00 | 0.6229 | 0.2714 | 45.9222% |
+
+This calculation holds every other component fixed. Neither observed score
+was changed. The 0.586 percentage point effect in Run 2 exceeds the displayed
+gap to Hermes. We have no evidence of the audio grade for that Hermes run.
+The [review request](https://github.com/InternLM/WildClawBench/issues/68)
+asks for independent validation under consistent conditions.
+
 ## Cost and verification
 
 Provider-reported usage charges, including interrupted attempts and graders,

@@ -14,8 +14,10 @@ steht unter [Aktuelle Grenzen](#aktuelle-grenzen) — mit derselben Sorgfalt.
 **46,508 % über alle 60 Aufgaben**. Im ersten Lauf waren es 33,045 %.
 Die Modellkosten inklusive Prüfern und unterbrochenen Versuchen betrugen
 **9,50 USD**. Bei einer Aufgabe wechselte der Audioprüfer. Fünf Aufgaben
-wurden nach einer technischen Unterbrechung neu gestartet. Wir bitten um
-unabhängige Prüfung. Ein offizieller Rang steht aus.
+wurden nach einer technischen Unterbrechung neu gestartet. Mit dem gemeldeten
+[Ausfall der Tonbewertung](https://github.com/InternLM/WildClawBench/issues/65)
+wären es rechnerisch 45,922 %. Die [unabhängige Prüfung](https://github.com/InternLM/WildClawBench/issues/68)
+ist angefragt. Ein offizieller Rang steht aus.
 [Bericht und Methodik auf Englisch](docs/benchmarks/wildclaw-glm5-2026-12-20/README.md) · [Alle 60 Wertungen](docs/benchmarks/wildclaw-glm5-2026-12-20/results.csv)
 
 **Claw-SWE-Bench.** In einem eigenen Lauf mit adaptiver Denktiefe löste Lukas
