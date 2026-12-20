@@ -198,6 +198,8 @@ a distinct 32-byte hexadecimal `ENTERPRISE_BACKUP_KEY`, and matching
 PostgreSQL client tools in `ENTERPRISE_PG_BIN`. Keep the key and off-host
 backups in separate secure locations. `ENTERPRISE_BACKUP_KEEP` defaults to 14.
 Test a restore into a disposable database before relying on a backup.
+For total source database loss, see the [offline recovery procedure](../../docs/engineering/OFFLINE-RECOVERY.md).
+It restores to a new, quarantined database for review.
 
 Read the [review procedure](../../docs/engineering/INDEPENDENT-REVIEW.md)
 for migration, identity, authorization, restart and restore tests. Internal

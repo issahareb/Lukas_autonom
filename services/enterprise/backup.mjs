@@ -1,23 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Enterprise database backup. Operator tool: never loaded from the web server or an agent.
- * feature/enterprise-maintenance and adapted to main (no client workspace, also remote databases,
- * storage, list). services/enterprise/backup.mjs Create new security node
- * services/enterprise/backup.mjs Verify <id> Decryption + pg_restore --list node
- * services/enterprise/backup.mjs drill <id> play back into a disposable database and check node
- * services/enterprise/backup.mjs List catalogue Every security is a pg_dump (custom format),
- * encrypted with AES-256-GCM. The database and the backup ID are bound as additional data: a file
- * cannot be renamed or moved to another database.enterprise_snapshots) holds the size and SHA-256
- * of each file; a modified file is noticeable at verify. DATABASE_URL,
- * ENTERPRISE_ISOLATED_DB=true, ENTERPRISE_BACKUP_DIR (absolute, readable only for the operator),
- * ENTERPRISE_BACKUP_KEY (32 byte hex, stored separately from the plugin key), optional
- * ENTERPRISE_BACKUP_KEEP (Standard 14) and ENTERPRISE_PG_BIN (List of pg_dump/pg_restore in the
- * main version of the server, e.g. /usr/lib/postgresql/16/bin).
+ * Operator-only PostgreSQL archive utility. Use create, verify, drill and list
+ * with the installed database. After a loss, recover-offline restores to
+ * a new quarantined database without reading the original server or catalog.
+ * See docs/engineering/OFFLINE-RECOVERY.md for the operator procedure.
  */
 import { spawnSync } from "node:child_process";
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID, createHash } from "node:crypto";
-import { readFileSync, writeFileSync, mkdirSync, statSync, unlinkSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, lstatSync, unlinkSync, existsSync,
+  constants, openSync, fstatSync, closeSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
 import pg from "pg";
 
@@ -33,7 +25,7 @@ if (
   !dir ||
   !isAbsolute(dir) ||
   !/^[a-f0-9]{64}$/i.test(key || "") ||
-  key === env.ENTERPRISE_PLUGIN_KEY ||
+  key?.toLowerCase() === env.ENTERPRISE_PLUGIN_KEY?.toLowerCase() ||
   !Number.isSafeInteger(keep) ||
   keep < 1 ||
   extra.length ||
@@ -44,6 +36,13 @@ if (
     "Backup configuration required: DATABASE_URL, ENTERPRISE_ISOLATED_DB=true, absolute ENTERPRISE_BACKUP_DIR, ENTERPRISE_BACKUP_KEY (64 hex, not the plugin key)",
   );
 const database = url.pathname.slice(1);
+const [action, arg] = process.argv.slice(2);
+const recovery = action === "recover-offline";
+const original = recovery ? env.ENTERPRISE_RECOVERY_SOURCE : database;
+if (recovery && (database !== "postgres" || !/^[A-Za-z0-9_-]{1,63}$/.test(original || "") ||
+    !/^[a-f0-9]{64}$/.test(env.ENTERPRISE_RECOVERY_SHA256 || ""))) {
+  throw Error("Use a separate /postgres administration database, ENTERPRISE_RECOVERY_SOURCE and ENTERPRISE_RECOVERY_SHA256");
+}
 
 function cli(cmd, args, db, input) {
   const r = spawnSync(env.ENTERPRISE_PG_BIN ? join(env.ENTERPRISE_PG_BIN, cmd) : cmd, args, {
@@ -66,7 +65,7 @@ function cli(cmd, args, db, input) {
   return r.stdout;
 }
 const sha = (data) => createHash("sha256").update(data).digest("hex");
-const aadFor = (id) => Buffer.from("lukas-enterprise/" + database + "/" + id);
+const aadFor = (id) => Buffer.from("lukas-enterprise/" + original + "/" + id);
 
 const schema = `CREATE TABLE IF NOT EXISTS enterprise_snapshots (
   id uuid PRIMARY KEY, bytes bigint NOT NULL, digest text NOT NULL,
@@ -79,13 +78,61 @@ function decrypt(bytes, id) {
   return Buffer.concat([dec.update(bytes.subarray(12, -16)), dec.final()]);
 }
 
+// An archive can outlive the source cluster, its catalog and all local files.
+// Recover only into a new private database. The operator must keep the original
+// digest, database name, ID and archive key independently of this cluster.
+async function recoverOffline(source, raw, id) {
+  const name = "lukas_recovery_" + randomBytes(12).toString("hex");
+  await source.query("CREATE DATABASE " + name + " TEMPLATE template0 ALLOW_CONNECTIONS false");
+  try {
+    await source.query("REVOKE ALL ON DATABASE " + name + " FROM PUBLIC");
+    await source.query("ALTER DATABASE " + name + " ALLOW_CONNECTIONS true");
+    const target = new URL(url);
+    target.pathname = "/" + name;
+    const client = new pg.Client({ connectionString: target.href });
+    await client.connect();
+    try {
+      // Install before unpacking. This marker is independent of the database
+      // name and blocks application boot before any migration or background job.
+      await client.query("CREATE TABLE public.enterprise_recovery_hold(snapshot uuid PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now())");
+      await client.query("INSERT INTO public.enterprise_recovery_hold(snapshot) VALUES ($1)", [id]);
+      cli("pg_restore", ["-d", name, "--exit-on-error", "--no-password", "--no-owner", "--no-acl", "--single-transaction"], name, raw);
+      const { rows } = await client.query(`SELECT
+        (SELECT count(*)::int FROM public.enterprise_users) AS users,
+        (SELECT count(*)::int FROM public.enterprise_docs) AS documents,
+        (SELECT count(*)::int FROM public.enterprise_events) AS events,
+        (SELECT count(*)::int FROM public.enterprise_recovery_hold WHERE snapshot=$1) AS marker`,[id]);
+      if (!rows[0].users || rows[0].marker !== 1) throw Error("Incomplete recovery copy");
+      await source.query("ALTER DATABASE " + name + " SET default_transaction_read_only TO on");
+      return { status:"REVIEW_ONLY", database:name, snapshot:id, counts:rows[0] };
+    } finally { await client.end(); }
+  } catch (error) {
+    // This name is created by this invocation and never supplied externally.
+    await source.query("DROP DATABASE IF EXISTS " + name);
+    throw error;
+  }
+}
+
+function archiveBytes(file) {
+  const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size < 29 || st.size > max + 28) throw Error("Invalid archive length or type");
+    const data = readFileSync(fd);
+    const after = fstatSync(fd);
+    if (st.size !== data.length || st.ctimeMs !== after.ctimeMs) throw Error("Archive changed");
+    return data;
+  } finally { closeSync(fd); }
+}
+
 const source = new pg.Client({ connectionString: url.href });
-const [action, arg] = process.argv.slice(2);
 await source.connect();
 try {
-  if (!(await source.query("SELECT to_regclass('enterprise_users') AS t")).rows[0].t)
-    throw Error("Not an enterprise database");
-  await source.query(schema);
+  if (!recovery) {
+    if (!(await source.query("SELECT to_regclass('enterprise_users') AS t")).rows[0].t)
+      throw Error("Not an enterprise database");
+    await source.query(schema);
+  }
   if (action === "list") {
     const { rows } = await source.query(
       "SELECT id,bytes,created_at,verified_at,restored_at FROM enterprise_snapshots ORDER BY created_at DESC",
@@ -97,21 +144,28 @@ try {
     process.exit(0);
   }
   const major = Math.floor(Number((await source.query("SHOW server_version_num")).rows[0].server_version_num) / 10000);
-  for (const tool of ["pg_dump", "pg_restore"]) {
+  for (const tool of recovery ? ["pg_restore"] : ["pg_dump", "pg_restore"]) {
     const v = cli(tool, ["--version"], database).toString().match(/PostgreSQL\) (\d+)/);
     // Exactly the same main version: a newer pg_dump writes settings (e.g. transaction_timeout from
     // 17) that an older server refuses when replayed, and then the backup would be unrecoverable.
     if (!v || Number(v[1]) !== major)
       throw Error("Use " + tool + " " + major + " to match the server (set ENTERPRISE_PG_BIN to its directory)");
   }
-  // Only one fuse or sample at a time.
+  // Serialize maintenance within this database.
   await source.query("SELECT pg_advisory_lock(7162035)");
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (statSync(dir).mode & 0o077) throw Error("Private directory required (chmod 700)");
+  if (!recovery) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const directory = lstatSync(dir);
+  if (!directory.isDirectory() || (directory.mode & 0o077)) throw Error("Private directory required (chmod 700)");
   const id = action === "create" ? randomUUID() : arg;
-  if (!/^[a-f0-9-]{36}$/.test(id || "")) throw Error("Invalid snapshot ID");
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id || "")) throw Error("Invalid snapshot ID");
   const file = join(dir, id + ".lukas");
-  if (action === "create") {
+  if (recovery) {
+    const bytes = archiveBytes(file);
+    if (sha(bytes) !== env.ENTERPRISE_RECOVERY_SHA256) throw Error("Archive changed");
+    const raw = decrypt(bytes,id);
+    cli("pg_restore", ["--list"], database, raw);
+    console.log(JSON.stringify(await recoverOffline(source,raw,id)));
+  } else if (action === "create") {
     const raw = cli("pg_dump", ["-Fc", "--no-owner", "--no-acl", "--no-password"], database);
     const iv = randomBytes(12);
     const enc = createCipheriv("aes-256-gcm", Buffer.from(key, "hex"), iv);
@@ -119,7 +173,7 @@ try {
     const encrypted = Buffer.concat([iv, enc.update(raw), enc.final(), enc.getAuthTag()]);
     writeFileSync(file, encrypted, { flag: "wx", mode: 0o600, flush: true });
     await source.query("INSERT INTO enterprise_snapshots(id,bytes,digest) VALUES($1,$2,$3)", [id, encrypted.length, sha(encrypted)]);
-    // Retention: the latest ENTERPRISE_BACKUP_KEEP fuses remain.
+    // Keep the latest ENTERPRISE_BACKUP_KEEP archives.
     const old = await source.query(
       "SELECT id FROM enterprise_snapshots ORDER BY created_at DESC OFFSET $1",
       [keep],
@@ -131,8 +185,7 @@ try {
     }
     console.log(id);
   } else if (action === "verify" || action === "drill") {
-    if (statSync(file).size > max + 28) throw Error("Archive too large");
-    const bytes = readFileSync(file);
+    const bytes = archiveBytes(file);
     const row = (await source.query("SELECT digest FROM enterprise_snapshots WHERE id=$1", [id])).rows[0];
     // A sample can also check an archive without a catalogue entry (after loss of the database).
     if (row && sha(bytes) !== row.digest) throw Error("Archive changed");
@@ -165,7 +218,7 @@ try {
       await source.query("UPDATE enterprise_snapshots SET restored_at=now() WHERE id=$1", [id]);
     }
     console.log(action + " OK");
-  } else throw Error("Expected create, verify, drill or list");
+  } else throw Error("Expected create, verify, drill, list or recover-offline");
 } finally {
   await source.end().catch(() => {});
 }
