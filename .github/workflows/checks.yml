@@ -137,7 +137,10 @@ jobs:
       - name: Usage accounting on PostgreSQL
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
-        run: node artifacts/api-server/scripts/check-usage-case-study-sql.mjs
+        run: |
+          node --import tsx artifacts/api-server/bench/regression/requests.mjs
+          node artifacts/api-server/bench/regression/requests-sql.mjs
+          node artifacts/api-server/scripts/check-usage-case-study-sql.mjs
 
       - name: Skill learning on PostgreSQL
         env:

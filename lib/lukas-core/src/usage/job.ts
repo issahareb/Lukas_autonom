@@ -3,6 +3,8 @@
 import { mitErgebnisAblage as withResultStorage } from "../model/result-store";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
+import type { HoldReceipt } from "./hold-receipt.ts";
+import { safeRequestId } from "./reconcile.ts";
 import { verbrauchSchreiben as usageWrite } from "./source";
 import { logger } from "../logger";
 import { MESSVERSION as MEASUREMENT_VERSION, messRevision, aufgabenart as typeOfTask, pruefeFallstudie as checkCaseStudy, type Fallstudie as CaseStudy } from "./methodology";
@@ -11,7 +13,7 @@ type Job = { id: string; rootId: string; parentId: string | null; quelle: string
 const jobValue = new AsyncLocalStorage<Job>();
 type Usage = { eingabe: number; ausgabe: number; cacheLesen: number | null; cacheSchreiben: number | null };
 type ToolSchema = { schemaZeichen: number; schemaBytes: number; werkzeuge: number; schemaFormat: "openai-responses" };
-type Evidence = { version: number; revision: string | null; profil?: string; responseId?: string; gemeldetesModell?: string; usage?: Record<string, unknown>; nurBeleg?: boolean };
+type Evidence = Partial<HoldReceipt> & { version: number; revision: string | null; profil?: string; requestId?: string; responseId?: string; gemeldetesModell?: string; usage?: Record<string, unknown>; nurBeleg?: boolean };
 const call = new AsyncLocalStorage<{ usage?: Usage; schema?: ToolSchema; nachweis?: Evidence }>();
 
 function save(job: Promise<unknown>) {
@@ -46,8 +48,13 @@ function markJob(text: string, caseStudy?: unknown, profileValue?: string): void
   a.messung.promptHash = createHash("sha256").update(text).digest("hex");
   const fall = checkCaseStudy(caseStudy); if (fall) a.messung.fallstudie = fall;
 }
-function recordProviderReceipt(input: Omit<Evidence, "version" | "revision">): void {
-  const c = call.getStore(); if (c) c.nachweis = { version: MEASUREMENT_VERSION, revision: messRevision(), ...c.nachweis, ...input };
+function recordProviderReceipt(input: Pick<Evidence,"requestId"|"responseId"|"gemeldetesModell"|"usage">): void {
+  const c = call.getStore();
+  if (!c) return;
+  const clean = { ...input };
+  if ("requestId" in clean) clean.requestId = safeRequestId(clean.requestId);
+  if ("responseId" in clean) clean.responseId = safeRequestId(clean.responseId);
+  c.nachweis = { version: MEASUREMENT_VERSION, revision: messRevision(), ...c.nachweis, ...clean };
 }
 function hatCallMeasurement(): boolean { return Boolean(call.getStore()); }
 function bookSingleReceipt(model: string, provider: string, source: string, usage: Usage, receipt?: Record<string, unknown>): void {
@@ -76,17 +83,18 @@ function recordToolSchema(tools: unknown[]): void {
   c.schema = { schemaZeichen: json.length, schemaBytes: Buffer.byteLength(json), werkzeuge: tools.length, schemaFormat: "openai-responses" };
 }
 
-async function measureModelCall<T>(input: { route: { model: string; provider: string; profile?: string }; quelle?: string; messages: any[]; tools?: any[] }, phase: string, fn: () => Promise<T>): Promise<T> {
+async function measureModelCall<T>(input: { route: { model: string; provider: string; profile?: string }; quelle?: string; messages: any[]; tools?: any[]; hold?: HoldReceipt }, phase: string, fn: () => Promise<T>): Promise<T> {
   const a = jobValue.getStore();
   if (!a || a.beendetAt) return withUsageJob(input.quelle ?? "sonstige", undefined, () => measureModelCall(input, phase, fn));
-  const c: { usage?: Usage; schema?: ToolSchema; nachweis?: Evidence } = { nachweis: { version: MEASUREMENT_VERSION, revision: messRevision(), profil: input.route.profile } }; const started = new Date(); let status = "ok";
+  const attemptId = randomUUID();
+  const c: { usage?: Usage; schema?: ToolSchema; nachweis?: Evidence } = { nachweis: { version: MEASUREMENT_VERSION, revision: messRevision(), profil: input.route.profile, ...input.hold } }; const started = new Date(); let status = "ok";
   const length = (v: unknown) => typeof v === "string" ? v.length : JSON.stringify(v ?? "").length;
   const sum = (role: string) => input.messages.filter(m => m.role === role).reduce((n, m) => n + length(m.content) + (m.tool_calls ? length(m.tool_calls) : 0), 0);
   const context = { systemZeichen: sum("system") + sum("developer"), verlaufZeichen: sum("user") + sum("assistant"), ergebnisZeichen: sum("tool"), schemaZeichen: JSON.stringify(input.tools ?? []).length, werkzeuge: input.tools?.length ?? 0 };
   try { return await call.run(c, fn); }
   catch (err) { status = "fehler"; throw err; }
   finally {
-    const row = { id: randomUUID(), auftragId: a.id, rootId: a.rootId, model: input.route.model, provider: input.route.provider,
+    const row = { id: attemptId, auftragId: a.id, rootId: a.rootId, model: input.route.model, provider: input.route.provider,
       quelle: input.quelle ?? a.quelle, phase, status, eingabe: c.usage?.eingabe ?? null, ausgabe: c.usage?.ausgabe ?? null,
       cacheLesen: c.usage?.cacheLesen ?? null, cacheSchreiben: c.usage?.cacheSchreiben ?? null,
       kontext: { ...context, ...c.schema }, dauerMs: Date.now() - started.getTime(), gestartetAt: started, nachweis: c.nachweis };

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { holdReceipt, type CaptureHold } from "./hold-receipt.ts";
 import { usageDelegationBudgetMessages as localizedCopy } from "../locales/de.ts";
 
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -109,6 +110,7 @@ export async function withDelegationHolds<T>(
 export async function debitDelegationHold(
   route: ModelRoute,
   maxOutput: number,
+  capture?: CaptureHold,
 ): Promise<boolean> {
   const slot = active.getStore();
   if (!slot) return false;
@@ -131,7 +133,8 @@ export async function debitDelegationHold(
          AND h.remaining_microusd>=r.maximum_microusd
        RETURNING h.account_id, r.maximum_microusd
      ) INSERT INTO lukas_spend_attempts(account_id,provider,model,reserved_microusd${plan.column})
-       SELECT account_id,$3,$4,maximum_microusd${plan.charge} FROM charge`,
+       SELECT account_id,$3,$4,maximum_microusd${plan.charge} FROM charge
+       RETURNING id::text, reserved_microusd::text`,
     [
       slot.id,
       slot.account,
@@ -143,5 +146,6 @@ export async function debitDelegationHold(
   );
   if (debit.rowCount !== 1)
     throw Error(localizedCopy.debitDelegationHoldModelCallBlockedWithoutSufficient);
+  capture?.(holdReceipt(slot.account, debit.rows[0]));
   return true;
 }

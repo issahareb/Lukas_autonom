@@ -25,3 +25,35 @@ the quality of generated answers or the absence of dependency advisories. Since
 runner 1.1.0, a missing audit is unmeasured and excluded from measured weight.
 The dedicated online CI audit remains independent. Only an explicit
 `LUKAS_BENCH_AUDIT=1` outside npm offline mode requests a registry report.
+## Cost reconciliation
+
+The signed usage export includes per-period `reconciliation` totals. The normal
+receipt path records one internal attempt ID before inference, a provider
+request ID when exposed, and the budget account reference, hold ID and maximum
+when available. Provider response object IDs stay separate. Historical rows
+without these fields remain readable. Storage is additive in the existing JSON
+column. No model content, keys or provider headers are copied into these fields.
+
+To inspect a **private** file from the repository root, run
+`node --import tsx artifacts/api-server/bench/regression/costs.mjs path/to/charges.json`.
+Use a JSON object with the following fields.
+
+- `calls` contains the selected raw usage rows from `quellen.aufrufe`. Select a
+  consistent task population and verify the source digest before analysis.
+- Optional `invoices` contains operator-verified entries with `currency` equal to
+  `USD`, `billedMicros` in integer millionths of a dollar, `account` equal to the
+  receipt's opaque account reference, `route` equal to `JSON.stringify([provider,model])`,
+  the actual provider `requestId` and the corresponding local `attemptId`.
+- Optional `rates` sets one `perMillionMicros` object per `route`, with integer
+  micro-USD rates per million `fresh`, `read`, `write` and `output` tokens.
+- Optional `extras` follows the `RequestCharge` interface in
+  [reconcile.ts](../../../../lib/lukas-core/src/usage/reconcile.ts). Include
+  separately metered tools, helpers, judges, and infrastructure when available.
+
+The CLI reports aggregates only and never modifies a hold. Unknown totals are
+null. Infrastructure stays separate. Provider-reported prices are rounded to
+the nearest micro-USD per request, independently of invoice totals. A missing
+request ID, unknown bill, disputed attribution or open hold blocks eligibility.
+Eligibility is only an accounting prerequisite. Comparisons also require
+matched tasks, verified quality, complete coverage and uncertainty estimates.
+The old token comparisons are observations about tokens, not invoice savings.
