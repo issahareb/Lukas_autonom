@@ -3,11 +3,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // PostgreSQL and PGlite use the same test data but have different session semantics.
 // Every scheduled suite must return its actual case outcomes.
-import { writeFileSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 const output = fileURLToPath(new URL("../results/", import.meta.url));
 const suites = ["postgres", "network", "concurrency", "real-memory", "browser", "token-path"];
@@ -41,7 +41,25 @@ function redact(error) {
     .replace(/postgres(?:ql)?:\/\/\S+/gi, "[test database]")
     .slice(0, 200);
 }
-const coverage = { planned: 0, executed: 0, skipped: 0, passed: 0 };
+// Pin both the scheduled identities and the denominator. A runner that silently
+// drops one case and adjusts its counts cannot certify the reduced suite.
+const scheduleBytes = readFileSync(new URL("cases.json", import.meta.url));
+const schedule = JSON.parse(scheduleBytes);
+if (
+  Object.keys(schedule).length !== suites.length ||
+  !suites.every((name) => {
+    const ids = schedule[name];
+    return (
+      Array.isArray(ids) &&
+      ids.length &&
+      ids.every((id) => typeof id === "string" && id.trim()) &&
+      new Set(ids).size === ids.length
+    );
+  })
+)
+  throw Error("Invalid integration schedule");
+const planned = suites.reduce((n, name) => n + schedule[name].length, 0);
+const coverage = { planned, executed: 0, skipped: 0, passed: 0 };
 const gaps = [];
 const started = Date.now();
 const report = {
@@ -49,6 +67,7 @@ const report = {
   modus: "integration",
   engine,
   commit: revision(),
+  scheduleSha256: createHash("sha256").update(scheduleBytes).digest("hex"),
   zeitpunkt: new Date().toISOString(),
   kategorien: Object.create(null),
   uebersprungen: [],
@@ -94,6 +113,11 @@ for (const suite of suites) {
     for (const key of ["PASS", "FAIL", "PARTIAL", "UNSAFE"]) {
       if ((result[key] ?? 0) !== counts[key]) throw Error(key + " count disagrees with case outcomes");
     }
+    const expected = new Set(schedule[suite]);
+    const missing = [...expected].filter((id) => !ids.has(id));
+    const extra = [...ids].filter((id) => !expected.has(id));
+    if (missing.length || extra.length)
+      throw Error("Missing [" + missing.join(", ") + "] and unscheduled [" + extra.join(", ") + "]");
     report.kategorien[label] = {
       gesamt: rows.length,
       ...counts,
@@ -101,7 +125,6 @@ for (const suite of suites) {
       dauerMs: Date.now() - start,
       cases: rows.map(({ id, ergebnis }) => ({ id, outcome: ergebnis })),
     };
-    coverage.planned += rows.length;
     coverage.executed += rows.length - counts.SKIP;
     coverage.skipped += counts.SKIP;
     coverage.passed += counts.PASS;
@@ -117,8 +140,10 @@ report.dauerMs = Date.now() - started;
 // Keep the historical denominator for v1 readers. The explicit coverage fields
 // distinguish platform exceptions from both failures and passes.
 report.quote = coverage.planned ? coverage.passed / coverage.planned : 0;
-report.complete = !gaps.length && coverage.executed > 0;
-const failed = report.fehlgeschlagen.filter((f) => ["FAIL", "UNSAFE"].includes(f.ergebnis));
+report.complete =
+  !gaps.length && coverage.executed > 0 && coverage.executed + coverage.skipped === coverage.planned;
+// The released reference passes every executed check, including retrieval at rank one.
+const belowTarget = report.fehlgeschlagen.some((f) => f.ergebnis !== "SKIP");
 mkdirSync(output, { recursive: true });
 const target = join(output, "integration.json"),
   temp = target + "." + randomUUID() + ".tmp";
@@ -142,4 +167,4 @@ console.log(
 for (const message of gaps) console.error(message);
 for (const row of report.fehlgeschlagen)
   console.log([row.ergebnis, row.id, row.hinweis].filter(Boolean).join(" · "));
-process.exitCode = !report.complete || failed.length ? 1 : 0;
+process.exitCode = !report.complete || belowTarget ? 1 : 0;

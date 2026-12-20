@@ -113,11 +113,34 @@ cd artifacts/api-server
 npm run bench:integration
 ```
 
-This Bash entry point requires PostgreSQL 16 tools or a dedicated disposable
+This Bash entry point uses PostgreSQL 16 tools or a dedicated disposable
 database supplied through `BENCH_DATABASE_URL`. It applies migrations and
 writes test data. Never point it at customer or production data. Install
-Playwright with Chromium to exercise the browser. Inspect the skipped and
-failed sections of `bench/results/integration.json` before reporting coverage.
+Playwright with Chromium to exercise the browser.
+
+The local launcher creates its own directory, loopback port and temporary
+database password for each invocation. It verifies the engine and cluster
+before migration and stops only the cluster it created. Use `PGBIN` for a
+nonstandard PostgreSQL binary directory. `BENCH_PGDIR` is a parent directory.
+Choose an accessible scratch location. Its existing contents are preserved.
+An explicit `BENCH_PGPORT` must be free. For parallel runs, also use separate
+checkouts so builds and report paths do not overlap.
+
+With an existing **test-only** database, set `BENCH_ENGINE=postgres` or
+`BENCH_ENGINE=pglite` to require that particular backend. A mismatched
+connection fails before migration. CI requires each backend separately.
+When using PGlite, start its local server first and supply its URL.
+
+The [integration schedule](../artifacts/api-server/bench/integration/cases.json)
+lists 70 case IDs. The runner verifies the roster and status counts and writes
+`bench/results/integration.json` with the schedule hash, individual outcomes
+and explicit coverage. Any missing module, unexpected skip, unrecognized case
+or inconsistent total fails the run. The release threshold requires every
+executed case to pass. A partial result is recorded and fails the gate.
+PostgreSQL exercises all 70 cases.
+PGlite uses a single session. Its five cross-session and two cross-process
+lock checks are explicit exceptions, leaving 63 executed cases. Report both
+numbers. A skip is never credited as a success.
 
 The suite covers session advisory locks, concurrent writes, two Node processes
 sharing a lock, controlled HTTP redirects, SQL-backed memory retrieval, token

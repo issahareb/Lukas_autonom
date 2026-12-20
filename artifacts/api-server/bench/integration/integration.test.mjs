@@ -70,8 +70,7 @@ test("a failed local start preserves previous work and never runs migrations", (
   }));
 
 function execute(dir, engine, edit) {
-  for (const file of ["runner.mjs", "results.mjs"])
-    if (existsSync(join(here, file))) copyFileSync(join(here, file), join(dir, file));
+  copyFileSync(join(here, "runner.mjs"), join(dir, "runner.mjs"));
   const groups = Object.fromEntries(
     suites.map((s) => [
       s,
@@ -85,6 +84,10 @@ function execute(dir, engine, edit) {
       },
     ]),
   );
+  const expected = Object.fromEntries(
+    suites.map((s) => [s, [s + "-sample", ...(engine === "pglite" ? (skips[s] ?? []) : [])]]),
+  );
+  writeFileSync(join(dir, "cases.json"), JSON.stringify(expected));
   edit(groups);
   for (const [suite, value] of Object.entries(groups))
     writeFileSync(
@@ -111,6 +114,34 @@ test("a skipped module or a silently missing outcome cannot pass", () =>
       (groups) => (groups.browser.PASS = 0),
     ])
       assert.equal(execute(dir, "postgres", change).status, 1);
+  }));
+
+test("a complete suite that loses a previous pass stays below the release threshold", () =>
+  temporary((dir) => {
+    const trial = execute(dir, "postgres", (groups) => {
+      const memory = groups["real-memory"];
+      memory.faelle[0].ergebnis = "PARTIAL";
+      memory.PASS = 0;
+      memory.PARTIAL = 1;
+    });
+    const report = JSON.parse(readFileSync(join(dir, "../results/integration.json"), "utf8"));
+    assert.equal(report.complete, true);
+    assert.equal(report.coverage.executed, 6);
+    assert.equal(report.coverage.passed, 5);
+    assert.equal(trial.status, 1);
+  }));
+
+test("a replacement ID with the same passing total is not the scheduled trial", () =>
+  temporary((dir) => {
+    const trial = execute(dir, "postgres", (groups) => {
+      groups.network.faelle[0].id = "replacement";
+    });
+    assert.equal(trial.status, 1);
+    const report = JSON.parse(readFileSync(join(dir, "../results/integration.json"), "utf8"));
+    assert.equal(report.coverage.planned, 6);
+    assert.equal(report.complete, false);
+    assert.match(report.gaps.join(" "), /network-sample/);
+    assert.match(report.gaps.join(" "), /replacement/);
   }));
 
 const skips = {
