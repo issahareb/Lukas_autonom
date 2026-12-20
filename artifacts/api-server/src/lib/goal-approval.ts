@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createHash } from "node:crypto";
+import type { PoolClient } from "pg";
 import type { PlannedGoal } from "@workspace/lukas-core/usage/goal-budget";
 
 type GoalRow = {
@@ -20,8 +21,8 @@ type GoalRow = {
 
 // Use UNION rather than UNION ALL so even a corrupt cycle has bounded
 // expansion. A proof must hold for the entire ancestry in one snapshot.
-export async function inspectGoal(plan: PlannedGoal) {
-  const { pool } = await import("@workspace/db");
+export async function inspectGoal(plan: PlannedGoal, transaction?: Pick<PoolClient,"query">) {
+  const pool = transaction ?? (await import("@workspace/db")).pool;
   const { rows } = await pool.query<GoalRow>(
     `WITH RECURSIVE
     parent AS (

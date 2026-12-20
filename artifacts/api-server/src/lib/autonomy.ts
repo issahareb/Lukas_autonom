@@ -237,7 +237,7 @@ async function runFundedCycle(onlyAtInterruption: boolean): Promise<void> {
     const summary = (result || "").trim();
     logger.info({ laenge: summary.length }, "Autonomous run completed");
     if (review) {
-      await submitReview(episode.id,brief.reviewTask,summary,[...authors],JSON.stringify(evidence));
+      await submitReview(episode.id,brief.reviewTask,summary,[...authors],JSON.stringify(evidence),brief.plan);
       void processReview().catch(()=>logger.warn("The test is completed"));
     } else await closeEpisode(episode.id, summary.slice(0, 2000) || localizedCopy.runAutonomyCycleRunWithoutResult);
   } catch (err) {
