@@ -105,10 +105,15 @@ export const KINDS = {
         }),
       });
       // A 5xx response can come after creation: then the outcome is unclear.
-      if (r.status >= 500) return JSON.stringify({ status: "unklar", detail: "ClickUp antwortete mit " + r.status });
+      if (r.status >= 500 || r.status === 408 || r.status === 202)
+        return JSON.stringify({ status: "unklar", detail: "ClickUp antwortete mit " + r.status });
       if (!r.ok) return JSON.stringify({ status: "fehlgeschlagen", detail: "ClickUp lehnte ab (" + r.status + ")" });
       const data = await r.json().catch(() => ({}));
-      return JSON.stringify({ status: "erfolgreich", id: text(data.id, 100), url: text(data.url, 300) });
+      if (typeof data?.id !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(data.id) ||
+          (data.list !== undefined && String(data.list?.id) !== p.list_id) ||
+          (data.name !== undefined && data.name !== p.name) || data.err || data.error)
+        return JSON.stringify({status:"unklar",detail:"Missing or conflicting ClickUp confirmation."});
+      return JSON.stringify({status:"erfolgreich", id:data.id, url:"https://app.clickup.com/t/" + data.id});
     },
   },
 };

@@ -35,6 +35,7 @@ import type {
   CancelScheduledCallback200,
   ChangePhoneInquiries200,
   ChangePhoneInquiriesBody,
+  CheckOrderOutcome200,
   CheckPublicTokens200,
   ClosePrivateLiveSessionBody,
   ClosePublicLiveSessionBody,
@@ -4953,6 +4954,81 @@ export function useListAktionen<TData = Awaited<ReturnType<typeof listAktionen>>
 
 
 
+
+export const getCheckOrderOutcomeUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/aktionen/${id}/check-status`
+}
+
+/**
+ * Operator only. Uses one of three bounded read-only lookups. Saves the evidence without placing or retrying any order.
+ * @summary Check an uncertain order against a pinned provider
+ */
+export const checkOrderOutcome = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<CheckOrderOutcome200> => {
+
+  return customFetch<CheckOrderOutcome200>(getCheckOrderOutcomeUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCheckOrderOutcomeMutationKey = () => ['checkOrderOutcome'] as const;
+
+export const getCheckOrderOutcomeMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkOrderOutcome>>, TError,CheckOrderOutcomeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof checkOrderOutcome>>, TError,CheckOrderOutcomeMutationVariables, TContext> => {
+
+const mutationKey = getCheckOrderOutcomeMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof checkOrderOutcome>>, CheckOrderOutcomeMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  checkOrderOutcome(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CheckOrderOutcomeMutationResult = NonNullable<Awaited<ReturnType<typeof checkOrderOutcome>>>
+
+    export type CheckOrderOutcomeMutationError = ErrorType<void>
+    export type CheckOrderOutcomeMutationVariables = {id: number}
+
+    /**
+ * @summary Check an uncertain order against a pinned provider
+ */
+export const useCheckOrderOutcome = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkOrderOutcome>>, TError,CheckOrderOutcomeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof checkOrderOutcome>>,
+        TError,
+        CheckOrderOutcomeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCheckOrderOutcomeMutationOptions(options));
+    }
 
 export const getKlaereAktionUrl = (id: number,) => {
 

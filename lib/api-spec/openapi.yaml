@@ -1185,7 +1185,30 @@ paths:
                     unterhaltung: { type: integer, nullable: true }
                     createdAt: { type: string, format: date-time }
                     updatedAt: { type: string, format: date-time }
+                    canCheckOrder: { type: boolean, description: "A read-only check is available for this unresolved order." }
         "400": { description: "Invalid filter" }
+  /lukas/aktionen/{id}/check-status:
+    post:
+      operationId: checkOrderOutcome
+      tags: [lukas]
+      summary: "Check an uncertain order against a pinned provider"
+      description: "Operator only. Uses one of three bounded read-only lookups. Saves the evidence without placing or retrying any order."
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: "Provider verdict or reason why no verdict could be committed"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [applied, absent, pending, disputed, manual, superseded, unavailable] }
+        "400": { description: "Invalid action ID" }
+        "409": { description: "Emergency stop is active" }
   /lukas/aktionen/{id}/geklaert:
     post:
       operationId: klaereAktion

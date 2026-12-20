@@ -18,6 +18,7 @@ export const actionIntents = pgTable(
     principal: text("principal").notNull(),
     payloadHash: text("payload_hash").notNull(),
     effectKey: text("effect_key").notNull(),
+    contractHash: text("contract_hash"),
     providerKey: uuid("provider_key").defaultRandom().notNull().unique(),
     revisionOf: uuid("revision_of"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -37,7 +38,26 @@ export const actionAttempts = pgTable(
       .unique()
       .references(() => aktionenTable.id),
     ordinal: integer("ordinal").notNull().default(1),
+    outcome: text("outcome").notNull().default("pending"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    proofRef: text("proof_ref"),
+    lookups: integer("lookups").notNull().default(0),
+    fence: uuid("fence"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [unique("lukas_attempt_ordinal").on(t.intentId, t.ordinal)],
 );
+
+export const actionRetries = pgTable("lukas_action_retries", {
+  approvalId: integer("approval_id")
+    .primaryKey()
+    .references(() => approvals.id),
+  intentId: uuid("intent_id")
+    .notNull()
+    .references(() => actionIntents.id),
+  previousId: uuid("previous_id")
+    .notNull()
+    .references(() => actionAttempts.id),
+});

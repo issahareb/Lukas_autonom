@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { db } from "@workspace/db";
+import { createHash } from "node:crypto";
+import { stabil as stable } from "@workspace/lukas-core/agent/action-ledger";
+import { purchaseContract, type OrderContract } from "@workspace/lukas-core/agent/order-proof";
 import { sql } from "drizzle-orm";
 import type { PolicyDecision } from "./policy";
 
@@ -8,7 +11,30 @@ export type PurchaseAuthorization = Readonly<{
   approvalId: number;
   scope: string;
   payloadHash: string;
+  contractHash: string | null;
 }>;
+
+export function boundContract(server: string, operation: string): OrderContract | null {
+  const contract = purchaseContract(process.env.LUKAS_PURCHASE_ADAPTER);
+  if (!contract || server !== contract.server) return null;
+  if (operation !== contract.tool) throw Error("Unsupported operation for the configured purchase adapter");
+  return contract;
+}
+
+export function contractHash(contract: OrderContract | null) {
+  return contract ? createHash("sha256").update(stable(contract)).digest("hex") : null;
+}
+
+export function orderReview(provider: OrderContract, order: Record<string, unknown>, afterSource: boolean) {
+  // Canonical key order also keeps the on-screen review stable across retries.
+  return JSON.stringify(JSON.parse(stable({ provider, order, afterSource })), null, 2);
+}
+
+export function orderReviewHash(tool: string, scope: string, review: string) {
+  return createHash("sha256")
+    .update(JSON.stringify(["purchase:v1", "R3", tool, scope, review]))
+    .digest("hex");
+}
 
 type PurchaseRequest = {
   tool: string;
@@ -18,6 +44,7 @@ type PurchaseRequest = {
   payloadHash: string;
   preview: string;
   ttl: number;
+  contract: OrderContract | null;
 };
 
 const unresolved =
@@ -29,6 +56,7 @@ const unresolved =
  */
 export async function authorizePurchase(request: PurchaseRequest): Promise<PolicyDecision> {
   const { tool, scope, conversationId, effectKey, payloadHash, preview, ttl } = request;
+  const binding = contractHash(request.contract);
   if (!scope) return { allow: false, message: "A purchase needs an identified conversation or durable job." };
   return db.transaction(
     async (tx) => {
@@ -44,8 +72,10 @@ export async function authorizePurchase(request: PurchaseRequest): Promise<Polic
       // An approval queued before the last unresolved effect was cleared cannot
       // authorize a later revision. Re-present the exact payload to the owner.
       const existing = await tx.execute(sql`
-      SELECT a.id, a.status FROM lukas_approvals a JOIN lukas_action_intents i ON i.approval_id=a.id
+      SELECT a.id, a.status FROM lukas_approvals a LEFT JOIN lukas_action_retries r ON r.approval_id=a.id
+      JOIN lukas_action_intents i ON i.approval_id=a.id OR i.id=r.intent_id
       WHERE i.principal='owner' AND i.scope=${scope} AND i.effect_key=${effectKey}
+        AND i.contract_hash IS NOT DISTINCT FROM ${binding}::text
         AND i.payload_hash=${payloadHash} AND a.arguments_hash=${payloadHash} AND a.tool=${tool}
         AND a.arguments_preview=${preview} AND a.conversation_id IS NOT DISTINCT FROM ${conversationId ?? null}::integer
         AND a.risk_tier='R3' AND a.geltung='einmal' AND a.status IN ('pending','allowed')
@@ -65,7 +95,12 @@ export async function authorizePurchase(request: PurchaseRequest): Promise<Polic
         if (consumed.rows.length) {
           return {
             allow: true,
-            authorization: Object.freeze({ approvalId: Number(current.id), scope, payloadHash }),
+            authorization: Object.freeze({
+              approvalId: Number(current.id),
+              scope,
+              payloadHash,
+              contractHash: binding,
+            }),
           };
         }
       }
@@ -76,9 +111,26 @@ export async function authorizePurchase(request: PurchaseRequest): Promise<Polic
         VALUES (${conversationId ?? null},${tool},'R3',${payloadHash},${preview},'pending',
           clock_timestamp()+(${ttl}::int * interval '1 minute')) RETURNING id`);
         id = Number(draft.rows[0].id);
-        await tx.execute(sql`
-        INSERT INTO lukas_action_intents(approval_id,scope,principal,payload_hash,effect_key,revision_of)
-        SELECT ${id},${scope},'owner',${payloadHash},${effectKey},(
+        // A final provider absence is the only way to reuse an intent. One
+        // extra attempt still requires a new exact, unexpired human approval.
+        const retry = binding
+          ? await tx.execute(sql`
+          WITH previous AS (
+            SELECT i.id, t.id AS attempt, t.outcome, t.ordinal, a.status
+            FROM lukas_action_intents i JOIN lukas_action_attempts t ON t.intent_id=i.id
+            JOIN lukas_aktionen a ON a.id=t.action_id
+            WHERE i.principal='owner' AND i.scope=${scope} AND i.payload_hash=${payloadHash}
+              AND i.contract_hash=${binding}
+            ORDER BY a.id DESC LIMIT 1
+          )
+          INSERT INTO lukas_action_retries(approval_id,intent_id,previous_id)
+          SELECT ${id},id,attempt FROM previous
+          WHERE ordinal=1 AND outcome='absent' AND status='fehlgeschlagen' RETURNING intent_id`)
+          : null;
+        if (!retry?.rows.length)
+          await tx.execute(sql`
+        INSERT INTO lukas_action_intents(approval_id,scope,principal,payload_hash,effect_key,contract_hash,revision_of)
+        SELECT ${id},${scope},'owner',${payloadHash},${effectKey},${binding},(
           SELECT CASE WHEN a.status='geklaert' THEN p.id END FROM lukas_action_intents p
           JOIN lukas_action_attempts t ON t.intent_id=p.id JOIN lukas_aktionen a ON a.id=t.action_id
           WHERE p.scope=${scope} AND p.principal='owner' ORDER BY a.id DESC LIMIT 1

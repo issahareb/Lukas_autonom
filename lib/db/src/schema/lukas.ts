@@ -197,6 +197,7 @@ export const versandTable = pgTable(
     /** email | mcp | ... — so that fingerprints of different species never meet. */
     art: text("art").notNull(),
     fingerabdruck: text("fingerabdruck").notNull(),
+    actionId: integer("action_id"),
     /** What came out the first time - is returned on a repetition. */
     ergebnis: text("ergebnis").notNull().default(""),
     erledigt: boolean("erledigt").notNull().default(false),

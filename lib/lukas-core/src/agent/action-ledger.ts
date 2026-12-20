@@ -125,7 +125,7 @@ async function withActionLedger(
   tool: string,
   input: Record<string, unknown>,
   context: number | string | undefined,
-  work: () => Promise<string>,
+  work: (reservedId: number) => Promise<string>,
   book: Book,
   opt: ActionLedgerOptions = {},
 ): Promise<string> {
@@ -152,10 +152,11 @@ async function withActionLedger(
     return localizedCopy.withActionLedgerNotExportedActionBookNot(`${tool}`);
   }
   try {
-    const result = await work();
+    const result = await work(id);
     let uncertain = false;
     try {
-      uncertain = ["uncertain", "unklar"].includes(JSON.parse(result)?.status);
+      const state = JSON.parse(result)?.status;
+      uncertain = ["uncertain", "unklar", "unknown", "disputed"].includes(state) || (!!effect && state === "pending");
     } catch {
       /* Legacy text result. */
     }
@@ -171,7 +172,9 @@ async function withActionLedger(
     }
     return result;
   } catch (err) {
-    const status: ActionStatus = isOutcomeUncertain(err) ? "unklar" : "fehlgeschlagen";
+    // A parse error or unexpected SDK failure after an order handoff cannot
+    // establish absence. Only the bound status adapter can do that.
+    const status: ActionStatus = effect || isOutcomeUncertain(err) ? "unklar" : "fehlgeschlagen";
     await book.schliesse(id, status, err instanceof Error ? err.message : String(err)).catch(() => {});
     throw err;
   }

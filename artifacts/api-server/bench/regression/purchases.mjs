@@ -59,4 +59,7 @@ assert.equal(writes, 3, "A new authorization can intentionally repeat the basket
 await assert.rejects(dispatch("mcp__mock__search", { memo: "one" }, 1, uncertain, book));
 await dispatch("mcp__mock__search", { memo: "two" }, 1, success, book);
 assert.equal(writes, 5, "Read parameters retain their meaning");
+await assert.rejects(call(basket,async()=>{writes++;throw new Error("Unreadable provider response");}));
+await call(basket, success);
+assert.equal(writes,6,"An unparseable order acknowledgement never enables a replay");
 console.log("PASS purchase memo, dispatch aliases, legacy holds, deliberate repeats and unrelated reads");

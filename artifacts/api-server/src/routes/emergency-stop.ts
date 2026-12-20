@@ -7,6 +7,8 @@ import { ladeNotstopp as loadEmergencyStop, setzeNotstopp as setEmergencyStop } 
 import { startsperreGrund as startupLockReason } from "../lib/emergency-stop-state";
 import { listeAktionen as listActions, klaereAktion as clarifyAction } from "../lib/action-ledger";
 import { logger } from "../lib/logger";
+import { checkOutcome } from "../lib/order-resolution";
+import { orderChannel } from "../lib/mcp";
 
 // Only operator sets or lifts the emergency stop.
 const router = Router();
@@ -38,6 +40,13 @@ router.get("/lukas/aktionen", async (req, res) => {
   }).safeParse(req.query);
   if (!q.success) { res.status(400).json({ error: localizedCopy.invalidFilter }); return; }
   res.json(await listActions(q.data.status, q.data.limit));
+});
+
+router.post("/lukas/aktionen/:id/check-status", async (req, res) => {
+  const id = z.coerce.number().int().positive().max(2147483647).safeParse(req.params.id);
+  if (!id.success) { res.status(400).json({error:localizedCopy.invalidId}); return; }
+  if ((await loadEmergencyStop()).aktiv) { res.status(409).json({status:"stopped"}); return; }
+  res.json(await checkOutcome(id.data,orderChannel));
 });
 
 router.post("/lukas/aktionen/:id/geklaert", async (req, res) => {

@@ -71,15 +71,27 @@ async function lockAuthorizedIntent(client: PoolClient, order: Purchase, convers
   for (const key of keys) {
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["aktion:" + key]);
   }
-  const result = await client.query<{ id: string }>(
+  const result = await client.query<{ id: string; ordinal: number }>(
     `
-    SELECT i.id FROM lukas_action_intents i JOIN lukas_approvals a ON a.id=i.approval_id
+    SELECT i.id, CASE WHEN r.approval_id IS NULL THEN 1 ELSE 2 END AS ordinal
+    FROM lukas_approvals a LEFT JOIN lukas_action_retries r ON r.approval_id=a.id
+    JOIN lukas_action_intents i ON i.approval_id=a.id OR i.id=r.intent_id
     WHERE i.principal='owner' AND i.scope=$1 AND a.id=$2
+      AND i.contract_hash IS NOT DISTINCT FROM $9::text
       AND i.payload_hash=$3 AND a.arguments_hash=$3 AND i.effect_key=$4
-      AND a.tool=$5 AND a.arguments_preview::jsonb=$6::jsonb
+      AND a.tool=$5 AND CASE WHEN i.contract_hash IS NULL THEN a.arguments_preview::jsonb
+        ELSE a.arguments_preview::jsonb->'order' END = $6::jsonb
       AND a.conversation_id IS NOT DISTINCT FROM $7::integer
       AND a.status='used' AND a.risk_tier='R3' AND a.geltung='einmal' AND a.expires_at>clock_timestamp()
-      AND NOT EXISTS (SELECT 1 FROM lukas_action_attempts WHERE intent_id=i.id)
+      AND (
+        (r.approval_id IS NULL AND NOT EXISTS (SELECT 1 FROM lukas_action_attempts WHERE intent_id=i.id))
+        OR (i.contract_hash IS NOT NULL AND EXISTS (
+          SELECT 1 FROM lukas_action_attempts previous JOIN lukas_aktionen original ON original.id=previous.action_id
+          WHERE previous.id=r.previous_id AND previous.intent_id=i.id AND previous.outcome='absent'
+            AND previous.ordinal=1 AND original.status='fehlgeschlagen' AND previous.checked_at<=a.created_at
+            AND NOT EXISTS (SELECT 1 FROM lukas_action_attempts WHERE intent_id=i.id AND ordinal>=2)
+        ))
+      )
       AND NOT EXISTS (
         SELECT 1 FROM lukas_aktionen w LEFT JOIN lukas_action_attempts t ON t.action_id=w.id
         LEFT JOIN lukas_action_intents p ON p.id=t.intent_id
@@ -96,9 +108,10 @@ async function lockAuthorizedIntent(client: PoolClient, order: Purchase, convers
       payload,
       conversation ?? null,
       keys,
+      approval.contractHash,
     ],
   );
-  return result.rows[0]?.id ?? null;
+  return result.rows[0] ?? null;
 }
 
 function sqlBook(lease: ActionLease, order?: Purchase): Buch {
@@ -139,9 +152,10 @@ function sqlBook(lease: ActionLease, order?: Purchase): Buch {
           [tool, fp, conversation ?? null, lease.owner],
         );
         if (intent && result.rows[0]) {
-          await client.query("INSERT INTO lukas_action_attempts(intent_id,action_id) VALUES($1,$2)", [
-            intent,
+          await client.query("INSERT INTO lukas_action_attempts(intent_id,action_id,ordinal) VALUES($1,$2,$3)", [
+            intent.id,
             result.rows[0].id,
+            intent.ordinal,
           ]);
         }
         await client.query("COMMIT");
@@ -174,53 +188,62 @@ function sqlBook(lease: ActionLease, order?: Purchase): Buch {
   };
 }
 
+export type DispatchRef = Readonly<{ actionId: number; owner: string; assertLive: () => void }>;
+
 async function withActionLedger(
   tool: string,
   input: Record<string, unknown>,
   conversation: number | undefined,
-  work: () => Promise<string>,
+  work: (reference: DispatchRef) => Promise<string>,
   book?: Buch,
   approval?: PurchaseAuthorization,
 ): Promise<string> {
+  const invoke = async (target: Buch, lease?: ActionLease) => {
+    const guarded = async (actionId: number) => {
+      lease?.assertLive();
+      return work({ actionId, owner: lease?.owner ?? "", assertLive: () => lease?.assertLive() });
+    };
+    if (tool !== "email_send") return mitBuch(tool, input, conversation, guarded, target, { log: logger });
+    const key = deliveryKey(input.to, input.subject, input.body);
+    const linked: Buch = {
+      offeneUnklare: () => target.offeneUnklare(tool, key),
+      reserviere: () => target.reserviere(tool, key, conversation),
+      schliesse: (id, status, result) => target.schliesse(id, status, result),
+    };
+    return mitBuch(tool, input, conversation, guarded, linked, { log: logger });
+  };
   if (!book) {
     const effect = purchaseEffect(tool, input);
     const order = effect ? { effect, tool, payload: JSON.stringify(input), approval } : undefined;
-    return leases.run((lease) =>
-      withActionLedger(
-        tool,
-        input,
-        conversation,
-        async () => {
-          lease.assertLive();
-          return work();
-        },
-        sqlBook(lease, order),
-      ),
-    );
+    return leases.run((lease) => invoke(sqlBook(lease, order), lease));
   }
-  if (tool === "email_send") {
-    // The operator must be able to resolve even a pre-upgrade SMTP reservation.
-    const key = deliveryKey(input.to, input.subject, input.body);
-    const linked: Buch = {
-      offeneUnklare: () => book.offeneUnklare(tool, key),
-      reserviere: () => book.reserviere(tool, key, conversation),
-      schliesse: (id, status, result) => book.schliesse(id, status, result),
-    };
-    return mitBuch(tool, input, conversation, work, linked, { log: logger });
-  }
-  return mitBuch(tool, input, conversation, work, book, { log: logger });
+  return invoke(book);
 }
 
 /** A rolling deploy may outlive the startup sweep. Mark and notify exactly once. */
 async function markOrphanedActions(): Promise<number> {
   const r = await pool.query(
-    `WITH verwaist AS (
-      UPDATE lukas_aktionen SET status='unklar', ergebnis='Prozess wurde waehrend der Aktion beendet. Stand beim Gegenueber pruefen.', updated_at=now()
-      WHERE status='reserviert' AND ($1::text IS NULL OR prozess IS DISTINCT FROM $1) AND
-        CASE WHEN prozess LIKE 'v2:%' THEN pg_try_advisory_xact_lock(hashtextextended(prozess, 73))
-             ELSE updated_at < now() - interval '1 hour' END RETURNING id, werkzeug)
+    `WITH abandoned AS (
+      SELECT w.id, CASE
+        WHEN w.werkzeug='email_send' AND d.erledigt AND d.ergebnis<>'' AND d.ergebnis<>'reviewed'
+          THEN d.ergebnis
+        WHEN w.werkzeug='mcp_call' AND t.outcome='applied' AND t.proof_ref IS NOT NULL
+          THEN jsonb_build_object('status','applied','reference',t.proof_ref)::text
+      END AS receipt
+      FROM lukas_aktionen w
+      LEFT JOIN lukas_versand d ON d.art='email' AND d.action_id=w.id AND d.fingerabdruck=w.fingerabdruck
+      LEFT JOIN lukas_action_attempts t ON t.action_id=w.id
+      WHERE w.status='reserviert' AND ($1::text IS NULL OR w.prozess IS DISTINCT FROM $1) AND
+        CASE WHEN w.prozess LIKE 'v2:%' THEN pg_try_advisory_xact_lock(hashtextextended(w.prozess, 73))
+             ELSE w.updated_at < now() - interval '1 hour' END
+      FOR UPDATE OF w SKIP LOCKED
+    ), recovered AS (
+      UPDATE lukas_aktionen w SET status=CASE WHEN a.receipt IS NULL THEN 'unklar' ELSE 'erfolgreich' END,
+        ergebnis=coalesce(a.receipt,'Prozess wurde waehrend der Aktion beendet. Stand beim Gegenueber pruefen.'),
+        updated_at=now() FROM abandoned a WHERE w.id=a.id AND w.status='reserviert'
+      RETURNING w.id,w.werkzeug,w.status)
     INSERT INTO lukas_meldungen (betreff, text, dringend)
-      SELECT 'Aktion ' || id || ' unklar', 'Die Aktion ' || werkzeug || ' wurde unterbrochen. Bitte Stand pruefen und im Dashboard als geklaert markieren.', true FROM verwaist
+      SELECT 'Aktion ' || id || ' unklar', 'Die Aktion ' || werkzeug || ' wurde unterbrochen. Bitte Stand pruefen und im Dashboard als geklaert markieren.', true FROM recovered WHERE status='unklar'
     RETURNING betreff`,
     [leases.activeOwner()],
   );
@@ -229,9 +252,20 @@ async function markOrphanedActions(): Promise<number> {
 
 async function listActions(status?: string, limit = 50) {
   const q = db.select().from(actionsTable);
-  return (status ? q.where(eq(actionsTable.status, status)) : q)
+  const rows = await (status ? q.where(eq(actionsTable.status, status)) : q)
     .orderBy(desc(actionsTable.id))
     .limit(Math.min(Math.max(limit, 1), 200));
+  const ids = rows.filter((row) => row.status === "unklar").map((row) => row.id);
+  if (!ids.length || !process.env.LUKAS_PURCHASE_ADAPTER) return rows;
+  const eligible = await pool.query<{ action_id: number }>(
+    `SELECT t.action_id FROM lukas_action_attempts t
+    JOIN lukas_action_intents i ON i.id=t.intent_id
+    WHERE t.action_id=ANY($1::int[]) AND i.contract_hash IS NOT NULL AND t.outcome='pending'
+      AND t.lookups<3 AND t.created_at>=now()-interval '24 hours'`,
+    [ids],
+  );
+  const allowed = new Set(eligible.rows.map((row) => row.action_id));
+  return rows.map((row) => (allowed.has(row.id) ? { ...row, canCheckOrder: true } : row));
 }
 
 async function clarifyAction(id: number): Promise<boolean> {

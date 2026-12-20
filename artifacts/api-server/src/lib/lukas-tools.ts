@@ -18,7 +18,8 @@ import { searchEmails, readEmail, sendEmail, checkEmailSetup } from "./email";
 import { executeCommand, resetSandbox, executeOnHost } from "./code-sandbox";
 import { githubRequest, resolveGithubOwner, ownRepoRef } from "./github";
 import { createProposal, getProposal } from "./proposals";
-import { MCP_TOOL_PREFIX, activeServers, callMcpTool } from "./mcp";
+import { MCP_TOOL_PREFIX, activeServers, callMcpTool, orderChannel } from "./mcp";
+import { submitOrder } from "./order-resolution";
 import { runSubagent, subagentUebersicht as subagentOverview, createSubagent, fixError } from "./subagents";
 import { meldeDichBeimBetreiber as reportYouDuringOperator } from "./notify";
 import { starteAnruf as startCall } from "./phone";
@@ -360,10 +361,16 @@ export async function executeLukasTool(
   if (needsActionLedger(name)) {
     leseCacheLeeren();
     try {
-      return await withActionLedger(name, input, ctx.conversationId, () => {
+      return await withActionLedger(name, input, ctx.conversationId, async (ref) => {
         ctx.signal?.throwIfAborted();
         if (emergencyStopActive()) throw Error("Emergency stop active before dispatch");
-        return runToolImplementation(name, input, ctx);
+        if (decision.authorization?.contractHash) return submitOrder(ref,orderChannel,ctx.signal);
+        const output=await runToolImplementation(name, input, ctx, ref?.actionId);
+        // A generic MCP server has no trusted proof format. Preserve the
+        // operator's original action but never promote its prose to success.
+        if (decision.authorization) return JSON.stringify({status:"uncertain",actionId:ref.actionId,
+          reason:"No configured order evidence contract. Verify with the merchant before repeating."});
+        return output;
       }, undefined, decision.authorization);
     } finally { leseCacheLeeren(); }
   }
@@ -377,7 +384,7 @@ export async function executeLukasTool(
   } finally { if (!readOnly) leseCacheLeeren(); }
 }
 
-async function runToolImplementation(name: string, input: Record<string, unknown>, ctx: ToolContext): Promise<string> {
+async function runToolImplementation(name: string, input: Record<string, unknown>, ctx: ToolContext, actionId?: number): Promise<string> {
   // Tools of external MCP servers. AFTER the policy gate — they're not a special case that passes,
   // but run through the same check.
   if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input, ctx.conversationId);
@@ -726,8 +733,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       const unknown = JSON.stringify({ status: "uncertain", reason: "Check SMTP acceptance before any resend." });
       try {
         const delivery = await onlyOnce("email", fingerprint(an, subjectValue, bodyValue), () =>
-          sendEmail(an, subjectValue, bodyValue),
-        );
+          sendEmail(an, subjectValue, bodyValue), actionId);
         if (delivery.uncertain) return unknown;
         if (delivery.wiederholung) return JSON.stringify({ status: "blocked", reason: "Duplicate. No new email was sent." });
         return String(delivery.ergebnis);
