@@ -88,6 +88,14 @@ does not rebuild them. These controls do not establish external provider
 availability, correctness of every upstream fixture, or independence of a run.
 Do not silently edit test resources, suppress failures or replace results.
 
+## Check the evaluator separately
+
+Where the benchmark rules allow it, an independent operator can run
+[private reference controls](controls/README.md) before approving model spend.
+These exercise the grader, dependencies, fixtures and log parser outside the
+agent environment. No agent or paid workflow starts automatically. Keep
+control data separate from every inference and scored run.
+
 ## Which evidence survives an interruption?
 
 New plans record the hash of the fully rendered task. The adapter receives
