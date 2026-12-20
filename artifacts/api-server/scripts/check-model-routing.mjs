@@ -174,18 +174,23 @@ try {
     // Dispatcher plus execution (since the action book two functions in a row).
     const start = source.indexOf("export async function executeLukasTool("), end = source.indexOf("\n}\n", source.indexOf("async function runToolImplementation(", start));
     assert.ok(start >= 0 && end > start);
+    const binding = source.indexOf("async function connectorFor(");
+    const bindingEnd = source.indexOf("\n}\n", binding);
+    assert.ok(binding >= 0 && bindingEnd > binding);
     const toolEntry = join(dir, "tool-abort.mjs");
     await build({
       stdin: {
         contents: [
           'const currentPlan = () => globalThis.__testGoal;',
-          'const MCP_TOOL_PREFIX = "mcp__";',
+          'const MCP_TOOL_PREFIX = "mcp__"; const LUKAS_TOOLS = [];',
           'const checkPolicy = (...args) => globalThis.__abortPolicy(...args);',
           'const markExternalContent = () => {};',
           'const riskFor = () => "R1"; const emergencyStopActive = () => false; const emergencyStopNotice = (n) => n;',
           'const needsActionLedger = () => false; const withActionLedger = (_n, _i, _c, arbeit) => arbeit();',
           'const istCachebar = () => false; const readOnce = (_n, _i, load) => load(); const leseCacheLeeren = () => {};',
           'const executeCommand = (...args) => globalThis.__abortExecute(...args);',
+          'const resolveConnector = (...args) => globalThis.__resolveConnector(...args);',
+          source.slice(binding, bindingEnd + 3),
           source.slice(start, end + 3),
         ].join("\n"), loader: "ts", resolveDir: process.cwd(),
       },
@@ -208,6 +213,19 @@ try {
     }), { name: "AbortError" });
     equal("Abbruch vor Policy startet keine Prüfung", policyCalls, 0);
     equal("Abbruch vor Policy startet keinen Effekt", effects, 0);
+    const duringResolution = new AbortController();
+    globalThis.__resolveConnector = async (tool, server) => {
+      assert.equal(tool, "lookup");
+      assert.equal(server, "catalog");
+      duringResolution.abort();
+      return { tool, slug: server };
+    };
+    try {
+      await assert.rejects(executeLukasTool("mcp_call", { tool: "lookup", server: "catalog" }, {
+        conversationId: 1, signal: duringResolution.signal,
+      }), { name: "AbortError" });
+      equal("Cancellation during connector resolution cannot request approval", policyCalls, 0);
+    } finally { delete globalThis.__resolveConnector; }
     let releasePolicy, markPolicyStarted;
     const policyStarted = new Promise((resolve) => { markPolicyStarted = resolve; });
     globalThis.__abortPolicy = () => {

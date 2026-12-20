@@ -357,6 +357,9 @@ export async function executeLukasTool(
   if (plan && (name === "create_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
     throw Error(localizedCopy.executeLukasToolPassBoundReleasedDestination);
   const connector = await connectorFor(name,input);
+  // Resolving a registration can wait for storage. Do not create an approval
+  // if the caller cancelled while we were loading the connector.
+  ctx.signal?.throwIfAborted();
   const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage, ctx.progressKey, ctx.turnStartedAt, connector);
   // A session can close while the policy/database lookup is still pending.
   ctx.signal?.throwIfAborted();
