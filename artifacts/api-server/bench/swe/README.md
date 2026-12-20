@@ -1,154 +1,104 @@
-# Lukas auf SWE-Aufgaben (Claw-SWE-Bench + eigene Aufgaben)
+# Running SWE tasks with Lukas
 
 [English setup and evidence guide](claw/README.md)
 
-Lukas löst echte Software-Issues: Repository verstehen, Fehler reproduzieren,
-beheben, prüfen. Dafür gibt es einen eigenen Coding-Lauf, der Lukas'
-Modellschicht nutzt (Routing, Prompt-Cache, Ergebnis-Verdichtung mit
-`lies_ergebnis`, Schleifenerkennung, adaptive Denktiefe), aber keine Datenbank
-und keinen Server braucht.
+Lukas solves real software issues: understanding repository, reproducing errors, fixing, checking. There is a separate coding run that uses Lukas' model layer (routing, prompt cache, result compaction with `lies_ergebnis`, loop detection, adaptive thinking depth), but does not need a database or a server.
 
 ```
-Host                                         Aufgaben-Container (ohne Netz)
+Host                                         Task container (offline)
 ┌──────────────────────────────┐  docker exec ┌───────────────────────────┐
 │ lukas-coder.mjs              │ ───────────► │ /testbed (Repository)     │
-│  Modell-Aufruf (OpenAI/…)    │              │ bash, read_file, search,  │
-│  Verdichtung, finish-Tor     │ ◄─────────── │ str_replace, create_file  │
-└──────────────────────────────┘   Ausgabe    └───────────────────────────┘
+│  Model call (OpenAI/…)       │              │ bash, read_file, search,  │
+│  Compaction, finish check    │ ◄─────────── │ str_replace, create_file  │
+└──────────────────────────────┘   Output     └───────────────────────────┘
 ```
 
-Der Container braucht kein Internet: Das Modell wird vom Host aus gerufen, die
-Werkzeuge laufen per `docker exec` im Container.
+The container does not need Internet: the model is called from the host, the tools run via `docker exec` in the container.
 
-## Bausteine
+## Building blocks
 
-| Datei | Zweck |
+| File | Purpose |
 |---|---|
-| `src/bench/swe-coder.ts` | Der Coding-Agent (Werkzeuge, System-Prompt, finish-Tor, Protokoll) |
-| `build-coder.mjs` | Baut `dist/lukas-coder.mjs` (ein Node-Bundle, DB/Logger gestubbt) |
-| `smoke.mjs` | Ende-zu-Ende-Probe ohne echtes Modell (geskripteter Server + echter Container) |
-| `claw/lukas.py` | Adapter für Claw-SWE-Bench (`--claw lukas`) |
-| `claw/install.sh` | Registriert den Adapter in einem Claw-SWE-Bench-Checkout |
-| `claw/upstream/` | Paket für einen PR an Claw-SWE-Bench: `setup.sh` baut Lukas dort aus dem Quellcode, `pr.sh` trägt Adapter, Registrierung und README-Zeilen ein, `PR.md` ist der Beschreibungstext |
-| `claw/images.sh` | Lädt SWE-bench-Images (Standard: `mirror.gcr.io`) und taggt sie passend |
-| `claw/run.sh` | Inferenz + offizielle Auswertung, auf Wunsch in Stapeln (`STAPEL=10`) |
-| `claw/network-ca.sh` | Gibt den Auswertungs-Images das Zertifikat eines TLS-Proxys (sonst scheitern Tests, die das Internet brauchen) |
-| `claw/scoring.py` | Fasst einen Lauf aus den offiziellen Berichten zusammen und weist Lücken aus |
-| `claw/pipeline-probe.mjs` | Prüft die Kette mit dem Gold-Patch (muss „resolved“ ergeben) |
-| `claw/mini10.txt` | 10 Instanzen aus dem offiziellen `verified_mini_50` (5 Django, 5 Sphinx) |
-| `smoke/` | 7 eigene Python-Funktionstests mit öffentlich einsehbaren Tests und Musterlösungen |
+| `src/bench/swe-coder.ts` | The coding agent (tools, system prompt, finish gate, protocol) |
+| `build-coder.mjs` | Builds `dist/lukas-coder.mjs` (a node bundle, DB/Logger plunged) |
+| `smoke.mjs` | End-to-end sample without real model (scripted server + real container) |
+| `claw/lukas.py` | Adapter for Claw-SWE-Bench ( `--claw lukas` ) |
+| `claw/install.sh` | Register the adapter in a Claw-SWE-Bench-Checkout |
+| `claw/upstream/` | Package for a PR to Claw-SWE-Bench: `setup.sh` builds Lukas there from the source code, `pr.sh` enters adapter, registration and README lines, `PR.md` is the description text |
+| `claw/images.sh` | Downloads SWE-bench images (standard: `mirror.gcr.io`) and tags them appropriately |
+| `claw/run.sh` | Inference + official evaluation, on request in stacks ( `STAPEL=10` ) |
+| `claw/network-ca.sh` | Gives the evaluation images the certificate of a TLS proxy (otherwise tests that need the Internet will fail) |
+| `claw/scoring.py` | Summarizes a run from the official reports and identifies gaps |
+| `claw/pipeline-probe.mjs` | Check the chain with the gold patch (must be “resolved”) |
+| `claw/mini10.txt` | 10 instances from the official `verified_mini_50` (5 Django, 5 Sphinx) |
+| `smoke/` | 7 own Python function tests with publicly available tests and sample solutions |
 
-## Werkzeuge und Schutz
+## Tools and protection
 
-- `bash`, `read_file` (mit Zeilennummern), `search`, `list_dir`,
-  `str_replace`, `create_file`, `lies_ergebnis`, `finish`
-- Testdateien sind gesperrt: Lukas darf keine Tests anlegen oder ändern, die
-  später bewertet werden.
-- finish-Tor: kein `finish` ohne Änderung und ohne Prüflauf nach der letzten
-  Änderung.
-- Lange Ausgaben werden verdichtet; der Rest bleibt über `lies_ergebnis`
-  abrufbar.
-- Nach zwei komplett gescheiterten Runden steigt die Denktiefe auf `high`.
-- Dynamisches Kontextfenster: Stufe 0 = 400.000 Zeichen, Kürzung alter
-  Ausgaben ab 4.000 Zeichen (die 2 jüngsten bleiben ganz). Stufe 1 = 2×, ab
-  12.000, 6 geschont; Stufe 2 = 4× (1,6 Mio. Zeichen), ab 32.000, 12 geschont.
-  Angehoben wird höchstens alle 5 Runden, wenn Lukas ein gekürztes Ergebnis
-  nachliest, das Fenster abschneidet, zwei Runden scheitern oder Runde 40/80
-  erreicht ist. Die nächste Aufgabe beginnt wieder auf Stufe 0. `result.json`
-  zeigt Stufe und Gründe. `LUKAS_SWE_KONTEXT=fest` hält Stufe 0 (Vergleich).
-- Feste Denktiefe für Vergleichsläufe: `LUKAS_SWE_REASONING_EFFORT=low|medium|high|xhigh`
-  (im Bench: `run_infer.py --reasoning_effort xhigh`, wie bei den Claws der
-  Rangliste). `xhigh` geht nur über OpenRouter unverändert raus; der
-  OpenAI-Weg nimmt dort seine höchste Stufe `high`. Ein Tippfehler bricht ab,
-  statt still adaptiv zu laufen.
+- `bash`, `read_file` (with row numbers), `search`, `list_dir`, `str_replace`, `create_file`, `lies_ergebnis`, `finish`
+- Test files are locked: Lukas may not create or modify tests that will be evaluated later.
+- finish goal: no `finish` without change and without test run after the last change.
+- Long outputs are compressed; the rest remains available via `lies_ergebnis`.
+- After two completely failed laps, the depth of thought increases to `high`.
+- Dynamic context window: Level 0 = 400,000 characters, reduction of old outputs from 4,000 characters (the 2 youngest remain whole); Level 1 = 2×, from 12,000, 6 spared; Level 2 = 4× (1.6 million characters), from 32,000, 12 spared. The lift is raised at most every 5 laps if Lukas reads a shortened result, cuts the window, two laps fail or round 40/80 is reached. The next task starts again at level 0. `result.json` shows level and reasons. `LUKAS_SWE_KONTEXT=fest` holds level 0 (comparison).
+- Fixed depth of thought for comparison runs: `LUKAS_SWE_REASONING_EFFORT=low|medium|high|xhigh` (in the bench: `run_infer.py --reasoning_effort xhigh`, as in the claws of the ranking). `xhigh` is only available via OpenRouter unchanged; the OpenAI path takes its highest level `high` there.
 
-## Einrichten
+## Setting up
 
-Die [englische Anleitung in fünf Schritten](claw/README.md) nennt die genaue
-Revision von [TokenRhythm/claw-swe-bench](https://github.com/TokenRhythm/claw-swe-bench),
-die Prüfsummen der Aufgabensätze und den Weg zur Belegsicherung. Damit beide
-Anleitungen dieselbe Revision verwenden, stehen die Befehle dort zentral.
-`CLAW_ROOT` legt das Arbeitsverzeichnis fest, `CLAW_BENCH` den Checkout,
-`SWEBENCH_WORK_DIR` den Ort der Auswertung. Das Konto benötigt für die
-Einrichtung keinen Modellschlüssel. Ein echter Modelllauf kann Kosten auslösen.
+The [Five-step setup guide](claw/README.md) describes the exact revision of [TokenRhythm/claw-swe-bench](https://github.com/TokenRhythm/claw-swe-bench), the checksums of the task sets and the way to secure documents. In order for both instructions to use the same revision, the commands are centrally located there. `CLAW_ROOT` sets the working directory, `CLAW_BENCH` sets up the checkout, `SWEBENCH_WORK_DIR` sets out the location of the evaluation. The account does not need a model key for the setup. A real model run can trigger costs.
 
-Für die internen sieben Funktionstests im Verzeichnis `artifacts/api-server`:
+For the internal seven functional tests in the directory `artifacts/api-server` :
 
 ```bash
 docker build -t lukas-aufgabe:py bench/swe/smoke
 ```
 
-## Modell
+## Model
 
-Der Coder nutzt Lukas' Code-Route. Ohne Angabe ist das die Standard-Code-Route
-aus `model-router.ts`; mit `LUKAS_MODEL_CODE` wählt man gezielt:
+The coder uses Lukas' code route, which is the default code route from `model-router.ts` without specifying; with `LUKAS_MODEL_CODE`, you select:
 
 ```bash
-export LUKAS_MODEL_CODE=openai:<modell>            # braucht AI_INTEGRATIONS_OPENAI_API_KEY
-export LUKAS_MODEL_CODE=anthropic:<modell>         # braucht ANTHROPIC_API_KEY
-export LUKAS_MODEL_CODE=local:<modell>             # jeder OpenAI-kompatible Endpunkt
+export LUKAS_MODEL_CODE=openai:<model>            # Requires AI_INTEGRATIONS_OPENAI_API_KEY
+export LUKAS_MODEL_CODE=anthropic:<model>         # Requires ANTHROPIC_API_KEY
+export LUKAS_MODEL_CODE=local:<model>             # Any OpenAI-compatible endpoint
 export LUKAS_LOCAL_BASE_URL=https://openrouter.ai/api/v1 LUKAS_LOCAL_API_KEY=...
 ```
 
-Hinter einem HTTPS-Proxy, der den Schlüssel selbst einsetzt (Cloud-Umgebung):
-`NODE_USE_ENV_PROXY=1` setzen (Nodes `fetch` liest `HTTPS_PROXY` sonst nicht)
-und als Schlüssel einen Platzhalter wie `proxy-injected` eintragen.
-`run.sh` setzt `NODE_USE_ENV_PROXY=1` von selbst, wenn `HTTPS_PROXY` gesetzt ist.
+Behind an HTTPS proxy that uses the key itself (cloud environment): set `NODE_USE_ENV_PROXY=1` (Nodes `fetch` does not read `HTTPS_PROXY` otherwise) and enter a placeholder like `proxy-injected` as the key. `run.sh` sets `NODE_USE_ENV_PROXY=1` by itself when `HTTPS_PROXY` is set.
 
-## Laufen lassen
+## Running the adapter
 
 ```bash
-npm run bench:swe:smoke      # Kette ohne Modell prüfen
-npm run bench:swe:pruefen    # eigene Aufgaben validieren (Original scheitert, Referenz besteht)
-npm run bench:swe:eigene     # Lukas löst die eigenen Aufgaben → bench/swe/smoke/result.md
+npm run bench:swe:smoke      # Check the pipeline without a model
+npm run bench:swe:pruefen    # Check that the original fails and the reference solution passes
+npm run bench:swe:eigene     # Run the agent on the smoke tasks and write bench/swe/smoke/result.md
 ```
 
-### Vergleich mit anderen Agenten
+### Comparison with other agents
 
-Die kleine Vergleichsmenge `verified_mini_50` umfasst 50 Python-Aufgaben.
-Verwende für alle Agenten dieselbe offizielle Liste und den Modus
-`CLAW_SINGLE_PASS=1` mit `--reasoning_effort xhigh` aus der
-[Anleitung](claw/README.md). Für den Vergleich mit dem veröffentlichten Mittel
-sind drei getrennte, vollständige Läufe mit jeweils 350 Aufgaben erforderlich.
-Der historische adaptive Lauf ist separat zu behandeln.
+The small comparison set `verified_mini_50` includes 50 Python tasks. Use the same official list for all agents and the mode `CLAW_SINGLE_PASS=1` with `--reasoning_effort xhigh` from the [Anleitung](claw/README.md). Three separate, complete runs of 350 tasks each are required for comparison with the published means, and the historical adaptive run is to be treated separately.
 
-Netz: Lukas' Arbeitscontainer läuft mit `--network none` (das Modell wird vom
-Host gerufen). Das ist strenger als bei der Rangliste, deren Agenten genau
-openrouter.ai erreichen durften. Die Auswertungs-Container haben Internet wie
-beim offiziellen Harness; hinter einem TLS-Proxy ergänzt `network-ca.sh` dessen
-Zertifikat (Gegenprobe: die Gold-Patches der netzabhängigen Sphinx-Fälle
-lösen damit 3/3, ohne Zertifikat 0/3).
+Web: Lukas' working container runs with `--network none` (the model is called by the host), which is stricter than the ranking, whose agents were allowed to reach exactly openrouter.ai. The evaluation containers have Internet as with the official Harness; behind a TLS proxy, `network-ca.sh` supplements its certificate (counter-sample: the gold patches of the network-dependent Sphinx cases solve 3/3, without certificate 0/3).
 
-`run.sh` setzt `SWEBENCH_NAMESPACE=swebench`: Ausgewertet wird mit den
-veröffentlichten, vorgebauten SWE-bench-Images statt sie neu zu bauen. Ergebnis:
-`<claw-swe-bench>/artifacts/<run_id>/` (Patches, Protokolle, `result.json` je
-Instanz) und der Bericht des offiziellen Harness im Arbeitsverzeichnis.
+`run.sh` set `SWEBENCH_NAMESPACE=swebench`: The published, prebuilt SWE-bench images are used instead of reconstructing them. `<claw-swe-bench>/artifacts/<run_id>/` (Patches, protocols), `result.json` per instance) and the report of the official Harness in the working directory.
 
-## Kette geprüft
+## End-to-end check
 
-- `smoke.mjs`: 6 Runden, Werkzeuge im Container ohne Netz, Testsperre,
-  finish-Tor, Patch korrekt, Cache-Tokens gezählt.
-- `pipeline-probe.mjs` auf `django__django-11790` über `run.sh`: Patch
-  eingesammelt, offizielle Auswertung **resolved (1/1)**. Das beweist nur die
-  Verkabelung, nicht Lukas' Lösungsfähigkeit.
+- `smoke.mjs`: 6 rounds, tools in container without net, test lock, finish gate, patch correctly, cache tokens counted.
+- `pipeline-probe.mjs` on `django__django-11790` over `run.sh` : Patch collected, official evaluation **resolved ( 1/1 )**. This only proves the wiring, not Lukas' solvency.
 
-## Ergebnisse
+## Results
 
-| Lauf | Gelöst | Tokens (frisch / Cache / Ausgabe) | Details |
+| Run | Solved | Tokens (fresh / cached / output) | Details |
 |---|---|---|---|
-| Interner Python-Funktionstest | **7 / 7** | 32.876 / 78.663 / 7.532 | `smoke/result.md` |
-| Claw-SWE-Bench `lukas-mini10-1` (Verified, 5 Django + 5 Sphinx) | **7 / 10** | 181.245 / 537.512 / 16.037 | `claw/results/lukas-mini10-1.md` |
+| Internal Python Function Test | **7 / 7** | 32,876 / 78,663 / 7,532 | `smoke/result.md` |
+| Claw-SWE-Bench `lukas-mini10-1` (Verified, 5 Django + 5 Sphinx) | **7 / 10** | 181,245 / 537,512 / 16,037 | `claw/results/lukas-mini10-1.md` |
 
-Beide nutzten die Standard-Code-Route. Die sieben Aufgaben prüfen die
-Verkabelung. Tests und Lösungen stehen im Repository und eignen sich nicht
-zur Rangfolge von Agenten. Auch die zehn Aufgaben aus dem offiziellen
-SWE-bench-Harness sind nur eine kleine Stichprobe.
+Both used the standard code route, the seven tasks check the wiring, the tests and solutions are in the repository and are not suitable for ranking agents, and the ten tasks from the official SWE bench harness are only a small sample.
 
-### Lite-80 auswerten
+### Evaluating Lite-80
 
-Für den kombinierten Bericht beide **originalen** Aufgabenlisten aus dem
-offiziellen Checkout verwenden. Das Beispiel läuft im Verzeichnis
-`artifacts/api-server/bench/swe`. Die vier Pfade über die Umgebung setzen.
+For the combined report, use both **original** to-do lists from the official checkout. The example runs in the directory `artifacts/api-server/bench/swe`.
 
 ```sh
 python3 claw/test_scoring.py
@@ -158,17 +108,6 @@ python3 claw/scoring.py lukas-v2-lite80 --lite80 \
   --bench "${CLAW_BENCH:?}" --work "${SWEBENCH_WORK_DIR:?}"
 ```
 
-Der Schalter prüft acht Sprachen mit je zehn eindeutigen Aufgaben, eindeutige
-offizielle Urteile und vorhandene Agentenergebnisse. Die exakten IDs und
-Schwierigkeitsstufen ergeben sich aus den Originaldateien. Ein fehlender
-Bericht rechtfertigt keinen neuen Versuch. Zuerst klären, ob nur die
-Auswertung fehlt. Änderungen, Abbrüche und Wiederholungen getrennt belegen.
-Die Kostensumme umfasst nur die in den Aufgaben gemeldeten Beträge. Für
-die Abrechnung mit dem Anbieter abgleichen, einschließlich Fehlversuchen.
+The check requires ten distinct tasks per language across eight languages, one official verdict per task and the corresponding agent outputs. Use the original files for exact IDs and difficulty levels. If a report is missing, check whether only scoring remains. Record changes, interruptions and retries separately. The total includes only the amounts reported for the tasks. Reconcile it with the provider bill, including failed attempts.
 
-Die normale Agentenschleife, Enterprise und der Coder verwenden dieselbe
-Fortsetzungslogik. Sie gilt nur innerhalb eines laufenden Zugs bei gleichem
-Modell und Endpunkt. Die Anbieterblöcke werden beim Serialisieren ausgelassen.
-Explizites effort wird bei lokal konfiguriertem OpenRouter als reasoning.effort
-übergeben. Für den Coder deaktiviert LUKAS_SWE_DENKWEG=0 die Fortsetzung.
-Für Versionsvergleiche vor Laufbeginn Commit und Bundle-Prüfsumme sichern.
+The normal agent loop, Enterprise and the coder use the same continuation logic, and it only applies within a running train with the same model and endpoint, and the vendor blocks are omitted when serialized. Explicites effort is passed as reasoning.effort for the locally configured OpenRouter. LUKAS_SWE_DENKWEG =0 is deactivated for the coder. Save commit and bundle checksum for version comparisons before run start.

@@ -1,78 +1,45 @@
-# Migrationen
+# Migrations
 
-Bis hierher lief das Schema über `db:push`: drizzle vergleicht Schema und
-Datenbank und gleicht an. Bequem beim Entwickeln — aber ohne Verlauf, ohne
-Zurück und ohne Datei, die jemand vorher liest. Eine versehentlich
-zerstörende Änderung fällt erst im Betrieb auf.
+So far, the schema has been running on `db:push` : drizzle compares schema and database and aligns. Conveniently at development — but without history, without back, and without a file that someone reads before.
 
 ```bash
-npm run db:generate   # Schemaänderung → nummerierte SQL-Datei hier
-npm run db:migrate    # offene Migrationen der Reihe nach einspielen
+npm run db:generate   # Generate numbered SQL files from schema changes
+npm run db:migrate    # Apply outstanding migrations in order
 ```
 
-`migrate` merkt sich in `drizzle.__drizzle_migrations`, was schon lief.
-Geprüft: auf einer frischen Datenbank entstehen daraus alle 26 `lukas_*`
-Tabellen (`bench/integration`).
+`migrate` remembers what was already running in `drizzle.__drizzle_migrations`. Checked: on a fresh database, all 26 `lukas_*` tables ( `bench/integration` ) are created.
 
-## Der Umstieg auf der bestehenden Datenbank
+## The switchover to the existing database
 
-**`0000` darf dort nicht einfach laufen.** Die Datei enthält `CREATE TABLE`
-ohne `IF NOT EXISTS` — auf einer Datenbank, wo alles schon steht, scheitert
-sie. Das ist nachgestellt und bestätigt: nacktes `drizzle-kit migrate` gegen
-eine per `push` aufgebaute Datenbank endet mit Code 1.
+** `0000` must not just run there.** The file contains `CREATE TABLE` without `IF NOT EXISTS` — on a database where everything is already written, it fails. This is reproduced and confirmed: naked `drizzle-kit migrate` against a database built by `push` ends with code 1.
 
-`0000` wird deshalb **nicht umgeschrieben** — die Datei soll genau das bleiben,
-was sie auf einer leeren Datenbank tut. Stattdessen wird die bestehende
-Datenbank einmalig als „ist schon auf diesem Stand" markiert. Das erledigt
-`npm run db:deploy` (`lib/db/deploy.mjs`) von selbst, es gibt keinen manuellen
-Schritt mehr:
+`0000` is therefore **not rewritten** — the file should remain exactly what it does on an empty database. Instead, the existing database is marked as “is already on this stand” once. `npm run db:deploy` (`lib/db/deploy.mjs`) does this by itself, there is no manual step anymore:
 
-| Zustand | Was passiert |
+| Condition | What happens |
 |---|---|
-| Journal hat Zeilen | schon übernommen — nur migrieren |
-| Journal leer, eigene Tabellen vorhanden | Basislinie eintragen, dann migrieren |
-| Journal leer, keine Tabellen | frische Datenbank — alles läuft normal |
+| Journal has lines | already taken over – only migrate |
+| Journal empty, own tables available | Enter baseline, then migrate |
+| Journal empty, no tables | fresh database – everything is running normally |
 
-Markiert wird **jede Migration einzeln und nur, wenn sie nachweislich vollzogen
-ist**: `deploy.mjs` liest aus jeder Migrationsdatei, welche Tabellen und Spalten
-sie anlegt, und prüft sie in der Datenbank nach. Beim ersten Eintrag, der nicht
-vollzogen ist, hört es auf — alles ab dort läuft normal.
+**Each migration is marked individually and only if it has been demonstrably completed**: `deploy.mjs` reads from each migration file which tables and columns it creates and checks them in the database. The first entry, which is not completed, it stops - everything from there is normal.
 
-Das ist wichtiger, als es klingt. Pauschal alle zu markieren war die erste
-Fassung und war falsch: eine Datenbank kann auf dem Stand von `0000` stehen,
-während `0001` aussteht. Pauschal markiert wäre `0001` **für immer
-übersprungen** und die fehlenden Tabellen kämen nie.
+This is more important than it sounds. Packaged marking was the first version and was wrong: a database can be at the level of `0000` while `0001` is pending. Package marked `0001` would be skipped**forever and the missing tables would never come.
 
-Ist eine Migration nur *teilweise* vorhanden, bricht der Schritt ab. Die
-Datenbank steht dann auf keinem Stand, den eine Migration beschreibt — das zu
-entscheiden ist Handarbeit, automatisch wäre es geraten.
+If a migration is only *partially*, the step stops. The database is then not on any status that a migration describes — that is manual work to decide, it would be automatically advised.
 
-Der Eintrag geht in einer Transaktion raus — eine halbe Basislinie wäre
-schlimmer als keine.
+The entry goes out in a transaction — half a baseline would be worse than none.
 
-### Was geprüft ist
+### What is tested
 
-`lib/db/check-migrations.mjs` läuft in CI gegen ein echtes Postgres 16 und
-benutzt **denselben Weg wie der Deploy** (`npm run db:deploy`), nicht einen
-nachgebauten. Verglichen wird gegen `drizzle-kit push` aus demselben Schema —
-Spalte für Spalte, mit Typ und Nullbarkeit:
+`lib/db/check-migrations.mjs` runs in CI against a real Postgres 16 and uses **the same path as the Deploy** (in German)`npm run db:deploy`Not a replica, but a comparison. `drizzle-kit push` from the same scheme — column by column, with type and zeroability:
 
-1. **Neuinstallation** auf leerer Datenbank → 260 Spalten, deckungsgleich
-2. **Upgrade** einer per `push` gebauten Datenbank ohne Journal → übernommen,
-   Schema danach vollständig
-3. **Zweiter Lauf** → Schema unverändert (Deploys laufen auch mal doppelt)
-4. **Datenbank auf dem Stand der ersten Migration** → die ausstehenden
-   Migrationen werden angewendet
+1. **New installation** on empty database → 260 columns, congruent
+2. **Upgrade** of a database built by `push` without journal → adopted, scheme afterwards completely
+3. **Second run** → Scheme unchanged (deploys run twice)
+4. ** Database on the status of the first migration** → the pending migrations are applied
 
-Gegenprobe: nimmt man `0001` aus dem Journal, wird die Prüfung rot und benennt
-die fehlenden Spalten einzeln. Ein Test, der nicht rot werden kann, wäre keiner.
+Counter-test: take `0001` From the journal, the test turns red and names the missing columns individually, and a test that cannot turn red would not be one.
 
-Zusätzlich von Hand nachgestellt: ein **Teilstand** (eine von drei Tabellen
-einer Migration vorhanden) — dort bricht `db:deploy` mit einer Begründung ab,
-statt zu raten, und ohne `DATABASE_URL` endet es mit Code 1, sodass der Server
-nicht startet.
+Additionally, manually re-enacted: a **part-state** (one of three tables of a migration is present) — where `db:deploy` cancels with a reason instead of guessing, and without `DATABASE_URL` it ends with code 1, so the server does not start.
 
-`start:deploy` ruft `db:deploy` statt `db:push`. Die Eigenschaft von vorher
-bleibt: schlägt der Schema-Schritt fehl, startet der Server **nicht** — sonst
-liefe er gegen ein Schema, das nicht zum Code passt, und die Fehler tauchten
-verstreut in den Logs auf statt beim Deployment.
+`start:deploy` calls `db:deploy` instead of `db:push`. The property of the previous one remains: if the schema step fails, the server **does not** starts — otherwise it would run against a schema that does not fit the code, and the errors appeared scattered in the logs instead of during deployment.

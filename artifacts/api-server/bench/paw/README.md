@@ -1,63 +1,43 @@
-# PawBench v1.0 mit L.U.K.A.S.
+# PawBench v1.0 with L.U.K.A.S.
 
-Referenz ist [AgentScope PawBench, Stand 0f794a8](https://github.com/agentscope-ai/PawBench/tree/0f794a8bb6c27aa9ee4091b2691fa30e4ed9cc8f).
-Die veröffentlichten 27 Einreichungen sind aggregierte Ergebnisse. Ein
-Durchschnitt über alle Modelle würde Modell- und Agenteneffekte mischen.
-Nur bei qwen3.7-max melden alle drei Agenten null fehlende Aufgaben und
-null Aufgabenfehler. Hermes erreicht 72,29, OpenClaw 72,50 und QwenPaw
-77,65 Punkte von 100. Diese Werte betreffen den gesamten Aufgabensatz.
+Reference is [AgentScope PawBench, Stand 0f794a8](https://github.com/agentscope-ai/PawBench/tree/0f794a8bb6c27aa9ee4091b2691fa30e4ed9cc8f)The 27 published submissions are aggregated results. An average across all models would mix model and agent effects. Only at qwen3.7-max do all three agents report zero missing tasks and zero task errors. Hermes scores 72.29, OpenClaw 72.50 and QwenPaw 77.65 points out of 100, and these values affect the entire task set.
 
-Vom Repository-Stamm mit separatem offiziellen Checkout in PAWBENCH ausführen.
+From the repository strain with separate official checkout in PAWBENCH.
 
 ```sh
 python3 artifacts/api-server/bench/paw/comparison.py "$PAWBENCH" > vergleich.csv
 ```
 
-## Technischer Pilot vom 15. Dezember 2026
+## Technical pilot of 15 December 2026
 
-Zwei geschlossene Aufgaben mit rein automatischer Prüfung. Eigene
-Arbeitsverzeichnisse, lokales PostgreSQL in einer neuen Testdatenbank,
-runLukasTurn mit einem auf Textdateien beschränkten Werkzeug, höchstens
-sechs Werkzeugrunden. Nur die Aufgabenstellung gelangt zum Modell. Der
-Adapter prüft die SHA-256-Summen beider Aufgabendateien vor Verwendung der
-geprüften Originalauswertung. Keine fremden Prüfskripte ergänzen, ohne sie
-zuvor zu prüfen. Keine Kalender-, E-Mail- oder Kundensysteme anschließen.
+Two closed tasks with purely automatic checking: own working directories, local PostgreSQL in a new test database, runLukasTurn with a tool limited to text files, a maximum of six rounds of tools. The adapter checks the SHA-256 sums of both task files before using the original checked evaluation. No adding any external check scripts without checking them beforehand. No connecting calendar, email or customer systems.
 
-Lokal getestet mit llama.cpp b13344, Qwen3-0.6B Q8_0, Kontext 8192,
-Temperatur 0, Reasoning aus. Die Ergebnisse der ersten Versuche stehen
-unter results. T033 erzeugte eine Datei und erhielt 0,167 von 1.
-T054 erzeugte keine Datei und erhielt für alle sechs Kriterien null.
-Dies ist kein öffentlicher Ranglistenlauf. Weder das Modell noch der
-Werkzeugumfang entsprechen dem vollständigen Vergleich.
+Locally tested with llama.cpp b13344, Qwen3-0.6B Q8_0, Context 8192, Temperature 0, Reasoning off. The results of the first trials are under results. T033 generated a file and received 0.167 of 1.T054 generated no file and received zero for all six criteria. This is not a public ranking, and neither the model nor the tool range matches the full comparison.
 
-## Reproduktion des lokalen Entwicklungslaufs vom 16. Dezember
+## Reproduction of the local development course of 16 December
 
-Voraussetzungen sind ein sauberer Checkout, installierte Projektabhängigkeiten, Python 3.12 mit PyYAML, PostgreSQL 17 mit initdb, llama.cpp b13344, die [lokalen Modellgewichte](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/tree/23749fefcc72300e3a2ad315e1317431b06b590a) und das unten beschriebene Prüferimage. Der lokale Server benötigt die Datei Qwen3-0.6B-Q8_0.gguf mit dem in local_model.py festgelegten SHA-256. PAW_GGUF verweist auf diese Datei, PAW_LLAMA_SERVER auf das ausführbare Programm und PAW_PG_BIN auf das PostgreSQL-Binärverzeichnis. Alle Pfade außerhalb des Checkouts halten.
+Requirements are a clean checkout, installed project dependencies, Python 3.12 with PyYAML, PostgreSQL 17 with initdb, llama.cpp b13344, the [lokalen Modellgewichte](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/tree/23749fefcc72300e3a2ad315e1317431b06b590a) and the tester image described below. The local server requires the Qwen3-0.6B-Q8_0 .gguf file with the SHA-256 specified in local_model .py. PAW_GGUF references this file, PAW_LLAMA_SERVER to the executable, and PAW_PG_BIN to the PostgreSQL binary directory.
 
-Pro Aufgabe starten ein leerer PostgreSQL-Cluster auf einem privaten Unix-Socket und ein lokaler Modellprozess mit einmaligem Schlüssel. Die Umgebung übernimmt keine Produktivdatenbank oder Providerzugänge. Nur die beiden früheren Entwicklungsfälle sind zur Inferenz freigeschaltet. Die Ausgabeverzeichnisse enthalten private Rohdaten und gehören nicht in Git.
+For each task, an empty PostgreSQL cluster starts on a private Unix socket and a local model process with a one-time key. Only the two previous development cases are enabled for inference; the output directories contain private raw data and do not belong in Git.
 
 ```sh
 dir="$HOME/lukas-qa/entwicklung-01"
 artifacts/api-server/bench/paw/run-local.sh "$PAWBENCH" "$dir"
 ```
 
-Der Start über systemd benötigt einen laufenden Benutzermanager mit Linger, lokalen Docker-Kontext und delegierten Controllern. Die Einheit erhält 6 GiB RAM, maximal neun CPU-Kerne, 256 Prozesse und 1100 Sekunden. Der Prüfer hat eigene Grenzen außerhalb der Einheit. Ein identischer Aufruf setzt den Lauf auf derselben Git-Baumversion fort. Ein Wechsel von Binärdateien, Image-ID oder Baum erfordert ein neues Ausgabeverzeichnis. Nur die atomar gespeicherten Aufgabenergebnisse sind wiederverwendbar. Bei Abbruch mitten im Modellaufruf muss die lokale Aufgabe erneut beginnen.
+Systemd boot requires a running user manager with a linger, local Docker context and delegated controllers, and the unit receives 6 GiB RAM, a maximum of nine CPU cores, 256 processes and 1100 seconds. An identical call continues running on the same Git tree version. Changing binaries, Image ID, or tree requires a new output directory. If you break down in the middle of the model call, the local task must start again.
 
-Nach dem Abschluss in derselben Version die gespeicherten Nachweise in einer privaten Kopie mit echtem Prüfer testen. Der Test blockiert jeden neuen Inferenzaufruf.
+Once completed in the same version, test the stored evidence in a private copy with real examiner, blocking any new inference call.
 
 ```sh
 python3 -B artifacts/api-server/bench/paw/check_recovery.py "$PAWBENCH" "$dir"
 ```
 
-Für den Vollvergleich müssen die weiteren Aufgaben mit ihren Dateien,
-multimodalen Fähigkeiten, Internet- und Dienstzugängen im offiziellen
-Container-Harness unterstützt werden. Modellversion, Bewertungsmodell,
-Kostenlimit und Werkzeugrechte vorab dokumentieren. Unvollständige Läufe
-getrennt ausweisen. Keine einzelnen misslungenen Aufgaben für das Ergebnis ersetzen.
+For full comparison, the other tasks with their files, multimodal capabilities, Internet and service accesses must be supported in the official container harness. model version, evaluation model, cost limit and tool rights documented in advance. Determine incomplete runs separately; do not replace individual failed tasks for the result.
 
-## Isolierte automatische Prüfung ab 16. Dezember
+## Isolated automatic test from 16 December
 
-Aus dem Repository-Stamm mit aktivem Rootless-Kontext und delegierten CPU-, RAM- und PID-Controllern vor pilot.py ausführen.
+Run from the repository root with active rootless context and delegated CPU, RAM and PID controllers before pilot.py.
 
 ```sh
 docker --context lukas-rootless build -t lukas-paw-grader:v1 - < artifacts/api-server/bench/paw/Grader.Dockerfile
@@ -65,4 +45,4 @@ node_modules/.bin/tsx artifacts/api-server/bench/paw/workspace.test.ts
 python3 -B artifacts/api-server/bench/paw/prepare.py "$PAWBENCH" "$HOME/paw-checkpoints"
 ```
 
-Der Vorabtest liefert bei fehlenden Eingaben Exitcode 2. Die automatische Teilwertung läuft mit dem Originalcode aus dem fixierten Git-Objekt, einem einzelnen Aufgabenblatt, Ereignissen und Arbeitsdateien im flüchtigen Container. Keine Host-Mounts, kein Netzwerk, kein Richter. Die zwei früheren Aufgaben bleiben ein separater technischer Test. Die erweiterte Werkzeugauswahl und das Ereignisformat verändern die Versuchsbedingungen. Der Adapter übermittelt sichtbare Modellrunden, Werkzeugkennungen, Antworten und Fehler. Interne Denkspuren und Systemprompts bleiben ausgeschlossen. Nur kontrollierte, exklusive QA-Verzeichnisse verwenden.
+The pre-test provides Exitcode 2 in the event of missing inputs The automatic partial evaluation runs with the original code from the fixed Git object, a single task sheet, events and work files in the volatile container. No host mounts, no network, no judge, the two previous tasks remain a separate technical test, and the advanced tool selection and event format change the trial conditions. The adapter transmits visible model rounds, tool identifiers, answers and errors. Internal reminders and system prompts are excluded. Use only controlled, exclusive QA directories.

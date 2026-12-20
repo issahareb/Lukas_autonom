@@ -144,7 +144,7 @@ Eine kopierte Information kann länger bestehen oder den Kontext wechseln.
 
 ### Enterprise
 
-[Enterprise](../../services/enterprise/README.md) besitzt einen eigenen Prozess
+[Enterprise](../../services/enterprise/README.de.md) besitzt einen eigenen Prozess
 und eine eigene PostgreSQL-Datenbank. Trenne Installation und Zugangsdaten je
 Kunde. Die Geschäftsführung erteilt Rechte. Administratoren dürfen Mitarbeitern
 nur Agenten zuweisen, auf die sie selbst Zugriff haben. Nutze Zugangsschlüssel

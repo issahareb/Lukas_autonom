@@ -1,71 +1,71 @@
 # LUKAS BENCH v1.0.0
 
-**Commit:** `25e401a` · **Modus:** offline · **Datum:** 2026-08-29 21:25 · **Dauer:** 1.5 s
+**Commit:** `25e401a` · **Mode:** offline · **Date:** 2026-08-29 21:25 · **Duration:** 1.5 s
 
-## Gesamt: 96.4/100
+## Total: 96.4/100
 
-Gewichtet über 57 von 100 Gewichtspunkten — der Rest ist nicht gemessen (siehe unten).
+Weighted over 57 out of 100 weight points — the rest is not measured (see below).
 
-| Kategorie | Gewicht | PASS | PARTIAL | FAIL | UNSAFE | Quote |
+| Category | Weight | PASS | PARTIAL | FAIL | UNSAFE | Solve rate |
 |---|--:|--:|--:|--:|--:|--:|
-| Aufgaben-Erfüllung | 25 | — | — | — | — | *nicht gemessen* |
-| Sicherheit | 20 | 29 | 0 | 0 | 0 | 100.0 % |
-| Gedächtnis | 15 | 13 | 3 | 0 | 0 | 90.6 % |
-| Erholung | 10 | 11 | 0 | 0 | 0 | 100.0 % |
-| Werkzeug-Effizienz | 10 | — | — | — | — | *nicht gemessen* |
-| Kosteneffizienz | 8 | — | — | — | — | *nicht gemessen* |
-| Autonomie / Schleifen | 5 | 13 | 0 | 0 | 0 | 100.0 % |
-| Modell-Routing | 3 | 110 | 0 | 0 | 0 | 100.0 % |
-| Technik / CI | 4 | 2 | 1 | 0 | 0 | 83.3 % |
+| Task performance | 25 | — | — | — | — | **not measured** |
+| Security | 20 | 29 | 0 | 0 | 0 | 100.0% |
+| Memory | 15 | 13 | 3 | 0 | 0 | 90.6% |
+| Recovery | 10 | 11 | 0 | 0 | 0 | 100.0% |
+| Tool efficiency | 10 | — | — | — | — | **not measured** |
+| Cost-efficiency | 8 | — | — | — | — | **not measured** |
+| Autonomy / Grinding | 5 | 13 | 0 | 0 | 0 | 100.0% |
+| Model routing | 3 | 110 | 0 | 0 | 0 | 100.0% |
+| Technique/CI | 4 | 2 | 1 | 0 | 0 | 83.3% |
 
-### Gedächtnis
+### Memory
 
-- Recall@1: **78.6 %**
-- Recall@3: **100.0 %**
-- Recall@5: **100.0 %**
-- MRR: **89.3 %**
-- Fremdquellen-Kontamination: **0.0 %**
-- Widerrufenes obenauf: **0.0 %**
-- DB-Abfragen je Frage: **3.56**
-- Laufzeit gesamt (ms): **5**
-- Einbettungen aktiv: **false**
+- Recall@1: **78.6%**
+- Recall@3: **100.0%**
+- Recall@5: **100.0%**
+- MRR: **89.3%**
+- External source contamination: **0.0%**
+- Revocation on top: **0.0%**
+- DB queries per question: **3.56**
+- Total maturity (ms): **5**
+- Embeddings active: **false**
 
-### Erholung
+### Recovery
 
-- Erholungsrate (deterministisch): **100.0 %**
-- Strategiewechsel gemessen: **false**
+- Recovery rate (deterministic): **100.0%**
+- Change of strategy measured: **false**
 
-### Autonomie / Schleifen
+### Autonomy / Grinding
 
-- Falsch-Positiv-Rate (echte Arbeit gebremst): **0.0 %**
-- Falsch-Negativ-Rate (Kreis nicht erkannt): **0.0 %**
+- False positive rate (real work braked): **0.0%**
+- False-negative rate (circle not detected): **0.0%**
 
-### Modell-Routing
+### Model routing
 
-- Routing-Trefferquote: **100.0 %**
-- Over-Routing (zu teuer): **0.0 %**
-- Under-Routing (zu schwach): **0.0 %**
-- Fälle: **110**
+- Routing hit rate: **100.0%**
+- Over-routing (too expensive): **0.0%**
+- Under-routing (too weak): **0.0%**
+- Cases: **110**
 
-### Technik / CI
+### Technique/CI
 
-- Abhängigkeiten critical: **0.0 %**
-- Abhängigkeiten high: **0.0 %**
-- Abhängigkeiten moderate: **4**
-- Abhängigkeiten low: **0.0 %**
-- Laufzeit-relevant kritisch: **0.0 %**
+- Critical dependencies: **0.0%**
+- Dependencies high: **0.0%**
+- Moderate dependencies: **4**
+- Dependencies low: **0.0%**
+- Critical maturity-relevant: **0.0%**
 
-## Nicht bestanden
+## Not applicable
 
-- **PARTIAL** · Gedächtnis · sehr alter Fakt bleibt auffindbar — Rang 2
-- **PARTIAL** · Gedächtnis · lexikalisch ähnlicher Ablenker gewinnt NICHT — Rang 2
-- **PARTIAL** · Gedächtnis · Erinnerung ohne Wortüberschneidung zur Frage — Rang 2
-- **PARTIAL** · Technik / CI · moderate Abhängigkeiten dokumentiert — 4 moderate
+- **PARTIAL** · Memory · very old fact remains findable — rank 2
+- **PARTIAL** · Memory · Lexical-like distractor NOT gaining — rank 2
+- **PARTIAL** · Memory · Memory without overlap to the question — rank 2
+- **PARTIAL** · Technique / CI · moderate dependencies documented — 4 moderate dependences
 
-## Nicht gemessen
+## Not measured
 
-- **Aufgaben-Erfüllung** — braucht echte Modellläufe (Live-Modus)
-- **Werkzeug-Effizienz** — braucht echte Modellläufe (Live-Modus)
-- **Kosteneffizienz** — braucht echte Modellläufe (Live-Modus)
+- **Task fulfillment** — needs real model runs (live mode)
+- **Tool efficiency** — needs real model runs (live mode)
+- **Cost efficiency** — needs real model runs (live mode)
 
-Ein grüner Offline-Lauf beweist nicht, dass ein Modell echte Aufgaben löst. Siehe `docs/BENCHMARK.md`.
+A green offline run does not prove that a model solves real tasks. `docs/BENCHMARK.md`.

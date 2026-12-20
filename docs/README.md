@@ -9,7 +9,7 @@ or [Deutsch](engineering/OFFLINE-REVIEW.de.md). The [glossary](GLOSSARY.md)
 explains common German terms and the English aliases available in code.
 See the [contribution guide](../CONTRIBUTING.md) for a first change and the
 [independent review procedure](engineering/INDEPENDENT-REVIEW.md) to check a release.
-Several detailed guides remain in German.
+The detailed English guides include translated historical reports. For current deployment settings, follow the operating guide.
 
 ## Architecture and decisions
 

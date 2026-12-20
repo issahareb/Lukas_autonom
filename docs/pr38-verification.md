@@ -1,19 +1,17 @@
-# Prüfung von PR #38, 5. November 2026
+# Review of PR #38, 5 November 2026
 
-## Geprüfter Stand
+## Tested stand
 
 - PR: https://github.com/issahareb/Lukas_autonom/pull/38
-- Ausgangsstand: `0f7e3a0b599e31f07225219e8a7f75c54a8ca7fa`.
-- Letzter PR-Commit: `68953dea39185bd34b98addc23b579f081b6ee0f`.
-- Aktuelles `main` bei der Prüfung: `724c7e375ce34142f65a1ab50dc7cefcc03cd508`.
-- PR #38 ist seit dem 4. November 2026 um 01:10:48 UTC gemergt, nicht mehr geöffnet.
-  `git diff 68953dea 724c7e3` ist leer: PR-Endstand und aktueller Hauptbranch haben denselben Baum.
-- Diese Prüfung ändert `main` nicht. Korrekturen liegen auf einem separaten Branch.
+- Starting point: `0f7e3a0b599e31f07225219e8a7f75c54a8ca7fa`.
+- Last PR commit: `68953dea39185bd34b98addc23b579f081b6ee0f`.
+- Current `main` at the check: `724c7e375ce34142f65a1ab50dc7cefcc03cd508`.
+- PR #38 has merged at 01:10:48 UTC since 4 November 2026, is no longer open. `git diff 68953dea 724c7e3` is empty: PR ending and current main branch have the same tree.
+- This check does not change `main`. corrections are on a separate branch.
 
-## Bestätigte Messungen
+## Confirmed measurements
 
-Der vorhandene Benchmark wurde zuerst gegen seine mitgelieferte Baseline und nach den
-Korrekturen zusätzlich direkt gegen die vollständige ursprüngliche Git-Referenz ausgeführt:
+The existing benchmark was first executed against its included baseline and after the corrections, additionally directly against the complete original Git reference:
 
 ```sh
 cd artifacts/api-server
@@ -21,102 +19,63 @@ LUKAS_BENCH_BASELINE=0f7e3a0b599e31f07225219e8a7f75c54a8ca7fa \
   node bench/tool-routing.mjs --output=/tmp/lukas-routing-git-baseline.json
 ```
 
-Die archivierte Baseline enthält extrahierte Deklarationen statt der vollständigen
-`lukas-tools.ts`. Der zusätzliche Lauf mit der langen SHA umgeht dieses Archiv
-und liest die Originaldateien mit `git show`. Beide Läufe liefern dieselben Größen.
-Die verwendeten eingebauten Schemas werden im Test per `deepEqual` verglichen.
+The archived baseline contains extracted declarations instead of the full `lukas-tools.ts`. The additional run with the long SHA bypasses this archive and reads the original files with `git show`. Both runs deliver the same sizes. The built-in schemes used are compared in the test by `deepEqual`.
 
-| Vergleich | Vorher | Nachher | Verringerung |
+| Comparison | Before | Afterwards | Reduction |
 | --- | ---: | ---: | ---: |
-| 12 gleichgewichtete Fälle, Schema-Bytes | 127.360 | 30.991 | 75,6666 % |
-| 11 Fälle mit konkreter Aufgabe, Schema-Bytes | 95.506 | 29.588 | 69,0197 % |
-| Website-Anfragen, Definitionen | 11 | 3 | 8 weniger |
-| Fehlender Aufgabenparameter, Definitionen | 42 | 2 | 40 weniger |
+| 12 Equivalent Cases, Scheme Bytes | 127.360 | 30.991 | 75.6666% |
+| 11 cases with specific task, Schema-Bytes | 95.506 | 29.588 | 69.0197% |
+| Website requests, definitions | 11 | 3 | 8 less |
+| Missing task parameters, definitions | 42 | 2 | Less than 40 |
 
-Alle zwölf benötigten Schemaauswahlen bestehen. Die Messung nutzt die echte
-OpenAI-Responses-Serialisierung, aber simuliert den Provider. Die zwei Bytes `[]`
-beim werkzeugfreien Fall gehören zur Benchmark-Zählweise; die Telemetrie zählt
-beim ausgelassenen Toolfeld null Bytes. Das berührt die berichtete Größenordnung
-nicht, ist aber beim Abgleich mit Produktions-Telemetrie zu berücksichtigen.
+All twelve schema selections are passed. The measurement uses the real OpenAI response serialization, but simulates the provider. The two bytes `[]` in the tool-free case are part of the benchmark count; the telemetry counts zero bytes in the omitted tool field, which does not affect the reported magnitude, but must be taken into account when matching with production telemetry.
 
-Nicht bestätigt sind bezahlte Tokens, Euro-Kosten, Cachegewinn, tatsächlicher
-Modellerfolg oder produktive Antwortzeit. Der Fallmix ist keine produktive
-Häufigkeitsverteilung. Es wurden keine bezahlten Modellaufrufe oder Telefonate
-für diese Prüfung gestartet. Der vorhandene Live-Bericht meldet einen übersprungenen
-Lauf und liefert keinen Produktionsnachweis.
+The case mix is not a productive frequency distribution, no paid model calls or phone calls for this check have been started. The existing live report reports a skipped run and does not provide proof of production.
 
-## Zwei nachgewiesene Probleme und Korrekturen
+## Two proven problems and corrections
 
-### Wiederaufnahme wählt das falsche Modellprofil
+### Resume chooses the wrong model profile
 
-Bei einer Fortsetzung mit leerem Gesprächsverlauf, aber vorhandenem Arbeitsjournal
-wurden Tools und Promptmodule aus dem gespeicherten Codeauftrag geladen. Die
-Modellwahl erhielt dagegen nur `weiter` und keinen früheren Auftrag und wählte
-`fast` statt `code`. Der neue Test gegen die echte Dashboard-Route schlug mit
-`'fast' !== 'code'` fehl.
+In a continuation with empty call history but working journal, tools and prompt modules were loaded from the stored code job, whereas the model selection received only `weiter` and no previous job, and chose `fast` instead of `code`. The new test against the real dashboard route failed with `'fast' !== 'code'`.
 
-Dashboard und `runLukasTurn` übergeben jetzt den bereits aufgelösten `routingTask`
-als Fortsetzungsauftrag an den Modellrouter. Auch der Abschlussaufruf der
-zentralen Schleife nutzt diesen Auftrag. Explizite Profilvorgaben bleiben erhalten.
-Der neue Test besteht für beide Einstiegspunkte mit Journal und ohne History.
+Dashboard and `runLukasTurn` now pass the already resolved `routingTask` as a continuation order to the model router. The completion call of the central loop also uses this order. Explicit profile specifications are maintained. The new test passes for both entry points with journal and without history.
 
-### Discovery reaktiviert zuvor ausgelassene Zugangsgeschwister
+### Discovery reactivates previously omitted access siblings
 
-Bei `Lies mein E-Mail-Postfach` wurde `email_send` anfangs korrekt ausgelassen.
-Nach `EMAIL_USER fehlt` speicherten die Schleifen aber nur die Namen der gerade
-angebotenen und entfernten Schemas in ihrer Sperrliste. Eine anschließende
-Discovery konnte daher `email_send` neu als Schema aufnehmen. Der neue Test
-reproduzierte dies in der echten Dashboard-Schleife.
+`Lies mein E-Mail-Postfach` initially omitted `email_send` correctly, but after `EMAIL_USER fehlt`, the loops only saved the names of the schemes that had just been offered and removed from their lock list, so a subsequent discovery could re-record `email_send` as a scheme. The new test reproduced this in the real dashboard loop.
 
-Die Zugangssperre liefert jetzt die vollständige betroffene Werkzeuggruppe,
-auch für anfangs ausgelassene Mail-/SSH-Werkzeuge. Beide Schleifen verwenden
-diese Namen beim Zusammenführen entdeckter Schemas. Die bestehende Ausnahme
-für einen unabhängig konfigurierten Browser bleibt erhalten. Neue Tests
-bestehen für beide Einstiegspunkte. Diese Änderung betrifft Schema-Promotion;
-sie ersetzt keine Zugangskontrolle im Dispatcher und behauptet keinen neuen
-Dispatcher-weiten Ausführungsblock.
+The access lock now provides the full affected tool group, even for initially omitted Mail-/SSH-Werkzeuge. Both loops use these names when merging discovered schemes. New tests pass for both entry points. This change concerns schema promotion; it does not replace access control in the dispatcher and does not claim a new dispatcher-wide execution block.
 
-## Ausgeführte Prüfungen
+## Testing performed
 
-Lokale Umgebung: Node `24.22.1`, npm `11.9.0`, Installation aus dem Lockfile mit
-`npm ci --no-audit --no-fund`. Die vorhandene GitHub-CI verwendet Node 22.
+Local area: Node `24.22.1`, npm `11.9.0`installation from the lockfile with `npm ci --no-audit --no-fund`The existing GitHub-CI uses Node 22.
 
-| Prüfung | Ergebnis und Grenze |
+| Test | Result and limit |
 | --- | --- |
-| `npm run typecheck` auf unverändertem Merge | Exit 0; Bibliotheken, API, vorhandene Regressionen und 131 UI-Tests aus 22 Dateien bestanden |
-| `npm run typecheck` mit Korrekturen | Exit 0; einschließlich der neuen Tests in `check-chat-access.mjs` und erneut 131 UI-Tests |
-| `npm run build --workspaces --if-present` | Exit 0; API, Dashboard, Landingpage und Mockup gebaut; vorhandene Vite-Warnungen zu großen Chunks |
-| `node scripts/check-chat-access.mjs` | Echte HTTP-/Brain-Schleifen; Routing, Themenwechsel, Discovery, parallele Reads und Ergebnisreihenfolge; neue Fehlerfälle bestanden |
-| `check-tool-batch.mjs`, `check-work-progress.mjs` innerhalb der API-Suite | Bounded Reads, Schreibgrenzen, Stop/Abort, Abwarten laufender Geschwister; Journal vor Dispatch, Unsicherheit, Quellenbegrenzung, Sperre und Fehlerfälle bestanden |
-| `npm run bench:offline` | Exit 0; 97,2/100 auf 57 von 100 gemessenen Gewichtspunkten; kein vollständiger Erfolgsnachweis |
-| Offline-Teilergebnisse | Zwei Gedächtnisfälle nur Rang 2; Technik meldet 29 moderate Abhängigkeiten. Kein durch PR #38 bestätigter neuer Defekt daraus abgeleitet |
-| `npm run bench:integration` lokal | Exit 127 vor den Migrationen: `initdb: command not found`; lokales echtes PostgreSQL nicht verfügbar |
-| `python3 -m compileall -q vps/` und `python3 vps/check-requirements.py` | Exit 0; bestehende Hinweise auf optionale, nur auf dem Server vorhandene Module |
-| `git diff --check` | Bestanden |
+| `npm run typecheck` on unchanged merge | Exit 0; libraries, API, existing regressions and 131 UI tests consisted of 22 files |
+| `npm run typecheck` with corrections | Exit 0; including new tests in `check-chat-access.mjs` and re- 131 UI tests |
+| `npm run build --workspaces --if-present` | Exit 0; API, Dashboard, Landingpage and Mockup Built; Existing Vite Alerts to Big Chunks |
+| `node scripts/check-chat-access.mjs` | Real HTTP-/Brain-Schleifen ; Routing, theme change, discovery, parallel reads and result order; new error cases passed |
+| `check-tool-batch.mjs`, `check-work-progress.mjs` within the API suite | Bounded Reads, Writing Limits, Stop/Abort, Waiting for Current Siblings; Journal Passed Before Dispatch, Uncertainty, Source Limitation, Lock and Error Cases |
+| `npm run bench:offline` | Exit 0; 97, 2/100 to 57 of 100 weight points measured; no complete evidence of completion |
+| Offline partial results | Two memory cases only rank 2; technique reports 29 moderate dependencies. no new defect confirmed by PR #38 derived from it |
+| `npm run bench:integration` locally | Exit 127 before migrations: `initdb: command not found` ; local real PostgreSQL not available |
+| `python3 -m compileall -q vps/` and `python3 vps/check-requirements.py` | Exit 0; existing references to optional modules only existing on the server |
+| `git diff --check` | Stocks |
 
-Der ursprüngliche CI-Lauf am letzten PR-Commit wurde einschließlich der Joblogs
-geprüft: https://github.com/issahareb/Lukas_autonom/actions/runs/41751816145
+The original CI run on the last PR commit was checked including the job logs: https://github.com/issahareb/Lukas_autonom/actions/runs/41751816145
 
-Dort sind Neuinstallation/Upgrade der Migrationen, echtes Telefon-Gedächtnis und
-der PostgreSQL-/Browser-Integrationslauf erfolgreich. Das Log bestätigt ausdrücklich
-`PASS PostgreSQL work progress`: deploytes Schema, Zwei-Prozess-Sperre,
-SIGKILL-Freigabe und persistierter unklarer Schritt nach Prozessneustart.
-Das ist ein vorhandener CI-Nachweis am Originalstand, kein erneut lokal erzieltes
-SQL-Ergebnis für die Korrekturen. Der ebenfalls erfolgreiche Routing-CI-Lauf ist
-https://github.com/issahareb/Lukas_autonom/actions/runs/41751816116 .
-Das bisherige automatische Code-Review bezog sich nur auf `334d36b`, nicht auf
-den letzten PR-Commit; es ersetzt diese Prüfung nicht.
+There are: Neuinstallation/Upgrade of the migrations, real telephone memory and the PostgreSQL-/Browser-Integrationslauf The log confirms explicitly `PASS PostgreSQL work progress`: deployed schema, two-process lock, SIGKILL approval, and persistent unclear step after process restart, which is an existing CI proof at the original status, not a re-localized SQL result for the corrections. The also successful routing CI run is https://github.com/issahareb/Lukas_autonom/actions/runs/41751816116 The previous automatic code review only referred to `334d36b`, not to the last PR commit; it does not replace this exam.
 
-## Aufrufpfade und verbleibende Integrationsrisiken
+## Call paths and remaining integration risks
 
-| Bereich | Bestätigt im Code / in Regressionen | Verbleibende Grenze oder Risiko |
+| Area | Confirmed in code / regressions | Remaining limit or risk |
 | --- | --- | --- |
-| Modellrouting | Dashboard und zentrale Schleife nutzen bestehende Profile und Fallbacks; Journal-Fortsetzung jetzt konsistent; explizite Profile und Vision bleiben aktiv | Modellverfügbarkeit und tatsächliche Aufgabenqualität wurden nicht live gemessen. Zusätzliche Discovery-Runden können Zeit und Tokens kosten |
-| Freigaben | `executeLukasTool` löst eingebaute `mcp_call`-Aliase rekursiv auf und prüft die kanonische Werkzeug-Policy mit unverändertem Kontext. MCP-Risikostufen werden beim Katalogladen aktualisiert; Policy-/Consent-Regressionen bestehen | Kleinere Schemalisten sind keine Berechtigungsgrenze. `mcp_call` bleibt ein generischer Dispatcher; serverseitige Freigaben und Kontaktprüfungen bleiben nötig. Explizite Tools werden nicht automatisch durch Schema-Discovery erweitert |
-| Lese-Batches | Nur die feste Allowlist darf überlappen, standardmäßig vier und maximal acht. Ergebnisse bleiben in Modellreihenfolge. `email_read`, Browser, Shell, Versand, Anruf, unbekannte Tools und MCP-Aufrufe bilden Grenzen | Nur bereits vom Modell zusammen angeforderte Reads profitieren; keine automatische Zerlegung abhängiger Aufgaben. Die Klassifizierung muss bei Änderungen an Werkzeug-Nebeneffekten gepflegt werden |
-| Telefonie | Auswahl für Anruf, Rückrufstatus, Planung und Stornierung geprüft. `ruf_an` erreicht weiter `starteAnruf`, Kontakt-/Anrufberechtigung und bestehende Owner-Grants; Schreibpfade werden nicht parallelisiert | Kein Live-Telnyx-/SIP-Nachweis. Die Live-Session nutzt `systemPromptOverride` und bekommt absichtlich kein privates Arbeitsjournal. Haltbarkeit über Telefon-Prozessabstürze folgt daraus nicht |
-| Wiederaufnahme | Dashboard und private Brain-Konversationen sowie `autonomie` erreichen `withWorkProgress`. Planung/Start werden vor Dispatch gespeichert, `started` wird nach Neustart `uncertain`; kein direkter automatischer Replay. Conversation-FK löscht Journal mit Chat | `returned`/`answered` belegen keinen fachlichen Erfolg. Das Modell muss externe Statusbelege prüfen; der Journalcode garantiert keine genau einmal ausgeführte externe Aktion |
-| Betrieb | Versionierte Migration 0012; `start:deploy` führt `db:deploy` vor API-Start aus. SQL-CI am Originalstand erfolgreich | Fehlende Tabelle oder ausgefallene Journal-DB blockiert private Arbeitszüge mit aktivem Journal. Pro aktivem Scope wird eine zusätzliche PostgreSQL-Verbindung gehalten; keine Produktionslastmessung |
+| Model routing | Dashboard and central loop use existing profiles and fallbacks; journal continuation now consistent; explicit profiles and vision remain active | Model availability and actual task quality were not measured live. additional discovery rounds may take time and tokens |
+| Permits | `executeLukasTool` resolves built-in `mcp_call` aliases recursively and checks the canonical tool policy with unchanged context. MCP risk levels are updated at catalog load; Policy-/Consent-Regressionen pass | Smaller schema lists are not an authorization limit. `mcp_call` remains a generic dispatcher; server-side approvals and contact checks remain necessary. Explicit tools are not automatically extended by schema discovery |
+| Reading batches | Only the fixed allowlist can overlap, by default four and a maximum of eight. results remain in model order. `email_read`, browser, shell, shipping, call, unknown tools and MCP calls form boundaries | Only reads already requested by the model together benefit; no automatic decomposition of dependent tasks. |
+| Telephony | Checked for call, callback status, scheduling and cancellation. `ruf_an` continues to reach `starteAnruf`, Kontakt-/Anrufberechtigung and existing owner grants; write paths are not parallelized | No Live-Telnyx-/SIP-Nachweis. Live session uses `systemPromptOverride` and intentionally doesn't get a private working journal. |
+| Resumption of restitution | Dashboard and private brain conversations as well as `autonomie` reach `withWorkProgress`. Planung/Start is saved before dispatch, `started` is restarted after `uncertain`; no direct automatic replay. Conversation-FK deletes journal with chat | `returned` / `answered` do not prove professional success. The model must check external status documents; the journal code does not guarantee an external action executed exactly once |
+| Operation | Versioned migration 0012; `start:deploy` runs `db:deploy` before API launch. SQL-CI successfully on original status | Missing table or failed journal DB blocks private work turns with active journal. An additional PostgreSQL connection is maintained per active scope; no production load measurement |
 
-Die Schalter `LUKAS_TOOL_CONCURRENCY=1` und `LUKAS_WORK_PROGRESS=false` sind vorhanden.
-Es wurden keine Produktionskonfigurationen, Zugangsdaten oder Hauptbranch-Refs geändert.
+The `LUKAS_TOOL_CONCURRENCY=1` and `LUKAS_WORK_PROGRESS=false` switches are present; no production configurations, access data or main branch refs have been changed.

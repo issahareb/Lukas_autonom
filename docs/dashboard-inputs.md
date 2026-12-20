@@ -1,23 +1,23 @@
-# Dashboard: zuverlässige Navigation und Eingaben
+# Dashboard: reliable navigation and input
 
-Die Hero-Eingabe übergab bisher Text an `/chat`, legte aber kein Gespräch an. Der Chat entfernte den Übergabetext sofort aus dem Zwischenspeicher, obwohl auf Mobilgeräten noch die Gesprächsliste ohne Eingabefeld offen war.
+The Hero input previously passed text to `/chat`, but did not create a call. The chat immediately removed the handover text from the cache, although on mobile devices the call list was still open without an input field.
 
-Jetzt öffnet Senden ein neues Gespräch und übergibt den unveränderten Text einmalig an dessen Nachrichtenendpunkt. Die Übergabe bleibt bis zur Speicherbestätigung aus dem Nachrichtenstream erhalten; HTTP-Kopfzeilen allein reichen dafür nicht. Eine unbestätigte Zustellung wird nach Neuladen nicht blind wiederholt. Der Anhang-Einstieg öffnet ein neues Gespräch als Entwurf und sendet den Text dabei noch nicht. Entwürfe werden pro Gespräch sowie auf der Startseite gesichert; der zuletzt ausgewählte Chat wird beim Zurückkehren wieder geöffnet.
+Now send opens a new call and passes the unchanged text to its message endpoint once, and the transfer is retained until memory confirmation from the message stream; HTTP headers alone are not enough for this. Unconfirmed delivery will not be repeated blindly after reloading, and the attachment entry will open a new call as a draft and not send the text yet. Drafts are saved per conversation and on the homepage; the last selected chat is reopened when you return.
 
-Ein abgewiesener Sendeversuch erhält Text und Anhangauswahl. Das Entfernen eines Anhangs wird erst nach Serverbestätigung in der Oberfläche übernommen. Veraltete Anhangabfragen können nach einem Gesprächswechsel nicht mehr die neue Ansicht überschreiben. Gesprächswechsel während Senden/Upload werden gesperrt. Fehler beim Anlegen eines Chats werden sichtbar angezeigt.
+A rejected attempt to send receives text and attachment selection. Removal of an attachment is only carried over in the interface after server confirmation. Obsolete attachment requests can no longer overwrite the new view after a call change. Changes of conversation during Senden/Upload are blocked. errors when creating a chat are displayed.
 
-Das Navigationsmenü entfernt beim Schließen seinen Dialog einschließlich Fokus-/Klicksperre sofort. Auch die Auswahl des bereits geöffneten Bereichs schließt das Menü. Der mobile Browsertest prüft wiederholtes Öffnen und Schließen, Seitenwechsel und anschließende Bedienbarkeit. Eine perfekte Diagnose jedes gemeldeten Hängers oder aller Safari-Versionen wird damit nicht behauptet.
+The navigation menu immediately removes its dialog including Fokus-/Klicksperre when it is closed, and the selection of the area that is already open closes the menu. The mobile browser test checks repeated opening and closing, page switching and subsequent usability. A perfect diagnosis of each reported trailer or all Safari versions is not claimed.
 
-## Rückfragen
+## Questions
 
-Das interne Werkzeug `frage_betreiber` liefert eine strukturierte Frage für genau das zugehörige private Gespräch. Ein Fragefenster bietet ein bis drei Fragen, optional zwei bis vier Auswahlmöglichkeiten und immer Freitext. Die Antwort geht als nächste Nutzernachricht an denselben Chat. Dabei enthält sie nur die gewählten/eingegebenen Antworten in ihrer ursprünglichen Reihenfolge; der ursprüngliche Fragetext bleibt Assistentenkontext. Der ursprüngliche Auftrag bleibt für Werkzeugauswahl und Modellrouting verfügbar. Ein später geschlossenes Fenster lässt sich wieder öffnen; Eingaben bleiben bei einem Fehler erhalten. Nach bestätigter Antwort öffnet dieselbe Frage nicht erneut. Passwörter und Schlüssel werden nicht über dieses Fenster erfragt. Telefonische Rückfragen bleiben mündlich; Hintergrundarbeit nutzt weiterhin Meldungen.
+The `frage_betreiber` internal tool provides a structured question for exactly the associated private conversation. A questionnaire offers one to three questions, optionally two to four choices and always free text. The answer goes to the same chat as the next user message. It only contains the selected/entered answers in their original order; the original question text remains assistant context; the original task remains available for tool selection and model routing. A window that is closed later can be opened again; inputs are retained in the event of an error; the same question does not open again after a confirmed answer; passwords and keys are not requested via this window. Telephone questions remain oral; background work continues to use messages.
 
-Lukas wird angewiesen, das Werkzeug bei fehlenden notwendigen Angaben zu nutzen und es bei Bedarf gezielt nachzuladen. Es gibt keine unsichere Heuristik, die beliebigen Text mit einem Fragezeichen als Eingabefenster interpretiert.
+Lukas is instructed to use the tool in the event of missing necessary information and reload it specifically when needed. There is no uncertain heuristic that interprets any text with a question mark as an input window.
 
-## Prüfungen
+## Test tests
 
-- Tests der tatsächlichen React-Chatseite unter StrictMode: Hero-Übergabe, einmaliges Anlegen/Senden, Erstellungsfehler, Anhang-Einstieg, getrennte Entwürfe, fehlgeschlagenes Senden ohne automatische Doppelzustellung und Antwort auf eine strukturierte Rückfrage.
-- Rückfrage-Komponente: Schließen/Wiederöffnen, Fehlererhalt, Erfolg und Gesprächszuordnung.
-- Backend: Frageschema, begrenzte Auswahl, Ablehnung von Zugangsdaten, private Gesprächsbindung und Telefonfallback.
-- Echter mobiler Chromium-Browser in CI mit gebauter Oberfläche und lokalen API-Fixtures. Testet Hero, Menü, Seitenwechsel, Entwürfe, Rückfrage und HTTP-Fehler ohne bezahlte Modellaufrufe.
-- Bestehende API-, UI-, Freigabe-, Telefonie- und Integrationsprüfungen bleiben Teil der Freigabe.
+- Testing the actual React chat site under StrictMode: Hero handover, one-time Anlegen/Senden, creation error, attachment entry, separate drafts, failed sending without automatic double delivery and response to a structured query.
+- Question component: Close/Reopen, Error Retention, Success and Call Assignment.
+- Backend: question scheme, limited selection, rejection of access data, private call retention and telephone fallback.
+- Real mobile Chromium browser in CI with built interface and local API fixtures. Testing Hero, Menu, Page Switch, Designs, Query and HTTP errors without paid model calls.
+- Existing API, UI, approval, telephony and integration checks remain part of the approval.

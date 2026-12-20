@@ -1,66 +1,54 @@
-# Landingpage
+# Landing page
 
-Eigenständige Marketing-Landingpage — getrennt vom Dashboard (`lukas-ui`) und
-vom API-Server. Eigenes Vite-Projekt, eigener Build, eigenes Deployment.
+A stand-alone marketing landing page — separate from the dashboard (`lukas-ui`) and API server.
 
-## Starten
+## Starting
 
 ```bash
-npm run dev:landing      # Entwicklungsserver auf http://localhost:5174
-npm run build:landing    # Produktions-Build nach artifacts/landing-page/dist
+npm run dev:landing      # Development server at http://localhost:5174
+npm run build:landing    # Production build in artifacts/landing-page/dist
 ```
 
-`PORT` und `BASE_PATH` werden aus der Umgebung gelesen, falls gesetzt.
-Das Ergebnis ist eine rein statische Seite — `dist/` kann auf jedem
-Static-Host liegen (Netlify, Vercel, Cloudflare Pages, Nginx).
+`PORT` and `BASE_PATH` are read from the environment if set. The result is a purely static page — `dist/` can be on any static host (Netlify, Vercel, Cloudflare Pages, Nginx).
 
-## Als einzelne Datei weitergeben
+## Share as a single file
 
 ```bash
 npm run bundle --workspace=@workspace/landing-page
 ```
 
-Schreibt `dist/landingpage.html`: die komplette Seite in einer Datei, mit
-eingebettetem JS und CSS. Lässt sich per Doppelklick öffnen, verschicken oder
-hochladen — ohne Server und ohne Nebendateien.
+Writes `dist/landingpage.html`: the complete page in a file, with embedded JS and CSS. Opens, sends or uploads with double click — without servers and without side files.
 
-## Inhalte ändern
+## Change content
 
-**Alle Texte stehen in `src/content/site.ts`.** Die Komponenten enthalten
-keine Inhalte. Markenname, Navigation, Leistungen, Projekte, FAQ und
-Kontaktdaten werden dort gepflegt.
+**All text is in `src/content/site.ts`.** The components do not contain any content. Brand name, navigation, services, projects, FAQ and contact details are maintained there.
 
-Vor dem Livegang zu ersetzen:
+To be replaced before live:
 
-- `brand.email`, `brand.phone`, `brand.socials` — aktuell Platzhalter
-- `about.stats` — Zahlen prüfen und belegen
-- `testimonials.items` — durchgehend Platzhalter, echte Referenzen einsetzen
-- Impressum und Datenschutz im Footer verlinken (aktuell `#`)
+- `brand.email`, `brand.phone`, `brand.socials` — Current wildcards
+- `about.stats` — Check and vouch for numbers
+- `testimonials.items` — Continuous placeholders, use real references
+- Link imprint and data protection in the footer (currently `#` )
 
 ## Design
 
-Die Tokens (Farben, Schriften, Radien, Animationen) stehen gebündelt im
-`@theme`-Block in `src/index.css`. Ein anderes Farbschema entsteht dort mit
-drei geänderten Werten (`--color-glow-*`), ohne Eingriff in Komponenten.
+The tokens (colors, fonts, radii, animations) are bundled in the `@theme` block in `src/index.css`, where another color scheme is created with three changed values (`--color-glow-*`), without any interference with components.
 
-## Aufbau
+## Construction
 
-| Datei | Inhalt |
+| File | Content |
 | --- | --- |
-| `src/App.tsx` | Reihenfolge der Sektionen |
-| `src/content/site.ts` | Sämtliche Texte |
-| `src/index.css` | Design-Tokens und Basis-Utilities |
-| `src/components/NeuralWave.tsx` | Animierte Punktwolke im Hero (Canvas) |
-| `src/components/MockScreen.tsx` | Abstrakte Interface-Vorschauen der Karten |
-| `src/components/*.tsx` | Je eine Datei pro Sektion |
+| `src/App.tsx` | Order of sections |
+| `src/content/site.ts` | All texts |
+| `src/index.css` | Design Tokens and Base Utilities |
+| `src/components/NeuralWave.tsx` | Animated point cloud in the Hero (Canvas) |
+| `src/components/MockScreen.tsx` | Abstract interface previews of the maps |
+| `src/components/*.tsx` | One file per section |
 
-Es werden keine externen Bilder geladen. Die Vorschauflächen sind aus Markup
-gebaut; sobald echte Projektbilder vorliegen, ersetzt ein `<img>` in
-`MockScreen.tsx` das jeweilige Mockup. Einzige externe Ressource sind die
-Google Fonts im `index.html` — bei Bedarf lokal einbinden.
+No external images are loaded. The previews are built with markup; once real project images are available, an `<img>` in `MockScreen.tsx` replaces the respective mockup. The only external resource is the Google Fonts in the `index.html` — locally embed if necessary.
 
-## Barrierefreiheit und Performance
+## Accessibility and performance
 
-- Sprungmarke „Zum Inhalt springen“, sichtbarer Fokus, beschriftete Bedienelemente
-- `prefers-reduced-motion` schaltet Animationen ab, inklusive Canvas
-- Canvas pausiert, sobald es aus dem Sichtbereich scrollt
+- Jump mark ‘jump to content’, visible focus, labelled controls
+- `prefers-reduced-motion` Turns Off Animations, Including Canvas
+- Canvas pauses as soon as it scrolls out of view

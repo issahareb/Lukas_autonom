@@ -1,95 +1,31 @@
-# LUKAS: Werkzeug- und Kontextoptimierung, 4. November 2026
+# LUKAS: Tool and context optimization, 4 November 2026
 
-Vergleichsbasis: `0f7e3a0` auf `main`. LUKAS nutzt weiterhin seine bestehende
-OpenAI-Anbindung und Modellwahl. Anthropics
-[Prompting-Empfehlungen](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)
-dienen als Architekturquelle; es wurde kein Anbieterwechsel eingebaut.
+Comparative basis: `0f7e3a0` on `main`. LUKAS continues to use its existing OpenAI connection and model selection. Anthropics [Prompting-Empfehlungen](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices) serve as an architectural source; no change of provider has been installed.
 
-## Implementierung
+## Implementation
 
-- Dashboard und `runLukasTurn` verwenden dieselbe Fortsetzungsregel für
-  Modellwahl, Tool-Auswahl und Promptmodule. Neue Themen erben keine
-  Werkzeuge des letzten Auftrags. „Weiter“ behält den ursprünglichen Auftrag.
-  Das Kontextziel richtet sich ebenfalls nach diesem aktiven Auftrag.
-- Kein vollständiger Katalog bei fehlendem Aufgabenparameter. Der Grundumfang
-  besteht aus `mcp_find_tool` und `mcp_call`. Einfache Begrüßungen brauchen keine
-  Tools und keinen zusätzlichen Journalzugriff. Fachmodule kommen nach Bedarf
-  hinzu; beispielsweise bekommt eine Postfachabfrage kein Versandwerkzeug.
-- Discovery lädt bis zu acht vollständige weitere Definitionen pro Zug nach.
-  Explizite Werkzeuglisten von Unteragenten und öffentliche Gesprächsgrenzen
-  werden nicht erweitert. Nach Zugangsfehlern gesperrte Tools werden nicht
-  durch Discovery wieder aktiviert. MCP-Risikostufen werden weiter geladen;
-  die bestehenden Policy-Gates bleiben im Dispatcher.
-- Unabhängige, geprüfte Lesezugriffe laufen mit standardmäßig vier parallelen
-  Aufrufen. Ergebnisse behalten die Zuordnung und Reihenfolge der Modellaufrufe.
-  Schreibaktionen, Shell, Browserbedienung, unbekannte Tools und MCP-Aufrufe
-  bilden sequenzielle Grenzen. Auch `email_read` bleibt geordnet, weil es die
-  Herkunft von Mail-Links für spätere Freigabeprüfungen vermerkt.
-- Modulare Prompts enthalten kurze XML-Blöcke für Tool-Ausführung sowie
-  passende Code-/Telefonbeispiele. Vorhandene OpenAI-Denkstufen, Caching,
-  Ergebnisverdichtung und Gedächtnisabrufe werden weiterverwendet.
-- `lukas_arbeitsfortschritt` speichert den aktuellen privaten Auftrag und seine
-  tatsächlichen Tool-Schritte. Planung und Start werden vor der Aktion
-  bestätigt gespeichert, Ergebnisse danach. Eine Sitzungssperre verhindert
-  gleichzeitige Bearbeitung desselben Journalbereichs über mehrere Prozesse.
-  „Weiter“ lädt begrenzte Belege nach. Ein nach einem Absturz unklarer Schritt
-  wird `uncertain`, ohne gespeicherte Aktionen automatisch erneut auszuführen.
-  Eine Toolantwort heißt `returned`, eine formulierte Antwort `answered`:
-  keiner dieser Zustände behauptet fachlichen Aufgabenerfolg.
-  Chat-Journale sind per Fremdschlüssel gebunden und werden beim Löschen des
-  Chats mitgelöscht; ein laufender Zug kann sie danach nicht neu anlegen.
-- Das Journal gilt für Owner-Chats und autonome Läufe. Explizite fremde
-  Systemprompts erhalten keinen privaten Journalinhalt. Einfache Smalltalkzüge
-  umgehen es. Die neue versionierte Migration gehört vor den Serverstart.
-  `LUKAS_WORK_PROGRESS=false` deaktiviert das Journal;
-  `LUKAS_TOOL_CONCURRENCY=1` deaktiviert parallele Tool-Ausführung.
+- Dashboard and `runLukasTurn` use the same continuation rule for model selection, tool selection and prompt modules. New themes do not inherit tools from the last order. “Continue” retains the original order. The context goal is also based on this active order.
+- No complete catalogue with missing task parameters. The basic scope is `mcp_find_tool` and `mcp_call`. Simple greetings don't need tools and additional journal access. Subject modules are added as required; for example, a mailbox query does not receive a shipping tool.
+- Discovery reloads up to eight full definitions per turn. Explicit subagent tool lists and public call boundaries are not extended. Tools locked after access errors are not re-enabled by Discovery. MCP risk levels are loaded further; the existing policy gates remain in the dispatcher.
+- Independent, tested reads run with four parallel calls by default. Results retain the mapping and order of model calls. Write actions, shell, browser operation, unknown tools and MCP calls form sequential boundaries. `email_read` also remains ordered because it notes the origin of mail links for later approval checks.
+- Modular prompts contain short XML blocks for tool execution as well as matching Code-/Telefonbeispiele. Existing OpenAI mindsets, caching, result consolidation and memory retrievals are reused.
+- `lukas_arbeitsfortschritt` stores the current private order and its actual tool steps. planning and launch are stored confirmed before the action, results afterwards. A session lock prevents simultaneous editing of the same journal area across multiple processes. “Continue” loads up limited documents. A step that is unclear after a crash becomes `uncertain` without automatically re-executing saved actions. A tool response is called `returned`, a formulated response `answered`: none of these states claims professional task success. Chat journals are bound by a foreign key and are also deleted when the chat is deleted; a running move cannot recreate them afterwards.
+- The journal is for owner chats and autonomous runs. Explicit third-party system prompts don't get private journal content. Simple small talk moves bypass it. The new versioned migration belongs before the server starts. `LUKAS_WORK_PROGRESS=false` disables the journal; `LUKAS_TOOL_CONCURRENCY=1` disabled parallel tool execution.
 
-## Messungen und Grenzen
+## Measurements and limits
 
-`npm run bench:tools -w @workspace/api-server` baut den bisherigen und den neuen
-Auswahlpfad aus den echten Quelldateien. Beide verwenden identische eingebaute
-Schemas und die tatsächliche OpenAI-Responses-Serialisierung. Es werden zwölf
-unterschiedliche Aufgaben untersucht. Alle Ergebnisse stehen in
-[tool-routing-results.json](tool-routing-results.json).
+`npm run bench:tools -w @workspace/api-server` builds the previous and new selection paths from the real source files, using identical built-in schemes and the actual OpenAI response serialization, examining twelve different tasks, and all results are in [tool-routing-results.json](tool-routing-results.json).
 
-Die dort angegebene prozentuale Verringerung bezieht sich auf die Summe der
-serialisierten UTF-8-Bytes in diesen gleichgewichteten Fällen, nicht auf die
-Häufigkeitsverteilung produktiver Anfragen. Der Fall ohne Aufgabenparameter
-wird gesondert ausgewiesen, weil er vorher den gesamten Katalog lieferte.
-Schemas können Tokens sparen; aus Bytezahlen folgt aber keine identische
-Token-, Kosten- oder Latenzersparnis. Die gemessene lokale Auswahl- und
-Serialisierungszeit ist keine Live-Antwortzeit.
+The percentage reduction indicated therein refers to the sum of serialized UTF-8 bytes in these equilibrium cases, not to the frequency distribution of productive requests. The case without task parameters is shown separately because it previously supplied the entire catalogue. Schemas can save tokens; however, byte numbers do not yield identical token, cost or latency savings. The measured local selection and serialization time is not a live response time.
 
-Die bestehende Verbrauchserfassung speichert bereits Anbieter-Tokens,
-Cacheanteile und Dauer pro Modellaufruf. Für OpenAI werden jetzt zusätzlich
-Toolanzahl, Schema-Zeichen und UTF-8-Bytes nach der tatsächlichen
-Responses-Serialisierung erfasst. Tool- oder Promptinhalte werden dabei nicht
-in die Telemetrie geschrieben.
+The existing consumption log already stores provider tokens, cache shares and duration per model call. For OpenAI, additional tool count, schema characters and UTF-8 bytes are now recorded after the actual response serialization. Tool or prompt content is not written into telemetry.
 
-`npm run bench:tools:live -w @workspace/api-server -- --allow-paid` ist ein
-separater, begrenzter OpenAI-Vergleich mit drei Wiederholungen pro Fall,
-wechselnder Ausführungsreihenfolge, berichteten Tokens, Cacheanteilen,
-Aufgabenerfolg und Median-Latenz. Tools liefern dabei kontrollierte Testdaten;
-Telefonate, Nachrichten und Produktionsänderungen werden nicht ausgeführt.
-Kosten aller Versuche fließen in Tokens pro erfolgreicher Aufgabe ein. Ein
-Vergleich gilt nur bei vollständigen Paaren mit denselben tatsächlichen
-Modellen. Der Lauf startet niemals automatisch in CI.
+`npm run bench:tools:live -w @workspace/api-server -- --allow-paid` is a separate, limited OpenAI comparison with three repetitions per case, changing execution order, reported tokens, cache shares, task success, and median latency. Tools provide controlled test data; calls, messages and production changes are not executed; costs of all trials are included in tokens per successful task; comparison is only valid for full pairs with the same actual models. The run never starts automatically in CI.
 
-Lokal ist kein bestehender OpenAI-Zugang konfiguriert. Der Live-Lauf ist deshalb
-in [tool-live-results.json](tool-live-results.json) ausdrücklich als übersprungen
-vermerkt. Reale Tokenersparnis, produktive Latenz und produktiver Aufgabenerfolg
-sind hiermit weiterhin nicht nachgewiesen. Es wurden keine Zugangsdaten geändert.
+Locally, no existing OpenAI access is configured, so the live run is explicitly noted as skipped in [tool-live-results.json](tool-live-results.json), and real token savings, productive latency and productive task success are still not proven. No access data has been changed.
 
-## Verifikation
+## Verification
 
-Die Regressionen prüfen beide echten Einstiegspunkte, Themenwechsel,
-Fortsetzungen, Discovery, parallele Lesezugriffe, Ergebniszuordnung,
-Freigaben und private Overrides. Zusätzliche Tests prüfen Schreibgrenzen,
-Abbruchverhalten, Wiederaufnahme, unbekannte Aktionsausgänge,
-Journal-Schreibfehler und Quellenbegrenzung.
+The regressions check both real entry points, theme changes, sequels, discovery, parallel reads, result allocation, approvals, and private overrides. Additional tests will check writing limits, terminating behavior, recovery, unknown action outputs, journal writing errors, and source limitation.
 
-Der Integrationslauf führt nach den echten Deploy-Migrationen außerdem einen
-PostgreSQL-Test mit zwei Prozessen aus: laufende Arbeit sperrt den zweiten
-Prozess, SIGKILL gibt die Verbindungssperre frei, und ein neuer Prozess sieht
-den unklaren gespeicherten Schritt. Modell- und Telefon-End-to-End-Prüfungen
-werden dadurch nicht ersetzt.
+After real deployment migrations, the integration run also performs a PostgreSQL test with two processes: ongoing work locks the second process, SIGKILL releases the connection lock, and a new process sees the unclear stored step. Model and telephone end-to-end exams are not replaced by this.

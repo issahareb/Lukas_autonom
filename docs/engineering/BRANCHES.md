@@ -1,29 +1,25 @@
-# Branches – gemeinsame Grundlage
+# Branches – common basis
 
-Stand 17.12.2026. Gilt für alle, die am Repository arbeiten (Menschen, Claude, Codex, ChatGPT).
+Standing 17.12.2026Applies to everyone working on the repository (People, Claude, Codex, ChatGPT).
 
-## Regel
+## Rules
 
-- **`main` ist die einzige Grundlage.** Neue Arbeit beginnt auf einem frischen Branch von `main`
-  und kommt per Pull Request zurück. Vor dem Start: `git fetch origin && git log -1 origin/main`.
-- Ein Branch lebt so lange wie seine Aufgabe. Nach dem Merge wird er nicht weiterbenutzt.
-- Vor jedem PR: `npm run typecheck` (enthält SPDX-Prüfung und UI-Tests) und `npm run codegen`
-  ohne Diff in den generierten Ordnern.
+- **`main` is the only basis.** New work begins on a fresh branch of `main` And it's coming back by pull request. `git fetch origin && git log -1 origin/main`.
+- A branch lives as long as it is given, and after the merge, it is not used.
+- Before each PR: `npm run typecheck` (contains SPDX check and UI tests) and `npm run codegen` without diff in the generated folders.
 
-## Offene Linien mit Inhalt, der noch nicht auf `main` ist
+## Open lines with content that is not yet on `main`
 
-| Branch | Inhalt | Nächster Schritt |
+| Branch | Content | Next step |
 |---|---|---|
-| `claude/youthful-feynman-1wpewc` | Aufräumen (vps/, Replit, Mockup-Sandbox, Graph), Lizenz AGPL mit SPDX-Prüfung, dieser Abgleich | PR nach `main` |
-| `feat/docker-installer` (PR #91) | Docker-Image, Ein-Zeilen-Installer | Version statt `latest`, Token nicht ausgeben, Sicherung vor Update, dann mergen |
-| `fix/werkzeug-ergebnisse-aufloesen` (PR #92) | Werkzeugergebnisse: IDs → Namen, keine ungefragten Felder (Prompt) | zusätzlich im Werkzeug erzwingen |
-| `feat/modellwahl-dashboard` | Modellwahl je Aufgabe im Dashboard | Eigentümer klärt Stand, dann PR |
-| `feature/enterprise-maintenance` | Entra-Login, kontrollierte Backups, Upgrade/Rollback, Nutzungsgrenzen | Entra-Login und Sicherung (`backup.mjs`) sind auf `services/enterprise` übertragen. Offen: freigegebene Updates/Rollback über Compose, Nutzungsgrenzen, Warteschlange. Die Linie hat ein eigenes Schema (`enterprise_workspace`, `enterprise_changes`) und wird nicht als Ganzes gemergt. |
-| `feature/enterprise-runtime` | Vorstufe von `enterprise-maintenance` (in ihr enthalten) | mit obiger Linie erledigt |
-| `enterprise-demo` | ältere Demo-Linie unter `services/enterprise-demo` (Teams-Adapter, Gruppenchats, Workflows) | einzelne Teile gezielt übernehmen, Rest archivieren |
+| `claude/youthful-feynman-1wpewc` | Clean up (vps/, Replit, Mockup Sandbox, Graph), license AGPL with SPDX check, this comparison | PR to `main` |
+| `feat/docker-installer` (PR #91) | Docker image, one-line installer | Version instead of `latest`, tokens do not issue, backup before update, then merge |
+| `fix/werkzeug-ergebnisse-aufloesen` (PR #92) | Tool Results: IDs → Names, No Unsolicited Fields (Prompt) | additionally enforce in the tool |
+| `feat/modellwahl-dashboard` | Model selection per task in the dashboard | Owners Clarify Stand, Then PR |
+| `feature/enterprise-maintenance` | Entra login, controlled backups, Upgrade/Rollback, usage limits | Entra login and backup (`backup.mjs`) are transferred to `services/enterprise`. Open: shared Updates/Rollback over Compose, usage limits, queue. The line has its own scheme (`enterprise_workspace`, `enterprise_changes`) and is not merged as a whole. |
+| `feature/enterprise-runtime` | Precursor of `enterprise-maintenance` (included in it) | done with the above line |
+| `enterprise-demo` | older demo line on `services/enterprise-demo` (Team adapters, group chats, workflows) | Take over individual parts specifically, archive the rest |
 
-## Alte Linien
+## Old lines
 
-Alle übrigen Branches (`codex/*`, `fix/*`, `feature/*` bis Anfang Dezember 2026) sind entweder
-per Squash in `main` eingegangen oder überholt. Sie werden nicht weiterentwickelt. Wer etwas
-daraus braucht, übernimmt es per Cherry-Pick auf einen neuen Branch von `main`.
+All other branches ()`codex/*`, `fix/*`, `feature/*` until early December 2026 are either by squash in `main` They're not being developed, and if you need something from them, you pick it up on a new branch of the system. `main`.

@@ -1,253 +1,75 @@
-# Architektur
+# Architecture
 
-> Beispielname: „Anna“ steht in diesem Dokument für die Person, die Lukas betreibt.
+[German diagrams and design notes](ARCHITECTURE.de.md) · [Security model](SECURITY-MODEL.md) · [Deployment guide](operations/README.md)
 
-Wie L.U.K.A.S. tatsächlich gebaut ist — nicht, wie es klingen soll. Jeder
-Kasten hier ist eine Datei, die es gibt.
-
----
-
-## 1. Der Aufbau im Groben
+Personal and Enterprise share a [TypeScript core](../lib/lukas-core/README.md). Their entry points, authorization contexts and storage boundaries differ. The diagram follows a Personal request.
 
 ```mermaid
 flowchart LR
-    subgraph clients["Wege hinein"]
-        dash["Dashboard<br/><i>artifacts/lukas-ui</i>"]
-        widget["Widget auf dem Portfolio<br/><i>public/widget.js</i>"]
-        wa["WhatsApp"]
-        tel["Telefon (SIP → OpenAI)"]
-    end
-
-    subgraph api["API-Server — Express 5, ESM-Bündel via esbuild"]
-        schutz["middlewares/safeguards.ts<br/>CORS · Drossel · CSP · HSTS"]
-        auth["middlewares/auth.ts<br/>LUKAS_API_TOKEN"]
-        routes["routes/*<br/>anthropic · whatsapp · telefon ·<br/>approvals · proposals · mcp · public"]
-        brain["lib/lukas-brain.ts<br/>der Zug ohne Streaming"]
-        tools["lib/lukas-tools.ts<br/>34 Werkzeuge"]
-        policy["lib/policy.ts<br/>der Kontrollpunkt"]
-    end
-
-    subgraph aussen["Außenwelt"]
-        modelle["Modellanbieter<br/>OpenAI · Anthropic · lokal"]
-        droplet["Droplet: Sandbox-Container,<br/>Browser-Container, VPS-DB"]
-        dienste["GitHub · IMAP/SMTP · ClickSend ·<br/>Moltbook · MCP-Server"]
-    end
-
-    db[("Postgres<br/>Drizzle")]
-
-    clients --> schutz --> auth --> routes
-    routes --> brain --> tools
-    tools --> policy
-    policy -->|erlaubt| aussen
-    policy -->|R2/R3| db
-    brain <--> modelle
-    tools <--> db
-    tools --> droplet
-    tools --> dienste
-
-    style policy fill:#7f1d1d,color:#fff
+    UI[React dashboard] --> Auth[API authentication]
+    Auth --> Routes[Express routes]
+    Visitors[Public visitors] --> Public[Restricted public routes]
+    Phone[Phone provider] --> Voice[Live session]
+    Routes --> Agent[Agent loop]
+    Goals[Scheduled work] --> Agent
+    Agent --> Router[Model routing]
+    Router --> Provider[Local or external model]
+    Agent --> Policy[Tool policy]
+    Policy -->|Approved action| Executor[Tool executor]
+    Policy -->|Request approval| UI
+    Executor --> Sandbox[Isolated worker]
+    Executor --> Services[External services]
+    Agent <--> DB[(PostgreSQL)]
+    Executor --> DB
+    Voice --> Provider
+    Public --> Provider
 ```
 
-**Ein Monorepo mit npm-Workspaces:**
+## From message to response
 
-| Paket | Was es ist |
-|---|---|
-| `artifacts/api-server` | Express 5, als ein einziges ESM-Bündel gebaut (`build.mjs`) |
-| `artifacts/lukas-ui` | Dashboard: React, Vite, Tailwind v4, wouter |
-| `artifacts/landing-page` | die öffentliche Seite |
-| `lib/db` | Drizzle-Schema und der Postgres-Pool |
-| `lib/api-zod` | die Formen, die beide Seiten teilen |
+1. The [dashboard](../artifacts/lukas-ui/src) sends a message and any attachments. The [API server](../artifacts/api-server/src) selects the authenticated route and conversation.
+2. [Prompt construction](../artifacts/api-server/src/lib/system-prompt.ts) combines instructions, relevant context and tool descriptions. [Tool selection](../artifacts/api-server/src/lib/tool-selection.ts) reduces the set presented to the model. Selection is independent of permission.
+3. [Routing](../lib/lukas-core/src/model/model-router.ts) chooses a model profile for the task. The [client](../lib/lukas-core/src/model/model-client.ts) adapts provider requests and records usage. Provider capabilities, context limits and cache accounting vary.
+4. The model returns text or requests tools. [Policy](../artifacts/api-server/src/lib/policy.ts) evaluates each request. When approval is required the dashboard shows a scoped request. A model cannot grant itself access.
+5. The [agent loop](../lib/lukas-core/src/agent/agent-loop.ts) incorporates tool results and monitors repetition and resource limits. Selected external actions have [receipt checks](../artifacts/api-server/src/lib/action-receipts.ts). They cover specific claims and cannot verify arbitrary prose.
 
-Railway baut aus `main`. `start:deploy` führt vor dem Start `db:push` aus —
-Schemaänderungen gehen also von selbst mit; schlägt es fehl, startet der Server
-trotzdem.
+## Browser interaction
 
----
-
-## 2. Ein Zug, von der Nachricht bis zur Antwort
+Public page retrieval and an interactive browser session have different permissions. The interactive worker uses Playwright and a persistent profile. Session cookies may survive container restarts. Treat profile volumes as credentials.
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    participant I as Anna
-    participant R as routes/anthropic.ts
-    participant Router as ai/model-router.ts
-    participant M as Modell
-    participant P as lib/policy.ts
-    participant W as Werkzeug
-    participant V as ai/voice-renderer.ts
-
-    I->>R: Nachricht (SSE offen)
-    R->>R: Verlauf + Anhänge + System-Prompt
-    loop bis keine Werkzeuge mehr kommen
-        R->>Router: Text, Anhänge, bisherige Werkzeuge, Runde
-        Router-->>R: Profil (fast/general/reasoning/code/vision)
-        R->>M: Aufruf mit Werkzeugen
-        M-->>R: Text und/oder Werkzeugwünsche
-        loop je Werkzeug
-            R->>P: checkPolicy(name, argumente, …)
-            alt R0/R1
-                P-->>W: läuft
-                W-->>R: Ergebnis (Text)
-                Note over R: Bildschirmfoto? → als<br/>Bildnachricht nachreichen,<br/>altes Bild entwerten
-            else R2/R3
-                P-->>R: „Freigabe angefordert" + Eintrag im Dashboard
-            end
-        end
-        R->>R: Arbeitsschleife: Budget, Wiederholungen
+    participant A as Agent
+    participant P as Policy
+    participant B as Browser worker
+    participant S as Site
+    A->>P: Request a specific sequence of steps
+    alt Authorized
+        P->>B: Send plan with credential placeholders
+        B->>B: Resolve placeholders inside the worker
+        B->>S: Execute the steps in order
+        S-->>B: Updated page
+        B-->>A: Step results and optional screenshot
+    else Approval required
+        P-->>A: Await operator decision
     end
-    R->>V: Entwurf → Lukas' Stimme
-    V-->>I: Antwort
 ```
 
-Drei Dinge, die dabei nicht selbstverständlich sind:
+The [worker script](../artifacts/api-server/src/lib/browser-operator-script.ts) stops after a failed step. A screenshot may reach a vision model. Check the [data boundaries](SECURITY-MODEL.md#data-handling-and-spending) before opening private pages.
 
-- **Der Kontrollpunkt sitzt nach dem Modell und vor dem Werkzeug.** Nicht davor
-  (dann autorisierte das Modell) und nicht danach (dann wäre es passiert).
-- **Es gibt keine feste Rundenzahl.** Braucht Lukas zwanzig Befehle, macht er
-  zwanzig. Gegen Im-Kreis-Laufen hilft ein Hinweis, keine Bremse
-  (`lib/agent-loop.ts`); die Grenze ist ein Token- und Zeitbudget pro Zug.
-- **Die Ausgabeschicht ist eine eigene Runde.** Welches Modell intern gearbeitet
-  hat, ist außen nicht zu sehen — ein Anbieterwechsel wird so kein
-  Persönlichkeitswechsel.
+## Memory and evidence
 
----
+[Memory writing](../artifacts/api-server/src/lib/memory-writer.ts) stores observations and claims with evidence metadata. [Retrieval](../artifacts/api-server/src/lib/memory-retrieval.ts) selects material for the current request. A stored claim can still be wrong. Check the original source, its date and conflicting evidence before acting. Public conversations have a separate context and must not expose the operator's private history.
 
-## 3. Wie Lukas eine Seite bedient — und sie sieht
+## Background work and restart
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant M as Modell
-    participant T as lukas-tools.ts
-    participant B as lib/browser.ts
-    participant D as Droplet (SSH)
-    participant C as Browser-Container
-    participant A as lib/image-storage.ts
+[Autonomy](../artifacts/api-server/src/lib/autonomy.ts) runs periodic and event-driven work. Goals can outlive an HTTP request. The [recovery path](../artifacts/api-server/src/lib/run-recovery.ts) identifies interrupted episodes and provides saved checkpoints to later work. Missing checkpoints, ambiguous remote outcomes and service timeouts require reconciliation. Check the [action ledger](../artifacts/api-server/src/lib/action-ledger.ts) and the external service before retrying.
 
-    M->>T: browser_do(sitzung, schritte mit {{PASSWORT}})
-    T->>T: Zugangsdaten aus der Umgebung holen
-    Note over T,M: Der echte Wert kommt NIE<br/>in den Prompt zurück
-    T->>B: bedienePage(sitzung, schritte, zugang)
-    B->>D: Skript + plan.json schreiben
-    B->>D: docker exec -e LUKAS_WEB_* … node bedienen.cjs 'sitzung'
-    D->>C: Playwright, dauerhaftes Profil im Volume
-    C->>C: Platzhalter erst HIER ersetzen
-    C->>C: klicken, tippen, absenden, Bericht je Schritt
-    C-->>B: {ok, schritte, felder, text, bild}
-    B-->>T: Ergebnis
-    T->>A: merkeBild(conversationId, JPEG)
-    T-->>M: Text + Protokoll der Schritte
-    Note over A,M: Die Schleife holt das Bild ab und<br/>hängt es als echte Bildnachricht an;<br/>der Router schaltet auf ein Modell mit Augen
-```
+[Daily usage](../artifacts/api-server/src/lib/daily-budget.ts) and per-turn limits address different risks. Operators should configure both and use external spending limits where available.
 
-Die zwei Entscheidungen, die das trägt:
+## Enterprise and developer entry points
 
-1. **Dauerhaftes Profil** (`launchPersistentContext` + Docker-Volume). Sonst
-   müsste sich Lukas bei jedem einzelnen Werkzeugaufruf neu anmelden — bei
-   Diensten mit Bestätigungsmail schlicht unmöglich.
-2. **Zugangsdaten kommen nie durch das Modell.** Im Plan steht `{{PASSWORT}}`,
-   eingesetzt wird im Container aus einer Umgebungsvariablen.
-
----
-
-## 4. Das Gedächtnis
-
-```mermaid
-flowchart TB
-    ein["Was hereinkommt"] --> writer["memory-writer.ts<br/>Episoden öffnen/schließen"]
-    writer --> pg[("memories · goals · diary ·<br/>episodes · emotions")]
-    pg --> graph["memory-graph.ts<br/>Knoten und Kanten,<br/>Lauf über beide Richtungen"]
-    pg --> retrieval["memory-retrieval.ts<br/>was zu dieser Frage passt"]
-    retrieval --> prompt["system-prompt.ts"]
-    graph --> gehirn["brain.ts<br/>Momentaufnahme"]
-    gehirn --> obsidian["obsidian-sync.ts<br/>Vault + JSON Canvas"]
-    gehirn --> ui["3D-Ansicht im Dashboard<br/>(three.js, kräftegerichtet)"]
-    konsol["consolidation-worker.ts<br/>täglich"] --> pg
-    prompt --> brain["lukas-brain.ts"]
-
-    oeffentlich["public-prompt.ts"] -.->|"nur als public<br/>markierte Erinnerungen"| fremde["Fremde: Widget,<br/>WhatsApp, Anrufer"]
-```
-
----
-
-## 5. Die Hintergrundläufe
-
-```mermaid
-flowchart LR
-    subgraph takt["Taktgeber, gestartet in index.ts"]
-        a["autonomy.ts<br/>alle 4,5 h"]
-        m["moltbook-worker.ts"]
-        s["self-repair.ts"]
-        k["consolidation-worker.ts<br/>täglich"]
-        c["code-sandbox<br/>Aufräumen"]
-    end
-
-    a --> anlass{"autonomy-trigger.ts<br/>Hat sich etwas geändert?"}
-    anlass -->|nein| aus["übersprungen —<br/>kostet nichts"]
-    anlass -->|ja| sperre{"run-lock.ts<br/>pg_try_advisory_lock"}
-    sperre -->|belegt| aus2["Takt ausgelassen"]
-    sperre -->|frei| lauf["briefing → runLukasTurn →<br/>Episode schließen"]
-
-    sig(["SIGTERM von Railway"]) --> ab["farewell.ts"]
-    ab --> h1["1. /healthz meldet 503"]
-    h1 --> h2["2. Taktgeber aus"]
-    h2 --> h3["3. keine neuen Verbindungen"]
-    h3 --> h4["4. warten, mit Frist"]
-    h4 --> h5["5. Pool schließen"]
-
-    style sperre fill:#1e3a5f,color:#fff
-    style anlass fill:#1e3a5f,color:#fff
-```
-
-Zwei Tore, zwei verschiedene Zwecke:
-
-- **`autonomy-trigger.ts`** spart Geld: hat sich seit dem letzten Lauf nichts
-  getan, wird gar nicht erst gedacht.
-- **`run-lock.ts`** verhindert Doppelarbeit: ein Lauf darf 25 Minuten
-  dauern, der Takt beträgt 30 — das reicht nicht als Abstand. Die Sperre hängt
-  an der Datenbankverbindung, fällt also mit dem Prozess und bleibt nach einem
-  Abschuss nicht hängen.
-
----
-
-## 6. Modellwahl
-
-`ai/model-router.ts` entscheidet **pro Runde** neu, nicht einmal pro Gespräch:
-
-| Auslöser | Profil |
-|---|---|
-| Bilder im Verlauf (auch ein Bildschirmfoto aus `browser_do`) | `vision` |
-| `execute_command`, GitHub-Werkzeuge, oder der Text sieht nach Code aus | `code` |
-| lange, verschachtelte Aufgaben | `reasoning` |
-| kurzer Austausch | `fast` |
-| sonst | `general` |
-
-`ai/context-window.ts` kürzt, bevor abgeschickt wird — Altes zuerst, ein Bild
-mit rund 2.500 Tokens veranschlagt statt mit der Länge seiner Base64-Zeichen.
-`ai/model-client.ts` setzt die Cache-Marken und zählt Verbrauch mit.
-
----
-
-## 7. Was wo liegt
-
-```
-artifacts/api-server/src/
-├── index.ts              Start, Taktgeber, Abschied
-├── app.ts                Middleware-Kette
-├── middlewares/          safeguards.ts (CORS/Drossel/CSP) · auth.ts
-├── routes/               12 Router + index — anthropic (Chat, SSE) ist der größte
-└── lib/
-    ├── policy.ts         DER Kontrollpunkt
-    ├── lukas-brain.ts    ein Zug ohne Streaming (WhatsApp, autonom)
-    ├── lukas-tools.ts    die Werkzeuge und ihre Ausführung
-    ├── lukas-soul.ts     wer er ist
-    ├── agent-loop.ts Budget und Wiederholungserkennung
-    ├── network-guard.ts     SSRF, IP angeheftet
-    ├── run-lock.ts    Advisory Locks
-    ├── farewell.ts       SIGTERM
-    ├── image-storage.ts     Bilder aus Werkzeugen → Modellkontext
-    ├── browser*.ts       lesen, bedienen, sehen
-    ├── memory-*.ts       schreiben, abrufen, verknüpfen
-    └── ai/               Router, Client, Kontextfenster, Stimme, Sprache
-```
+- [Enterprise](../services/enterprise/README.md) uses its own application and permission model. Keep each organization's database and secrets separate.
+- [OpenAPI](../lib/api-spec/openapi.yaml) defines the HTTP contract. Regenerate clients after changing the specification.
+- [API messages in English](../artifacts/api-server/src/locales/en.ts) and [German](../artifacts/api-server/src/locales/de.ts) share keys and substitutions. The running Personal server still imports the German catalog. Dashboard language selection is separate.
+- [Offline review](engineering/OFFLINE-REVIEW.md) describes the evidence available without provider credentials. [Benchmark notes](benchmarks/README.md) distinguish individual runs, rescoring and independent replication.

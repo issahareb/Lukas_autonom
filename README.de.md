@@ -25,7 +25,7 @@ und führe die Befehle unten im angegebenen Terminal aus.
 - **Linux oder VPS** · Öffne eine Bash-Shell. Das [Installationsskript](install.sh) kann Docker bei Bedarf installieren.
 
 Alle Varianten benötigen Bash, `curl` und Docker Compose v2.
-[Enterprise wird separat eingerichtet](services/enterprise/README.md).
+[Enterprise wird separat eingerichtet](services/enterprise/README.de.md).
 
 ### Herunterladen und installieren
 
@@ -122,12 +122,12 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Enterprise und weitere Optionen
 
-- **Im Team arbeiten.** [Enterprise](services/enterprise/README.md) ist eine
+- **Im Team arbeiten.** [Enterprise](services/enterprise/README.de.md) ist eine
   separate Testversion mit Rollen, Dokumentenrechten und einer Installation je
   Kunde. Standardmäßig gelten 40 Aufträge pro Tag, 10 pro Person und 3 gleichzeitige
   Aufträge. Ein Kontolimit lässt sich separat einstellen.
 
-[Funktionen und Quellcode](docs/operations/README.de.md#funktionen) · [Architektur](docs/ARCHITECTURE.md) · [Sicherheitsmodell](docs/SECURITY-MODEL.md) · [Dokumentation](docs/README.md)
+[Funktionen und Quellcode](docs/operations/README.de.md#funktionen) · [Architektur](docs/ARCHITECTURE.de.md) · [Sicherheitsmodell](docs/SECURITY-MODEL.de.md) · [Dokumentation](docs/README.md)
 
 ## Wie hier geprüft wird
 

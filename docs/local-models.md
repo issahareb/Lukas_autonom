@@ -1,69 +1,52 @@
-# Lokale und offene Modelle
+# Local and Open Models
 
-Lukas hing bisher an einem Konto: alles ging an OpenAI. Er kann jetzt jedes
-Modell benutzen, das die OpenAI-Schnittstelle spricht — und das tun praktisch
-alle: Ollama, llama.cpp, vLLM, LM Studio, und die Anbieter, die offene Modelle
-hosten.
+Lukas was hanging on an account: everything went to OpenAI. He can now use any model that speaks the OpenAI interface — and virtually everyone does: Ollama, llama.cpp, vLLM, LM Studio, and the providers that host open models.
 
-Der Code kennt dafür keinen einzigen Modellnamen. Er kennt eine Adresse.
+The code doesn't know a single model name for that. It knows an address.
 
-## Einschalten
+## Switch on
 
-Zwei Variablen, mehr nicht:
+Two variables, nothing more:
 
 ```
-LUKAS_LOCAL_BASE_URL=http://127.0.0.1:11434/v1     # Ollama auf demselben Rechner
-LUKAS_LOCAL_API_KEY=                                # meist leer — lokale Server haben keine Anmeldung
+LUKAS_LOCAL_BASE_URL=http://127.0.0.1:11434/v1     # Ollama on the same host
+LUKAS_LOCAL_API_KEY=                                # Usually empty for local endpoints
 ```
 
-Und dann pro Rolle entscheiden, wer sie übernimmt. Das Präfix `local:` schickt
-die Rolle an diese Adresse:
+And then you decide who will take it on each role. The `local:` prefix sends the role to this address:
 
 ```
-LUKAS_MODEL_FAST=local:qwen2.5:7b          # kurze Rückfragen — lokal, kostenlos
-LUKAS_MODEL_GENERAL=openai:gpt-5.6-terra   # normales Gespräch — bleibt beim starken Modell
-LUKAS_MODEL_CODE=openai:gpt-5.6-sol        # Code — bleibt beim starken Modell
+LUKAS_MODEL_FAST=local:qwen2.5:7b          # Short requests use the local model
+LUKAS_MODEL_GENERAL=openai:gpt-5.6-terra   # General conversation uses the configured provider
+LUKAS_MODEL_CODE=openai:gpt-5.6-sol        # Coding uses the stronger model
 ```
 
-Genau so ist es gedacht: **nicht alles oder nichts.** Die billigen Rollen
-lokal, die schwierigen weiter beim starken Modell. Was er wofür nimmt,
-entscheidet er ohnehin pro Nachricht selbst.
+It's just like this: **not all or nothing.** The cheap roles local, the difficult ones continue with the strong model. What he takes for what, he decides for each message anyway.
 
-## Was passiert, wenn der lokale Server aus ist
+## What happens when the local server is off
 
-Nichts Schlimmes. Fehlt die Adresse oder antwortet der Server nicht, fällt der
-Aufruf automatisch auf OpenAI zurück. Ein abgeschaltetes Ollama macht Lukas
-also teurer, nicht kaputt. Das ist geprüft, nicht behauptet — siehe
-`scripts/check-local-model.mjs`.
+Nothing bad. If the address is missing or the server does not respond, the call automatically falls back to OpenAI, so a shut down Ollama makes Lukas more expensive, not broken. This is checked, not claimed — see `scripts/check-local-model.mjs` .
 
-## Was auf dem Droplet realistisch läuft
+## What is realistic on the droplet
 
-Hier die unangenehme Zahl vorweg: **Kimi K2 hat rund eine Billion Parameter**
-(MoE, ~32B davon pro Token aktiv). Selbst stark quantisiert braucht das
-mehrere hundert GB Speicher. Auf einem normalen DigitalOcean-Droplet läuft das
-nicht — nicht langsam, sondern gar nicht.
+Here's the unpleasant number: **Kimi K2 has around a trillion parameters** (MoE, ~32B of which is active per token). Even heavily quantized, this requires several hundred GB of memory. On a normal DigitalOcean droplet, this does not run — not slowly, but not at all.
 
-Was auf einer CPU-Maschine wirklich geht:
+What really works on a CPU machine:
 
-| Modell | Bedarf (Q4) | Wofür brauchbar |
+| Model | Need (Q4) | What is useful for |
 |---|---|---|
-| `qwen2.5:7b` | ~5 GB RAM | Zusammenfassen, Einordnen, kurze Antworten |
-| `qwen2.5-coder:7b` | ~5 GB RAM | einfache Code-Fragen |
-| `llama3.1:8b` | ~6 GB RAM | allgemeines Gespräch |
-| `qwen2.5:14b` | ~10 GB RAM | spürbar besser, spürbar langsamer |
+| `qwen2.5:7b` | ~5 GB of RAM | Summary, classification, short answers |
+| `qwen2.5-coder:7b` | ~5 GB of RAM | Simple code questions |
+| `llama3.1:8b` | ~6 GB of RAM | General discussion |
+| `qwen2.5:14b` | ~10 GB of RAM | noticeably better, noticeably slower |
 
-Ohne GPU heißt das Sekunden bis Minuten pro Antwort. Für Lukas' Chat zu
-langsam, für Hintergrundarbeit (Moltbook-Entscheidungen, Zusammenfassungen,
-Sortieren) völlig ausreichend — und dort fällt der Löwenanteil der Aufrufe an.
+Without a GPU, that means seconds to minutes per response. For Lukas' chat too slow, for background work (moltbook decisions, summaries, sorting) completely sufficient — and that's where the lion's share of views comes in.
 
-**Werkzeugaufrufe sind der Knackpunkt.** Kleine Modelle können sie, aber
-deutlich unzuverlässiger. Für Rollen, die viel mit Werkzeugen arbeiten, ist ein
-lokales 7B-Modell die falsche Wahl.
+**Tool calls are the sticking point.** Small models can, but much less reliable. For roles that work a lot with tools, a local 7B model is the wrong choice.
 
-## Kimi K2 trotzdem benutzen
+## Kimi K2 is still used
 
-Über einen Anbieter, der es hostet — dieselbe Schnittstelle, nur eine andere
-Adresse:
+Through a provider hosting it — same interface, just another address:
 
 ```
 LUKAS_LOCAL_BASE_URL=https://api.moonshot.ai/v1
@@ -71,19 +54,13 @@ LUKAS_LOCAL_API_KEY=<schluessel>
 LUKAS_MODEL_GENERAL=local:kimi-k2-0905-preview
 ```
 
-Das ist dann nicht kostenlos und nicht lokal, aber offen und meist deutlich
-billiger. Für Lukas ist es derselbe Weg.
+This is not free and not local, but open and usually much cheaper.
 
-## Ollama auf dem Droplet einrichten
+## Setting up Ollama on the droplet
 
 ```bash
 curl -fsSL https://ollama.com/install.sh | sh
 ollama pull qwen2.5:7b
 ```
 
-Ollama hört standardmäßig nur auf `127.0.0.1`. Lukas läuft auf Railway, also
-**woanders** — damit er den Server erreicht, muss er von außen erreichbar sein.
-Das aber bitte nicht offen ins Netz stellen: ein offener Ollama ist eine
-kostenlose Rechenmaschine für jeden, der ihn findet. Entweder über einen
-Tunnel, oder hinter einem Reverse-Proxy mit Passwort (dann `LUKAS_LOCAL_API_KEY`
-setzen).
+By default, Ollama only listens to `127.0.0.1`. Lukas runs on Railway, so **somewhere else** — in order for him to reach the server, he must be accessible from the outside. But please do not put this openly on the net: an open Ollama is a free calculator for anyone who finds it, either via a tunnel, or behind a reverse proxy with password (then set `LUKAS_LOCAL_API_KEY`).

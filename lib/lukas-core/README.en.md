@@ -1,6 +1,6 @@
 # Shared core · `@workspace/lukas-core`
 
-[Deutsch](README.md) · [Contributing](../../CONTRIBUTING.md) · [Glossary](../../docs/GLOSSARY.md)
+[Deutsch](README.de.md) · [Contributing](../../CONTRIBUTING.md) · [Glossary](../../docs/GLOSSARY.md)
 
 The [personal API](../../artifacts/api-server) and [Enterprise](../../services/enterprise/README.en.md)
 use the same library for common decisions. Each product owns its data,

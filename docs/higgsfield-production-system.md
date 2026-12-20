@@ -1,201 +1,200 @@
 # Lukas Higgsfield Production System
 
-> Beispielname: „Anna“ steht in diesem Dokument für die Person, die Lukas betreibt.
+> Example name: “Anna” in this document stands for the person who runs Lukas.
 
-> Operative Vorlage für konsistente KI-Videos. Erst ausfüllen, dann generieren. Kreative Planung und technisch ausführbarer Export bleiben getrennt.
+> Operational template for consistent AI videos. Fill in first, then generate. Creative planning and technically executable export remain separate.
 
-## 0. Projektstatus
+## 0. Project status
 
-| Feld | Wert |
+| Field | Value |
 |---|---|
-| Projekt-ID | `HF-YYYYMMDD-001` |
-| Arbeitstitel | |
+| Project ID | `HF-YYYYMMDD-001` |
+| Working title | |
 | Owner | Anna |
-| Producer | Lukas |
+| Producers | Lukas |
 | Version | `v0.1` |
-| Zielplattform | TikTok / Reels / Shorts / YouTube / andere |
-| Zielformat | `9:16` / `16:9` / `1:1` |
-| Zieldauer | |
-| Aktuelle Phase | Brief / Assets / Pilot / Produktion / Picture Lock / Finish |
-| Freigegebenes Budget | |
+| Target platform | TikTok / Reels / Shorts / YouTube / others |
+| Target format | `9:16` / `16:9` / `1:1` |
+| Target duration | |
+| Current phase | Brief / Assets / Pilot / Production / Picture Lock / Finish |
+| Released budget | |
 | Deadline | |
 
-### Harte Projekt-Gates
+### Hard Project Gates
 
-- [ ] **G0 Brief Lock:** Ziel, Publikum, Format, Dauer und Erfolgskriterium sind eindeutig.
-- [ ] **G1 Capability Lock:** Modelle, Input-Rollen, Limits und Parameter wurden aktuell aus dem Modellkatalog geprüft.
-- [ ] **G2 Asset Lock:** Alle benötigten Figuren, Orte und Schlüsselobjekte besitzen freigegebene Referenzen.
-- [ ] **G3 Pilot Lock:** Der kleinste schwierige Szenenpilot erfüllt Figuren- und Raumkonsistenz.
-- [ ] **G4 Shot Lock:** Shotliste, Spatial Maps und Dialog sind eingefroren.
-- [ ] **G5 Picture Lock:** Schnitt und Shotauswahl ändern sich nicht mehr.
-- [ ] **G6 Delivery Lock:** Bild, Stimme, Ambience, SFX, Rechte und Exporte sind geprüft.
+- [ ] **G0 Brief Lock:** Goal, audience, format, duration and success criterion are clear.
+- [ ] **G1 Capability Lock:** Models, input roles, limits and parameters have been currently tested from the model catalogue.
+- [ ] **G2 Asset Lock:** All required figures, locations and key objects have shared references.
+- [ ] **G3 Pilot Lock:** The smallest difficult scene pilot fulfills figure and space consistency.
+- [ ] **G4 Shot Lock:** Shotlist, Spatial Maps and Dialogue are frozen.
+- [ ] **G5 Picture Lock:** Cut and shot selection no longer change.
+- [ ] **G6 Delivery Lock:** Image, Voice, Ambience, SFX, Rights and Exports are reviewed.
 
-**Regel:** Kein späteres Gate kompensiert ein nicht bestandenes früheres Gate.
+**Rule:** No later gate compensates for a failed earlier gate.
 
 ---
 
-## 1. Creative Brief
+## 1. st Creative Letter
 
-| Pflichtfeld | Eintrag |
+| Mandatory field | Entry |
 |---|---|
-| Ein-Satz-Idee | |
-| Zuschauer-Versprechen | |
-| Zielgruppe | |
-| Plattform und Nutzungskontext | |
-| Gewünschte Handlung nach dem Video | |
+| One-Sentence Idea | |
+| Spectator Promise | |
+| Target group | |
+| Platform and context of use | |
+| Desired action after the video | |
 | Genre | |
-| Tonalität | |
-| Visuelle Welt | |
-| Hauptkonflikt | |
-| Anfangszustand | |
-| Endzustand | |
-| Muss enthalten | |
-| Darf nie erscheinen | |
-| Messbares Erfolgskriterium | |
+| Tonality | |
+| Visual world | |
+| Main conflict | |
+| Initial state | |
+| Final state | |
+| Must contain: | |
+| May never appear | |
+| Measurable success criterion | |
 
-### Story-Beats
+### Story beats
 
-| Beat | Zeitfenster | Sichtbares Ereignis | Informationsgewinn | Emotionale Verschiebung |
+| Beat | Time window | Visible event | Information gains | Emotional shift |
 |---|---:|---|---|---|
 | Hook | | | | |
 | Setup | | | | |
-| Eskalation | | | | |
-| Wendung | | | | |
+| Escalation | | | | |
+| Turning | | | | |
 | Payoff | | | | |
 
 ---
 
 ## 2. Capability Snapshot
 
-> Vor jeder Produktion aktuell über den verbundenen Modellkatalog ermitteln. Keine Parameter aus Erinnerung erfinden. Dieser Snapshot ist Dokumentation; nur der validierte Export aus Abschnitt 8 wird an das Tool übergeben.
+> Determine the current status of the associated model catalogue before each production. Don't invent parameters from memory. This snapshot is documentation; only the validated export from Section 8 is transferred to the tool.
 
-| Aufgabe | MODEL ID | Stand/Datum | Erlaubte Input-Rollen | Seitenverhältnisse | Dauer | Unterstützte Parameter | Kosten geprüft |
+| Task | MODEL ID | Stand/Datum | Allowed input roles | Side ratios | Duration | Supported parameters | Costs checked |
 |---|---|---|---|---|---|---|---|
 | Character/Asset Image | | | | | | | |
 | Image Edit/POV Change | | | | | | | |
-| Image-to-Video | | | | | | | |
-| Text-to-Video | | | | | | | |
+| Image-to-video | | | | | | | |
+| Text-to-video | | | | | | | |
 | Voice/Audio | | | | | | | |
 
-### Capability-Gate G1
+### Capability gate G1
 
-- [ ] Jede verwendete MODEL ID existiert aktuell.
-- [ ] Jede Referenz ist einer erlaubten Input-Rolle zugeordnet.
-- [ ] Seitenverhältnis und Dauer werden vom Modell unterstützt.
-- [ ] Parameterwerte stammen aus dem aktuellen Modellkatalog.
-- [ ] Kosten wurden vor teuren Piloten geprüft.
-- [ ] Unklarheiten sind markiert; es gibt keine geratenen Felder.
+- [ ] Every MODEL ID used exists currently.
+- [ ] Each reference is assigned to a permitted input role.
+- [ ] Aspect ratio and duration are supported by the model.
+- [ ] Parameter values are from the current model catalogue.
+- [ ] Costs were checked before expensive pilots.
+- [ ] Uncertainties are marked; there are no run fields.
 
 ---
 
-## 3. Asset-Bibel
+## 3. Asset Bible
 
-### 3.1 Figurenkarte
+### 3.1 Figure card
 
-| Feld | Eintrag |
+| Field | Entry |
 |---|---|
 | CHARACTER ID | `CHAR-001` |
-| Name | |
-| Dramatische Funktion | |
-| Alterswirkung | |
-| Körperbau/Silhouette | |
-| Gesicht: unveränderliche Merkmale | |
-| Haare | |
-| Kleidung und Materialien | |
-| Wiederkehrende Props | |
-| Bewegungsmuster | |
-| Neutraler Ausdruck | |
-| Verbotene Abweichungen | |
-| Hero-Referenz-ID | |
+| Name of the name | |
+| Dramatic function | |
+| Age effect | |
+| Body structure/silhouette | |
+| Face: unchangeable features | |
+| Hair | |
+| Clothing and materials | |
+| Recurrent props | |
+| Movement pattern | |
+| Neutral expression | |
+| Prohibited derogations | |
+| Hero reference ID | |
 | Turnaround-/Profil-Referenzen | |
-| Ausdrucksreferenzen | |
-| Soul-/Identity-ID, falls vorhanden | |
+| Expression references | |
+| Soul-/Identity-ID, if any | |
 
-**Named Locks — nur gültig mit sichtbarem Beweis:**
+**Named Locks — only valid with visible proof:**
 
-| Lock-Name | Sichtbarer Frame-Beweis | Failed-Take-Kriterium |
+| Lock name | Visible frame proof | Failed-take criterion |
 |---|---|---|
-| Gesicht | | |
+| Face | | |
 | Silhouette | | |
-| Haare | | |
-| Kostüm | | |
-| Prop | | |
+| Hair | | |
+| Costume | | |
+| Propion | | |
 
-### 3.2 Location-Karte
+### 3.2 Location card
 
-| Feld | Eintrag |
+| Field | Entry |
 |---|---|
 | LOCATION ID | `LOC-001` |
-| Name | |
-| Geometrie | |
-| Materialien | |
-| Lichtquellen | |
-| Atmosphäre/Wetter | |
-| Feste Landmarken | |
-| Zugänge/Ausgänge | |
-| Verbotene Änderungen | |
-| Master-Plate-ID | |
+| Name of the name | |
+| Geometry | |
+| Materials | |
+| Light sources | |
+| Atmosphere/weather | |
+| Fixed landmarks | |
+| Receipts/Exits | |
+| Prohibited changes | |
+| Master-Plate ID | |
 
-**Location-Referenzen steuern:** Geometrie, Material, Licht und Atmosphäre.  
-**Location-Referenzen steuern nicht:** das Framing des aktuellen Shots.
+**Control location references:** Geometry, material, light and atmosphere. **Location references do not control:** the framing of the current shot.
 
-### 3.3 Prop-Karte
+### 3.3 Prop card
 
-| Feld | Eintrag |
+| Field | Entry |
 |---|---|
 | PROP ID | `PROP-001` |
-| Name | |
-| Abmessungswirkung | |
+| Name of the name | |
+| Dimensional performance | |
 | Material/Farbe | |
 | Besitz/Handzuordnung | |
-| Ausgangszustand | |
-| Zustandsänderungen | |
-| Referenz-ID | |
-| Failed-Take-Kriterium | |
+| Initial state | |
+| Changes in state | |
+| Reference ID | |
+| Failed-take criterion | |
 
-### 3.4 Audio-Karte
+### 3.4 Audio card
 
-| Feld | Eintrag |
+| Field | Entry |
 |---|---|
-| AUDIO ID | `AUD-001` |
-| Typ | Voice / Room Tone / SFX / Motion Reference |
+| AUDIO ID ID | `AUD-001` |
+| Type of type | Voice / Room Tone / SFX / Motion Reference |
 | Sprecher/Quelle | |
-| Text/Inhalt | |
-| Aussprache | |
+| Text and content | |
+| Debate | |
 | Emotion/Subtext | |
 | Timing | |
 | Nutzungsrecht/Quelle | |
 
-### Asset-Lock G2
+### Asset lock G2
 
-- [ ] Jede zentrale Figur hat Hero, Profil und Ganzkörperbeweis.
-- [ ] Jeder wiederkehrende Ort hat eine Master Plate und sichtbare Landmarken.
-- [ ] Schlüsselprops haben Zustand und Handzuordnung.
-- [ ] Jeder Named Lock besitzt einen sichtbaren Beweis und ein Failed-Take-Kriterium.
-- [ ] Keine Referenz-ID zeigt auf einen bloßen Dateinamen ohne auffindbares Asset.
+- [ ] Every central figure has hero, profile and full body proof.
+- [ ] Every recurring place has a master plate and visible landmarks.
+- [ ] Key props have condition and hand assignment.
+- [ ] Each Named Lock has a visible proof and a failed-take criterion.
+- [ ] No reference ID points to a mere filename without a findable asset.
 
 ---
 
-## 4. Szenenkarte und Spatial Map
+## 4. Scene map and spatial map
 
-### 4.1 Szenenkopf
+### 4.1 Scene Head
 
-| Feld | Eintrag |
+| Field | Entry |
 |---|---|
-| SCENE ID | `SC-001` |
-| Ort | `LOC-___` |
-| Tageszeit | |
-| Story-Ziel | |
-| Konflikt | |
-| Eintrittszustand | |
-| Austrittszustand | |
-| 180°-Linie | |
-| Erlaubte Kameraseite | |
-| Kontinuitätsobjekte | |
+| SCENE ID ID | `SC-001` |
+| Location | `LOC-___` |
+| Time of day | |
+| Story objective | |
+| Conflict | |
+| Entry state | |
+| Exit state | |
+| 180° line | |
+| Allowed camera side | |
+| Continuity Objects | |
 
-### 4.2 Versionierte Spatial Map
+### 4.2 Versioned Spatial Map
 
-> Innerhalb einer freigegebenen Szenenversion wird dieser Block wortgleich in jeden Shot übernommen. Eine räumliche Änderung erzeugt `MAP v2`, dokumentiert den Grund und erzwingt eine erneute Anschlussprüfung; sie wird niemals still in Einzelshots verändert.
+> Within a shared scene version, this block is transferred word-by-word to each shot, creating `MAP v2`, documenting the reason and forcing a re-check; it is never silently changed in single shots.
 
 ```text
 SPATIAL MAP — SC-___ / MAP v1
@@ -211,85 +210,85 @@ ENTRY/EXIT PATHS:
 FORBIDDEN GEOGRAPHY CHANGES:
 ```
 
-**Regel:** Positionen an sichtbare Landmarken binden, nicht an Meterangaben oder unklare relative Begriffe wie „links“ ohne Bezugssystem.
+**Rule:**Bind positions to visible landmarks, not to metre specifications or unclear relative terms such as “left” without reference system.
 
-### 4.3 Master-Wide
+### 4.3 Master Wide
 
-Jede Szene beginnt mit ungefähr einer Sekunde Master-Wide:
+Each scene begins with about a second of master-wide:
 
-- Geografie und vollständiges Blocking sind bereits sichtbar.
-- Keine Aktion und kein Dialog in dieser ersten Sekunde.
-- Der Shot dient als generiertes Ankerartefakt und Referenz für nachfolgende Shots.
-- Abweichungen von der Spatial Map sind ein Failed Take.
+- Geography and complete blocking are already visible.
+- No action and no dialogue in this first second.
+- The shot serves as a generated anchor artifact and reference for subsequent shots.
+- Deviations from the Spatial Map are a failed take.
 
-| Master-Wide-Feld | Eintrag |
+| Master-Wide Field | Entry |
 |---|---|
 | SHOT ID | `SC-001-SH-000` |
 | Startbild/Plate | |
-| Alle sichtbaren Figuren | |
-| Alle sichtbaren Landmarken | |
+| All visible figures | |
+| All visible landmarks | |
 | FOV | |
-| Generations-ID | |
-| Freigabe | Pass / Fail |
+| Generation ID | |
+| Approval | Passport/fail |
 
 ---
 
-## 5. Shotliste
+## 5. th Shot List
 
-| SHOT ID | Szene | Funktion | Bildgröße/FOV | Dauer | Startzustand | Endzustand | Dialog/SFX | Referenzen | Modell | Status |
+| SHOT ID | Scene | Function | Image size/FOV | Duration | Starting state | Final state | Dialog/SFX | References | Model | Status |
 |---|---|---|---:|---:|---|---|---|---|---|---|
-| `SC-001-SH-000` | 001 | Master-Wide | | 1 s+ | | | kein Dialog | | | |
+| `SC-001-SH-000` | 001 | Master wide | | 1 s+ | | | No dialogue | | | |
 
-### FOV-Leiter
+### FOV ladder
 
 `180° / 135° / 107° / 84° / 63° / 47° / 29° / 18° / 12° / 8°`
 
-- **Native Zone:** 29°–84°; zuerst dort lösen.
-- Extreme FOVs nur einsetzen, wenn Bildinhalt, Distanz, Perspektive und Beobachtungsmuster dazu passen.
-- FOV beschreibt die gewünschte Bildwirkung, nicht automatisch einen vom Modell unterstützten numerischen Parameter. Nur als API-Parameter exportieren, wenn der Capability Snapshot dies bestätigt.
+- **Native Zone:** 29°–84°; solve there first.
+- Use extreme FOVs only if image content, distance, perspective and observation patterns match.
+- FOV describes the desired image effect, not automatically exporting a numerical parameter supported by the model, only as an API parameter if the capability snapshot confirms this.
 
 ---
 
-## 6. Shot Card
+## 6. th Shot Card
 
-| Pflichtfeld | Eintrag |
+| Mandatory field | Entry |
 |---|---|
 | SHOT ID | |
-| Zweck im Schnitt | |
+| Purpose in section | |
 | MODEL ID | |
-| MODEL-SNAPSHOT-DATUM | |
+| MODEL SNAPSHOT DATE | |
 | INPUT ROLE MAPPING | |
 | ALLOWED PARAMETERS | |
 | Dauer/Format | |
-| Start-Frame-ID | |
-| Endzustand | |
-| Spatial-Map-Version | |
-| Kontinuität vom vorherigen Shot | |
-| Kontinuität zum nächsten Shot | |
-| Teuerstes Fehlerrisiko | |
-| Failed-Take-Kriterien | |
+| Start-frame ID | |
+| Final state | |
+| Spatial Map Version | |
+| Continuity from the previous shot | |
+| Continuity to the next shot | |
+| The most expensive risk of error | |
+| Failed-take criteria | |
 
-### Acting Card
+### Acting card
 
-| Feld | Eintrag |
+| Field | Entry |
 |---|---|
-| Ziel der Figur | |
-| Hindernis | |
-| Ungesprochene innere Zeile | |
-| Konkretes Blickziel | |
-| Muskelphysik/Körperspannung | |
-| Hand-/Fußkontakte | |
+| Objective of the Figure | |
+| Danger | |
+| Unspoken inner line | |
+| Concrete focus | |
+| Muscle movement and body tension | |
+| Hand and foot contact | |
 | Mikrosakkaden/Blinks | |
-| Mikroereignis Sekunde 0–2 | |
-| Mikroereignis Sekunde 2–4 | |
-| Mikroereignis Sekunde 4–6 | |
-| Verbotenes Overacting | |
+| Microevent second 0–2 | |
+| Microevent seconds 2–4 | |
+| Microevent second 4–6 | |
+| Prohibited overacting | |
 
 ---
 
-## 7. Prompt-Skeleton — exakt 15 Blöcke
+## 7. Prompt skeleton — exact 15 Blocks
 
-> Reihenfolge und Überschriften bleiben unverändert. Jeder Referenztag erscheint genau einmal und ausschließlich in `ACTIVE REFERENCES`. Nicht benötigte Inhalte werden als `NONE` markiert, der Block wird nicht gelöscht.
+> Order and headings remain unchanged. Each reference tag appears exactly once and exclusively in `ACTIVE REFERENCES`. Unneeded content is marked as `NONE`, the block is not deleted.
 
 ```text
 [1. SCENE CONTEXT]
@@ -387,22 +386,22 @@ State desired visible outcomes positively and concretely.
 Keep identities, wardrobe, geography, handedness and prop state continuous.
 ```
 
-### Prompt-Lint vor Export
+### Prompt-Lint before export
 
-- [ ] Genau 15 Blöcke, richtige Reihenfolge.
-- [ ] Jeder Referenztag genau einmal und nur in `ACTIVE REFERENCES`.
-- [ ] Maximal 9 Bild-, 3 Video- und 3 Audio-Referenzen.
-- [ ] Spatial Map stimmt wortgleich mit der freigegebenen Version überein.
-- [ ] Modell, Rollen und Parameter stimmen mit dem aktuellen Capability Snapshot überein.
-- [ ] Start- und Endzustand sind sichtbar prüfbar.
-- [ ] Acting ist körperlich beschrieben, nicht nur mit Emotionsadjektiven.
-- [ ] `SFX only. No music.` ist enthalten.
+- [ ] Exactly 15 blocks, correct order.
+- [ ] Each reference day exactly once and only in `ACTIVE REFERENCES` .
+- [ ] Maximum 9 picture, 3 video and 3 audio references.
+- [ ] Spatial Map matches the released version word for word.
+- [ ] Model, roles and parameters are consistent with the current Capability Snapshot.
+- [ ] Start and end states are visibly testable.
+- [ ] Acting is physically described, not just with emotion adjectives.
+- [ ] `SFX only. No music.` is included.
 
 ---
 
-## 8. Technisch ausführbarer Export
+## 8. Technically executable export
 
-> Dieser Abschnitt wird aus der freigegebenen Shot Card erzeugt. Er darf nur Felder enthalten, die das gewählte Tool tatsächlich akzeptiert. Kreative Begriffe aus dem Prompt-Skeleton werden nicht eigenmächtig zu API-Parametern umgedeutet.
+> This section is created from the shared shot card, and it can only contain fields that the selected tool actually accepts, and creative terms from the prompt skeleton are not arbitrarily re-interpreted to API parameters.
 
 ```yaml
 shot_id: SC-001-SH-001
@@ -414,119 +413,119 @@ medias:
     value: CONFIRMED_MEDIA_ID
 aspect_ratio: VERIFIED_VALUE
 duration: VERIFIED_VALUE
-# Nur weitere Parameter aus dem aktuellen Capability Snapshot.
+# Use only additional parameters present in the current capability snapshot.
 ```
 
-### Preflight-Gate pro Shot
+### Preflight gate per shot
 
-- [ ] Alle `value`-Einträge sind bestätigte Media-IDs oder zulässige Job-IDs, keine lokalen Pfade.
-- [ ] Jede `role` ist für diese MODEL ID erlaubt.
-- [ ] Prompt, Dauer, Format und Referenzanzahl liegen innerhalb der Limits.
-- [ ] Kostencheck durchgeführt, falls der Shot teuer oder experimentell ist.
-- [ ] Genau ein kontrolliertes Experiment ist benannt.
-- [ ] Failed-Take-Kriterien stehen vor der Generierung fest.
+- [ ] All `value` entries are confirmed media IDs or allowed job IDs, not local paths.
+- [ ] Any `role` is allowed for this MODEL ID.
+- [ ] Prompt, duration, format and reference number are within the limits.
+- [ ] Cost check performed if the shot is expensive or experimental.
+- [ ] Exactly one controlled experiment is named.
+- [ ] Failed-take criteria are fixed before generation.
 
 ---
 
-## 9. Pilot vor Vollproduktion
+## 9. th pilot before full production
 
-Wähle die kleinste Sequenz, die zugleich enthält:
+Choose the smallest sequence that contains:
 
-1. zwei wiederkehrende Figuren,
-2. einen Blickrichtungs-/Reverse-Angle-Wechsel,
-3. ein Schlüsselprop mit Handkontakt,
-4. einen Übergang vom Master-Wide in mindestens zwei engere Shots,
-5. die schwierigste relevante Physik oder Sprache.
+1. two recurring figures,
+2. an Blickrichtungs-/Reverse-Angle-Wechsel,
+3. a key prop with hand contact,
+4. a transition from the master wide to at least two narrow shots,
+5. the most difficult relevant physics or language.
 
-### Pilot-Gates G3
+### Pilot gates G3
 
-| Prüfung | Messmethode | Go | No-Go |
+| Test | Measurement method | Go | No-go |
 |---|---|---|---|
-| Figurenkonsistenz | 10 blind gemischte Frames gegen Named Locks prüfen | mindestens 9/10 bestehen; kein kritischer Identitätsbruch | unter 9/10 oder ein kritischer Bruch |
-| Räumliche Anschlussfähigkeit | Master-Wide + zwei Folge-Shots ohne Prompttext ansehen | Figuren, Blickachsen, Ein-/Ausgänge und Prop-Ort eindeutig anschließbar | Zuschauer muss Geografie erraten oder Widerspruch erklären |
-| FOV-Lesbarkeit | Drei Motive in Native Zone vergleichen | gewünschte Größen-/Perspektivwirkung klar unterscheidbar | FOV-Angabe erzeugt keine belastbare Wirkung |
-| Input-Ausführbarkeit | Export ohne manuelle Reparatur validieren | alle Rollen/Parameter akzeptiert | Operator muss Rollen oder Parameter erraten |
-| Reproduzierbarkeit | freigegebenen Shot aus Log erneut variieren | gezielte Ein-Zeilen-Änderung sichtbar, Locks bleiben | mehrere unbeabsichtigte Achsen ändern sich |
+| Figure consistency | Check 10 Blind Mixed Frames Against Named Locks | pass at least 9/10; no critical breach of identity | below 9/10 or a critical break |
+| Spatial connectivity | Master Wide + View two follow-up shots without prompt text | Figures, axes of sight, Ein-/Ausgänge and prop location clearly connectable | Viewers must guess geography or explain contradiction |
+| FOV readability | Compare three motifs in Native Zone | desired parameter/perspective effect clearly distinguishable | FOV indication does not produce a robust effect |
+| Input feasibility | Validate export without manual repair | All Rollen/Parameter accepted | Operator must guess roles or parameters |
+| Reproducibility | Shared shot from log varies again | Targeted one-line change visible, locks remain | Multiple unintended axes change |
 
-**Bei No-Go:** Nicht in Masse generieren. Asset, Mapping, Shotdesign oder Modellwahl reparieren und Pilot wiederholen.
+**With No-Go:** Not to generate in bulk. Fix asset, mapping, shot design or model selection and repeat pilot.
 
 ---
 
-## 10. Iterationslog
+## 10. th iteration log
 
-> Pro Iteration genau eine Promptzeile oder eine klar benannte technische Variable ändern. Keine Mehrfachänderungen, die die Ursache verschleiern.
+> Change one prompt line or one technical variable each iteration, no multiple changes that obscure the cause.
 
-| Version | Generation-ID | Geänderte Zeile/Variable | Hypothese | Ergebnis | Locks bestanden | Verdikt | Nächster Schritt |
+| Version | Generation ID | Modified Zeile/Variable | Hypothesis | Results | Locks existed | Verdict | Next step |
 |---|---|---|---|---|---|---|---|
-| v001 | | Baseline | | | | Keep / Reject | |
+| v001 | | Baseline | | | | Keep/Reject | |
 
-### Abbruchregel
+### Abortion rule
 
-Nach 15–20 Fehlversuchen nicht weiter am selben Shot herumformulieren. Eine strukturelle Änderung wählen und als neue Shotversion dokumentieren:
+After 15-20 failed attempts, do not continue to formulate on the same shot. Select a structural change and document it as a new shot version:
 
-- Shot teilen,
-- Aktion entfernen oder vereinfachen,
-- Winkel ändern,
-- Physik anders lösen,
-- Referenz oder Modell wechseln.
+- Shot split,
+- Remove or simplify action,
+- change angles,
+- Solving physics differently,
+- Change reference or model.
 
 ---
 
-## 11. Edit und Finish
+## 11. Edit and finish
 
-### Parallel zum Generieren
+### Parallel to generating
 
-- [ ] Jeder freigegebene Take wird sofort in die Timeline gelegt.
-- [ ] Schnittfunktion wird gegen die Shotliste geprüft.
-- [ ] Clipanfang und -ende werden testweise meist um etwa 0,5 Sekunden getrimmt.
-- [ ] Fehlende Inserts, Reaktionen und Übergänge werden früh sichtbar gemacht.
-- [ ] Ambience-Kontinuität wird als eigene Spur geplant.
+- [ ] Every released take is immediately put in the timeline.
+- [ ] Cutting function is checked against the shot list.
+- [ ] Clip start and end are usually trimmed by about 0.5 seconds.
+- [ ] Missing inserts, reactions and transitions are made visible early.
+- [ ] Ambience continuity is planned as its own track.
 
 ### Picture Lock G5
 
-- [ ] Jeder Shot hat eine eindeutige narrative Funktion.
-- [ ] Blickachsen, Bewegungsrichtung und Geografie schneiden sauber.
-- [ ] Keine sichtbaren Identitäts-, Kostüm-, Prop- oder Handedness-Brüche.
-- [ ] Rhythmus funktioniert ohne Musik als Krücke.
-- [ ] Start-/Endframes erzeugen keine unnötigen Generationsreste.
+- [ ] Every shot has a unique narrative function.
+- [ ] Axis, direction of movement and geography cut clean.
+- [ ] No visible identity, costume, proprietary or handedness breaks.
+- [ ] Rhythm works as a crutch without music.
+- [ ] Start-/Endframes does not generate unnecessary generation residues.
 
-### Finish-Reihenfolge
+### Finish order
 
-1. Retusche oder gezielte Regeneration nach Picture Lock.
-2. Farb- und Belichtungsangleichung.
-3. Voice Cleanup und Dialogkontinuität.
-4. Kontinuierliche Ambience.
-5. Präzises Sounddesign und SFX.
-6. Musik nur als separater Postproduktionsentscheid; Generationsprompts bleiben `SFX only. No music.`
-7. Plattformexport und technische Sichtprüfung.
+1. Retouching or targeted regeneration after Picture Lock.
+2. Color and exposure matching.
+3. Voice cleanup and dialogue continuity.
+4. Continuous Ambience.
+5. Precise sound design and SFX.
+6. Music only as a separate post-production decision; generation prompts remain `SFX only. No music.`
+7. Platform export and technical visual inspection.
 
 ### Delivery QC G6
 
-| Bereich | Pass-Kriterium | Ergebnis |
+| Area | Passport criterion | Results |
 |---|---|---|
-| Story | Ohne Erklärung verständlich | |
-| Figuren | Named Locks in allen verwendeten Frames bestanden | |
-| Raum | Keine widersprüchliche Geografie/Blickachse | |
-| Props | Zustand, Hand und Position kontinuierlich | |
-| Bewegung | Gewicht, Kontakt und Kollision glaubhaft | |
-| Bild | Kein störendes Flackern, Warping oder Detaildrift | |
-| Sprache | Sprecher, Lippenwirkung, Timing und Verständlichkeit akzeptabel | |
-| Ton | Ambience kontinuierlich; SFX synchron; keine unbeabsichtigte Musik | |
-| Export | Format, Auflösung, Framerate, Dauer und Lautheit geprüft | |
-| Nachweis | Finaldatei, Projektversion, verwendete Generation-IDs und Rechtequellen archiviert | |
+| Storyline | Understandable without explanation | |
+| Figures | Named Locks existed in all frames used | |
+| Space | No conflicting Geografie/Blickachse | |
+| Props | Condition, hand and position continuously | |
+| Movement | Weight, contact and collision credibly | |
+| Image | No disturbing flicker, warping or detail drift | |
+| Language | Speaker, lip action, timing and comprehensibility acceptable | |
+| Tone | Ambience continuous; SFX synchronous; no unintentional music | |
+| Export | Format, resolution, framerate, duration and loudness checked | |
+| Demonstration | Final file, project version, used generation IDs and rights sources archived | |
 
 ---
 
-## 12. Abschlussprotokoll
+## 12. Final report
 
-| Feld | Eintrag |
+| Field | Entry |
 |---|---|
-| Finalversion | |
+| Final version | |
 | Finaldatei/URL | |
-| Freigegeben am | |
-| Tatsächliche Generationskosten | |
-| Anzahl Generationen | |
-| Größter Fehlerhebel | |
-| Wiederverwendbare Assets | |
-| Nicht wiederholen | |
-| Nächster Systemverbesserungsvorschlag | |
+| Released on | |
+| Actual generation costs | |
+| Number of generations | |
+| Largest error lever | |
+| Reusable assets | |
+| Not repeated | |
+| Next system improvement proposal | |

@@ -1,109 +1,115 @@
-# L.U.K.A.S. Enterprise — reale Evaluation
+# L.U.K.A.S. Enterprise
 
-[English](README.en.md) · [Prüfanleitung](../../docs/engineering/INDEPENDENT-REVIEW.md)
+[Deutsch](README.de.md) · [Local test procedure](../../docs/engineering/INDEPENDENT-REVIEW.md) · [Shared core](../../lib/lukas-core/README.en.md)
 
-Diese isolierte Instanz verwendet den vorhandenen L.U.K.A.S.-Modellclient, das Modellrouting, die Provider-Auswahl und die Verbrauchsmessung. Die private Erinnerung des persönlichen Lukas bleibt getrennt. Datenquellen werden lesend genutzt. ClickUp-Aufgaben benötigen eine ausdrückliche Freigabe. Der Dienst liegt in `main` (`services/enterprise`), baut auf `@workspace/lukas-core` auf und wird als eigener Railway-Dienst mit eigener Datenbank betrieben. Status: Evaluation, kein fertiges Produkt (eine Organisation pro Installation, optionales Kontolimit, Anmeldung per persönlichem Schlüssel oder über Microsoft Entra ID, 40 Aufträge pro Tag).
+Enterprise is an evaluation build. Run one installation with its own PostgreSQL
+database per organization. It shares the model client and usage accounting with
+the personal agent. Keep the two installations' databases, keys and private
+knowledge separate. Start a demonstration with synthetic documents.
 
-## Kontolimit
+## Upgrade notes
 
-Ohne `ENTERPRISE_ACCOUNT_LIMIT` oder mit `unlimited` gibt es keine feste
-Kontogrenze. Wer die bisherige Grenze behalten möchte, setzt vor dem Update
-`ENTERPRISE_ACCOUNT_LIMIT=11` auf allen Replikaten. Zulässig sind positive
-ganze Zahlen. Ungültige Werte verhindern den Start. Für die Geschäftsführung
-ist ein Platz reserviert. Aktive Konten zählen bis zum Ablauf, aktive
-48-Stunden-Einladungen bereits vor der ersten Anmeldung. Das Teamfenster zeigt
-die Belegung. Ein belegter letzter Platz blockiert neue Konten und
-Reaktivierungen mit HTTP 409. Ein neuer Start mit einer zusätzlichen
-`ENTERPRISE_TRIAL_SHA256`-Einladung benötigt ebenfalls Platz.
+The previous limit of 11 accounts is now optional. To keep it, set
+`ENTERPRISE_ACCOUNT_LIMIT=11` **before** rolling out the new version on every
+replica. Valid settings are a positive decimal integer or `unlimited`.
+Omitting the setting removes the fixed cap. Invalid settings prevent startup.
 
-Ein niedrigeres Limit löscht oder sperrt niemanden. Änderungen an Rechten und
-Deaktivierungen bleiben möglich. Die Tagesgrenzen und die Begrenzung auf drei
-gleichzeitige Aufträge gelten weiter. Die Zahl der Konten sagt nichts über
-den geprüften Durchsatz aus.
+The owner always occupies one place. Every active unexpired account and
+every unused active 48-hour invitation occupies one more. Users who manage
+accounts can see the count. PostgreSQL serializes admission for limited
+installations. An increase above the limit returns HTTP 409 with code
+`account_limit`. The service also checks a startup invitation. Reducing the
+limit leaves current accounts in place. Disable accounts to free capacity.
 
-## Rollen
-- **Geschäftsführung**: alle Konten, Wissen, Plugins, Modelle und das gesamte Audit.
-- **Admin**: legt Mitarbeiterkonten an, ändert deren Agentenrechte, Slack-ID und Aktiv-Status. Nur Agenten, die der Admin selbst hat; keine Admins oder Geschäftsführung anlegen oder ändern, niemanden zum Admin machen. Wissensimport bleibt bei der Geschäftsführung.
-- **Mitarbeiter**: arbeitet mit den freigegebenen Agenten und sieht nur eigene Aufträge.
+The default job limits remain 10 per person per day, 40 per installation per
+day and three simultaneous jobs. Each group contribution counts. More seats
+do not establish a safe concurrency level or a currency limit.
 
-## Geführte Demo
-Pro Interessent eine eigene Instanz mit eigener Datenbank und nur Testdokumenten. Als Geschäftsführung anmelden (Bootstrap-Schlüssel), unter „Team & Berechtigungen“ ein Mitarbeiterkonto mit 48-Stunden-Laufzeit anlegen und den angezeigten Schlüssel privat weitergeben. Vor jedem Termin einmal selbst mit dem Mitarbeiterschlüssel anmelden und einen Auftrag durchklicken. Ohne Schlüssel ist keine Anmeldung möglich; das ist gewollt.
+## Start a dedicated installation
 
-## Inbetriebnahme
-Node 22+, eigene leere PostgreSQL-Datenbank. Niemals die produktive L.U.K.A.S.-Datenbank verwenden. Grundkonfiguration über Umgebungsvariablen. Persönliche Verbindungen werden unter Plugins eingerichtet.
-- `DATABASE_URL` (dedizierte Datenbank), `ENTERPRISE_ISOLATED_DB=true`
-- `ENTERPRISE_BOOTSTRAP_TOKEN`: zufälliger Zugangsschlüssel mit mindestens 32 Zeichen, nur privat übermitteln.
-- `ENTERPRISE_ALLOWED_MODELS=openai:gpt-4.1-mini` (Beispiel; nur wirklich verfügbare Modell-IDs eintragen); Provider-Variablen gemäß bestehendem Modellclient.
-- `ENTERPRISE_PUBLIC_REFERENCES=true`: optionale öffentliche Referenzdokumente aus diesem Repository (`docs/`); ausdrücklich keine Kundendaten.
-- `SLACK_SIGNING_SECRET`, `SLACK_TEAM_ID`, optional `SLACK_APP_ID`; Slack-App aus Manifest installieren und Mitglieds-IDs im Team-Dashboard zuordnen.
-- IMAP: `ENTERPRISE_IMAP_HOST`, `ENTERPRISE_IMAP_USER`, `ENTERPRISE_IMAP_PASSWORD`. Ausschließlich ein dediziertes Testpostfach freigeben.
-- ClickUp: `ENTERPRISE_CLICKUP_TOKEN`, `ENTERPRISE_CLICKUP_LIST_IDS` (Komma-getrennt).
-- Fathom: `ENTERPRISE_FATHOM_KEY`, `ENTERPRISE_FATHOM_MEETING_IDS` (Komma-getrennt, nur explizit freigegebene Aufzeichnungen).
+Use Node 22 or later. Set configuration with a private environment or secret
+manager. Keep credentials out of command history. Run from the repository root.
 
-### Anmeldung über Microsoft Entra ID (optional)
-Ist Entra konfiguriert, gibt es keine Schlüsselanmeldung mehr. Wer sich anmeldet, braucht ein aktives Konto, dem seine Entra-Objekt-ID zugeordnet ist; der Mandant muss passen. Ablauf: OpenID Connect, Authorization Code mit PKCE, Nonce und einmaligem Zustand. Die Sitzung liegt als Hash in der Datenbank, im Browser als `__Host-`-Cookie (HttpOnly, Secure, SameSite=Strict, 12 Stunden). Schreibende Anfragen brauchen zusätzlich den Kopf `x-lukas-request`. Deaktivieren beendet die Sitzung sofort.
-- App-Registrierung in Entra: Web-Plattform, Umleitungs-URI `https://<dein-host>/oidc/callback`, ein Client-Geheimnis.
-- `ENTERPRISE_ENTRA_TENANT` (Verzeichnis-ID), `ENTERPRISE_ENTRA_CLIENT` (Anwendungs-ID), `ENTERPRISE_ENTRA_SECRET`, `ENTERPRISE_ENTRA_OWNER` (Objekt-ID der Geschäftsführung), `ENTERPRISE_URL` (https-Ursprung ohne Pfad). Fehlt eins davon, startet der Dienst nicht.
-- Neue Konten legt die Geschäftsführung mit der Entra-Objekt-ID an (Entra → Benutzer → Übersicht). Es wird kein Schlüssel ausgegeben. Der 48-Stunden-Testzugang und `ENTERPRISE_TRIAL_SHA256` gibt es nur mit Schlüsselanmeldung.
-- Wird Entra wieder abgeschaltet, gilt der Bootstrap-Schlüssel, und alle Entra-Sitzungen werden beim Start verworfen.
+| Setting | Purpose |
+|---|---|
+| `DATABASE_URL`, `ENTERPRISE_ISOLATED_DB=true` | Separate PostgreSQL database for this installation only |
+| `ENTERPRISE_BOOTSTRAP_TOKEN` | Random owner key of at least 32 characters when using key sign-in |
+| `ENTERPRISE_ALLOWED_MODELS`, `ENTERPRISE_ADDITIONAL_MODELS` | Comma-separated provider and model IDs. The combined list keeps at most 12 distinct eligible entries |
+| `ENTERPRISE_PLUGIN_KEY` | Private 32-byte key encoded as 64 hexadecimal characters for encrypted connection data. Keep it separate from the backup key |
+| `ENTERPRISE_BIND_HOST`, `PORT` | Use `127.0.0.1` for local work. For a deployment, terminate HTTPS at a trusted proxy |
+| `ENTERPRISE_PUBLIC_REFERENCES=true` | Optional public reference documents from this checkout |
 
-### Freigaben (Schreibaktionen)
+```bash
+npm ci --include=dev --no-audit --no-fund
+node services/enterprise/build.mjs
+npm run db:deploy
+node services/enterprise/supervisor.mjs
+```
 
-Der Projekt-Agent kann eine neue ClickUp-Aufgabe nur **vorschlagen** (`propose_clickup_task`, höchstens ein Vorschlag pro Auftrag, nur in Listen aus `ENTERPRISE_CLICKUP_LIST_IDS`). Der Vorschlag erscheint unter *Freigaben*; ausgeführt wird er erst, wenn die Person, die ihn veranlasst hat, ihn bestätigt. Die Geschäftsführung kann ablehnen, aber nicht für andere ausführen. Vor der Ausführung werden Rechte und Liste erneut geprüft.
+[The service image](Dockerfile) starts with migrations and the supervisor.
+Use `GET /health` for readiness. Deployment checks use isolated local replies.
+Setting `ENTERPRISE_MODEL_CHECK` selects previously recorded model checks.
+A real provider test is a separate manual, billable action. Do not put paid
+checks in a build, startup command or pull request workflow.
 
-Die Ausführung läuft über das Aktionsbuch aus dem gemeinsamen Kern (`lib/lukas-core/src/agent/action-ledger.ts`), dasselbe wie im Einzelbetrieb: erst reservieren, dann ausführen, dann abschließen (`erfolgreich`, `fehlgeschlagen`, `unklar`). Bricht die Verbindung nach dem Absenden ab oder antwortet ClickUp mit 5xx, gilt die Aktion als `unklar`; dieselbe Aufgabe bleibt gesperrt, bis die Geschäftsführung sie nach Prüfung in ClickUp als geklärt markiert. Ist das Aktionsbuch nicht erreichbar, wird nichts ausgeführt. Reservierungen eines abgebrochenen Prozesses werden beim Start zu `unklar`. Jeder Schritt steht im Audit (`action_proposed`, `action_run`, `action_rejected`, `action_resolved`). Geprüft in `actions.test.mjs` und `sso-server.test.mjs`.
+## Sign-in and roles
 
-### Sicherung
-`services/enterprise/backup.mjs` ist ein Betreiberwerkzeug, das der Webserver nie lädt. Es erstellt einen `pg_dump`, verschlüsselt ihn mit AES-256-GCM (Datenbank und Sicherungs-ID sind gebunden) und führt einen Katalog mit Größe und SHA-256.
-- Umgebung: `DATABASE_URL`, `ENTERPRISE_ISOLATED_DB=true`, `ENTERPRISE_BACKUP_DIR` (absolut, `chmod 700`), `ENTERPRISE_BACKUP_KEY` (32 Byte hex, nicht der Plugin-Schlüssel, getrennt von den Sicherungen aufbewahren), optional `ENTERPRISE_BACKUP_KEEP` (Standard 14). `pg_dump`/`pg_restore` in genau der Hauptversion des Servers; ein anderes Verzeichnis gibt `ENTERPRISE_PG_BIN` an (z. B. `/usr/lib/postgresql/16/bin`).
-- `create` legt eine Sicherung an, `verify <id>` entschlüsselt und prüft sie mit `pg_restore --list`, `drill <id>` spielt sie in eine Wegwerf-Datenbank zurück und zählt Konten, Dokumente und Audit, `list` zeigt den Katalog.
-- Täglich zum Beispiel per cron: `15 3 * * * node services/enterprise/backup.mjs create`, wöchentlich `drill` auf die neueste ID. Die Geschäftsführung sieht unter Mission Control, wann zuletzt gesichert, geprüft und zurückgespielt wurde; älter als 26 Stunden wird rot.
-- Ohne Schlüssel ist keine Sicherung lesbar. Wer den Schlüssel verliert, verliert die Sicherungen.
+Choose automatic language selection, German or English on the sign-in screen.
+The preference belongs to this browser. Save drafts before changing languages
+in a signed-in session. A reload can require a new key sign-in.
 
-Start: `npm ci --include=dev`, `node services/enterprise/build.mjs`, `npm run db:deploy`, `node services/enterprise/server.mjs`. Railway verwendet den separaten Dockerfile. Mac mini: dieselben Befehle mit eigenem PostgreSQL, optional lokalem OpenAI-kompatiblen Modellserver und `launchd` für den Prozess. TLS über Reverse-Proxy bzw. privaten VPN-Zugang, Backups, Firewall und Neustarttests gehören zur Übergabe. On-prem-Modellpfade müssen explizit in die Allowlist; kein stiller Provider-Fallback.
+The **owner** manages all accounts, knowledge, model access and audit records.
+An **admin** manages employee accounts within the admin's own agent grants.
+An **employee** uses assigned agents and sees their own jobs. Review document
+grants independently of job access.
 
-## Testablauf
-Owner anmelden; persönliche Mitarbeiterkonten anlegen; Wissensrechte und Agentenrechte vergeben; echte Markdown-Datei importieren; Modellaufträge ausführen; Verbrauch und Audit einsehen. Mitarbeiter mit unterschiedlichen Rechten anmelden und Zugriffsverweigerung überprüfen. Slack `/lukas help`, dann `/lukas knowledge <Frage>`; Antworten sind nur für den ausführenden Nutzer sichtbar. Quellenstatus zeigt Konfiguration, nicht verifizierte Erreichbarkeit. Ohne externe Zugangsdaten bleiben Anschlüsse inaktiv.
+For a short trial the owner can issue a 48-hour key from Team. An optional
+`ENTERPRISE_TRIAL_SHA256` supplies the hash of a separately generated key at
+startup. Only the first successful authenticated `GET /api/state` starts the
+trial. Signing out, reactivating the account or restarting the server does
+not extend it. Expiration blocks access and leaves stored data in place.
+Regular evaluation access lasts 14 days.
 
-Obsidian: manuell im Web importieren oder `ENTERPRISE_URL=... ENTERPRISE_OWNER_TOKEN=... node services/enterprise/import-vault.mjs /pfad/zum/vault`. Importiert echte Markdown-Dateien als getrennte Quellen, standardmäßig nur für Owner. Kein automatischer Löschabgleich.
+For Microsoft Entra ID register a web redirect to
+`https://<host>/oidc/callback`. Set `ENTERPRISE_ENTRA_TENANT`,
+`ENTERPRISE_ENTRA_CLIENT`, `ENTERPRISE_ENTRA_SECRET`,
+`ENTERPRISE_ENTRA_OWNER` and the HTTPS origin in `ENTERPRISE_URL`.
+Assign each account its Entra object ID. Only the configured tenant can
+sign in. Entra replaces key sign-in and disables key trials. The OIDC flow
+uses PKCE, a nonce and single-use state. Disabling Entra clears its sessions
+on startup. Plan the bootstrap key before switching back. SAML and automatic
+group synchronization are outside this build.
 
-## Grenzen
-Evaluation, kein vollständiges IAM: persönliche zufällige Schlüssel oder Entra-Anmeldung ohne Gruppenabgleich (Konten werden einzeln zugeordnet), 48 Stunden ab erster Anmeldung oder 14 Tage ab Anlage, optionales Kontolimit, eine Organisation, eine explizit freigegebene Mailbox je Nutzer, als einzige Schreibaktion das Anlegen einer ClickUp-Aufgabe nach Freigabe (siehe Freigaben), begrenzte Quellenabfragen und Modellrunden. Skills werden als persönliche Textanweisungen installiert. API-Zugänge und Slack-Installation sind notwendige Voraussetzungen für echte externe Integrationstests. Mac-Dauerbetrieb muss auf der Zielhardware getestet werden. Kein Zugriff auf produktive Konten oder private Erinnerungen. Der Gesamtverbrauch pro Aufgabe wird anhand der Provider-Nutzung erfasst, unbekannte Usage bleibt null. Dokumentänderungen verwerfen davon abhängige Kontexte. Rechteentzug betrifft den jeweiligen Benutzer.
+## Connecting tools and data
 
-## Gruppen, Skills und Integrationen
+- Import approved Markdown under company knowledge. Confirm that assigning
+  and withdrawing access changes the relevant user's view. Keep the personal
+  agent's memory and production data out of a trial.
+- Give IMAP a dedicated mailbox via `ENTERPRISE_IMAP_HOST`,
+  `ENTERPRISE_IMAP_USER` and `ENTERPRISE_IMAP_PASSWORD`. Limit Fathom access
+  with `ENTERPRISE_FATHOM_MEETING_IDS` and `ENTERPRISE_FATHOM_KEY`.
+- Configure ClickUp with `ENTERPRISE_CLICKUP_TOKEN` and a comma-separated
+  `ENTERPRISE_CLICKUP_LIST_IDS`. The project agent can propose one new task
+  per job. Review the destination, title and contents before approving. Only
+  the proposer can approve. The owner can reject or reconcile an uncertain
+  outcome. Check ClickUp before repeating an uncertain operation.
+- For Slack, use the [manifest](slack-manifest.yaml), `SLACK_SIGNING_SECRET`,
+  `SLACK_TEAM_ID` and optionally `SLACK_APP_ID`. Assign member IDs in Team.
+  Teams uses `/api/teams/messages` and a single configured tenant.
+- Internal MCP search requires both MCP and Company Brain access. Review any
+  additional servers in `ENTERPRISE_MCP_SERVERS` separately. Group chat passes
+  earlier contributions to later participants. Check membership and scope.
 
-Der Webclient und Slack verwenden dieselben Freigaben. Unter Agenten einen Agenten wählen und das Modell festlegen. Pro Person und Agent bleibt die Wahl erhalten. Im Gruppenchat zwei bis vier Agenten in der gewünschten Reihenfolge auswählen. Jede Antwort verbraucht einen Auftrag. Die Agenten sehen den gemeinsamen Verlauf dieser Gruppe und die bisherigen Beiträge, keine separaten Einzelchats. Der letzte Agent fasst zusammen. Gruppen sind je Person, Kanal und Reihenfolge getrennt. Bis zu 24 Nachrichten je Verlauf bleiben gespeichert, die letzten sechs stehen beim nächsten Modellaufruf im Kontext. Die Anzeige lädt bis zu 100 eigene Webnachrichten.
+## Recovery and review
 
-Der Agent Builder erstellt persönliche Arbeitsprofile für vorhandene Agenten. Im Installer eine SKILL.md auswählen oder Anweisungen einfügen, Zielagent und Inhalt prüfen und installieren. Die Aktivierung erfolgt gesondert. Ein aktives Profil pro Agent. Keine Skripte, Dateianhänge oder automatischen zusätzlichen Rechte. Die Anweisungen erreichen den gewählten Modellanbieter.
+The operator runs [backup.mjs](backup.mjs) outside the web server. Configure
+a private absolute directory in `ENTERPRISE_BACKUP_DIR` with mode 0700,
+a distinct 32-byte hexadecimal `ENTERPRISE_BACKUP_KEY`, and matching
+PostgreSQL client tools in `ENTERPRISE_PG_BIN`. Keep the key and off-host
+backups in separate secure locations. `ENTERPRISE_BACKUP_KEEP` defaults to 14.
+Test a restore into a disposable database before relying on a backup.
 
-Für OAuth-pflichtige Postfächer ist ein separater OAuth-Adapter erforderlich. Bei IMAP ein persönliches freigegebenes Testpostfach mit App-Passwort und IMAP über TLS (993) verwenden. Weitere zulässige Server nur durch den Betreiber in ENTERPRISE_MAIL_HOSTS freigeben. Die Mailansicht liest höchstens acht Treffer aus INBOX. Für ClickUp und Fathom werden die freigegebenen IDs geprüft, jeweils nur die erste Ergebnisseite. Kein Versand und keine Änderungen durch den Agenten; einzige Ausnahme ist die freigegebene ClickUp-Aufgabe (siehe Freigaben). Die UI speichert persönliche Verbindungen mit AES-256-GCM. ENTERPRISE_PLUGIN_KEY muss ein separater zufälliger 32-Byte-Schlüssel in Hex sein und darf bei der Rotation der Anmeldeschlüssel nicht ersetzt werden. Vor Schlüsselverlust die Verbindungen neu einrichten. Betreiberkonfiguration aus der Umgebung ist nur für den Owner verfügbar.
-
-### Slack
-
-1. Als Owner im Plugin Slack das Manifest herunterladen. Die Domain der installierten Demo im YAML prüfen.
-2. In https://api.slack.com/apps die App aus dem Manifest im gewünschten Workspace erstellen und nach Freigabe installieren. Nur die Berechtigung commands ist erforderlich.
-3. Workspace-ID, App-ID und Signing Secret im geschützten Pluginformular der Demo eintragen. Das Secret nicht per E-Mail oder im Chat weitergeben. Bei einem Workspace-Wechsel zuvor sämtliche Slack-Zuordnungen entfernen.
-4. Unter Team die Slack-Mitglieds-ID dem persönlichen Testkonto zuweisen. Niemals einen externen Nutzer dem Owner zuordnen.
-5. Mit /lukas help die Signatur und Zuordnung prüfen. Dann /lukas knowledge Welche Referenzen gibt es? und /lukas gruppe knowledge,analyst Fasse die Ergebnisse zusammen. Antworten werden als private Slack-Antworten ausgeliefert. Im Audit-Protokoll signed_help und slack_delivered kontrollieren.
-
-### MCP
-
-Der interne MCP-Server über InMemoryTransport durchsucht ausschließlich freigegebene Dokumente, wenn sowohl MCP als auch Company Brain freigegeben sind. Zusätzliche externe Suchwerkzeuge als JSON-Liste in ENTERPRISE_MCP_SERVERS konfigurieren, etwa [{"name":"Katalog","url":"https://example.org/mcp","tool":"search","argument":"query"}]. Nur vorab geprüfte HTTPS-Endpunkte und tatsächliche Lesefunktionen auswählen. Eine Serverannotation allein ist keine Sicherheitsgarantie. Erst dann persönlichen Zugriffstoken unter Plugins hinterlegen. Streamable HTTP, Bearer-Authentifizierung und ein Lesewerkzeug mit genau einem erforderlichen Textparameter werden unterstützt. Keine automatische Werkzeugfreigabe. Beim Trennen einer externen Verbindung ist die interne Suche wieder verfügbar, sofern freigegeben.
-
-### Betrieb und Prüfung
-
-Der Docker-Start führt Migrationen und den Supervisor aus. Die automatische Railway-Prüfung arbeitet mit isolierten, lokalen Testantworten. Sie erhält keine Anbieterschlüssel. Sie prüft HTTP, Datenbank, Dokumentensuche, Workflow und Prüfschritte. [Betrieb und Grenzen](OPERATIONS.md#freigabe-und-rückkehr)
-
-`ENTERPRISE_ADDITIONAL_MODELS` ergänzt die Modellliste. `ENTERPRISE_MODEL_CHECK` bezeichnet einen Satz gespeicherter Prüfergebnisse. Beim Start bleiben Modelle mit fehlgeschlagener Prüfung für diese Kennung gesperrt. Die Kennung allein startet keinen Test.
-
-**Nur manuell und kostenpflichtig** lassen sich die konfigurierten, unterstützten OpenAI-Modelle mit `node services/enterprise/smoke.mjs --allow-paid` prüfen. Dafür eine eindeutige `ENTERPRISE_MODEL_CHECK`-Kennung setzen. Der Test reserviert jede Kombination aus Kennung und Modell einmal. Für eine erneute Prüfung eine neue Kennung verwenden. Die getrennte Live-Abnahme mit `node services/enterprise/acceptance.mjs --allow-paid` benötigt eine leere Abnahmedatenbank und Modellzugang. Keinen dieser Befehle in den automatischen Start aufnehmen.
-
-Für den Integrationstest aus dem Repository-Stamm eine leere, separate PostgreSQL-Testdatenbank auf 127.0.0.1 verwenden. Nacheinander `npm ci`, `node services/enterprise/build.mjs`, `npm run db:deploy` und `node services/enterprise/regression.mjs` ausführen. Die Tests verwenden lokale Testantworten und synthetische Slack-Signaturen. Sie prüfen auch, dass Start und Neustart keine Modellanfragen an den konfigurierten Anbieter senden.
-
-### Zeitlich begrenzte Demo
-Unter Team lässt sich ein 48-Stunden-Zugang anlegen. Nur der erste erfolgreiche authentifizierte Abruf von GET /api/state startet die Frist. Vorher sind Agenten und Slack gesperrt. Abmelden, erneutes Anmelden, Sperren, Entsperren und Serverneustart verlängern den Zeitraum nicht. Die Frist beendet den Zugriff und ist keine automatische Datenlöschung.
-
-Alternativ provisioniert ENTERPRISE_TRIAL_SHA256 einmalig einen Mitarbeiterzugang mit allen Demo-Agenten und ohne Verwaltungsrechte. Als Wert ausschließlich den SHA-256-Hash (64 kleine Hex-Zeichen) eines zufälligen 32-Byte-Schlüssels im Base64url-Textformat verwenden. ENTERPRISE_TRIAL_NAME ist optional. Ein vorhandener Hash reaktiviert kein gesperrtes oder abgelaufenes Konto. Neue Hashes ersetzen frühere Konten nicht. Zum Sperren das Konto im Team deaktivieren.
-
-### Modellwahl pro Aufgabe
-Automatisch wählt anhand des L.U.K.A.S.-Aufgabenprofils, der Agentenrolle und des bisherigen Auftrags zwischen GPT-6 Luna (kurze Routinefragen), GPT-6.1 Terra (Auswertung, Entwürfe) und GPT-6.2 Sol (komplexe Analyse, Code und Planung). Die Einteilung ist heuristisch. Die Auswahl im Einzelchat überschreibt die Automatik für diesen Agenten auch in Gruppen und Slack. Das tatsächliche Modell steht im Verlauf. Bei konfiguriertem Starttest werden fehlgeschlagene Modelle herausgefiltert. GPT-4.1 und mini entfallen bei erfolgreicher Aktivierung von Luna und Terra. Keine automatische Wiederholung einer fehlgeschlagenen Anfrage mit einem anderen Anbieter.
+Read the [review procedure](../../docs/engineering/INDEPENDENT-REVIEW.md)
+for migration, identity, authorization, restart and restore tests. Internal
+fixtures leave independent security review and long-term production
+reliability open.

@@ -1,6 +1,6 @@
 # L.U.K.A.S. Enterprise
 
-[Deutsch](README.md) · [Local test procedure](../../docs/engineering/INDEPENDENT-REVIEW.md) · [Shared core](../../lib/lukas-core/README.en.md)
+[Deutsch](README.de.md) · [Local test procedure](../../docs/engineering/INDEPENDENT-REVIEW.md) · [Shared core](../../lib/lukas-core/README.en.md)
 
 Enterprise is an evaluation build. Run one installation with its own PostgreSQL
 database per organization. It shares the model client and usage accounting with

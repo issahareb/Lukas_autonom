@@ -1,70 +1,70 @@
-# Modellrouting und Kosten
+# Model routing and costs
 
-Die Auswahl erfolgt lokal, ohne zusaetzlichen Modellaufruf.
+Selection is made locally, without additional model call.
 
-## Modellwahl im Dashboard
+## Model selection in the dashboard
 
-Welche KI Lukas nutzt, entscheidet der Betreiber unter **Einstellungen → Modelle**. Beim Hoster (Railway, VPS) liegt nur der API-Schluessel des jeweiligen Anbieters; daran erkennt Lukas, welche Anbieter verbunden sind:
+The operator decides which AI Lukas uses under **Settings → Models**. The hoster (Railway, VPS) is only the API key of the respective provider; this allows Lukas to identify which providers are connected:
 
-| Anbieter | Variable mit dem Schluessel | Angabe im Dashboard |
+| Providers | Variable with the key | Indication in the dashboard |
 |---|---|---|
 | OpenAI | AI_INTEGRATIONS_OPENAI_API_KEY | `openai:gpt-6.3-luna` |
 | Anthropic (Claude) | ANTHROPIC_API_KEY | `anthropic:claude-opus-5` |
 | Google (Gemini) | GEMINI_API_KEY | `google:gemini-…` |
-| OpenRouter (viele Anbieter) | OPENROUTER_API_KEY | `local:moonshotai/kimi-k3` |
-| Eigener OpenAI-kompatibler Endpunkt | LUKAS_LOCAL_BASE_URL (+ LUKAS_LOCAL_API_KEY) | `local:<modell>` |
+| OpenRouter (many providers) | OPENROUTER_API_KEY | `local:moonshotai/kimi-k3` |
+| Own OpenAI-compatible endpoint | LUKAS_LOCAL_BASE_URL (+ LUKAS_LOCAL_API_KEY) | `local:<modell>` |
 
-Die Modelllisten fragt Lukas live beim Anbieter ab (10 Minuten zwischengespeichert), neue Modelle erscheinen ohne Update. Jede Modell-ID kann auch frei eingetragen werden. Gewaehlt wird ein **Hauptmodell** und auf Wunsch ein eigenes Modell je Aufgabe (schnell, allgemein, Denken, Code, Bilder, lange Texte, Stimme). Gespeichert wird in `lukas_profil.modellwahl`; Schluessel stehen nie in der Datenbank und erreichen nie die Oberflaeche.
+Lukas requests the model lists live from the provider (10 minutes cached), new models appear without an update. A **main model** and, if desired, a separate model per task (fast, general, thinking, code, images, long texts, voice) are selected. `lukas_profil.modellwahl`Keys are never in the database and never reach the surface.
 
-Vorrang (hoechster zuerst): `LUKAS_MODEL_<PROFIL>` beim Hoster → Dashboard-Wahl fuer die Aufgabe → Dashboard-Hauptmodell → `LUKAS_CORE_MODEL` → **automatisch** → Standard unten. Ist der Anbieter einer Wahl nicht (mehr) verbunden, nutzt Lukas den Ersatz und das Dashboard zeigt das an. Das gewaehlte Hauptmodell ist auch der erste Ersatz bei Ausfaellen, damit niemand ohne OpenAI auf OpenAI landet.
+Priority (highest first): `LUKAS_MODEL_<PROFIL>` for the hoster → Dashboard choice for the task → Dashboard main model → `LUKAS_CORE_MODEL` → **automatic** → Standard below. If the provider of a choice is not (any longer) connected, Lukas uses the replacement and the dashboard shows this. The selected main model is also the first replacement in the case of fading, so that no one without OpenAI lands on OpenAI.
 
-### Automatisch: neuestes passendes Modell
+### Automatic: the latest suitable model
 
-Ohne Wahl im Dashboard nimmt Lukas keine fest eingetragenen Modellnamen, sondern waehlt aus der Live-Liste des ersten verbundenen Anbieters (OpenAI, dann Anthropic, Google, OpenRouter/eigener Endpunkt), beim Start und danach alle sechs Stunden:
+Without a choice in the dashboard, Lukas does not take a permanently registered model name, but chooses from the live list of the first connected provider (OpenAI, then Anthropic, Google, OpenRouter/eigener endpoint), at launch and every six hours thereafter:
 
-| Aufgabe | Regel | Beispiel OpenAI | Beispiel Claude |
+| Task | Rules | Example of OpenAI | Example Claude |
 |---|---|---|---|
-| fast | neuestes kleines Modell (mini, nano, haiku, flash, luna) | gpt-6.3-luna | claude-haiku-… |
-| general, vision | neuestes mittleres Modell | gpt-6.3-terra | claude-sonnet-… |
-| reasoning, code, long_context | neuestes Spitzenmodell (opus, pro, sol) | gpt-6.3-sol | claude-opus-… |
+| almost | latest small model (mini, nano, haiku, flash, luna) | gpt-6.3-luna | claude-haiku-... |
+| General, vision | Latest medium model | gpt-6.3-terra | claude-sonnet-... |
+| reasoning, code, long_context | Latest top model (opus, pro, sol) | gpt-6.3-sol | claude-opus-... |
 
-Premium-Stufen (Astra, Fable, Ultra, Deep Think) waehlt die Automatik nie, Vorschau-/Experimentalmodelle nur, wenn es in der Stufe nichts Stabiles gibt. Das Dashboard und der Abschluss des Einrichtungsassistenten zeigen, welches Modell automatisch gewaehlt ist (Regeln: `lib/lukas-core/src/model/auto-selection.ts`).
+Premium levels (Astra, Fable, Ultra, Deep Think) never select automatic, Vorschau-/Experimentalmodelle only if there is nothing stable in the level. The dashboard and the completion of the setup assistant show which model is automatically selected (Rules: `lib/lukas-core/src/model/auto-selection.ts` ).
 
-Solange noch keine Liste geladen ist (erste Sekunden nach dem Start, Anbieter nicht erreichbar), gelten die Standards im Code:
+As long as no list is loaded (first seconds after launch, provider not available), the standards in the code apply:
 
-| Aufgabe | Profil | Standard | Ausgabe inkl. Denken |
+| Task | Profile | Standard | Issue incl. thinking |
 |---|---|---|---:|
-| Kurze Fragen und Definitionen | fast | gpt-6-luna | 2048 |
-| Allgemeine Unterhaltung | general | gpt-5.6-terra | 4096 |
+| Short questions and definitions | almost | gpt-6-luna | 2048 |
+| General conversation | General | gpt-5.6-terra | 4096 |
 | Bilder/Video/PDF | vision | gpt-5.6-terra | 4096 |
 | Analyse/Planung | reasoning | gpt-6-sol | 16384 |
-| Code/Debugging | code | gpt-6.1-sol | 16384 |
-| Eingaben ueber 12000 Zeichen | long_context | gpt-6.1-sol | 16384 |
+| Code/Debugging | Code code | gpt-6.1-sol | 16384 |
+| Entries over 12000 characters | long_context | gpt-6.1-sol | 16384 |
 
-„Was ist Python?“ bleibt auf Luna, „Fix den Fehler in router.ts“ geht auf 6.1 Sol. Kurze Fortsetzungen verwenden den vorherigen Auftrag; neue Themen erben nicht dessen teures Profil. Das ist eine Heuristik, kein Qualitaetsbeweis. Bei Bildern/PDFs hat Eingabefaehigkeit Vorrang.
+“What is Python?” remains on Luna, “Fix the error in router.ts” goes to 6.1 Sol. Short sequels use the previous order; new topics do not inherit its expensive profile. This is a heuristic, not a quality proof. Bildern/PDFs gives priority to input capability.
 
-Astra ist bewusst kein Standard und kein automatischer Ersatz fuer einfache Fragen. Explizit waehlbar mit LUKAS_MODEL_REASONING=openai:gpt-6-astra. Alle Profile sind ueber LUKAS_MODEL_<PROFIL> konfigurierbar. Den alten LUKAS_CORE_MODEL-Override fuer automatische Auswahl leer lassen. LUKAS_PUBLIC_MODEL steuert nur das Portfolio-Widget.
+Astra is deliberately not a standard and is not an automatic substitute for simple questions. Explicitly selectable with LUKAS_MODEL_REASONING =openai:gpt-6-astra. All profiles are configurable via LUKAS_MODEL_ <PROFIL>. Leave the old LUKAS_CORE_MODEL override empty for automatic selection. LUKAS_PUBLIC_MODEL only controls the portfolio widget.
 
-## Ersatz und Verfuegbarkeit
+## Replacement and availability
 
-Unverfuegbare IDs werden pro Provider eine Stunde uebersprungen. Einfache Profile fallen auf gpt-4.1-mini, schwere auf gpt-4.1 zurueck (dort ggf. zuerst ein expliziter CORE). LUKAS_MODEL_FALLBACK_<PROFIL> setzt einen eigenen Ersatz. Jeder Kandidat wird hoechstens einmal versucht; OpenAI-Auth-, Quoten-, Rate-Limit-, Server- und normale Payloadfehler loesen keinen Modellwechsel aus. SDK-Transportwiederholungen bleiben davon getrennt.
+Unavailable IDs are skipped per provider for one hour.4.1-mini, heavy on gpt-4.1 back (there, an explicit CORE first). LUKAS_MODEL_FALLBACK_<PROFIL> Each candidate is tried at most once; OpenAI authentic, odds, rate limit, server and normal payload errors do not solve model changes; SDK transport repetitions remain separate.
 
-Die 6-/6.1-IDs sind im offiziellen SDK aufgefuehrt: https://github.com/openai/openai-node/blob/main/src/resources/shared.ts (2026-10-01). Die Freischaltung im produktiven Account wurde dadurch nicht bewiesen. Auch Ersatzmodelle brauchen Zugriff.
+The 6-/6.1-IDs are listed in the official SDK: https://github.com/openai/openai-node/blob/main/src/resources/shared.ts (2026-10-01), the unlocking in the productive account has not been proven.
 
-## Tokenverbrauch
+## Token consumption
 
-- Fertige Antworten werden direkt ausgegeben. LUKAS_VOICE_POLISH=true aktiviert einen optionalen zweiten Formulierungsaufruf mit Luna.
-- GPT-5/6: low Reasoning bei einfachen, medium bei schweren Profilen. Optional LUKAS_REASONING_EFFORT_<PROFIL>=low|medium|high.
-- Aufruflimit vor Profil- vor globalem Limit. Ausgabelimits begrenzen auch Denken; zu kleine Limits koennen Antworten verhindern. Limits sind keine vorab berechneten Kosten.
-- Alte Werkzeugergebnisse werden in allen zentralen Pfaden verdichtet, auch im Dashboard.
-- Alte Dialogzuege werden ganz entfernt, aktuelle Nutzerfragen und Werkzeugpaare bleiben zusammen. Systemprompt/aktueller Zug duerfen das Kontextziel von 60000 Zeichen ueberschreiten. Die Originalhistorie bleibt erhalten.
-- Reflexion, Moltbook und Studio-Prompts verwenden denselben Client samt Providerwahl, Ersatz und Verbrauchserfassung.
-- Der Tageszaehler erfasst frische Eingabe, Cache-Lesen/-Schreiben und Ausgabe jeweils einmal. Fuer bezahltes kompatibles Hosting LUKAS_LOCAL_BILLABLE=true setzen.
+- Finished responses are output directly. LUKAS_VOICE_POLISH =true activates an optional second wording call with Luna.
+- GPT-5/6: low reasoning for simple, medium for heavy profiles. Optional LUKAS_REASONING_EFFORT_ <PROFIL> =low|medium|high.
+- Call limit before profile limit before global limit. Output limits also limit thinking; too small limits can prevent responses. Limits are not pre-calculated costs.
+- Old tool results are condensed in all central paths, including in the dashboard.
+- Old dialog turns are removed, current user questions and tool pairs remain together. Systemprompt/aktueller turns may exceed the context goal of 60000 characters.
+- Reflection, Moltbook and Studio Prompts use the same client, including provider selection, replacement and consumption recording.
+- The day counter records fresh input, Cache-Lesen/-Schreiben and spend once each. For paid compatible hosting LUKAS_LOCAL_BILLABLE=set true.
 
-Das Tagesbudget misst Tokens, keine Euro. Ohne LUKAS_TAGESBUDGET_STOPP bleibt der Tagesstopp deaktiviert; er pausiert autonome Laeufe, nicht private Nutzerauftraege. Laufende Zuege koennen die Schwelle ueberschreiten. Realtime-Sprache und das oeffentliche Portfolio-Widget haben eigene Modellpfade. Konkrete Euroersparnisse brauchen produktive Verbrauchsdaten und aktuelle Anbieterpreise.
+The daily budget measures tokens, not euros. Without LUKAS_TAGESBUDGET_STOPP, the daily stop remains deactivated; it pauses autonomous runs, not private user orders. Ongoing turns can cross the threshold. Real-time language and the public portfolio widget have their own model paths. Concrete savings in euros require productive consumption data and current provider prices.
 
-## Verifikation
+## Verification
 
-npm run typecheck -w @workspace/api-server prueft Profilwahl, Request-Limits, Reasoning, Ersatzmodelle, Sperrablauf, optionale Politur, Kontext und Buchhaltung. CI verwendet Providerattrappen, keine kostenpflichtigen Live-Aufrufe.
+npm run typecheck -w @ workspace/api-server checks profile selection, request limits, reasoning, replacement models, lockdown, optional polish, context and accounting. CI uses mock-ups of providers, no paid live calls.
 
-npm run models:check -w @workspace/api-server liest mit dem Deployment-Key nur den OpenAI-Modellkatalog und zeigt konfigurierte Primaer-/Ersatzmodelle. Im Deployment oder mit Projekt-.env ausfuehren. Keine Generierung und keine Keys in der Ausgabe. Andere Provider bleiben separat zu pruefen. Eine gelistete ID ersetzt keinen Live-Funktionstest mit Werkzeugen.
+npm run models:check -w @ workspace/api-server reads only the OpenAI model catalog with the deployment key and shows configured Primaer-/Ersatzmodelle. to execute in deployment or with project env. No generation and no keys in the output. Other providers remain to be checked separately. A listed ID does not replace a live function test with tools.

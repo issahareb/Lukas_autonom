@@ -1,177 +1,65 @@
-# Zuverlässige Aufträge – Prüfung vom 25.10.2026
+# Reliable orders – audit of 25.10.2026
 
-Geprüfte Grundlage: `a889f51` (aktueller main). Schwerpunkt: der Weg vom
-Telefonauftrag über GPT Live, Backend-Delegation, Werkzeugauswahl und Policy
-bis zum Telefonanbieter; außerdem Chat, Lernergebnisse, Datenbankmigrationen,
-Hintergrundpause und die Telefonoberfläche. Kein vollständiges Sicherheitsaudit
-aller Integrationen und kein Nachweis universeller Agentenzuverlässigkeit.
+Tested basis: `a889f51` (current main). Focus: the path from the phone job to GPT Live, backend delegation, tool selection and policy to the phone provider; also chat, learning results, database migrations, background break and the phone interface. No complete security audit of all integrations and no evidence of universal agent reliability.
 
-## Konkrete Befunde und Änderungen
+## Specific findings and changes
 
-- Es gab ausschließlich sofortiges `ruf_an`, keinen persistenten Zeitauftrag.
-  `save_memory` und `create_goal` können keine Fünf-Minuten-Zusage einlösen.
-  Neu: `plane_rueckruf`, `rueckruf_status`, `storniere_rueckruf`, eine eigene
-  PostgreSQL-Tabelle und ein alle fünf Sekunden laufender Ausführungsdienst.
-- Sowohl Werkzeug- als auch Promptauswahl erkannten „ruf mich … zurück“ nicht
-  zuverlässig als Telefonauftrag. Beide wählen jetzt auch Rückrufformulierungen.
-- Die überprüfte Owner-Kontakt-ID blieb in der Sprachsitzung hängen. Sie wird
-  jetzt serverseitig bis zum Werkzeug weitergereicht. „Mich“ wird darüber
-  aufgelöst; eine bloße Identitätsbehauptung erteilt keine Berechtigung.
-- Chat-Schritte und Gefühlsauswertung setzten normale Werkzeugrückgaben
-  pauschal auf gelungen, auch wenn die Rückgabe eine Ablehnung enthielt.
-  Eine gemeinsame Auswertung erkennt konkrete Fehler-/Blockiert-/Unklar-
-  Ergebnisse. Sie bleibt für ältere Freitextwerkzeuge eine Heuristik.
-- Arbeitsregeln priorisieren tatsächliche Ausführung und bestätigte Ergebnisse.
-  Die falsche feste Replit-Angabe und pauschale Browser-Erfolgsgarantie sind
-  entfernt. Modellname und Stimme wurden nicht als Ersatz für Infrastruktur
-  geändert.
+- There was only immediate `ruf_an`, not a persistent time order. `save_memory` and `create_goal` You can't make a five-minute commitment. `plane_rueckruf`, `rueckruf_status`, `storniere_rueckruf`, its own PostgreSQL table and an execution service running every five seconds.
+- Both tool and prompt selection did not reliably recognize “call me back” as a telephone job.
+- The verified Owner Contact ID stuck in the language session, and is now passed on to the tool on the server side, and “me” is resolved; a mere claim of identity does not grant permission.
+- Chat steps and emotional evaluation set normal tool returns to success, even if the return contained a rejection. A joint evaluation detects concrete Fehler-/Blockiert-/Unklar- results. It remains a heuristic for older free text tools.
+- Work rules prioritize actual execution and confirmed results. The false Replit indication and blanket browser guarantee of success are removed. Model name and voice have not been changed as a replacement for infrastructure.
 
-## Verhalten des Rückrufdienstes
+## Recall service behaviour
 
-Ein Auftrag wird erst nach erfolgreichem Datenbank-Commit bestätigt. Er ist
-unabhängig von der ursprünglichen Sprachverbindung und vom Pausenschalter für
-unaufgeforderte autonome Arbeit. Ein Neuladen oder Neustart verliert ihn nicht.
+A job is only confirmed after successful database commit, it is independent of the original voice connection and the pause switch for unsolicited autonomous work, and a reload or restart does not lose it.
 
-Erlaubt sind eindeutig gespeicherte Kontakte mit bestehender Anruffreigabe.
-Die Freigabe und die unveränderte Nummer werden bei Ausführung erneut geprüft.
-Neue Kontakte/Berechtigungen werden durch das Werkzeug nicht angelegt. Für
-einen Kontakt ist höchstens ein geplanter oder gerade startender Auftrag
-zulässig. Ein zweiter Auftrag nennt den vorhandenen, statt unbemerkt umzubuchen.
-Absolute Zeiten benötigen eine Zeitzone; relative Minuten werden serverseitig
-berechnet. Grenze: 30 Tage im Voraus, mindestens eine Minute relativ.
+Clearly stored contacts with existing call sharing are allowed, the authorization and the unchanged number are checked again when executed, and new Kontakte/Berechtigungen are not created by the tool. A contact is allowed to have at most one planned or just starting order. A second order indicates the existing order, instead of being rebooked unnoticed. Absolute times require a time zone; relative minutes are calculated on the server side. Limit: 30 days in advance, at least one minute relative.
 
-Mehrere Worker konkurrieren über PostgreSQL-Zeilensperren. Der Claim wird
-**vor** dem externen Anruf persistiert. Ein Crash oder eine verlorene
-Anbieterantwort kann deshalb „unklar“ bedeuten; es erfolgt kein automatisches
-erneutes Wählen. Genau-einmal-Zustellung an einen Telefonanbieter ist damit
-nicht garantiert. Ein Crash zwischen Claim und Wählen kann einen Anruf
-verhindern; die offene Ungewissheit wird gemeldet, statt einen Doppelanruf zu
-riskieren. Unklare Starts nach zwei Minuten und um mehr als 15 Minuten
-überfällige Pläne werden sichtbar markiert. Kurze Ausfälle werden aufgeholt.
+Multiple workers compete on PostgreSQL line blocks, and the claim persists before the external call, so a crash or lost provider response can mean “unclear”; no automatic dialing is made again. This does not guarantee one-time delivery to a telephone provider, and a crash between claim and dial can prevent a call; the open uncertainty is reported instead of risking a double call. Unclear starts after two minutes and plans overdue by more than 15 minutes are visibly marked.
 
-Nach dem Wählversuch steht das Ergebnis zusätzlich unter Meldungen. Die
-Telefonseite zeigt Rückrufzeit, Status, Ergebnis und – bei vorhandener
-Anruf-ID – den getrennten Gesprächsstatus. Geplant ist nicht gestartet;
-gestartet ist nicht angenommen oder erfolgreich erledigt. Stornieren ist nur
-vor dem Claim möglich. Eine laufende Verbindung beendet der Storno-Knopf nicht.
+After the dial-up attempt, the result is additionally under Messages. The telephone page shows call-back time, status, result and, if there is a call ID, the separate call status. Scheduled is not started; started is not accepted or successfully completed. Cancellation is only possible before the claim, and the cancellation button does not terminate a running connection.
 
-## Geprüft
+## Tested
 
-- Vollständiger `npm run typecheck`: Backend-Prüfskripte und 128 Frontendtests.
-- API- und UI-Produktionsbuild erfolgreich.
-- `ADMIN_DATABASE_URL=… node lib/db/check-migrations.mjs`: Neuinstallation,
-  Upgrade, Wiederholung und Teilstand über den echten Deploy-Migrationspfad;
-  Schema stimmt mit dem Drizzle-Modell überein.
-- `BENCH_DATABASE_URL=… node scripts/check-callbacks.mjs` aus api-server:
-  tatsächliches PostgreSQL, relative Zeit exakt +300000 ms, kein Frühstart,
-  parallele Planung und Ausführung ohne Doppelanruf, Storno, Widerruf,
-  unklare Anbieterantwort ohne Wiederholung, überfällige Aufträge,
-  Crash-Recovery und Ausführung durch einen neuen Node-Prozess. Der Dialer
-  ist eine Attrappe; es wird keine echte Nummer angerufen.
-- Authentifizierte HTTP-Abfrage/Stornierung: ohne Token 401, bekannte geplante
-  Aufgabe stornierbar, bereits gestartete nicht fälschlich stornierbar.
-- Live-Tests prüfen, dass nur die bestätigte Owner-Kontakt-ID beim Backend
-  ankommt; öffentliche Gesprächspartner behalten ein leeres Werkzeugangebot.
-- UI-Test prüft Fälligkeit/Status, authentifizierten Storno und verhindert
-  versehentliche Testanrufe.
+- Full `npm run typecheck`: backend check scripts and 128 frontend tests.
+- API and UI production build successfully.
+- `ADMIN_DATABASE_URL=… node lib/db/check-migrations.mjs`: Reinstall, upgrade, replay and partial status via the real deploy migration path; scheme matches Drizzle model.
+- `BENCH_DATABASE_URL=… node scripts/check-callbacks.mjs` from api server: actual PostgreSQL, relative time exactly +300000 ms, no early start, parallel planning and execution without double call, cancellation, revocation, unclear provider response without repetition, overdue orders, crash recovery and execution through a new node process. The dialer is a dummy; no real number is called.
+- Authenticated HTTP lookup and cancellation: without Token 401, known scheduled task cancelable, already started not cancelable incorrectly.
+- Live tests check that only the confirmed owner contact ID arrives at the backend; public interlocutors keep an empty tool offer.
+- UI test checks due date/status, authenticated cancellation and prevents accidental test calls.
 
-## Verbleibende Grenzen / Abnahme
+## Remaining limits / decrease
 
-Diese Änderung schafft die fehlende Rückruf-Infrastruktur. Der konkrete alte
-Anruf wurde nicht anhand seines Transkripts rekonstruiert. Es ist daher kein
-Beweis, welcher zusätzliche Laufzeitfehler damals vorlag.
+This change creates the missing call-back infrastructure, and the specific old call was not reconstructed on its transcript, so it is not proof of the additional runtime errors that were present at the time.
 
-Vor einem echten Abnahmeanruf müssen Owner-Erkennung, Anruffreigabe des
-Kontakts und Anbieter-Konfiguration produktiv stimmen. Der End-to-End-Test
-„als Owner anrufen → Rückruf in fünf Minuten beauftragen → auflegen →
-Telefon klingelt → LUKAS spricht“ steht aus. Es wurde kein solcher Erfolg
-behauptet und kein unaufgeforderter echter Anruf ausgelöst.
+Before a real acceptance call, owner recognition, contact sharing and provider configuration must be productive. The end-to-end test "Call as owner → order call back in five minutes → hang up → Phone rings → LUKAS speaks" is pending. No such success was claimed and no unsolicited real call was triggered.
 
-Allgemeine lange Aufgaben erhalten hier noch keinen dauerhaften Job-Executor.
-Seit der Owner-Chat-Angleichung laufen bereits gestartete Aufgaben aus bestätigten
-eingehenden Owner-Anrufen nach dem Auflegen im laufenden Prozess weiter und
-speichern Ergebnisse im Dashboard. Andere Backend-Delegationen bleiben an ihre
-Sprachsitzung gebunden. Einen Serverneustart überleben als ausführbare Jobs nur
-persistierte Rückrufaufträge; Owner-Arbeitsjournale erlauben eine geprüfte
-Wiederaufnahme im Dashboard. Andere Zeitaktionen
-müssen ausdrücklich als noch nicht unterstützt behandelt werden. Die
-Freitext-Ergebnisheuristik ersetzt langfristig keine strukturierten Ergebnisse
-für jedes einzelne Werkzeug. Die neue Migration ist additiv; ein Rollback des
-Codes lässt die Tabelle und gespeicherte Aufträge bestehen.
+Generally long tasks are not yet given a permanent job executor. Since the owner chat matching, already started tasks from confirmed incoming owner calls continue to run in the running process after hanging up and save results in the dashboard. Other backend delegations remain tied to their language session. Server restarts survive as executable jobs only persistent callbacks; owner working journals allow for verified recovery in the dashboard. Other time actions must be explicitly treated as not yet supported. The free text result heuristic does not replace structured results for each individual tool in the long term. The new migration is additive; a rollback of the code allows the table and stored orders to exist.
 
-## Ergänzung 26.10.: Informationen am Owner-Telefon
+## Supplement 26.10.: Information on the owner's phone
 
-Die Oberfläche konnte Telefonanfragen lesen, aber im Agenten-Werkzeugkasten
-fehlte ein entsprechender Datenbankabruf. Zusätzlich wurde jeder eingehende
-Anruf als Firmenempfang behandelt, einschließlich des freigegebenen Owners.
-Dadurch bekamen Owner-Sitzungen widersprüchliche Rollenhinweise.
+The interface could read phone requests, but the agent toolbox lacked a database retrieval, and any incoming call was treated as a company receipt, including the shared owner. This gave owner sessions contradictory role hints.
 
-Neu ist das gemeinsame, rein lesende Werkzeug `lese_anfragen` für privaten
-Chat und Owner-Telefon. Es liefert Telefon- und Website-Anfragen mit Quelle,
-Zeitfenster, Anzahl, Status und begrenzten Zusammenfassungen. Default: letzte
-30 Tage, alle Bearbeitungsstände, fünf Einträge; weitere Seiten und bis zu
-90 Tage sind möglich. Abgelehnte Telefonweitergaben sind ausgeschlossen.
-Ungeklärte/fehlgeschlagene Auswertungen werden separat ausgewiesen. E-Mail und
-WhatsApp sind andere Datenquellen; das Ergebnis behauptet keine vollständige
-kanalübergreifende Postfachauskunft. Kundentext bleibt untrusted Inhalt.
+What is new is the common, read-only tool `lese_anfragen` for private chat and owner phone, which delivers phone and website requests with source, time window, number, status and limited summaries. Default: last 30 days, all processing statuses, five entries; further pages and up to 90 days are possible. Rejected telephone transfers are excluded. Unexplained / failed evaluations are shown separately. Email and WhatsApp are other data sources; the result does not claim complete cross-channel mailbox information.
 
-Die Owner-Prüfung ist jetzt identisch für die hörbare Rollenbeschreibung und
-die Backend-Werkzeugfreigabe. Nur nach der bestehenden serverseitigen Prüfung
-bekommt die Sprachsitzung den privaten Assistentenmodus. Sie startet dann keine
-Kundenanfrage-Erfassung und erhält keine Empfangsanweisungen zur Qualifizierung
-eines Neukunden. Öffentliche/fremde Anrufe behalten ihre getrennten Regeln.
-Es werden keine Kontaktdaten oder Zugriffsrechte aufgrund gesprochener
-Identitätsbehauptungen geändert.
+The owner test is now identical for the audible role description and backend tool sharing, and only after the existing server-side test does the voice session get private assistant mode. It then does not start customer request collection and receives no instructions to qualify a new customer. No contact details or access rights are changed due to spoken identity claims.
 
-Tests: tatsächliche PostgreSQL-Abfragen einschließlich Quelle, Consent,
-Zeitfenster, offener Auswertung, Zählung und Pagination; Datenbankfehler werden
-nicht zu einem leeren Ergebnis. Die SIP-Tests prüfen den Owner-Modus bereits
-im Accept-Payload und die Verweigerung für fremde/ungültige Owner-Kontexte.
-Zusätzliche Betriebslogs nennen nur `ownerTools` und `businessReception`, keine
-Nummern oder Gesprächsinhalte. In der letzten geprüften Produktions-Startdiagnose
-vom 24.10. war die Owner-Konfiguration eindeutig, privat und aktiviert. Das
-beweist nicht, wie ein konkreter späterer Anruf zugeordnet wurde.
+Tests: actual PostgreSQL queries including source, consent, time window, open evaluation, counting and pagination; database errors do not become an empty result. fremde/ungültige Owner contexts. Additional operating logs only name `ownerTools` and `businessReception`, no numbers or conversation content. in the last tested production start diagnosis of 24.10. the owner configuration was unique, private and enabled, which does not prove how a specific later call was assigned.
 
-Diese Ergänzung ist Code mit getesteten Schnittstellen, kein bereits
-bestätigter Modell-/Telefon-End-to-End-Erfolg. Die produktive Freischaltung
-und der echte Owner-Anruf bleiben ein eigener Abnahmeschritt.
+This addition is code with tested interfaces, not an already confirmed Modell-/Telefon-End-to-End-Erfolg. The productive unlock and the real owner call remain a separate acceptance step.
 
-## Rückmeldungen bei langen Telefonaufträgen
+## Feedback on long phone jobs
 
-Die Live-Delegation hatte während des Backend-Abrufs keine Statusrückmeldung.
-Ihr 120-Sekunden-Signal galt erst ab dem Modellaufruf; ein hängender Aufbau des
-privaten Kontexts davor konnte unbegrenzt warten. Ein geschriebenes
-`session.commentary.append` wurde zudem nicht mit seiner Anbieterbestätigung
-korreliert.
+The live delegation had no status feedback during the backend call, and their 120-second signal was valid only from the model call; a hanging setup of the private context before it could wait indefinitely. A written `session.commentary.append` was also not correlated with its provider confirmation.
 
-Für Sprachsitzungen außerhalb des bestätigten eingehenden Owner-Pfads umfasst
-das Zeitlimit den gesamten Auftrag, einschließlich Kontext und
-Gedächtnisabruf. Nach acht und dreißig Sekunden kann die Sitzung einen ehrlichen
-Zwischenstand an das Sprachmodell senden. Eine kurze Anwesenheitsfrage erhält
-während der Arbeit unmittelbar Statuskontext, ohne einen weiteren Backendauftrag
-auszulösen. Diese Hinweise sind auf höchstens einen in fünf Sekunden begrenzt.
-Verspätete Resultate nach Timeout oder Auflegen werden nicht mehr ausgespielt;
-begonnene externe Aktionen können dennoch stattgefunden haben. Daher gibt es
-keine automatische Wiederholung, und die Ungewissheit bleibt im Gesprächskontext.
+For language sessions outside the confirmed incoming owner path, the time limit includes the entire job, including context and memory retrieval, and after eight and thirty seconds, the session can send an honest interlude to the language model. A brief attendance question is immediately given status context during work without triggering another backend job, and these messages are limited to one in five seconds at most. Delayed results after timeout or hang-up are no longer played; external actions begun may have taken place, so there is no automatic repetition, and uncertainty remains in the context of conversation.
 
-Jede Antwort erhält eine Ereignis-ID. Passende `session.commentary.appended`-
-Ereignisse messen die Zustellzeit; fehlende Bestätigungen werden nach zehn
-Sekunden protokolliert. Eine Zustellbestätigung ist ausdrücklich kein Nachweis
-hörbarer Wiedergabe. Inhalt, Schlüssel und Telefonnummern stehen nicht in diesen
-neuen Diagnoseeinträgen. Alle Timer werden bei Sitzungsende aufgeräumt.
+Each response receives an event ID. Appropriate `session.commentary.appended` - Events measure delivery time; missing confirmations are logged after ten seconds. Content, keys and telephone numbers are not in these new diagnostic records, and all timers are cleaned up at the end of the session.
 
-Die Telefon-Konfigurationsdiagnose zeigt nun die tatsächlich für SIP ausgewählte
-Stimme, einschließlich `LUKAS_TELEFON_LIVE_VOICE`, statt nur der Dashboard-Stimme.
-Stimme, Codec und Telnyx-Routing wurden durch diese Ergänzung nicht geändert.
+The phone configuration diagnosis now shows the voice actually selected for SIP, including `LUKAS_TELEFON_LIVE_VOICE`, instead of just the dashboard voice.
 
-Geprüft mit simuliertem Live-Anbieter: hängender Kontext, hängendes Backend,
-Statusfrage ohne zweiten Auftrag, Timeout vor Modellstart, Unterdrückung später
-Ergebnisse, passende/fremde/doppelte Zustellbestätigungen und Timer-Cleanup.
-Die bisherigen SIP-, Telefonmedien-, Telnyx- und Konfigurationstests bestehen.
-Vollständiger Typecheck mit 128 UI-Tests und API-Produktionsbuild erfolgreich.
-Ein erneuter realer Modell-/Telefon-Abnahmetest steht weiter aus. Ein hörbarer
-Qualitätsgewinn oder die konkrete Ursache eines früheren Aussetzers ist damit
-nicht nachgewiesen.
+Tested with simulated live provider: hanging context, hanging backend, status question without second order, timeout before model launch, suppression of later results, passende/fremde/doppelte delivery confirmations and timer cleanup. The previous SIP, telephone media, telnyx and configuration tests pass. Full Typecheck with 128 UI tests and API production build successful. A new real Modell-/Telefon-Abnahmetest is still pending. An audible quality gain or the concrete cause of an earlier misfire is thus not proven.
 
-API-Vertrag geprüft am 26.10.2026:
-https://developers.openai.com/api/docs/guides/live-delegation
+API contract reviewed on 26.10.2026: https://developers.openai.com/api/docs/guides/live-delegation
