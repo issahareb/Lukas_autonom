@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libFinalHistoryMessages as localizedCopy } from "../locales/de";
 import type OpenAI from "openai";
+import { contextAnchors } from "@workspace/lukas-core/model/context-facts";
+import { restrictedView } from "@workspace/lukas-core/model/result-store";
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
@@ -56,14 +58,18 @@ function text(contentValue: unknown): string {
 function short(s: string): string {
   if (s.length <= RESULT_MAX) return s;
   // Final totals and error codes are often in the footer.
-  return s.slice(0, 1400) + " … (" + (s.length - RESULT_MAX) + localizedCopy.shortSignShortened + s.slice(-600);
+  const start = 1400 - Number(/[\uD800-\uDBFF]/.test(s[1399]));
+  const end = s.length - 600 + Number(/[\uDC00-\uDFFF]/.test(s[s.length - 600]));
+  const excerpts = contextAnchors(s,start,end,Math.min(740,end-start));
+  if (end-start<=excerpts.length+40) return s;
+  return s.slice(0, start) + " … (" + (end-start) + localizedCopy.shortSignShortened + excerpts + s.slice(end);
 }
 
 /** Tool calls and results as a backsight in words, without call syntax. */
 function historyWithoutToolBlocks(history: Message[]): Message[] {
   const names = new Map<string, string>();
   const out: Message[] = [];
-  for (const m of history) {
+  for (const m of restrictedView(history)) {
     if (m.role === "assistant" && Array.isArray(m.tool_calls) && m.tool_calls.length) {
       const used = m.tool_calls.map((t) => {
         const name = "function" in t && t.function && /^[a-zA-Z0-9_.-]{1,128}$/.test(t.function.name) ? t.function.name : "Werkzeug";

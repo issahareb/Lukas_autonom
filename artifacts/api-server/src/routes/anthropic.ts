@@ -44,6 +44,7 @@ import { renderLukasVoice } from "../lib/ai/voice-renderer";
 import type { ToolStep } from "@workspace/db";
 import type { Response } from "express";
 import { ensureResultReader } from "../lib/result-reader";
+import { revokeToolResults } from "../lib/ai/result-store";
 import { Arbeitsschleife as AgentLoop } from "../lib/agent-loop";
 import { withChatCancellation, stoppWuensche as stopWishes, laufendeZuege as runningTurns, stopConversationWork } from "../lib/chat-work-state";
 import { sendeEreignis as sendEvent } from "../lib/instance-bus";
@@ -648,6 +649,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
           failedAttempts.observeError(toolCall, err);
           const remainingTools = toolsAfterError(offeredTools, toolCall.name, err);
           for (const name of blockedToolNames(toolCall.name, err)) blockedTools.add(name);
+          if (accessError(toolCall.name, err) && !remainingTools.some(t=>t.type==="function" && t.function.name===toolCall.name)) {
+            revokeToolResults(blockedToolNames(toolCall.name, err),convo);
+          }
           offeredTools = remainingTools;
           if (accessError(toolCall.name, err)) {
             jobStatus("blockiert");

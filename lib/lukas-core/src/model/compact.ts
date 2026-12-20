@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { modelCompactMessages as localizedCopy } from "../locales/de.ts";
 import type OpenAI from "openai";
-import { legeAb as createFrom, resultCapacity } from "./result-store";
+import { legeAb as createFrom, resultCapacity, restrictedView } from "./result-store.ts";
+import { contextAnchors } from "./context-facts.ts";
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 type Depth = { geschont?: number; abZeichen?: number };
@@ -73,7 +74,8 @@ function shorten(text: string, retrievable: boolean): string {
     : localizedCopy.noticeShortenNoLocalRetrieval;
   const gap = "\n" + COMPACTED_MARKER + " " + (end - start) + localizedCopy.gapShortenSignsWouldPaidAgain + notice + "\n";
   if (gap.length >= end - start) return text;
-  return text.slice(0, start) + gap + text.slice(end);
+  const anchors = contextAnchors(text, start, end, Math.min(740, end-start-gap.length-1));
+  return text.slice(0, start) + gap + anchors + text.slice(end);
 }
 
 function eligible(message: Message, min: number): message is OpenAI.Chat.Completions.ChatCompletionToolMessageParam & {content: string} {
@@ -103,6 +105,7 @@ export function compactToolResults(
   retrievable = true,
   depth?: Depth,
 ): Message[] {
+  messages = restrictedView(messages);
   const { min, protect: keep } = retention(messages, depth);
   let protect = keep;
   const retained = new Set<number>();

@@ -84,7 +84,8 @@ function recordToolSchema(tools: unknown[]): void {
   c.schema = { schemaZeichen: json.length, schemaBytes: Buffer.byteLength(json), werkzeuge: tools.length, schemaFormat: "openai-responses" };
 }
 
-async function measureModelCall<T>(input: { route: { model: string; provider: string; profile?: string }; quelle?: string; messages: any[]; tools?: any[]; hold?: HoldReceipt }, phase: string, fn: () => Promise<T>): Promise<T> {
+type TextCounts = { inputTextChars: number; compactedTextChars: number; windowTextChars: number };
+async function measureModelCall<T>(input: { route: { model: string; provider: string; profile?: string }; quelle?: string; messages: any[]; tools?: any[]; hold?: HoldReceipt; textCounts?: TextCounts }, phase: string, fn: () => Promise<T>): Promise<T> {
   const a = jobValue.getStore();
   if (!a || a.beendetAt) return withUsageJob(input.quelle ?? "sonstige", undefined, () => measureModelCall(input, phase, fn));
   const attemptId = randomUUID();
@@ -98,7 +99,7 @@ async function measureModelCall<T>(input: { route: { model: string; provider: st
     const row = { id: attemptId, auftragId: a.id, rootId: a.rootId, model: input.route.model, provider: input.route.provider,
       quelle: input.quelle ?? a.quelle, phase, status, eingabe: c.usage?.eingabe ?? null, ausgabe: c.usage?.ausgabe ?? null,
       cacheLesen: c.usage?.cacheLesen ?? null, cacheSchreiben: c.usage?.cacheSchreiben ?? null,
-      kontext: { ...context, ...c.schema }, dauerMs: Date.now() - started.getTime(), gestartetAt: started, nachweis: c.nachweis };
+      kontext: { ...context, ...input.textCounts, ...c.schema }, dauerMs: Date.now() - started.getTime(), gestartetAt: started, nachweis: c.nachweis };
     save(import("@workspace/db").then(async ({ db, verbrauchAufrufe: usageCalls }) => { await db.insert(usageCalls).values(row); }));
   }
 }

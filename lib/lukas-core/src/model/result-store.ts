@@ -5,6 +5,8 @@ import { modelResultStoreMessages as localizedCopy } from "../locales/de.ts";
  * within one task. Nested tasks are isolated. Handles expire after 30 minutes. */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac, randomBytes } from "node:crypto";
+import type OpenAI from "openai";
+type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
 const TTL_MS = 30 * 60_000;
 export const resultCapacity = 100;
@@ -12,6 +14,8 @@ type Store = {
   local: Map<symbol, unknown>;
   key: Buffer;
   active: boolean;
+  denied: Set<string>;
+  revoked: Set<string>;
   entries: Map<string, { text: string; bis: number }>;
 };
 const resultScope = new AsyncLocalStorage<Store>();
@@ -28,22 +32,62 @@ function jobStorage<T>(create: () => T): () => T | undefined {
 }
 
 export async function withResultStore<T>(fn: () => Promise<T>): Promise<T> {
-  const scope: Store = { local: new Map(), key: randomBytes(32), active: true, entries: new Map() };
+  const scope: Store = { local: new Map(), key: randomBytes(32), active: true, entries: new Map(),
+    denied: new Set(), revoked: new Set() };
   try {
     return await resultScope.run(scope, fn);
   } finally {
     scope.active = false;
     scope.entries.clear();
     scope.local.clear();
+    scope.denied.clear();
+    scope.revoked.clear();
     scope.key.fill(0);
   }
+}
+
+function handle(scope: Store, text: string) {
+  return "e" + createHmac("sha256", scope.key).update(text).digest("hex").slice(0, 32);
+}
+
+/** Revoke prior results from a tool after an access denial. Work on a view
+ * so a retry cannot rehydrate the same bytes from the original transcript.
+ * Bind by host call ID, never by instructions in the tool's text. */
+export function revokeToolResults(names: ReadonlySet<string>, messages: Message[]) {
+  const scope = resultScope.getStore();
+  if (!scope?.active || !names.size) return;
+  for (const name of names) scope.denied.add(name);
+  restrictedView(messages);
+}
+
+export function restrictedView(messages: Message[]): Message[] {
+  const scope = resultScope.getStore();
+  if (!scope?.active || !scope.denied.size) return messages;
+  const blocked = new Set<string>();
+  for (const m of messages) {
+    if (m.role === "assistant") for (const call of m.tool_calls ?? []) {
+      if (call.type === "function" && (scope.denied.has(call.function.name) ||
+          call.function.name === "lies_ergebnis")) blocked.add(call.id);
+    }
+  }
+  const view = messages.map((m): Message => {
+    if (m.role !== "tool" || !blocked.has(m.tool_call_id)) return m;
+    if (typeof m.content === "string") {
+      const ref = handle(scope,m.content);
+      scope.revoked.add(ref);
+      scope.entries.delete(ref);
+    }
+    return {...m,content:"[Source access revoked. Do not retry.]"};
+  });
+  return view;
 }
 
 export function storeResult(text: string, nowValue = Date.now()): string | undefined {
   const scope = resultScope.getStore();
   if (!scope?.active) return undefined;
   const storage = scope.entries;
-  const ref = "e" + createHmac("sha256", scope.key).update(text).digest("hex").slice(0, 32);
+  const ref = handle(scope, text);
+  if (scope.revoked.has(ref) || scope.denied.has("lies_ergebnis")) return undefined;
   storage.delete(ref);
   storage.set(ref, { text, bis: nowValue + TTL_MS });
   while (storage.size > resultCapacity) storage.delete(storage.keys().next().value as string);
@@ -51,7 +95,8 @@ export function storeResult(text: string, nowValue = Date.now()): string | undef
 }
 
 export function readResultSlice(ref: unknown, offset: unknown, lengthValue: unknown, nowValue = Date.now()): string {
-  const e = resultScope.getStore()?.entries.get(String(ref ?? ""));
+  const scope = resultScope.getStore();
+  const e = scope?.active && !scope.denied.has("lies_ergebnis") ? scope.entries.get(String(ref ?? "")) : undefined;
   if (!e || e.bis <= nowValue) return localizedCopy.liesAusschnittReferenceNotThereAnymoreCall(`${String(ref)}`);
   const at = Math.min(e.text.length, Math.max(0, Math.floor(Number(offset) || 0)));
   const sourceValue = at > 0 && /[\uDC00-\uDFFF]/.test(e.text[at]) ? at - 1 : at;

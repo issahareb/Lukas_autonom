@@ -20,6 +20,7 @@ import { BILD_HINWEIS as IMAGE_HINT, werkzeugbildNachricht as toolImageMessage }
 import { merkeErfahrung as recordExperience } from "./learning";
 import { buildSystemPrompt } from "./system-prompt";
 import { ensureResultReader } from "./result-reader";
+import { revokeToolResults } from "./ai/result-store";
 import { KontextRegler as ContextController, kontextSignaleDerRunde as roundContextSignals } from "@workspace/lukas-core/model/context-tier";
 import { eskalierteRoute as escalatedRoute } from "../../../../lib/lukas-core/src/model/escalation";
 import { fuehleWerkzeug as feelTool } from "./emotion-engine";
@@ -285,6 +286,9 @@ export async function runLukasTurn(opts: {
         failedAttempts.observeError(tc, err);
         const remainingTools = toolsAfterError(tools, tc.name, err);
         for (const name of blockedToolNames(tc.name, err)) blockedTools.add(name);
+        if (accessError(tc.name, err) && !remainingTools.some(t=>t.type==="function" && t.function.name===tc.name)) {
+          revokeToolResults(blockedToolNames(tc.name, err),convo);
+        }
         tools = remainingTools;
         if (accessError(tc.name, err)) {
           jobStatus("blockiert");
