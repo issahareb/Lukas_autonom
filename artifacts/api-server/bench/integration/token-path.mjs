@@ -340,12 +340,12 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
   const ganzEcht = (oaiEcht?.rein ?? 0) + (oaiEcht?.ausCache ?? 0) + (oaiEcht?.inCache ?? 0);
   p(
     "token:openai-quote",
-    "und die Quote bleibt bei oder unter 100 %",
+    "The OpenAI Responses route reports a cache share at or below 100%",
     ganzEcht > 0 && (oaiEcht.ausCache / ganzEcht) * 100 <= 100,
     `${((oaiEcht.ausCache / ganzEcht) * 100).toFixed(1)} %`,
   );
 
-  // The same semantics once again about the Anthropic path
+  // The compatibility route can report cached input within the input count.
   /*
    * If you treat both the same, the same tokens count twice — once as input, once as cache — and get
    * a low quota. This distinction is the most error-prone spot in the entire consumption path, and
@@ -361,8 +361,8 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
   );
   const ganzOai = (oai?.rein ?? 0) + (oai?.ausCache ?? 0) + (oai?.inCache ?? 0);
   p(
-    "token:openai-quote",
-    "und die Quote bleibt dabei bei oder unter 100 %",
+    "token:compatible-cache-ratio",
+    "The compatibility route also reports a cache share at or below 100%",
     ganzOai > 0 && (oai.ausCache / ganzOai) * 100 <= 100,
     `${((oai.ausCache / ganzOai) * 100).toFixed(1)} %`,
   );

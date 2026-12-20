@@ -7,18 +7,19 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 API="$HERE/../.."
 cd "$API"
 
-# CI already provisions disposable PostgreSQL 16. Reuse that explicit test
-# connection without assuming the runner image ships initdb/pg_ctl locally.
-# Only stop a database that this script started itself.
-if [ -n "${BENCH_DATABASE_URL:-}" ]; then
-  echo "→ Using the supplied test database"
-  URL="$BENCH_DATABASE_URL"
-else
-  trap '"$HERE/stop-postgres.sh" >/dev/null 2>&1 || true' EXIT
-  echo "→ Starting PostgreSQL"
-  URL="$("$HERE/start-postgres.sh")"
+# The parent owns exactly one disposable cluster. A supplied test database
+# (including the CI service) is never started or stopped by this script.
+if [ -z "${BENCH_DATABASE_URL:-}" ]; then
+  if [ "${BENCH_ENGINE:-postgres}" != "postgres" ]; then
+    echo "Missing connection for the requested test engine" >&2
+    exit 1
+  fi
+  exec node "$HERE/local-postgres.mjs"
 fi
-export BENCH_DATABASE_URL="$URL"
+URL="$BENCH_DATABASE_URL"
+BENCH_ENGINE="$(node "$HERE/check-database.mjs")"
+export BENCH_ENGINE
+echo "→ Verified the disposable test connection ($BENCH_ENGINE)"
 
 # Use exactly the migration path deployed in production.
 echo "→ Applying migrations through the deployment command"
