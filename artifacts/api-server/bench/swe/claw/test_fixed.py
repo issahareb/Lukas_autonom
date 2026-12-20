@@ -64,6 +64,31 @@ class Control(unittest.TestCase):
             act(state, "continue", lambda: self.fail("model called"), step, step, step)
         self.assertEqual(actions, [(), ()])
 
+    def test_missing_late_report_or_incident_cannot_unlock_the_next_model_call(self):
+        from unittest.mock import patch
+        from fixed import check_slot
+        plan = dict(run="fixture", ids=["sample"], tasks={"sample":{}})
+        for row in ({"status":"incomplete"}, {"status":"awaiting_grade"}, {"status":"not_started"},
+                    {"status":"resolved","incident":"timeout","missing":[]},
+                    {"status":"resolved","missing":["worker.json"]}):
+            with patch("fixed.inspect_task", return_value=row), self.assertRaises(Problem):
+                check_slot(self.root, self.root, plan, "sample")
+        for status in ("empty_patch", "resolved", "unresolved"):
+            row = dict(status=status, missing=[])
+            with patch("fixed.inspect_task", return_value=row):
+                self.assertEqual(check_slot(self.root, self.root, plan, "sample"), status)
+
+    def test_a_frozen_spec_is_checked_again_immediately_before_its_dispatch(self):
+        from fixed import check_spec_bytes
+        from sealed_patch import sha
+        path = self.root / "sample.json"
+        task = {"instance_id":"sample","spec_sha256":sha(b"original")}
+        path.write_bytes(b"original")
+        check_spec_bytes(self.root, task)
+        path.write_bytes(b"modified")
+        with self.assertRaises(Problem):
+            check_spec_bytes(self.root, task)
+
     def test_storage_and_pressure_reject_before_start(self):
         unit = 1024**3
         available(20*unit, 11*unit, 5000)

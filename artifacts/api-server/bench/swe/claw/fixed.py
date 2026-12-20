@@ -16,7 +16,7 @@ from first_pass import bind_submission, verification
 from grader_probe import DATASETS
 from host_capacity import GIB, available, inspect_capacity, local_daemon
 from guarded_infer import MODEL, EFFORT, TIMEOUT, TURNS, container_state, control, run_once
-from pilot import LOCK, SPLITS, account, audit, compare_totals, grade, ledger, lines, selected
+from pilot import LOCK, SPLITS, account, audit, compare_totals, grade, inspect_task, ledger, lines, selected
 from sealed_patch import Problem, capture, checkpoint, encode, parse, read_bytes, read_json, require, safe_write, sha
 
 HERE = Path(__file__).resolve().parent
@@ -225,6 +225,35 @@ def validate_instance(instance, task):
             and sha(instance["problem_statement"].encode()) == task["prompt_sha256"], "Input record changed")
 
 
+def check_spec_bytes(specdir, task):
+    path = specdir / (task["instance_id"] + ".json")
+    require(sha(read_bytes(path, specdir)) == task["spec_sha256"], "Grading specification changed before dispatch")
+
+
+def check_inputs(plan, records, specdir, python, work):
+    """Check all prompts and offline grader inputs before the first billable attempt."""
+    from claw_swebench.prompt import build_prompt
+    for iid, task in plan["tasks"].items():
+        validate_instance(records[iid], task)
+        require(sha(build_prompt(records[iid]).encode()) == task["rendered_sha256"], "Rendered prompt drift")
+    result = grader(python, work, "check", {"specs":str(specdir), "tasks":plan["tasks"]})
+    require(result["checked"] == sha(encode(plan["tasks"])), "Incomplete grader preflight")
+
+
+def check_slot(root, work, plan, iid):
+    """Apply the same checks as the final archive before advancing the cursor."""
+    def original(name):
+        path = root / name
+        if path.exists() or path.is_symlink():
+            return ledger(read_bytes(path, root), plan["ids"]).get(iid)
+    run = plan["run"]
+    row = inspect_task(iid, run, root / iid, work / "logs/run_evaluation" / run,
+                       original("state.jsonl"), original("predictions.jsonl"), False, lambda *_:None, plan)
+    require(row["status"] in ("resolved", "unresolved", "empty_patch") and row.get("missing") == []
+            and "incident" not in row, "Unverified first result. Preserve evidence and pause before another charge.")
+    return row["status"]
+
+
 def prepare(bench, work, python, root, common, specdir, records):
     contract_path = root / "contract.json"
     require(not contract_path.exists() and not any((root / iid).exists() for iid in common["ids"]),
@@ -268,6 +297,7 @@ def execute_task(*, action, root, work, python, run, specdir, selection, instanc
         if task.get("evidence_version") == 2:
             from claw_swebench.prompt import build_prompt
             require(sha(build_prompt(instance).encode()) == task["rendered_sha256"], "Rendered prompt drift")
+        check_spec_bytes(specdir, task)
         started = True
         invoke(instance, run, task["image_id"], task["split"] == "multilingual", credential=key)
 
@@ -392,6 +422,8 @@ def main():
         require(all(plan.get(key) == value for key, value in common.items()) and
                 set(plan["tasks"]) == set(ids), "Runtime, task list, runner or adapter changed")
         records = load_inputs(args.split, ids) if args.action == "continue" else {}
+        if args.action == "continue":
+            check_inputs(plan, records, specdir, python, work)
         new = 0
         for iid in ids:
             task = dict(plan["tasks"][iid], split=args.split)
@@ -406,6 +438,7 @@ def main():
             try:
                 new += int(execute_task(action=args.action, root=root, work=work, python=python, run=args.run,
                     specdir=specdir, selection=ids, instance=record, task=task, key=worker.get("LUKAS_LOCAL_API_KEY")))
+                check_slot(root, work, plan, iid)
             except (OSError, ValueError, subprocess.SubprocessError):
                 print("Paused at", iid, "without repeating the task.", file=sys.stderr)
                 raise

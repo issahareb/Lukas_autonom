@@ -78,6 +78,19 @@ The worker uses a unique container name, 300 processes, 8 GiB and no network.
 The official evaluation container can use the network, unlike the agent tools.
 These conditions differ from leaderboard runs with model-host network access.
 
+Each `continue` invocation first checks the entire selected split. The same
+pinned evaluator must load every frozen specification, script, image name and
+set of target tests without executing a test. The adapter checks every input
+record and rendered prompt before admitting a new worker. It checks the current
+specification's bytes again just before dispatch. A frozen file changed after
+preparation blocks the run even if it belongs to a later task.
+
+After each task the runner applies the final archive checks to that slot.
+An inconsistent transcript, model request, reasoning level, cost receipt or
+grade stops the next dispatch. Preserve all original artifacts for review.
+A missing provider price alone is recorded as unknown and prevents a complete
+cost claim. Use a provider-enforced spending limit throughout.
+
 The guard calls the pinned upstream `run_one_instance`, observes the original
 Git commands, saves the raw and cleaned patch and verifies it before cleanup.
 It retries only a failed collection step under resource pressure or a timed-out

@@ -136,6 +136,16 @@ def frozen_spec(folder, iid, contract, factory):
     return spec
 
 
+def check_specs(folder, tasks, digest, factory):
+    """Deserialize the entire split using the installed grader without running a test."""
+    require(isinstance(tasks, dict) and 0 < len(tasks) <= 300, "Missing or unexpected grading tasks")
+    for iid, task in tasks.items():
+        require(re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", iid) and task["grader"] == digest,
+                "Invalid task or changed grader")
+        frozen_spec(folder, iid, task, factory)
+    return sha(encode(tasks))
+
+
 def evaluate_once(job, spec):
     """Delegate the exact precomputed test specification to the official single-instance worker."""
     import docker
@@ -162,7 +172,7 @@ def evaluate_once(job, spec):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["prepare", "grade", "recover", "verify"])
+    parser.add_argument("mode", choices=["prepare", "check", "grade", "recover", "verify"])
     args = parser.parse_args()
     require(not sys.flags.optimize and sys.flags.isolated, "Use python -I -B without optimization")
     os.umask(0o077)
@@ -172,7 +182,13 @@ def main():
     folder = Path(job["specs"])
     require(folder.is_dir() and not folder.is_symlink(), "Invalid grading directory")
     result = {"grader": digest}
-    if args.mode == "prepare":
+    if args.mode == "check":
+        from swebench.harness.test_spec.test_spec import TestSpec
+        from swebench.harness.run_evaluation import run_instance
+        from swebench.harness.grading import get_eval_report
+        require(callable(get_eval_report) and callable(run_instance), "Missing grader entry point")
+        result["checked"] = check_specs(folder, job["tasks"], digest, TestSpec)
+    elif args.mode == "prepare":
         specs = select_instances(job["split"], job["ids"])
         result["tasks"] = {iid: freeze_spec(folder, row, spec) for iid, (row, spec) in specs.items()}
     else:
