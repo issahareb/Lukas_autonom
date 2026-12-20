@@ -1,38 +1,73 @@
-# How to interpret skill evidence
+# Releasing and reverting skills
 
-A tool returning success only shows that the tool ran. Repeated traces can
-suggest an unapproved draft. They never, on their own, count as successful
-tasks or allow that draft to enter normal use. Imported instructions and
-drafts still require an operator to start a trial or authorize use.
+The operator starts a trial from **Skills** after reviewing the instructions.
+Procedures have separate versions even when several drafts arrive together.
+Only one version per name can replace an active guide in a transaction.
 
-A trial has a fresh identifier. A positive rating contributes to automatic
-promotion only if it is associated with that exact assistant message and
-conversation, the most recent owner feedback is positive, the preceding task
-is identifiable and exactly one revision was successfully read. Repeated
-positive ratings for the same normalized task count once. Two such distinct
-tasks can promote a trial. Two negative outcomes take priority and return a
-trial to draft. Active skills with repeated failures are flagged for review.
-An explicit operator decision remains possible.
+## Procedures learned from local work
 
-For drafts distilled from local traces, the first five examples used by
-the drafting prompt are identified with SHA-256 over bounded, normalized
-task text. These examples cannot count towards a positive trial. They can
-still reveal a failure. A legacy distilled draft with incomplete provenance
-requires manual review for promotion. Existing active versions are unaffected.
-Source metadata is private. A digest of a short task may be guessable.
+1. Repeated traces can suggest a draft. The first five prompt examples are
+   fingerprinted using SHA-256 over bounded, normalized task text. At least
+   three distinct examples and their local message references are required.
+2. Start a trial on a reviewed draft. Its ordered steps must name supported
+   read tools, agree with the recorded tool set and pass warning and secret
+   filters. The server blocks direct approval of distilled drafts. A missing
+   history, a warning or a write step requires a new or revised procedure.
+3. Keep working normally. The trial stays out of prompts and skill reads.
+   The stable version remains available. A shadow check replays the expected
+   step order against rated traces. It sends no requests, invokes no tools
+   and receives no live credentials. Draft creation itself can use a model
+   and is subject to [spending controls](BUDGET.md).
+4. Review the counts in Skills. The trial checks the latest feedback tied to
+   the same assistant message and conversation. Both the user request and
+   the reply must follow trial start. The check excludes source examples,
+   unrelated tool sets, unrated tasks and repeated normalized task text.
+   Each distinct task earns at most one positive. A failed step, a mismatched
+   order or negative feedback on a matching trace blocks promotion. Two
+   failures return the draft to review.
+5. Two distinct compatible successes with no failures can activate a version
+   if its content and predecessor still match the approved trial. The local
+   release record stores their IDs and the predecessor digest. Live feedback
+   then tracks actual usage. Existing active versions without release
+   metadata remain available. A legacy draft missing training provenance
+   needs to be learned again.
 
-This mechanism rejects exact repeats including case, whitespace and common
-Unicode variants. A paraphrase may still pass. It cannot verify the training
-data of an imported instruction or an external model. Owner approval is a
-feedback signal, not proof of causal improvement. Test transfer separately
-on new tasks, with criteria fixed before execution and a comparable baseline.
+This tests compatibility with observed work. It does not show that changing
+the prose will improve the next task. A paraphrase may count as a new task.
+Review the instructions, destinations and desired outcomes before starting.
+Treat task fingerprints as private because short inputs can be guessable.
+The observation window is the most recent 1,500 replies with tool traces
+from the past 30 days. Evidence outside this window can expire.
+
+## Operator-authored and imported instructions
+
+Manual and imported SKILL.md drafts still support explicit approval or a
+visible trial. In a visible trial a positive counts only after exactly one
+revision has been read successfully. Two distinct positively rated tasks
+can promote that trial. Two negative outcomes take precedence. A reset
+creates a fresh trial ID. The operator must evaluate imported instructions
+and their provenance. The reviewer cannot inspect external training data.
+
+## Revert a release
+
+Use **Restore previous version** on an active revision with a stored
+predecessor. The API accepts `{"status":"archiviert","restorePrevious":true}`
+at `POST /api/lukas/skills/{id}/status`. The archive and reactivation are
+atomic. A changed, missing or already restored version produces HTTP 409.
+Reload the list and review what changed. A release without a predecessor
+can be archived to stop use. Subsequent prompts reload the current list
+from PostgreSQL. Already issued requests cannot be recalled.
 
 ## Checks
 
-From `artifacts/api-server` run `node scripts/check-skill-learning.mjs`.
-From the repository root run `node artifacts/api-server/scripts/check-skill-learning-sql.mjs`
-against a disposable PostgreSQL cluster via `ADMIN_DATABASE_URL`. This checks
-an old revision, a reset trial, unrated and repeated traces, training examples,
-incorrect conversation attribution, the most recent user request with a
-one-answer window, new tasks, legacy provenance and the downgrade path.
-No live provider key is needed.
+From the repository root with `ADMIN_DATABASE_URL` on a disposable loopback
+PostgreSQL cluster, run the following. They use synthetic inputs.
+
+```sh
+node artifacts/api-server/scripts/check-skill-learning-sql.mjs
+node artifacts/api-server/bench/regression/skill-revisions.mjs
+node artifacts/api-server/bench/regression/archive-boundaries.mjs
+```
+
+See [answer evidence and knowledge boundaries](VERIFIED-ANSWERS.md) for
+limits on portable archive imports, correction and recall.

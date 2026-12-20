@@ -3,6 +3,7 @@
 import { libActionReceiptsMessages as localizedCopy } from "../locales/de";
 import { istMisserfolg as failed } from "./tool-result";
 import type { ReceiptBook, Receipt } from "@workspace/lukas-core/agent/effect-receipt";
+import { createAnswerReview } from "@workspace/lukas-core/agent/answer-review";
 
 // Keep the tool-result wire format stable for callers. Only accept receipts from
 // this turn. A server accepting a message cannot attest to final delivery.
@@ -380,6 +381,29 @@ export function correctionHint(missing: string[]): string {
     localizedCopy.correctionHintToolResultsMoveNotProve +
     localizedCopy.correctionHintCorrectAnswerDescribeWhatOpen
   );
+}
+
+/** A correction is a read-only wording attempt. The caller must enforce
+ * the normal turn budget and reserve each actual provider attempt. */
+export function receiptCorrection(outcomes: ToolOutcome[], book: ReceiptBook) {
+  const missingFor = (text: string) => unsupportedClaims(text, outcomes, book);
+  const review = createAnswerReview(missingFor, () => 1);
+  let lastUnverified = "";
+  let requested = 0;
+  const tools: [] = [];
+  function observe(text: string, timeRemaining: boolean, extraFunded: boolean) {
+    const missing = missingFor(text);
+    if (missing.length) lastUnverified = text;
+    review.observe(text);
+    const result = review.result();
+    if (result.status === "accepted" && !missingFor(result.text).length) return result;
+    if (missing.length && review.takeAttempt(timeRemaining && (!requested || extraFunded))) {
+      requested++;
+      return { status: "correct" as const, missing, tools };
+    }
+    return { status: "incomplete" as const, text: checkFinalAnswer(lastUnverified, outcomes, "", book) };
+  }
+  return { observe, tools, attempts: () => requested };
 }
 
 export function selectFinalAnswer(pieces: string[], lastRound: string): string {

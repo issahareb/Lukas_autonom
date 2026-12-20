@@ -108,7 +108,7 @@ export { passeKontextAn } from "${core("context-window.ts")}";
   assert.doesNotMatch(brain, /compactToolResults\(/, "only the shared client compacts this transcript");
   assert.match(brain, /kontext: context\.einstellung,/, "The chat gives the level to the model call");
   const client = lies("../../lib/lukas-core/src/model/model-client.ts");
-  assert.match(client, /compactToolResults\(input\.messages, canRetrieve, input\.kontext\), input\.kontext\?\.faktor\)/, "the core applies the level to each call");
+  assert.match(client, /const compacted = compactToolResults\(input\.messages, canRetrieve, input\.kontext\);[\s\S]*const matched = passeContextAn\(compacted, input\.kontext\?\.faktor\)/, "both shaping stages apply the selected level in order");
 
   console.log("Check-Context Level: OK");
 } finally {

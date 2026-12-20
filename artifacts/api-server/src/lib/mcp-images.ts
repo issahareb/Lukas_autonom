@@ -3,6 +3,7 @@
 import { libMcpImagesMessages as localizedCopy } from "../locales/de";
 import { bildschirmfotoErlaubt as screenshotAllowed, merkeBild as recordImage } from "./image-storage";
 import { protectWorkspaceText } from "./workspace-safety";
+import { contextAnchors } from "@workspace/lukas-core/model/context-facts";
 import { workspaceFailureHint, WorkspaceExitError } from "./workspace-tools";
 
 // Pin the destination and tool together. A server rename or replacement
@@ -115,9 +116,15 @@ export function mcpOutput(
 
 function limitToolText(text: string): string {
   if (text.length <= 12_000) return text;
-  const start = /[\uD800-\uDBFF]/.test(text[8_899]) ? 8_899 : 8_900;
+  let start = /[\uD800-\uDBFF]/.test(text[8_899]) ? 8_899 : 8_900;
   const end = text.length - 2_900 + Number(/[\uDC00-\uDFFF]/.test(text[text.length - 2_900]));
+  let excerpts = contextAnchors(text,start,end);
+  if (excerpts) {
+    start -= 740;
+    if (/[\uD800-\uDBFF]/.test(text[start-1])) start--;
+    excerpts = contextAnchors(text,start,end);
+  }
   return text.slice(0, start) +
-    "\n[MCP: " + (end - start) + localizedCopy.limitToolTextExcerptOnlyCheckCompletenessTargeted +
+    "\n[MCP: " + (end - start) + localizedCopy.limitToolTextExcerptOnlyCheckCompletenessTargeted + excerpts +
     text.slice(end);
 }

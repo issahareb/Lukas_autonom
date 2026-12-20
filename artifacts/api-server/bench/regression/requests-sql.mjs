@@ -46,7 +46,9 @@ if (process.argv[2] !== "worker") {
   const {storedRequests,reconcileRequests}=await import("@workspace/lukas-core/usage/reconcile");
   const request=()=>callLukasModel({route:{model:"fixture",provider:"local",profile:"general",reason:"offline"},
     allowFallback:false,maxTokens:20,signal:AbortSignal.timeout(6000),
-    messages:[{role:"user",content:"fixture private content"}]});
+    messages:[{role:"user",content:"fixture private content"},
+      {role:"tool",tool_call_id:"f",content:"x".repeat(4200)+" Invoice: GH-7781 "+"y".repeat(1500)},
+      {role:"tool",tool_call_id:"g",content:"second"},{role:"tool",tool_call_id:"h",content:"third"}]});
   try {
     await Promise.all([request(),request()]);
     await assert.rejects(request());
@@ -58,6 +60,13 @@ if (process.argv[2] !== "worker") {
     assert.equal(new Set(rows.map(r=>r.nachweis.spendAttemptId)).size,3);
     assert.ok(rows.every(r=>r.nachweis.accountRef && r.nachweis.accountRef!=="fixture"));
     assert.ok(!JSON.stringify(rows).includes("fixture private content"));
+    const contexts=await pool.query("SELECT kontext FROM lukas_verbrauch_aufrufe");
+    for (const {kontext:c} of contexts.rows) {
+      assert.equal(c.inputTextChars,5700+" Invoice: GH-7781 fixture private contentsecondthird".length);
+      assert.ok(c.compactedTextChars<c.inputTextChars);
+      assert.equal(c.windowTextChars,c.compactedTextChars);
+      assert.ok(!JSON.stringify(c).includes("GH-7781"));
+    }
     const ok=storedRequests(rows.filter(r=>r.status==="ok"));
     const summary=reconcileRequests([...ok,...ok]);
     assert.equal(summary.tokens,300);

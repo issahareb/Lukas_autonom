@@ -48,7 +48,7 @@ export async function createOwnerPhoneChat(ownerContactId: number, store: OwnerP
   return {
     id,
     stop(): boolean { if (!active) return false; stopConversationWork(id); return true; },
-    async run(userText: string, context: string): Promise<string> {
+    async run(userText: string, context: string, hasPendingUpdate?: () => boolean): Promise<string> {
       const controller = new AbortController();
       const release = beginOwnerPhoneWork(id, controller);
       active = controller;
@@ -61,7 +61,7 @@ export async function createOwnerPhoneChat(ownerContactId: number, store: OwnerP
         void rememberUserMessage(userText, "voice");
         const { runLukasTurn } = await import("./lukas-brain");
         const answer = await runLukasTurn({ quelle: "telefon", conversationId: id, telefonOwnerContactId: ownerContactId,
-          history: turn.history, userText,
+          history: turn.history, userText, hasPendingUpdate,
           // No prompt/tool override: use the same task-aware private context,
           // discovery, policy, work journal and routing as a dashboard task.
           systemPromptExtra: localizedCopy.systemPromptExtraEditOrderServerSideConfirmed + context,

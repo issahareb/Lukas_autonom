@@ -11,7 +11,8 @@ import { pathToFileURL } from 'node:url';
 // (DB, model, tool execution and side effects) are stubbed. Routing, tool
 // selection, prompt modules and the access-error filter remain real.
 const directory = await mkdtemp(join(process.cwd(), '.chat-access-check-'));
-const deploymentEnvironment = { DATABASE_URL: process.env.DATABASE_URL, LUKAS_WORK_PROGRESS: process.env.LUKAS_WORK_PROGRESS };
+const deploymentEnvironment = { DATABASE_URL: process.env.DATABASE_URL, LUKAS_WORK_PROGRESS: process.env.LUKAS_WORK_PROGRESS,
+  LUKAS_EXTRA_CORRECTION:process.env.LUKAS_EXTRA_CORRECTION,LUKAS_SPEND_ACCOUNT:process.env.LUKAS_SPEND_ACCOUNT };
 // Exercise production's journal-enabled path with the isolated pg adapter.
 // Never inherit a real deployment database URL or an ambient disable flag.
 process.env.DATABASE_URL = 'postgresql://fixture.invalid/chat-access';
@@ -349,6 +350,34 @@ try {
     }
   }
   console.log('PASS 21 interrupted, filtered, truncated and successful turns with actual server loops');
+  const firstClaim="I sent the email to ana@example.invalid. I ordered 12 bottles.";
+  const secondClaim="I ordered 12 bottles.";
+  const verified="I cannot verify the email or the purchase.";
+  for(const mode of ["success","repeat","progress","no-funds","empty","refusal","tool","error"]){
+    state.calls=[];
+    process.env.LUKAS_EXTRA_CORRECTION="true";
+    if(mode==="no-funds")delete process.env.LUKAS_SPEND_ACCOUNT;
+    else process.env.LUKAS_SPEND_ACCOUNT="synthetic";
+    const prompts=[];
+    state.model=async request=>{
+      const i=state.modelCalls++;
+      prompts.push({tools:request.tools?.length??0,deltas:!!request.onDelta});
+      if(i===0)return {content:firstClaim,toolCalls:[]};
+      if(mode==="error")throw Error("Offline correction failed");
+      if(mode==="tool")return {content:"",toolCalls:[{id:"unsolicited",name:"email_send",arguments:"{}"}]};
+      if(mode==="refusal")return {content:"",toolCalls:[],finishReason:"content_filter"};
+      return {content:mode==="empty"?"":mode==="repeat"?firstClaim:
+        i===1&&mode!=="success"?secondClaim:verified,toolCalls:[]};
+    };
+    await turn("dashboard","Check the receipt.");
+    assert.equal(state.calls.length,0,"No side effects during correction "+mode);
+    assert.equal(prompts.length,mode==="progress"?3:2,mode);
+    assert.ok(prompts.slice(1).every(p=>!p.tools&&!p.deltas),mode);
+    const answer=state.rows.filter(r=>r.role==="assistant").at(-1)?.content;
+    assert.ok(answer&&!answer.includes(firstClaim)&&!answer.includes(secondClaim),mode);
+    if(mode==="success"||mode==="progress")assert.equal(answer,verified);
+  }
+  console.log("PASS eight real dashboard corrections, read-only attempts, partial progress and no replay");
   if(failures.length){console.log('PR39 FAILURES '+JSON.stringify(failures));process.exitCode=1;}
 
 } finally {

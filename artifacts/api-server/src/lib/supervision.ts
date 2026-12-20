@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import {reviewVerdict, reviewComplete} from "@workspace/lukas-core/agent/review-verdict";
 import { libSupervisionMessages as localizedCopy } from "../locales/de";
 import { callLukasModel } from "./ai/model-client";
 import type { LukasProvider } from "./ai/model-router";
@@ -21,23 +22,7 @@ export type Grade = {
   routine: Step[];
 };
 export function grade(text: string): Grade {
-  const v = JSON.parse(text);
-  if (
-    !v ||
-    typeof v.pass !== "boolean" ||
-    !["ok", "incomplete", "unsupported", "contradiction"].includes(v.reason) ||
-    (v.reason === "ok") !== v.pass ||
-    Object.keys(v).sort().join() !== "pass,reason,routine" ||
-    !Array.isArray(v.routine) ||
-    v.routine.length < 2 ||
-    v.routine.length > 5 ||
-    new Set(v.routine).size !== v.routine.length ||
-    !v.routine.every(
-      (s: unknown) => typeof s === "string" && Object.hasOwn(steps, s),
-    )
-  )
-    throw Error("Invalid review");
-  return v;
+  return reviewVerdict(text,steps);
 }
 export function category(text: string) {
   if (/kosten|preis|budget|berechn|rechnung|umsatz/i.test(text))
@@ -150,6 +135,7 @@ export async function checkDraft(input: {
   if (
     r.route.provider + ":" + r.route.model !== reviewer ||
     r.toolCalls.length ||
+    !reviewComplete(r.finishReason) ||
     !r.usage ||
     ("measured" in r.usage && r.usage.measured !== true)
   )

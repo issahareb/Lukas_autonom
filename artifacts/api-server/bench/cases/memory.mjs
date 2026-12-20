@@ -65,7 +65,23 @@ export const db = {
   execute: async () => ({ rows: [] }),
 };
 export const ilike = () => () => true;
-export const pool = { query: async () => ({ rows: [] }) };
+export const pool = { async query(statement,params) {
+  globalThis.__rawQueries++;
+  // Mirror the production visibility recheck, including requested IDs and
+  // withdrawals. Ranking and graph truth are tested on actual PostgreSQL.
+  if (!statement.includes("json_build_array(category,content,tags)")) return {rows:[]};
+  const [memories,claims,conversations,episodes]=params;
+  return {rows:[
+    ...auswahl("memories").filter(m=>memories.includes(m.id)&&!m.gueltigBis&&!m.ersetztDurch)
+      .map(m=>({kind:"memory",id:m.id,fields:[m.category,m.content,m.tags]})),
+    ...auswahl("claims").filter(c=>claims.includes(c.id)&&c.status!=="retracted")
+      .map(c=>({kind:"claim",id:c.id,fields:[c.subject,c.predicate,c.value,c.status,c.sourceType,c.sourceId,c.evidenceLevel,c.confidence]})),
+    ...auswahl("messages").filter(m=>conversations.includes(m.id)&&["user","assistant"].includes(m.role))
+      .map(m=>({kind:"conversation",id:m.id,fields:[m.conversationId,m.role,m.content]})),
+    ...auswahl("episodes").filter(e=>episodes.includes(e.id))
+      .map(e=>({kind:"episode",id:e.id,fields:[e.kind,e.summary]})),
+  ]};
+} };
 export const like = () => () => true;
 export const logger = { info(){}, warn(){}, error(){}, debug(){} };
 
@@ -95,6 +111,7 @@ export async function lauf() {
   let fremd = 0;
   let widerrufen = 0;
   let queriesGesamt = 0;
+  let rawQueries = 0;
   const begonnen = Date.now();
 
   for (const fall of daten) {
@@ -116,9 +133,12 @@ export async function lauf() {
       episodes: [], messages: [], kanten: [], knoten: [],
     };
     globalThis.__queries = 0;
+    globalThis.__rawQueries = 0;
 
     const treffer = await searchMemory(fall.frage, 8);
     queriesGesamt += globalThis.__queries;
+    rawQueries += globalThis.__rawQueries;
+    if (globalThis.__rawQueries>3) throw Error("Raw SQL round trips increased in " + fall.id);
 
     /*
      * Special case: for a question where there is NOTHING, "not found" is the correct answer. These
@@ -165,6 +185,8 @@ export async function lauf() {
       "Fremdquellen-Kontamination": fremd / daten.length,
       "Widerrufenes obenauf": widerrufen / daten.length,
       "DB-Abfragen je Frage": queriesGesamt / daten.length,
+      "Raw SQL calls per offline case": rawQueries / faelle.length,
+      "All database calls per offline case": (queriesGesamt + rawQueries) / faelle.length,
       "Laufzeit gesamt (ms)": Date.now() - begonnen,
       "Einbettungen aktiv": false,
     },

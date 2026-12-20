@@ -425,7 +425,7 @@ async function drainWork(state: ManagedSession) {
             const recall = await state.phoneMemory?.recall(work.userText).catch(() => localizedCopy.recallAnswerContactArchiveNotAvailableNot) ?? "";
             signal.throwIfAborted();
             if (state.ended || state.closing) return "";
-            const job = chat.run(work.userText, recall);
+            const job = chat.run(work.userText, recall, () => state.queue.length > 0);
             ownerJobs.add(job);
             try { return await job; } finally { ownerJobs.delete(job); }
           }
@@ -442,6 +442,7 @@ async function drainWork(state: ManagedSession) {
             conversationId: state.conversationId,
             telefonOwnerContactId: state.options.allowTools ? state.options.telefonOwnerContactId : undefined,
             ...(state.options.allowTools ? {} : { tools: [] }),
+            hasPendingUpdate: () => state.ended || !!state.closing || state.queue.length > 0,
             signal,
           });
         })(), signal);

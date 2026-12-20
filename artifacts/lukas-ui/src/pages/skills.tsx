@@ -50,9 +50,16 @@ export default function Skills() {
   const skills = (Array.isArray(data) ? data : []) as Skill[];
   const newValue = () => qc.invalidateQueries({ queryKey: getListSkillsQueryKey() });
 
-  const status = async (id: number, s: Status) => {
-    try { await setStatus.mutateAsync({ id, data: { status: s } }); await newValue(); }
-    catch { setNotice({ ok: false, text: t("Could not change status.") }); }
+  const status = async (id: number, s: Status, restorePrevious = false) => {
+    setNotice(null);
+    try {
+      await setStatus.mutateAsync({ id, data: { status: s, ...(restorePrevious ? { restorePrevious } : {}) } });
+      await newValue();
+    } catch (error) {
+      const conflict = (error as { status?: number })?.status === 409;
+      setNotice({ ok: false, text: conflict ? t("The version changed or the trial is incomplete. Reload the list and review the instructions.") : t("Could not change status.") });
+      if (conflict) await newValue();
+    }
   };
 
   const importDataValue = async () => {
@@ -173,6 +180,9 @@ export default function Skills() {
                     {k.nutzungen > 0 && <span className="text-xs text-muted-foreground">{k.nutzungen}{t("× read")}</span>}
                   </div>
                   <p className="text-sm">{k.beschreibung}</p>
+                  {k.herkunft === "destilliert" && (s === "entwurf" || s === "probe") && (
+                    <p className="text-sm text-muted-foreground">{t("Lukas checks this procedure in isolation against new, separately rated tasks. The current version stays available until the trial passes.")}</p>
+                  )}
                   {(k.warnungen ?? []).length > 0 && (
                     <div className="flex flex-wrap items-center gap-2" aria-label={t("Warnings")}>
                       <AlertTriangle className="h-4 w-4 text-[color:var(--warn)]" />
@@ -192,13 +202,16 @@ export default function Skills() {
                   <div className="flex flex-wrap gap-2">
                     {s === "entwurf" && <>
                       <Action onClick={() => status(k.id, "probe")} icon={FlaskConical} haupt>{t("Start trial")}</Action>
-                      <Action onClick={() => status(k.id, "aktiv")} icon={Check}>{t("Approve directly")}</Action>
+                      {k.herkunft !== "destilliert" && <Action onClick={() => status(k.id, "aktiv")} icon={Check}>{t("Approve directly")}</Action>}
                       <Action onClick={() => status(k.id, "archiviert")} icon={Archive}>{t("Discard")}</Action>
                     </>}
                     {s === "probe" && <>
-                      <Action onClick={() => status(k.id, "aktiv")} icon={Check} haupt>{t("Approve")}</Action>
+                      {k.herkunft !== "destilliert" && <Action onClick={() => status(k.id, "aktiv")} icon={Check} haupt>{t("Approve")}</Action>}
                       <Action onClick={() => status(k.id, "entwurf")} icon={Undo2}>{t("Return to draft")}</Action>
                     </>}
+                    {s === "aktiv" && typeof (k.quelle?.release as { previousId?: unknown } | undefined)?.previousId === "number" && (
+                      <Action onClick={() => status(k.id, "archiviert", true)} icon={Undo2}>{t("Restore previous version")}</Action>
+                    )}
                     {s === "aktiv" && <Action onClick={() => status(k.id, "archiviert")} icon={Archive}>{t("Archive")}</Action>}
                     {s === "archiviert" && <Action onClick={() => status(k.id, "entwurf")} icon={Undo2}>{t("Restore as draft")}</Action>}
                   </div>

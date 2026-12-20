@@ -16,6 +16,8 @@ import type { KontextEinstellung as ContextSetting } from "./context-tier";
 import type { ModelRoute } from "./model-router";
 import { fallbackRoutes, localApiKey, localBaseUrl, providerAvailable } from "./model-router";
 import { verdichteWerkzeugErgebnisse as compactToolResults } from "./compact";
+import { messageTextChars } from "./context-facts.ts";
+import { restrictedView } from "./result-store.ts";
 import { CACHE_TRENNER as CACHE_SEPARATOR, ohneTrenner as withoutSeparator, systemBloecke as systemBlocks } from "./cache-marker";
 import { checkRoute } from "./route-policy";
 import { reserveModelAttempt } from "../usage/reservation";
@@ -925,12 +927,16 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   if (!hatActiveJob()) return withUsageJob(input.quelle ?? "sonstige", undefined, () => callLukasModel(input));
   input.signal?.throwIfAborted();
   // Placeholders like {{CONTROL}} never openly go to a provider.
-  const media = mediaForRoute(input.route, input.messages);
+  const media = mediaForRoute(input.route, restrictedView(input.messages));
   const filtered = filterCall(media.messages, input.tools);
   input = { ...input, messages: filtered.messages, tools: filtered.tools };
   const canRetrieve = input.tools?.some(t => t.type === "function" && t.function.name === "lies_ergebnis") ?? false;
-  const matched = passeContextAn(compactToolResults(input.messages, canRetrieve, input.kontext), input.kontext?.faktor);
+  const inputTextChars = messageTextChars(input.messages);
+  const compacted = compactToolResults(input.messages, canRetrieve, input.kontext);
+  const compactedTextChars = compacted === input.messages ? inputTextChars : messageTextChars(compacted);
+  const matched = passeContextAn(compacted, input.kontext?.faktor);
   const messages = matched.messages;
+  const windowTextChars = messages === compacted ? compactedTextChars : messageTextChars(messages);
   const clean = messages.map((m: any) =>
     typeof m?.content === "string" && m.content.includes(CACHE_SEPARATOR)
       ? { ...m, content: withoutSeparator(m.content) } : m,
@@ -967,8 +973,10 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       input.signal?.throwIfAborted();
     }
     const calls = (p: CallInput, phase: string) =>
-      // The customer locket does not belong to the measurement.
-      measureModelCall({ ...p, providerKey: undefined, hold } as CallInput & {hold?: HoldReceipt}, phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
+      // Only counters enter the context telemetry, never the customer key or text.
+      measureModelCall({ route: p.route, messages: p.messages, tools: p.tools, quelle: p.quelle,
+        hold, textCounts: { inputTextChars, compactedTextChars, windowTextChars } },
+        phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
         : route.provider === "google" ? await callGoogle(p)
         : route.provider === "local" ? await callLocal(p)
         : await callOpenAI(p));

@@ -874,7 +874,7 @@ export const LearnSkillsResponse = zod.object({
 
 
 /**
- * During a trial, two successful runs activate a skill and two failures return it to draft. Approval archives the previous active version with the same name.
+ * Starting a trial of a learned procedure keeps it out of the model context. Two distinct positive held-out traces must pass offline checks, and any negative evidence blocks promotion. Activation archives the previous version. To restore it, archive the current revision with restorePrevious set to true.
  * @summary Start a trial, approve, archive or roll back a skill
  */
 export const SetSkillStatusParams = zod.object({
@@ -882,7 +882,8 @@ export const SetSkillStatusParams = zod.object({
 })
 
 export const SetSkillStatusBody = zod.object({
-  "status": zod.enum(['entwurf', 'probe', 'aktiv', 'archiviert'])
+  "status": zod.enum(['entwurf', 'probe', 'aktiv', 'archiviert']),
+  "restorePrevious": zod.boolean().optional().describe('Restore the exact archived predecessor when archiving this active revision.')
 })
 
 export const SetSkillStatusResponse = zod.unknown()

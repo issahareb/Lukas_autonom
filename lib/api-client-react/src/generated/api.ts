@@ -4790,7 +4790,7 @@ export const getSetSkillStatusUrl = (id: number,) => {
 }
 
 /**
- * During a trial, two successful runs activate a skill and two failures return it to draft. Approval archives the previous active version with the same name.
+ * Starting a trial of a learned procedure keeps it out of the model context. Two distinct positive held-out traces must pass offline checks, and any negative evidence blocks promotion. Activation archives the previous version. To restore it, archive the current revision with restorePrevious set to true.
  * @summary Start a trial, approve, archive or roll back a skill
  */
 export const setSkillStatus = async (id: number,

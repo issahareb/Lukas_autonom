@@ -9,8 +9,8 @@ import { webSearch } from "./web-search";
 import { waehleWerkzeuge as chooseTools, stabilerWerkzeugsatz as stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
-import { memoriesTable, goalsTable, diaryTable } from "@workspace/db";
-import { and, eq, isNull } from "drizzle-orm";
+import { goalsTable, diaryTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
 import { setLukasStatus } from "./lukas-status";
 import { recordEmotion } from "./emotion-engine";
 import { queryRows } from "./vps-db";
@@ -317,7 +317,7 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
 
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-type ToolContext = { workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+type ToolContext = { child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
@@ -467,24 +467,12 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       return localizedCopy.runToolImplementationCompanyKnowledgeStored(`${e.id}`, `${e.titel}`, `${e.bereich}`, `${e.oeffentlich ? localizedCopy.publicScope : localizedCopy.internalScope}`);
     }
     case "save_memory": {
-      const [row] = await db
-        .insert(memoriesTable)
-        .values({
-          content: String(input.content),
-          category: typeof input.category === "string" ? input.category : "personal",
-          importance: typeof input.importance === "number" ? input.importance : 5,
-          tags: Array.isArray(input.tags) ? input.tags.map(String) : [],
-        })
-        .returning();
-      // Versioning: the replaced memory no longer applies from now on, but remains readable.
-      const replaced = Number(input.ersetzt);
-      if (Number.isInteger(replaced) && replaced > 0 && replaced !== row.id) {
-        const old = await db.update(memoriesTable).set({ gueltigBis: new Date(), ersetztDurch: row.id })
-          .where(and(eq(memoriesTable.id, replaced), isNull(memoriesTable.gueltigBis))).returning({ id: memoriesTable.id });
-        return old.length ? localizedCopy.runToolImplementationMemorySavedNoLongerApplies(`${row.id}`, `${replaced}`)
-          : localizedCopy.runToolImplementationRememberingSavedWasNotAnymore(`${row.id}`, `${replaced}`);
-      }
-      return localizedCopy.runToolImplementationRememberingSaved(`${row.id}`);
+      const { publishMemory } = await import("./memory-revisions");
+      const { hasRecentExternalSource } = await import("./policy");
+      const saved = await publishMemory(input, await hasRecentExternalSource(ctx.conversationId,ctx.progressKey));
+      return saved.replaced
+        ? localizedCopy.runToolImplementationMemorySavedNoLongerApplies(String(saved.id),String(saved.replaced))
+        : localizedCopy.runToolImplementationRememberingSaved(String(saved.id));
     }
     case "lies_ergebnis": {
       const { liesAusschnitt: liesExcerpt } = await import("./ai/result-store");
@@ -663,7 +651,11 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     case "github_search_code":
       return await githubSearchCode(String(input.repo), String(input.query));
     case "ask_subagent":
-      return await runSubagent(String(input.agent), String(input.auftrag ?? ""));
+      return await runSubagent(String(input.agent), String(input.auftrag ?? ""), {
+        schema: input.resultSchema,
+        child: ctx.child?.owns(ctx.receiptBook) ? ctx.child : undefined,
+        signal: ctx.signal,
+      });
     case "read_usage": {
       const { fallstudienBericht: caseStudiesReport, formatiereFallstudie: formatCaseStudy } = await import("./usage-case-study");
       return formatCaseStudy(await caseStudiesReport({von:input.von,bis:input.bis,vergleichVon:input.vergleichVon,vergleichBis:input.vergleichBis}));

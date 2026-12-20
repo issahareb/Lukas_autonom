@@ -15,6 +15,16 @@ const partial = localizedCopy.partialSubstantialHitsCheckThatSource;
 function needsCaution(question: string, hits: Hits[]) {
   if (!hits.length || !question.includes("?") || /\b(?:und|oder|vergleiche)\b/i.test(question)) return false;
   const normalized = question.normalize("NFC");
+  // In a short property question an observation about the subject alone
+  // cannot support the requested property. Retain the excerpt with a warning.
+  const predicate = /^(?:(?:[Ww]orauf|[Ww]ofür|[Ww]ie|[Ww]hat)\s+)?(?:[Ii]st|[Ii]s)\s+(\p{Lu}[\p{L}’-]{2,})\s+(\p{Ll}{4,})(?:\s+to)?\s*\?$/u.exec(normalized.trim());
+  if (predicate) {
+    const required=predicate.slice(1).map(w=>w.toLowerCase());
+    return !hits.some(hit=>{
+      const words=new Set(hit.text.replace(/^\[[^\]]*\]\s*/,"").normalize("NFC").toLowerCase().match(/[\p{L}’-]+/gu)??[]);
+      return required.every(w=>words.has(w));
+    });
+  }
   // List questions explicitly ask for an aggregate across records. A
   // single note is not expected to repeat the requested category name.
   if (/^welche(?:n|r)?\s+\p{L}+(?:en|er|e)\s+(?:haben|hatten|sind|waren|wollen|können|gab es)\b/iu.test(normalized.trim())) return false;

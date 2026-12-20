@@ -9,6 +9,10 @@ import { libBackupMessages as localizedCopy } from "../locales/de";
  * and runs inside one transaction.
  */
 import { pool } from "@workspace/db";
+import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
+import { insertRevisionIn } from "./skill-revisions";
+import { skillName } from "./skills";
+import { pruefeAnleitung as reviewGuide } from "./skill-learning-core";
 import { URHEBER as AUTHOR } from "../../../../lib/lukas-core/src/author";
 import { ladeProfil as loadProfile, ladeWissen as loadKnowledge } from "./profile";
 import { logger } from "./logger";
@@ -162,6 +166,7 @@ const str = (v: unknown, max = 20_000) => (typeof v === "string" ? v.slice(0, ma
 const number = (v: unknown, hours: number) => (Number.isFinite(Number(v)) ? Math.trunc(Number(v)) : hours);
 
 async function readExportOne(data: unknown, selection: ImportSelection): Promise<Record<string, number>> {
+  if (!privateKnowledgeAllowed()) throw new Error("Personal import unavailable in this task.");
   const d = checkExport(data);
   const t = d.tabellen as Record<string, Array<Record<string, unknown>>>;
   const rows = (name: string) => (Array.isArray(t[name]) ? t[name] : []).slice(0, 50_000);
@@ -188,23 +193,42 @@ async function readExportOne(data: unknown, selection: ImportSelection): Promise
         if (!w.titel || !w.inhalt) continue;
         await client.query(
           "INSERT INTO lukas_firmenwissen (titel,inhalt,bereich,oeffentlich,quelle,quelle_detail,reihenfolge) VALUES ($1,$2,$3,$4,'import',$5,$6)",
-          [str(w.titel, 200), str(w.inhalt, 40_000), str(w.bereich, 30) ?? "sonstiges", w.oeffentlich !== false, str(w.quelle_detail, 500), number(w.reihenfolge, 0)],
+          [str(w.titel, 200), str(w.inhalt, 40_000), str(w.bereich, 30) ?? "sonstiges", w.oeffentlich === true, str(w.quelle_detail, 500), number(w.reihenfolge, 0)],
         );
         n++;
       }
       result.firmenwissen = n;
     }
     if (selection.erinnerungen) {
-      let n = 0;
+      // A portable knowledge transfer has no foreign keys into the original
+      // history. Carry only live entries and preserve effective dates.
+      const current = new Map<string, Record<string,unknown>>();
       for (const m of rows("lukas_memories")) {
-        if (!m.content) continue;
-        await client.query(
-          "INSERT INTO lukas_memories (content,category,importance,tags) VALUES ($1,$2,$3,$4)",
-          [str(m.content), str(m.category, 60) ?? "personal", Math.min(10, Math.max(1, number(m.importance, 5))), JSON.stringify(Array.isArray(m.tags) ? m.tags.map(String).slice(0, 20) : [])],
-        );
-        n++;
+        if (typeof m?.content !== "string" || m.gueltig_bis != null || m.ersetzt_durch != null ||
+            m.deleted_at != null || m.status === "retracted" || m.deleted === true) continue;
+        const content = m.content.trim();
+        if (!content || content.length > 20000 || cleanKnowledge(content)!==content) continue;
+        const key = content.normalize("NFC");
+        if (current.has(key)) continue;
+        const rawTags = Array.isArray(m.tags) ? m.tags.filter((v): v is string=>typeof v==="string").slice(0,20) : [];
+        const tags = rawTags.map(v=>cleanKnowledge(v).slice(0,200));
+        const stamp = typeof m.created_at === "string" ? Date.parse(m.created_at) : NaN;
+        const category = typeof m.category==="string" && /^[a-z][a-z0-9_-]{0,59}$/.test(m.category) ?
+          m.category : "external";
+        current.set(key,{content, category:tags.includes("import") ? "external" : category,
+          importance:Math.min(10, Math.max(1, number(m.importance,5))), tags,
+          observed:Number.isFinite(stamp) && stamp > 0 && stamp <= Date.now() ? new Date(stamp).toISOString() : null});
       }
-      result.erinnerungen = n;
+      // Serialize archive transfers, then compare against the full local
+      // history including superseded versions. A new copy cannot revive one.
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('memory-transfer', 92))");
+      const imported = await client.query(`
+        INSERT INTO lukas_memories(content,category,importance,tags,created_at)
+        SELECT x.content,x.category,x.importance,x.tags,COALESCE(x.observed AT TIME ZONE 'UTC',now() AT TIME ZONE 'UTC')
+        FROM jsonb_to_recordset($1::jsonb) AS x(content text,category text,importance int,tags jsonb,observed timestamptz)
+        WHERE NOT EXISTS (SELECT 1 FROM lukas_memories old WHERE normalize(btrim(old.content), NFC) = normalize(x.content, NFC))`,
+        [JSON.stringify([...current.values()])]);
+      result.erinnerungen = imported.rowCount??0;
     }
     if (selection.ziele) {
       let n = 0;
@@ -229,15 +253,21 @@ async function readExportOne(data: unknown, selection: ImportSelection): Promise
     }
     if (selection.skills) {
       let n = 0;
-      for (const s of rows("lukas_skills")) {
-        if (!s.name || !s.anleitung) continue;
-        // Imported skills are designs: the operator releases them new.
-        const r = await client.query(
-          `INSERT INTO lukas_skills (name,beschreibung,anleitung,status,herkunft)
-           VALUES ($1,$2,$3,'entwurf','import')`,
-          [str(s.name, 120), str(s.beschreibung, 1000) ?? "", str(s.anleitung)],
-        );
-        n += r.rowCount ?? 0;
+      const drafts = rows("lukas_skills").flatMap(s=>{
+        if (!s?.name || typeof s.anleitung!=="string" || !s.anleitung.trim()) return [];
+        const guide=s.anleitung, description=str(s.beschreibung,1000)??"";
+        if (guide.length>20_000 || [String(s.name),guide,description].some(text=>cleanKnowledge(text)!==text)) return [];
+        let name:string;
+        try { name = skillName(s.name); } catch { return []; }
+        // Never trust a previous approval, trial, or a reference to a
+        // different installation's training messages.
+        return [{name, beschreibung:description, anleitung:guide, herkunft:s.herkunft==="destilliert"?"destilliert":"import",
+          quelle:{imported:true},warnungen:reviewGuide(description+"\n"+guide)}];
+      });
+      // Consistent lock order across concurrent imports.
+      for (const draft of drafts.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)) {
+        await insertRevisionIn(client,draft);
+        n++;
       }
       result.skills = n;
     }

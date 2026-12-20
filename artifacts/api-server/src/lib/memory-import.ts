@@ -10,6 +10,7 @@ import { libMemoryImportMessages as localizedCopy } from "../locales/de";
  * the operator previews.
  */
 import { pool } from "@workspace/db";
+import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { callLukasModel } from "./ai/model-client";
 import { directRoute } from "./ai/model-router";
 import { logger } from "./logger";
@@ -28,6 +29,7 @@ function alsProvider(a: unknown): Provider {
 }
 
 function clean(e: Partial<MemoryProposal>): MemoryProposal | null {
+  if (typeof e?.inhalt !== "string" || cleanKnowledge(e.inhalt) !== e.inhalt) return null;
   const contentValue = String(e.inhalt ?? "").replace(/\s+/g, " ").trim().slice(0, 2000);
   if (contentValue.length < 3) return null;
   const category = CATEGORIES.includes(e.kategorie as never) ? String(e.kategorie) : "personal";
@@ -49,9 +51,11 @@ function splitSimple(text: string): MemoryProposal[] {
 const INSTRUCTION = localizedCopy.instructionBreakDownExportedReminderText;
 
 async function splitMemories(text: string, provider: unknown): Promise<{ anbieter: Provider; vorschlaege: MemoryProposal[]; methode: "modell" | "zeilen" }> {
+  if (!privateKnowledgeAllowed()) throw new Error("Personal memory unavailable in this task.");
   const a = alsProvider(provider);
   const raw = String(text ?? "").slice(0, MAX_TEXT).trim();
   if (!raw) throw new Error(localizedCopy.splitMemoriesNoTextAdded);
+  if (raw !== cleanKnowledge(raw)) throw new Error("Remove credentials before previewing memories.");
   try {
     const r = await callLukasModel({
       quelle: "sonstige",
@@ -73,6 +77,7 @@ async function splitMemories(text: string, provider: unknown): Promise<{ anbiete
 }
 
 async function saveMemories(entries: unknown, provider: unknown): Promise<number> {
+  if (!privateKnowledgeAllowed()) throw new Error("Personal memory unavailable in this task.");
   const a = alsProvider(provider);
   const list = (Array.isArray(entries) ? entries : []).map((e) => clean(e as Partial<MemoryProposal>)).filter((e): e is MemoryProposal => !!e).slice(0, MAX_ENTRIES);
   if (!list.length) return 0;
@@ -82,7 +87,7 @@ async function saveMemories(entries: unknown, provider: unknown): Promise<number
     for (const e of list) {
       await client.query(
         "INSERT INTO lukas_memories (content, category, importance, tags) VALUES ($1, $2, $3, $4)",
-        [e.inhalt, e.kategorie, e.wichtigkeit, JSON.stringify(["import", `import:${a}`])],
+        [e.inhalt, "external", e.wichtigkeit, JSON.stringify(["import", `import:${a}`, `category:${e.kategorie}`])],
       );
     }
     await client.query("COMMIT");

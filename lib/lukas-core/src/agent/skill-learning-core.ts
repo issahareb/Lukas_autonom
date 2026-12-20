@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 type Step = { tool: string; input?: string; result?: string; ok: boolean };
 type Run = {
   messageId: number;
+  requestId?: number;
   conversationId: number;
   aufgabe: string;
   schritte: Step[];

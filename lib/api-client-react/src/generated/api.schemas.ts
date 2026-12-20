@@ -1260,6 +1260,8 @@ export const SetSkillStatusBodyStatus = {
 
 export type SetSkillStatusBody = {
   status: SetSkillStatusBodyStatus;
+  /** Restore the exact archived predecessor when archiving this active revision. */
+  restorePrevious?: boolean;
 };
 
 export type ListAktionenParams = {
