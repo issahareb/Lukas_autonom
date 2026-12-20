@@ -19,7 +19,7 @@ TIMEOUT = 3600
 TURNS = 300
 
 
-def container_state(name, image, expected_id=None):
+def inspect_workspace(name, image, expected_id=None):
     """Match our unique workspace, never restart an unrelated run or accept a shared mount."""
     require(re.fullmatch(r"lukas-task-[a-f0-9]{32}", name), "Unknown task container")
     result = subprocess.run(["docker", "container", "inspect", name],
@@ -30,7 +30,35 @@ def container_state(name, image, expected_id=None):
             info["Name"] == "/" + name and info["Image"] == image and
             info["HostConfig"]["NetworkMode"] == "none" and not info["HostConfig"]["Privileged"] and
             not info["Mounts"], "Container identity, isolation or image changed")
-    return cid, info["State"]["Running"]
+    require(type(info["State"]["Running"]) is bool, "Unknown container status")
+    return info
+
+
+def container_state(name, image, expected_id=None):
+    info = inspect_workspace(name, image, expected_id)
+    return info["Id"], info["State"]["Running"]
+
+
+def require_idle(name, image, cid):
+    """Prove the only process is the pinned workspace keeper. Never stop a running task."""
+    def keeper():
+        info = inspect_workspace(name, image, cid)
+        state = info["State"]
+        pid = state.get("Pid")
+        require(state.get("Status") == "running" and state["Running"] is True and
+                all(state.get(key) is False for key in ("Paused", "Restarting", "Dead", "OOMKilled")) and
+                type(pid) is int and pid > 0 and info.get("ExecIDs", False) in (None, []) and
+                info.get("Path") in ("tail", "/bin/tail", "/usr/bin/tail") and info.get("Args") == ["-f", "/dev/null"],
+                "Cannot prove the original workspace is idle")
+        return pid
+
+    pid = keeper()
+    # Read only numeric host PIDs. Do not fetch command lines or inspect the
+    # environment of other processes. Recheck identity after the process list.
+    listing = subprocess.run(["docker", "top", cid, "-eo", "pid"],
+                             capture_output=True, timeout=30, check=True).stdout
+    require(listing.split() == [b"PID", str(pid).encode()] and keeper() == pid,
+            "Workspace is busy or changed during inspection")
 
 
 def control(action, name, image, cid):

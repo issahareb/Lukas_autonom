@@ -100,7 +100,7 @@ def checkpoint(directory, instance, base):
     return value
 
 
-def capture(directory: Path, instance, base, original, execute, clean, empty, *, recover=None):
+def capture(directory: Path, instance, base, original, execute, clean, empty, *, recover=None, idle_collection=False):
     """Use the exact pinned collector. Reject an error before it can become an empty prediction.
 
     The only retry is the same failed housekeeping command. No solver call, patch selection,
@@ -108,6 +108,8 @@ def capture(directory: Path, instance, base, original, execute, clean, empty, *,
     unknown state and is never blindly retried.
     """
     proof = identity(instance, base)
+    if idle_collection:
+        proof["idle_collection"] = True
     stages = ("cd /testbed && git add -A", "cd /testbed && for f in $(git diff --cached --name-only); do ",
               "cd /testbed && git diff --no-color --cached " + base)
     stage = recovered = 0
