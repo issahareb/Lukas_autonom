@@ -20,6 +20,7 @@ import { githubRequest, resolveGithubOwner, ownRepoRef } from "./github";
 import { createProposal, getProposal } from "./proposals";
 import { MCP_TOOL_PREFIX, activeServers, callMcpTool, orderChannel } from "./mcp";
 import { submitOrder } from "./order-resolution";
+import type { ReceiptBook, RecordEvidence } from "@workspace/lukas-core/agent/effect-receipt";
 import { runSubagent, subagentUebersicht as subagentOverview, createSubagent, fixError } from "./subagents";
 import { meldeDichBeimBetreiber as reportYouDuringOperator } from "./notify";
 import { starteAnruf as startCall } from "./phone";
@@ -316,7 +317,7 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
 
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-type ToolContext = { ownerDashboard?: boolean; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+type ToolContext = { workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
@@ -345,7 +346,8 @@ export async function executeLukasTool(
   if (emergencyStopActive() && riskFor(name, input, ctx.conversationId) !== "R0") return emergencyStopNotice(name);
   // Keep the reviewed connector input private across asynchronous policy,
   // source and ledger checks. No external reference may mutate its meaning.
-  if (name === "mcp_call" || name.startsWith("mcp__")) input = structuredClone(input);
+  const nativeReceipt = ["email_send","send_sms","ruf_an","plane_rueckruf","storniere_rueckruf"].includes(name);
+  if (nativeReceipt || name === "mcp_call" || name.startsWith("mcp__")) input = structuredClone(input);
   const plan = currentPlan();
   if (plan && (name === "create_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
     throw Error(localizedCopy.executeLukasToolPassBoundReleasedDestination);
@@ -353,6 +355,18 @@ export async function executeLukasTool(
   // A session can close while the policy/database lookup is still pending.
   ctx.signal?.throwIfAborted();
   if (!decision.allow) return decision.message;
+  const stage=(nativeReceipt || decision.authorization?.contractHash) ? ctx.receiptBook?.begin(name,input):undefined;
+  const publish=(output:string)=>{
+    if(stage) {
+      let failed=false;
+      try {
+        failed=["unknown","uncertain","blocked","failed","unklar","error","disputed"].includes(JSON.parse(output)?.status);
+      } catch { /* Native adapters may return a text acknowledgement. */ }
+      if(failed || ctx.signal?.aborted) stage.discard();
+      else stage.commit();
+    }
+    return output;
+  };
   // From here, foreign text is in context — tools with a great impact need approval (see policy.ts,
   // FREMDINTENT).
   await markExternalContent(ctx.conversationId, name, ctx.progressKey);
@@ -361,17 +375,18 @@ export async function executeLukasTool(
   if (needsActionLedger(name)) {
     leseCacheLeeren();
     try {
-      return await withActionLedger(name, input, ctx.conversationId, async (ref) => {
+      const completed=await withActionLedger(name, input, ctx.conversationId, async (ref) => {
         ctx.signal?.throwIfAborted();
         if (emergencyStopActive()) throw Error("Emergency stop active before dispatch");
-        if (decision.authorization?.contractHash) return submitOrder(ref,orderChannel,ctx.signal);
-        const output=await runToolImplementation(name, input, ctx, ref?.actionId);
+        if (decision.authorization?.contractHash) return submitOrder(ref,orderChannel,ctx.signal,stage?.record);
+        const output=await runToolImplementation(name, input, ctx, ref?.actionId,stage?.record);
         // A generic MCP server has no trusted proof format. Preserve the
         // operator's original action but never promote its prose to success.
         if (decision.authorization) return JSON.stringify({status:"uncertain",actionId:ref.actionId,
           reason:"No configured order evidence contract. Verify with the merchant before repeating."});
         return output;
-      }, undefined, decision.authorization);
+      }, undefined, decision.authorization, ctx.workStep);
+      return publish(completed);
     } finally { leseCacheLeeren(); }
   }
   // Read sharing never bypasses authorization or crosses an effect boundary.
@@ -380,11 +395,11 @@ export async function executeLukasTool(
     return readOnce(name, input, () => runToolImplementation(name, input, ctx), ctx.signal);
   if (!readOnly) leseCacheLeeren();
   try {
-    return await runToolImplementation(name, input, ctx);
+    return publish(await runToolImplementation(name, input, ctx,undefined,stage?.record));
   } finally { if (!readOnly) leseCacheLeeren(); }
 }
 
-async function runToolImplementation(name: string, input: Record<string, unknown>, ctx: ToolContext, actionId?: number): Promise<string> {
+async function runToolImplementation(name: string, input: Record<string, unknown>, ctx: ToolContext, actionId?: number, record?:RecordEvidence): Promise<string> {
   // Tools of external MCP servers. AFTER the policy gate — they're not a special case that passes,
   // but run through the same check.
   if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input, ctx.conversationId);
@@ -407,7 +422,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     }
     case "plane_rueckruf": {
       const { planeRueckruf: planeCallback } = await import("./callbacks");
-      return await planeCallback(input, ctx);
+      return await planeCallback(input, ctx,record);
     }
     case "rueckruf_status": {
       const { rueckrufStatus: callbackStatus } = await import("./callbacks");
@@ -415,7 +430,9 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     }
     case "storniere_rueckruf": {
       const { storniereRueckruf: cancelCallback } = await import("./callbacks");
-      return JSON.stringify(await cancelCallback(String(input.id ?? "")));
+      const result=await cancelCallback(String(input.id ?? ""));
+      if (result.status==="storniert") record?.({kind:"callback",status:"cancelled",destination:String(result.id),reference:String(result.id)});
+      return JSON.stringify(result);
     }
     case "set_expression": {
       const expression = input.expression;
@@ -622,7 +639,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     case "github_list_repos":
       return await githubListRepos();
     case "ruf_an":
-      return await startCall(String(input.nummer), String(input.anlass ?? ""), ctx.ownerCallGrant, ctx.conversationId, true);
+      return await startCall(String(input.nummer), String(input.anlass ?? ""), ctx.ownerCallGrant, ctx.conversationId, true,record);
     case "telefon_hinweis": {
       if (!ctx.conversationId) return localizedCopy.runToolImplementationHintsUseFieldWhenPhone;
       const { telefonHinweis: phoneHint } = await import("./phone-notice");
@@ -733,12 +750,19 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       const unknown = JSON.stringify({ status: "uncertain", reason: "Check SMTP acceptance before any resend." });
       try {
         const delivery = await onlyOnce("email", fingerprint(an, subjectValue, bodyValue), () =>
-          sendEmail(an, subjectValue, bodyValue), actionId);
+          sendEmail(an, subjectValue, bodyValue,record), actionId);
         if (delivery.uncertain) return unknown;
         if (delivery.wiederholung) return JSON.stringify({ status: "blocked", reason: "Duplicate. No new email was sent." });
         return String(delivery.ergebnis);
       } catch (error) {
-        if ((error as {code?:string})?.code === "EDELIVERYUNKNOWN") return unknown;
+        if ((error as {code?:string})?.code === "EDELIVERYUNKNOWN") {
+          const detail=(error as Error).cause as {code?:string;acceptedCount?:number;rejectedCount?:number}|undefined;
+          if(detail?.code==="EPARTIALDELIVERY") return JSON.stringify({
+            status:"uncertain",state:"partial",acceptedCount:detail.acceptedCount,rejectedCount:detail.rejectedCount,
+            reason:"Some recipients were accepted. Check the recipient list before retrying.",
+          });
+          return unknown;
+        }
         throw error;
       }
     }
@@ -809,7 +833,10 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       );
     }
     case "send_sms": {
-      const e = await sendSms({ an: String(input.an ?? ""), text: String(input.text ?? ""), quelle: "lukas" });
+      const e = await sendSms({ an: String(input.an ?? ""), text: String(input.text ?? ""), quelle: "lukas", conversationId: ctx.conversationId, workStep: ctx.workStep });
+      if(e.status==="uncertain") return JSON.stringify({status:"uncertain",reason:"Check SMS status before retrying."});
+      if(e.wiederholung) return JSON.stringify({status:"blocked",reason:"Duplicate. No new SMS was sent."});
+      if(e.ok && e.reference) record?.({kind:"sms",status:"accepted",destination:e.nummer,reference:e.reference});
       return e.ok
         ? localizedCopy.runToolImplementationSmsOutSegment(`${e.nummer}`, `${e.segmente}`, `${e.segmente === 1 ? "" : "e"}`, `${e.preis ? `, ${e.preis}` : ""}`)
         : localizedCopy.runToolImplementationSmsNotDelivered(`${e.nummer}`, `${e.fehler ?? e.status}`);

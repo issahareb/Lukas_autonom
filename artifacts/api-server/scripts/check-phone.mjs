@@ -422,6 +422,7 @@ try {
   globalThis.telefonEintrag = undefined;
   globalThis.telefonAnnahmen = []; globalThis.telefonProtokoll = [];
   globalThis.telefonNummernSchreibversuche = []; globalThis.telefonAnnahmeFehler = false;
+  let dialResponse;
   globalThis.fetch = async (input, options = {}) => {
     const url = new URL(String(input));
     if (url.origin === "https://api.telnyx.com" && url.pathname === "/v2/phone_numbers") {
@@ -445,6 +446,7 @@ try {
       assert.equal(url.href, "https://api.twilio.com/2010-04-01/Accounts/AC_test_only/Calls.json", "Unexpected network request");
       providerCalls.push({ provider: "twilio", to: options.body.get("To"), context: undefined });
     }
+    if (dialResponse) return dialResponse;
     if (failNextDial) {
       failNextDial = false;
       return new Response(JSON.stringify({ errors: [{ code: "10010" }], message: "synthetic provider failure" }), { status: 403 });
@@ -505,6 +507,12 @@ try {
     await startCall("+" + EXPECTED, goal, failedGrant);
     assert.equal(providerCalls.length, before + 3, provider + ": failure must not silently redial");
     assert.deepEqual(globalThis.telefonNummernSchreibversuche, []);
+    for (const [status,body] of [[503,{}],[408,{}],[201,{}],[201,{sid:"tx",to:"+44123456789"}]]) {
+      dialResponse = Response.json(body,{status});
+      const observed=await startCall("+"+EXPECTED,goal,ownerCallGrantFromMessage("Ruf +4915112345678 an"),undefined,true);
+      assert.equal(JSON.parse(observed).status,"uncertain",provider+" "+status+" ambiguous reply");
+    }
+    dialResponse=undefined;
   }
   console.log("OK — Owner one-off calls: both providers, exact target, one-shot use, blocked contacts, no persistent permission and public SIP context.");
 

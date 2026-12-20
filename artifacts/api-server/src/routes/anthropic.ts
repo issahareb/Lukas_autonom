@@ -5,7 +5,8 @@ import { routesAnthropicMessages as localizedCopy } from "../locales/de";
 import { runTeamBatch as runToolBatch } from "../lib/team-batch";
 import { abschlussNachrichten as completionMessages, gestoppteAntwort as stoppedAnswer, ohneScheinaufrufe as withoutPseudoCalls } from "../lib/final-history";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "../lib/tool-batch";
-import { unsupportedClaims, checkFinalAnswer, correctionHint, selectFinalAnswer, type ToolOutcome } from "../lib/action-receipts";
+import { unsupportedClaims, checkFinalAnswer, correctionHint, selectFinalAnswer, createVerifiedStream, type ToolOutcome } from "../lib/action-receipts";
+import { createReceiptBook } from "@workspace/lukas-core/agent/effect-receipt";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { istMisserfolg as isFailure } from "../lib/tool-result";
 import { eskalierteRoute as escalatedRoute } from "../../../../lib/lukas-core/src/model/escalation";
@@ -378,6 +379,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     // What the tools on this train really delivered — the proof for each “is out” message
     // (lib/action-receipts.ts).
     const outcomes: ToolOutcome[] = [];
+    const receiptBook=createReceiptBook({task:"conversation:"+convId+":"+turnStartedAt,actor:"owner"});
     let lastRound = "";
     let receiptChecked = false;
     let nextHints = 0;
@@ -423,19 +425,24 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
      */
     let roundsThoughts: string[] = [];
     const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
+    const answerStream=createVerifiedStream(receiptBook,delta=>send({delta}));
+    const reasoningStream=createVerifiedStream(receiptBook,denken=>send({denken}));
     const onDelta = (d: StreamDelta) => {
       // A secret may span arbitrary delta boundaries. Only emit the masked
       // complete answer in isolated mode. Progress and done events remain.
       if (isolated) return;
-      if (d.art === "neu") send({ neustart: true });
-      else if (d.art === "denken") { if (d.text) { roundsThoughts.push(d.text); send({ denken: d.text }); } }
-      else if (d.text) send({ delta: d.text });
+      if (d.art === "neu") {answerStream.reset();reasoningStream.reset();roundsThoughts=[];send({ neustart: true });}
+      else if (d.art === "denken") { if (d.text) { roundsThoughts.push(d.text); reasoningStream.append(d.text); } }
+      else if (d.text) answerStream.append(d.text);
     };
     const thoughtsStore = (intermediateText?: string) => {
       if (isolated) return;
       const text = [roundsThoughts.join("").trim(), intermediateText?.trim() ?? ""].filter(Boolean).join("\n\n");
       roundsThoughts = [];
-      if (text) stepsValue.push({ tool: "gedanke", input: "", result: text.length > 8000 ? text.slice(0, 8000) + "\n\n[…]" : text, ok: true, ms: 0 });
+      if (text) {
+        const checked=checkFinalAnswer(text,outcomes,"",receiptBook);
+        stepsValue.push({ tool: "gedanke", input: "", result: checked.length > 8000 ? checked.slice(0, 8000) + "\n\n[…]" : checked, ok: true, ms: 0 });
+      }
     };
 
     /*
@@ -477,12 +484,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       offeredTools = await ensureResultReader(offeredTools, blockedTools, convo, allLukasTools);
       if (stopTools()) break;
       send({ runde: iteration });
+      answerStream.reset();
+      reasoningStream.reset();
       const result = await withChatCancellation(convId, signal => callLukasModel({
         signal,
         quelle: "chat",
         cacheKey: `lukas-${convId}`,
         route: roundsRoute,
-        tools: offeredTools,
+        tools: receiptChecked ? [] : offeredTools,
         messages: convo,
         onDelta,
       }), loop.remainingMs());
@@ -496,8 +505,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       send({ modell: `${used.provider}:${used.model}` });
 
       loop.verbucht(result.usage);
+      // The correction request exists solely to fix wording. Even a provider
+      // returning unsolicited calls cannot dispatch another effect here.
+      if(receiptChecked && result.toolCalls.length) {
+        interrupted=checkFinalAnswer(lastRound,outcomes,"",receiptBook);
+        break;
+      }
       if (result.toolCalls.length === 0) {
-        const unsupported = receiptChecked ? [] : unsupportedClaims(result.content, outcomes);
+        const unsupported = receiptChecked ? [] : unsupportedClaims(result.content, outcomes,receiptBook);
         interrupted = stoppedAnswer(result);
         if (interrupted) {
           workProgressStatus("interrupted");
@@ -507,6 +522,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         if (unsupported.length && loop.darfWeiter() && !stoppedValue()) {
           // One correction round. Validate the final wording again before sending.
           receiptChecked = true;
+          lastRound=result.content;
           send({ neustart: true });
           logger.warn({ conversationId: convId, unbelegt: unsupported, usedTools }, "Success reporting without tool proof — correction round");
           recordDebugEvent("erfolgsbeleg", `Unbelegt: ${unsupported.join(", ")}`);
@@ -562,7 +578,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         }
         const input = checked.input;
         const started = Date.now();
-        await startWorkStep(toolCall);
+        const workStep = await startWorkStep(toolCall);
         if (stopTools()) {
           const cancelled = localizedCopy.cancelledToolMessagesCancelledToolDidNotRun;
           await finishWorkStep(toolCall, cancelled, "cancelled");
@@ -570,6 +586,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         }
         try {
           const toolResult = await executeLukasTool(toolCall.name, input, {
+            workStep,
+            receiptBook,
             ownerDashboard: true,
             rawUserMessage: String(content),
             turnStartedAt,
@@ -756,7 +774,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
      * this fails, the draft goes out unchanged — it already contains everything, only unpolished.
      * The fact that a formulation step can swallow a finished answer was the design error behind it.
      */
-    let fullResponse = interrupted ? checkFinalAnswer(interrupted, outcomes) : "";
+    let fullResponse = interrupted ? checkFinalAnswer(interrupted, outcomes,"",receiptBook) : "";
     if (completion) {
       try {
         const polished = loop.remainingMs() < 15000 ? completion : await withChatCancellation(convId, signal => renderLukasVoice({
@@ -772,7 +790,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         recordDebugEvent("chat", err);
       }
       if (!fullResponse.trim()) fullResponse = completion;
-      fullResponse = checkFinalAnswer(fullResponse, outcomes, completion);
+      fullResponse = checkFinalAnswer(fullResponse, outcomes, completion,receiptBook);
     }
 
     /*

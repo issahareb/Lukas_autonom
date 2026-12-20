@@ -15,6 +15,7 @@ assert.equal(new URL(url).hostname, "127.0.0.1");
 
 // Replica model provider (responses API): first proposal, then answer.
 const calls = [];
+let completion="Vorschlag liegt zur Freigabe bereit.";
 const provider = http.createServer(async (req, res) => {
   let raw = "";
   for await (const part of req) raw += part;
@@ -22,7 +23,7 @@ const provider = http.createServer(async (req, res) => {
   calls.push(p);
   const done = p.input.some((i) => i.type === "function_call_output");
   const output = done
-    ? [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Vorschlag liegt zur Freigabe bereit.", annotations: [] }] }]
+    ? [{ type: "message", role: "assistant", content: [{ type: "output_text", text: completion, annotations: [] }] }]
     : [
         { type: "function_call", name: "propose_clickup_task", call_id: "a", arguments: JSON.stringify({ list_id: "111", name: "Angebot prüfen" }) },
         { type: "function_call", name: "propose_clickup_task", call_id: "b", arguments: JSON.stringify({ list_id: "111", name: "Zweiter Versuch" }) },
@@ -172,6 +173,15 @@ try {
     assert.equal(clickup.length,0);
     assert.equal(await status(id),"vorgeschlagen");
   });
+  await check("Expired proposals pause before dispatch and can be dismissed", async () => {
+    clickup=[];
+    const {id}=await actions.propose(mia,"project","clickup_task",{list_id:"111",name:"Expired"},config);
+    await q("UPDATE enterprise_actions SET created_at=now()-interval '25 hours' WHERE id=$1",[id]);
+    assert.equal((await actions.decide(mia,id,true,access())).status,409);
+    assert.equal(clickup.length,0);
+    assert.equal(await status(id),"vorgeschlagen");
+    assert.equal((await actions.decide(mia,id,false,access())).status,200);
+  });
   let uncertain, second;
   await check("Network error after sending: unclear, the same action remains blocked", async () => {
     clickup = [];
@@ -241,6 +251,30 @@ try {
     const outputs = calls.at(-1).input.filter((i) => i.type === "function_call_output").map((i) => i.output);
     assert.ok(outputs.some((o) => /Nur ein Vorschlag pro Auftrag/.test(o)));
     assert.ok(calls[0].tools.some((t) => t.name === "propose_clickup_task"));
+  });
+  await check("Only a persisted provider receipt can certify a write. Proposal wording is bounded.",async()=>{
+    const stored=await q("SELECT receipt,attempt_id,payload_hash,intent_id FROM enterprise_actions WHERE id=$1",[a1]);
+    const {receipt,attempt_id,payload_hash,intent_id}=stored.rows[0];
+    assert.equal(receipt.reference,"cu1");
+    assert.equal(receipt.destination,"111");
+    assert.equal(receipt.step,attempt_id);
+    assert.equal(receipt.task,intent_id);
+    assert.equal(receipt.actor,mia.id);
+    assert.equal(receipt.inputVersion,payload_hash);
+    for (completion of ["I created the ClickUp task.","Ich habe die Aufgabe angelegt.","The task was created."]) {
+      const inputs={
+        agent:"project",instructions:"Test",query:"Prepare a task",user:"t",model:"openai:gpt-6-luna",
+        allowedModels:["openai:gpt-6-luna"],tool:"search_projects",context:"{}",history:[],
+        execute:async()=>"{}",propose:{...KINDS.clickup_task.tool,run:async()=>({id:42,summary:"Review"})}
+      };
+      const result=await runtime.enterpriseTurn(inputs);
+      assert.ok(result.answer.includes("#42"),result.answer);
+      assert.ok(!result.answer.includes(completion));
+      inputs.propose.run=async()=>{throw Error("unavailable");};
+      const rejected=await runtime.enterpriseTurn(inputs);
+      assert.ok(!rejected.answer.includes(completion) && !rejected.answer.includes("#42"));
+    }
+    completion="Vorschlag liegt zur Freigabe bereit.";
   });
   await check("Duration without a proposal tool, it does not offer the model", async () => {
     calls.length = 0;

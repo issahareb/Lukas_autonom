@@ -23,7 +23,8 @@ function callbackTime(input: { in_minuten?: unknown; zeitpunkt?: unknown }, now 
   if (!Number.isFinite(at) || at < now + 30_000 || at > now + 30 * 86400_000) throw new Error(localizedCopy.callbackTimeCallBackTimeMustFuture);
   return new Date(at);
 }
-async function planeCallback(input: Record<string, unknown>, ctx: { telefonOwnerContactId?: number; conversationId?: number; signal?: AbortSignal }) {
+async function planeCallback(input: Record<string, unknown>, ctx: { telefonOwnerContactId?: number; conversationId?: number; signal?: AbortSignal },
+  record?:import("@workspace/lukas-core/agent/effect-receipt").RecordEvidence) {
   const at = callbackTime(input);
   const target = typeof input.nummer === "string" ? input.nummer.trim() : "";
   let id: number;
@@ -54,6 +55,7 @@ async function planeCallback(input: Record<string, unknown>, ctx: { telefonOwner
     await client.query("INSERT INTO lukas_rueckrufe (id,kontakt_id,nummer,anlass,faellig_am,conversation_id) VALUES ($1,$2,$3,$4,$5,$6)",
       [key,id,normalize(contact.nummer),reason,at,ctx.conversationId && ctx.conversationId > 0 ? ctx.conversationId : null]);
     await client.query("COMMIT");
+    record?.({kind:"callback",status:"scheduled",destination:"+"+normalize(contact.nummer),reference:key,due:at.toISOString()});
     return JSON.stringify({ id:key,status:"geplant",faellig_am:at.toISOString(),hinweis:localizedCopy.hinweisPlaneCallbackPermanentlyStoredNoCallHas });
   } catch (error) { await client.query("ROLLBACK").catch(() => {}); throw error; }
   finally { client.release(); }

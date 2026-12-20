@@ -33,6 +33,7 @@ if (!process.argv[2]) {
   });
   const { pool } = await import("@workspace/db");
   const calls = [];
+  let authoritative = false;
   let proof,
     rotate = false;
   globalThis.fetch = async (url, init) => {
@@ -57,6 +58,7 @@ if (!process.argv[2]) {
     calls.push(name);
     if (name === "order") {
       proof = { ...args, status: "applied", reference: "PO-9", final: true, observedAt: Date.now() };
+      if (authoritative) return reply({ content: [], structuredContent: proof });
       // Unstructured text cannot attest to an order. Only status lookup can confirm this purchase.
       return reply({ content: [{ type: "text", text: "success" }] });
     }
@@ -69,7 +71,10 @@ if (!process.argv[2]) {
   const { checkOutcome } = await import("../../src/lib/order-resolution.ts");
   const { orderChannel } = await import("../../src/lib/mcp.ts");
   const order = { sku: "juice", quantity: 12, unit: "bottle", amountMinor: 1560, currency: "EUR", memo: "desk" };
-  const request = () => dispatch("mcp__grocer__order", order, { conversationId: 1 });
+  const { createReceiptBook } = await import("@workspace/lukas-core/agent/effect-receipt");
+  const { checkFinalAnswer } = await import("../../src/lib/action-receipts.ts");
+  const receiptBook = createReceiptBook({ task: "conversation:1", actor: "owner" });
+  const request = () => dispatch("mcp__grocer__order", order, { conversationId: 1, receiptBook });
   try {
     await pool.query("INSERT INTO lukas_conversations(id,title) VALUES(1,'orders')");
     const tools = [{ name: "order" }, { name: "get_order_status" }];
@@ -99,6 +104,19 @@ if (!process.argv[2]) {
     assert.deepEqual(calls, ["order", "get_order_status"]);
     assert.equal((await list("unklar")).length, 0);
     assert.equal((await list("erfolgreich")).length, 1);
+    assert.equal(
+      receiptBook.current().length,
+      0,
+      "Lookup in a separate request cannot retroactively credit this turn",
+    );
+    authoritative = true;
+    await request();
+    await pool.query("UPDATE lukas_approvals SET status='allowed',decided_at=now() WHERE status='pending'");
+    const confirmed = await request();
+    assert.equal(JSON.parse(confirmed).status, "applied");
+    assert.equal(receiptBook.current().length, 1);
+    const summary = checkFinalAnswer("I ordered 12 bottles.", [], "", receiptBook);
+    assert.ok(summary.includes("PO-9") && summary.includes("15.60 EUR") && summary.includes("juice"));
     console.log(
       "PASS real dispatcher and MCP client, intercepted transport, untrusted text, disabled connection, bound read-only result",
     );

@@ -126,6 +126,8 @@ jobs:
           node artifacts/api-server/bench/regression/approval-sql.mjs
           node artifacts/api-server/bench/regression/delivery-sql.mjs
           node artifacts/api-server/bench/regression/live-actions.mjs
+          node artifacts/api-server/bench/regression/resume-actions.mjs
+          node artifacts/api-server/bench/regression/crash-matrix.mjs --smoke
           node --import tsx artifacts/api-server/bench/regression/purchases.mjs
           node artifacts/api-server/bench/regression/intents-sql.mjs
           node --import tsx artifacts/api-server/bench/regression/provider-proof.mjs
@@ -133,6 +135,9 @@ jobs:
           node artifacts/api-server/bench/regression/outcomes-sql.mjs
           node artifacts/api-server/bench/regression/order-channel.mjs
           node artifacts/api-server/bench/regression/delivery-proof-sql.mjs
+          node --import tsx artifacts/api-server/bench/regression/receipt-claims.mjs
+          node --import tsx artifacts/api-server/bench/regression/typed-receipts.mjs
+          node artifacts/api-server/bench/regression/message-channel.mjs
           node artifacts/api-server/bench/agency/run.mjs
           node artifacts/api-server/scripts/check-team-budget.mjs
           node artifacts/api-server/scripts/check-goal-planner.mjs

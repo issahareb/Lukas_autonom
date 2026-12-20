@@ -327,10 +327,14 @@ function twilioAccess(): { sid: string; nutzer: string; geheim: string } | null 
   return null;
 }
 
-type CallStartResult = { status: "started" | "blocked" | "uncertain"; message: string; callId?: string };
-async function startCall(number: string, trigger: string, ownerCallGrant?: OwnerCallGrant, conversationId?: number, structured = false): Promise<string> {
+type CallStartResult = { status: "started" | "blocked" | "uncertain"; message: string; callId?: string; providerReference?:string; destination?:string };
+async function startCall(number: string, trigger: string, ownerCallGrant?: OwnerCallGrant, conversationId?: number, structured = false,
+  record?:import("@workspace/lukas-core/agent/effect-receipt").RecordEvidence): Promise<string> {
   const result = await startCallWithStatus(number, trigger, ownerCallGrant, conversationId);
-  return structured ? JSON.stringify(result) : result.message;
+  const {providerReference,destination,...visible}=result;
+  if(result.status==="started" && providerReference && destination)
+    record?.({kind:"call",status:"started",destination,reference:providerReference});
+  return structured ? JSON.stringify(visible) : result.message;
 }
 
 async function startCallWithStatus(number: string, trigger: string, ownerCallGrant?: OwnerCallGrant, conversationId?: number): Promise<CallStartResult> {
@@ -384,11 +388,12 @@ async function startCallWithStatus(number: string, trigger: string, ownerCallGra
     } : undefined);
     try {
       const sid = await telnyxChoose(`+${goal}`, trigger, id, recording, monitor);
+      if(!sid) throw Object.assign(new Error("Missing dial reference"),{name:"UnconfirmedDial"});
       await updateCall(id, { providerSid: sid }).catch(err => logger.error({ err }, "Call started, provider ID not yet saved"));
-      return { status: "started", message: localizedCopy.startCallWithMCallingRightNowCall(`${entry?.name || "+" + goal}`, `${id}`, `${sid ? "" : localizedCopy.missingCallId}`), callId: id };
+      return { status: "started", message: localizedCopy.startCallWithMCallingRightNowCall(`${entry?.name || "+" + goal}`, `${id}`, ""), callId: id,providerReference:sid,destination:"+"+goal };
     } catch (err) {
       const detail = err instanceof Error ? err.message : localizedCopy.detailStartCallTelnyxCallFailed;
-      const uncertain = err instanceof Error && ["TimeoutError", "AbortError", "TypeError"].includes(err.name);
+      const uncertain = err instanceof Error && ["TimeoutError", "AbortError", "TypeError","UnconfirmedDial"].includes(err.name);
       await updateCall(id, { ...(uncertain ? {} : { zielStatus: "failed" }),
         detail: uncertain ? localizedCopy.detailCatchProviderResponseMissingWhetherCall : detail }).catch(() => {});
       if (uncertain) return { status: "uncertain", callId: id, message: localizedCopy.startCallWithProviderResponseMissingWhetherCall(`${goal}`, `${id}`) };
@@ -404,6 +409,7 @@ async function startCallWithStatus(number: string, trigger: string, ownerCallGra
 
   const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Calls.json`, {
     method: "POST",
+    redirect: "error",
     headers: {
       Authorization: `Basic ${Buffer.from(`${access.nutzer}:${access.geheim}`).toString("base64")}`,
       "Content-Type": "application/x-www-form-urlencoded",
@@ -412,6 +418,8 @@ async function startCallWithStatus(number: string, trigger: string, ownerCallGra
     signal: AbortSignal.timeout(15000),
   });
 
+  const ambiguous:CallStartResult={status:"uncertain",message:"Anruf nicht bestätigt. Bitte vor einem neuen Versuch den Anbieterstatus prüfen."};
+  if (res.status===408 || res.status>=500) return ambiguous;
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     await log({
@@ -424,8 +432,12 @@ async function startCallWithStatus(number: string, trigger: string, ownerCallGra
     return { status: "blocked", message: localizedCopy.startCallWithCallDidNotGoOut(`${res.status}`, `${text.slice(0, 200)}`) };
   }
 
+  const reply=await res.json().catch(()=>null) as {sid?:unknown;to?:unknown;error_code?:unknown;status?:unknown}|null;
+  if(typeof reply?.sid!=="string" || !/^[\w-]{1,160}$/.test(reply.sid) ||
+    (reply.to!==undefined && reply.to!=="+"+goal) || reply.error_code || ["failed","canceled"].includes(String(reply.status)))
+    return ambiguous;
   await log({ richtung: "ausgehend", nummer: goal, ergebnis: "gewaehlt", anlass: trigger });
-  return { status: "started", message: `Ich rufe ${entry?.name || "+" + goal} gerade an.` };
+  return { status: "started", message: `Ich rufe ${entry?.name || "+" + goal} gerade an.`,providerReference:reply.sid,destination:"+"+goal };
 }
 
 /** The last calls for the dashboard. */

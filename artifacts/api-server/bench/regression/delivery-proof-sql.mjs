@@ -14,7 +14,7 @@ if (!process.argv[2]) {
       "CREATE FUNCTION fail_close() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture lost close'; END $$",
     );
     await db.query(
-      "CREATE TRIGGER lose BEFORE UPDATE ON lukas_aktionen FOR EACH ROW EXECUTE FUNCTION fail_close()",
+      "CREATE TRIGGER lose BEFORE UPDATE ON lukas_aktionen FOR EACH ROW WHEN (NEW.status <> 'reserviert') EXECUTE FUNCTION fail_close()",
     );
     run("send");
     await db.query("DROP TRIGGER lose ON lukas_aktionen");
@@ -57,12 +57,15 @@ if (!process.argv[2]) {
   const { markiereVerwaisteAktionen: recover } = await import("../../src/lib/action-ledger.ts");
   try {
     if (process.argv[2] === "send") {
+      const { createReceiptBook } = await import("@workspace/lukas-core/agent/effect-receipt");
+      const receiptBook = createReceiptBook({ task: "matching", actor: "owner" });
       for (const subject of ["first", "second"]) {
         const input = { subject, to: "recipient@example.invalid", body: "Draft" };
         await dispatch("email_send", input, { conversationId: 1 });
         await pool.query("UPDATE lukas_approvals SET status='allowed',decided_at=now() WHERE status='pending'");
-        const raw = await dispatch("email_send", input, { conversationId: 1 });
+        const raw = await dispatch("email_send", input, { conversationId: 1, receiptBook });
         assert.equal(JSON.parse(raw).status, "uncertain");
+        assert.equal(receiptBook.current().length, 0, "No turn receipt on interrupted ledger close");
       }
     } else await recover();
   } finally {

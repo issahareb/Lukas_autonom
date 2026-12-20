@@ -22,6 +22,7 @@ async function telnyxEnquiry<T>(pathValue: string, body?: unknown, method?: "PAT
   const key = process.env.TELNYX_API_KEY?.trim();
   if (!key) throw new Error(localizedCopy.telnyxEnquiryTelnyxApiKeyMissing);
   const res = await fetch(`${API}${pathValue}`, {
+    redirect: "error",
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -37,7 +38,9 @@ async function telnyxEnquiry<T>(pathValue: string, body?: unknown, method?: "PAT
     const hint = code === "10010"
       ? localizedCopy.hintTelnyxEnquiryTelnyxRefusesPermissionActionCheck
       : "";
-    throw new Error(localizedCopy.telnyxEnquiryTelnyxCode(`${res.status}`, `${telnyxOperation(pathValue)}`, `${code}`, `${hint}`));
+    const error=new Error(localizedCopy.telnyxEnquiryTelnyxCode(`${res.status}`, `${telnyxOperation(pathValue)}`, `${code}`, `${hint}`));
+    if(pathValue.startsWith("/texml/calls/") && (res.status===408 || res.status>=500)) error.name="UnconfirmedDial";
+    throw error;
   }
   return data as T;
 }
@@ -169,10 +172,13 @@ async function telnyxChoose(number: string, trigger: string, id?: string, record
       await telnyxEnquiry(path, { status_callback: callback, status_callback_method: "post" }, "PATCH");
     }
   }
-  const result = await telnyxEnquiry<{ call_sid?: string; sid?: string }>(`/texml/calls/${encodeURIComponent(process.env.TELNYX_APP_ID!)}`, {
+  const result = await telnyxEnquiry<{ call_sid?: string; sid?: string; to?: string; To?: string }>(`/texml/calls/${encodeURIComponent(process.env.TELNYX_APP_ID!)}`, {
     From: stand.nummer, To: number, Texml: telnyxXml(number, "ausgehend", trigger, id, recordingValue, monitor),
   });
-  return result.call_sid ?? result.sid ?? null;
+  const reference=result?.call_sid ?? result?.sid;
+  if(typeof reference!=="string" || !/^[\w:.-]{1,160}$/.test(reference) ||
+      [result?.to,result?.To].some(to=>to!==undefined && to!==number)) return null;
+  return reference;
 }
 
 /** Provider-only ingestion capability, independent of SIP context and dashboard credentials. */

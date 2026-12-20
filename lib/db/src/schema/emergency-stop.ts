@@ -31,6 +31,8 @@ export const aktionenTable = pgTable(
     ergebnis: text("ergebnis").notNull().default(""),
     unterhaltung: integer("unterhaltung"),
     prozess: text("prozess").notNull().default(""),
+    /** A null value is an older action whose handoff is unknown. */
+    dispatchPhase: text("dispatch_phase"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },

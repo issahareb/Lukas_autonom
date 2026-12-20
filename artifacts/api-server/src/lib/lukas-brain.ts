@@ -7,6 +7,7 @@ import { runTeamBatch as runToolBatch } from "./team-batch";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
 import { checkFinalAnswer, type ToolOutcome } from "./action-receipts";
+import { createReceiptBook } from "@workspace/lukas-core/agent/effect-receipt";
 import { istMisserfolg as isFailure } from "./tool-result";
 import { markiereAuftrag as markJob, mitVerbrauchsAuftrag as withUsageJob, auftragsStatus as jobStatus } from "./usage-job";
 import { zugangsFehler as accessError, werkzeugeNachFehler as toolsAfterError, gesperrteWerkzeugNamen as blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "./tool-selection";
@@ -145,6 +146,8 @@ export async function runLukasTurn(opts: {
 
   let draft = "";
   const receipts: ToolOutcome[] = [];
+  const receiptBook=createReceiptBook({task:"turn:"+conversationId+":"+turnStartedAt,
+    actor:opts.scopedExecutor?"scoped":opts.telefonOwnerContactId?"contact:"+opts.telefonOwnerContactId:"owner"});
   const usedTools: string[] = [];
   const blockedTools = new Set<string>();
   const discoveredNames = new Set<string>();
@@ -213,7 +216,7 @@ export async function runLukasTurn(opts: {
       const stopped = stoppedAnswer(result);
       if (stopped) {
         workProgressStatus("interrupted");
-        return checkFinalAnswer(stopped, receipts);
+        return checkFinalAnswer(stopped, receipts,"",receiptBook);
       }
       // Text attached to a tool call is progress. It remains in the history
       // for synthesis, but can never stand in for the final model turn.
@@ -235,13 +238,15 @@ export async function runLukasTurn(opts: {
         return { role: "tool" as const, tool_call_id: tc.id, content: checked.error };
       }
       const input = checked.input;
-      await startWorkStep(tc);
+      const workStep = await startWorkStep(tc);
       const started = Date.now();
       try {
         opts.signal?.throwIfAborted();
         const toolResult = opts.scopedExecutor
           ? await opts.scopedExecutor(tc.name, input)
           : await executeLukasTool(tc.name, input, {
+          workStep,
+          receiptBook,
           rawUserMessage: opts.userText,
           turnStartedAt,
           progressKey: opts.progressKey,
@@ -420,7 +425,7 @@ export async function runLukasTurn(opts: {
       const stopped = stoppedAnswer(last);
       if (stopped) {
         workProgressStatus("interrupted");
-        return checkFinalAnswer(stopped, receipts);
+        return checkFinalAnswer(stopped, receipts,"",receiptBook);
       }
       if (!last.toolCalls.length) draft = withoutPseudoCalls(last.content || "");
     } catch (err) {
@@ -490,9 +495,9 @@ export async function runLukasTurn(opts: {
   }
 
   opts.signal?.throwIfAborted();
-  if (imageMissing) return IMAGE_HINT + "\n\n" + checkFinalAnswer(draft, receipts);
+  if (imageMissing) return IMAGE_HINT + "\n\n" + checkFinalAnswer(draft, receipts,"",receiptBook);
   if (fixedRoute) return draft;
   const rendered = await renderLukasVoice({ systemPrompt, conversation: convo, draft, signal: opts.signal });
-  return checkFinalAnswer(rendered, receipts, draft);
+  return checkFinalAnswer(rendered, receipts, draft,receiptBook);
   }));
 }

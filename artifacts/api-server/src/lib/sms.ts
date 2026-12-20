@@ -6,6 +6,7 @@ import { db } from "@workspace/db";
 import { smsNachrichten as smsMessages, telefonNummern as phoneNumbers } from "@workspace/db";
 import { and, desc, eq, gte } from "drizzle-orm";
 import { logger } from "./logger";
+import { mitAktionsbuch as withActionLedger } from "./action-ledger";
 
 /*
  * SMS via ClickSend. Why not via Twilio, when the phone is hanging there: Operator has chosen
@@ -34,6 +35,7 @@ type SmsResult = {
   segmente: number;
   preis?: string;
   fehler?: string;
+  reference?: string;
   /** Wasn’t sent again because the same message was just coming out. */
   wiederholung?: boolean;
 };
@@ -82,9 +84,11 @@ function segments(text: string): number {
 }
 
 async function sendSms(opts: {
+  workStep?: import("./work-progress").StepBinding;
   an: string;
   text: string;
   quelle?: "dashboard" | "lukas";
+  conversationId?: number;
 }): Promise<SmsResult> {
   const text = String(opts.text ?? "").trim();
   const sourceValue = opts.quelle ?? "dashboard";
@@ -100,11 +104,36 @@ async function sendSms(opts: {
   const number = normalizeNumber(opts.an);
   if (!number) {
     throw new Error(
-      localizedCopy.sendSmsNotInternationalNumber(`${opts.an}`) +
-        localizedCopy.sendSmsAreNotAdvisedTextMessage,
+      localizedCopy.sendSmsNotInternationalNumber(`${opts.an}`) + localizedCopy.sendSmsAreNotAdvisedTextMessage,
     );
   }
 
+  // Both entry points use the same normalized hold. An unconfirmed SMS
+  // cannot be retried by changing the source or waiting out the UX window.
+  const raw = await withActionLedger("send_sms", { an: number, text }, opts.conversationId, async () => {
+    const result = await sendOnce(number, text, sourceValue);
+    return JSON.stringify({
+      status:
+        result.status === "uncertain" ? "uncertain" : result.ok && !result.wiederholung ? "accepted" : "blocked",
+      result,
+    });
+  }, undefined, undefined, opts.workStep);
+  try {
+    const envelope = JSON.parse(raw);
+    if (envelope.result && typeof envelope.result.ok === "boolean") return envelope.result;
+  } catch {
+    // Busy or held ledger entries return a human-readable status.
+  }
+  return {
+    ok: false,
+    nummer: number,
+    status: "uncertain",
+    segmente: 0,
+    fehler: "Check the action ledger before retrying.",
+  };
+}
+
+async function sendOnce(number: string, text: string, sourceValue: "dashboard" | "lukas"): Promise<SmsResult> {
   /*
    * The same message is not sent twice. The process that this is against: the text goes out, then
    * the connection breaks off, the call looks like it has failed, the agent tries again. The
@@ -121,12 +150,7 @@ async function sendSms(opts: {
   const [alreadyOut] = await db
     .select()
     .from(smsMessages)
-    .where(
-      and(
-        eq(smsMessages.fingerabdruck, fingerprint),
-        gte(smsMessages.createdAt, windowStart),
-      ),
-    )
+    .where(and(eq(smsMessages.fingerabdruck, fingerprint), gte(smsMessages.createdAt, windowStart)))
     .limit(1);
 
   if (alreadyOut) {
@@ -135,7 +159,7 @@ async function sendSms(opts: {
       "The same text message recently came out — not resent",
     );
     return {
-      ok: true,
+      ok: alreadyOut.status === "SUCCESS" && Boolean(alreadyOut.anbieterId),
       nummer: number,
       status: alreadyOut.status,
       segmente: 0,
@@ -145,13 +169,12 @@ async function sendSms(opts: {
   }
 
   // Anyone who is rejected on the phone will not receive a text message.
-  const [entry] = await db
-    .select()
-    .from(phoneNumbers)
-    .where(eq(phoneNumbers.nummer, number))
-    .limit(1);
-  if (entry?.stufe === "gesperrt") {
-    throw new Error(localizedCopy.sendSmsPhoneListLockedNothingGoes(`${number}`));
+  // Current contacts are stored as digits. Retain the older '+' spelling.
+  for (const key of [number.slice(1), number]) {
+    const [entry] = await db.select().from(phoneNumbers).where(eq(phoneNumbers.nummer, key)).limit(1);
+    if (entry?.stufe === "gesperrt") {
+      throw new Error(localizedCopy.sendSmsPhoneListLockedNothingGoes(`${number}`));
+    }
   }
 
   if (!accessExisting()) {
@@ -168,12 +191,20 @@ async function sendSms(opts: {
   const [line] = await db
     .insert(smsMessages)
     // Reserve the fingerprint before sending so concurrent attempts can see the pending row.
-    .values({ richtung: "raus", nummer: number, text, quelle: sourceValue, status: "offen", fingerabdruck: fingerprint })
+    .values({
+      richtung: "raus",
+      nummer: number,
+      text,
+      quelle: sourceValue,
+      status: "offen",
+      fingerabdruck: fingerprint,
+    })
     .returning();
 
   try {
     const answer = await fetch(`${BASIS}/sms/send`, {
       method: "POST",
+      redirect: "error",
       headers: {
         Authorization: `Basic ${auth}`,
         "Content-Type": "application/json",
@@ -200,41 +231,61 @@ async function sendSms(opts: {
       /* The response body below provides the diagnostic. */
     }
 
-    const notice = dataValue?.data?.messages?.[0];
-    const status = String(notice?.status ?? dataValue?.response_code ?? `HTTP ${answer.status}`);
-    const ok = answer.ok && /success/i.test(status);
+    const notices = dataValue?.data?.messages;
+    const notice = Array.isArray(notices) && notices.length === 1 ? notices[0] : null;
+    const reference = notice?.message_id;
+    const accepted =
+      answer.ok &&
+      notice?.status === "SUCCESS" &&
+      (dataValue?.response_code === undefined || dataValue.response_code === "SUCCESS") &&
+      typeof reference === "string" &&
+      /^[\w:.-]{1,160}$/.test(reference) &&
+      (notice?.to === undefined || String(notice.to).replace(/^\+/, "") === number.slice(1));
+    const code = notice?.status ?? dataValue?.response_code;
+    const rejected = answer.status >= 400 && answer.status < 500 && answer.status !== 408 && !reference;
+    const status = accepted
+      ? "SUCCESS"
+      : rejected && typeof code === "string" && /^[A-Z_]{1,60}$/.test(code) && code !== "SUCCESS"
+        ? code
+        : rejected
+          ? "failed"
+          : "uncertain";
+    const ok = accepted;
+    const price =
+      notice?.message_price != null && /^\d+(\.\d+)?$/.test(String(notice.message_price))
+        ? String(notice.message_price)
+        : undefined;
 
     await db
       .update(smsMessages)
       .set({
         status,
-        anbieterId: notice?.message_id ? String(notice.message_id) : null,
-        preis: notice?.message_price != null ? String(notice.message_price) : null,
-        // Consciously, only the beginning: an error response can be long, and something readable
-        // should appear in the line.
-        fehler: ok ? null : raw.slice(0, 500),
+        anbieterId: ok ? reference : null,
+        preis: price ?? null,
+        fehler: ok ? null : status,
       })
       .where(eq(smsMessages.id, line.id));
 
     // Intentionally without text and without access data in the protocol.
-    logger.info({ nummer: number, status, quelle: sourceValue, segmente: segments(text) }, "SMS sent");
+    logger.info({ status, quelle: sourceValue, segmente: segments(text) }, "SMS gateway result");
 
     return {
       ok,
       status,
       nummer: number,
       segmente: segments(text),
-      preis: notice?.message_price != null ? String(notice.message_price) : undefined,
-      fehler: ok ? undefined : (notice?.status ?? raw.slice(0, 200)),
+      preis: price,
+      reference: ok ? reference : undefined,
+      fehler: ok ? undefined : status,
     };
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
+  } catch {
     await db
       .update(smsMessages)
-      .set({ status: "fehlgeschlagen", fehler: reason.slice(0, 500) })
-      .where(eq(smsMessages.id, line.id));
-    logger.warn({ nummer: number, err }, "SMS failed");
-    throw new Error(localizedCopy.sendSmsSmsDidNotGoOut(`${number}`, `${reason}`));
+      .set({ status: "uncertain", fehler: "No confirmed SMS acknowledgement" })
+      .where(eq(smsMessages.id, line.id))
+      .catch(() => {});
+    logger.warn({ id: line.id }, "SMS acknowledgement uncertain");
+    return { ok: false, status: "uncertain", nummer: number, segmente: segments(text) };
   }
 }
 
