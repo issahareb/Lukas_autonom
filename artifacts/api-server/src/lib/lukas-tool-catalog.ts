@@ -54,7 +54,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         titel: { type: "string" },
         inhalt: { type: "string" },
         bereich: { type: "string", enum: ["firma", "angebot", "referenzen", "telefon", "sonstiges"] },
-        oeffentlich: { type: "boolean", description: localizedCopy.oeffentlichTrueStandardMayCalledCustomers },
+        oeffentlich: { type: "boolean", description: localizedCopy.publicKnowledgeRequiresSharing },
         ersetzt: { type: "integer", description: localizedCopy.ersetztOptionalIdExistingEntryThat },
       }, required: ["titel", "inhalt", "bereich"], additionalProperties: false },
     },

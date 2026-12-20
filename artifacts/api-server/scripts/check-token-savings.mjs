@@ -32,6 +32,8 @@ await build({
   entryPoints: [entry], bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "silent",
   packages: "external",
   plugins: [{ name: "a", setup(b) {
+    b.onResolve({ filter: /^@workspace\/lukas-core\/(usage\/goal-budget|agent\/(strict-json|knowledge-privacy))$/ },
+      ({path}) => ({path:join(process.cwd(), "../../lib/lukas-core/src",path.slice("@workspace/lukas-core/".length)+".ts")}));
     b.onResolve({ filter: /^@workspace\/lukas-core\/agent\/review-verdict$/ },
       () => ({ path: join(process.cwd(), "../../lib/lukas-core/src/agent/review-verdict.ts") }));
     b.onResolve({ filter: /^@workspace\/lukas-core\/usage\/spend-policy$/ },

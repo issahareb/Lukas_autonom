@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libAutonomyReviewMessages as localizedCopy } from "../locales/de";
 import { pool } from "@workspace/db";
+import { withinPlan, type PlannedGoal } from "@workspace/lukas-core/usage/goal-budget";
+import { parseStrictJson } from "@workspace/lukas-core/agent/strict-json";
+import { cleanKnowledge } from "@workspace/lukas-core/agent/knowledge-privacy";
+import { inspectGoal } from "./goal-approval";
 import { hasBackgroundBudget, inSpendScope } from "@workspace/lukas-core/usage/spend-policy";
 import {
   reviewSchema,
@@ -28,6 +32,7 @@ CREATE TABLE IF NOT EXISTS lukas_review_queue(
  episode integer PRIMARY KEY REFERENCES lukas_episodes ON DELETE CASCADE,
  task text NOT NULL,draft text NOT NULL,authors text[] NOT NULL,evidence text NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now(),claimed_at timestamptz);
+ALTER TABLE lukas_review_queue ADD COLUMN IF NOT EXISTS parent_plan jsonb;
 CREATE TABLE IF NOT EXISTS lukas_wake(
  id boolean PRIMARY KEY DEFAULT true CHECK(id), changed_at timestamptz NOT NULL,
  next_at timestamptz NOT NULL DEFAULT now(),pending boolean NOT NULL);
@@ -62,6 +67,7 @@ export async function submitReview(
   draft: string,
   authors: string[],
   evidence: string,
+  plan?:PlannedGoal,
 ) {
   if (
     !authors.length ||
@@ -73,8 +79,8 @@ export async function submitReview(
   // Persist the draft and close the open episode in one statement. Never replay tools.
   const r = await q(
     `WITH closed AS (UPDATE lukas_episodes SET ended_at=now(),summary='Prüfung ausstehend' WHERE id=$1 AND ended_at IS NULL AND kind='autonomer_lauf' RETURNING id)
- INSERT INTO lukas_review_queue(episode,task,draft,authors,evidence) SELECT id,$2,$3,$4,$5 FROM closed RETURNING episode`,
-    [episode, task, draft, authors, evidence],
+ INSERT INTO lukas_review_queue(episode,task,draft,authors,evidence,parent_plan) SELECT id,$2,$3,$4,$5,$6::jsonb FROM closed RETURNING episode`,
+    [episode, task, draft, authors, evidence,plan?JSON.stringify({contractId:plan.contractId,goalId:plan.goalId,account:plan.account,revision:plan.revision}):null],
   );
   if (!r.rowCount) throw Error("Episode already finalized");
 }
@@ -109,6 +115,17 @@ function preliminaryTest(evidence: string): { pass: false; reason: "unsupported"
       : localizedCopy.hinweisPreliminaryTestDeterministicallyRejectedNotSingleStep,
   };
 }
+// A broken trail is neither evidence of failure nor input to a remote
+// reviewer. Quarantine it before interacting with a model or its budget.
+function validateReview(evidence:string, task:string, draft:string) {
+  if(typeof evidence!=="string"||evidence.length>6000||cleanKnowledge(task)!==task||cleanKnowledge(draft)!==draft)
+    throw Error("Review is outside the permitted data boundary.");
+  const steps=parseStrictJson(evidence);
+  if(!Array.isArray(steps)||steps.length>60||steps.some(step=>!step||typeof step!=="object"||
+    Object.keys(step).length!==2||typeof step.tool!=="string"||!/^[a-zA-Z0-9_-]{1,128}$/.test(step.tool)||typeof step.ok!=="boolean"))
+    throw Error("Unverifiable review evidence.");
+}
+
 export async function processReview() {
   if (!supervised() || (backgroundPaused() && !goalEventsOnly())) return;
   // Never issue a second paid request after losing a worker mid-call.
@@ -131,6 +148,18 @@ export async function processReview() {
   if (!job) return;
   try {
     const kind = category(job.task);
+    validateReview(job.evidence,job.task,job.draft);
+    const plan:PlannedGoal|undefined=job.parent_plan??undefined;
+    const planned=process.env.LUKAS_GOAL_PLANNER;
+    if((planned && planned!=="off" && planned!=="reviewed") || Boolean(plan)!==(planned==="reviewed"))
+      throw Error("Review scope changed.");
+    const confirm=async(transaction?: Parameters<typeof inspectGoal>[1])=>{
+      if(!supervised() || (backgroundPaused() && !goalEventsOnly()) ||
+        (plan && (!plan.revision || plan.account!==process.env.LUKAS_SPEND_ACCOUNT ||
+         (await inspectGoal(plan,transaction))?.revision!==plan.revision)))
+        throw Error("Review no longer authorized.");
+    };
+    await confirm();
     const options = (process.env.LUKAS_REVIEW_MODELS || "")
       .split(",")
       .map((x) => x.trim())
@@ -146,10 +175,18 @@ export async function processReview() {
       return;
     }
     const reviewer = preliminary ? "deterministisch" : await pickReviewer(q, scope, kind, options, job.authors);
-    const verdict = preliminary ?? await inSpendScope("autonomie", () => checkDraft({ ...job, reviewer }));
+    // A queued review can outlive its original execution context. Rebind
+    // the same parent, including its spend limits, before taking a hold.
+    const verdict = preliminary ?? await withinPlan(plan,async()=>{
+      await confirm();
+      return inSpendScope("autonomie", () => checkDraft({ ...job, reviewer }));
+    });
     const client = await pool.connect();
     try {
-      await client.query("BEGIN");
+      await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+      // The parent and queue are observed in the same commit snapshot.
+      // No reviewer transaction is held open during inference.
+      await confirm(client);
       if (
         !(
           await client.query(

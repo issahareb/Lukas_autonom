@@ -128,11 +128,12 @@ try {
   assert.equal((await calls("POST", "/lukas/firmenwissen/import/vorschau", { art: "url", url: "ftp://x" })).status, 400);
   assert.equal((await calls("POST", "/lukas/firmenwissen/import/vorschau", { art: "url" })).status, 400);
   assert.equal((await calls("POST", "/lukas/firmenwissen/import/vorschau", { art: "text", text: "   " })).status, 400);
-  r = await calls("POST", "/lukas/firmenwissen/import", { eintraege: [{ titel: "Referenz", inhalt: "Shop für Bäckerei", bereich: "referenzen" }, { titel: "", inhalt: "kaputt" }], quelle: "datei", quelleDetail: "refs.md" });
+  r = await calls("POST", "/lukas/firmenwissen/import", { eintraege: [{ titel: "Referenz", inhalt: "Shop für Bäckerei", bereich: "referenzen", oeffentlich:true }, { titel: "", inhalt: "kaputt" }], quelle: "datei", quelleDetail: "refs.md" });
   assert.equal(r.json.gespeichert, 1); assert.equal(r.json.fehler.length, 1);
   assert.equal((await calls("POST", "/lukas/firmenwissen/import", { eintraege: [] })).status, 400);
   r = await calls("GET", "/lukas/firmenwissen");
   assert.equal(r.json.eintraege.length, 2);
+  assert.equal(r.json.eintraege.find(e=>e.titel==="Referenz").oeffentlich,false,"A model proposal cannot confer public visibility");
 
   // 5 Memories from another AI.
   globalThis.__modell = () => '{"erinnerungen":[{"inhalt":"Mag kurze Antworten","kategorie":"vorlieben","wichtigkeit":7}]}';

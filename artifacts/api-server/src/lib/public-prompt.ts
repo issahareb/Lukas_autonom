@@ -3,11 +3,12 @@
 import { libPublicPromptMessages as localizedCopy } from "../locales/de";
 import { db } from "@workspace/db";
 import { memoriesTable } from "@workspace/db";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
+import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { lukasSoul } from "./lukas-soul";
 import { getLukasStatus } from "./lukas-status";
 import { mitBetreiber as withOperator, profilJetzt as profileNow } from "./operator";
-import { oeffentlichesWissen as publicKnowledge } from "./profile-status";
+import { customerKnowledge } from "./customer-knowledge";
 import { urheberHinweis as authorHint } from "../../../../lib/lukas-core/src/author";
 
 /*
@@ -25,12 +26,12 @@ export async function buildPublicSystemPrompt(channel: "web" | "whatsapp" | "tel
   }
   // Visitors get ONLY curated facts: memories with category "public".
   const [publicMemories, status] = await Promise.all([
-    db.select().from(memoriesTable)
-      .where(eq(memoriesTable.category, "public"))
-      .orderBy(desc(memoriesTable.importance)).limit(30),
+    privateKnowledgeAllowed() ? db.select().from(memoriesTable)
+      .where(and(eq(memoriesTable.category, "public"),isNull(memoriesTable.gueltigBis),isNull(memoriesTable.ersetztDurch)))
+      .orderBy(desc(memoriesTable.importance)).limit(30) : [],
     getLukasStatus().catch(() => null),
   ]);
-  const facts = publicMemories.map((m) => `- ${m.content}`).join("\n");
+  const facts = publicMemories.map((m) => `- ${cleanKnowledge(m.content)}`).join("\n");
   const moodLine = status
     ? localizedCopy.moodLineBuildCurrentVoiceEnergyLetShine(`${status.mood}`, `${status.energy}`)
     : "";
@@ -40,7 +41,7 @@ export async function buildPublicSystemPrompt(channel: "web" | "whatsapp" | "tel
     channel === "whatsapp"
       ? localizedCopy.ortBuildPublicAreWritingWhatsAppSomeone
       : localizedCopy.ortBuildPublicAreEmbeddedWebsiteBetreiber(`${web ? ` (${web})` : ""}`);
-  const companyKnowledge = publicKnowledge(channel);
+  const companyKnowledge = await customerKnowledge(channel);
 
   const channelRules =
     channel === "whatsapp"

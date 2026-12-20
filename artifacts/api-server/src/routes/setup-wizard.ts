@@ -241,7 +241,9 @@ router.post("/lukas/firmenwissen/import", gross, async (req, res) => {
   const errorList: string[] = [];
   for (const e of list) {
     try {
-      await createKnowledgeAn({ ...e, quelle: b.quelle ?? e.quelle ?? "import", quelleDetail: b.quelleDetail ?? e.quelleDetail ?? null });
+      // Import previews can contain model-generated fields. Visibility is
+      // chosen separately by the operator on the company knowledge page.
+      await createKnowledgeAn({ ...e, oeffentlich:false, quelle: b.quelle ?? e.quelle ?? "import", quelleDetail: b.quelleDetail ?? e.quelleDetail ?? null });
       saved++;
     } catch (err) {
       errorList.push(`${String(e?.titel ?? "?").slice(0, 60)}: ${err instanceof Error ? err.message : "Fehler"}`);

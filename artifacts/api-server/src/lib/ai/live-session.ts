@@ -890,7 +890,7 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
             });
         } catch { logger.error({ phase: "enquiry_prepare_failed" }, "Phone request memory not available"); }
       }
-      const acceptSession = sessionConfig(config, false, [...phoneStartInput(options.initialCommentary), ...(phoneMemory?.input ?? [])], ownerSession ? "\n\n" + OWNER_PHONE_INSTRUCTIONS : businessReception ? "\n\n" + phoneBusinessPrompt() + "\n" + phoneCallbackContext(options.telefonPeer?.nummer ?? "") + (!phoneEnquiry ? requestMemoryMissing() : "") : "");
+      const acceptSession = sessionConfig(config, false, [...phoneStartInput(options.initialCommentary), ...(phoneMemory?.input ?? [])], ownerSession ? "\n\n" + OWNER_PHONE_INSTRUCTIONS : businessReception ? "\n\n" + await phoneBusinessPrompt() + "\n" + phoneCallbackContext(options.telefonPeer?.nummer ?? "") + (!phoneEnquiry ? requestMemoryMissing() : "") : "");
       await reserveDirectAttempt("openai-live", config.model, 1, "speech");
       await apiRequest(connection, "/live/sessions/" + encodeURIComponent(options.sessionId) + "/accept", {
         // Startup context is available before the first generated phoneme.

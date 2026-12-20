@@ -145,6 +145,7 @@ jobs:
           node --import tsx artifacts/api-server/bench/regression/child-results.mjs
           node artifacts/api-server/bench/regression/child-channel.mjs
           node --import tsx artifacts/api-server/bench/regression/best-answer.mjs
+          node --import tsx artifacts/api-server/bench/regression/opinion-trial.mjs
           node --input-type=module -e 'await import("@workspace/lukas-core/agent/review-verdict")'
           node --import tsx artifacts/api-server/bench/regression/verdicts.mjs
           node --import tsx artifacts/api-server/bench/regression/read-only-correction.mjs
@@ -154,6 +155,11 @@ jobs:
           node artifacts/api-server/bench/regression/memory-contexts.mjs
           node artifacts/api-server/bench/regression/skill-revisions.mjs
           node artifacts/api-server/bench/regression/archive-boundaries.mjs
+          node artifacts/api-server/bench/regression/reviewed-goals.mjs
+          node artifacts/api-server/bench/regression/goal-leases.mjs
+          node artifacts/api-server/bench/regression/review-scope.mjs
+          node artifacts/api-server/bench/regression/private-knowledge.mjs
+          node artifacts/api-server/bench/regression/nested-limits.mjs
           node artifacts/api-server/scripts/check-goal-planner.mjs
           node artifacts/api-server/scripts/check-memory-robustness.mjs
           node artifacts/api-server/scripts/check-memory-robustness.mjs --context

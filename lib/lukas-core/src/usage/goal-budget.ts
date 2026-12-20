@@ -7,6 +7,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 export type PlannedGoal = {
   contractId: string;
   goalId: number;
+  /** Approval and dependency snapshot. Existing callers may supply a charge scope only. */
+  revision?: string;
   account: string;
 };
 const active = new AsyncLocalStorage<PlannedGoal & { closed: boolean }>();

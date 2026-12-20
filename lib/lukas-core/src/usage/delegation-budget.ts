@@ -110,18 +110,21 @@ export async function debitDelegationHold(
   route: {provider: string; model: string},
   maxOutput: number,
   capture?: CaptureHold,
+  maximumMicros?: number,
 ): Promise<boolean> {
   const slot = active.getStore();
   if (!slot) return false;
   if (
     slot.closed ||
     slot.account !== process.env.LUKAS_SPEND_ACCOUNT ||
+    (maximumMicros !== undefined && (!Number.isSafeInteger(maximumMicros) || maximumMicros <= 0)) ||
     !Number.isSafeInteger(maxOutput) ||
     maxOutput < 1
   )
     throw Error(localizedCopy.debitDelegationHoldInvalidPartialReservation);
   const { pool } = await import("@workspace/db");
   const plan = planCharge(true);
+  const ceiling = maximumMicros === undefined ? "" : " AND r.maximum_microusd <= $" + (6 + plan.params.length) + "::bigint";
   const debit = await pool.query(
     `WITH charge AS (
        UPDATE lukas_delegation_holds h SET remaining_microusd=h.remaining_microusd-r.maximum_microusd
@@ -129,7 +132,7 @@ export async function debitDelegationHold(
        WHERE h.id=$1 AND h.account_id=$2 AND a.id=h.account_id
          AND a.active AND a.expires_at>clock_timestamp() AND r.account_id=a.id
          AND r.provider=$3 AND r.model=$4 AND r.max_output_tokens>=$5
-         AND h.remaining_microusd>=r.maximum_microusd
+         AND h.remaining_microusd>=r.maximum_microusd${ceiling}
        RETURNING h.account_id, r.maximum_microusd
      ) INSERT INTO lukas_spend_attempts(account_id,provider,model,reserved_microusd${plan.column})
        SELECT account_id,$3,$4,maximum_microusd${plan.charge} FROM charge
@@ -141,6 +144,7 @@ export async function debitDelegationHold(
       route.model,
       maxOutput,
       ...plan.params,
+      ...(maximumMicros === undefined ? [] : [maximumMicros]),
     ],
   );
   if (debit.rowCount !== 1)

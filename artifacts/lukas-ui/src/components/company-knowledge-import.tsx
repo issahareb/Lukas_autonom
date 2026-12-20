@@ -46,7 +46,7 @@ function CompanyKnowledgeImport({ startUrl = "", onFertig: onDone }: { startUrl?
     if (!proposals) return;
     setLoading(true); setError(null);
     try {
-      const entries = proposals.filter((_, i) => selected.has(i));
+      const entries = proposals.filter((_, i) => selected.has(i)).map(({titel,inhalt,bereich})=>({titel,inhalt,bereich}));
       const r = await api<{ gespeichert: number; fehler: string[] }>("/lukas/firmenwissen/import", { body: { eintraege: entries, quelle: art, quelleDetail: sourceDetail } });
       setResult(t("Saved {v1} entries.{v2}", { v1: r.gespeichert, v2: r.fehler.length ? t(" Skipped {v1}", { v1: r.fehler.join("; ") }) : "" }));
       setProposals(null); setText(""); setFile(null);
@@ -61,7 +61,7 @@ function CompanyKnowledgeImport({ startUrl = "", onFertig: onDone }: { startUrl?
     <div className="ki-ablauf">
       {proposals ? (
         <div className="ki-vorschau">
-          <p className="text-sm text-muted-foreground">{proposals.length} {t("entries found. Deselect anything to exclude. You can edit entries later under Company knowledge.")}</p>
+          <p className="text-sm text-muted-foreground">{proposals.length} {t("entries found. Deselect anything to exclude. Imported entries stay internal until you share them under Company knowledge.")}</p>
           <ul className="ki-liste">
             {proposals.map((v, i) => (
               <li key={i}>

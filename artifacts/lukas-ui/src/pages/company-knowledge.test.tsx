@@ -38,7 +38,28 @@ describe("Firmenwissen", () => {
     expect(screen.getByText("Noch kein Firmenwissen")).toBeInTheDocument();
   });
 
-  it("Creates a new entry as text", async () => {
+  it("never silently loses a requested retraction", async () => {
+    serverMock((r) => r.methode === "GET" ? {body:{eintraege:entries}} : {status:503,body:{error:"Update unavailable"}});
+    render(<CompanyKnowledge />);
+    await screen.findByText("Website-Paket Start");
+    await userEvent.click(screen.getByRole("button",{name:"Intern machen"}));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Intern machen"})).toBeEnabled();
+  });
+
+  it("publishes only with an explicit choice", async () => {
+    const calls = withServer([]);
+    render(<CompanyKnowledge />);
+    await screen.findByText("Noch kein Firmenwissen");
+    await userEvent.click(screen.getByRole("button", { name: /Neuer Eintrag/ }));
+    await userEvent.type(screen.getByPlaceholderText(/Titel/), "Contact");
+    await userEvent.type(screen.getByPlaceholderText(/Inhalt/), "Weekdays");
+    await userEvent.click(screen.getByRole("checkbox", { name: /Öffentlich/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Speichern/ }));
+    await waitFor(()=>expect(calls.find(r=>r.methode==="POST")?.body).toMatchObject({oeffentlich:true}));
+  });
+
+  it("Creates a new internal entry as text", async () => {
     const calls = withServer([]);
     render(<CompanyKnowledge />);
     await screen.findByText("Noch kein Firmenwissen");
@@ -48,7 +69,7 @@ describe("Firmenwissen", () => {
     await userEvent.type(screen.getByPlaceholderText(/Titel/), "Öffnungszeiten");
     await userEvent.type(screen.getByPlaceholderText(/Inhalt/), "Mo–Fr 9–17 Uhr");
     await userEvent.selectOptions(screen.getByLabelText("Bereich"), "telefon");
-    await userEvent.click(screen.getByRole("checkbox", { name: /Öffentlich/ }));
+    expect(screen.getByRole("checkbox", { name: /Öffentlich/ })).not.toBeChecked();
     await userEvent.click(save);
     await waitFor(() => expect(calls.some((r) => r.methode === "POST")).toBe(true));
     expect(calls.find((r) => r.methode === "POST")).toMatchObject({

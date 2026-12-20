@@ -47,6 +47,8 @@ export function workProgressContext() { return ''; }
 export function workProgressTask(task) { return task; }
 export function workProgressStatus() {}
 export async function planWorkBatch() {}
+export async function probeWorkLease() { throw Error("Unexpected lease in vision check"); }
+export async function refreshKnowledgeRead() { throw Error("Unexpected refresh in vision check"); }
 export async function startWorkStep() {}
 export async function finishWorkStep() {}
 export async function mitVerbrauchsAuftrag(_quelle, _conversationId, fn) { return fn(); }

@@ -10,10 +10,12 @@ import { isToolFreeTask } from "./tool-selection";
 import { isParallelRead } from "./tool-batch";
 
 type Link = Readonly<{ id: number; tool: string; fingerprint: string; conversation: number | null }>;
-type Step = { id: string; werkzeug: string; eingabe: string; status: string; ergebnis?: string; link?: Link; interrupted?: boolean };
+import type { PlanStep } from "@workspace/lukas-core/agent/step-graph";
+type LeaseStamp = {leaseId:string;revision:string;refreshes?:number};
+type Step = { coordination?: PlanStep & Partial<LeaseStamp>; id: string; werkzeug: string; eingabe: string; status: string; ergebnis?: string; link?: Link; interrupted?: boolean };
 type Journal = { auftrag: string; status: string; schritte: Step[] };
 type Previous = "uncertain" | "completed";
-type Work = { journal: Journal; save: () => Promise<void>; recovered: string; held: Map<string, Previous>; turn: Map<string, Step> };
+type Work = { scope: string; probe:()=>Promise<void>; journal: Journal; save: () => Promise<void>; recovered: string; held: Map<string, Previous>; turn: Map<string, Step> };
 export type StepBinding = {
   previous(tool: string, fingerprint: string): Previous | undefined;
   link(ref: Link): Promise<void>;
@@ -44,6 +46,9 @@ function recoveryContext(journal: Journal): string {
   const selected = new Map<Step, Step>();
   let size = 0;
   for (const step of [...uncertain, ...recent.filter(step => !unknown(step))]) {
+    // Never reuse a previous lease's read in a fresh run. The new parent
+    // must read it again under its own permissions and source versions.
+    if (step.coordination?.leaseId && step.coordination.kind !== "writer") continue;
     const entry = { id: step.id, werkzeug: step.werkzeug, eingabe: step.eingabe.slice(0, 500), ergebnis: step.ergebnis?.slice(0, 1500),
       status: unknown(step) ? "uncertain" : step.status };
     const cost = JSON.stringify(entry).length;
@@ -95,6 +100,36 @@ export async function planWorkBatch(calls: Call[]): Promise<void> {
     work.turn.set(call.id, step);
     work.journal.schritte.push(step);
   }
+  await work.save();
+}
+
+export async function recordExecutionPlan(calls:readonly {id?:string}[],steps:readonly PlanStep[],stamp?:LeaseStamp) {
+  const work=current.getStore();
+  if (!work) return false;
+  for (const [i,call] of calls.entries()) {
+    const row=call.id ? work.turn.get(call.id) : undefined;
+    if(!row || row.status!=="pending" || !steps[i]) throw Error("Plan does not match pending work.");
+    row.coordination=stamp ? {...steps[i],...stamp} : steps[i];
+  }
+  await work.save();
+  return true;
+}
+
+export async function probeWorkLease(contractId:string) {
+  const work=current.getStore();
+  if(!work || work.scope!=="autonomie:"+contractId) throw Error("Missing parent work lease.");
+  await work.probe();
+}
+
+export async function refreshKnowledgeRead(id:string,leaseId:string) {
+  const work=current.getStore();
+  const step=work?.turn.get(id);
+  if(!work || !step || step.werkzeug!=="firmenwissen_lesen" || step.link || step.status!=="returned"
+    || step.coordination?.kind!=="read" || step.coordination.leaseId!==leaseId || step.coordination.refreshes)
+    throw Error("Read no longer eligible for refresh.");
+  step.coordination.refreshes=1;
+  step.status="pending";
+  delete step.ergebnis;
   await work.save();
 }
 
@@ -210,7 +245,11 @@ async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>):
       [scope, protectWorkspaceText(journal.auftrag), journal.status, snapshot, conversationId]);
     };
     await save();
-    return await current.run({ journal, recovered, save, held, turn: new Map() }, async () => {
+    const probe=async()=>{
+      if(!lockHeld || connectionError) throw Error("Parent work lease lost.");
+      await client.query("SELECT 1");
+    };
+    return await current.run({ scope, probe, journal, recovered, save, held, turn: new Map() }, async () => {
       try {
         const result = await fn();
         if (journal.status === "running") journal.status = "answered";
@@ -223,7 +262,9 @@ async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>):
       }
     });
   } finally {
-    if (lockHeld) await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", ["lukas-work:" + scope]).catch(() => {});
+    const release=lockHeld;
+    lockHeld=false;
+    if (release) await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", ["lukas-work:" + scope]).catch(() => {});
     await client.end().catch(() => {});
   }
 }

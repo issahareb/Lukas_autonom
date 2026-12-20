@@ -250,6 +250,9 @@ A `verified_mini_50` pilot covers Python only. A complete comparison needs
   identifiable chat or job. Unidentified contexts share a protective marker.
   Selected actions require extra approval for 30 minutes by default.
   Stored information has no universal record of origin.
+- **Company knowledge.** New entries and imports start internal. Choose which entries
+  customers can see. Review older entries separately. The upgrade keeps existing
+  sharing choices. Withdrawal affects new prompts and cannot recall data already sent.
 - **Spending.** Paid autonomous model work needs an active [spending account](docs/engineering/BUDGET.md).
   You can approve a free local model instead. Interactive requests can still incur charges.
   Configure [provider limits](docs/operations/README.md#before-connecting-a-provider) separately.

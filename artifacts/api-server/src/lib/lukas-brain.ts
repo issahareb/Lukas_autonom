@@ -230,7 +230,7 @@ export async function runLukasTurn(opts: {
     convo.push(assistant);
     // Only insert notes after all associated tool results.
     await planWorkBatch(result.toolCalls);
-    const toolMessages = await runToolBatch(result.toolCalls, async (tc) => {
+    const toolMessages = await runToolBatch(result.toolCalls, async (tc,lease) => {
       let message: OpenAI.Chat.Completions.ChatCompletionMessageParam;
       opts.signal?.throwIfAborted();
       usedTools.push(tc.name);
@@ -250,6 +250,7 @@ export async function runLukasTurn(opts: {
           ? await opts.scopedExecutor(tc.name, input)
           : await executeLukasTool(tc.name, input, {
           workStep,
+          lease,
           child,
           receiptBook,
           rawUserMessage: opts.userText,
@@ -258,8 +259,9 @@ export async function runLukasTurn(opts: {
           telefonOwnerContactId: opts.telefonOwnerContactId,
           ownerCallGrant: opts.ownerCallGrant,
           conversationId,
-          signal: opts.signal,
+          signal: lease?.signal??opts.signal,
         });
+        if(lease?.readOnly)await lease.check();
         // An in-flight external effect cannot be undone, but it must not lead
         // to another tool or model call after the session has ended.
         opts.signal?.throwIfAborted();
@@ -270,7 +272,7 @@ export async function runLukasTurn(opts: {
          * worked. It doesn't cost a model call, and next time it's in the prompt — but only if it's
          * gone wrong three times.
          */
-        if (!opts.scopedExecutor && staged===toolResult) void recordExperience({ werkzeug: tc.name, eingabe: input, ergebnis: toolResult, conversationId });
+        if (!lease?.readOnly && !opts.scopedExecutor && staged===toolResult) void recordExperience({ werkzeug: tc.name, eingabe: input, ergebnis: toolResult, conversationId });
         // And they feel it too — but only if the same thing has gone wrong repeatedly before.
         if (!opts.scopedExecutor) void feelTool({
           werkzeug: tc.name,
@@ -344,7 +346,24 @@ export async function runLukasTurn(opts: {
         await opts.onToolStep(toolStep(tc.name, input, resultText, !isFailure(resultText), Date.now() - started));
       }
       return message;
-    }, { signal: opts.signal });
+    }, {
+      signal: opts.signal,
+      successful: message => {
+        const text = String(message.content??"").trim();
+        if (!text || isFailure(text)) return false;
+        try {
+          const result = JSON.parse(text);
+          if (result?.ok===false || result?.error || ["pending","denied","cancelled","waiting","approval_required","blocked","uncertain","unknown","disputed","failed","error"].includes(result?.status)) return false;
+        } catch { /* Legacy callers also return plain text. */ }
+        return true;
+      },
+      skip: async (call,reason) => {
+        const content=JSON.stringify({status:"blocked",reason,executed:false});
+        await finishWorkStep(call,content,"cancelled");
+        await opts.onToolStep?.(toolStep(call.name,{},content,false,0));
+        return { role:"tool" as const, tool_call_id:call.id, content };
+      },
+    });
     for (const [index, call] of result.toolCalls.entries()) {
       if (["email_send", "send_sms", "ruf_an", "plane_rueckruf"].includes(call.name))
         receipts.push({ name: call.name, ergebnis: String(toolMessages[index]?.content ?? "") });

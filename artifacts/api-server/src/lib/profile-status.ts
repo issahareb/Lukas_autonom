@@ -54,12 +54,12 @@ const AREA_TITLE: Record<Area, string> = {
  * Shared company knowledge as a prompt section. order fixed (range, order, id) so that the text
  * remains stable. Telephone briefings only for the telephone channel.
  */
-function publicKnowledge(channel: "web" | "telefon" | "whatsapp"): string {
+function publicKnowledge(channel: "web" | "telefon" | "whatsapp", records: readonly Pick<KnowledgeEntry,"titel"|"inhalt"|"bereich"|"oeffentlich">[]=knowledge): string {
   const parts: string[] = [];
   let lengthValue = 0;
   for (const b of AREAS) {
     if (b === "telefon" && channel !== "telefon") continue;
-    const entries = knowledge.filter((w) => w.oeffentlich && w.bereich === b);
+    const entries = records.filter((w) => w.oeffentlich===true && w.bereich === b);
     if (!entries.length) continue;
     const block = `${AREA_TITLE[b]}:\n` + entries.map((w) => `## ${w.titel}\n${w.inhalt}`).join("\n\n");
     if (lengthValue + block.length > PROMPT_LIMIT) {
