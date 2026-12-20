@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { inspectTelefonSetup as inspectPhoneSetup } from "./lib/phone-diagnostics";
 import { pruefeLetzteTelefonAufnahme as checkLastPhoneRecording } from "./lib/phone-recording";
 import app from "./app";
+import { development } from "./routes/development";
 import { starteTelefonMithoeren as startPhoneMonitor } from "./lib/call-monitor";
 import { startMoltbookWorker, stopMoltbookWorker } from "./lib/moltbook-worker";
 import { startAutonomy, stopAutonomy } from "./lib/autonomy";
@@ -186,6 +187,7 @@ const server = app.listen(bind, (err) => {
    * work runs in an instance with LUKAS-ROLLE = worker.
    */
   if (backgroundHere()) {
+    void development.start().catch(() => logger.warn("Development workspace unavailable"));
     startUsageArchive();
     startCallbacks();
     startMoltbookWorker();
@@ -206,6 +208,7 @@ const server = app.listen(bind, (err) => {
    */
   const stopMonitor = startPhoneMonitor(server);
   setFarewellOne(server, () => {
+    const developmentStopped = development.stop();
     stopUsageArchive();
     stopMonitor();
     stopAutonomy();
@@ -216,6 +219,6 @@ const server = app.listen(bind, (err) => {
     stopSchedule();
     stopAlerts();
     stopDailyReport();
-    return Promise.all([stopCallbacks(), shutdownLiveSessions(), stopInstanceBus()]).then(() => {});
+    return Promise.all([developmentStopped, stopCallbacks(), shutdownLiveSessions(), stopInstanceBus()]).then(() => {});
   });
 });

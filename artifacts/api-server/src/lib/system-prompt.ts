@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libSystemPromptMessages as localizedCopy } from "../locales/de";
+import { workspaceChecks } from "./workspace-safety";
 import { db } from "@workspace/db";
 import { CACHE_TRENNER as CACHE_SEPARATOR } from "./ai/cache-marker";
 import { goalsTable, diaryTable } from "@workspace/db";
@@ -23,6 +24,15 @@ function executionContext(): string {
 }
 
 function executionContextText(): string {
+  if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") {
+    return "Only the isolated workspace is connected. Use mcp_call for its tools. " +
+      "Group a few independent reads in one turn. Keep changes and dependent checks in order. " +
+      "Prefer targeted excerpts and counts over repeated full dumps. Use lies_ergebnis for missing evidence in older results. " +
+      "Use the listed skill paths. Check the interpreter and dependencies before relying on a script. " +
+      "For research, verify each candidate against every required constraint using primary evidence. " +
+      "Keep uncertain matches separate. A failed search is not proof of absence. " +
+      "Verify deliverables in the workspace. Do not assume access to personal accounts, the host or other environments.";
+  }
   /*
    * The same standard as in code-sandbox.ts. Here it said "e2b" — a backend that is no longer
    * supported there (it throws). So without a set variable, Lukas was told he was working in an E2B
@@ -125,9 +135,9 @@ export async function buildSystemPrompt(
    */
   // The core remains stable for prompt caching, special instructions deliberately follow only AFTER
   // the separating mark.
-  const prompt = chooseLukasPrompt([userQuery ?? "", opts.routingTask ?? ""].join(" "));
+  const prompt = chooseLukasPrompt(process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" ? "" : [userQuery ?? "", opts.routingTask ?? ""].join(" "));
   logger.info({ module: prompt.module, kernZeichen: prompt.stabil.length,
     spezialZeichen: prompt.dynamisch.length }, "Lukas Promptmodule selected");
   // Operator and author are in the stable part: they rarely change.
-  return withOperator(localizedCopy.buildSystemPromptCheckFactualClaimsJobItself(`${prompt.stabil}`, `${CONTINUITY_PROMPT}`, `${executionContext()}`, `${operatorSection()}`, `${authorHint({ betreiberName: operatorFullName(), privat: true })}`, `${CACHE_SEPARATOR}`, `${prompt.dynamisch ? "AUFGABENSPEZIFISCHE REGELN:\n" + prompt.dynamisch + "\n" : ""}`, `${emotionalContext.slice(0, 1000)}`, `${status.obsession.slice(0, 300)}`, `${characterContext ? `\n${characterContext.slice(0, 1200)}` : ""}`, `${proposalContext ? `\n${proposalContext.slice(0, 1500)}` : ""}`, `${skills ? `\n${skills}\n` : ""}`, `${budget ? `\n${budget}\n` : ""}`, `${lessons ? `\n${lessons.slice(0, 2600)}\n` : ""}`, `${goalsContext}`, `${diaryContext}`, `${relevantContext}`));
+  return withOperator(localizedCopy.buildSystemPromptCheckFactualClaimsJobItself(`${prompt.stabil}`, `${CONTINUITY_PROMPT}`, `${executionContext()}`, `${operatorSection()}`, `${authorHint({ betreiberName: operatorFullName(), privat: true })}`, `${CACHE_SEPARATOR}`, `${workspaceChecks(opts.routingTask ?? userQuery ?? "")}${prompt.dynamisch ? "AUFGABENSPEZIFISCHE REGELN:\n" + prompt.dynamisch + "\n" : ""}`, `${emotionalContext.slice(0, 1000)}`, `${status.obsession.slice(0, 300)}`, `${characterContext ? `\n${characterContext.slice(0, 1200)}` : ""}`, `${proposalContext ? `\n${proposalContext.slice(0, 1500)}` : ""}`, `${skills ? `\n${skills}\n` : ""}`, `${budget ? `\n${budget}\n` : ""}`, `${lessons ? `\n${lessons.slice(0, 2600)}\n` : ""}`, `${goalsContext}`, `${diaryContext}`, `${relevantContext}`));
 }

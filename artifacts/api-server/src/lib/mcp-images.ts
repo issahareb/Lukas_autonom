@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libMcpImagesMessages as localizedCopy } from "../locales/de";
 import { bildschirmfotoErlaubt as screenshotAllowed, merkeBild as recordImage } from "./image-storage";
+import { protectWorkspaceText } from "./workspace-safety";
+import { workspaceFailureHint, WorkspaceExitError } from "./workspace-tools";
 
 // Pin the destination and tool together. A server rename or replacement
 // must never silently expand the data the model provider can receive.
@@ -98,8 +100,15 @@ export function mcpOutput(
       .trim() || localizedCopy.mcpOutputEmptyAnswer;
   // Make truncation explicit before the result enters the history, including
   // on the first read. Keep the end of diagnostics and pagination metadata.
-  const capped = limitToolText(text);
-  if (result.isError) throw Error(localizedCopy.mcpOutputErrorMcpServer + capped);
+  const safe = protectWorkspaceText(text);
+  const capped = limitToolText(safe) + (safe === text ? "" :
+    "\n[Potential credentials redacted. Do not share the material. Warn the user without quoting values and recommend rotation if genuine.]");
+  if (result.isError) {
+    const message = localizedCopy.mcpOutputErrorMcpServer + capped;
+    if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" && tool === "exec" && /^\[exit -?[1-9]\d*\]\r?\n/.test(capped))
+      throw new WorkspaceExitError(message + workspaceFailureHint(capped));
+    throw Error(message);
+  }
   return capped;
 }
 

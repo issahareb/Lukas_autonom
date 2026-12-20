@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libLukasToolsMessages as localizedCopy } from "../locales/de";
 import { currentPlan } from "@workspace/lukas-core/usage/goal-budget";
+import { calendarRequest } from "./workspace-safety";
+import { checkSchedule, scheduleTool } from "./workspace-calendar";
+import { checkWorkspaceCall, workspaceFeedback, workspaceSchema, workspaceSchemas, workspaceTools } from "./workspace-tools";
 import { webSearch } from "./web-search";
 import { waehleWerkzeuge as chooseTools, stabilerWerkzeugsatz as stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
@@ -267,12 +270,15 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
   return disclaimer + data.items.slice(0, 15).map((it) => `- ${it.path}`).join("\n");
 }
 
+// An isolated workspace has one registered MCP server. The flag is set
+// by the host for the lifetime of a dedicated worker, never from chat.
 type ToolContext = { rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
   ctx: ToolContext = {},
 ): Promise<string> {
+  if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") checkWorkspaceCall(name, input);
   // Resolve a discovered built-in to its canonical tool, then apply THAT
   // tool's unchanged policy (including raw owner message and call grants).
   if (name === "mcp_call" && input.tool !== "mcp_call" && LUKAS_TOOLS.some(t => t.type === "function" && t.function.name === input.tool)) {
@@ -323,6 +329,9 @@ async function runToolImplementation(name: string, input: Record<string, unknown
   if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input, ctx.conversationId);
 
   switch (name) {
+    case "check_schedule":
+      if (process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace") throw Error("Unavailable tool.");
+      return checkSchedule(input);
     case 'frage_betreiber': {
       const { frageBetreiber: questionOperator } = await import('./ask-operator');
       return questionOperator(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
@@ -593,13 +602,15 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       return await fixError(String(input.fehler ?? ""), typeof input.kontext === "string" ? input.kontext : undefined);
     case "mcp_find_tool":
       return await mcpFindTool(typeof input.query === "string" ? input.query : "");
-    case "mcp_call":
-      return await mcpCallByName(
+    case "mcp_call": {
+      const output = await mcpCallByName(
         String(input.tool ?? ""),
         (input.args ?? {}) as Record<string, unknown>,
         typeof input.server === "string" ? input.server : undefined,
         ctx.conversationId,
       );
+      return process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" ? workspaceFeedback(input.tool, output) : output;
+    }
     case "list_subagents":
       return await subagentOverview();
     case "create_subagent":
@@ -789,14 +800,18 @@ export async function mcpFindTool(query: string): Promise<string> {
   const hits: string[] = [];
   const words = search.split(/\s+/).filter(Boolean);
   const matches = (text: string) => !words.length || words.some(w => text.toLowerCase().includes(w));
-  for (const t of LUKAS_TOOLS) {
+  const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
+  const internal = isolated ? [] : LUKAS_TOOLS;
+  for (const t of internal) {
     if (t.type !== "function" || !matches(t.function.name + " " + t.function.description)) continue;
     hits.push(`\n■ ${t.function.name} [intern]\n${t.function.description}\nSchema: ${JSON.stringify(t.function.parameters)}`);
   }
-  let total = LUKAS_TOOLS.length;
+  let total = internal.length;
 
   for (const server of servers) {
+    if (isolated && server.slug !== "workspace") continue;
     for (const tool of server.tools) {
+      if (isolated && !workspaceTools.has(tool.name)) continue;
       total++;
       const text = `${tool.name} ${tool.description ?? ""}`.toLowerCase();
       if (!matches(text)) continue;
@@ -902,7 +917,10 @@ function sanitizeToolSchema(schema: unknown): Record<string, unknown> {
  * MCP policy tiers are refreshed independently of schema selection.
  */
 export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
-  const selectedValue = chooseTools(LUKAS_TOOLS, task);
+  const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
+  const selectedValue = isolated
+    ? LUKAS_TOOLS.filter(t => t.type === "function" && workspaceSchemas.has(t.function.name))
+    : chooseTools(LUKAS_TOOLS, task);
   // Reuse the stable tool prefix within one conversation.
   const names = stableToolSet(opts.stabilKey, selectedValue.map(t => t.type === "function" ? t.function.name : "").filter(Boolean));
   const byName = new Map(LUKAS_TOOLS.filter(t => t.type === "function").map(t => [t.function.name, t] as const));
@@ -918,6 +936,12 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
     logger.warn({ err }, "MCP catalogue not available; own tools remain usable");
     // Unknown external servers remain fail-closed in riskFor().
   }
+  // Keep the advertised schemas stable. Discovery still returns the exact
+  // workspace parameter schemas for calls through mcp_call.
+  if (isolated) return withPolicyHint([...selectedValue, ...(calendarRequest(task) ? [scheduleTool] : [])].map(t =>
+    t.type === "function" && t.function.name === "mcp_call"
+      ? { ...t, function: { ...t.function, ...workspaceSchema } } : t
+  ));
   if (!discovered) return withPolicyHint(selected);
   const wanted = new Set(discovered.slice(0, 8));
   const extra: OpenAI.Chat.Completions.ChatCompletionTool[] = [];

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libWorkProgressMessages as localizedCopy } from "../locales/de";
+import { protectWorkspaceText, workspaceLogInput } from "./workspace-safety";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isTaskContinuation } from "./ai/model-router";
 import { istMisserfolg as isFailure } from "./tool-result";
@@ -15,12 +16,14 @@ const current = new AsyncLocalStorage<Work>();
 type Call = { id: string; name: string; arguments: string };
 
 function safeText(text: string, limit: number): string {
-  return text.replace(/\bsk-(?:proj-)?[A-Za-z0-9_-]{12,}/g, "[secret]")
+  return protectWorkspaceText(text).replace(/\bsk-(?:proj-)?[A-Za-z0-9_-]{12,}/g, "[secret]")
     .replace(/(Bearer\s+)[A-Za-z0-9._~+\/-]+/gi, "$1[secret]")
     .slice(0, limit);
 }
 function safeInput(value: string): string {
   try {
+    if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace")
+      return workspaceLogInput(JSON.parse(value)).slice(0, 2000);
     return safeText(JSON.stringify(JSON.parse(value), (key, entry) =>
       /password|passwort|secret|token|api.?key|authorization|credential/i.test(key) ? "[secret]" : entry), 2000);
   } catch { return "[ungueltige JSON-Argumente]"; }
@@ -80,7 +83,7 @@ export async function planWorkBatch(calls: Call[]): Promise<void> {
     ids.add(call.id);
   }
   for (const call of calls) {
-    work.journal.schritte.push({ id: call.id, werkzeug: call.name, eingabe: safeInput(call.arguments), status: "pending" });
+    work.journal.schritte.push({ id: call.id, werkzeug: protectWorkspaceText(call.name), eingabe: safeInput(call.arguments), status: "pending" });
   }
   await work.save();
 }
@@ -151,7 +154,7 @@ async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>):
       const conversationId = /^conversation:(\d+)$/.exec(scope)?.[1] ?? null;
       await client.query("INSERT INTO lukas_arbeitsfortschritt(scope,auftrag,status,schritte,updated_at,conversation_id) VALUES($1,$2,$3,$4::jsonb,now(),$5) " +
         "ON CONFLICT(scope) DO UPDATE SET auftrag=excluded.auftrag,status=excluded.status,schritte=excluded.schritte,conversation_id=excluded.conversation_id,updated_at=now()",
-      [scope, journal.auftrag, journal.status, snapshot, conversationId]);
+      [scope, protectWorkspaceText(journal.auftrag), journal.status, snapshot, conversationId]);
     };
     await save();
     return await current.run({ journal, recovered, save }, async () => {

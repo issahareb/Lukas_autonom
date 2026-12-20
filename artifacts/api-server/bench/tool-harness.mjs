@@ -28,7 +28,16 @@ export async function toolHarness({baselineRef,live=false}={}) {
   // edits must not invalidate the historical selector or skew byte savings.
   // Keep the pinned source intact for the baseline selection/loading logic.
   const schemaSource=readLocalizedSource('src/lib/lukas-tool-catalog.ts');
-  writeFileSync(join(dir,'selection.ts'),fromRepo(baselineRef ? 'src/lib/werkzeug-auswahl.ts' : 'src/lib/tool-selection.ts'));
+  const selection=fromRepo(baselineRef ? 'src/lib/werkzeug-auswahl.ts' : 'src/lib/tool-selection.ts');
+  writeFileSync(join(dir,'selection.ts'),selection);
+  // Read pure workspace dependencies from the same revision as the selector.
+  // Pinned historical versions may not contain the isolated workspace at all.
+  const workspaceImports=[...toolsSource.matchAll(/^import .+ from ["']\.\/workspace-(?:tools|safety|calendar)["'];?/gm)]
+    .map(match=>match[0]).join('\n');
+  for(const name of ['workspace-tools','workspace-safety','workspace-calendar']) {
+    if ((selection+workspaceImports).includes('./'+name))
+      writeFileSync(join(dir,name+'.ts'),fromRepo('src/lib/'+name+'.ts'));
+  }
   writeFileSync(join(dir,'task-requirements.ts'),readLocalizedSource('src/lib/task-requirements.ts'));
   const external=join(dir,'external.mjs');
   writeFileSync(external,`
@@ -47,6 +56,7 @@ export async function toolHarness({baselineRef,live=false}={}) {
   `);
   const entry=join(dir,'entry.ts');
   writeFileSync(entry,`
+    ${workspaceImports}
     import {waehleWerkzeuge} from './selection';
     import * as auswahl from './selection';
     // Aeltere Baselines kennen den stabilen Werkzeugsatz noch nicht.

@@ -34,6 +34,7 @@ For testing a task or permission flow in isolation, use the
 | Consent and tool permissions | [Policy](artifacts/api-server/src/lib/policy.ts) | Run `node scripts/check-policy-consistency.mjs` and `node scripts/check-consent.mjs` from `artifacts/api-server` |
 | Follow-up questions | [Dialog](artifacts/lukas-ui/src/components/clarification.tsx) and [conversation scope](artifacts/api-server/src/lib/ask-operator.ts) | Run `node scripts/check-ask-operator.mjs` from `artifacts/api-server` |
 | Shared model, context and memory logic | [Shared core](lib/lukas-core/src) | `npm run test:offline-core -w @workspace/api-server` uses loopback sockets |
+| Development workspaces | [Worker, Railway adapter and guest](lib/lukas-core/src/development) | [Local browser and database tests](docs/engineering/RAILWAY-DEVELOPMENT.md#offline-verification) with simulated cloud services |
 | API contract | [OpenAPI](lib/api-spec/openapi.yaml) | `npm run codegen` and review the generated changes |
 | Enterprise accounts and data separation | [Service](services/enterprise/server.mjs) | [Disposable PostgreSQL procedure](docs/engineering/INDEPENDENT-REVIEW.md) |
 | Installer | [Shell script](install.sh) | `bash -n install.sh` and `python3 -B scripts/test_installer.py` |

@@ -7,6 +7,8 @@ servers:
   - url: /api
     description: Base API path
 tags:
+  - name: development
+    description: Operator-scoped development in disposable Railway sandboxes
   - name: health
     description: Health operations
   - name: lukas
@@ -22,6 +24,231 @@ tags:
   - name: webhooks
     description: "Provider callbacks for WhatsApp and OAuth. Excluded from the generated client."
 paths:
+  /development:
+    get:
+      operationId: listDevelopmentJobs
+      tags: [development]
+      summary: List private prototypes, quotas and next-run reservation
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: List private prototypes, quotas and next-run reservation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentOverview"
+        default:
+          description: Access, validation, current state or budget prevents the request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentError"
+    post:
+      operationId: createDevelopmentJob
+      tags: [development]
+      summary: Start a private synthetic web prototype
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DevelopmentBrief"
+      responses:
+        "202":
+          description: Start a private synthetic web prototype
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentId"
+        default:
+          description: Access, validation, current state or budget prevents the request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentError"
+  /development/{id}:
+    get:
+      operationId: getDevelopmentJob
+      tags: [development]
+      summary: Read the status and private screenshots of an owned prototype
+      security:
+        - LukasBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Read the status and private screenshots of an owned prototype
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentJob"
+        default:
+          description: Access, validation, current state or budget prevents the request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentError"
+  /development/{id}/cancel:
+    post:
+      operationId: cancelDevelopmentJob
+      tags: [development]
+      summary: Stop the active job and trigger independent cleanup
+      security:
+        - LukasBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DevelopmentCancel"
+      responses:
+        "202":
+          description: Stop the active job and trigger independent cleanup
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentId"
+        default:
+          description: Access, validation, current state or budget prevents the request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentError"
+  /development/{id}/accept:
+    post:
+      operationId: acceptDevelopmentJob
+      tags: [development]
+      summary: Accept a verified revision for download without publishing it
+      security:
+        - LukasBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DevelopmentDecision"
+      responses:
+        "200":
+          description: Accept a verified revision for download without publishing it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentId"
+        default:
+          description: Access, validation, current state or budget prevents the request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentError"
+  /development/{id}/revise:
+    post:
+      operationId: reviseDevelopmentJob
+      tags: [development]
+      summary: Replace a reviewed version with a new run under a fresh reservation
+      security:
+        - LukasBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DevelopmentRevisionRequest"
+      responses:
+        "202":
+          description: Replace a reviewed version with a new run under a fresh reservation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentId"
+        default:
+          description: Access, validation, current state or budget prevents the request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentError"
+  /development/{id}/discard:
+    post:
+      operationId: discardDevelopmentJob
+      tags: [development]
+      summary: Erase the source and previews for a reviewed revision
+      security:
+        - LukasBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DevelopmentDecision"
+      responses:
+        "200":
+          description: Erase the source and previews for a reviewed revision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentId"
+        default:
+          description: Access, validation, current state or budget prevents the request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentError"
+  /development/{id}/download:
+    post:
+      operationId: downloadDevelopmentJob
+      tags: [development]
+      summary: Download an accepted version as a private source archive
+      security:
+        - LukasBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DevelopmentDecision"
+      responses:
+        "200":
+          description: Download an accepted version as a private source archive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentArchive"
+        default:
+          description: Access, validation, current state or budget prevents the request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevelopmentError"
   /lukas/telefon/rueckrufe:
     get:
       operationId: getScheduledCallbacks
@@ -3127,6 +3354,135 @@ components:
       scheme: bearer
       description: "ELEVENLABS_LLM_TOKEN configured as the custom LLM API key"
   schemas:
+    DevelopmentInteraction:
+      type: object
+      additionalProperties: false
+      required: [button, outcome]
+      properties:
+        button: { type: string, minLength: 1, maxLength: 80 }
+        outcome: { type: string, minLength: 1, maxLength: 120 }
+    DevelopmentBrief:
+      type: object
+      additionalProperties: false
+      required: [requestId, maxMicros, model, brief, check]
+      properties:
+        requestId: { type: string, format: uuid, description: "Use the same value to retry an identical request" }
+        model: { type: string, description: "Exact model route shown with the reservation" }
+        maxMicros: { type: integer, minimum: 1, description: "Exact quoted admission reserve in micro-USD" }
+        brief: { type: string, minLength: 1, maxLength: 3000 }
+        check: { type: string, maxLength: 120, description: "Required initial text or an empty string" }
+        storage: { type: string, enum: [sqlite], description: "Use a temporary local records API and verify a fresh browser session" }
+        interaction:
+          $ref: "#/components/schemas/DevelopmentInteraction"
+    DevelopmentRevisionRequest:
+      type: object
+      additionalProperties: false
+      required: [requestId, maxMicros, model, revision, feedback]
+      properties:
+        requestId: { type: string, format: uuid }
+        model: { type: string, description: "Exact model route shown with the reservation" }
+        maxMicros: { type: integer, minimum: 1 }
+        revision: { type: string, pattern: "^[a-f0-9]{64}$" }
+        feedback: { type: string, minLength: 1, maxLength: 1000 }
+    DevelopmentDecision:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision: { type: string, pattern: "^[a-f0-9]{64}$" }
+    DevelopmentCancel:
+      type: object
+      additionalProperties: false
+      maxProperties: 0
+    DevelopmentArchive:
+      type: object
+      required: [zip]
+      properties:
+        zip: { type: string, format: byte, description: "Base64 encoded ZIP archive" }
+    DevelopmentId:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, format: uuid }
+    DevelopmentError:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+    DevelopmentOverview:
+      type: object
+      required: [enabled, jobs]
+      properties:
+        enabled: { type: boolean }
+        model: { type: string }
+        minutes: { type: integer }
+        attempts: { type: integer }
+        retention: { type: integer, description: "Retention in hours" }
+        quote:
+          type: [object, "null"]
+          required: [reservation, budget, busy]
+          properties:
+            reservation: { type: integer }
+            budget: { type: boolean }
+            busy: { type: boolean }
+        jobs:
+          type: array
+          items:
+            $ref: "#/components/schemas/DevelopmentJob"
+    DevelopmentJob:
+      type: object
+      required: [id, state, phase, stopping, attempt, createdAt, expiresAt, reservation, failures]
+      properties:
+        id: { type: string, format: uuid }
+        state: { type: string, enum: [queued, running, cleaning, blocked, failed, cancelled, review, accepted, discarded, superseded, expired] }
+        phase: { type: string }
+        stopping: { type: boolean }
+        attempt: { type: integer }
+        reservation: { type: integer }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        error: { type: [string, "null"] }
+        failures: { type: array, items: { type: string } }
+        usage:
+          description: "Measured token receipts only. Missing measurements are never interpreted as free requests."
+          type: array
+          items:
+            type: object
+            required: [input, output]
+            properties:
+              input: { type: integer, minimum: 0 }
+              output: { type: integer, minimum: 0 }
+        model: { type: string }
+        title: { type: string }
+        brief: { type: string }
+        check: { type: string }
+        storage: { type: string, enum: [sqlite], description: "Use a temporary local records API and verify a fresh browser session" }
+        interaction:
+          $ref: "#/components/schemas/DevelopmentInteraction"
+        feedback: { type: string }
+        result:
+          type: object
+          required: [title, summary, revision, image, steps, screenshots]
+          properties:
+            title: { type: string }
+            summary: { type: string }
+            revision: { type: string }
+            image: { type: string }
+            steps:
+              type: array
+              items:
+                type: object
+                required: [action, id, value]
+                properties:
+                  action: { type: string, enum: [click, fill, expect] }
+                  id: { type: string }
+                  value: { type: string }
+            screenshots:
+              type: array
+              description: "Initial mobile and desktop screenshots followed by the same views after interaction"
+              minItems: 4
+              maxItems: 4
+              items: { type: string, format: byte }
     OkAntwort:
       type: object
       required: [ok]

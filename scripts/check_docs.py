@@ -167,7 +167,13 @@ def check_figures(text, german):
     formula = sum(Decimal(rate) * sum(int(row[key]) for row in fixed)
                   for key, rate in prices.items()) / 1_000_000
     estimate = sum(Decimal(row["estimated_usd"]) for row in fixed)
-    amounts = re.findall(r"USD (\d+\.\d+)", text)
+    claw_section = text.split("### Claw-SWE-Bench", 1)[1].split("\n### ", 1)[0]
+    amounts = re.findall(r"USD (\d+\.\d+)", claw_section)
+    wild = json.loads((BENCH / "wildclaw-glm5-2026-12-20/summary.json").read_text(encoding="utf-8"))
+    wild_section = text.split("### WildClawBench", 1)[1].split("\n### ", 1)[0]
+    for key in ("run1_percent", "run2_percent"):
+        require(f"{Decimal(wild[key]):.3f}%" in wild_section, "Check WildClawBench scores")
+    require(f"USD {Decimal(wild['run2_usd']):.2f}" in wild_section, "Check WildClawBench cost")
     require(amounts == [f"{estimate:.2f}", f"{formula:.2f}"], "Check Claw costs and price basis")
 
     first = json.loads((KNOWN / "data/summary.json").read_text(encoding="utf-8"))["combined"]

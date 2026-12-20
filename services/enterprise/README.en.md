@@ -7,6 +7,16 @@ database per organization. It shares the model client and usage accounting with
 the personal agent. Keep the two installations' databases, keys and private
 knowledge separate. Start a demonstration with synthetic documents.
 
+## Private development
+
+[Development](../../docs/engineering/RAILWAY-DEVELOPMENT.md) uses a dedicated
+Railway project. It is off by default. An active owner or an explicitly
+allowlisted user can commission a prototype with synthetic data, review its
+browser evidence and download the accepted revision. Trial accounts cannot
+use it. Enterprise model policy and per-user limits still apply. The worker
+has no MCP, Company Brain, customer integrations or release actions.
+On a narrow screen, open **Studio**.
+
 ## Upgrade notes
 
 The previous limit of 11 accounts is now optional. To keep it, set

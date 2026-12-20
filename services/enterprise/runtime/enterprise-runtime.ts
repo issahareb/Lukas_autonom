@@ -14,6 +14,7 @@ import { CACHE_TRENNER as CACHE_SEPARATOR } from "@workspace/lukas-core/model/ca
 import { urheberHinweis as authorHint } from "@workspace/lukas-core/author";
 import { mitVerbrauchsAuftrag as withUsageJob, markiereAuftrag as markJob } from "@workspace/lukas-core/usage/job";
 import type OpenAI from "openai";
+export { createDevelopmentService, enterpriseDeveloper } from "@workspace/lukas-core/development/service";
 // Writing actions run through the same action book as with Lukas.
 export { mitAktionsbuch, aktionsFingerabdruck } from "@workspace/lukas-core/agent/action-ledger";
 

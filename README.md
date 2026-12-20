@@ -118,6 +118,8 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Enterprise and other options
 
+- **[Private development](docs/engineering/RAILWAY-DEVELOPMENT.md).** Test prototypes with synthetic data in optional Railway Sandboxes. Review browser evidence and download the accepted revision. Railway bills sandbox use separately.
+
 - **Work with a team.** [Enterprise](services/enterprise/README.en.md) is a
   separate evaluation service with roles, document access and one installation per
   customer. The default limits are 40 jobs per day, 10 per person and 3 concurrent
@@ -158,6 +160,14 @@ The [published comparison](https://claw-swe-bench.github.io/) averages 3 fixed
 `xhigh` runs. Neither L.U.K.A.S. run establishes a ranking. The
 [7/7 in-repository Python tasks](artifacts/api-server/bench/swe/smoke/result.md)
 are a smoke test with visible tests and solutions.
+
+### WildClawBench
+
+**WildClawBench with GLM-5.** L.U.K.A.S. averaged **46.508% across 60 tasks**
+in our second run, up from 33.045%. Provider charges were **USD 9.50** including
+graders and interrupted attempts. This self-reported result uses a replacement
+audio judge on one task and five technical restarts. Independent validation is welcome.
+[Report and methodology](docs/benchmarks/wildclaw-glm5-2026-12-20/README.md) · [All 60 scores](docs/benchmarks/wildclaw-glm5-2026-12-20/results.csv)
 
 ### Grok 4.7
 

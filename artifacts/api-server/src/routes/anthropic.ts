@@ -10,6 +10,7 @@ import { istMisserfolg as isFailure } from "../lib/tool-result";
 import { eskalierteRoute as escalatedRoute } from "../../../../lib/lukas-core/src/model/escalation";
 import { aktuellerAuftragId as currentJobId, markiereAuftrag as markJob, mitVerbrauchsAuftrag as withUsageJob, auftragsStatus as jobStatus } from "../lib/usage-job";
 import { zugangsFehler as accessError, werkzeugeNachFehler as toolsAfterError, gesperrteWerkzeugNamen as blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "../lib/tool-selection";
+import { protectWorkspaceText } from "../lib/workspace-safety";
 import { Router } from "express";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
@@ -420,12 +421,17 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
      * after reloading.
      */
     let roundsThoughts: string[] = [];
+    const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
     const onDelta = (d: StreamDelta) => {
+      // A secret may span arbitrary delta boundaries. Only emit the masked
+      // complete answer in isolated mode. Progress and done events remain.
+      if (isolated) return;
       if (d.art === "neu") send({ neustart: true });
       else if (d.art === "denken") { if (d.text) { roundsThoughts.push(d.text); send({ denken: d.text }); } }
       else if (d.text) send({ delta: d.text });
     };
     const thoughtsStore = (intermediateText?: string) => {
+      if (isolated) return;
       const text = [roundsThoughts.join("").trim(), intermediateText?.trim() ?? ""].filter(Boolean).join("\n\n");
       roundsThoughts = [];
       if (text) stepsValue.push({ tool: "gedanke", input: "", result: text.length > 8000 ? text.slice(0, 8000) + "\n\n[…]" : text, ok: true, ms: 0 });
@@ -545,7 +551,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       const toolMessages = await runToolBatch(result.toolCalls, async (toolCall) => {
         let message: OpenAI.Chat.Completions.ChatCompletionMessageParam;
         usedTools.push(toolCall.name);
-        send({ tool: toolCall.name });
+        send({ tool: protectWorkspaceText(toolCall.name) });
 
         const checked = validateToolCall(toolCall, offeredTools, failedAttempts);
         if ("error" in checked) {
@@ -589,8 +595,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
             showStep(toolCall.name, input, toolResult, !isFailure(toolResult), Date.now() - started, send),
           );
         } catch (err) {
-          logger.warn({ err, tool: toolCall.name }, "Lukas tool failed");
-          const reasonValue = localizedCopy.reasonValueToolError(`${err instanceof Error ? err.message : String(err)}`);
+          const reasonValue = protectWorkspaceText(localizedCopy.reasonValueToolError(`${err instanceof Error ? err.message : String(err)}`));
+          const diagnostic = isolated ? new Error(reasonValue) : err;
+          logger.warn({ err: diagnostic, tool: protectWorkspaceText(toolCall.name) }, "Lukas tool failed");
           failedAttempts.observeError(toolCall, err);
           const remainingTools = toolsAfterError(offeredTools, toolCall.name, err);
           for (const name of blockedToolNames(toolCall.name, err)) blockedTools.add(name);
@@ -604,7 +611,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
            * and NOT in the diagnosis that Lukas can look at. Therefore, he could neither notice nor
            * report that browse_page failed on the same container twenty times.
            */
-          recordDebugEvent(`tool:${toolCall.name}`, err);
+          recordDebugEvent(`tool:${protectWorkspaceText(toolCall.name)}`, diagnostic);
           await finishWorkStep(toolCall, reasonValue, true);
           message = {
             role: "tool",
@@ -773,6 +780,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
      * that nothing came out.
      */
     if (imageMissing && fullResponse) fullResponse = IMAGE_HINT + "\n\n" + fullResponse;
+    fullResponse = protectWorkspaceText(fullResponse);
     const answer =
       fullResponse ||
       localizedCopy.answerDidNotGetReplyMessage +

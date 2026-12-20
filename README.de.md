@@ -122,6 +122,8 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Enterprise und weitere Optionen
 
+- **[Private Entwicklung](docs/engineering/RAILWAY-DEVELOPMENT.md).** Optionale Railway-Sandboxes für Prototypen mit Testdaten. Der Betrieb wird separat berechnet. Geprüfte Versionen lassen sich als ZIP herunterladen.
+
 - **Im Team arbeiten.** [Enterprise](services/enterprise/README.de.md) ist eine
   separate Testversion mit Rollen, Dokumentenrechten und einer Installation je
   Kunde. Standardmäßig gelten 40 Aufträge pro Tag, 10 pro Person und 3 gleichzeitige
@@ -162,6 +164,16 @@ Der [veröffentlichte Vergleich](https://claw-swe-bench.github.io/) mittelt 3 L�
 mit festem `xhigh`. Für L.U.K.A.S. lässt sich daraus kein Rang ableiten. Die
 [7/7 eigenen Python-Aufgaben](artifacts/api-server/bench/swe/smoke/result.md)
 sind ein Funktionstest mit einsehbaren Tests und Lösungen.
+
+### WildClawBench
+
+**WildClawBench mit GLM-5.** L.U.K.A.S. erreichte im zweiten eigenen Lauf
+**46,508 % über alle 60 Aufgaben**. Im ersten Lauf waren es 33,045 %.
+Die Modellkosten inklusive Prüfern und unterbrochenen Versuchen betrugen
+**9,50 USD**. Bei einer Aufgabe wechselte der Audioprüfer. Fünf Aufgaben
+wurden nach einer technischen Unterbrechung neu gestartet. Wir bitten um
+unabhängige Prüfung. Ein offizieller Rang steht aus.
+[Bericht und Methodik auf Englisch](docs/benchmarks/wildclaw-glm5-2026-12-20/README.md) · [Alle 60 Wertungen](docs/benchmarks/wildclaw-glm5-2026-12-20/results.csv)
 
 ### Grok 4.7
 

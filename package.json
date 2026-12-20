@@ -17,6 +17,8 @@
     "build": "npm run typecheck && npm run build --workspaces --if-present",
     "typecheck:libs": "tsc --build",
     "typecheck": "node scripts/check-spdx.mjs && npm run typecheck:libs && npm run typecheck --workspaces --if-present",
+    "check:development": "node --import tsx scripts/development/check-railway.mjs",
+    "test:development": "npm run build:ui && node services/enterprise/build.mjs && node --import tsx --test scripts/development/*.test.mjs",
     "dev:api": "npm run dev --workspace=@workspace/api-server",
     "start:api": "npm run start --workspace=@workspace/api-server",
     "start:deploy": "npm run db:deploy && npm run start:api",

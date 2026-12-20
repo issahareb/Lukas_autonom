@@ -18,6 +18,25 @@ const tail = setting(process.env.LUKAS_VERDICHTEN_FUSS, 400);
 const recent = setting(process.env.LUKAS_VERDICHTEN_GESCHONT, 2);
 const COMPACTED_MARKER = "[…gekürzt…]";
 
+// Opt-in for long tool runs. A larger conversation window need not
+// re-send every old tool body. Original results remain in the task store.
+const compactProfile = process.env.LUKAS_VERDICHTEN_PROFIL === "kompakt";
+function retention(messages: readonly Message[], depth?: Depth) {
+  if (!compactProfile) return {
+    protect: Math.max(recent, setting(depth?.geschont, 0)),
+    min: Math.max(threshold, setting(depth?.abZeichen, 0)),
+  };
+  // The model must see every result from the latest batch at least once.
+  // Progress notices may follow tool messages before the next request.
+  let batch = 0;
+  for (let i = messages.length - 1; i >= 0; --i) {
+    if (messages[i].role === "system") continue;
+    if (messages[i].role !== "tool") break;
+    batch++;
+  }
+  return { protect: Math.max(2, recent, batch), min: threshold };
+}
+
 // Compress only runs of byte-for-byte identical complete lines. Preserve both
 // edges, exact counts, newlines, and every changed line. A new transcript view
 // is built for each call. The stored tool outcome itself stays untouched.
@@ -48,6 +67,7 @@ function shorten(text: string, retrievable: boolean): string {
   const start = head - Number(head > 0 && /[\uD800-\uDBFF]/.test(text[head - 1]));
   const end = text.length - tail + Number(tail > 0 && /[\uDC00-\uDFFF]/.test(text[text.length - tail]));
   const ref = retrievable ? createFrom(text) : undefined;
+  if (compactProfile && !ref) return text;
   const notice = ref
     ? 'lies_ergebnis({ref:"' + ref + '", offset:' + start + '})'
     : localizedCopy.noticeShortenNoLocalRetrieval;
@@ -65,8 +85,8 @@ function eligible(message: Message, min: number): message is OpenAI.Chat.Complet
 /** Only ask the application for a reader when a long result ages out.
  * Short exact duplicates refer to an earlier, complete turn-local copy. */
 export function needsResultReader(messages: readonly Message[], depth?: Depth): boolean {
-  let protect = Math.max(recent, setting(depth?.geschont, 0));
-  const min = Math.max(threshold, setting(depth?.abZeichen, 0));
+  const { min, protect: keep } = retention(messages, depth);
+  let protect = keep;
   for (let i = messages.length - 1; i >= 0; --i) {
     const message = messages[i];
     if (message.role === "tool" && protect-- <= 0 && eligible(message, min) &&
@@ -83,8 +103,8 @@ export function compactToolResults(
   retrievable = true,
   depth?: Depth,
 ): Message[] {
-  let protect = Math.max(recent, setting(depth?.geschont, 0));
-  const min = Math.max(threshold, setting(depth?.abZeichen, 0));
+  const { min, protect: keep } = retention(messages, depth);
+  let protect = keep;
   const retained = new Set<number>();
   const addressable = new Set<string>();
   const foldedByText = new Map<string, string>();

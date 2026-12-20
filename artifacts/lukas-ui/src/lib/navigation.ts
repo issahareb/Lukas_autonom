@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { House, MessageSquare, Phone, PhoneIncoming, Network, Brain, Target, BookOpen, Film, Inbox, Lightbulb, ShieldCheck, Plug, BarChart3, KeyRound, AlertTriangle, Layers, Settings2, GraduationCap, Building2, SlidersHorizontal } from "lucide-react";
+import { CodeXml, House, MessageSquare, Phone, PhoneIncoming, Network, Brain, Target, BookOpen, Film, Inbox, Lightbulb, ShieldCheck, Plug, BarChart3, KeyRound, AlertTriangle, Layers, Settings2, GraduationCap, Building2, SlidersHorizontal } from "lucide-react";
 
 /*
  * Each side belongs to exactly one area, the sidebar shows areas, the side head shows the sides of
@@ -16,6 +16,7 @@ export const navigation = [
   { href: "/proposals", label: "Vorschläge", icon: Lightbulb, group: "Entscheidungen", bereich: "posteingang", tone: "amber" },
   { href: "/goals", label: "Ziele", icon: Target, group: "Arbeitsraum", bereich: "ziele", tone: "mint" },
   { href: "/studio", label: "Studio", icon: Film, group: "Arbeitsraum", bereich: "studio", tone: "rose" },
+  { href: "/development", label: "Entwicklung", icon: CodeXml, group: "Arbeitsraum", bereich: "studio", tone: "mint" },
   { href: "/gehirn", label: "Gehirn", icon: Network, group: "Wissen", bereich: "wissen", tone: "violet" },
   { href: "/memory", label: "Gedächtnis", icon: Brain, group: "Wissen", bereich: "wissen", tone: "violet" },
   { href: "/diary", label: "Tagebuch", icon: BookOpen, group: "Wissen", bereich: "wissen", tone: "violet" },

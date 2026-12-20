@@ -38,6 +38,7 @@ async function api(path, data) {
     location.reload();
     throw Error(uiText("Session ended"));
   }
+  if (!r.ok && path.startsWith("/api/development")) throw Error(j.error);
   if (!r.ok) throw Error(uiError(j.error) || uiText("Request failed"));
   return j;
 }
@@ -69,6 +70,8 @@ function formatUsage(u) {
   );
 }
 function render() {
+  $("developmentNav").hidden = !state.development;
+  if (!state.development && activeTab === "development") activeTab = "chat";
   const owner = state.user.role === "owner";
   // Admins manage employee accounts within their own rights.
   const manager = owner || state.user.role === "admin";
@@ -424,6 +427,7 @@ function opts(node, items, value) {
     o.selected = v === value;
   }
 }
+let developmentView, developmentLoading = false;
 function showTab(k) {
   activeTab = k;
   for (const b of document.querySelectorAll("[data-jump]")) {
@@ -432,6 +436,17 @@ function showTab(k) {
     else b.removeAttribute("aria-current");
   }
   $("stats").hidden = k !== "chat";
+  $("refresh").hidden = k === "development";
+  if (k !== "development" || !state?.development) {
+    developmentView?.();
+    developmentView = undefined;
+  } else if (!developmentView && !developmentLoading) {
+    developmentLoading = true;
+    void import("/development.js").then(({ mountDevelopment }) => {
+      if (activeTab === "development" && state?.development)
+        developmentView = mountDevelopment($("developmentView"), { locale: uiLocale, request: api });
+    }).catch(() => notify(uiText("Anfrage fehlgeschlagen"))).finally(() => { developmentLoading = false; });
+  }
 }
 for (const b of document.querySelectorAll("[data-jump]"))
   b.onclick = () => {
@@ -465,6 +480,7 @@ $("access").onsubmit = async (e) => {
   }
 };
 $("logout").onclick = async () => {
+  developmentView?.();
   if (sso) await api("/api/logout", {}).catch(() => {});
   token = "";
   state = null;

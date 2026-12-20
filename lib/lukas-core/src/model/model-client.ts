@@ -54,6 +54,8 @@ export type LukasModelResult = {
 };
 
 type CallInput = {
+  /** Optional operator-approved ceiling. A scoped call has exactly one route and no automatic retries. */
+  attemptLimit?: import("../usage/reservation").AttemptLimit;
   /*
    * Own provider lock (Enterprise: per customer) Then strictly only this provider, no fallback, no
    * storage with the provider (store: false).
@@ -557,7 +559,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   }) : openai;
   const options = {
     signal: input.signal,
-    ...(process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
+    ...(input.attemptLimit || process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
   };
   const response: any = input.onDelta
     ? await openaiStream(client, request, options, input)
@@ -789,7 +791,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
       if (hatMedia(input.messages) && illegitimateMedia(raw)) throw new MediaError();
       // Some local servers lack streaming support. Replaying a rejected
       // image as non-streaming sends the identical unsupported input twice.
-      if (process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400 && rejectsStreaming(raw))
+      if (!input.attemptLimit && process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400 && rejectsStreaming(raw))
         return callLocal({ ...input, onDelta: undefined });
       throw new Error(`Lokales Modell ${response.status}: ${raw.slice(0, 500)}`);
     }
@@ -850,7 +852,7 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
 
   if (!response.ok) {
     const raw = await response.text();
-    if (process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400 &&
+    if (!input.attemptLimit && process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400 &&
         !hatMedia(input.messages) && rejectsStreaming(raw)) return callGoogle({ ...input, onDelta: undefined });
     throw new Error(`Gemini ${response.status}: ${raw.slice(0, 1000)}`);
   }
@@ -909,7 +911,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       ? { ...m, content: withoutSeparator(m.content) } : m,
   );
   const end = changingPartHinterHistory(messages, CACHE_SEPARATOR);
-  const routes = input.providerKey || input.allowFallback === false || media.omitted
+  const routes = input.attemptLimit || input.providerKey || input.allowFallback === false || media.omitted
     ? [input.route]
     : [input.route, ...fallbackRoutes(input.route).filter(r => !media.hasMedia || !onlyTextModel(r))];
   let lastError: unknown = new Error(localizedCopy.lastErrorCallNoConfiguredAchievableModel + input.route.profile);
@@ -931,9 +933,9 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     }
     const prepared = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? end : clean };
     // Refusal must not trigger fallback. Each permitted fallback pays its own reservation.
-    if (process.env.LUKAS_SPEND_ACCOUNT !== undefined) {
+    if (input.attemptLimit || process.env.LUKAS_SPEND_ACCOUNT !== undefined) {
       prepared.maxTokens = outputLimit(prepared);
-      await reserveModelAttempt(route, prepared.maxTokens);
+      await reserveModelAttempt(route, prepared.maxTokens, input.attemptLimit);
       input.signal?.throwIfAborted();
     }
     const calls = (p: CallInput, phase: string) =>
@@ -944,7 +946,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
         : await callOpenAI(p));
     const previous = outputLimit(prepared);
     const increased = extensionLimit(previous);
-    const canRetry = !ownLimit && !positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + route.profile.toUpperCase()])
+    const canRetry = !input.attemptLimit && !ownLimit && !positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + route.profile.toUpperCase()])
       && (!retryCap || positiveInteger(retryCap) !== undefined) && increased > previous;
     let retrying = false;
     try {
@@ -978,6 +980,9 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       // Cancellation must never trigger another paid provider request.
       input.signal?.throwIfAborted();
       if (err instanceof Error && err.name === "AbortError") throw err;
+      // A scoped call may receive a provider error that echoes private input.
+      // Keep that text out of shared logs and global model health state.
+      if (input.attemptLimit) throw new Error("Scoped provider request failed");
       lastError = err;
       if (route === input.route) primaryError = err;
       const unavailable = isModelUnavailable(err);

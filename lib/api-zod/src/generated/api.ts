@@ -11,6 +11,265 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary List private prototypes, quotas and next-run reservation
+ */
+export const listDevelopmentJobsResponseJobsItemUsageItemInputMin = 0;
+
+export const listDevelopmentJobsResponseJobsItemUsageItemOutputMin = 0;
+
+export const listDevelopmentJobsResponseJobsItemInteractionButtonMax = 80;
+
+export const listDevelopmentJobsResponseJobsItemInteractionOutcomeMax = 120;
+
+export const listDevelopmentJobsResponseJobsItemResultScreenshotsMin = 4;
+export const listDevelopmentJobsResponseJobsItemResultScreenshotsMax = 4;
+
+
+
+export const ListDevelopmentJobsResponse = zod.object({
+  "enabled": zod.boolean(),
+  "model": zod.string().optional(),
+  "minutes": zod.int().optional(),
+  "attempts": zod.int().optional(),
+  "retention": zod.int().optional().describe('Retention in hours'),
+  "quote": zod.object({
+  "reservation": zod.int(),
+  "budget": zod.boolean(),
+  "busy": zod.boolean()
+}).nullish(),
+  "jobs": zod.array(zod.object({
+  "id": zod.uuid(),
+  "state": zod.enum(['queued', 'running', 'cleaning', 'blocked', 'failed', 'cancelled', 'review', 'accepted', 'discarded', 'superseded', 'expired']),
+  "phase": zod.string(),
+  "stopping": zod.boolean(),
+  "attempt": zod.int(),
+  "reservation": zod.int(),
+  "createdAt": zod.coerce.date(),
+  "expiresAt": zod.coerce.date(),
+  "error": zod.string().nullish(),
+  "failures": zod.array(zod.string()),
+  "usage": zod.array(zod.object({
+  "input": zod.int().min(listDevelopmentJobsResponseJobsItemUsageItemInputMin),
+  "output": zod.int().min(listDevelopmentJobsResponseJobsItemUsageItemOutputMin)
+})).optional().describe('Measured token receipts only. Missing measurements are never interpreted as free requests.'),
+  "model": zod.string().optional(),
+  "title": zod.string().optional(),
+  "brief": zod.string().optional(),
+  "check": zod.string().optional(),
+  "storage": zod.enum(['sqlite']).optional().describe('Use a temporary local records API and verify a fresh browser session'),
+  "interaction": zod.object({
+  "button": zod.string().min(1).max(listDevelopmentJobsResponseJobsItemInteractionButtonMax),
+  "outcome": zod.string().min(1).max(listDevelopmentJobsResponseJobsItemInteractionOutcomeMax)
+}).optional(),
+  "feedback": zod.string().optional(),
+  "result": zod.object({
+  "title": zod.string(),
+  "summary": zod.string(),
+  "revision": zod.string(),
+  "image": zod.string(),
+  "steps": zod.array(zod.object({
+  "action": zod.enum(['click', 'fill', 'expect']),
+  "id": zod.string(),
+  "value": zod.string()
+})),
+  "screenshots": zod.array(zod.string()).min(listDevelopmentJobsResponseJobsItemResultScreenshotsMin).max(listDevelopmentJobsResponseJobsItemResultScreenshotsMax).describe('Initial mobile and desktop screenshots followed by the same views after interaction')
+}).optional()
+}))
+})
+
+
+/**
+ * @summary Start a private synthetic web prototype
+ */
+
+export const createDevelopmentJobBodyBriefMax = 3000;
+
+export const createDevelopmentJobBodyCheckMax = 120;
+
+export const createDevelopmentJobBodyInteractionButtonMax = 80;
+
+export const createDevelopmentJobBodyInteractionOutcomeMax = 120;
+
+
+
+export const CreateDevelopmentJobBody = zod.object({
+  "requestId": zod.uuid().describe('Use the same value to retry an identical request'),
+  "model": zod.string().describe('Exact model route shown with the reservation'),
+  "maxMicros": zod.int().min(1).describe('Exact quoted admission reserve in micro-USD'),
+  "brief": zod.string().min(1).max(createDevelopmentJobBodyBriefMax),
+  "check": zod.string().max(createDevelopmentJobBodyCheckMax).describe('Required initial text or an empty string'),
+  "storage": zod.enum(['sqlite']).optional().describe('Use a temporary local records API and verify a fresh browser session'),
+  "interaction": zod.object({
+  "button": zod.string().min(1).max(createDevelopmentJobBodyInteractionButtonMax),
+  "outcome": zod.string().min(1).max(createDevelopmentJobBodyInteractionOutcomeMax)
+}).optional()
+})
+
+export const CreateDevelopmentJobResponse = zod.object({
+  "id": zod.uuid()
+})
+
+
+/**
+ * @summary Read the status and private screenshots of an owned prototype
+ */
+export const GetDevelopmentJobParams = zod.object({
+  "id": zod.uuid()
+})
+
+export const getDevelopmentJobResponseUsageItemInputMin = 0;
+
+export const getDevelopmentJobResponseUsageItemOutputMin = 0;
+
+export const getDevelopmentJobResponseInteractionButtonMax = 80;
+
+export const getDevelopmentJobResponseInteractionOutcomeMax = 120;
+
+export const getDevelopmentJobResponseResultScreenshotsMin = 4;
+export const getDevelopmentJobResponseResultScreenshotsMax = 4;
+
+
+
+export const GetDevelopmentJobResponse = zod.object({
+  "id": zod.uuid(),
+  "state": zod.enum(['queued', 'running', 'cleaning', 'blocked', 'failed', 'cancelled', 'review', 'accepted', 'discarded', 'superseded', 'expired']),
+  "phase": zod.string(),
+  "stopping": zod.boolean(),
+  "attempt": zod.int(),
+  "reservation": zod.int(),
+  "createdAt": zod.coerce.date(),
+  "expiresAt": zod.coerce.date(),
+  "error": zod.string().nullish(),
+  "failures": zod.array(zod.string()),
+  "usage": zod.array(zod.object({
+  "input": zod.int().min(getDevelopmentJobResponseUsageItemInputMin),
+  "output": zod.int().min(getDevelopmentJobResponseUsageItemOutputMin)
+})).optional().describe('Measured token receipts only. Missing measurements are never interpreted as free requests.'),
+  "model": zod.string().optional(),
+  "title": zod.string().optional(),
+  "brief": zod.string().optional(),
+  "check": zod.string().optional(),
+  "storage": zod.enum(['sqlite']).optional().describe('Use a temporary local records API and verify a fresh browser session'),
+  "interaction": zod.object({
+  "button": zod.string().min(1).max(getDevelopmentJobResponseInteractionButtonMax),
+  "outcome": zod.string().min(1).max(getDevelopmentJobResponseInteractionOutcomeMax)
+}).optional(),
+  "feedback": zod.string().optional(),
+  "result": zod.object({
+  "title": zod.string(),
+  "summary": zod.string(),
+  "revision": zod.string(),
+  "image": zod.string(),
+  "steps": zod.array(zod.object({
+  "action": zod.enum(['click', 'fill', 'expect']),
+  "id": zod.string(),
+  "value": zod.string()
+})),
+  "screenshots": zod.array(zod.string()).min(getDevelopmentJobResponseResultScreenshotsMin).max(getDevelopmentJobResponseResultScreenshotsMax).describe('Initial mobile and desktop screenshots followed by the same views after interaction')
+}).optional()
+})
+
+
+/**
+ * @summary Stop the active job and trigger independent cleanup
+ */
+export const CancelDevelopmentJobParams = zod.object({
+  "id": zod.uuid()
+})
+
+export const CancelDevelopmentJobBody = zod.object({
+
+})
+
+export const CancelDevelopmentJobResponse = zod.object({
+  "id": zod.uuid()
+})
+
+
+/**
+ * @summary Accept a verified revision for download without publishing it
+ */
+export const AcceptDevelopmentJobParams = zod.object({
+  "id": zod.uuid()
+})
+
+export const acceptDevelopmentJobBodyRevisionRegExp = new RegExp('^[a-f0-9]{64}$');
+
+
+export const AcceptDevelopmentJobBody = zod.object({
+  "revision": zod.string().regex(acceptDevelopmentJobBodyRevisionRegExp)
+})
+
+export const AcceptDevelopmentJobResponse = zod.object({
+  "id": zod.uuid()
+})
+
+
+/**
+ * @summary Replace a reviewed version with a new run under a fresh reservation
+ */
+export const ReviseDevelopmentJobParams = zod.object({
+  "id": zod.uuid()
+})
+
+
+export const reviseDevelopmentJobBodyRevisionRegExp = new RegExp('^[a-f0-9]{64}$');
+export const reviseDevelopmentJobBodyFeedbackMax = 1000;
+
+
+
+export const ReviseDevelopmentJobBody = zod.object({
+  "requestId": zod.uuid(),
+  "model": zod.string().describe('Exact model route shown with the reservation'),
+  "maxMicros": zod.int().min(1),
+  "revision": zod.string().regex(reviseDevelopmentJobBodyRevisionRegExp),
+  "feedback": zod.string().min(1).max(reviseDevelopmentJobBodyFeedbackMax)
+})
+
+export const ReviseDevelopmentJobResponse = zod.object({
+  "id": zod.uuid()
+})
+
+
+/**
+ * @summary Erase the source and previews for a reviewed revision
+ */
+export const DiscardDevelopmentJobParams = zod.object({
+  "id": zod.uuid()
+})
+
+export const discardDevelopmentJobBodyRevisionRegExp = new RegExp('^[a-f0-9]{64}$');
+
+
+export const DiscardDevelopmentJobBody = zod.object({
+  "revision": zod.string().regex(discardDevelopmentJobBodyRevisionRegExp)
+})
+
+export const DiscardDevelopmentJobResponse = zod.object({
+  "id": zod.uuid()
+})
+
+
+/**
+ * @summary Download an accepted version as a private source archive
+ */
+export const DownloadDevelopmentJobParams = zod.object({
+  "id": zod.uuid()
+})
+
+export const downloadDevelopmentJobBodyRevisionRegExp = new RegExp('^[a-f0-9]{64}$');
+
+
+export const DownloadDevelopmentJobBody = zod.object({
+  "revision": zod.string().regex(downloadDevelopmentJobBodyRevisionRegExp)
+})
+
+export const DownloadDevelopmentJobResponse = zod.object({
+  "zip": zod.string().describe('Base64 encoded ZIP archive')
+})
+
+
+/**
  * @summary Private durable callback plans and separate call outcomes
  */
 export const GetScheduledCallbacksResponseItem = zod.object({
