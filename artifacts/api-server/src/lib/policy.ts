@@ -6,6 +6,7 @@ import { db } from "@workspace/db";
 import { approvals } from "@workspace/db";
 import { and, eq, gt, desc, sql } from "drizzle-orm";
 import { logger } from "./logger";
+import type { ConnectorReview } from "./mcp-contract";
 import { isIsolatedBackend } from "./code-sandbox";
 import { isLinkFromEmail } from "./email";
 import { purchaseEffect } from "@workspace/lukas-core/agent/action-ledger";
@@ -503,16 +504,23 @@ export async function checkPolicy(
   rawUserMessage?: string,
   progressKey?: string,
   turnStartedAt?: number,
+  connector?: ConnectorReview,
 ): Promise<PolicyDecision> {
   const afterSource = await requiresSourceApproval(tool, conversationId, progressKey);
   const purchase = purchaseEffect(tool, input);
   if (purchase && !purchase.server)
     return {allow:false, message:"Name the purchase server explicitly so the order can be reviewed."};
   const contract=purchase ? boundContract(purchase.server,purchase.operation) : null;
-  const tier = purchase ? "R3" : escalate(afterSource ? "R2" : riskFor(tool, input, conversationId ?? null), tool, input);
+  const assessed = riskFor(tool, input, conversationId ?? null);
+  const minimum = afterSource && assessed === "R1" ? "R2" : assessed;
+  const risk = escalate(minimum, tool, input);
+  // Discovery caches may only increase the tier of the live, pinned target.
+  const tier = purchase ? "R3" : connector && connector.riskTier > risk ? connector.riskTier : risk;
   if (!needsApproval(tier)) return { allow: true };
 
-  const argumentsPreview = contract ? orderReview(contract, input, afterSource) : preview(tool, input);
+  const argumentsPreview = contract ? orderReview(contract, input, afterSource, connector?.scope)
+    : connector ? JSON.stringify({connector, arguments:input}, null, 2)
+    : preview(tool, input);
   // Bound stored private data. Never present an excerpt for approval.
   if (Buffer.byteLength(argumentsPreview, "utf8") > 64 * 1024) {
     return { allow: false, message: localizedCopy.checkPolicyNotExecutedAuthorisationWouldToo };
@@ -525,6 +533,7 @@ export async function checkPolicy(
     scope,
     // Previously issued one-off approvals may have shown only a prefix.
     previewVersion: 2, afterSource, tier, plan: input,
+    ...(connector ? {connectorScope:connector.scope} : {}),
   });
   if (purchase) {
     return authorizePurchase({
@@ -558,6 +567,7 @@ export async function checkPolicy(
           eq(approvals.conversationId, conversationId),
           eq(approvals.geltung, "auftrag"),
           ...(exactDraft ? [eq(approvals.argumentsHash, hash)] : []),
+          ...(connector ? [eq(approvals.connectorScope, connector.scope)] : []),
           eq(approvals.status, "allowed"),
           gt(approvals.verbleibend, 0),
           gt(approvals.expiresAt, now),
@@ -695,6 +705,7 @@ export async function checkPolicy(
           tool,
           riskTier: tier,
           argumentsHash: hash,
+          connectorScope: connector?.scope ?? null,
           argumentsPreview,
           status: "pending",
           expiresAt: new Date(now.getTime() + APPROVAL_TTL_MINUTES * 60 * 1000),

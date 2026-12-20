@@ -16,6 +16,7 @@ export type OrderChannel = (
   tool: string,
   args: Record<string, unknown>,
   signal: AbortSignal,
+  connectorScope?: string,
 ) => Promise<unknown>;
 
 type Row = {
@@ -35,7 +36,7 @@ const projection = `i.id intent_id,t.id attempt_id,i.provider_key,i.contract_has
 function snapshot(row: Row) {
   if (orderReviewHash(row.tool, row.scope, row.arguments_preview) !== row.payload_hash)
     throw Error("Order review no longer matches the approved payload");
-  const { order: input, provider } = JSON.parse(row.arguments_preview);
+  const { order: input, provider, connectorScope } = JSON.parse(row.arguments_preview);
   const effect = purchaseEffect(row.tool, input);
   const contract = effect && boundContract(effect.server, effect.operation);
   if (!contract || contractHash(contract) !== row.contract_hash || contractHash(provider) !== row.contract_hash)
@@ -47,7 +48,7 @@ function snapshot(row: Row) {
     providerKey: row.provider_key,
     payloadHash: row.payload_hash,
   });
-  return { contract, args, binding };
+  return { contract, args, binding, connectorScope };
 }
 
 /** Uses only a reservation minted by the ledger. The model never chooses the
@@ -68,7 +69,7 @@ export async function submitOrder(
   );
   const row = result.rows[0];
   if (!row) throw Error("Missing order authority");
-  const { contract, args, binding } = snapshot(row);
+  const { contract, args, binding, connectorScope } = snapshot(row);
   ref.assertLive();
   const started = await pool.query(
     `UPDATE lukas_action_attempts t SET sent_at=clock_timestamp()
@@ -83,7 +84,7 @@ export async function submitOrder(
     const timeout = AbortSignal.timeout(15_000);
     const signal = caller ? AbortSignal.any([caller, timeout]) : timeout;
     signal.throwIfAborted();
-    const reply = await transport(contract, contract.tool, { ...args, ...binding }, signal);
+    const reply = await transport(contract, contract.tool, { ...args, ...binding }, signal, connectorScope);
     signal.throwIfAborted();
     verdict = checkOrder(binding, reply);
     if (verdict.status === "absent") verdict = { status: "pending" };

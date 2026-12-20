@@ -146,6 +146,27 @@ try {
     assert.equal((await q("SELECT decided_by FROM enterprise_actions WHERE id=$1",[id])).rows[0].decided_by,owner.id);
     assert.equal(clickup.length,0);
   });
+  await check("Revocation between reservation and dispatch prevents the external write", async () => {
+    clickup = [];
+    answerValue = () => ({ status: 200, body: { id: "should-not-exist" } });
+    const {id} = await actions.propose(mia,"project","clickup_task",{list_id:"111",name:"Revoked"},config);
+    const grant = access();
+    const seen = [];
+    grant.authorize = async (client, agent) => {
+      assert.equal(agent, "project");
+      const row = (await client.query("SELECT status FROM enterprise_actions WHERE id=$1", [id])).rows[0];
+      seen.push(row.status);
+      return row.status === "vorgeschlagen";
+    };
+    const response = await actions.decide(mia, id, true, grant);
+    assert.equal(clickup.length, 0);
+    assert.equal(response.status, 403);
+    assert.deepEqual(seen, ["vorgeschlagen", "reserviert"]);
+    const stored = (await q("SELECT status, dispatch_phase, receipt FROM enterprise_actions WHERE id=$1", [id])).rows[0];
+    assert.equal(stored.status, "fehlgeschlagen");
+    assert.equal(stored.dispatch_phase, "reserved");
+    assert.equal(stored.receipt, null);
+  });
   await check("Proposal, execution attempt and provider identity are distinct", async () => {
     answerValue = () => ({ status: 200, body: { id: "ct1" } });
     const {id} = await actions.propose(mia,"project","clickup_task",{list_id:"111",name:"IDs"},config);
@@ -194,6 +215,21 @@ try {
     assert.match(r.result.detail, /NICHT AUSGEFUEHRT/);
     assert.equal(await status(second), "vorgeschlagen", "bleibt bis zur Klärung offen");
     assert.equal(clickup.length, 1, "kein zweiter Aufruf");
+  });
+  await check("An unfamiliar provider exception cannot authorize a duplicate after handoff", async () => {
+    clickup=[];
+    answerValue = () => Error("Synthetic lost acknowledgement");
+    const propose = () => actions.propose(mia,"project","clickup_task",{list_id:"111",name:"No acknowledgement"},config);
+    const first = await propose();
+    const result = await actions.decide(mia,first.id,true,access());
+    assert.equal(result.result.status,"unklar");
+    assert.doesNotMatch(result.result.detail,/Synthetic lost acknowledgement/);
+    const retry=await propose();
+    await actions.decide(mia,retry.id,true,access());
+    assert.equal(await status(retry.id),"vorgeschlagen");
+    assert.equal(clickup.length,1);
+    await actions.decide(mia,retry.id,false,access());
+    await actions.resolve(owner,first.id);
   });
   await check("5xx from ClickUp is considered unclear", async () => {
     answerValue = () => ({ status: 502 });

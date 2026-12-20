@@ -7,7 +7,12 @@ import { workspaceFetch, workspaceWaitMs } from "./workspace-transport";
 import crypto from "node:crypto";
 import { db } from "@workspace/db";
 import { mcpServers, type McpServer, type McpToolSpec } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
+import { notstoppTable as emergencyStopTable } from "@workspace/db";
+import {
+  allowedTools, MAX_CATALOG, mcpNetworkMode, permittedEndpoint, reviewTool, rotateGrant,
+  validCatalog, type ConnectorReview,
+} from "./mcp-contract";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
@@ -55,7 +60,7 @@ export function slugify(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")
-    .slice(0, 24);
+    .slice(0, 24).replace(/_+$/, "");
   return base || "server";
 }
 
@@ -171,32 +176,71 @@ async function getRow(id: number): Promise<McpServer> {
   return row;
 }
 
+async function verifyRegistration(
+  serverId: number, name: string, expected?: ConnectorReview,
+): Promise<{row:McpServer; review:ConnectorReview}> {
+  if (emergencyStopActive()) throw Error("Emergency stop active");
+  // Check the same snapshot for conflicting registrations, operator changes
+  // and a stop committed by another worker. Recheck at the HTTP boundary.
+  const slug = db.select({slug:mcpServers.slug}).from(mcpServers).where(eq(mcpServers.id,serverId));
+  const rows = await db.select({row:mcpServers,stopped:emergencyStopTable.aktiv})
+    .from(mcpServers).leftJoin(emergencyStopTable,eq(emergencyStopTable.id,1))
+    .where(inArray(mcpServers.slug,slug)).limit(2);
+  if (rows.length!==1 || rows[0].row.id!==serverId || rows[0].stopped || emergencyStopActive())
+    throw Error("MCP registration unavailable");
+  const row=rows[0].row;
+  const review=reviewTool(row,name);
+  if (expected && expected.scope!==review.scope) throw Error("MCP permissions changed during this action");
+  return {row,review};
+}
+
 /*
  * First, streamable HTTP (the current transport), if a failure SSE (the older one) is not reliable
  * anywhere, so try instead of guessing and leave the user with a meaningless error message.
  */
-async function connect(row: McpServer, authorizationCode?: string, signal?: AbortSignal): Promise<Client> {
-  const provider = new DbOAuthProvider(row.id, row.name);
+async function connect(row: McpServer, authorizationCode?: string, review?: ConnectorReview, signal?: AbortSignal): Promise<Client> {
+  signal?.throwIfAborted();
+  if (!permittedEndpoint(row.slug, row.url)) throw Error("MCP destination unavailable");
+  const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
+  const mode = mcpNetworkMode();
+  const restricted = isolated || mode !== "standard";
+  if (restricted && authorizationCode) throw Error("OAuth unavailable for restricted MCP");
+  const provider = restricted ? undefined : new DbOAuthProvider(row.id, row.name);
   const url = new URL(row.url);
-  if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") {
-    if (row.slug !== "workspace" || authorizationCode) throw Error("Invalid isolated workspace registration");
-    const client = new Client({ name: "lukas", version: "1.0.0" });
-    const transport = new StreamableHTTPClientTransport(url, {fetch:workspaceFetch(url,signal)});
-    try {
-      signal?.throwIfAborted();
-      await client.connect(transport,{signal,timeout:15_000});
-      return client;
-    } catch (error) { await client.close().catch(()=>{}); throw error; }
-  }
+  const bridge = isolated ? workspaceFetch(url, signal) : undefined;
   const attempt = async (kind: "http" | "sse") => {
     const client = new Client({ name: "lukas", version: "1.0.0" });
+    const checkedFetch = async (target: URL | string, init?: RequestInit) => {
+      const endpoint = new URL(target);
+      // The SDK handles OAuth discovery on distinct HTTPS origins. Never
+      // carry a tool request to an OAuth or redirect destination.
+      const rpc = typeof init?.body === "string" && init.body.startsWith("{")
+        ? JSON.parse(init.body) : null;
+      if (mode !== mcpNetworkMode() || !permittedEndpoint(row.slug, row.url))
+        throw Error("MCP access changed");
+      if (restricted || rpc?.jsonrpc === "2.0") {
+        if (endpoint.origin !== url.origin || (kind === "http" && endpoint.href !== url.href))
+          throw Error("Unexpected MCP transport destination");
+      } else if (endpoint.origin !== url.origin && endpoint.protocol !== "https:") {
+        throw Error("Insecure MCP authorization destination");
+      }
+      if (review && rpc?.jsonrpc === "2.0") {
+        if (rpc.method === "tools/call" && rpc.params?.name !== review.tool)
+          throw Error("Unexpected MCP operation");
+        await verifyRegistration(row.id, review.tool, review);
+      }
+      signal?.throwIfAborted();
+      if (bridge) return bridge(target, init);
+      return fetch(target, {...init, redirect:"error"});
+    };
+    const options={authProvider:provider,fetch:checkedFetch};
     const transport =
       kind === "http"
-        ? new StreamableHTTPClientTransport(url, { authProvider: provider })
-        : new SSEClientTransport(url, { authProvider: provider });
+        ? new StreamableHTTPClientTransport(url, options)
+        : new SSEClientTransport(url, options);
     try {
       if (authorizationCode) await transport.finishAuth(authorizationCode);
-      await client.connect(transport, { timeout: 15000 });
+      await client.connect(transport, { signal, timeout: 15000 });
       return client;
     } catch (err) { await client.close().catch(() => {}); throw err; }
   };
@@ -206,7 +250,7 @@ async function connect(row: McpServer, authorizationCode?: string, signal?: Abor
   } catch (err) {
     // Registration is necessary: do not misinterpret as a transport problem, but give it unchanged
     // upwards.
-    if (err instanceof AuthorizationRequired || err instanceof UnauthorizedError) throw err;
+    if (restricted || signal?.aborted || err instanceof AuthorizationRequired || err instanceof UnauthorizedError) throw err;
     // Only a transport mismatch warrants legacy SSE. Authentication, rate
     // limits and timeouts do not become valid requests on another transport.
     if (!/\b40[45]\b/.test(String(err))) throw err;
@@ -227,22 +271,38 @@ export async function connectAndListTools(id: number, authorizationCode?: string
   const row = await getRow(id);
   const client = await connect(row, authorizationCode);
   try {
-    const result = await client.listTools();
-    const tools: McpToolSpec[] = result.tools.map((t) => ({
-      name: t.name,
-      description: t.description,
-      inputSchema: t.inputSchema,
-    }));
-    await db
-      .update(mcpServers)
-      .set({
-        tools,
-        toolsUpdatedAt: new Date(),
-        status: "connected",
-        lastError: null,
-        updatedAt: new Date(),
-      })
-      .where(eq(mcpServers.id, id));
+    const tools: McpToolSpec[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const result = await client.listTools(cursor === undefined ? undefined : { cursor });
+      for (const t of result.tools) {
+        tools.push({name:t.name, ...(t.description === undefined ? {} : {description:t.description}), inputSchema:t.inputSchema});
+        if (tools.length > MAX_CATALOG) throw Error("MCP catalog exceeds the size limit");
+      }
+      cursor = result.nextCursor;
+      if (cursor === undefined) break;
+      if (!cursor || seen.has(cursor) || seen.size >= 99) throw Error("Invalid MCP catalog pagination");
+      seen.add(cursor);
+    } while (true);
+    if (!validCatalog(tools)) throw Error("Invalid or ambiguous MCP tool registration");
+    await db.transaction(async tx => {
+      const [current] = await tx.select().from(mcpServers).where(eq(mcpServers.id,id)).for("update");
+      if (!current || current.url !== row.url || current.slug !== row.slug)
+        throw Error("MCP destination changed during discovery");
+      // Pin the OLD catalog before refreshing it. A newly advertised tool or
+      // changed schema needs a new, explicit grant, even after reauthorization.
+      const firstWorkspace = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" &&
+        current.accessContract === null && current.tools.length === 0 && !current.toolsUpdatedAt;
+      const accessContract = firstWorkspace
+        ? rotateGrant({...current,tools})
+        : rotateGrant(current);
+      await tx.update(mcpServers).set({
+        tools, accessContract,
+        toolsUpdatedAt: new Date(), status: "connected",
+        lastError: null, updatedAt: new Date(),
+      }).where(eq(mcpServers.id, id));
+    });
     logger.info({ server: row.name, count: tools.length }, "MCP tools read");
     return tools;
   } finally {
@@ -285,11 +345,11 @@ export async function callMcpTool(
   toolName: string,
   args: Record<string, unknown>,
   conversationId?: number,
+  expected?: ConnectorReview,
   signal?: AbortSignal,
 ): Promise<string> {
   signal?.throwIfAborted();
-  const row = await getRow(serverId);
-  if (!row.enabled) throw new Error(localizedCopy.callMcpToolMcpServerDisabledDashboard(`${row.name}`));
+  const {row,review} = await verifyRegistration(serverId,toolName,expected);
   const contract=purchaseContract(process.env.LUKAS_PURCHASE_ADAPTER);
   if (contract?.server===row.slug && (toolName===contract.tool || toolName===contract.statusTool))
     throw Error("Use the bound order channel for this operation.");
@@ -305,7 +365,7 @@ export async function callMcpTool(
   }
   const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
   const timeout = isolated ? workspaceWaitMs(toolName, adaptedArgs.timeout) : undefined;
-  const client = await connect(row, undefined, isolated ? signal : undefined);
+  const client = await connect(row, undefined, review, signal);
   try {
     signal?.throwIfAborted();
     const path = row.slug === "workspace" && typeof adaptedArgs.path === "string" ? adaptedArgs.path : undefined;
@@ -324,7 +384,7 @@ export async function callMcpTool(
 
 // Only the two operator-pinned operations are supported. No schema adaptation,
 // free text, model-provided URLs, unselected tools or silent transport retries.
-export const orderChannel:OrderChannel = async (contract,name,args,signal) => {
+export const orderChannel:OrderChannel = async (contract,name,args,signal,connectorScope) => {
   const current=purchaseContract(process.env.LUKAS_PURCHASE_ADAPTER);
   if (JSON.stringify(current)!==JSON.stringify(contract) || (name!==contract.tool && name!==contract.statusTool) ||
       emergencyStopActive()) throw Error("Order channel unavailable");
@@ -334,6 +394,9 @@ export const orderChannel:OrderChannel = async (contract,name,args,signal) => {
     server.slug===contract.server && [contract.tool,contract.statusTool].every(tool=>
       server.selectedTools.includes(tool) && server.tools.some(t=>t.name===tool));
   if (!row || others.length || !valid(row)) throw Error("Order tools unavailable");
+  const {review} = await verifyRegistration(row.id, name);
+  if (name===contract.tool && (!connectorScope || connectorScope!==review.scope))
+    throw Error("Order permission has changed");
   // Disable discovery, redirects, authorization retries and legacy fallback
   // for purchases. Pin the already provisioned credential for this request.
   const token=row.tokens?.access_token;
@@ -343,6 +406,11 @@ export const orderChannel:OrderChannel = async (contract,name,args,signal) => {
     fetch: async (target,init) => {
       signal.throwIfAborted();
       if (String(target)!==contract.url || emergencyStopActive()) throw Error("Order endpoint changed");
+      const {row:fresh}=await verifyRegistration(row.id,name,review);
+      if (!valid({...fresh,tools:allowedTools(fresh)}) || fresh.tokens?.access_token!==token ||
+          JSON.stringify(purchaseContract(process.env.LUKAS_PURCHASE_ADAPTER))!==JSON.stringify(contract))
+        throw Error("Order channel changed");
+      signal.throwIfAborted();
       const headers=new Headers(init?.headers);
       headers.set("authorization","Bearer "+token);
       return fetch(target,{...init,headers,redirect:"error",
@@ -351,10 +419,6 @@ export const orderChannel:OrderChannel = async (contract,name,args,signal) => {
   });
   try {
     await client.connect(transport,{signal,timeout:10_000});
-    const fresh=await getRow(row.id);
-    if (!valid(fresh) || fresh.tokens?.access_token!==token || emergencyStopActive() ||
-      JSON.stringify(purchaseContract(process.env.LUKAS_PURCHASE_ADAPTER))!==JSON.stringify(contract))
-      throw Error("Order channel changed");
     signal.throwIfAborted();
     const reply=await client.callTool({name,arguments:args},undefined,{signal,timeout:10_000});
     return reply.isError ? null : reply.structuredContent;
@@ -363,7 +427,17 @@ export const orderChannel:OrderChannel = async (contract,name,args,signal) => {
 
 /** All servers whose tools Lukas is allowed to use right now. */
 export async function activeServers(): Promise<McpServer[]> {
-  return db.select().from(mcpServers).where(eq(mcpServers.status, "connected"));
+  const rows = await db.select().from(mcpServers);
+  const seen = new Set<string>();
+  const ambiguous = new Set<string>();
+  for (const row of rows) {
+    if (seen.has(row.slug)) ambiguous.add(row.slug);
+    seen.add(row.slug);
+  }
+  return rows.filter(r => r.status === "connected" && r.enabled && !ambiguous.has(r.slug) &&
+    ["R1","R2","R3"].includes(r.riskTier) && permittedEndpoint(r.slug,r.url))
+    .map(r => ({...r, tools: allowedTools(r)}))
+    .filter(r => r.tools.length > 0);
 }
 
 /*

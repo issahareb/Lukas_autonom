@@ -102,7 +102,7 @@ LUKAS_DOMAIN=app.example.org \
 - **Spezialisten koordinieren.** Personal bietet [über 40 Werkzeuge](artifacts/api-server/src/lib/lukas-tool-catalog.ts)
   und [9 vordefinierte Rollen](artifacts/api-server/src/lib/subagent-profiles.ts)
   von der Recherche bis zur Codeprüfung. Über [MCP](artifacts/api-server/src/lib/mcp.ts)
-  lassen sich weitere Werkzeuge anbinden. Verfügbarkeit und Zugriff hängen von Konfiguration und Rechten ab.
+  lassen sich weitere Werkzeuge anbinden. Prüfe vorab die [Zugriffsrechte der Verbindungen](docs/engineering/CONNECTOR-CONTRACTS.md).
 - **Modelle je Aufgabe wählen.** Die [Modellauswahl](docs/model-routing.md) unterstützt
   externe Anbieter und lokale Endpunkte. Denktiefe und Kontextfenster können sich der
   Aufgabe anpassen. [Wie der Verbrauch gesteuert wird](docs/prompt-optimization.md)

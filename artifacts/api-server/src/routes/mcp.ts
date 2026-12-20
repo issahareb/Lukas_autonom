@@ -5,7 +5,10 @@ import { Router } from "express";
 import { z } from "zod";
 import { db } from "@workspace/db";
 import { mcpServers } from "@workspace/db";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
+import {
+  accessRevision, allowedTools, grantTools, MAX_CATALOG, permittedEndpoint, rotateGrant, TOOL_NAME,
+} from "../lib/mcp-contract";
 import {
   connectAndListTools,
   AuthorizationRequired,
@@ -15,6 +18,12 @@ import {
 import { logger } from "../lib/logger";
 
 const router = Router();
+
+function registrationId(input: unknown): number {
+  if (typeof input !== "string" || !/^[1-9]\d{0,9}$/.test(input)) return NaN;
+  const id = Number(input);
+  return id <= 2_147_483_647 ? id : NaN;
+}
 
 /*
  * Tokens NEVER go to the browser. The dashboard needs status and tool list — access_token and
@@ -29,6 +38,8 @@ const serialize = (r: typeof mcpServers.$inferSelect) => ({
   lastError: r.lastError,
   tools: r.tools.map((t) => ({ name: t.name, description: t.description })),
   selectedTools: r.selectedTools,
+  permittedTools: allowedTools(r).map(t => t.name),
+  accessRevision: accessRevision(r),
   toolsUpdatedAt: r.toolsUpdatedAt?.toISOString() ?? null,
   riskTier: r.riskTier,
   enabled: r.enabled,
@@ -56,25 +67,29 @@ router.post("/lukas/mcp", async (req, res) => {
   if (!parsed.success) {
     return void res.status(400).json({ error: localizedCopy.nameValidUrlAreRequired });
   }
-  const url = new URL(parsed.data.url);
-  if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
+  if (!permittedEndpoint(slugify(parsed.data.name), parsed.data.url)) {
     // The connection runs OAuth tokens. Without TLS, they are open.
     return void res.status(400).json({ error: localizedCopy.onlyHttpsAllowedExceptLocal });
   }
 
   try {
-    // Keep Slug clear: it is in the tool name, and two servers with the same slug would overwrite
-    // each other's tools.
-    const existing = await db.select().from(mcpServers);
-    const taken = new Set(existing.map((r) => r.slug));
-    const base = slugify(parsed.data.name);
-    let slug = base;
-    for (let i = 2; taken.has(slug); i++) slug = `${base}_${i}`;
-
-    const [row] = await db
-      .insert(mcpServers)
-      .values({ slug, name: parsed.data.name, url: parsed.data.url, status: "new" })
-      .returning();
+    const row = await db.transaction(async tx => {
+      // Serialize registration to keep qualified tool names unambiguous.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('lukas:mcp-registration',0))`);
+      const existing = await tx.select({slug:mcpServers.slug}).from(mcpServers);
+      const taken = new Set(existing.map(r => r.slug));
+      const base = slugify(parsed.data.name);
+      let slug = base;
+      for (let i = 2; taken.has(slug); i++) slug = `${base}_${i}`;
+      if (!permittedEndpoint(slug,parsed.data.url)) return;
+      const [created] = await tx.insert(mcpServers)
+        .values({slug, name:parsed.data.name, url:parsed.data.url, status:"new"}).returning();
+      if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") return created;
+      const [pinned] = await tx.update(mcpServers).set({accessContract:grantTools(created,[])})
+        .where(eq(mcpServers.id,created.id)).returning();
+      return pinned;
+    });
+    if (!row) return void res.status(409).json({error:"MCP registration conflict"});
     res.status(201).json(serialize(row));
   } catch (err) {
     logger.error({ err }, "Creating MCP Server Failed");
@@ -88,7 +103,7 @@ router.post("/lukas/mcp", async (req, res) => {
  * operator there.
  */
 router.post("/lukas/mcp/:id/connect", async (req, res) => {
-  const id = Number.parseInt(String(req.params.id), 10);
+  const id = registrationId(req.params.id);
   if (!Number.isInteger(id)) return void res.status(400).json({ error: localizedCopy.invalidId });
 
   try {
@@ -163,22 +178,46 @@ const PatchBody = z.object({
   riskTier: z.enum(["R1", "R2", "R3"]).optional(),
   enabled: z.boolean().optional(),
   // Empty list means "automatically the first few" — see scheme.
-  selectedTools: z.array(z.string().max(120)).max(60).optional(),
-});
+  selectedTools: z.array(z.string().max(128)).max(60).optional(),
+  access: z.object({
+    version: z.literal(1),
+    revision: z.string().regex(/^[0-9a-f]{64}$/),
+    tools: z.array(z.string().regex(TOOL_NAME)).max(MAX_CATALOG),
+  }).strict().optional(),
+}).strict();
 
 router.patch("/lukas/mcp/:id", async (req, res) => {
-  const id = Number.parseInt(String(req.params.id), 10);
+  const id = registrationId(req.params.id);
   const parsed = PatchBody.safeParse(req.body ?? {});
   if (!Number.isInteger(id) || !parsed.success) {
     return void res.status(400).json({ error: localizedCopy.invalidityEntry });
   }
   try {
-    const [row] = await db
-      .update(mcpServers)
-      .set({ ...parsed.data, updatedAt: new Date() })
-      .where(eq(mcpServers.id, id))
-      .returning();
+    const {access,...settings} = parsed.data;
+    const row = await db.transaction(async tx => {
+      const [current] = await tx.select().from(mcpServers).where(eq(mcpServers.id,id)).for("update");
+      if (!current) return;
+      if (access && access.revision !== accessRevision(current)) return "stale";
+      const changed = (settings.enabled !== undefined && settings.enabled !== current.enabled) ||
+        (settings.riskTier !== undefined && settings.riskTier !== current.riskTier);
+      const firstWorkspace = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" &&
+        !current.toolsUpdatedAt && current.accessContract===null && !current.tools.length;
+      let accessContract = current.accessContract;
+      try {
+        if (access) accessContract=grantTools(current,access.tools);
+        else if (changed && !firstWorkspace) accessContract=rotateGrant(current);
+      } catch {
+        // Disabling a malformed registration must remain possible.
+        if (access || settings.enabled !== false) return "invalid";
+      }
+      const [updated] = await tx.update(mcpServers)
+        .set({...settings,accessContract,updatedAt:new Date()})
+        .where(eq(mcpServers.id,id)).returning();
+      return updated;
+    });
     if (!row) return void res.status(404).json({ error: localizedCopy.notFound });
+    if (row === "invalid") return void res.status(400).json({error:"Invalid MCP tool grant"});
+    if (row === "stale") return void res.status(409).json({error:"MCP permissions changed. Reload before saving."});
     res.json(serialize(row));
   } catch (err) {
     logger.error({ err }, "MCP server change failed");
@@ -187,7 +226,7 @@ router.patch("/lukas/mcp/:id", async (req, res) => {
 });
 
 router.delete("/lukas/mcp/:id", async (req, res) => {
-  const id = Number.parseInt(String(req.params.id), 10);
+  const id = registrationId(req.params.id);
   if (!Number.isInteger(id)) return void res.status(400).json({ error: localizedCopy.invalidId });
   try {
     await db.delete(mcpServers).where(eq(mcpServers.id, id));

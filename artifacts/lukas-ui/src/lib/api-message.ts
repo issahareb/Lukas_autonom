@@ -3,6 +3,9 @@
 // Some endpoints return English, others German. Map known errors only at
 // presentation time. Preserve the HTTP status, provider data and wire values.
 export const apiErrorKeys = new Map<string, string>([
+  ["MCP permissions changed. Reload before saving.","Die MCP-Berechtigungen haben sich geändert. Lade sie vor dem Speichern neu."],
+  ["Invalid MCP tool grant","Ungültige Werkzeugfreigabe"],
+  ["MCP registration conflict","Diese MCP-Verbindung ist schon belegt."],
   ["Invalid ID.", "Ungültige ID."],
   ["Invalid conversation or message.","Der Chat oder die Nachricht ist ungültig."],
   ["Invalid attachment selection.","Die Auswahl der Anhänge ist ungültig."],

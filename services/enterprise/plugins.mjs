@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { pluginEnabled } from "./access-policy.mjs";
-import { available, searchMcp } from "./mcp.mjs";
+import { available, currentCredential, mcpCredential, searchMcp } from "./mcp.mjs";
+import { beforeRequest } from "./connector-contract.mjs";
 import crypto from "node:crypto";
 import { ImapFlow } from "imapflow";
 import { connectionStatus, probeSource } from "./sources.mjs";
@@ -50,7 +51,7 @@ export function normalize(kind, p) {
   if (!secret || secret.length > 4096 || /[\r\n]/.test(secret))
     throw Error("Missing secret");
   if (kind === "mcp" && available.includes(p.name))
-    return { key: secret, name: p.name };
+    return mcpCredential(p.name, secret);
   if (kind === "slack") {
     if (
       !/^T[A-Z0-9]{5,24}$/.test(p.team) ||
@@ -90,8 +91,9 @@ export function normalize(kind, p) {
     };
   throw Error("Unknown plugin");
 }
-export async function verify(kind, config) {
-  if (kind === "mcp") return searchMcp(config);
+export async function verify(kind, config, authorize) {
+  if (!pluginEnabled(kind)) throw Error("Plugin disabled");
+  if (kind === "mcp") return searchMcp(config, undefined, authorize);
   if (kind === "mail") {
     const imap = new ImapFlow({
       host: config.ENTERPRISE_IMAP_HOST,
@@ -108,12 +110,14 @@ export async function verify(kind, config) {
     });
     imap.on("error", () => imap.close());
     try {
+      await beforeRequest("inbox", authorize);
       await imap.connect();
+      await beforeRequest("inbox", authorize);
       await imap.status("INBOX", { messages: true });
     } finally {
       imap.close();
     }
-  } else if (kind !== "slack") await probeSource(kind, config);
+  } else if (kind !== "slack") await probeSource(kind, config, authorize);
 }
 export function pluginStore(q) {
   const scope = (uid, kind) => (kind === "slack" ? "owner" : uid);
@@ -127,7 +131,11 @@ export function pluginStore(q) {
         [key, kind],
       )
     ).rows[0];
-    if (row) return open(row.secret, key + "/" + kind);
+    if (row) {
+      const data = open(row.secret, key + "/" + kind);
+      if (kind === "mcp" && !currentCredential(data)) throw Error("MCP reconnection required");
+      return data;
+    }
     if (kind === "mcp") return {};
     if (kind === "slack" || uid === "owner") return env;
     return {};
@@ -135,7 +143,7 @@ export function pluginStore(q) {
   async function view(user) {
     const rows = (
       await q(
-        "SELECT kind,verified_at FROM enterprise_plugins WHERE user_id=$1 OR kind='slack' AND user_id='owner'",
+        "SELECT kind,verified_at,CASE WHEN kind='mcp' THEN secret END AS secret FROM enterprise_plugins WHERE user_id=$1 OR kind='slack' AND user_id='owner'",
         [user.id],
       )
     ).rows;
@@ -151,6 +159,12 @@ export function pluginStore(q) {
           return [k, { blocked: true, local, configured: local, verified: null, managed: false }];
         }
         const row = rows.find((x) => x.kind === k);
+        if (k === "mcp" && row) {
+          let current = false;
+          try { current = currentCredential(open(row.secret, user.id + "/mcp")); } catch {}
+          if (!current)
+            return [k, {local:false, configured:false, verified:null, managed:false, reconnect:true}];
+        }
         const fallback =
           k === "slack"
             ? !!(env.SLACK_TEAM_ID && env.SLACK_SIGNING_SECRET)
@@ -170,6 +184,7 @@ export function pluginStore(q) {
   }
   async function save(c, uid, k, data) {
     if (!pluginEnabled(k)) throw Error("Plugin disabled");
+    if (k === "mcp" && !currentCredential(data)) throw Error("Unverified MCP binding");
     const blob = seal(data, uid + "/" + k);
     await c.query(
       "INSERT INTO enterprise_plugins(user_id,kind,secret,verified_at) VALUES($1,$2,$3,$4) ON CONFLICT(user_id,kind) DO UPDATE SET secret=EXCLUDED.secret,verified_at=EXCLUDED.verified_at",

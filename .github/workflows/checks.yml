@@ -139,6 +139,7 @@ jobs:
           node --import tsx artifacts/api-server/bench/regression/order-proof.mjs
           node artifacts/api-server/bench/regression/outcomes-sql.mjs
           node artifacts/api-server/bench/regression/order-channel.mjs
+          node artifacts/api-server/bench/regression/connector-permissions.mjs
           node artifacts/api-server/bench/regression/delivery-proof-sql.mjs
           node --import tsx artifacts/api-server/bench/regression/receipt-claims.mjs
           node --import tsx artifacts/api-server/bench/regression/typed-receipts.mjs
@@ -241,6 +242,9 @@ jobs:
           node services/enterprise/sso-server.test.mjs
           node services/enterprise/actions.test.mjs
           node services/enterprise/graph.test.mjs
+          node services/enterprise/connector-contract.test.mjs
+          node services/enterprise/connector-contract.test.mjs --local
+          ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres node artifacts/api-server/bench/regression/connector-storage.mjs
           # pg_dump must match the main version of the server (16); the runner brings a newer one.
           if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
             # Install version 16 from PGDG if the host offers a different major release.

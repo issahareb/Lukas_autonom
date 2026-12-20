@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import Mcp from "./mcp";
 
-const server = { id: 1, slug: "kalender", name: "Kalender", url: "https://example.com/mcp", status: "connected", tools: [{name: "read"}], selectedTools: [], riskTier: "R2", enabled: true, authorized: true };
+const server = { id: 1, slug: "kalender", name: "Kalender", url: "https://example.com/mcp", status: "connected", tools: [{name: "read"}], selectedTools: [], permittedTools: ["read"], accessRevision: "a".repeat(64), riskTier: "R2", enabled: true, authorized: true };
 function setup() {
   const requests: Array<{url: string; init?: RequestInit}> = [];
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
@@ -14,7 +14,29 @@ function setup() {
   });
   return requests;
 }
-describe("Verbindungen", () => {
+describe("Service access", () => {
+  it("uses a revision-bound empty allowlist to revoke the last tool", async () => {
+    const requests=setup();
+    render(<Mcp />);
+    await screen.findByText("Kalender");
+    await userEvent.click(screen.getAllByRole("button",{name:/Werkzeug.*erlaubt/})[0]);
+    const toggle=screen.getByRole("checkbox",{name:"Zugriff auf read erlauben"});
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    await waitFor(()=>expect(requests.some(r=>r.init?.method==="PATCH")).toBe(true));
+    const sent=requests.find(r=>r.init?.method==="PATCH");
+    expect(sent?.url).toBe("/api/lukas/mcp/1");
+    expect(JSON.parse(String(sent?.init?.body))).toEqual({access:{version:1,tools:[],revision:server.accessRevision}});
+  });
+  it("never converts display preferences into tool permissions",async()=>{
+    const requests=setup();
+    render(<Mcp />);
+    await screen.findByText("Kalender");
+    await userEvent.click(screen.getAllByRole("button",{name:/Werkzeug.*erlaubt/})[0]);
+    await userEvent.click(screen.getByRole("checkbox",{name:"read bevorzugen"}));
+    const sent=requests.find(r=>r.init?.method==="PATCH");
+    expect(JSON.parse(String(sent?.init?.body))).toEqual({selectedTools:["read"]});
+  });
   it("filters services and opens the setup only on request", async () => {
     setup(); render(<Mcp />);
     await screen.findByText("Kalender");

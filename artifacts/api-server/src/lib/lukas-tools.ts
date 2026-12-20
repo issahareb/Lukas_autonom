@@ -21,6 +21,7 @@ import { executeCommand, resetSandbox, executeOnHost } from "./code-sandbox";
 import { githubRequest, resolveGithubOwner, ownRepoRef } from "./github";
 import { createProposal, getProposal } from "./proposals";
 import { MCP_TOOL_PREFIX, activeServers, callMcpTool, orderChannel } from "./mcp";
+import { reviewTool, type ConnectorReview } from "./mcp-contract";
 import { submitOrder } from "./order-resolution";
 import type { ReceiptBook, RecordEvidence } from "@workspace/lukas-core/agent/effect-receipt";
 import { runSubagent, subagentUebersicht as subagentOverview, createSubagent, fixError } from "./subagents";
@@ -334,6 +335,7 @@ export async function executeLukasTool(
   // Resolve a discovered built-in to its canonical tool, then apply THAT
   // tool's unchanged policy (including raw owner message and call grants).
   if (name === "mcp_call" && input.tool !== "mcp_call" && LUKAS_TOOLS.some(t => t.type === "function" && t.function.name === input.tool)) {
+    if (input.server !== undefined) throw Error("An external destination cannot refer to a built-in tool");
     return executeLukasTool(String(input.tool), (input.args ?? {}) as Record<string, unknown>, ctx);
   }
   /*
@@ -354,7 +356,11 @@ export async function executeLukasTool(
   const plan = currentPlan();
   if (plan && (name === "create_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
     throw Error(localizedCopy.executeLukasToolPassBoundReleasedDestination);
-  const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage, ctx.progressKey, ctx.turnStartedAt);
+  const connector = await connectorFor(name,input);
+  // Resolving a registration can wait for storage. Do not create an approval
+  // if the caller cancelled while we were loading the connector.
+  ctx.signal?.throwIfAborted();
+  const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage, ctx.progressKey, ctx.turnStartedAt, connector);
   // A session can close while the policy/database lookup is still pending.
   ctx.signal?.throwIfAborted();
   if (!decision.allow) return decision.message;
@@ -384,7 +390,7 @@ export async function executeLukasTool(
         await ctx.lease?.check();
         if (emergencyStopActive()) throw Error("Emergency stop active before dispatch");
         if (decision.authorization?.contractHash) return submitOrder(ref,orderChannel,ctx.signal,stage?.record);
-        const output=await runToolImplementation(name, input, ctx, ref?.actionId,stage?.record);
+        const output=await runToolImplementation(name, input, ctx, ref?.actionId,stage?.record,connector);
         // A generic MCP server has no trusted proof format. Preserve the
         // operator's original action but never promote its prose to success.
         if (decision.authorization) return JSON.stringify({status:"uncertain",actionId:ref.actionId,
@@ -400,14 +406,19 @@ export async function executeLukasTool(
     return readOnce(name, input, () => runToolImplementation(name, input, ctx), ctx.signal);
   if (!readOnly) leseCacheLeeren();
   try {
-    return publish(await runToolImplementation(name, input, ctx,undefined,stage?.record));
+    return publish(await runToolImplementation(name, input, ctx,undefined,stage?.record,connector));
   } finally { if (!readOnly) leseCacheLeeren(); }
 }
 
-async function runToolImplementation(name: string, input: Record<string, unknown>, ctx: ToolContext, actionId?: number, record?:RecordEvidence): Promise<string> {
+async function runToolImplementation(name: string, input: Record<string, unknown>, ctx: ToolContext, actionId?: number, record?:RecordEvidence, connector?:ConnectorReview): Promise<string> {
   // Tools of external MCP servers. AFTER the policy gate — they're not a special case that passes,
   // but run through the same check.
-  if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input, ctx.conversationId,ctx.signal);
+  if (name.startsWith(MCP_TOOL_PREFIX) || name === "mcp_call") {
+    if (!connector) throw Error("MCP target not authorized");
+    const args = name === "mcp_call" ? (input.args ?? {}) as Record<string, unknown> : input;
+    const output = await callMcpTool(connector.serverId,connector.tool,args,ctx.conversationId,connector,ctx.signal);
+    return process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" ? workspaceFeedback(input.tool, output) : output;
+  }
 
   switch (name) {
     case "check_observation":
@@ -681,16 +692,6 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       return await fixError(String(input.fehler ?? ""), typeof input.kontext === "string" ? input.kontext : undefined);
     case "mcp_find_tool":
       return await mcpFindTool(typeof input.query === "string" ? input.query : "");
-    case "mcp_call": {
-      const output = await mcpCallByName(
-        String(input.tool ?? ""),
-        (input.args ?? {}) as Record<string, unknown>,
-        typeof input.server === "string" ? input.server : undefined,
-        ctx.conversationId,
-        ctx.signal,
-      );
-      return process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" ? workspaceFeedback(input.tool, output) : output;
-    }
     case "list_subagents":
       return await subagentOverview();
     case "create_subagent":
@@ -871,26 +872,34 @@ function splitMcpToolName(name: string): { slug: string; tool: string } {
   return { slug: rest.slice(0, sep), tool: rest.slice(sep + 2) };
 }
 
-async function runMcpTool(name: string, input: Record<string, unknown>, conversationId?: number, signal?: AbortSignal): Promise<string> {
-  const { slug, tool } = splitMcpToolName(name);
-  const servers = await activeServers();
-  const server = servers.find((s) => s.slug === slug);
-  if (!server) {
-    throw new Error(
-      localizedCopy.runMcpToolNoConnectedMcpServerAbbreviation(`${slug}`),
-    );
-  }
-  return await callMcpTool(server.id, tool, input, conversationId,signal);
+async function resolveConnector(toolName:string, slug?:string):Promise<ConnectorReview> {
+  const value = toolName.trim();
+  const qualified = value.startsWith(MCP_TOOL_PREFIX) ? splitMcpToolName(value) : undefined;
+  if (qualified && slug !== undefined && slug !== qualified.slug) throw Error("Conflicting MCP destinations");
+  const target = qualified?.slug ?? slug;
+  const name = qualified?.tool ?? value;
+  if (!name) throw new Error(localizedCopy.mcpCallByWithoutToolnamesNothingWorksUse);
+  const suitable = (await activeServers()).filter(server =>
+    (target === undefined || server.slug === target) && server.tools.some(t => t.name === name));
+  if (!suitable.length)
+    throw Error(localizedCopy.mcpCallByNoConnectedServerOffersSearch(`${name}`));
+  if (suitable.length !== 1)
+    throw Error(localizedCopy.mcpCallByAvailableSeveralServers(name,suitable.map(s => s.slug).join(", ")) +
+      localizedCopy.mcpCallByServerSpecifyWhichOneMean);
+  return reviewTool(suitable[0],name);
 }
 
-/*
- * The full catalogue — and thus the response to a legitimate objection — the cover limits how many
- * tool descriptions are sent to EVERY model call. This is a question of token quantity, not
- * permission: 81 descriptions are around 20,000 tokens before even a word of conversation is added,
- * only "not sent" was previously also "not reachable" - and THAT was the actual confinement. With
- * these two tools, she's gone: Lukas searches the entire catalogue and then calls up any tool, and
- * the cover only determines what's at hand without looking up.
- */
+async function connectorFor(name:string,input:Record<string,unknown>) {
+  if (name.startsWith(MCP_TOOL_PREFIX)) return resolveConnector(name);
+  if (name !== "mcp_call") return;
+  if (typeof input.tool !== "string" ||
+      (input.server !== undefined && (typeof input.server !== "string" || !input.server)) ||
+      (input.args !== undefined && (!input.args || typeof input.args !== "object" || Array.isArray(input.args))))
+    throw Error("Invalid MCP call");
+  return resolveConnector(input.tool,input.server);
+}
+
+// Search all permitted tools. Favorites affect order only.
 export async function mcpFindTool(query: string): Promise<string> {
   const servers = (await activeServers()).filter((s) => s.enabled);
 
@@ -909,7 +918,9 @@ export async function mcpFindTool(query: string): Promise<string> {
 
   for (const server of servers) {
     if (isolated && server.slug !== "workspace") continue;
-    for (const tool of server.tools) {
+    const favorites=new Set(server.selectedTools);
+    const sorted=server.tools.slice().sort((a,b)=>Number(favorites.has(b.name))-Number(favorites.has(a.name)));
+    for (const tool of sorted) {
       if (isolated && !workspaceTools.has(tool.name)) continue;
       total++;
       const text = `${tool.name} ${tool.description ?? ""}`.toLowerCase();
@@ -949,28 +960,8 @@ export async function mcpCallByName(
   conversationId?: number,
   signal?: AbortSignal,
 ): Promise<string> {
-  if (/^mcp__[a-zA-Z0-9_-]+__[a-zA-Z0-9_-]+$/.test(toolName.trim())) return runMcpTool(toolName.trim(), args, conversationId,signal);
-  const name = toolName.trim().replace(/^mcp__/, "");
-  if (!name) throw new Error(localizedCopy.mcpCallByWithoutToolnamesNothingWorksUse);
-
-  const servers = (await activeServers()).filter((s) => s.enabled);
-  const suitable = servers.filter(
-    (s) => (!slug || s.slug === slug) && s.tools.some((t) => t.name === name),
-  );
-
-  if (suitable.length === 0) {
-    throw new Error(
-      localizedCopy.mcpCallByNoConnectedServerOffersSearch(`${name}`),
-    );
-  }
-  if (suitable.length > 1 && !slug) {
-    throw new Error(
-      localizedCopy.mcpCallByAvailableSeveralServers(`${name}`, `${suitable.map((s) => s.slug).join(", ")}`) +
-        localizedCopy.mcpCallByServerSpecifyWhichOneMean,
-    );
-  }
-
-  return await callMcpTool(suitable[0].id, name, args, conversationId,signal);
+  const target=await resolveConnector(toolName,slug);
+  return callMcpTool(target.serverId,target.tool,args,conversationId,target,signal);
 }
 
 /**

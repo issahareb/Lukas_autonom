@@ -218,6 +218,13 @@
       "when": 1797780600000,
       "tag": "0030_internal_knowledge",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797787200000,
+      "tag": "0031_connector_scope",
+      "breakpoints": true
     }
   ]
 }

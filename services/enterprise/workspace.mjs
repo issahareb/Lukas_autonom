@@ -169,6 +169,9 @@ export function workspace({
         return reject("Verschlüsselung ist nicht eingerichtet.");
       if (p.action === "disconnect") {
         await transaction(async (c) => {
+          // Use the same lock order as enrollment. A pending probe must
+          // observe the policy change before it could save its result.
+          await c.query("SELECT version FROM enterprise_policy WHERE id=1 FOR UPDATE");
           await c.query(
             "DELETE FROM enterprise_plugins WHERE user_id=$1 AND kind=$2",
             [uid, kind],
@@ -186,12 +189,29 @@ export function workspace({
             (view.local || !view.configured || kind === "slack")
           )
             return reject("Zum Prüfen in Slack /lukas help eingeben.");
+          const version = (await q("SELECT version FROM enterprise_policy WHERE id=1")).rows[0]?.version;
+          // Recheck the version as well as time-based expiry. Disabling a user
+          // while verification is in flight must not persist a fresh secret.
+          const authorize = async (client) => {
+            if (version == null || !pluginEnabled(kind)) return false;
+            const query = client ? client.query.bind(client) : q;
+            const current = await query(
+              `SELECT 1 FROM enterprise_users u CROSS JOIN enterprise_policy p
+                WHERE p.id=1 AND p.version=$1 AND u.id=$2 AND u.active
+                  AND u.expires_at>clock_timestamp()
+                  AND CASE WHEN $3='slack' THEN u.role='owner' ELSE $3=ANY(u.agents) END
+                ${client ? "FOR SHARE OF u FOR UPDATE OF p" : ""}`,
+              [version, uid, kind],
+            );
+            return current.rows.length === 1;
+          };
           const data =
             p.action === "test"
               ? await plugins.config(uid, kind)
               : normalize(kind, p);
-          await verify(kind, data);
+          await verify(kind, data, authorize);
           await transaction(async (c) => {
+            if (!(await authorize(c))) throw Error("Connection access changed");
             if (p.action === "connect") {
               await plugins.save(c, uid, kind, data);
               await invalidate(

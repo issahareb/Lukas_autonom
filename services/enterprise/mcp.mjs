@@ -4,29 +4,60 @@
 // choose a URL, a tool name or an arbitrary JSON argument object.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-const endpoints = JSON.parse(process.env.ENTERPRISE_MCP_SERVERS || "[]");
-export const available = endpoints.map(({ name }) => name);
-export async function searchMcp(config, query) {
-  const entry = endpoints.find((x) => x.name === config.name);
-  if (!entry) throw Error("MCP connection missing");
-  const url = new URL(entry.url),
-    arg = entry.argument || "query";
-  if (
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash ||
-    !entry.tool ||
-    !/^\w{1,40}$/.test(arg)
-  )
-    throw Error("Invalid endpoint");
+import { beforeRequest, endpointMap, permit, toolRevision } from "./connector-contract.mjs";
+import { pluginEnabled } from "./access-policy.mjs";
+
+const endpoints = endpointMap(process.env.ENTERPRISE_MCP_SERVERS);
+export const available = Object.freeze(pluginEnabled("mcp") ? Array.from(endpoints.keys()) : []);
+
+export function mcpCredential(name, key) {
+  permit("remoteMcp");
+  const route = endpoints.get(name);
+  if (!route) throw Error("No matching MCP registration");
+  return {name,key,contract:{version:1,registration:route.registration}};
+}
+
+export function currentCredential(config, enrollment=false) {
+  const route = endpoints.get(config?.name);
+  const proof = config?.contract;
+  return !!route && pluginEnabled("mcp") && typeof config.key === "string" && !!config.key &&
+    proof?.version === 1 && route.registration === proof.registration &&
+    ((enrollment && proof.definition === undefined) || /^[0-9a-f]{64}$/.test(proof.definition));
+}
+
+async function revision(client, entry, signal) {
+  const seen = new Set(), cursors = new Set();
+  let selected, cursor;
+  for (let page = 0; page < 10; page++) {
+    const response = await client.listTools(cursor ? {cursor} : {}, {signal});
+    for (const tool of response.tools) {
+      if (seen.has(tool.name) || seen.size >= 4096) throw Error("Invalid MCP catalog");
+      seen.add(tool.name);
+      if (tool.name === entry.tool) selected = tool;
+    }
+    cursor = response.nextCursor;
+    if (cursor === undefined) return toolRevision(selected, entry);
+    if (!cursor || cursor.length > 4096 || cursors.has(cursor)) break;
+    cursors.add(cursor);
+  }
+  throw Error("Incomplete MCP catalog");
+}
+
+export async function searchMcp(config, query, authorize) {
+  const check = () => beforeRequest("remoteMcp", authorize);
+  await check();
+  if (!currentCredential(config, query === undefined)) throw Error("MCP reconnection required");
+  if (query !== undefined && (typeof query !== "string" || !query.trim() || query.length > 500))
+    throw Error("Invalid search text");
+  const entry = endpoints.get(config.name);
+  const url = new URL(entry.url), arg = entry.argument;
   const client = new Client({ name: "lukas-enterprise", version: "1.0" });
   const signal = AbortSignal.timeout(12000);
   const transport = new StreamableHTTPClientTransport(url, {
     requestInit: { headers: { Authorization: "Bearer " + config.key } },
     fetch: async (input, init) => {
       if (String(input) !== url.href) throw Error("Unexpected MCP endpoint");
+      await check();
       const res = await fetch(input, {
         ...init,
         signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
@@ -52,20 +83,22 @@ export async function searchMcp(config, query) {
   });
   try {
     await client.connect(transport, { signal });
-    const page = await client.listTools({}, { signal });
-    const def = page.tools.find((t) => t.name === entry.tool);
-    if (
-      def?.annotations?.readOnlyHint !== true ||
-      def.inputSchema?.properties?.[arg]?.type !== "string" ||
-      (def.inputSchema.required || []).some((k) => k !== arg)
-    )
-      throw Error("Approved read-only tool unavailable");
-    if (query === undefined) return true;
+    const definition = await revision(client, entry, signal);
+    await check();
+    if (config.contract.definition !== undefined && definition !== config.contract.definition)
+      throw Error("MCP definition changed");
+    if (query === undefined) {
+      // Only a new enrollment can create a binding. A failed test or a stale
+      // stored credential never acquires the current tool definition.
+      config.contract.definition = definition;
+      return true;
+    }
     const result = await client.callTool(
       { name: entry.tool, arguments: { [arg]: query } },
       undefined,
       { signal },
     );
+    await check();
     if (result.isError) throw Error("MCP search failed");
     return {
       status: "connected",
