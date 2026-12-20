@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libWorkProgressMessages as localizedCopy } from "../locales/de";
 import { protectWorkspaceText, workspaceLogInput } from "./workspace-safety";
+import { withWorkspaceEvidence } from "./workspace-evidence";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isTaskContinuation } from "./ai/model-router";
 import { istMisserfolg as isFailure } from "./tool-result";
@@ -173,6 +174,8 @@ const runningScopes = new Set<string>();
 
 /** A connection-scoped lock also protects overlapping deploys and releases on crash. */
 export async function withWorkProgress<T>(scope: string | undefined, task: string, fn: () => Promise<T>): Promise<T> {
+  const run = fn;
+  fn = () => withWorkspaceEvidence(task, run);
   if (!scope || !process.env.DATABASE_URL || process.env.LUKAS_WORK_PROGRESS === "false" || isToolFreeTask(task)) return current.exit(fn);
   if (runningScopes.has(scope)) throw new Error(localizedCopy.withWorkProgressOrderAlreadyBeingProcessedPlease);
   runningScopes.add(scope);

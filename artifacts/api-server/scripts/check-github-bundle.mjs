@@ -108,6 +108,7 @@ await build({
         const local = new Set([
           "./tool-selection", "./lukas-tool-catalog", "./read-cache",
           "./workspace-safety", "./workspace-calendar", "./workspace-tools",
+          "./workspace-exports", "./workspace-evidence", "./email-envelope",
         ]);
         b.onResolve({ filter: /^\.\// }, (args) =>
           args.importer.endsWith("lukas-tools.ts") && !local.has(args.path) ? { path: mock } : undefined,

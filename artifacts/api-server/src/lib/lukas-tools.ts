@@ -4,7 +4,9 @@ import { libLukasToolsMessages as localizedCopy } from "../locales/de";
 import { currentPlan } from "@workspace/lukas-core/usage/goal-budget";
 import { calendarRequest } from "./workspace-safety";
 import { checkSchedule, scheduleTool } from "./workspace-calendar";
-import { checkWorkspaceCall, workspaceFeedback, workspaceSchema, workspaceSchemas, workspaceTools } from "./workspace-tools";
+import { checkWorkspaceSubmission } from "./workspace-exports";
+import { needsObservation, checkObservation, observationTool } from "./workspace-evidence";
+import { workspaceFeedback, workspaceSchema, workspaceSchemas, workspaceTools } from "./workspace-tools";
 import { webSearch } from "./web-search";
 import { waehleWerkzeuge as chooseTools, stabilerWerkzeugsatz as stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
@@ -324,7 +326,7 @@ export async function executeLukasTool(
   input: Record<string, unknown>,
   ctx: ToolContext = {},
 ): Promise<string> {
-  if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") checkWorkspaceCall(name, input);
+  if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") checkWorkspaceSubmission(name, input);
   // Only the authenticated dashboard route can set this flag. Discovery and
   // model-supplied arguments cannot authorize access to private proposals.
   if (name === "read_code_proposal" && ctx.ownerDashboard !== true)
@@ -408,6 +410,9 @@ async function runToolImplementation(name: string, input: Record<string, unknown
   if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input, ctx.conversationId);
 
   switch (name) {
+    case "check_observation":
+      if (process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace") throw Error("Unavailable tool.");
+      return checkObservation(input);
     case "check_schedule":
       if (process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace") throw Error("Unavailable tool.");
       return checkSchedule(input);
@@ -1031,7 +1036,8 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
   }
   // Keep the advertised schemas stable. Discovery still returns the exact
   // workspace parameter schemas for calls through mcp_call.
-  if (isolated) return withPolicyHint([...selectedValue, ...(calendarRequest(task) ? [scheduleTool] : [])].map(t =>
+  if (isolated) return withPolicyHint([...selectedValue, ...(calendarRequest(task) ? [scheduleTool] : []),
+    ...(needsObservation(task) ? [observationTool] : [])].map(t =>
     t.type === "function" && t.function.name === "mcp_call"
       ? { ...t, function: { ...t.function, ...workspaceSchema } } : t
   ));

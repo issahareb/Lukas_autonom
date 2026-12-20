@@ -268,7 +268,7 @@ export function riskFor(tool: string, input: Record<string, unknown> = {}, conve
 }
 
 function basisTier(tool: string): RiskTier {
-  if (tool === "check_schedule" && process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") return "R0";
+  if ((tool === "check_schedule" || tool === "check_observation") && process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") return "R0";
   /*
    * What a server does under "create_event" or "send_message" we don't know — the description comes
    * from itself, therefore, the level that Operator gave to this server, and in case of doubt, R2.

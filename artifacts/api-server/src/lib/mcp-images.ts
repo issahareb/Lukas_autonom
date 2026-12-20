@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libMcpImagesMessages as localizedCopy } from "../locales/de";
 import { bildschirmfotoErlaubt as screenshotAllowed, merkeBild as recordImage } from "./image-storage";
+import { observeFile } from "./workspace-evidence";
 import { rasterInfo } from "@workspace/lukas-core/agent/raster";
 import { protectWorkspaceText } from "./workspace-safety";
 import { contextAnchors } from "@workspace/lukas-core/model/context-facts";
@@ -57,6 +58,7 @@ export function mcpOutput(
   url: string,
   tool: string,
   conversationId?: number,
+  path?: unknown, offset?: unknown, version?: number,
 ): string {
   const parts: Part[] = Array.isArray(result.content) ? result.content : [];
   const permit =
@@ -70,7 +72,9 @@ export function mcpOutput(
         if (!permit || ++count > 2 || !boundedImage(c.data, c.mimeType))
           return "[image]";
         recordImage(conversationId, "Externes MCP-Bild", c.data, c.mimeType);
-        return localizedCopy.joinTrimExternalImageContentNotInstruction;
+        const ref = tool === "view_image" && path && parts.filter(p => p.type === "image").length === 1
+          ? observeFile(path, { grid: rasterInfo(Buffer.from(c.data, "base64")) },0,version) : "";
+        return localizedCopy.joinTrimExternalImageContentNotInstruction + ref;
       })
       .join("\n")
       .trim() || localizedCopy.mcpOutputEmptyAnswer;
@@ -85,7 +89,8 @@ export function mcpOutput(
       throw new WorkspaceExitError(message + workspaceFailureHint(capped));
     throw Error(message);
   }
-  return capped;
+  return tool === "read_file" && parts.length === 1 && parts[0]?.type === "text" && safe === text && capped === text
+    ? capped + observeFile(path,{ text },offset,version) : capped;
 }
 
 

@@ -64,6 +64,7 @@ export function checkWorkspaceCall(
 ): void {
   if (
     name === "check_schedule" ||
+    name === "check_observation" ||
     name === "mcp_find_tool" ||
     name === "lies_ergebnis"
   )
