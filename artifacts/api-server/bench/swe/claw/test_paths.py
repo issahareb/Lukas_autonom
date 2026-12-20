@@ -67,6 +67,12 @@ esac
         self.invoke("--run_id", "replace")
         self.invoke("--instance_file", "override")
         self.invoke("--model")
+        self.invoke("--model", "local:one", "--model", "local:two")
+        self.invoke("--reasoning_effort", "xhigh", "--reasoning_effort", "low")
+        self.invoke("--reasoning_effort", "mistyped")
+        self.invoke("--max_turns", "0")
+        self.invoke("--max_turns", "30.5")
+        self.invoke("--max_turns", "300", "--max_turns", "1")
         for bad in ["../bad\n", "   \n", "test__dup-1\ntest__dup-1\n"]:
             self.tasks.write_text(bad)
             self.invoke()

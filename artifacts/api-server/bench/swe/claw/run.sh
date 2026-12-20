@@ -56,9 +56,18 @@ umask 077
 if [[ "${CLAW_SINGLE_PASS:-0}" == 1 ]]; then
   # Limit optional switches to avoid overriding the run ID or task list.
   args=("$@")
+  declare -A seen=()
   for ((i = 0; i < $#; i += 2)); do
     [[ "${args[i]}" =~ ^--(model|reasoning_effort|max_turns)$ && -n "${args[i+1]:-}" && "${args[i+1]}" != -* ]] ||
       { echo "Use only --model, --max_turns and --reasoning_effort followed by a value." >&2; exit 2; }
+    option="${args[i]}"
+    value="${args[i+1]}"
+    if [[ -v "seen[$option]" ]]; then echo "Repeated option $option." >&2; exit 2; fi
+    seen[$option]=1
+    case "$option" in
+      --max_turns) [[ "$value" =~ ^[1-9][0-9]{0,5}$ ]] || { echo "Invalid turn cap." >&2; exit 2; } ;;
+      --reasoning_effort) [[ "$value" =~ ^(low|medium|high|xhigh)$ ]] || { echo "Invalid reasoning effort." >&2; exit 2; } ;;
+    esac
   done
   # A comparison may never replace prior attempts or mix two runs.
   if [[ -e "$CLAW_BENCH/artifacts/$RUN_ID" || -e "$SWEBENCH_WORK_DIR/logs/run_evaluation/$RUN_ID" ]]; then
@@ -67,6 +76,8 @@ if [[ "${CLAW_SINGLE_PASS:-0}" == 1 ]]; then
   fi
   mkdir -p "$CLAW_BENCH/artifacts"
   mkdir "$CLAW_BENCH/artifacts/$RUN_ID"
+else
+  export CLAW_LEGACY_RETRY=1
 fi
 mkdir -p "$SWEBENCH_WORK_DIR"
 INSTANZEN="$(cd "$(dirname "$INSTANZEN")" && pwd)/$(basename "$INSTANZEN")"

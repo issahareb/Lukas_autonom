@@ -123,11 +123,13 @@ git init -q && git -c user.email=t@t -c user.name=t add -A && git -c user.email=
   assert.match(texts(requests.at(-1)), /Half of your time is used .*no change is applied yet/, "The model receives the time reminder");
   assert.ok(!transcript.some((e) => e.zeitmarke === 0.75), "The 75% reminder does not fire early");
   assert.equal(requests[0].tools.length, 8);
-  assert.equal(result.usage.cacheRead, 600 * 9);
+  assert.equal(result.usage.cacheRead, 600 * 10);
   // Verify the continuity of the synthetic response markers.
   const reasoningMarkers = requests.at(-1).messages.filter((m) => m.role === "assistant").map((m) => m.reasoning_details?.[0]?.text);
   assert.deepEqual(reasoningMarkers, Array.from({ length: requests.length - 1 }, (_, i) => `marker-${i + 1}`), "Each assistant turn retains its synthetic marker");
-  assert.equal(result.usage.costUsd, requests.length / 1000, "Reported costs add up");
+  assert.equal(result.usage.knownCostUsd, requests.length / 1000, "Reported costs add up");
+  assert.equal(result.usage.unpriced, 2, "Overload and cut-off response are unpriced");
+  assert.equal(result.usage.costUsd, undefined, "Missing prices are not zero");
   const res = JSON.parse(readFileSync(join(out, "result.json"), "utf8"));
   assert.equal(res.finish, "stop");
   console.log(`OK — Lukas coder end-to-end test: ${result.turns} turns, offline container tools, protected tests, completion checks, retries, truncation, time reminders, patch validation and usage accounting (${JSON.stringify(result.usage)}).`);

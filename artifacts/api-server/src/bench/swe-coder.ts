@@ -19,7 +19,9 @@ import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
 import type OpenAI from "openai";
-import { callLukasModel, verbrauchsUebersicht } from "../lib/ai/model-client";
+import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
+import { taskMeter } from "./swe-meter";
+import { callLukasModel } from "../lib/ai/model-client";
 import { directRoute } from "../lib/ai/model-router";
 import { verdichteWerkzeugErgebnisse } from "../lib/ai/compact";
 import { liesAusschnitt, mitErgebnisAblage } from "../lib/ai/result-store";
@@ -104,6 +106,8 @@ function dockerAusfuehren(container: string, workdir: string) {
     p.stdout.on("data", sammle);
     p.stderr.on("data", sammle);
     const t = setTimeout(() => { p.kill("SIGKILL"); }, timeoutMs);
+    p.on("error", () => { clearTimeout(t); resolve({ code: 127, out: "Container command could not start." }); });
+    p.stdin.on("error", () => { /* An early container exit closes the input pipe. */ });
     p.on("close", (code, signal) => {
       clearTimeout(t);
       const out = Buffer.concat(teile).toString("utf8");
@@ -125,7 +129,8 @@ async function loeseIsoliert(o: CoderOptions) {
   const maxRunden = o.maxRunden ?? 150;
   mkdirSync(o.out, { recursive: true });
   const protokoll = join(o.out, "transcript.jsonl");
-  writeFileSync(protokoll, "");
+  const meter = taskMeter(o.out);
+  writeFileSync(protokoll, "", { mode: 0o600, flag: "wx" });
   const log = (e: unknown) => appendFileSync(protokoll, JSON.stringify(e) + "\n");
 
   const pfad = (p: unknown) => {
@@ -136,7 +141,11 @@ async function loeseIsoliert(o: CoderOptions) {
   let letztePruefung = -1;
   let letzterTestlauf = -1;
   let testTorGenutzt = false;
-  let finishVersuche = 0;
+  let lastFailedTest = -1;
+  let acknowledgedFailure = -1;
+  let actionIndex = 0;
+  let onlyNewFiles = false;
+  let verification = "unknown";
   let runde = 0;
 
   async function werkzeug(name: string, a: Record<string, unknown>): Promise<{ text: string; ok: boolean; ende?: string }> {
@@ -144,8 +153,15 @@ async function loeseIsoliert(o: CoderOptions) {
       case "bash": {
         const sek = Math.min(900, Math.max(5, Number(a.timeout) || 180));
         const r = await exec(String(a.command ?? ""), undefined, sek * 1000);
-        letztePruefung = runde;
-        if (TESTLAEUFER.test(String(a.command ?? ""))) letzterTestlauf = runde;
+        const command = String(a.command);
+        if (/\b(?:git\s+(?:apply|restore|reset|checkout)|apply_patch|patch|sed\s+-\w*i|gofmt\s+-w)\b/.test(command)) {
+          letzteAenderung = actionIndex;
+        }
+        if (r.code === 0) letztePruefung = actionIndex;
+        if (TESTLAEUFER.test(command)) {
+          if (r.code === 0) letzterTestlauf = actionIndex;
+          else lastFailedTest = actionIndex;
+        }
         return { text: truncateOutput(`exit code: ${r.code}\n${r.out}`), ok: r.code === 0 };
       }
       case "read_file": {
@@ -172,12 +188,15 @@ async function loeseIsoliert(o: CoderOptions) {
         if (!alt) return { text: "old_str must not be empty.", ok: false };
         const r = await exec(`cat ${q(p)}`);
         if (r.code !== 0) return { text: `cannot read ${p}: ${r.out.slice(0, 300)}`, ok: false };
+        if (Buffer.byteLength(r.out) >= 4_000_000) {
+          return { text: "File exceeds the safe editor limit. Use a scoped in-container edit and inspect the diff.", ok: false };
+        }
         const n = r.out.split(alt).length - 1;
         if (n !== 1) return { text: n === 0 ? `old_str not found in ${p}. Re-read the exact lines (whitespace matters).` : `old_str occurs ${n} times in ${p}; include more context to make it unique.`, ok: false };
         const inhalt = r.out.replace(alt, () => neu);
         const w = await exec(`cat > ${q(p)}`, inhalt);
         if (w.code !== 0) return { text: `write failed: ${w.out.slice(0, 300)}`, ok: false };
-        letzteAenderung = runde;
+        letzteAenderung = actionIndex;
         const zeile = inhalt.slice(0, inhalt.indexOf(neu)).split("\n").length;
         const zeilen = inhalt.split("\n");
         const von = Math.max(0, zeile - 4), bis = Math.min(zeilen.length, zeile + neu.split("\n").length + 3);
@@ -187,23 +206,29 @@ async function loeseIsoliert(o: CoderOptions) {
         const p = pfad(a.path);
         if (istTestpfad(p, workdir)) return { text: `Refused: ${p} is a test path. Put reproduction scripts under /tmp.`, ok: false };
         const w = await exec(`mkdir -p "$(dirname ${q(p)})" && cat > ${q(p)}`, String(a.content ?? ""));
-        if (p.startsWith(workdir + "/")) letzteAenderung = runde;
+        if (w.code === 0 && p.startsWith(workdir + "/")) letzteAenderung = actionIndex;
         return { text: w.code === 0 ? `Wrote ${p}.` : `write failed: ${w.out.slice(0, 300)}`, ok: w.code === 0 };
       }
       case "lies_ergebnis":
         return { text: liesAusschnitt(a.ref, a.offset, a.laenge), ok: true };
       case "finish": {
-        finishVersuche++;
-        const d = await exec("git status --porcelain --untracked-files=no | head -50; git diff --stat | tail -3");
-        if (!d.out.trim() && finishVersuche < 3) return { text: "Not accepted: the repository has no changes. The issue is not resolved yet — make the fix first.", ok: false };
-        if (letzteAenderung >= 0 && letztePruefung < letzteAenderung && finishVersuche < 2) {
+        const status = await exec("git status --porcelain --untracked-files=normal");
+        if (status.code !== 0) return { text: "Cannot check repository status. Repair the checkout before finishing.", ok: false };
+        if (!status.out.trim()) return { text: "Not accepted: the repository has no changes. The issue is not resolved yet — make the fix first.", ok: false };
+        onlyNewFiles = status.out.trimEnd().split("\n").every(line => line.startsWith("?? "));
+        if (lastFailedTest > Math.max(acknowledgedFailure, letzterTestlauf, letzteAenderung)) {
+          acknowledgedFailure = lastFailedTest;
+          return { text: "Not accepted yet: the last test command failed. Inspect its output, fix the regression and rerun. If blocked by the environment, verify with an isolated reproduction and document the limitation.", ok: false };
+        }
+        if (letzteAenderung >= 0 && letztePruefung < letzteAenderung && !testTorGenutzt) {
+          testTorGenutzt = true;
           return { text: "Not accepted yet: you edited code after your last verification run. Run the reproduction and the closest tests once more, then finish.", ok: false };
         }
-        // Once: after the last change, no existing tests were run.
         if (letzteAenderung >= 0 && letzterTestlauf < letzteAenderung && !testTorGenutzt) {
           testTorGenutzt = true;
-          return { text: "Not accepted yet: no existing tests were run after your last edit. Run the existing test file(s) of the module you changed with the project's test runner (e.g. pytest path/to/test_x.py, go test ./pkg/..., cargo test, npm test -- file) and fix any failure caused by your change. Also confirm your reproduction passes. Then finish.", ok: false };
+          return { text: "Not accepted yet: no existing tests were run after your last edit. Run the closest existing tests and fix any regression. Confirm your reproduction passes.", ok: false };
         }
+        verification = letzterTestlauf > Math.max(lastFailedTest, letzteAenderung) ? "test_command_passed" : "unverified";
         return { text: "Accepted.", ok: true, ende: String(a.summary ?? "") };
       }
       default:
@@ -227,7 +252,6 @@ async function loeseIsoliert(o: CoderOptions) {
    */
   let ausgabeGrenze = Number(process.env.LUKAS_SWE_MAX_OUTPUT ?? 32768);
   let abgeschnitten = 0;
-  let kostenUsd = 0;
   // Turn off for comparison with the old behavior (LUKAS_SWE_DENKWEG=0).
   const denkwegBehalten = process.env.LUKAS_SWE_DENKWEG !== "0";
   // Fixed mindset for each round instead of raising after missed rounds, for runs according to the
@@ -286,24 +310,27 @@ async function loeseIsoliert(o: CoderOptions) {
     let r;
     for (let versuch = 1; ; versuch++) {
       try {
-        r = await modell({
+        r = await meter.call(runde, versuch, route.provider + ":" + route.model, effort, () => modell({
+          signal: AbortSignal.timeout(Math.max(1, Math.min(2_147_483_647, deadline - Date.now()))),
           quelle: "sonstige", cacheKey: `lukas-swe-${o.container}`, route, tools: TOOLS, allowFallback: false,
           messages: verdichteWerkzeugErgebnisse(convo, true, kontext.einstellung), maxTokens: ausgabeGrenze,
           kontext: kontext.einstellung,
           ...(effort ? { effort } : {}),
-        });
+        }));
         break;
       } catch (err) {
         const fehler = err instanceof Error ? err.message : String(err);
         log({ runde, versuch, fehler, model: `${route.provider}:${route.model}`, requestedEffort: effort ?? null });
+        const status = /^(?:Lokales Modell |Local model |HTTP )(401|402|403)(?:\D|$)/i.exec(fehler)?.[1];
+        if (status) { ende = status === "402" ? "billing_blocked" : "access_blocked"; break; }
         const pause = (o.wiederholPauseMs ?? Number(process.env.LUKAS_SWE_WIEDERHOL_MS ?? 5000)) * 4 ** (versuch - 1);
-        if (versuch >= 4 || Date.now() + pause > deadline) break;
+        if (meter.writeFailed || versuch >= 4 || Date.now() + pause > deadline) break;
         await new Promise((ok) => setTimeout(ok, pause));
       }
     }
-    if (!r) { ende = "model_error"; break; }
+    if (!r) { if (ende === "max_turns") ende = Date.now() >= deadline ? "timeout" : "model_error"; break; }
     schleife.verbucht(r.usage);
-    kostenUsd += r.kostenUsd ?? 0;
+    if (meter.writeFailed) { ende = "evidence_error"; break; }
     fensterVoll = r.kontextVoll === true;
     log({ runde, model: `${r.route.provider}:${r.route.model}`, requestedEffort: effort ?? null, text: r.content, calls: r.toolCalls, usage: r.usage });
 
@@ -332,10 +359,21 @@ async function loeseIsoliert(o: CoderOptions) {
     let alleGescheitert = true;
     let fertig: string | undefined;
     for (const tc of r.toolCalls) {
-      let a: Record<string, unknown> = {};
-      try { a = tc.arguments ? JSON.parse(tc.arguments) : {}; } catch { /* ChatTool meldet fehlende Felder */ }
+      actionIndex++;
       let ergebnis: { text: string; ok: boolean; ende?: string };
-      try { ergebnis = await werkzeug(tc.name, a); }
+      try {
+        const a = toolArguments(tc.arguments || "{}");
+        const tool = TOOLS.find(t => t.type === "function" && t.function.name === tc.name);
+        const required = tool?.type === "function" ? tool.function.parameters?.required : undefined;
+        if (!a || (Array.isArray(required) && required.some(key =>
+          typeof a[key] !== "string" || (!["content", "new_str"].includes(key) && !(a[key] as string).trim())))) {
+          ergebnis = { text: "Invalid or ambiguous tool arguments. Provide all required fields exactly once.", ok: false };
+        } else if (tc.name === "finish" && tc !== r.toolCalls.at(-1)) {
+          ergebnis = { text: "Finish must follow all other actions.", ok: false };
+        } else {
+          ergebnis = await werkzeug(tc.name, a);
+        }
+      }
       catch (err) { ergebnis = { text: `Error: ${err instanceof Error ? err.message : String(err)}`, ok: false }; }
       if (ergebnis.ok) alleGescheitert = false;
       if (ergebnis.ende !== undefined) fertig = ergebnis.ende;
@@ -350,14 +388,13 @@ async function loeseIsoliert(o: CoderOptions) {
     }
   }
 
-  const patch = (await exec("git diff")).out;
-  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
-  for (const v of verbrauchsUebersicht() as Array<{ rein?: number; raus?: number; ausCache?: number; inCache?: number }>) {
-    usage.input += v.rein ?? 0; usage.output += v.raus ?? 0; usage.cacheRead += v.ausCache ?? 0; usage.cacheWrite += v.inCache ?? 0;
-  }
-  usage.costUsd = Math.round(kostenUsd * 10000) / 10000;
-  const ergebnis = { reasoningEffort: festeDenktiefe ?? "adaptive", finish: ende, runden: runde + (ende === "stop" ? 1 : 0), patch, usage, dauerSek: Math.round((Date.now() - start) / 1000), kontext: kontext.bericht() };
-  writeFileSync(join(o.out, "result.json"), JSON.stringify({ ...ergebnis, patch: undefined, patchBytes: patch.length }, null, 2));
+  const diff = await exec("git diff HEAD");
+  const patch = diff.code === 0 ? diff.out : "";
+  if (diff.code !== 0 || (ende === "stop" && !patch.trim() && !onlyNewFiles)) ende = "patch_error";
+  if (meter.writeFailed) ende = "evidence_error";
+  const usage = meter.totals();
+  const ergebnis = { verification, reasoningEffort: festeDenktiefe ?? "adaptive", finish: ende, runden: runde + (ende === "stop" ? 1 : 0), patch, usage, dauerSek: Math.round((Date.now() - start) / 1000), kontext: kontext.bericht() };
+  writeFileSync(join(o.out, "result.json"), JSON.stringify({ ...ergebnis, patch: undefined, patchBytes: Buffer.byteLength(patch) }, null, 2));
   return ergebnis;
 }
 
@@ -385,7 +422,7 @@ if (process.argv[1] && /lukas-coder\.mjs$/.test(process.argv[1])) {
     container, out, aufgabe: readFileSync(promptDatei, "utf8"), workdir: argument("workdir"),
     timeoutSek: Number(argument("timeout")) || undefined, maxRunden: Number(argument("max-turns")) || undefined,
   }).then((e) => {
-    console.log(`[LUKAS RESULT] ${JSON.stringify({ finish: e.finish, turns: e.runden, usage: e.usage, duration: e.dauerSek, patchBytes: e.patch.length })}`);
+    console.log(`[LUKAS RESULT] ${JSON.stringify({ finish: e.finish, turns: e.runden, usage: e.usage, duration: e.dauerSek, patchBytes: Buffer.byteLength(e.patch) })}`);
     process.exit(0);
   }).catch((err) => { console.error(err); process.exit(1); });
 }
