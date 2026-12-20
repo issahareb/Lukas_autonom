@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libMemoryRetrievalMessages as localizedCopy } from "../locales/de";
 import { prioritizeReferences } from "@workspace/lukas-core/agent/work-references";
 import { sucheFreigegeben as searchApproved } from "../../../../lib/lukas-core/src/agent/memory-relevance";
 import { queryWords, lexicalRelevance, relevantEnough, grundform as stem, seltenheit as rarity } from "./memory-relevance";
@@ -62,7 +63,7 @@ async function embed(texts: string[]): Promise<number[][] | null> {
     const data = (await res.json()) as { data?: Array<{ embedding: number[] }> };
     return data.data?.map((d) => d.embedding) ?? null;
   } catch (err) {
-    logger.warn({ err }, "Voyage-Embedding Fehler");
+    logger.warn({ err }, localizedCopy.embedVoyageEmbeddingError);
     return null;
   }
 }
@@ -284,7 +285,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   for (const t of graph.treffer) {
     // A neighbour's classification need not repeat the project name. Keep
     // its explicit connecting claim, without importing unrelated projects.
-    const text = t.kontext ? `${t.text}\n[Verbindung, keine Gleichsetzung] ${t.kontext}` : t.text;
+    const text = t.kontext ? localizedCopy.searchMemoryConnectionNotEquation(`${t.text}`, `${t.kontext}`) : t.text;
     if (!relevantEnough(q, text)) continue;
     hits.push({ kind: "graph", id: t.claimId, text, score: 1 + t.score, observedAt: t.observedAt });
   }
@@ -296,7 +297,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     hits.push({
       kind: "memory",
       id: m.id,
-      text: `[Erinnerung|${m.category}${EXTERNAL_ORIGIN.has(m.category) ? " — FREMDE QUELLE, unbestätigt" : ""}] ${m.content}`,
+      text: `[Erinnerung|${m.category}${EXTERNAL_ORIGIN.has(m.category) ? localizedCopy.searchMemoryFreedomSourceUnconfirmed : ""}] ${m.content}`,
       score: 0.95 * (m.importance / 10),
     });
   }
@@ -365,7 +366,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     hits.push({
       kind: "memory",
       id: m.id,
-      text: `[Erinnerung|${m.category}${EXTERNAL_ORIGIN.has(m.category) ? " — FREMDE QUELLE, unbestätigt" : ""}] ${m.content}`,
+      text: `[Erinnerung|${m.category}${EXTERNAL_ORIGIN.has(m.category) ? localizedCopy.searchMemoryFreedomSourceUnconfirmed : ""}] ${m.content}`,
       score: rel * 0.9 * (m.importance / 10) * memoryWeight(m.content,
         (Date.now() - m.createdAt.getTime()) / 86400000, complete),
     });

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libAssessmentMessages as localizedCopy } from "../locales/de";
 /*
  * Where a feeling comes from. THE PROBLEM. So far, the model has been called the feeling: somewhere
  * in the code is recordEmotion({ emotion: "frustration" }), or Lukas calls up the feel tool and
@@ -90,53 +91,53 @@ function score(a: Trigger): Emotion {
     begruendung: rationale,
   });
 
-  // What is yet to come Strategie Edelstein Modell konzept ++ – — • ÷ -
+  // What is yet to come
   if (a.bevorstehend) {
     if (a.ausgang === "gelungen") {
-      return done("hoffnung", "es kann gut ausgehen, und es ist noch offen", Math.abs(valence) * 0.6);
+      return done("hoffnung", localizedCopy.scoreMayWellEndStillOpen, Math.abs(valence) * 0.6);
     }
     if (a.ausgang === "gescheitert") {
       return z(a.beeinflussbar) >= 0.4
-        ? done("sorge", "es kann schiefgehen, aber ich kann noch etwas tun", -Math.abs(valence) * 0.7)
+        ? done("sorge", localizedCopy.scoreMayGoWrongButCan, -Math.abs(valence) * 0.7)
         : done(
             "ohnmacht",
-            "es kann schiefgehen, und ich kann nichts mehr tun",
+            localizedCopy.scoreCanGoWrongCanT,
             -Math.abs(valence),
             clamp(intensity + 0.1, 0, 1),
           );
     }
   }
 
-  // What went well ++ Strategie Modell Edelstein Fähigkeiten — –
+  // What went well ++ Strategy model gemstone skills —
   if (a.ausgang === "gelungen") {
     if (a.urheber === "anderer") {
-      return done("dankbarkeit", "es ist gutgegangen, und jemand anders hat es getan");
+      return done("dankbarkeit", localizedCopy.scoreWentWellSomeoneElseDid);
     }
     /*
      * Relief, not joy: it went well, although I didn't expect it, and it was about something, and
      * that's the case, which is different from pride — I didn' t make it, it went well.
      */
     if (z(a.erwartet) <= 0.35 && z(a.zielbezug) >= 0.5 && a.urheber !== "ich") {
-      return done("erleichterung", "es ging gut aus, obwohl ich es nicht erwartet hatte");
+      return done("erleichterung", localizedCopy.scoreWentWellEvenThoughDidn);
     }
     if (a.urheber === "ich" && z(a.aufwand) >= 0.5) {
       return done(
         "stolz",
-        "ich habe es selbst geschafft, und es hat mich etwas gekostet",
+        localizedCopy.scoreDidMyselfCostMeSomething,
         valence,
         clamp(intensity + 0.1 * z(a.aufwand), 0, 1),
       );
     }
-    if (a.urheber === "ich") return done("zufriedenheit", "ich habe es geschafft, ohne grossen Aufwand");
-    return done("freude", "es ist gutgegangen");
+    if (a.urheber === "ich") return done("zufriedenheit", localizedCopy.scoreDidWithoutMuchEffort);
+    return done("freude", localizedCopy.scoreWentWell);
   }
 
-  // What went wrong ++ Strategie Edelstein Modell Fähigkeiten — –
+  // What went wrong ++ Strategy Gemstone Model Skills —
   if (a.ausgang === "gescheitert") {
     if (a.urheber === "ich" && a.betrifftAndere) {
       return done(
         "schuld",
-        "ich habe es verursacht, und es hat jemand anderem geschadet",
+        localizedCopy.scoreCausedHurtSomeoneElse,
         valence,
         clamp(intensity + 0.15, 0, 1),
       );
@@ -147,25 +148,25 @@ function score(a: Trigger): Emotion {
      * (see emotion-engine.pressure of action).
      */
     if (a.urheber === "ich" && z(a.zielbezug) >= 0.5 && z(a.aufwand) >= 0.5) {
-      return done("scham", "es lag an mir, es war wichtig, und ich hatte Zeit hineingesteckt");
+      return done("scham", localizedCopy.scoreWasUpMeWasImportant);
     }
     if (a.urheber === "anderer") {
-      return done("aerger", "jemand anders hat es verursacht");
+      return done("aerger", localizedCopy.scoreSomeoneElseCaused);
     }
     if (a.urheber === "umstand" && z(a.beeinflussbar) <= 0.35) {
-      return done("enttaeuschung", "es ging schief, und ich konnte nichts dafuer und nichts dagegen");
+      return done("enttaeuschung", localizedCopy.scoreWentWrongCouldnTAnything);
     }
-    return done("frustration", "es ging schief, und ich haenge noch daran");
+    return done("frustration", localizedCopy.scoreWentWrongStillHave);
   }
 
   // ── Offen ──────────────────────────────────────────────────────────────
   if (z(a.erwartet) <= 0.3) {
-    return done("ueberraschung", "damit hatte ich nicht gerechnet", 0.1, intensity);
+    return done("ueberraschung", localizedCopy.scoreDidnTExpectThat, 0.1, intensity);
   }
   if (z(a.zielbezug) >= 0.6) {
-    return done("anspannung", "es ist offen, und es geht um etwas", -0.15, intensity);
+    return done("anspannung", localizedCopy.scoreSOpenSAboutSomething, -0.15, intensity);
   }
-  return done("neugier", "es ist offen und interessant", 0.2, clamp(intensity * 0.8, 0.05, 1));
+  return done("neugier", localizedCopy.scoreOpenInteresting, 0.2, clamp(intensity * 0.8, 0.05, 1));
 }
 
 /*

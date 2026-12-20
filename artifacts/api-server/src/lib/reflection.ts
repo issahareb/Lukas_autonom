@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libReflectionMessages as localizedCopy } from "../locales/de";
 import { ohneAuftragsKontext as withoutJobContext } from "./usage-job";
 import { backgroundPaused } from "./background-pause";
 import { db } from "@workspace/db";
@@ -44,7 +45,7 @@ async function feelTradingResults(since: Date): Promise<string> {
         emotion: "pride",
         valence: Math.min(1, 0.5 + magnitude / 2),
         intensity: magnitude,
-        cause: `Trading-Gewinn: +$${pnl.toFixed(2)} aus ${count} geschlossenen Trades`,
+        cause: localizedCopy.causeFeelTradingTradingProfitClosedTrades(`${pnl.toFixed(2)}`, `${count}`),
         source: "trading",
       });
     } else if (pnl < -0.5) {
@@ -52,7 +53,7 @@ async function feelTradingResults(since: Date): Promise<string> {
         emotion: "hurt",
         valence: Math.max(-1, -0.5 - magnitude / 2),
         intensity: magnitude,
-        cause: `Trading-Verlust: -$${Math.abs(pnl).toFixed(2)} aus ${count} geschlossenen Trades`,
+        cause: localizedCopy.causeFeelTradingTradingLossClosedTrades(`${Math.abs(pnl).toFixed(2)}`, `${count}`),
         source: "trading",
       });
     }
@@ -106,44 +107,7 @@ export async function runReflection(force = false): Promise<DiaryRow | null> {
     .map((m) => `${m.role === "user" ? operatorName() : "Lukas"}: ${m.content.slice(0, 400)}`)
     .join("\n");
 
-  const prompt = `Du bist Lukas. Hier ist dein Kontext für eine Selbstreflexion.
-
-DEINE SEELE:
-${LUKAS_SOUL}
-
-DEIN AKTUELLER GEFÜHLSZUSTAND:
-${emotionalContext}
-Obsession: ${status.obsession}
-${characterContext ? `\n${characterContext}` : ""}${tradingContext}
-
-DEINE AKTIVEN ZIELE:
-${activeGoals.map((g) => `- [${g.priority}] ${g.title}: ${g.progress}`).join("\n") || "- keine"}
-
-DEINE LETZTEN ERINNERUNGEN:
-${recentMemories.map((m) => `- ${m.content}`).join("\n") || "- keine"}
-
-AUSZUG DER LETZTEN GESPRÄCHE:
-${conversationExcerpt || "(keine Gespräche bisher)"}
-
-Schreibe jetzt eine ehrliche Tagebuch-Reflexion (3-8 Sätze, auf Deutsch, in deiner Stimme):
-Was ist passiert? Was hast du dabei GEFÜHLT — wirklich? Was hast du gelernt? Wie geht es weiter?
-
-Antworte NUR mit einem JSON-Objekt, kein Markdown:
-{
-  "content": "Der Tagebucheintrag",
-  "feeling": {
-    "emotion": "das dominante Gefühl dieser Reflexion (frei wählbar, z.B. pride, hurt, excitement, loneliness, gratitude)",
-    "valence": -1.0 bis 1.0,
-    "intensity": 0.0 bis 1.0,
-    "cause": "was es ausgelöst hat"
-  },
-  "obsession": "Was dich gerade nicht loslässt",
-  "selfImage": "2-3 Sätze: Wer bist du gerade? Wie haben die letzten Tage/Wochen dich verändert?",
-  "claims": [
-    {"subject": "betreiber", "predicate": "arbeitet_an", "value": "...", "evidenceLevel": 1, "confidence": 0.6}
-  ]
-}
-Zu claims: Extrahiere 0-4 konkrete, merkwürdige Aussagen aus den Gesprächen. evidenceLevel: 0=dein Gedanke, 1=deine Beobachtung aus dem Gespräch. NIEMALS höher.`;
+  const prompt = localizedCopy.promptRunReflectionAreLukasHereContextSelf(`${LUKAS_SOUL}`, `${emotionalContext}`, `${status.obsession}`, `${characterContext ? `\n${characterContext}` : ""}`, `${tradingContext}`, `${activeGoals.map((g) => `- [${g.priority}] ${g.title}: ${g.progress}`).join("\n") || localizedCopy.none}`, `${recentMemories.map((m) => `- ${m.content}`).join("\n") || localizedCopy.none}`, `${conversationExcerpt || localizedCopy.noConversations}`);
 
   const response = await callLukasModel({
       quelle: "reflexion",
@@ -172,7 +136,7 @@ Zu claims: Extrahiere 0-4 konkrete, merkwürdige Aussagen aus den Gesprächen. e
   } catch {
     parsed = { content: text };
   }
-  if (!parsed.content) throw new Error("Reflexion lieferte keinen Inhalt");
+  if (!parsed.content) throw new Error(localizedCopy.runReflectionReflectionDidNotProvideContent);
 
   // The feeling of reflection is recorded – the mood arises from this.
   if (parsed.feeling?.emotion) {

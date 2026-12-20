@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libProfileMessages as localizedCopy } from "../locales/de";
 /*
  * Operator profile and company knowledge: Read, write, cache. The prompts of the public canal
  * (website chat, phone, WhatsApp) are built synchronously and must remain byte-like for the prompt
@@ -158,9 +159,9 @@ type KnowledgeInput = {
 function checkEntry(e: KnowledgeInput) {
   const title = String(e.titel ?? "").trim().slice(0, 200);
   const content = String(e.inhalt ?? "").replace(/\r\n/g, "\n").trim();
-  if (!title) throw new Error("Titel fehlt");
-  if (!content) throw new Error("Inhalt fehlt");
-  if (content.length > ENTRY_LIMIT) throw new Error(`Inhalt ist zu lang (höchstens ${ENTRY_LIMIT} Zeichen pro Eintrag)`);
+  if (!title) throw new Error(localizedCopy.checkEntryTitleMissing);
+  if (!content) throw new Error(localizedCopy.checkEntryContentMissing);
+  if (content.length > ENTRY_LIMIT) throw new Error(localizedCopy.checkEntryContentTooLongMaximumCharacters(`${ENTRY_LIMIT}`));
   return {
     titel: title,
     inhalt: content,

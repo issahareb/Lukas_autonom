@@ -98,11 +98,11 @@ globalThis.__episoden = [
   check("The torn barrel is found", found.length === 1 && found[0].id === 7);
   check("it shall be concluded:", globalThis.__episoden[0].endedAt instanceof Date);
   check(
-    "der Vermerk sagt, dass er ABGEBROCHEN wurde",
+    "The note says he was ROOTED",
     /Abgebrochen/.test(globalThis.__episoden[0].summary),
   );
   check(
-    "und er behauptet NICHT, es habe kein Ergebnis gegeben",
+    "and he does NOT claim that there was no result",
     /steht nirgends|nachgesehen/.test(globalThis.__episoden[0].summary),
   );
   check("The term is", found[0].minuten >= 89 && found[0].minuten <= 91);
@@ -163,7 +163,7 @@ globalThis.__episoden = [
    * send an email a second time.
    */
   check(
-    "er warnt ausdrücklich davor, etwas mit Außenwirkung zu wiederholen",
+    "He expressly warns against repeating something with external effect",
     /[Ww]iederhol/.test(text) && /Außenwirkung/.test(text),
   );
   check("He says to get back first.", /[Ss]ieh nach|nachsehen/.test(text));

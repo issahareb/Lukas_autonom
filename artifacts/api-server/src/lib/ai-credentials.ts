@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libAiCredentialsMessages as localizedCopy } from "../locales/de";
 /*
  * Connect AI — without hoster variables, right in the assistant or dashboard. The model is the setup
  * path of Hermes Agent (NousResearch, MIT): a single catalog of all providers, separately by HOW you
@@ -97,9 +98,9 @@ const CHECK_TIMEOUT = 10_000;
 
 async function modelsRetrieve(url: string, headers: Record<string, string>): Promise<number> {
   const res = await fetch(url, { headers, redirect: "error", signal: AbortSignal.timeout(CHECK_TIMEOUT) });
-  if (res.status === 401 || res.status === 403) throw new Error("Der Anbieter lehnt den Schlüssel ab (ungültig oder ohne Berechtigung).");
-  if (res.status === 429) throw new Error("Der Anbieter meldet zu viele Anfragen oder kein Guthaben. Später erneut versuchen.");
-  if (!res.ok) throw new Error(`Der Anbieter antwortet mit HTTP ${res.status}.`);
+  if (res.status === 401 || res.status === 403) throw new Error(localizedCopy.modelsRetrieveProviderRejectsKeyInvalidWithout);
+  if (res.status === 429) throw new Error(localizedCopy.modelsRetrieveProviderReportsTooManyRequests);
+  if (!res.ok) throw new Error(localizedCopy.modelsRetrieveProviderRespondsHttp(`${res.status}`));
   const data = (await res.json().catch(() => ({}))) as { data?: unknown[]; models?: unknown[] };
   return (data.data ?? data.models ?? []).length;
 }
@@ -118,15 +119,15 @@ async function checkAccess(id: AiAccessId, keyValue: string | undefined, basisUr
     if (id === "openrouter") {
       // /models is public on OpenRouter — the key is checked on /key.
       const res = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${key}` }, redirect: "error", signal: AbortSignal.timeout(CHECK_TIMEOUT) });
-      if (res.status === 401 || res.status === 403) throw new Error("OpenRouter lehnt den Schlüssel ab.");
-      if (!res.ok) throw new Error(`OpenRouter antwortet mit HTTP ${res.status}.`);
+      if (res.status === 401 || res.status === 403) throw new Error(localizedCopy.checkAccessOpenRouterRejectsKey);
+      if (!res.ok) throw new Error(localizedCopy.checkAccessOpenRouterRespondsHttp(`${res.status}`));
       return await modelsRetrieve("https://openrouter.ai/api/v1/models", {});
     }
-    if (!basisUrl) throw new Error("Adresse des Endpunkts fehlt.");
+    if (!basisUrl) throw new Error(localizedCopy.checkAccessAddressEndpointMissing);
     return await modelsRetrieve(`${basis(basisUrl)}/models`, key ? { Authorization: `Bearer ${key}` } : {});
   } catch (err) {
-    if (err instanceof Error && /timeout|aborted/i.test(err.name + err.message)) throw new Error("Keine Antwort vom Anbieter (Zeitüberschreitung).");
-    if (err instanceof TypeError) throw new Error("Anbieter nicht erreichbar. Adresse und Netzwerk prüfen.");
+    if (err instanceof Error && /timeout|aborted/i.test(err.name + err.message)) throw new Error(localizedCopy.checkAccessNoResponseProviderTimeout);
+    if (err instanceof TypeError) throw new Error(localizedCopy.checkAccessProviderNotReachableCheckAddress);
     throw err;
   }
 }
@@ -194,7 +195,7 @@ function aiCredentialsOverview(): { zugaenge: AccessStand[]; vorlagen: typeof EN
     const hoster = [d.env, ...(d.envAuch ?? []), ...(d.id === "endpunkt" ? ["LUKAS_LOCAL_BASE_URL"] : [])].some((n) => fromHoster.has(n));
     const z = lines.find((r) => r.id === d.id);
     let hint: string | undefined;
-    if (z?.geheim) { try { hint = mask(decrypt(z.geheim)); } catch { hint = "nicht lesbar"; } }
+    if (z?.geheim) { try { hint = mask(decrypt(z.geheim)); } catch { hint = localizedCopy.credentialsAiCredentialsNotLegible; } }
     return {
       id: d.id, name: d.id === "endpunkt" && z?.bezeichnung ? z.bezeichnung : d.name,
       verbunden: hoster || !!z,
@@ -220,27 +221,27 @@ async function connectAi(input: { id: string; schluessel?: unknown; basisUrl?: u
   const basisUrl = typeof input.basisUrl === "string" ? input.basisUrl.trim() : "";
   const nameValue = typeof input.bezeichnung === "string" ? input.bezeichnung.trim().slice(0, 60) : "";
   if ([def.env, ...(def.envAuch ?? [])].some((n) => fromHoster.has(n))) {
-    throw new ZugangsFehler(`${def.name} ist schon beim Hoster hinterlegt (${def.env}). Diese Variable gilt.`);
+    throw new ZugangsFehler(localizedCopy.connectAiAlreadyStoredHoster(`${def.name}`, `${def.env}`));
   }
 
   if (def.id === "endpunkt") {
     let url: URL;
-    try { url = new URL(basisUrl); } catch { throw new ZugangsFehler("Bitte eine vollständige Adresse angeben, z. B. http://127.0.0.1:11434/v1"); }
-    if (!/^https?:$/.test(url.protocol)) throw new ZugangsFehler("Nur http- und https-Adressen.");
-    if (keyValue && isPlaceholder(keyValue)) throw new ZugangsFehler("Das sieht nach einem Platzhalter aus, nicht nach einem echten Schlüssel.");
+    try { url = new URL(basisUrl); } catch { throw new ZugangsFehler(localizedCopy.connectAiPleaseProvideFullAddressE); }
+    if (!/^https?:$/.test(url.protocol)) throw new ZugangsFehler(localizedCopy.connectAiOnlyHttpHttpsAddresses);
+    if (keyValue && isPlaceholder(keyValue)) throw new ZugangsFehler(localizedCopy.connectAiLooksLikePlaceholderNotReal);
   } else {
-    if (!keyValue) throw new ZugangsFehler("Bitte den Schlüssel einfügen.");
-    if (isPlaceholder(keyValue)) throw new ZugangsFehler("Das sieht nach einem Platzhalter aus, nicht nach einem echten Schlüssel.");
+    if (!keyValue) throw new ZugangsFehler(localizedCopy.connectAiPleaseInsertKey);
+    if (isPlaceholder(keyValue)) throw new ZugangsFehler(localizedCopy.connectAiLooksLikePlaceholderNotReal);
     const other = wrongProvider(def.id, keyValue);
-    if (other) throw new ZugangsFehler(`Das ist ein Schlüssel von ${AI_DEFINITIONS.find((d) => d.id === other)!.name}, nicht von ${def.name}.`);
+    if (other) throw new ZugangsFehler(localizedCopy.connectAiThatSKeyNot(`${AI_DEFINITIONS.find((d) => d.id === other)!.name}`, `${def.name}`));
   }
   if ((keyValue || def.id !== "endpunkt") && !vaultReady()) {
-    throw new ZugangsFehler("Schlüssel können erst gespeichert werden, wenn LUKAS_TRESOR_SCHLUESSEL gesetzt ist (eine lange, zufällige Passphrase) — oder LUKAS_DATEN_DIR auf einen dauerhaften Ordner zeigt, dann erzeugt Lukas ihn selbst. Docker-Image, Installer und Desktop-Programm erledigen das automatisch.");
+    throw new ZugangsFehler(localizedCopy.connectAiKeysCanOnlySavedWhen);
   }
 
   let modelsValue: number;
   try { modelsValue = await checkAccess(def.id, keyValue || undefined, basisUrl || undefined); }
-  catch (err) { throw new ZugangsFehler(err instanceof Error ? err.message : "Prüfung fehlgeschlagen."); }
+  catch (err) { throw new ZugangsFehler(err instanceof Error ? err.message : localizedCopy.connectAiTestFailed); }
 
   const valuesValue = {
     art: input.art ?? (def.id === "endpunkt" && !keyValue ? "lokal" : "schluessel"),
@@ -287,18 +288,18 @@ async function searchLocal(): Promise<Array<{ id: string; name: string; basisUrl
  * a key belonging to the operator and revocable in his OpenRouter account.
  */
 async function openrouterLogin(code: unknown, verifier: unknown): Promise<{ modelle: number }> {
-  if (typeof code !== "string" || !/^[\w-]{8,512}$/.test(code)) throw new ZugangsFehler("Ungültiger Anmeldecode.");
-  if (typeof verifier !== "string" || !/^[\w.~-]{43,128}$/.test(verifier)) throw new ZugangsFehler("Ungültige Anmeldung (Verifier).");
-  if (!vaultReady()) throw new ZugangsFehler("Anmeldung möglich, sobald beim Hoster LUKAS_TRESOR_SCHLUESSEL gesetzt ist.");
+  if (typeof code !== "string" || !/^[\w-]{8,512}$/.test(code)) throw new ZugangsFehler(localizedCopy.openrouterLoginInvalidDeclarationCode);
+  if (typeof verifier !== "string" || !/^[\w.~-]{43,128}$/.test(verifier)) throw new ZugangsFehler(localizedCopy.openrouterLoginInvalidRegistrationVerifier);
+  if (!vaultReady()) throw new ZugangsFehler(localizedCopy.openrouterLoginSignUpPossibleSoonHoster);
   const res = await fetch("https://openrouter.ai/api/v1/auth/keys", {
     method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
     body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: "S256" }),
     signal: AbortSignal.timeout(20_000),
-  }).catch(() => { throw new ZugangsFehler("OpenRouter nicht erreichbar."); });
-  if (res.status === 403) throw new ZugangsFehler("OpenRouter hat den Code abgelehnt (abgelaufen oder schon benutzt). Bitte erneut anmelden.");
+  }).catch(() => { throw new ZugangsFehler(localizedCopy.resOpenrouterLoginOpenRouterNotAccessible); });
+  if (res.status === 403) throw new ZugangsFehler(localizedCopy.openrouterLoginOpenRouterHasRejectedCode);
   if (!res.ok) throw new ZugangsFehler(`OpenRouter-Anmeldung fehlgeschlagen (HTTP ${res.status}).`);
   const key = String(((await res.json().catch(() => ({}))) as { key?: unknown }).key ?? "").trim();
-  if (!key) throw new ZugangsFehler("OpenRouter hat keinen Schlüssel geliefert.");
+  if (!key) throw new ZugangsFehler(localizedCopy.openrouterLoginOpenRouterDidNotProvide);
   return connectAi({ id: "openrouter", schluessel: key, art: "anmeldung" });
 }
 

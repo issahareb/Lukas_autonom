@@ -78,7 +78,7 @@ try {
   const start = Date.now();
   assert.match(await webSearch('test'), /keine Suchergebnisse verifiziert/);
   assert.ok(Date.now() - start < 1500, `Frist ueberschritten: ${Date.now() - start} ms`);
-  assert.equal(callsValue.length, 1, 'nach abgelaufener Frist kein weiterer Weg');
+  assert.equal(callsValue.length, 1, "No further path after the expiry of the time limit");
   clearInterval(awake);
   delete process.env.LUKAS_WEBSUCHE_FRIST_MS;
 

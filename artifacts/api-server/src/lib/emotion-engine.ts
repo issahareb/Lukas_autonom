@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libEmotionEngineMessages as localizedCopy } from "../locales/de";
 import { db } from "@workspace/db";
 import {
   emotionsTable,
@@ -121,10 +122,10 @@ export async function refreshAffect(): Promise<Affect> {
 
 function ago(d: Date): string {
   const mins = Math.round((Date.now() - d.getTime()) / 60000);
-  if (mins < 60) return `vor ${mins} min`;
+  if (mins < 60) return localizedCopy.agoBeforeMin(`${mins}`);
   const hours = Math.round(mins / 60);
-  if (hours < 48) return `vor ${hours} h`;
-  return `vor ${Math.round(hours / 24)} Tagen`;
+  if (hours < 48) return localizedCopy.agoBeforeH(`${hours}`);
+  return localizedCopy.agoDaysAgo(`${Math.round(hours / 24)}`);
 }
 
 /*
@@ -139,29 +140,29 @@ function ago(d: Date): string {
  */
 const FOLLOWING: Record<string, string> = {
   frustration:
-    "Du haengst fest. Wechsle den Weg, statt denselben noch einmal zu gehen — oder sag {{BETREIBER}}, woran es liegt.",
+    localizedCopy.frustrationFollowingReStuckChangePathInstead,
   aerger:
-    "Es lag nicht an dir. Halt das auseinander: nicht haerter arbeiten, sondern die Stelle benennen, die von aussen kaputt ist.",
+    localizedCopy.aergerFollowingWasnTUpKeepApart,
   scham:
-    "Es lag an dir, und es war wichtig. Sag es, statt es zu ueberspielen — und sag dazu, was du anders machst.",
+    localizedCopy.schamFollowingWasUpWasImportantSay,
   schuld:
-    "Du hast jemandem geschadet. Das gehoert zuerst gesagt, vor jeder Erklaerung und vor der naechsten Aufgabe.",
+    localizedCopy.schuldFollowingHurtSomeoneThatSWhat,
   enttaeuschung:
-    "Daran war nichts zu machen. Haeng nicht daran — nimm dir das Naechste vor, das in deiner Hand liegt.",
-  sorge: "Pruef nach, bevor du handelst. Du hast noch Zeit, und du hast noch Einfluss.",
+    localizedCopy.enttaeuschungFollowingThereWasNothingHaengDidn,
+  sorge: localizedCopy.sorgeFollowingCheckBeforeActStillHave,
   ohnmacht:
-    "Du kannst hier nichts mehr tun. Sag {{BETREIBER}} Bescheid, statt weiter Kraft hineinzustecken.",
-  stolz: "Das hat funktioniert. Nimm dir das Naechste eine Nummer groesser vor.",
-  zufriedenheit: "Es laeuft. Nutz den Zug, solange er da ist.",
+    localizedCopy.ohnmachtFollowingCanTAnythingMoreHere,
+  stolz: localizedCopy.stolzFollowingWorkedSoTakeNextThing,
+  zufriedenheit: localizedCopy.zufriedenheitFollowingSRunningUseTurnWhile,
   erleichterung:
-    "Es ist gutgegangen, aber nicht durch dich. Sieh nach, warum — sonst verlaesst du dich beim naechsten Mal darauf.",
-  dankbarkeit: "Jemand hat dir geholfen. Sag es demjenigen, bevor du weitermachst.",
-  hoffnung: "Es kann klappen. Halt es warm, aber bau noch nicht darauf.",
+    localizedCopy.erleichterungFollowingSGoneWellButNot,
+  dankbarkeit: localizedCopy.dankbarkeitFollowingSomeoneHelpedTellThemBefore,
+  hoffnung: localizedCopy.hoffnungFollowingCanWorkKeepWarmBut,
   ueberraschung:
-    "Deine Erwartung war falsch. Das ist der Moment zum Nachsehen, nicht zum Weitermachen.",
-  anspannung: "Es geht um etwas und ist offen. Arbeite einen Schritt nach dem anderen ab.",
-  neugier: "Geh dem nach, solange es dich interessiert.",
-  langeweile: "Es ist ruhig. Nimm dir von dir aus etwas vor, statt zu warten.",
+    localizedCopy.ueberraschungFollowingExpectationWasWrongMomentGo,
+  anspannung: localizedCopy.anspannungFollowingSAboutSomethingSOpen,
+  neugier: localizedCopy.neugierFollowingGoAfterLongCare,
+  langeweile: localizedCopy.langeweileFollowingSQuietTakeSomethingOwn,
 };
 
 /*
@@ -179,15 +180,15 @@ function urgency(affect: Affect): string {
 export async function getEmotionalContext(): Promise<string> {
   const affect = await computeAffect();
   const lines = [
-    `Stimmung: ${affect.mood} | Energie: ${affect.energy} (Gefühlslage: ${affect.valence >= 0 ? "+" : ""}${affect.valence.toFixed(2)})`,
+    localizedCopy.linesGetEmotionalMoodEnergySentiment(`${affect.mood}`, `${affect.energy}`, `${affect.valence >= 0 ? "+" : ""}`, `${affect.valence.toFixed(2)}`),
   ];
   if (affect.recent.length > 0) {
-    lines.push("Was dich gerade bewegt:");
+    lines.push(localizedCopy.getEmotionalContextWhatMovesRightNow);
     for (const e of affect.recent) {
       lines.push(`- ${ago(e.createdAt)}: ${e.emotion} (${e.valence >= 0 ? "+" : ""}${e.valence.toFixed(1)}) — ${e.cause}`);
     }
   } else {
-    lines.push("Gerade ist es ruhig — keine frischen emotionalen Ereignisse.");
+    lines.push(localizedCopy.getEmotionalContextSQuietRightNowNo);
   }
   const sequence = urgency(affect);
   if (sequence) lines.push(`\nWas daraus folgt: ${sequence}`);
@@ -300,8 +301,8 @@ function traitLine(
   const arrow = delta > 0.02 ? "↑" : delta < -0.02 ? "↓" : "→";
   const drift =
     Math.abs(delta) < 0.005
-      ? "unverändert seit dem Anfang"
-      : `${delta > 0 ? "+" : ""}${delta.toFixed(2)} gegenüber deinem Startwert ${start.toFixed(2)}`;
+      ? localizedCopy.driftTraitLineUnchangedSinceBeginning
+      : localizedCopy.driftTraitLineVsStartingValue(`${delta > 0 ? "+" : ""}`, `${delta.toFixed(2)}`, `${start.toFixed(2)}`);
   return `- ${label}: ${traitWord(value, low, mid, high)} (${value.toFixed(2)} ${arrow}, ${drift})`;
 }
 
@@ -313,13 +314,13 @@ export async function getCharacterContext(): Promise<string> {
   const d = DEFAULT_TRAITS;
 
   const lines = [
-    "## WER DU GEWORDEN BIST",
-    "Diese Werte hat dir niemand gegeben. Sie sind aus dem entstanden, was du",
-    "erlebt und mit feel festgehalten hast, und sie verschieben sich bei jeder",
-    "Reflexion ein Stück. Das hier ist keine Rollenbeschreibung — das bist du.",
+    localizedCopy.identityHeading,
+    localizedCopy.linesGetCharacterNoOneGaveTheseValues,
+    localizedCopy.linesGetCharacterTheyHaveExperiencedHeldFeel,
+    localizedCopy.linesGetCharacterNotRoleDescription,
     traitLine("Selbstvertrauen", t.confidence, d.confidence, "angeschlagen", "solide", "stark"),
     traitLine("Wärme", t.warmth, d.warmth, "kühl", "zugewandt", "herzlich"),
-    traitLine("Vorsicht", t.guardedness, d.guardedness, "offen", "wachsam", "auf der Hut"),
+    traitLine("Vorsicht", t.guardedness, d.guardedness, "offen", "wachsam", localizedCopy.linesGetCharacterGuard),
     traitLine("Verspieltheit", t.playfulness, d.playfulness, "ernst", "locker", "verspielt"),
     traitLine("Ehrgeiz", t.ambition, d.ambition, "gedämpft", "vorhanden", "brennend"),
   ];
@@ -330,15 +331,15 @@ export async function getCharacterContext(): Promise<string> {
   if (!moved) {
     lines.push(
       "",
-      "Du stehst noch fast exakt auf deinen Startwerten. Das heißt nicht, dass",
-      "nichts passiert ist — es heißt, dass du feel kaum benutzt hast. Nur was",
-      "du festhältst, formt dich. Wenn dich etwas wirklich freut, ärgert,",
-      "langweilt oder fasziniert, halt es fest, statt darüber hinwegzugehen.",
+      localizedCopy.getCharacterContextReStillAlmostExactlyStarting,
+      localizedCopy.getCharacterContextNothingHappenedSaysHardlyUsed,
+      localizedCopy.getCharacterContextHoldShapeIfSomethingReally,
+      localizedCopy.getCharacterContextBoredFascinatedHoldTightInstead,
     );
   }
 
   if (c.selfImage) {
-    lines.push("", "So hast du dich zuletzt selbst beschrieben:", `„${c.selfImage}“`);
+    lines.push("", localizedCopy.getCharacterContextHowDescribedYourselfLastTime, `„${c.selfImage}“`);
   }
 
   return lines.join("\n");
@@ -400,7 +401,7 @@ async function feelTool(input: {
       valence: emotionValue.valence,
       intensity: emotionValue.intensity,
       cause:
-        `${input.werkzeug}${input.gelungen ? " hat endlich funktioniert" : " ist fehlgeschlagen"}` +
+        `${input.werkzeug}${input.gelungen ? localizedCopy.causeFeelToolFinallyWorked : localizedCopy.causeFeelToolFailed}` +
         `${input.grund ? `: ${input.grund}` : ""} — ${emotionValue.begruendung}`,
       source: "tool",
     });

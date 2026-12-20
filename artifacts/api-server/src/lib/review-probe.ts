@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libReviewProbeMessages as localizedCopy } from "../locales/de";
 import {
   checkDraft,
   grade,
@@ -41,8 +42,8 @@ export async function reviewProbe(options: { allowPaid?: boolean } = {}) {
     const a = randomInt(180, 300),
       b = randomInt(15, 35);
     const task =
-      "Berechne die Summe von " + a + " und " + b + ". Nur die Zahl.";
-    const evidence = "Operanden " + a + " und " + b;
+      localizedCopy.taskReviewProbeCalculateSum + a + localizedCopy.taskReviewProbe + b + localizedCopy.taskReviewProbeJustNumber;
+    const evidence = "Operanden " + a + localizedCopy.taskReviewProbe + b;
     const writer = await callLukasModel({
       route: {
         model: lua.slice(7),

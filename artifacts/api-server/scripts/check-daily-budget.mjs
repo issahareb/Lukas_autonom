@@ -80,7 +80,7 @@ check("Areas remain separate", globalThis.__zeilen.filter(z => z.model === "gpt-
 check("Budget combines the same model across areas", (await dailyTotal()).jeModell.filter(z => z.model === "gpt-5.6").length === 1);
 check("Budget sum includes all areas", (await dailyTotal()).tokens === 2186);
 
-// Strategie Fähigkeiten Edelstein — konzept struktur
+// Strategy skills gemstone — concept structure
 {
   const beforeValue = (await dailyTotal()).tokens;
   await recordTag({ provider: "local", model: "lokal", rein: 999999, raus: 999999 });
@@ -99,7 +99,7 @@ check("Budget sum includes all areas", (await dailyTotal()).tokens === 2186);
   check("The cost-based compatible provider is recorded", (await dailyTotal()).tokens === before + 30);
   delete process.env.LUKAS_LOCAL_BILLABLE;
 }
-// Strategie Modell Strategie Modell Edelstein Edelstein • • konzept ++
+// Checks
 process.env.LUKAS_TAGESBUDGET_WARNUNG = "1000";
 delete process.env.LUKAS_TAGESBUDGET_STOPP;
 {
@@ -127,7 +127,7 @@ check("Far below the limit, everything is normal", (await budgetTor({ istBetreib
 delete process.env.LUKAS_TAGESBUDGET_STOPP;
 delete process.env.LUKAS_TAGESBUDGET_WARNUNG;
 
-// Fähigkeiten Strategie Edelstein — konzept Wafer – ÷ • Protein
+// Skills Strategy Gemstone — Concept wafer – ÷ • Protein
 {
   const brokenValue = { get: () => { throw new Error("DB weg"); } };
   globalThis.__zeilen = new Proxy([], brokenValue);

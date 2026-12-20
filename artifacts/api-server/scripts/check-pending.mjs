@@ -116,7 +116,7 @@ globalThis.__freigaben = [
   check("and the stage", w.freigaben[0].riskTier === "R3");
 }
 
-// ÷ Strategie Edelstein Strategie
+// Checks
 /*
  * The limit itself, because here is a > against a >=. A permit that expires right now has expired —
  * to offer it afterwards would be a race against the clock, which Anna loses.
@@ -127,7 +127,7 @@ globalThis.__freigaben = [{ ...approval(9, 0), expiresAt: new Date(NOW) }];
   check("Exactly expired counts as expired", w.freigaben.length === 0);
 }
 
-// only open, nothing decided — Edelstein • Strategie ÷ ++ konzept struktur holz
+// only open, nothing decided
 globalThis.__freigaben = [
   approval(1, 30),
   { ...approval(2, 30), status: "allowed" },
@@ -139,7 +139,7 @@ globalThis.__freigaben = [
   check("The decisive is no longer waiting", w.freigaben.map((f) => f.id).join() === "1");
 }
 
-// 4. messages: urgent first, then the oldest konzept Strategie struktur Edelstein • —
+// 4. messages: urgent first, then the oldest konzept
 globalThis.__freigaben = [];
 globalThis.__meldungen = [
   notice(1, false, 10, "neu und normal"),
@@ -150,13 +150,13 @@ globalThis.__meldungen = [
   const w = await pending(NOW);
   check("Urgent is on top", w.meldungen[0].betreff === "frisch und dringend");
   check(
-    "danach das Älteste — es blockiert Lukas am längsten",
+    "the oldest afterwards – it blocks Lukas the longest",
     w.meldungen[1].betreff === "alt und normal",
   );
   check("The text comes along, not just the subject", w.meldungen[0].text === "Text 3");
 }
 
-// Strategie Edelstein — konzept ÷ –
+// Checks
 globalThis.__freigaben = Array.from({ length: 9 }, (_, i) => approval(i + 1, 30));
 {
   const w = await pending(NOW);

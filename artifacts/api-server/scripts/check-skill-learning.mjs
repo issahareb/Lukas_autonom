@@ -24,10 +24,10 @@ try {
 
   // Erfolg
   assert.equal(k.erfolgreich(audit(1)), false, "tool traces alone are not task success");
-  assert.equal(k.erfolgreich(audit(2, false)), false, "Daumen runter ist nie Erfolg");
-  assert.equal(k.erfolgreich(run(3, [s("a", false)], true)), true, "Daumen hoch ist immer Erfolg");
+  assert.equal(k.erfolgreich(audit(2, false)), false, "Thumbs down is never a success");
+  assert.equal(k.erfolgreich(run(3, [s("a", false)], true)), true, "Thumbs up is always success");
   assert.equal(k.erfolgreich(run(4, [s("a"), s("b"), s("c", false)])), false, "letzter Schritt gescheitert");
-  assert.equal(k.erfolgreich(run(5, [s("a"), s("b")])), false, "zu kurz");
+  assert.equal(k.erfolgreich(run(5, [s("a"), s("b")])), false, "Too short");
   assert.equal(k.signatur(audit(1)), "browse_page+email_send+fetch_url", "Rauschen raus, sortiert");
 
   // Gruppen
@@ -35,9 +35,9 @@ try {
   const g = k.gruppen(runs);
   assert.equal(g.length, 1);
   assert.equal(g[0].laeufe.length, 3);
-  assert.deepEqual(k.gruppen(runs.slice(0, 2)), [], "zwei Laeufe reichen nicht");
-  assert.deepEqual(k.gruppen(runs, new Set([g[0].signatur])), [], "bekannte Signatur nicht doppelt");
-  assert.deepEqual(k.gruppen([1, 2, 3].map((i) => run(i, [s("skill_lesen"), s("fetch_url"), s("fetch_url")]))), [], "ein Werkzeug ist kein Ablauf");
+  assert.deepEqual(k.gruppen(runs.slice(0, 2)), [], "Two runs are not enough");
+  assert.deepEqual(k.gruppen(runs, new Set([g[0].signatur])), [], "Known signature not double");
+  assert.deepEqual(k.gruppen([1, 2, 3].map((i) => run(i, [s("skill_lesen"), s("fetch_url"), s("fetch_url")]))), [], "A tool is not a process");
 
   // Balance sheet and sample
   const including = (id, rating, key="12:abc") => run(id, [
@@ -63,11 +63,11 @@ try {
     new Map([["12:abc",keys]])).get("12:abc"),{erfolge:1,fehlschlaege:1});
   assert.equal(k.bilanzen([including(1,true),including(2,true)], new Map([["12:abc",null]])).size,0);
   assert.equal(k.naechsterStatus("probe", { erfolge: 2, fehlschlaege: 0 }), "aktiv");
-  assert.equal(k.naechsterStatus("probe", { erfolge: 3, fehlschlaege: 2 }), "entwurf", "zwei Fehlschlaege wiegen schwerer");
+  assert.equal(k.naechsterStatus("probe", { erfolge: 3, fehlschlaege: 2 }), "entwurf", "Two misshakes weigh heavier");
   assert.equal(k.naechsterStatus("probe", { erfolge: 1, fehlschlaege: 1 }), null);
-  assert.equal(k.naechsterStatus("aktiv", { erfolge: 0, fehlschlaege: 9 }), null, "aktive Skills nur markieren");
+  assert.equal(k.naechsterStatus("aktiv", { erfolge: 0, fehlschlaege: 9 }), null, "Active skills only mark");
   assert.equal(k.schwach({ erfolge: 1, fehlschlaege: 3 }), true);
-  assert.equal(k.schwach({ erfolge: 0, fehlschlaege: 3 }), false, "zu wenig Laeufe fuer ein Urteil");
+  assert.equal(k.schwach({ erfolge: 0, fehlschlaege: 3 }), false, "Too few runs for a judgment");
 
   // SKILL.md
   const md = k.parseSkillMd("---\nname: pdf-formulare\ndescription: Füllt PDF-Formulare aus\n---\n# PDF\n1. Felder lesen\n2. Werte eintragen\n");

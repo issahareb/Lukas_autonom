@@ -134,7 +134,7 @@ globalThis.__zeilen = [job()];
   check("And every call is counted.", globalThis.__zeilen[0].verbleibend === 22);
 }
 
-// 2. R3 is excluded Strategie Edelstein • — – ÷
+// 2. R3 is excluded
 /*
  * Money, access data and the irreversible remain individual decisions – even if an order release is
  * not complete.
@@ -164,7 +164,7 @@ globalThis.__zeilen = [job()];
 {
   const otherTool = await checkPolicy("email_send", { an: "x@y.de" }, 7);
   check(
-    "eine Freigabe für Clips erlaubt KEINE Mails",
+    "Approval for Clips is NOT allowed",
     otherTool.allow === false,
   );
 }
@@ -172,19 +172,19 @@ globalThis.__zeilen = [job()];
 {
   const otherConversation = await checkPolicy(WZ, { prompt: "Clip" }, 999);
   check(
-    "und sie gilt nicht in einer anderen Unterhaltung",
+    "And it is not valid in another conversation",
     otherConversation.allow === false,
   );
 }
 
-// Depleted is depleted Strategie Strategie • •
+// Depleted is depleted
 globalThis.__zeilen = [job({ verbleibend: 0 })];
 {
   const e = await checkPolicy(WZ, { prompt: "Clip" }, 7);
   check("If there are 0 remaining calls, then ask again", e.allow === false);
 }
 
-// Strategie Fähigkeiten Edelstein Modell — konzept –
+// Strategy Skills Gemstone Model — Concept
 globalThis.__zeilen = [job({ expiresAt: new Date(Date.now() - 1000) })];
 {
   const e = await checkPolicy(WZ, { prompt: "Clip" }, 7);
@@ -200,7 +200,7 @@ globalThis.__zeilen = [job({ geltung: "einmal", argumentsHash: "passt-nicht" })]
 {
   const e = await checkPolicy(WZ, { prompt: "Clip" }, 7);
   check(
-    "eine Einmalfreigabe deckt keine anderen Argumente",
+    "A one-time release does not cover other arguments",
     e.allow === false,
   );
 }
@@ -230,7 +230,7 @@ globalThis.__zeilen = [
   check("Next Clip is Without a New Question", next.allow === true);
 }
 
-// A "no" in the chat does not release anything ÷ Strategie Strategie
+// A "no" in the chat does not release anything
 globalThis.__zeilen = [];
 {
   await checkPolicy(WZ, { prompt: "Clip X" }, 7);
@@ -258,7 +258,7 @@ globalThis.__zeilen = [];
   );
   check("Anna's 'Yes, send it off' releases her", then.allow === true);
   check(
-    "aber daraus wird KEINE Auftragsfreigabe",
+    "but this will NOT be order release",
     globalThis.__zeilen[0].geltung === "einmal",
   );
   check("it is consumed", globalThis.__zeilen[0].status === "used");

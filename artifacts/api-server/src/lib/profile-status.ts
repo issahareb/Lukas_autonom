@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libProfileStatusMessages as localizedCopy } from "../locales/de";
 /*
  * Profile and company knowledge status in memory, WITHOUT database access. The prompt modules of the
  * public canals are built synchronously and end up in slim bunkers (distribution, telephone, check
@@ -43,8 +44,8 @@ function knowledgeNow(): KnowledgeEntry[] {
 
 const AREA_TITLE: Record<Area, string> = {
   firma: "FIRMA",
-  angebot: "ANGEBOT UND PREISE",
-  referenzen: "REFERENZEN (nur diese, nichts dazuerfinden)",
+  angebot: localizedCopy.angebotProfitPrice,
+  referenzen: localizedCopy.referenzenReferencesOnlyTheseNothingInvent,
   telefon: "TELEFON-BRIEFINGS",
   sonstiges: "WEITERES",
 };
@@ -62,7 +63,7 @@ function publicKnowledge(channel: "web" | "telefon" | "whatsapp"): string {
     if (!entries.length) continue;
     const block = `${AREA_TITLE[b]}:\n` + entries.map((w) => `## ${w.titel}\n${w.inhalt}`).join("\n\n");
     if (lengthValue + block.length > PROMPT_LIMIT) {
-      parts.push(block.slice(0, Math.max(0, PROMPT_LIMIT - lengthValue)) + "\n[… gekürzt]");
+      parts.push(block.slice(0, Math.max(0, PROMPT_LIMIT - lengthValue)) + localizedCopy.publicKnowledgeAbbreviated);
       break;
     }
     parts.push(block);
@@ -75,20 +76,20 @@ function publicKnowledge(channel: "web" | "telefon" | "whatsapp"): string {
 function operatorSection(): string {
   const p = profileNow();
   if (!p?.name) {
-    return "DEIN BETREIBER: Noch nicht eingerichtet. Wer dich gerade nutzt, hat den Einrichtungsassistenten noch nicht abgeschlossen; frag bei Gelegenheit freundlich nach Name und ob er selbstständig oder privat unterwegs ist.";
+    return localizedCopy.operatorSectionIfAreUsingFacilityAssistant;
   }
-  const lines = [`DEIN BETREIBER: ${p.name}`];
+  const lines = [localizedCopy.linesOperatorSectionOperator(`${p.name}`)];
   if (p.art === "selbststaendig") {
-    lines.push(`Selbstständig${p.firma ? ` — Firma: ${p.firma}` : ""}${p.branche ? ` (${p.branche})` : ""}. Unterstütze auch geschäftlich: Kunden, Angebote, Akquise, Organisation.`);
+    lines.push(localizedCopy.operatorSectionSelfEmployedSupportAlsoBusiness(`${p.firma ? ` — Firma: ${p.firma}` : ""}`, `${p.branche ? ` (${p.branche})` : ""}`));
   } else if (p.art === "privat") {
-    lines.push("Privatperson. Unterstütze im Alltag: Organisation, Recherche, Planung, Lernen, Projekte.");
+    lines.push(localizedCopy.operatorSectionSupportEverydayLifeOrganizationResearch);
   }
   if (p.ort) lines.push(`Ort: ${p.ort}`);
   if (p.website) lines.push(`Website: ${p.website}`);
-  if (p.ueber) lines.push(`Über die Person: ${p.ueber.slice(0, 1500)}`);
+  if (p.ueber) lines.push(localizedCopy.operatorSectionAboutPerson(`${p.ueber.slice(0, 1500)}`));
   const intern = knowledge.filter((w) => w.bereich !== "telefon");
   if (intern.length) {
-    lines.push(`Firmenwissen: ${intern.length} Einträge (${intern.slice(0, 12).map((w) => w.titel).join(", ")}${intern.length > 12 ? ", …" : ""}). Lies sie mit firmenwissen_lesen, wenn es um Firma, Angebot oder Referenzen geht.`);
+    lines.push(localizedCopy.operatorSectionCompanyKnowledgeEntriesReadThem(`${intern.length}`, `${intern.slice(0, 12).map((w) => w.titel).join(", ")}`, `${intern.length > 12 ? ", …" : ""}`));
   }
   return lines.join("\n");
 }

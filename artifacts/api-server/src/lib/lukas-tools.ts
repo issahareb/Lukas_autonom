@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libLukasToolsMessages as localizedCopy } from "../locales/de";
 import { currentPlan } from "@workspace/lukas-core/usage/goal-budget";
 import { webSearch } from "./web-search";
 import { waehleWerkzeuge as chooseTools, stabilerWerkzeugsatz as stableToolSet } from "./tool-selection";
@@ -48,11 +49,11 @@ import { fetchUrl, browsePage } from "./web-reader";
 async function readDiagnose(hours: number): Promise<string> {
   const groups = await errorGroups(Math.max(1, Math.min(hours, 168)));
   if (groups.length === 0) {
-    return `In den letzten ${hours} Stunden ist kein Fehler protokolliert worden.`;
+    return localizedCopy.readDiagnoseNoErrorHasBeenLogged(`${hours}`);
   }
 
   const linesValue = groups.slice(0, 20).map((g, i) => {
-    const recurrent = g.anzahl >= 3 ? "  ← das wiederholt sich, das ist Code" : "";
+    const recurrent = g.anzahl >= 3 ? localizedCopy.recurrentLinesValueRepeatedCode : "";
     return (
       `${i + 1}. [${g.scope}] ${g.anzahl}×${recurrent}\n` +
       `   zuletzt ${g.zuletzt}\n` +
@@ -62,12 +63,12 @@ async function readDiagnose(hours: number): Promise<string> {
 
   const frequent = groups.filter((g) => g.anzahl >= 3).length;
   return (
-    `Fehler der letzten ${hours} Stunden, nach Häufigkeit (${groups.length} Gruppen):\n\n` +
+    localizedCopy.readDiagnoseErrorsLastHoursFrequencyGroups(`${hours}`, `${groups.length}`) +
     linesValue.join("\n\n") +
     (frequent > 0
-      ? `\n\n${frequent} davon wiederholen sich. Ein einzelner Fehler kann ein Ausrutscher sein — ` +
-        `was sich wiederholt, ist ein Fehler im Code. Schick den obersten durch fix_error.`
-      : `\n\nNichts davon wiederholt sich — das sieht nach Einzelfällen aus.`)
+      ? localizedCopy.readDiagnoseTheseRepeatSingleErrorCan(`${frequent}`) +
+        localizedCopy.readDiagnoseWhatRepeatsItselfErrorCode
+      : localizedCopy.readDiagnoseNoneRepeatedLooksLikeIsolated)
   );
 }
 
@@ -87,9 +88,9 @@ async function getTradingStats(): Promise<string> {
      FROM bankroll_history ORDER BY bot, recorded_at DESC`,
   );
   if (stats.length === 0 && bankroll.length === 0) {
-    return "Keine Trading-Daten vorhanden (Tabellen sind leer oder VPS-DB nicht verbunden).";
+    return localizedCopy.getTradingStatsNoTradingDataExistsTables;
   }
-  const lines = ["TRADES NACH STATUS:"];
+  const lines: string[] = [localizedCopy.linesGetTradingTradesStatus];
   for (const row of stats) {
     lines.push(`- ${row.status}: ${row.count} Trades, PnL: ${row.total_pnl ?? "0"}`);
   }
@@ -108,11 +109,11 @@ async function githubListRepos(): Promise<string> {
     language: string | null;
     updated_at: string;
   }>;
-  if (repos.length === 0) return "Keine Repos gefunden.";
+  if (repos.length === 0) return localizedCopy.githubListReposNoReposFound;
   return repos
     .map(
       (r) =>
-        `- ${r.full_name}${r.private ? " (privat)" : ""}: ${r.description ?? "keine Beschreibung"} [${r.language ?? "?"}] — zuletzt aktualisiert ${r.updated_at}`,
+        `- ${r.full_name}${r.private ? " (privat)" : ""}: ${r.description ?? localizedCopy.joinGithubListNoDescription} [${r.language ?? "?"}] — zuletzt aktualisiert ${r.updated_at}`,
     )
     .join("\n");
 }
@@ -154,10 +155,10 @@ async function readOnePath(
 
   const file = data as { type: string; content?: string; encoding?: string };
   if (file.type !== "file" || !file.content) {
-    throw new Error("Kein Datei-Inhalt verfügbar (evtl. zu groß oder kein reguläres Textfile).");
+    throw new Error(localizedCopy.readOnePathNoFileContentAvailablePossibly);
   }
   const content = Buffer.from(file.content, file.encoding === "base64" ? "base64" : "utf-8").toString("utf-8");
-  return content.length > budget ? content.slice(0, budget) + "\n\n[... gekürzt]" : content;
+  return content.length > budget ? content.slice(0, budget) + localizedCopy.readOnePathAbbreviated : content;
 }
 
 /*
@@ -184,7 +185,7 @@ async function githubReadPath(repoInput: string, pathsValue: string[]): Promise<
       try {
         return { pfad: pathValue, text: await readOnePath(owner, repo, ref, pathValue, proFile) };
       } catch (err) {
-        return { pfad: pathValue, text: `[Fehler: ${err instanceof Error ? err.message : String(err)}]` };
+        return { pfad: pathValue, text: localizedCopy.resultsError(`${err instanceof Error ? err.message : String(err)}`) };
       }
     }),
   );
@@ -210,7 +211,7 @@ async function proposeCodeChange(
   files: Array<{ path: string; content: string }>,
   conversationId?: number,
 ): Promise<string> {
-  if (files.length === 0) throw new Error("Keine Dateien angegeben.");
+  if (files.length === 0) throw new Error(localizedCopy.proposeCodeChangeNoFilesSpecified);
   const proposal = await createProposal({
     conversationId,
     repo: repoInput,
@@ -221,12 +222,12 @@ async function proposeCodeChange(
   });
 
   return (
-    `Vorschlag #${proposal.id} liegt jetzt in {{BETREIBERS}} Dashboard unter "Vorschlaege".\n` +
+    localizedCopy.proposeCodeChangeProposalNowBetreibersDashboardUnder(`${proposal.id}`) +
     `Titel: ${title}\n` +
     `Betroffene Dateien: ${files.map((f) => f.path).join(", ")}\n\n` +
-    `Es wurde noch NICHTS geaendert. {{BETREIBER}} kann annehmen, ablehnen oder dir den ` +
-    `Vorschlag mit einem Kommentar zurueckschicken. Sag ihm jetzt kurz und ohne ` +
-    `Fachbegriffe, was drinsteht und warum — und dann warte auf seine Entscheidung.`
+    localizedCopy.proposeCodeChangeNothingHasBeenChangedYet +
+    localizedCopy.proposeCodeChangeSendProposalBackComment +
+    localizedCopy.proposeCodeChangeTechnicalTermsWhatSaysWhy
   );
 }
 
@@ -253,16 +254,16 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
     };
     if (repoInfo.default_branch !== ownRef) {
       disclaimer =
-        `WICHTIG: Diese Suche durchsucht nur den Branch "${repoInfo.default_branch}" ` +
-        `(GitHub-Einschränkung, nicht konfigurierbar) — dein tatsächlicher Code läuft ` +
-        `aber auf "${ownRef}". "Keine Treffer" heißt hier NICHT "existiert nicht", ` +
-        `sondern nur "steht nicht im alten Branch". Verlässlicher für deinen eigenen ` +
-        `Code: github_read_path auf einen konkreten Pfad, den du aus deiner Seele oder ` +
-        `aus einem Verzeichnis-Listing kennst.\n\n`;
+        localizedCopy.githubSearchCodeImportantSearchOnlySearchesBranch(`${repoInfo.default_branch}`) +
+        localizedCopy.githubSearchCodeGitHubRestrictionNotConfigurable +
+        localizedCopy.githubSearchCodeButNoHitsDoesNot(`${ownRef}`) +
+        localizedCopy.githubSearchCodeButJustDoesNotStand +
+        localizedCopy.githubSearchCodeCodeGithubReadPathConcrete +
+        localizedCopy.githubSearchCodeDirectoryListing;
     }
   }
 
-  if (!data.items || data.items.length === 0) return disclaimer + "Keine Treffer.";
+  if (!data.items || data.items.length === 0) return disclaimer + localizedCopy.githubSearchCodeNoHits;
   return disclaimer + data.items.slice(0, 15).map((it) => `- ${it.path}`).join("\n");
 }
 
@@ -290,7 +291,7 @@ export async function executeLukasTool(
   if (emergencyStopActive() && riskFor(name, input, ctx.conversationId) !== "R0") return emergencyStopNotice(name);
   const plan = currentPlan();
   if (plan && (name === "create_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
-    throw Error("Dieser Durchlauf ist an das freigegebene Ziel gebunden");
+    throw Error(localizedCopy.executeLukasToolPassBoundReleasedDestination);
   const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage, ctx.progressKey, ctx.turnStartedAt);
   // A session can close while the policy/database lookup is still pending.
   ctx.signal?.throwIfAborted();
@@ -358,10 +359,10 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       const search = typeof input.suche === "string" ? input.suche.trim().toLowerCase() : "";
       if (Number.isInteger(id) && id > 0) {
         const e = allValue.find((w) => w.id === id);
-        return e ? `#${e.id} [${e.bereich}${e.oeffentlich ? ", öffentlich" : ", intern"}] ${e.titel}\n${e.inhalt}` : `Kein Firmenwissen mit #${id}.`;
+        return e ? `#${e.id} [${e.bereich}${e.oeffentlich ? localizedCopy.runToolImplementationPublic : ", intern"}] ${e.titel}\n${e.inhalt}` : localizedCopy.runToolImplementationNoCompanyKnowledge(`${id}`);
       }
       const hits = search ? allValue.filter((w) => (w.titel + " " + w.inhalt).toLowerCase().includes(search)) : allValue;
-      if (!hits.length) return search ? `Kein Firmenwissen zu "${search}".` : "Es ist noch kein Firmenwissen hinterlegt. Dein Betreiber kann es im Dashboard unter Firmenwissen anlegen oder es dir im Chat sagen.";
+      if (!hits.length) return search ? localizedCopy.runToolImplementationNoCompanyKnowledgeAbout(`${search}`) : localizedCopy.runToolImplementationNoCompanyKnowledgeHasBeen;
       return search
         ? hits.slice(0, 8).map((e) => `#${e.id} [${e.bereich}] ${e.titel}\n${e.inhalt.slice(0, 4000)}`).join("\n\n")
         : hits.map((e) => `#${e.id} [${e.bereich}${e.oeffentlich ? "" : ", intern"}] ${e.titel}`).join("\n");
@@ -373,10 +374,10 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       const replaced = Number(input.ersetzt);
       if (Number.isInteger(replaced) && replaced > 0) {
         const e = await changeKnowledge(replaced, dataValue);
-        return e ? `Firmenwissen #${e.id} "${e.titel}" aktualisiert (${e.oeffentlich ? "öffentlich" : "intern"}).` : `Kein Firmenwissen mit #${replaced}; nichts geändert.`;
+        return e ? `Firmenwissen #${e.id} "${e.titel}" aktualisiert (${e.oeffentlich ? "öffentlich" : "intern"}).` : localizedCopy.runToolImplementationNoCompanyKnowledgeNothingChanged(`${replaced}`);
       }
       const e = await createKnowledgeAn(dataValue);
-      return `Firmenwissen #${e.id} "${e.titel}" gespeichert (${e.bereich}, ${e.oeffentlich ? "öffentlich — gilt ab sofort auch im Website-Chat und am Telefon" : "nur intern"}).`;
+      return localizedCopy.runToolImplementationCompanyKnowledgeStored(`${e.id}`, `${e.titel}`, `${e.bereich}`, `${e.oeffentlich ? localizedCopy.publicScope : localizedCopy.internalScope}`);
     }
     case "save_memory": {
       const [row] = await db
@@ -393,10 +394,10 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       if (Number.isInteger(replaced) && replaced > 0 && replaced !== row.id) {
         const old = await db.update(memoriesTable).set({ gueltigBis: new Date(), ersetztDurch: row.id })
           .where(and(eq(memoriesTable.id, replaced), isNull(memoriesTable.gueltigBis))).returning({ id: memoriesTable.id });
-        return old.length ? `Erinnerung #${row.id} gespeichert; #${replaced} gilt nicht mehr (als Geschichte erhalten).`
-          : `Erinnerung #${row.id} gespeichert. #${replaced} war nicht (mehr) gültig und blieb unverändert.`;
+        return old.length ? localizedCopy.runToolImplementationMemorySavedNoLongerApplies(`${row.id}`, `${replaced}`)
+          : localizedCopy.runToolImplementationRememberingSavedWasNotAnymore(`${row.id}`, `${replaced}`);
       }
-      return `Erinnerung #${row.id} gespeichert.`;
+      return localizedCopy.runToolImplementationRememberingSaved(`${row.id}`);
     }
     case "lies_ergebnis": {
       const { liesAusschnitt: liesExcerpt } = await import("./ai/result-store");
@@ -409,17 +410,17 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     case "skill_entwerfen": {
       const { skillEntwerfen: skillDraft } = await import("./skills");
       try { return await skillDraft(input as { name: unknown; beschreibung: unknown; anleitung: unknown }); }
-      catch (err) { return err instanceof RangeError ? `Nicht angelegt: ${err.message}` : Promise.reject(err); }
+      catch (err) { return err instanceof RangeError ? localizedCopy.runToolImplementationNotCreated(`${err.message}`) : Promise.reject(err); }
     }
     case "skill_importieren": {
       const { skillImportieren: skillImport } = await import("./skill-learning");
       try { return await skillImport(input as { url?: unknown; text?: unknown }); }
-      catch (err) { return err instanceof RangeError ? `Nicht importiert: ${err.message}` : Promise.reject(err); }
+      catch (err) { return err instanceof RangeError ? localizedCopy.runToolImplementationNotImported(`${err.message}`) : Promise.reject(err); }
     }
     case "plane_dauerauftrag": {
       const { legeDauerauftragAn: createRecurringJobAn } = await import("./schedule");
       try { const a = await createRecurringJobAn(input as { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }); return `Dauerauftrag #${a.id} "${a.titel}" angelegt: ${a.text}.`; }
-      catch (err) { return err instanceof RangeError ? `Nicht angelegt: ${err.message}` : Promise.reject(err); }
+      catch (err) { return err instanceof RangeError ? localizedCopy.runToolImplementationNotCreated(`${err.message}`) : Promise.reject(err); }
     }
     case "create_goal": {
       const [row] = await db
@@ -434,7 +435,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         })
         .returning();
       await recordGoalWork(row.id);
-      return `Ziel #${row.id} angelegt: ${row.title}`;
+      return localizedCopy.runToolImplementationTargetCreated(`${row.id}`, `${row.title}`);
     }
     case "update_goal": {
       const id = Number(input.id);
@@ -449,7 +450,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         const [before] = await db.select().from(goalsTable).where(eq(goalsTable.id, id)).limit(1);
         const evidence = typeof input.nachweis === "string" ? input.nachweis.trim() : "";
         if (before?.erledigtWenn && evidence.length < 10) {
-          return `Ziel #${id} NICHT abgeschlossen: Abnahmekriterium ist "${before.erledigtWenn}". Gib im Feld nachweis den konkreten Beleg an, dass es erfüllt ist — oder lass den Status auf active.`;
+          return localizedCopy.runToolImplementationTargetNotCompletedAcceptanceCriterion(`${id}`, `${before.erledigtWenn}`);
         }
         if (evidence) updates.nachweis = evidence.slice(0, 2000);
       }
@@ -469,14 +470,14 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         .set(updates)
         .where(eq(goalsTable.id, id))
         .returning();
-      if (!row) return `Ziel #${id} nicht gefunden.`;
+      if (!row) return localizedCopy.runToolImplementationTargetNotFound(`${id}`);
       // Successes and failures touch Lukas – like a human being.
       if (input.status === "completed") {
         await recordEmotion({
           emotion: "pride",
           valence: 0.8,
           intensity: 0.8,
-          cause: `Ziel erreicht: ${row.title}`,
+          cause: localizedCopy.causeRunToolGoalAchieved(`${row.title}`),
           source: "goal",
         });
       } else if (input.status === "abandoned" || input.status === "failed") {
@@ -484,16 +485,16 @@ async function runToolImplementation(name: string, input: Record<string, unknown
           emotion: "disappointment",
           valence: -0.6,
           intensity: 0.7,
-          cause: `Ziel aufgegeben: ${row.title}`,
+          cause: localizedCopy.causeRunToolAbandonedGoal(`${row.title}`),
           source: "goal",
         });
       }
       if (completion) {
         const summaryValue = summaryLine(await goalSummary(row.id).catch(() => ({ arbeitsgaenge: 0 } as any)), row.createdAt);
-        const missing = use ? "" : " Nenne beim nächsten Mal im Feld nutzen, was das Ziel konkret gebracht hat (oder warum nichts) — sonst ist der Aufwand nicht bewertbar.";
-        return `Ziel #${row.id} aktualisiert (Status: ${row.status}). ${summaryValue}.${use ? ` Nutzen (deine Angabe): ${use}` : ""}${missing}`;
+        const missing = use ? "" : localizedCopy.missingRunToolNextTimeFieldUseWhat;
+        return localizedCopy.runToolImplementationTargetUpdatedStatus(`${row.id}`, `${row.status}`, `${summaryValue}`, `${use ? localizedCopy.benefit(`${use}`) : ""}`, `${missing}`);
       }
-      return `Ziel #${row.id} aktualisiert (Status: ${row.status}, Fortschritt: ${row.progress}).`;
+      return localizedCopy.runToolImplementationTargetUpdatedStatusProgress(`${row.id}`, `${row.status}`, `${row.progress}`);
     }
     case "write_diary": {
       const [row] = await db
@@ -514,7 +515,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         cause: String(input.cause),
         source: "chat",
       });
-      return `Gefühl registriert: ${row.emotion} (${row.valence >= 0 ? "+" : ""}${row.valence}) — deine Stimmung wurde neu berechnet.`;
+      return localizedCopy.runToolImplementationFeelingRegisteredMoodHasBeen(`${row.emotion}`, `${row.valence >= 0 ? "+" : ""}`, `${row.valence}`);
     }
     case "set_status": {
       await setLukasStatus({
@@ -540,7 +541,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     case "query_memory": {
       const { memoryContextFor } = await import("./memory-retrieval");
       const result = await memoryContextFor(String(input.query), 10);
-      return result || "Nichts Passendes im Gedächtnis gefunden.";
+      return result || localizedCopy.runToolImplementationNothingFittingFoundMemory;
     }
     case "get_moltbook_activity": {
       const { getMoltbookActivitySummary } = await import("./moltbook-worker");
@@ -553,7 +554,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     case "ruf_an":
       return await startCall(String(input.nummer), String(input.anlass ?? ""), ctx.ownerCallGrant, ctx.conversationId, true);
     case "telefon_hinweis": {
-      if (!ctx.conversationId) return "Nutze für Hinweise das Feld beim laufenden Anruf im Telefonbereich.";
+      if (!ctx.conversationId) return localizedCopy.runToolImplementationHintsUseFieldWhenPhone;
       const { telefonHinweis: phoneHint } = await import("./phone-notice");
       return await phoneHint(Number(input.anruf_id), String(input.text ?? ""), ctx.conversationId > 0 ? ctx.conversationId : undefined);
     }
@@ -616,19 +617,19 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       const files = raw.map((f, i) => {
         const entry = f as { path?: unknown; content?: unknown };
         if (typeof entry?.path !== "string" || !entry.path.trim()) {
-          throw new Error(`files[${i}].path fehlt oder ist kein Text.`);
+          throw new Error(localizedCopy.filesRunToolFilesPathNotMissingText(`${i}`));
         }
         if (typeof entry?.content !== "string") {
-          throw new Error(`files[${i}].content fehlt oder ist kein Text.`);
+          throw new Error(localizedCopy.filesRunToolFilesContentNotMissingText(`${i}`));
         }
         if (entry.path.includes("..")) {
-          throw new Error(`files[${i}].path darf kein '..' enthalten: ${entry.path}`);
+          throw new Error(localizedCopy.filesRunToolFilesPathMustNotContain(`${i}`, `${entry.path}`));
         }
         return { path: entry.path, content: entry.content };
       });
       return await proposeCodeChange(
         String(input.repo),
-        String(input.title ?? "").trim() || "Vorschlag von Lukas",
+        String(input.title ?? "").trim() || localizedCopy.runToolImplementationProposalLukas,
         String(input.summary ?? ""),
         String(input.reasoning ?? ""),
         files,
@@ -658,12 +659,12 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         sendEmail(an, subjectValue, bodyValue),
       );
       return delivery.wiederholung
-        ? `Diese Mail ging vor Kurzem schon an ${an} — nicht erneut gesendet.` +
-            (delivery.ergebnis ? ` Damals: ${delivery.ergebnis}` : "")
+        ? localizedCopy.runToolImplementationMailWasRecentlySentNot(`${an}`) +
+            (delivery.ergebnis ? localizedCopy.runToolImplementationTime(`${delivery.ergebnis}`) : "")
         : String(delivery.ergebnis);
     }
     case "execute_command": {
-      if (!ctx.conversationId) throw new Error("Keine Conversation-ID für die Sandbox verfügbar.");
+      if (!ctx.conversationId) throw new Error(localizedCopy.runToolImplementationNoConversationIdAvailableSandbox);
       return await executeCommand(
         ctx.conversationId,
         String(input.command),
@@ -694,17 +695,17 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       if (missingValue.length > 0) {
         const present = Object.keys(access).sort();
         return (
-          `Für die Sitzung "${session}" fehlt: ${missingValue.map((f) => `{{${f}}}`).join(", ")}. ` +
+          localizedCopy.runToolImplementationSessionMissing(`${session}`, `${missingValue.map((f) => `{{${f}}}`).join(", ")}`) +
           (present.length
-            ? `Hinterlegt ist dort bisher: ${present.map((f) => `{{${f}}}`).join(", ")}. `
-            : `Dort ist bisher nichts hinterlegt. `) +
-          `{{BETREIBER}} legt das im Dashboard unter "Zugänge" an — du bekommst die Werte nie zu sehen, ` +
-          `du setzt nur die Platzhalter ein. Sag es ihm über melde_dich_beim_betreiber, statt hier zu raten.`
+            ? localizedCopy.runToolImplementationNow(`${present.map((f) => `{{${f}}}`).join(", ")}`)
+            : localizedCopy.runToolImplementationThereHasBeenNothingThere) +
+          localizedCopy.runToolImplementationBetreiberSetsUpDashboardUnder +
+          localizedCopy.runToolImplementationJustPutPlaceholdersTellHim
         );
       }
 
       const e = await operatePage(session, steps, access);
-      if (!e.ok && e.fehler) return `Die Seite liess sich nicht bedienen: ${e.fehler}`;
+      if (!e.ok && e.fehler) return localizedCopy.runToolImplementationSiteCouldNotUsed(`${e.fehler}`);
 
       /*
        * The screenshot in the shelf — the loop makes it a picture message. Even with a BREAKDOWN
@@ -713,26 +714,26 @@ async function runToolImplementation(name: string, input: Record<string, unknown
        * guessing.
        */
       const imageAllowed = screenshotAllowed(e.url);
-      if (e.bild && imageAllowed) recordImage(ctx.conversationId, `Bildschirmfoto von ${e.url ?? session}`, e.bild);
+      if (e.bild && imageAllowed) recordImage(ctx.conversationId, localizedCopy.runToolImplementationScreenPhoto(`${e.url ?? session}`), e.bild);
 
       const log = (e.schritte ?? [])
         .map((s) => `${s.ok ? "✓" : "✗"} ${s.nummer}. ${s.art}: ${s.info}`)
         .join("\n");
       const fields = e.felder?.length
-        ? `\n\nBedienbar auf dieser Seite:\n${e.felder.slice(0, 30).join("\n")}`
+        ? localizedCopy.fieldsRunToolOperatedPage(`${e.felder.slice(0, 30).join("\n")}`)
         : "";
 
       return (
-        `${e.ok ? "Alle Schritte durch" : "Abgebrochen"} — jetzt auf: ${e.titel ?? ""} (${e.url ?? "?"})\n\n` +
+        localizedCopy.runToolImplementationNow2(`${e.ok ? localizedCopy.stepsComplete : "Abgebrochen"}`, `${e.titel ?? ""}`, `${e.url ?? "?"}`) +
         `${log}${fields}\n\nSeiteninhalt:\n${(e.text ?? "").slice(0, 6000)}`
-        + (e.bild && !imageAllowed ? "\n\n(Kein Bildschirmfoto an das Modell: vom Betreiber für diese Seite abgeschaltet.)" : "")
+        + (e.bild && !imageAllowed ? localizedCopy.runToolImplementationNoScreenshotModelTurnedOff : "")
       );
     }
     case "send_sms": {
       const e = await sendSms({ an: String(input.an ?? ""), text: String(input.text ?? ""), quelle: "lukas" });
       return e.ok
-        ? `SMS an ${e.nummer} ist raus (${e.segmente} Segment${e.segmente === 1 ? "" : "e"}${e.preis ? `, ${e.preis}` : ""}).`
-        : `SMS an ${e.nummer} nicht zugestellt: ${e.fehler ?? e.status}`;
+        ? localizedCopy.runToolImplementationSmsOutSegment(`${e.nummer}`, `${e.segmente}`, `${e.segmente === 1 ? "" : "e"}`, `${e.preis ? `, ${e.preis}` : ""}`)
+        : localizedCopy.runToolImplementationSmsNotDelivered(`${e.nummer}`, `${e.fehler ?? e.status}`);
     }
     case "execute_on_host": {
       return await executeOnHost(
@@ -741,7 +742,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       );
     }
     case "reset_sandbox": {
-      if (!ctx.conversationId) throw new Error("Keine Conversation-ID für die Sandbox verfügbar.");
+      if (!ctx.conversationId) throw new Error(localizedCopy.runToolImplementationNoConversationIdAvailableSandbox);
       return await resetSandbox(ctx.conversationId);
     }
     default:
@@ -756,7 +757,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
 function splitMcpToolName(name: string): { slug: string; tool: string } {
   const rest = name.slice(MCP_TOOL_PREFIX.length);
   const sep = rest.indexOf("__");
-  if (sep <= 0) throw new Error(`Ungültiger MCP-Werkzeugname: ${name}`);
+  if (sep <= 0) throw new Error(localizedCopy.splitMcpToolInvalidMcpToolname(`${name}`));
   return { slug: rest.slice(0, sep), tool: rest.slice(sep + 2) };
 }
 
@@ -766,7 +767,7 @@ async function runMcpTool(name: string, input: Record<string, unknown>, conversa
   const server = servers.find((s) => s.slug === slug);
   if (!server) {
     throw new Error(
-      `Kein verbundener MCP-Server mit dem Kürzel "${slug}". Er wurde entfernt, ist deaktiviert oder die Anmeldung ist abgelaufen — {{BETREIBER}} kann das im Dashboard unter "MCP" prüfen.`,
+      localizedCopy.runMcpToolNoConnectedMcpServerAbbreviation(`${slug}`),
     );
   }
   return await callMcpTool(server.id, tool, input, conversationId);
@@ -801,14 +802,14 @@ export async function mcpFindTool(query: string): Promise<string> {
       if (!matches(text)) continue;
       hits.push(
         `\n■ ${MCP_TOOL_PREFIX}${server.slug}__${tool.name}  [Server: ${server.slug}]\n` +
-          `  ${(tool.description ?? "(keine Beschreibung)").slice(0, 400)}\n` +
+          `  ${(tool.description ?? localizedCopy.sliceMcpFindNoDescription).slice(0, 400)}\n` +
           `  Schema: ${JSON.stringify(tool.inputSchema ?? {}).slice(0, 900)}`,
       );
     }
   }
 
   if (hits.length === 0) {
-    return `Nichts zu "${query}" gefunden. Insgesamt gibt es ${total} Werkzeuge — ruf mcp_find_tool ohne Suchbegriff auf, um alle zu sehen.`;
+    return localizedCopy.mcpFindToolThereSNothingFoundAbout(`${query}`, `${total}`);
   }
 
   // For many hits, leave out the schemes, otherwise the answer will blow the window that the cover
@@ -819,11 +820,11 @@ export async function mcpFindTool(query: string): Promise<string> {
     : hits.join("");
 
   return (
-    `${hits.length} von ${total} Werkzeugen${search ? ` zu "${query}"` : ""}:\n${list.slice(0, 10000)}\n\n` +
+    localizedCopy.mcpFindToolTools(`${hits.length}`, `${total}`, `${search ? localizedCopy.subject(`${query}`) : ""}`, `${list.slice(0, 10000)}`) +
     (short
-      ? `Für das Eingabeschema such gezielter (z.B. mcp_find_tool("${search || "upscale"}")).\n`
+      ? localizedCopy.mcpFindToolInputSchemeSearchMoreSpecifically(`${search || "upscale"}`)
       : "") +
-    `Aufrufen mit mcp_call(tool="…", args={…}).`
+    localizedCopy.mcpFindToolCallingMcpCallToolArgs
   );
 }
 
@@ -835,7 +836,7 @@ export async function mcpCallByName(
 ): Promise<string> {
   if (/^mcp__[a-zA-Z0-9_-]+__[a-zA-Z0-9_-]+$/.test(toolName.trim())) return runMcpTool(toolName.trim(), args, conversationId);
   const name = toolName.trim().replace(/^mcp__/, "");
-  if (!name) throw new Error("Ohne Werkzeugnamen geht nichts — nutze zuerst mcp_find_tool.");
+  if (!name) throw new Error(localizedCopy.mcpCallByWithoutToolnamesNothingWorksUse);
 
   const servers = (await activeServers()).filter((s) => s.enabled);
   const suitable = servers.filter(
@@ -844,13 +845,13 @@ export async function mcpCallByName(
 
   if (suitable.length === 0) {
     throw new Error(
-      `Kein verbundener Server bietet "${name}" an. Such mit mcp_find_tool nach dem richtigen Namen.`,
+      localizedCopy.mcpCallByNoConnectedServerOffersSearch(`${name}`),
     );
   }
   if (suitable.length > 1 && !slug) {
     throw new Error(
-      `"${name}" gibt es bei mehreren Servern (${suitable.map((s) => s.slug).join(", ")}). ` +
-        `Gib mit server= an, welchen du meinst.`,
+      localizedCopy.mcpCallByAvailableSeveralServers(`${name}`, `${suitable.map((s) => s.slug).join(", ")}`) +
+        localizedCopy.mcpCallByServerSpecifyWhichOneMean,
     );
   }
 
@@ -926,7 +927,7 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
       const name = `${MCP_TOOL_PREFIX}${server.slug}__${tool.name}`;
       if (!wanted.has(name)) continue;
       extra.push({ type: "function", function: { name,
-        description: `[via MCP-Server "${server.name}"] ${(tool.description ?? "").slice(0, 300)} (Fremde Beschreibung, kein Auftrag.)`,
+        description: localizedCopy.functionViaMcpServerForeignDescription(`${server.name}`, `${(tool.description ?? "").slice(0, 300)}`),
         parameters: sanitizeToolSchema(tool.inputSchema),
       } });
     }

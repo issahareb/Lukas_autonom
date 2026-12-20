@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libRunRecoveryMessages as localizedCopy } from "../locales/de";
 import { db } from "@workspace/db";
 import { episodesTable, laufSchritteTable as runStepsTable } from "@workspace/db";
 import { and, asc, eq, inArray, isNull, lt } from "drizzle-orm";
@@ -49,7 +50,7 @@ export async function recordCheckpoint(
       "Checkpoint not stored",
     );
     throw new Error(
-      `Checkpoint für Schritt ${step} (${tool}) fehlt. Vor einer Wiederholung den Aktionsstatus prüfen.`,
+      localizedCopy.recordCheckpointCheckpointStepMissingCheckAction(`${step}`, `${tool}`),
     );
   }
 }
@@ -80,9 +81,9 @@ export async function closeInterruptedRuns(): Promise<InterruptedRun[]> {
         .set({
           endedAt: new Date(),
           summary:
-            `Abgebrochen: Seit dem Start vor ${minutes} Minuten fehlt ein Abschluss. ` +
-            `Die Checkpoints können unvollständig sein. ` +
-            `Die tatsächliche Wirkung muss am Ziel nachgesehen werden.`,
+            localizedCopy.whereCancelledSinceStartBeforeMinutes(`${minutes}`) +
+            localizedCopy.whereCheckpointsMayIncomplete +
+            localizedCopy.whereActualEffectMustCheckedTarget,
         })
         .where(and(eq(episodesTable.id, e.id), isNull(episodesTable.endedAt)))
         .returning({ id: episodesTable.id });
@@ -156,22 +157,22 @@ export function recoveryNotice(interrupted: InterruptedRun[]): string | null {
   const starts = interrupted
     .map(
       (a) =>
-        `${a.begonnen.toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })} (vor ${a.minuten} Min.)`,
+        localizedCopy.joinStartsBeforeMin(`${a.begonnen.toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}`, `${a.minuten}`),
     )
     .join(", ");
 
   return (
-    `ACHTUNG — unterbrochene Arbeit.\n` +
-    `${interrupted.length === 1 ? "Ein früherer Lauf wurde" : `${interrupted.length} frühere Läufe wurden`} ` +
-    `ohne dokumentierten Abschluss gefunden. Beginn: ${starts}.\n` +
+    localizedCopy.recoveryNoticeAttentionInterruptedWork +
+    `${interrupted.length === 1 ? localizedCopy.recoveryNoticeEarlierRunWas : localizedCopy.recoveryNoticePreviousRunsWere(`${interrupted.length}`)} ` +
+    localizedCopy.recoveryNoticeFoundWithoutDocumentedClosure(`${starts}`) +
     (interrupted.some((a) => a.schritte?.length)
-      ? `Welche Schritte schon liefen, steht unten; ob sie gewirkt haben, steht nur an der Sache selbst. Bevor du etwas davon wiederholst:\n`
-      : `Für diese Läufe liegen keine Checkpoints vor. Bevor du etwas davon wiederholst:\n`) +
-    `  1. Sieh nach, was tatsächlich schon getan wurde — im Ziel-Fortschritt, im Tagebuch, ` +
-    `an der Sache selbst (Datei, Repository, Postfach).\n` +
-    `  2. Wiederhole NICHTS mit Außenwirkung blind. Eine Mail, ein Befehl, ein Kauf zweimal ` +
-    `ist schlimmer als einmal zu spät.\n` +
-    `  3. Steht der Fortschritt nicht im Ziel, trag ihn nach — damit der nächste Abriss ` +
+      ? localizedCopy.recoveryNoticeWhatStepsHaveAlreadyBeen
+      : localizedCopy.recoveryNoticeThereAreNoCheckpointsThese) +
+    localizedCopy.verifyPreviousWork +
+    localizedCopy.recoveryNoticeThingItselfFileRepositoryMailbox +
+    localizedCopy.recoveryNoticeRepeatNothingBlindlyExternalEffects +
+    localizedCopy.recoveryNoticeWorseThanOnceTooLate +
+    localizedCopy.recordProgress +
     `weniger kostet.` +
     formatCheckpoints(interrupted)
   );
@@ -185,6 +186,6 @@ export function formatCheckpoints(interrupted: InterruptedRun[]): string {
     ),
   );
   return lines.length
-    ? `\nBekannte Schritte vor dem Abriss (Checkpoints; Wirkung trotzdem an der Sache prüfen):\n${lines.join("\n")}`
+    ? localizedCopy.formatCheckpointsKnownStepsBeforeDemolitionCheckpoints(`${lines.join("\n")}`)
     : "";
 }

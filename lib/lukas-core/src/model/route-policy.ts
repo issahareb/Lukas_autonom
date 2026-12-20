@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { modelRoutePolicyMessages as localizedCopy } from "../locales/de.ts";
 import { parseStrictJson } from "../agent/strict-json";
 import type { ModelRoute } from "./model-router";
 
@@ -7,7 +8,7 @@ import type { ModelRoute } from "./model-router";
 export function checkRoute(route: Pick<ModelRoute, "model" | "provider">, category: string, base?: string) {
   const raw = process.env.LUKAS_ROUTE_POLICY;
   if (raw === undefined) return;
-  const denied = () => new Error("Modellrichtlinie verweigert diese Route");
+  const denied = () => new Error(localizedCopy.deniedCheckRouteModelPolicyRefusesRoute);
   const parsed = parseStrictJson(raw);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw denied();
   const rules = parsed as Record<string, unknown>;

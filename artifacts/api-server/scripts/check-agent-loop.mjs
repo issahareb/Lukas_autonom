@@ -77,11 +77,11 @@ const check = (was, condition) => {
   check("Repetition is reported", warnings.length === 1);
   check("and not again every round", warnings.length < 2);
   check(
-    "der Hinweis erlaubt ausdrücklich das Weitermachen",
+    "The notice expressly allows for further action",
     warnings[0]?.includes("Weitermachen ist ausdrücklich erlaubt"),
   );
   check(
-    "und bietet das ehrliche Aufgeben als Alternative",
+    "allows stopping when the task cannot be completed",
     warnings[0]?.includes("nicht weiterkommst"),
   );
   check("It is not stopped, however.", s.darfWeiter());
@@ -97,7 +97,7 @@ check("Emergency brake clearly above any normal work", EMERGENCY_BRAKE >= 100);
 }
 
 
-// Budget per move Strategie Strategie – — • – none before: 200 rounds could be ten minutes or three
+// Budget per move
 // hours, a few thousand tokens or a million.
 {
   process.env.LUKAS_TURN_TOKEN_BUDGET = "10000";
@@ -138,7 +138,7 @@ check("Emergency brake clearly above any normal work", EMERGENCY_BRAKE >= 100);
   delete process.env.LUKAS_TURN_MAX_MINUTEN;
 }
 
-// Similar calls Strategie Strategie — — ——— In other words, the same question is never formally the
+// Similar calls
 // same call —and therefore passed the repetition lock.
 {
   const s = new AgentLoop();
@@ -171,7 +171,7 @@ check("Emergency brake clearly above any normal work", EMERGENCY_BRAKE >= 100);
     );
   }
   check(
-    "zwölf Seiten derselben Domain sind Arbeit, keine Wiederholung",
+    "Twelve pages of the same domain are work, not repetition",
     !texts.some((t) => t.includes("sehr ähnlich")),
   );
 }
@@ -185,7 +185,7 @@ check("Emergency brake clearly above any normal work", EMERGENCY_BRAKE >= 100);
     );
   }
   check(
-    "vier verschiedene Befehle ebenfalls nicht",
+    "Four different commands are not",
     !texts.some((t) => t.includes("sehr ähnlich")),
   );
 }

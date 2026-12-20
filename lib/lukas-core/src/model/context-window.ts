@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { modelContextWindowMessages as localizedCopy } from "../locales/de.ts";
 import type OpenAI from "openai";
 import { logger } from "../logger";
 import { BILD_MARKE as IMAGE_MARKER } from "./image-marker";
@@ -152,10 +153,10 @@ function passeContextAn(
   const archiveHint: OpenAI.Chat.Completions.ChatCompletionSystemMessageParam = {
     role: "system",
     content:
-      `KONTEXTFENSTER-HINWEIS: ${dropped} ältere Nachrichten dieses Threads sind aus Platzgründen ` +
-      `nicht wörtlich in diesem einzelnen Modellaufruf enthalten. Sie sind NICHT vergessen oder gelöscht: ` +
-      `sie liegen im kanonischen Chat-Archiv und im Lukas-Gedächtnis. Relevante alte Originalstellen wurden ` +
-      `für die aktuelle Frage bereits per Memory-Retrieval gesucht; bei weiterer Unsicherheit nutze query_memory.`,
+      localizedCopy.archiveHintContextTonsOlderMessagesThread(`${dropped}`) +
+      localizedCopy.archiveHintTheyAreNotLiterallyIncluded +
+      localizedCopy.archiveHintTheyAreStoredCanonicalChat +
+      localizedCopy.archiveHintCurrentQuestionAlreadySearchedMemory,
   };
 
   logger.info({ verlaufCost: historyCost, systemCost, grenze: limit, gesamt: totalValue, dropped, kept: kept.length }, "Lukas context window packed");
@@ -190,7 +191,7 @@ function changingPartHinterHistory(
     return out;
   }
   out[idx] = { role: "system", content: stable.trimEnd() };
-  out.splice(goal, 0, { role: "system", content: `AKTUELLER STAND (gilt für die folgende Nachricht):\n${alternating}` });
+  out.splice(goal, 0, { role: "system", content: localizedCopy.changingPartHinterCurrentStateAppliesFollowingMessage(`${alternating}`) });
   return out;
 }
 

@@ -28,7 +28,7 @@ export function ownerCallGrantFromMessage(raw: string): OwnerCallGrant | undefin
   if (tail && !/^(?:[.!?](?:\s|$)|,?\s*(?:wegen|für|zum|und|aber|sag(?:e)?|frag(?:e)?|sprich|verhandle)\b)/iu.test(tail)) return undefined;
   if (/\b(?:stopp?|warte|abbrechen|abbruch)\b|\b(?:doch|lieber)\s+nicht\b|\b(?:nicht|nie|niemals)\b[^.!?\n]{0,40}\b(?:anrufen|wählen|telefonieren)\b|\baber\s+nicht[.!?\s]*$/iu.test(tail)) return undefined;
   // A postponed/retracted call is not an immediate instruction. Scope this
-  // to call-related clauses so "nenne meinen Namen nicht" still works.
+  // to call-related clauses so "don't call my name" still works.
   if (/^(?:,\s*)?(?:(?:aber|und)\s+)?(?:erst\s+|wenn\s+|falls\s+|sofern\s+|sobald\s+)/iu.test(tail)) return undefined;
   const clauses = tail.split(/[.!?]\s+|,\s*/u).map((part) => part.replace(/^[.!?,\s]+|[.!?,\s]+$/gu, ""));
   if (clauses.some((part) => /^(?:(?:aber|bitte|doch|lieber|also|okay)\s+)*(?:nein(?:\b|$)|(?:noch\s+)?nicht(?:\s+(?:jetzt|heute|sofort|mehr))?$|erst\s+(?:morgen|später|spaeter|nach|ab|um)\b|(?:morgen|später|spaeter)\b|(?:tu|tue|mach|mache)\s+(?:das|es)\s+(?:bitte\s+)?nicht\b|lass\s+(?:das|es)\b)/iu.test(part))) return undefined;

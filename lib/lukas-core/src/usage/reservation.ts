@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { usageReservationMessages as localizedCopy } from "../locales/de.ts";
 import { planCharge } from "./goal-budget.ts";
 import type { ModelRoute } from "../model/model-router";
 import { debitDelegationHold } from "./delegation-budget";
@@ -15,7 +16,7 @@ export async function reserveModelAttempt(route: ModelRoute, maxOutput: number):
   const account = process.env.LUKAS_SPEND_ACCOUNT;
   if (account === undefined) return;
   if (!/^[a-zA-Z0-9_-]{1,80}$/.test(account) || !Number.isSafeInteger(maxOutput) || maxOutput < 1)
-    throw Error("Ungültige Budgetkonfiguration");
+    throw Error(localizedCopy.reserveModelAttemptInvalidBudgetConfiguration);
   const { pool } = await import("@workspace/db");
   // A single statement debits and records the attempt or rolls both back.
   // PostgreSQL rechecks the available balance after waiting for a row lock.
@@ -33,5 +34,5 @@ export async function reserveModelAttempt(route: ModelRoute, maxOutput: number):
      SELECT id, $2, $3, maximum_microusd${plan.charge} FROM debit`,
     [account, route.provider, route.model, maxOutput, ...plan.params],
   );
-  if (result.rowCount !== 1) throw Error("Modellaufruf ohne ausreichendes freigegebenes Budget gesperrt");
+  if (result.rowCount !== 1) throw Error(localizedCopy.reserveModelAttemptModelCallBlockedWithoutSufficient);
 }

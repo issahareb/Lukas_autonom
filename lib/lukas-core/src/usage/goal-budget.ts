@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { usageGoalBudgetMessages as localizedCopy } from "../locales/de.ts";
 
 import { AsyncLocalStorage } from "node:async_hooks";
 
@@ -14,7 +15,7 @@ export function currentPlan(): PlannedGoal | undefined {
   const scope = active.getStore();
   if (!scope) return;
   if (scope.closed || scope.account !== process.env.LUKAS_SPEND_ACCOUNT)
-    throw Error("Projektbudget ist nicht mehr aktiv");
+    throw Error(localizedCopy.currentPlanProjectBudgetNoLongerActive);
   return scope;
 }
 
@@ -32,7 +33,7 @@ export async function withinPlan<T>(
     plan.goalId < 1 ||
     !/^[0-9a-f-]{36}$/.test(plan.contractId)
   )
-    throw Error("Ungültige Zielzuordnung");
+    throw Error(localizedCopy.withinPlanInvalidTargetAllocation);
   return active.run(scope, async () => {
     try {
       return await work();

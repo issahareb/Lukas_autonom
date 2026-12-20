@@ -752,7 +752,7 @@ export const GetLukasModelleNeu = {
 } as const;
 
 /**
- * wahl: { haupt?, fast?, general?, reasoning?, code?, vision?, long_context?, voice? } mit Werten wie "anthropic:claude-opus-5"
+ * wahl: { haupt?, fast?, general?, reasoning?, code?, vision?, long_context?, voice? } with values such as "anthropic:claude-opus-5"
  */
 export type UpdateLukasModellwahlBody = { [key: string]: unknown };
 

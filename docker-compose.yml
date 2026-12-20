@@ -3,14 +3,14 @@
 #   docker compose up -d
 #
 # Available at http://127.0.0.1:8080 (only this computer).
-# außen: LUKAS_BIND=0.0.0.0 in .env setzen — besser: eine Domain mit HTTPS über
+# external: LUKAS_BIND =0.0.0.0 in .env — better: a domain with HTTPS over
 # the profile "https" (Caddy gets the certificate himself):
 #
 #   LUKAS_DOMAIN=lukas.example.com docker compose --profile https up -d
 #
-# Der Installer setzt LUKAS_IMAGE in .env auf ein festes Image (Prüfsumme).
+# The installer sets LUKAS_IMAGE in .env to a fixed image (checksum).
 # Without installer, :latest – better for productive operation a fixed
-# Version setzen (LUKAS_IMAGE=ghcr.io/issahareb/lukas_autonom:sha-<commit>).
+# Set version (LUKAS_IMAGE = ghcr.io/issahareb/lukas_autonom :sha- <commit> ).
 #
 # The login token is available after the first launch
 #   docker compose exec lukas cat /daten/geheimnisse.json

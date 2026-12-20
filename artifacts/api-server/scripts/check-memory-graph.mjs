@@ -60,7 +60,7 @@ const check = (condition, text) => {
   }
 };
 
-// First entry to the question Strategie Edelstein konzept ÷ —
+// First entry to the question
 const question = "Was weißt du über mein Unternehmen Beispiel Studio?";
 const candidates = entityCandidates(question);
 
@@ -76,7 +76,7 @@ for (const wort of ["was", "mein", "über", "du"]) {
   check(!candidates.includes(wort), `Allerweltswort "${wort}" darf kein Einstieg werden`);
 }
 
-// Strategie Fähigkeiten Strategie Edelstein — — • • –
+// Strategy Skills Strategy Gemstone — — • • –
 const claim = (id, subject, predicate, value, extra = {}) => ({
   id,
   subject,

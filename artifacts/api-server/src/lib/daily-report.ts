@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libDailyReportMessages as localizedCopy } from "../locales/de";
 /** One report per Berlin calendar day, built from database records without
  * model calls. The dashboard receives a copy. Optional email delivery uses
  * the fixed LUKAS_TAGESBERICHT_EMAIL address.
@@ -72,33 +73,33 @@ async function createDailyReport(tag: string, q: Q = pool): Promise<string> {
   };
 
   // What went or should go outside.
-  lines.push(`AKTIONEN MIT WIRKUNG NACH AUSSEN: ${actions.rows.length || "keine"}${actions.rows.length ? " (" + afterStatus(actions.rows) + ")" : ""}`);
+  lines.push(localizedCopy.createDailyReportExternalActions(`${actions.rows.length || "keine"}`, `${actions.rows.length ? " (" + afterStatus(actions.rows) + ")" : ""}`));
   for (const a of actions.rows.slice(0, 15)) lines.push(`  - ${a.werkzeug}: ${a.status}${a.ergebnis ? " — " + short(a.ergebnis, 120) : ""}`);
-  if (actions.rows.length > 15) lines.push(`  … und ${actions.rows.length - 15} weitere`);
+  if (actions.rows.length > 15) lines.push(localizedCopy.createDailyReportMore(`${actions.rows.length - 15}`));
   const uncertain = actions.rows.filter((a) => a.status === "unklar").length;
-  if (uncertain) lines.push(`  ! ${uncertain} mit unklarem Ausgang: bitte im Dashboard unter Aktionen klären.`);
+  if (uncertain) lines.push(localizedCopy.createDailyReportUnclearOutcomePleaseClarifyDashboard(`${uncertain}`));
 
   lines.push("");
-  lines.push(`FREIGABEN: ${approvals.rows.length ? afterStatus(approvals.rows) : "keine angefragt"}; jetzt offen: ${pending.rows[0].n}`);
+  lines.push(localizedCopy.createDailyReportFreelingNowOpen(`${approvals.rows.length ? afterStatus(approvals.rows) : localizedCopy.noneRequested}`, `${pending.rows[0].n}`));
   for (const f of approvals.rows.slice(0, 10)) lines.push(`  - ${f.tool} (${f.status}): ${short(f.arguments_preview, 100)}`);
 
   // What was talked to customers without permission.
   lines.push("");
   const callNumber = (r: string) => calls.rows.find((x) => x.richtung === r)?.n ?? 0;
-  lines.push(`OHNE FREIGABE MIT KUNDEN: ${web.rows[0].n} Antworten im Website-Chat, ` +
-    `${callNumber("eingehend")} eingehende und ${callNumber("ausgehend")} ausgehende Anrufe, ${enquiries.rows[0].n} aufgenommene Telefonanfragen.`);
+  lines.push(localizedCopy.createDailyReportWithoutAbandonmentCustomersResponsesWebsite(`${web.rows[0].n}`) +
+    localizedCopy.createDailyReportIncomingOutgoingCallsRecordedPhone(`${callNumber("eingehend")}`, `${callNumber("ausgehend")}`, `${enquiries.rows[0].n}`));
   const replaced = findings.rows.filter((f) => f.ersetzt);
   const spoken = findings.rows.filter((f) => !f.ersetzt);
-  lines.push(`FAKTENPRÜFUNG: ${findings.rows.length ? `${replaced.length} Sätze im Chat abgefangen, ${spoken.length} am Telefon gesagt` : "keine Zahl ohne Quelle"}`);
-  for (const f of spoken.slice(0, 8)) lines.push(`  ! Telefon, bitte nachprüfen: „${short(f.satz, 160)}“ (ohne Quelle: ${f.fehlend})`);
-  for (const f of replaced.slice(0, 5)) lines.push(`  - Chat, nicht gesendet: „${short(f.satz, 160)}“ (ohne Quelle: ${f.fehlend})`);
+  lines.push(localizedCopy.createDailyReportFactTest(`${findings.rows.length ? localizedCopy.factCheckCount(`${replaced.length}`, `${spoken.length}`) : localizedCopy.allFiguresSourced}`));
+  for (const f of spoken.slice(0, 8)) lines.push(localizedCopy.createDailyReportPhonePleaseCheckWithoutSource(`${short(f.satz, 160)}`, `${f.fehlend}`));
+  for (const f of replaced.slice(0, 5)) lines.push(localizedCopy.createDailyReportChatNotSentWithoutSource(`${short(f.satz, 160)}`, `${f.fehlend}`));
 
   lines.push("");
   const a = callsValue.rows[0];
   lines.push(`MODELLAUFRUFE: ${a.n} (${Number(a.ein).toLocaleString("de-DE")} Token rein, ${Number(a.aus).toLocaleString("de-DE")} raus)`);
 
   const [j, m, d] = tag.split("-");
-  return `Tagesbericht für ${d}.${m}.${j}\n\n${lines.join("\n")}\n\nErzeugt aus der Datenbank, ohne Modell. Details im Dashboard.`;
+  return localizedCopy.createDailyReportDailyReportGeneratedDatabaseWithout(`${d}`, `${m}`, `${j}`, `${lines.join("\n")}`);
 }
 
 /*

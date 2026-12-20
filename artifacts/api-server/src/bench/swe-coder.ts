@@ -2,26 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { mitFortsetzung } from "@workspace/lukas-core/model/continuation";
 /*
- * LUKAS ALS CODING-AGENT FUER SWE-BENCHMARKS (Claw-SWE-Bench, eigene Aufgaben).
- *
- * Kein zweiter Agent neben Lukas, sondern Lukas' eigene Bausteine:
- *   - Modellwahl, Prompt-Cache, Fallbacks:  callLukasModel / directRoute("code")
- *   - Kuerzen alter Ergebnisse mit Referenz:  verdichteWerkzeugErgebnisse + lies_ergebnis
- *   - Wiederholungs- und Kreiserkennung:      Arbeitsschleife.hinweise
- *   - Denktiefe erst nach Fehlrunden anheben: effort "high" nach zwei Fehlrunden
- *     (oder fest, mit LUKAS_SWE_REASONING_EFFORT, z. B. "xhigh" wie im
- *     Protokoll der Claw-SWE-Bench-Rangliste)
- *   - Kontextfenster waechst mit der Schwierigkeit: KontextRegler (Stufe 0-2),
- *     angehoben durch Nachlesen, volles Fenster, Fehlrunden, lange Arbeit
- *   - Erfolgsbeleg vor "fertig":              finish nur mit Patch und Pruefung nach der letzten Aenderung
- *
- * Neu sind nur die Werkzeuge fuer ein Repository. Sie laufen per `docker exec`
- * im Aufgaben-Container; der Denk-Loop laeuft ausserhalb. Der Container braucht
- * deshalb kein Netz — das Modell spricht nur der Host.
- *
- * Aufruf:
- *   node lukas-coder.mjs --container NAME --prompt-file DATEI --out ORDNER
- *        [--workdir /testbed] [--timeout SEKUNDEN] [--max-turns N]
+ * LUKAS AS CODING AGENT FOR SWE-BENCHMARKS (Claw-SWE-Bench, own tasks). No second agent next to
+ * Lukas, but Lukas' own building blocks: - Model choice, prompt cache, fallbacks: callLukasModel /
+ * directRoute("code") - shorts of old results with reference: verdichteWerkzeugErgebnisse +
+ * lies_ergebnis - Repeat and circle detection: working loop.Notes - lift the depth of thought only
+ * after missed rounds: effort "high" after two missed round (or fixed, with
+ * LUKAS_SWE_REASONING_EFFORT, e.g. "xhigh" as in the protocol of the Claw-SWE-Bench rankings) -
+ * context window wavers with the difficulty: context controller (level 0-2), raised by reading,
+ * full window, missed rounds, long work - proof of success before "finish": finish only with patch
+ * and checking after the last change New are only the tools for a repository. They run on `docker
+ * exec` The container does not need a network — the model speaks only the host. Call: node
+ * lukas-coder.mjs --container NAME --prompt-file DATEI --out ORDNER [--workdir /testbed]
+ * [--timeout SEKUNDEN] [- -max-turns N]
  */
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
@@ -35,10 +27,10 @@ import { Arbeitsschleife } from "../lib/agent-loop";
 import { denktiefeFuerRunde, festeDenktiefeAusUmgebung } from "./reasoning-effort";
 import { KontextRegler, kontextSignaleDerRunde } from "@workspace/lukas-core/model/context-tier";
 
-type Nachricht = OpenAI.Chat.Completions.ChatCompletionMessageParam;
-type Werkzeug = OpenAI.Chat.Completions.ChatCompletionTool;
+type ChatMessage = OpenAI.Chat.Completions.ChatCompletionMessageParam;
+type ChatTool = OpenAI.Chat.Completions.ChatCompletionTool;
 
-export type CoderOptionen = {
+export type CoderOptions = {
   container: string;
   aufgabe: string;
   out: string;
@@ -53,7 +45,7 @@ export type CoderOptionen = {
   wiederholPauseMs?: number;
 };
 
-const AUSGABE_MAX = 12_000;
+const MAX_OUTPUT = 12_000;
 // Calling a test point (module tests), not just a script.
 const TESTLAEUFER = /\b(pytest|py\.test|runtests\.py|tox|nox|unittest|go\s+test|cargo\s+(test|nextest)|npm\s+(run\s+)?test|npx\s+(jest|vitest|mocha)|yarn\s+(run\s+)?test|pnpm\s+(run\s+)?test|jest|vitest|mocha|mvn\b|gradlew?\b|rspec|rake\s+test|bundle\s+exec|phpunit|composer\s+test|ctest|make\s+(test|check)|meson\s+test|dotnet\s+test|sbt\s+test)/;
 const TESTPFAD = /(^|\/)(tests?|testing|__tests__|spec)\/|(^|\/)test_[^/]*\.py$|_test\.(py|go|rs|rb|js|ts)$|\.(spec|test)\.[jt]sx?$|Test\.java$/;
@@ -76,7 +68,7 @@ Rules:
 - If many turns pass without progress, your hypothesis is probably wrong: re-read the issue and the failing behavior instead of piling up workarounds.
 - Do not stop to ask questions. There is no human. Decide and proceed.`;
 
-export const WERKZEUGE: Werkzeug[] = [
+export const TOOLS: ChatTool[] = [
   { type: "function", function: { name: "bash", description: "Run a shell command in the repository (cwd = repository root). Output is truncated to head and tail. Use for running scripts and tests.", parameters: { type: "object", properties: { command: { type: "string" }, timeout: { type: "integer", description: "seconds, default 180, max 900" } }, required: ["command"] } } },
   { type: "function", function: { name: "read_file", description: "Read a file with line numbers. Use start_line/end_line for large files (max 400 lines per call).", parameters: { type: "object", properties: { path: { type: "string" }, start_line: { type: "integer" }, end_line: { type: "integer" } }, required: ["path"] } } },
   { type: "function", function: { name: "search", description: "Search the repository with an extended regex (grep -rnE). Optional path and glob (e.g. '*.py').", parameters: { type: "object", properties: { pattern: { type: "string" }, path: { type: "string" }, glob: { type: "string" } }, required: ["pattern"] } } },
@@ -89,7 +81,7 @@ export const WERKZEUGE: Werkzeug[] = [
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-export function kuerzeAusgabe(text: string, max = AUSGABE_MAX): string {
+export function truncateOutput(text: string, max = MAX_OUTPUT): string {
   if (text.length <= max) return text;
   const kopf = Math.floor(max * 0.4);
   const fuss = max - kopf;
@@ -121,11 +113,11 @@ function dockerAusfuehren(container: string, workdir: string) {
   });
 }
 
-export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; runden: number; patch: string; usage: Record<string, number>; dauerSek: number }> {
+export async function solveTask(o: CoderOptions): Promise<{ finish: string; runden: number; patch: string; usage: Record<string, number>; dauerSek: number }> {
   return mitErgebnisAblage(() => loeseIsoliert(o));
 }
 
-async function loeseIsoliert(o: CoderOptionen) {
+async function loeseIsoliert(o: CoderOptions) {
   const workdir = o.workdir ?? "/testbed";
   const exec = o.ausfuehren ?? dockerAusfuehren(o.container, workdir);
   const modell = o.modell ?? callLukasModel;
@@ -154,23 +146,23 @@ async function loeseIsoliert(o: CoderOptionen) {
         const r = await exec(String(a.command ?? ""), undefined, sek * 1000);
         letztePruefung = runde;
         if (TESTLAEUFER.test(String(a.command ?? ""))) letzterTestlauf = runde;
-        return { text: kuerzeAusgabe(`exit code: ${r.code}\n${r.out}`), ok: r.code === 0 };
+        return { text: truncateOutput(`exit code: ${r.code}\n${r.out}`), ok: r.code === 0 };
       }
       case "read_file": {
         const start = Math.max(1, Number(a.start_line) || 1);
         const ende = Math.min(start + 399, Number(a.end_line) || start + 399);
         const r = await exec(`f=${q(pfad(a.path))}; [ -f "$f" ] || { echo "no such file: $f"; exit 2; }; n=$(wc -l < "$f"); echo "[$f: lines ${start}-${ende} of $n]"; awk 'NR>=${start} && NR<=${ende} { printf "%6d\\t%s\\n", NR, $0 }' "$f"`);
-        return { text: kuerzeAusgabe(r.out, 24_000), ok: r.code === 0 };
+        return { text: truncateOutput(r.out, 24_000), ok: r.code === 0 };
       }
       case "search": {
         const glob = a.glob ? `--include=${q(String(a.glob))}` : "";
         const r = await exec(`grep -rnEI ${glob} --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=target --exclude-dir=__pycache__ -e ${q(String(a.pattern ?? ""))} ${q(pfad(a.path ?? "."))} | head -200; true`);
-        return { text: kuerzeAusgabe(r.out.trim() || "no matches", 16_000), ok: true };
+        return { text: truncateOutput(r.out.trim() || "no matches", 16_000), ok: true };
       }
       case "list_dir": {
         const tiefe = Math.min(4, Math.max(1, Number(a.depth) || 2));
         const r = await exec(`find ${q(pfad(a.path ?? "."))} -maxdepth ${tiefe} \\( -name .git -o -name node_modules -o -name __pycache__ -o -name target -o -name '.*' \\) -prune -o -print | head -400`);
-        return { text: kuerzeAusgabe(r.out, 16_000), ok: r.code === 0 };
+        return { text: truncateOutput(r.out, 16_000), ok: r.code === 0 };
       }
       case "str_replace": {
         const p = pfad(a.path);
@@ -220,14 +212,14 @@ async function loeseIsoliert(o: CoderOptionen) {
   }
 
   const start = Date.now();
-  const convo: Nachricht[] = [
+  const convo: ChatMessage[] = [
     { role: "system", content: SYSTEM.replace("{WORKDIR}", workdir) },
     { role: "user", content: o.aufgabe },
   ];
   const schleife = new Arbeitsschleife();
   let fehlrunden = 0;
   let ende = "max_turns";
-  let ohneWerkzeug = 0;
+  let roundsWithoutTools = 0;
   /*
    * Output limit: Thinking models sometimes consume them completely with thinking and then deliver
    * neither text nor tool call. It therefore does not count as "without a tool"; the limit is
@@ -295,7 +287,7 @@ async function loeseIsoliert(o: CoderOptionen) {
     for (let versuch = 1; ; versuch++) {
       try {
         r = await modell({
-          quelle: "sonstige", cacheKey: `lukas-swe-${o.container}`, route, tools: WERKZEUGE, allowFallback: false,
+          quelle: "sonstige", cacheKey: `lukas-swe-${o.container}`, route, tools: TOOLS, allowFallback: false,
           messages: verdichteWerkzeugErgebnisse(convo, true, kontext.einstellung), maxTokens: ausgabeGrenze,
           kontext: kontext.einstellung,
           ...(effort ? { effort } : {}),
@@ -323,14 +315,14 @@ async function loeseIsoliert(o: CoderOptionen) {
       continue;
     }
     // Thinking back into the course: the model thinks further instead of new.
-    const fortsetzen = (m: Nachricht) => denkwegBehalten ? mitFortsetzung(m, r) : m;
+    const fortsetzen = (m: ChatMessage) => denkwegBehalten ? mitFortsetzung(m, r) : m;
     if (r.toolCalls.length === 0) {
       convo.push(fortsetzen({ role: "assistant", content: r.content || "" }));
-      if (++ohneWerkzeug >= 3) { ende = "no_tool_calls"; break; }
+      if (++roundsWithoutTools >= 3) { ende = "no_tool_calls"; break; }
       convo.push({ role: "user", content: "[system] Continue autonomously with the tools. When the fix is applied and verified, call finish." });
       continue;
     }
-    ohneWerkzeug = 0;
+    roundsWithoutTools = 0;
     abgeschnitten = 0;
     convo.push(fortsetzen({
       role: "assistant", content: r.content || null,
@@ -341,7 +333,7 @@ async function loeseIsoliert(o: CoderOptionen) {
     let fertig: string | undefined;
     for (const tc of r.toolCalls) {
       let a: Record<string, unknown> = {};
-      try { a = tc.arguments ? JSON.parse(tc.arguments) : {}; } catch { /* Werkzeug meldet fehlende Felder */ }
+      try { a = tc.arguments ? JSON.parse(tc.arguments) : {}; } catch { /* ChatTool meldet fehlende Felder */ }
       let ergebnis: { text: string; ok: boolean; ende?: string };
       try { ergebnis = await werkzeug(tc.name, a); }
       catch (err) { ergebnis = { text: `Error: ${err instanceof Error ? err.message : String(err)}`, ok: false }; }
@@ -389,7 +381,7 @@ if (process.argv[1] && /lukas-coder\.mjs$/.test(process.argv[1])) {
     console.error("usage: lukas-coder.mjs --container NAME --prompt-file FILE --out DIR [--workdir /testbed] [--timeout SEC] [--max-turns N]");
     process.exit(2);
   }
-  loeseAufgabe({
+  solveTask({
     container, out, aufgabe: readFileSync(promptDatei, "utf8"), workdir: argument("workdir"),
     timeoutSek: Number(argument("timeout")) || undefined, maxRunden: Number(argument("max-turns")) || undefined,
   }).then((e) => {
@@ -397,3 +389,6 @@ if (process.argv[1] && /lukas-coder\.mjs$/.test(process.argv[1])) {
     process.exit(0);
   }).catch((err) => { console.error(err); process.exit(1); });
 }
+
+// Existing clients still import these public names.
+export { truncateOutput as kuerzeAusgabe, solveTask as loeseAufgabe, type CoderOptions as CoderOptionen, TOOLS as WERKZEUGE };

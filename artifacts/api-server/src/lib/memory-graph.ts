@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libMemoryGraphMessages as localizedCopy } from "../locales/de";
 import { projektSchluessel as projectKey, projekteImText as projectsInText, aliasSchluessel as aliasKey } from "./project-aliases";
 /*
  * Targeted access to memory through the graph — instead of reading everything. So far, each memory
@@ -253,10 +254,10 @@ async function graphHits(
       const c = k.claim;
       const info = initial.length < 60 && adjacent.length < 40 ? verifiedNeighbour(k, neighborhood)?.claim : undefined;
       if (info) attached.add(info.id);
-      const direction = k.schritt === 1 ? "" : ` (über ${k.von})`;
+      const direction = k.schritt === 1 ? "" : localizedCopy.directionHitsAbout(`${k.von}`);
       const status =
         c.status === "verified" ? "verifiziert"
-        : c.status === "corroborated" ? "mehrfach gestützt"
+        : c.status === "corroborated" ? localizedCopy.statusHitsMultipleSided
         : c.status === "contradicted" ? "WIDERSPRÜCHLICH"
         : c.status === "retracted" ? "zurückgezogen"
         : "unbelegt";

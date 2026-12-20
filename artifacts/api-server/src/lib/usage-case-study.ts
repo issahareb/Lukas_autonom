@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libUsageCaseStudyMessages as localizedCopy } from "../locales/de";
 import { randomUUID } from 'node:crypto';
 import { db, tageskostenTable as dailyCostsTable, liveVerbrauchTable as liveUsageTable, verbrauchAuftraege as usageJobs, verbrauchAufrufe as usageCalls, verbrauchAbnahmen as usageReviews } from '@workspace/db';
 import { and, gte, lt, lte, inArray, isNull, or, eq, desc, like } from 'drizzle-orm';
@@ -10,7 +11,7 @@ import { fasseVerbrauchZusammen as summarizeUsageTogether } from './usage-report
 import { METHODIK as METHODOLOGY, messRevision } from './usage-methodology';
 import { betreiberName as operatorName } from "./operator";
 const LIMIT = 20_000;
-function notTruncated<T>(rows: T[]): T[] { if (rows.length>LIMIT) throw new RangeError('Zu viele Belege. Kleineren Zeitraum wählen; es wird nichts still gekürzt.'); return rows; }
+function notTruncated<T>(rows: T[]): T[] { if (rows.length>LIMIT) throw new RangeError(localizedCopy.notTruncatedTooManyDocumentsChooseShorter); return rows; }
 async function caseStudiesReport(input: PeriodInput = {}) {
   const now = new Date(); const z = usagePeriod(input,now);
   const since = new Date(z.vergleichVon+'T00:00:00Z');
@@ -38,22 +39,22 @@ async function caseStudiesReport(input: PeriodInput = {}) {
     const providerDays = sums.modelle.reduce((s,r)=>s+r.gesamt,0);
     const singleReceipts = part.bereiche.filter(r=>r.provider!=='local' || process.env.LUKAS_LOCAL_BILLABLE==='true').reduce((s,r)=>s+r.gesamt,0);
     return { tagessumme: providerDays, einzelBelege: singleReceipts, differenz: singleReceipts-providerDays,
-      passt: singleReceipts===providerDays, hinweis:'Interner Summenabgleich, kein Provider-Rechnungsabgleich. Tagesbuchung und Aufrufstart können bei Mitternacht auf verschiedene Tage fallen.' };
+      passt: singleReceipts===providerDays, hinweis:localizedCopy.hinweisComparisonInternalSumReconciliationNoProvider };
   };
   const comparisonValue = compareUsage(current,before);
   const payload = { version:2, stand:now.toISOString(), revision:messRevision(), methodik:METHODOLOGY, aktuell: current, vorher: before, vergleich: comparisonValue,
     summen: sums, abgleich:{aktuell:comparison(current,sums.aktuell),vorher:comparison(before,sums.vorher)}, quellen: sources };
-  return { ...payload, nachweis: { algorithmus:'sha256', serialisierung:'rekursiv-sortierte-json-schluessel-v1', sha256:receiptHash(payload), umfang:'JSON ohne das Feld nachweis; Objektschlüssel rekursiv lexikographisch sortieren; Arrayreihenfolge bewahren; JSON.stringify ohne Einrückung. Belege enthalten keine Prompt- oder Antworttexte. Hash belegt Unverändertheit eines gesicherten Exports, keine externe Beglaubigung.' } };
+  return { ...payload, nachweis: { algorithmus:'sha256', serialisierung:'rekursiv-sortierte-json-schluessel-v1', sha256:receiptHash(payload), umfang:localizedCopy.umfangNachweisJsonWithoutFieldProofObject } };
 }
 async function takeJobFrom(rootId: string, input: unknown) {
-  if (!input || typeof input!=='object') throw new RangeError('Abnahme mit Ergebnis, Prüfer und Beleg erforderlich.');
+  if (!input || typeof input!=='object') throw new RangeError(localizedCopy.takeJobFromAcceptanceResultExaminerDocumentRequired);
   const v = input as Record<string,unknown>;
   if (!['erfolgreich','fehlgeschlagen'].includes(String(v.ergebnis)) || typeof v.beleg!=='string' || !v.beleg.trim() || v.beleg.length>4000 ||
-    typeof v.pruefer!=='string' || !v.pruefer.trim() || v.pruefer.length>120) throw new RangeError('Ergebnis erfolgreich/fehlgeschlagen, Prüfer und Beleg erforderlich.');
+    typeof v.pruefer!=='string' || !v.pruefer.trim() || v.pruefer.length>120) throw new RangeError(localizedCopy.takeJobFromResultErfolgreichFehlgeschlagenExaminerReceipt);
   await usageClear();
   const [a] = await db.select().from(usageJobs).where(and(eq(usageJobs.id,rootId),isNull(usageJobs.parentId))).limit(1);
-  if (!a) throw new RangeError('Auftrag nicht gefunden.');
-  if (!a.beendetAt) throw new RangeError('Auftrag ist noch nicht abgeschlossen.');
+  if (!a) throw new RangeError(localizedCopy.takeJobFromOrderNotFound);
+  if (!a.beendetAt) throw new RangeError(localizedCopy.takeJobFromOrderNotYetComplete);
   const [row] = await db.insert(usageReviews).values({id:randomUUID(),rootId,ergebnis:String(v.ergebnis),beleg:v.beleg.trim(),pruefer:v.pruefer.trim()}).returning();
   return row;
 }
@@ -73,13 +74,13 @@ async function reviewOffChatRating(conversationId: number, messageId: number, me
     .where(and(eq(usageReviews.rootId, a.id), like(usageReviews.pruefer, '% (Chat-Bewertung)'))).limit(1);
   if (existing.length) return null;
   return takeJobFrom(a.id, { ergebnis: gut ? 'erfolgreich' : 'fehlgeschlagen', pruefer: `${operatorName()} (Chat-Bewertung)`,
-    beleg: `Chat-Bewertung der Antwort #${messageId}${note.trim() ? ': ' + note.trim().slice(0, 1000) : ''}` });
+    beleg: localizedCopy.belegReviewOffChatRatingAnswer(`${messageId}`, `${note.trim() ? ': ' + note.trim().slice(0, 1000) : ''}`) });
 }
 function formatCaseStudy(b: Awaited<ReturnType<typeof caseStudiesReport>>) {
   return JSON.stringify({stand:b.stand,zeitzone:'UTC',methodik:b.methodik,nachweis:b.nachweis,
     aktuell:{zeitraum:b.aktuell.zeitraum,bereiche:b.aktuell.bereiche,abdeckung:b.aktuell.abdeckung},
     vorher:{zeitraum:b.vorher.zeitraum,bereiche:b.vorher.bereiche,abdeckung:b.vorher.abdeckung},vergleich:b.vergleich,abgleich:b.abgleich,
-    hinweis:'Rohbelege über GET /api/lukas/verbrauch/fallstudie mit denselben Datumsgrenzen exportieren. Ohne gültige Fallabnahme keine belastbare Effizienzbehauptung.'});
+    hinweis:localizedCopy.hinweisFormatCaseExportRawDocumentsOverGet});
 }
 
 // Preserve the existing module API for consumers.

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { middlewaresSafeguardsMessages as localizedCopy } from "../locales/de";
 import { timingSafeEqual } from "node:crypto";
 import type { Request, Response, NextFunction } from "express";
 
@@ -238,7 +239,7 @@ function apiThrottle(req: Request, res: Response, next: NextFunction): void {
   if (existing.anzahl > limit) {
     const seconds = Math.max(1, Math.ceil((existing.zuruecksetzenUm - nowValue) / 1000));
     res.setHeader("Retry-After", String(seconds));
-    res.status(429).json({ error: "Zu viele Anfragen — kurz durchatmen.", retryAfter: seconds });
+    res.status(429).json({ error: localizedCopy.apiThrottleTooManyRequestsTakeQuick, retryAfter: seconds });
     return;
   }
   next();

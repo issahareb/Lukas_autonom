@@ -103,7 +103,7 @@ const result = await operatePage(
   { BENUTZER: "anna@example.com", PASSWORT: SECRET },
 );
 
-// Edelstein
+// Checks
 check("The steps are carried out through", result.ok === true);
 check("He knows where he landed.", result.url === "https://higgsfield.ai/dashboard");
 check("and what he did", result.schritte?.length === 3);
@@ -125,7 +125,7 @@ const plan = JSON.parse(planInput);
 check("with all four steps", plan.length === 4);
 check("and with the placeholder instead of the value", plan[2].text === "{{PASSWORT}}");
 
-// The password — the actual check Edelstein •
+// The password — the actual check
 check("The password is NOT in the step plan", !planInput.includes(SECRET));
 
 const call = globalThis.__ssh.find((a) => a.befehl.includes("node bedienen.cjs"))?.befehl ?? "";

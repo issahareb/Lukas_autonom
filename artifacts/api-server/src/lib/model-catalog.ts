@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libModelCatalogMessages as localizedCopy } from "../locales/de";
 /*
  * The model catalog for the model selection in the dashboard. which providers are connected is
  * determined solely by the API keys in the hoster (railway variables). Lukas asks which models are
@@ -151,7 +152,7 @@ async function loadCatalog(newValue: boolean): Promise<CatalogProvider[]> {
       return { ...a, modelle: modelsValue };
     } catch (err) {
       logger.warn({ err, anbieter: a.id }, "Model list not loaded");
-      return { ...a, modelle: hits?.modelle ?? [], fehler: "Modellliste nicht abrufbar. Schlüssel prüfen." };
+      return { ...a, modelle: hits?.modelle ?? [], fehler: localizedCopy.fehlerLoadCatalogModelListNotAvailableCheck };
     }
   }));
 }

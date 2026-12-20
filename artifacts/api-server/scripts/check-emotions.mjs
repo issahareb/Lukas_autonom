@@ -83,7 +83,7 @@ check(
   emotionValue({ ausgang: "gescheitert", urheber: "ich", betrifftAndere: true }) === "schuld",
 );
 
-// Strategie Modell Edelstein Fähigkeiten konzept — – ++ ÷ • Protein
+// Strategy model gemstone skills concept — – ++ ÷ • Protein
 check(
   "It can work out hope",
   emotionValue({ ausgang: "gelungen", urheber: "ich", bevorstehend: true }) === "hoffnung",
@@ -150,7 +150,7 @@ for (const outcome of ["gelungen", "gescheitert", "offen"]) {
   }
 }
 
-// Who was it? ++ ++ Edelstein Edelstein ÷ • • ÷ ≤
+// Who was it? ++ ++
 check("A timeout is a circumstance", authorOff("ETIMEDOUT beim Verbinden") === "umstand");
 check("A 503 also", authorOff("HTTP 503 Service Unavailable") === "umstand");
 check("A missing password is on someone else", authorOff("kein Passwort hinterlegt") === "anderer");
@@ -229,11 +229,11 @@ export const setLukasStatus = async () => {};
   check("Trouble means not working harder", /nicht an dir|von aussen|außen/i.test(sequence("aerger")));
   check("Pride means to continue bigger", /groesser|größer/i.test(sequence("stolz")));
   check(
-    "und diese vier Folgen sind tatsächlich verschieden",
+    "And these four episodes are actually different.",
     new Set(["frustration", "scham", "aerger", "stolz"].map(sequence)).size === 4,
   );
   check(
-    "bei Stille kommt der Anstoß, selbst etwas anzufangen",
+    "When there is silence, there is an impetus to start something yourself.",
     /selbst|von dir aus/i.test(
       urgency({ arousal: 0, dominant: null, valence: 0, mood: "", energy: "", recent: [] }),
     ),
@@ -251,7 +251,7 @@ export const setLukasStatus = async () => {};
   check("The feeling block calls the feeling", promptBlock.includes("scham"));
   check("and its cause", promptBlock.includes("Der Vorschlag war falsch"));
   check(
-    "UND was daraus folgt — sonst ist das Gefühl Dekoration",
+    "AND what follows from it - otherwise, the feeling is decoration",
     /Was daraus folgt/.test(promptBlock) && /ueberspielen|überspielen/i.test(promptBlock),
   );
 
@@ -269,7 +269,7 @@ export const setLukasStatus = async () => {};
   globalThis.__emotionen = Array.from({ length: 20 }, () => emotion("stolz", 0.8, 1));
   const afterProud = await evolveCharacter();
   check(
-    "zwanzigmal Stolz hebt das Selbstvertrauen — der deutsche Name muss zählen",
+    "Twenty times pride raises self-confidence – the German name must count",
     afterProud.traits.confidence > 0.5,
   );
 

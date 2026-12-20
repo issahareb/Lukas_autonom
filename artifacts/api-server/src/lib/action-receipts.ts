@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libActionReceiptsMessages as localizedCopy } from "../locales/de";
 import { istMisserfolg as failed } from "./tool-result";
 
 // Keep the tool-result wire format stable for callers. Only accept receipts from
@@ -14,31 +15,31 @@ const claims: Claim[] = [
     action: "email_send",
     de: /\b(e-?mail|mail|antwort an)\b.{0,160}\b(gesendet|versendet|verschickt|abgeschickt|rausgegangen|ist raus)\b|\b(gesendet|versendet|verschickt|abgeschickt)\b.{0,40}\b(e-?mail|mail)\b/i,
     en: /\b(?:sent|emailed)\b.{0,100}\b(?:e-?mail|mail)\b|\b(?:e-?mail|mail)\b.{0,160}\b(?:sent|went out)\b|\b(?:I|we)(?:'ve| have)? emailed\b/i,
-    description: "eine E-Mail sei versendet",
+    description: localizedCopy.claimsEmailHasBeenSent,
   },
   {
     action: "delivery",
     de: /\b(e-?mail|mail|sms)\b.{0,160}\bzugestellt\b/i,
     en: /\b(e-?mail|mail|sms|text message)\b.{0,160}\bdelivered\b|\bdelivered\b.{0,40}\b(e-?mail|mail|sms|text message)\b/i,
-    description: "eine Nachricht sei zugestellt",
+    description: localizedCopy.claimsMessageDelivered,
   },
   {
     action: "send_sms",
     de: /\bsms\b.{0,100}\b(gesendet|versendet|verschickt|abgeschickt|ist raus)\b/i,
     en: /\b(?:sms|text message)\b.{0,100}\bsent\b|\bsent\b.{0,40}\b(?:sms|text message)\b/i,
-    description: "eine SMS sei versendet",
+    description: localizedCopy.claimsSmsSent,
   },
   {
     action: "ruf_an",
     de: /\b(habe|hab|ich)\b.{0,40}\bangerufen\b|\banruf\b.{0,30}\b(gestartet|laeuft|läuft|ist raus|aufgebaut)\b/i,
     en: /\b(?:I|we)(?:'ve| have)? called\b|\b(?:started|placed) (?:a |the )?call\b|\bcall (?:has |was )?started\b/i,
-    description: "ein Anruf sei erfolgt",
+    description: localizedCopy.claimsCallWasMade,
   },
   {
     action: "plane_rueckruf",
     de: /\br(ü|ue)ckruf\b.{0,40}\b(eingeplant|geplant|eingetragen|angelegt)\b/i,
     en: /\bcall[- ]?back\b.{0,40}\bscheduled\b|\bscheduled\b.{0,40}\bcall[- ]?back\b/i,
-    description: "ein Rückruf sei eingeplant",
+    description: localizedCopy.claimsRecallPlanned,
   },
 ];
 
@@ -144,19 +145,19 @@ export function checkFinalAnswer(
     return "I could not verify the reported action. Please check its status before trying again.";
   }
   return (
-    "Mir fehlt der Nachweis, dass " +
+    localizedCopy.checkFinalAnswerAmMissingProofThat +
     missing
-      .map((claim) => claim.replace(" sei ", " ") + " wurde")
-      .join(" und ") +
-    ". Bitte prüfe den Status vor einer Wiederholung."
+      .map((claim) => claim.replace(localizedCopy.reportedSpeech, " ") + localizedCopy.joinCheckFinalWas)
+      .join(localizedCopy.checkFinalAnswer) +
+    localizedCopy.checkFinalAnswerPleaseCheckStatusBeforeRepetition
   );
 }
 
 export function correctionHint(missing: string[]): string {
   return (
-    `PRÜFUNG VOR DEM ABSENDEN: Deine Antwort sagt, ${missing.join(" und ")}. ` +
-    "Die Werkzeugergebnisse in diesem Zug belegen das nicht ausreichend. " +
-    "Korrigiere die Antwort. Beschreibe, was offen oder unklar ist. Bei ungewissem Ausgang nicht erneut ausführen."
+    localizedCopy.correctionHintTestBeforeSendingAnswerSays(`${missing.join(localizedCopy.conjunction)}`) +
+    localizedCopy.correctionHintToolResultsMoveNotProve +
+    localizedCopy.correctionHintCorrectAnswerDescribeWhatOpen
   );
 }
 

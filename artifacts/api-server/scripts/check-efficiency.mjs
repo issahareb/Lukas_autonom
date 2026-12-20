@@ -114,7 +114,7 @@ const check = (was, condition) => {
   }
 };
 
-// Edelstein Strategie Fähigkeiten konzept ÷ — – • struktur kette Edelstein — • Strategie Wafer
+// Gemstone Strategy Skills Concept ÷ — – • Structure chain Gemstone – • Strategy Wafer
 // Edelmetall Fonds Wafer Edelmetall Fonds Fonds Fonds ≤
 const quoteOff = (lines) => {
   const read = lines.reduce((n, z) => n + z.ausCache, 0);
@@ -174,7 +174,7 @@ await callLukasModel({
 }
 delete process.env.ANTHROPIC_API_KEY;
 
-// Strategie Modell Strategie Edelstein Edelstein — — – – • •
+// Checks
 process.env.LUKAS_CONTEXT_MAX_CHARS = "20000";
 {
   const lang = (n, text) => Array.from({ length: n }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `${text} ${i}`.padEnd(2000, ".") }));
@@ -184,15 +184,15 @@ process.env.LUKAS_CONTEXT_MAX_CHARS = "20000";
   const truncated = fitLukasContext(messagesValue);
   check("It is cut at all", truncated.length < messagesValue.length);
   check(
-    "der System-Prompt überlebt",
+    "The system prompt survives",
     truncated.some((m) => m.role === "system" && String(m.content).startsWith("SEELE")),
   );
   check(
-    "die aktuelle Frage überlebt — sonst antwortet er auf die falsche",
+    "The current question survives – otherwise he answers the wrong one",
     truncated[truncated.length - 1].content === "DIE AKTUELLE FRAGE",
   );
   check(
-    "geschnitten wird am ALTEN Ende",
+    "Cut at the old end",
     !truncated.some((m) => String(m.content).startsWith("alt 0")),
   );
 }
@@ -218,7 +218,7 @@ delete process.env.LUKAS_CONTEXT_MAX_CHARS;
   // 8 Change = about 25,000 characters progression, plus 24,000 system prompt.
   const eight = [soul, ...change(8), { role: "user", content: "und jetzt?" }];
   check(
-    "ein langer System-Prompt frisst den Verlauf nicht mehr auf (alle 8 Wechsel bleiben)",
+    "a long system prompt does not eat up the history anymore (all 8 changes remain)",
     fitLukasContext(eight).length === eight.length,
   );
 
@@ -257,7 +257,7 @@ delete process.env.LUKAS_CONTEXT_MAX_CHARS;
   check("the status is directly before the current question", String(a[isNew - 1].content).includes("STAND A"));
   check("A tool image does not count as a new question", !String(a.at(-2).content).includes("STAND"));
   check(
-    "alles vor dem Stand ist zwischen zwei Nachrichten byte-gleich (Cache trifft den Verlauf)",
+    "everything before the stand is byte-equal between two messages (cache meets the history)",
     JSON.stringify(a.slice(0, isNew - 1)) === JSON.stringify(b.slice(0, isNew - 1)),
   );
   check("Without a brand, everything remains as it was", changingPartHinterHistory(buildValue("A").slice(1), T).length === 6);
@@ -272,7 +272,7 @@ delete process.env.LUKAS_CONTEXT_MAX_CHARS;
   check("Previous messages remain unmarked", !messagesValue[0].content[0].cache_control);
 }
 
-// 3rd Event Gate Strategie Strategie Strategie Strategie Strategie Strategie Modell Modell Modell Modell Edelstein Edelstein —
+// 3rd Event Gate
 const D = (msBefore) => new Date(Date.now() - msBefore);
 globalThis.__welt = {
   goals: [{ id: 1, status: "active", progress: "läuft", updatedAt: D(60000) }],
@@ -355,11 +355,11 @@ check("After the run, a stand is stored", globalThis.__stand.length === 1);
   triggerReset();
   const afterRestart = await trigger();
   check(
-    "ein Neustart allein löst KEINEN Lauf mehr aus",
+    "A restart alone will NOT trigger a run anymore",
     afterRestart.starten === false,
   );
   check(
-    "und der Grund nennt den Grundtakt statt 'erster Lauf'",
+    "and the reason calls the basic beat instead of the first run.",
     /Grundtakt/.test(afterRestart.grund),
   );
 }

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesAttachmentsMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
 import multer from "multer";
 import { db } from "@workspace/db";
@@ -46,7 +47,7 @@ export function attachmentKind(
   return "other";
 }
 
-// UPLOAD Strategie Strategie Edelstein Edelstein Strategie Strategie – – .
+// UPLOAD
 router.post(
   "/attachments/:conversationId",
   upload.array("files", 5),
@@ -54,7 +55,7 @@ router.post(
     try {
       const conversationId = parseInt(String(req.params.conversationId));
       if (!Number.isFinite(conversationId)) {
-        return void res.status(400).json({ error: "Ungültige conversationId" });
+        return void res.status(400).json({ error: localizedCopy.invalidConversationId });
       }
       const [conv] = await db
         .select()
@@ -63,7 +64,7 @@ router.post(
       if (!conv) return void res.status(404).json({ error: "Conversation not found" });
 
       const files = (req.files as Express.Multer.File[] | undefined) ?? [];
-      if (files.length === 0) return void res.status(400).json({ error: "Keine Datei erhalten" });
+      if (files.length === 0) return void res.status(400).json({ error: localizedCopy.noFileReceived });
 
       const rows = await db
         .insert(attachments)
@@ -98,7 +99,7 @@ router.post(
   },
 );
 
-// SOLVENCY FACTS Strategie Edelstein ++ ÷ — –
+// SOLVENCY FACTS
 router.get("/attachments/file/:id", async (req, res) => {
   try {
     const id = parseInt(req.params.id);
@@ -118,7 +119,7 @@ router.get("/attachments/file/:id", async (req, res) => {
   }
 });
 
-// APPROPRIATION OF A CONVERSATION Edelstein • • Edelstein Strategie Strategie Modell Modell ++
+// APPROPRIATION OF A CONVERSATION
 router.get("/attachments/:conversationId", async (req, res) => {
   try {
     const conversationId = parseInt(String(req.params.conversationId));
@@ -144,7 +145,7 @@ router.get("/attachments/:conversationId", async (req, res) => {
   }
 });
 
-// LOESCHEN (re-select before sending) Strategie Edelstein Strategie
+// LOESCHEN (re-select before sending)
 router.delete("/attachments/file/:id", async (req, res) => {
   try {
     const id = parseInt(req.params.id);
@@ -155,12 +156,12 @@ router.delete("/attachments/file/:id", async (req, res) => {
       .where(and(eq(attachments.id, id), isNull(attachments.messageId)))
       .returning();
     if (deleted.length === 0) {
-      return void res.status(404).json({ error: "Nicht gefunden oder bereits gesendet" });
+      return void res.status(404).json({ error: localizedCopy.notFoundAlreadySent });
     }
     res.status(204).end();
   } catch (err) {
     logger.error({ err }, "Attachment delete error");
-    res.status(500).json({ error: "Löschen fehlgeschlagen" });
+    res.status(500).json({ error: localizedCopy.failureDelete });
   }
 });
 

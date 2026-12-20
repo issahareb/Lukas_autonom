@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { agentMemoryRelevanceMessages as localizedCopy } from "../locales/de.ts";
 import { hasWorkReference, workReferences } from "./work-references";
 
 type Identities = (text: string) => { id: string; titel: string; aliases: string[] }[];
 
 // Generic instructions are not search terms. Personal names remain useful
 // for personal questions; named-project queries enforce an identity check.
-const STOP = new Set(`aber alle alles als also auch auf aus bei beim bitte das dass dem dann warum wieso weshalb wem wen welchem welchen man ihr ihre ihren ihrem ihrer seinen seinem seiner gab hatte hatten dein deine deinen deinem deiner den denn der des die dies diese diesen diesem dieser doch dort durch ein eine einem einen einer eines er es etwas für fuer gebe gibt habe haben hast hat hier ich ihm ihn im in ist ja kann keine kein mach mein meine meinem meinen meiner mit nach nicht noch nur oder ohne schon sein seine sich sie sind so soll suche suchen gespeicherten gedächtnis gedaechtnis über ueber und uns unser unsere unseren unserem unserer vom von vor war was welche welcher welches wenn wer wie wir wissen wo zu zum zur zusammen projekt projekte information informationen belege belegten nenne originalauszüge fakten bekannte website webseite domain repository`.split(/\s+/));
+const STOP = new Set(localizedCopy.splitStopButAllWellOutRequest.split(/\s+/));
 
 // Limit English filler too. Keep names and terms such as "May" or "Will":
 // either could identify a customer or a month.
@@ -22,7 +23,7 @@ export function queryWords(query: string): string[] {
  * They count half and never suffice for a hit alone: "What does a flight to Tokyo cost?" must not
  * provide the price list for landing pages, just because it says "costs".
  */
-const GENERIC = new Set(`bis wann muss musst müssen muessen werden wird wurde wurden kostet kosten kostete teuer günstig guenstig heißt heisst heißen macht machen gemacht gibt geben neue neuen neues erste ersten immer darf dürfen duerfen sollen sollte lange viel viele herr herrn frau gerade wieder`.split(/\s+/));
+const GENERIC = new Set(localizedCopy.splitGenericUntilWhenMustMustMust.split(/\s+/));
 
 // Slight German basic form: endings off, umlaute remain. No woerterbuch.
 const ENDINGS = ["ierten", "innen", "ungen", "ierte", "iert", "heit", "keit", "ung", "in", "en", "er", "es", "em", "e", "n", "s", "t"];

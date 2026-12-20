@@ -1,18 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * The script that Lukas uses to BEDIENT — not just reads. browse.cjs (see browser-script.ts) opens a
- * page, scrolls and returns what it says. For everything that lies behind a registration or requires
- * a form, it is not enough: someone has to click, type and submit. PersistentContext instead of
- * launch: Cookies, LocalStorage and logged-in sessions are under /browser/profile/<name> and survive
- * the next call — and, via Docker volume, the next container launch. Without that, Lukas would have
- * to log in again every single tool call, which is simply not possible for services with
- * confirmation mail. 2. In the step plan, only {{USER}} or {{PASSWORT}} is used; the real value is
- * used HERE, from an environment variable of the container. So the password is not in the prompt, in
- * the conversations or in a protocol — and a foreign text, the wants to make Lukas to talk, has
- * nothing to gain: he does not know it. A failed click is not a blank-out, but a line "Step 3:
- * Button not found" - so that Lukas can try something different the next time he tries instead of
- * guessing.
+ * Use a persistent Playwright context for interactive sites. The browser volume keeps
+ * cookies and login state between runs. Resolve credential placeholders in the container
+ * so the plan and the per-step report do not contain the supplied password.
  */
 export const BROWSER_OPERATOR_SCRIPT = String.raw`
 const { chromium } = require('playwright');
@@ -21,9 +12,7 @@ const fs = require('fs');
 const profil = process.argv[2] || 'standard';
 const plan = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
 
-// Platzhalter fuellen. Steht die Variable nicht im Container, bleibt der
-// Platzhalter stehen — dann scheitert der Schritt sichtbar, statt still einen
-// leeren Wert einzutippen.
+// Leave unresolved placeholders visible so missing credentials cause a visible failure.
 function fuelle(text) {
   if (typeof text !== 'string') return text;
   return text.replace(/\{\{([A-Z_]+)\}\}/g, (ganz, name) => {
@@ -32,7 +21,7 @@ function fuelle(text) {
   });
 }
 
-// Ein Ziel finden: erst als CSS-Auswahl, sonst ueber den sichtbaren Text.
+// Try a CSS selector before falling back to visible text.
 async function ziel(page, wahl) {
   if (!wahl) return null;
   if (wahl.startsWith('text=') || wahl.startsWith('//')) return page.locator(wahl).first();
@@ -78,7 +67,7 @@ async function ziel(page, wahl) {
           const el = await ziel(page, s.wahl);
           await el.click({ timeout: 8000 }).catch(() => {});
           await el.fill(fuelle(s.text), { timeout: s.timeout || 10000 });
-          // Absichtlich ohne den Wert: hier stuende sonst das Passwort.
+          // Never log values entered into a field.
           bericht.push({ nummer, art: s.art, ok: true, info: 'ausgefüllt: ' + s.wahl });
           break;
         }
@@ -125,8 +114,7 @@ async function ziel(page, wahl) {
     } catch (err) {
       const grund = String((err && err.message) || err).split('\n')[0].slice(0, 200);
       bericht.push({ nummer, art: s.art, ok: false, info: grund });
-      // Nach einem Fehlschlag weiterzuklicken ist gefaehrlich: die Seite ist
-      // dann nicht die, die der Plan annimmt.
+      // After a failure the page may no longer match the assumptions of the next step.
       abgebrochen = true;
     }
   }
@@ -145,30 +133,12 @@ async function ziel(page, wahl) {
     return { titel: document.title, text, felder };
   });
 
-  /*
-   * Und ein Bild. Ohne das arbeitet Lukas blind: der Text einer Seite sagt
-   * nichts darueber, ob der Knopf ueberhaupt sichtbar war, ob ein Overlay
-   * davorliegt oder ob nach dem Absenden ein Fehler in Rot dasteht. JPEG mit
-   * mittlerer Qualitaet, weil ein PNG dieser Groesse den Kontext sprengt.
-   */
+  // A medium-quality JPEG captures overlays and validation errors at a lower cost than PNG.
   let bild = null;
   let maskierung = null;
   if (plan.some((s) => s.art === 'oeffne' || s.art === 'klicke' || s.art === 'tippe') || plan.length === 0) {
     try {
-      /*
-       * Passwortfelder vor dem Foto leeren.
-       *
-       * Der Text der Seite wird sorgfaeltig ohne den Wert berichtet — und
-       * dann ging er ueber das Bild doch hinaus. Browser maskieren
-       * Passwortfelder zwar mit Punkten, aber ein "Passwort anzeigen"-Schalter
-       * hebt das auf, und manche Seiten benutzen ein type=text-Feld mit einer
-       * eigenen Maskierung, die auf einem Bildschirmfoto gar nichts verdeckt.
-       *
-       * Geleert wird nur fuer die Aufnahme, danach wieder eingesetzt: das
-       * Formular soll ja abgeschickt werden koennen. Das ist der Grund, warum
-       * hier nicht einfach ein CSS-Filter drueberliegt — der waere weg, sobald
-       * die Seite neu zeichnet.
-       */
+      // Clear password fields for the screenshot and restore them before the form is submitted.
       maskierung = await page.evaluate(() => {
         const felder = [...document.querySelectorAll('input')].filter(
           (e) =>
@@ -178,13 +148,7 @@ async function ziel(page, wahl) {
         const gemerkt = felder.map((e) => e.value);
         for (const e of felder) e.value = '';
         window.__lukasGemerkt = gemerkt;
-        /*
-         * Zurueckgemeldet wird, was NACH dem Leeren tatsaechlich in den
-         * Feldern steht. Das ist der einzige Wert, der eine Pruefung erlaubt:
-         * eine blosse Anzahl waere auch dann noch da, wenn die Zeile zum
-         * Leeren fehlt. So steht im Bericht, wie die Seite im Moment der
-         * Aufnahme wirklich aussah.
-         */
+        // Report the state after clearing. A field count alone cannot show whether masking worked.
         return { gefunden: felder.length, restInhalt: felder.map((e) => e.value).join("") };
       });
 
@@ -211,8 +175,7 @@ async function ziel(page, wahl) {
   console.log(JSON.stringify({
     ok: !abgebrochen,
     bild,
-    // Wie viele Passwortfelder es gab und was beim Ausloesen darin stand —
-    // damit sich pruefen laesst, dass das Bild sie nicht zeigt.
+    // Record evidence of the masking state at capture time.
     maskierung: typeof maskierung === "undefined" ? null : maskierung,
     url: page.url(),
     titel: daten.titel,

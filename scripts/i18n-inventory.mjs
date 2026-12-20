@@ -2,6 +2,7 @@
 // Read-only survey. Emit positions, counts and declaration names, never UI copy.
 // For sandboxes without child processes, pipe git ls-files -co --exclude-standard -z to --stdin.
 import ts from "typescript";
+import { readLocalizedSource } from "../artifacts/api-server/scripts/localized-source.mjs";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
@@ -27,7 +28,10 @@ const visibleAttributes = /^(?:aria-label|aria-roledescription|title|placeholder
 const namesOfLanguages = new Set(["Deutsch", "English", "Sprache / Language"]);
 for (const file of files) {
   if (!/\.(?:[cm]?[jt]sx?|md|sh|py|sql|ya?ml|css|html|txt|toml|json)$/.test(file)) continue;
-  const text = readFileSync(file, "utf8");
+  // Resolve localized server messages before checking API error coverage.
+  // Otherwise moving a literal into the catalog removes it from the audit.
+  const text = file.startsWith("artifacts/api-server/src/routes/") && file.endsWith(".ts")
+    ? readLocalizedSource(file) : readFileSync(file, "utf8");
   const lines = text.split("\n");
   const loc = { file, lines: lines.length, germanLines: lines.filter(l => german.test(l)).length };
   locations.push(loc);

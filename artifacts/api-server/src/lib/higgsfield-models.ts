@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libHiggsfieldModelsMessages as localizedCopy } from "../locales/de";
 /*
  * The studio has only had three hard-type model names in the old REST format
  * (higgsfield-ai/soul/standard, bytedance/seedance/v1/pro/ image-to-video,
@@ -21,15 +22,15 @@ export const HIGGSFIELD_MODELS: Record<
 > = {
   image: [
     { id: "soul_2", wofuer: "Portraits, Fashion, UGC, Editorial, Charakter-Referenzen" },
-    { id: "nano_banana_pro", wofuer: "4K, Bilder mit Text darin, Diagramme" },
+    { id: "nano_banana_pro", wofuer: localizedCopy.wofuerImageKImagesTextThemDiagrams },
     { id: "marketing_studio_image", wofuer: "Werbung, Produktbilder, Commercial" },
     { id: "soul_cast", wofuer: "Charakter/Avatar rein aus Text" },
   ],
   video: [
-    { id: "seedance_2_5", wofuer: "Standard fuer Text-zu-Video und Referenz-Konsistenz" },
+    { id: "seedance_2_5", wofuer: localizedCopy.wofuerVideoStandardTextVideoReferenceConsistency },
     { id: "kling3_0", wofuer: "mehrere Einstellungen, Ton, Motion Transfer" },
     { id: "minimax_h3", wofuer: "2K, Keyframes, Bild-/Video-/Audio-Referenzen" },
-    { id: "marketing_studio_video", wofuer: "Werbung und Produktvideos" },
+    { id: "marketing_studio_video", wofuer: localizedCopy.wofuerVideoAdvertisingProductVideos },
   ],
 };
 

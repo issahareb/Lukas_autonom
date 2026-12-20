@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libCodeSandboxMessages as localizedCopy } from "../locales/de";
 import { spawn } from "node:child_process";
 import { Client } from "ssh2";
 import { ausgefallen as unavailable, merkeAusfall as recordOutage, merkeErfolg as recordSuccess } from "./outage";
@@ -38,8 +39,8 @@ export function executionBackend(): ExecutionBackend {
   if (value === "ssh" || value === "host") return value;
   if (value === "e2b") {
     throw new Error(
-      "LUKAS_EXECUTION_BACKEND=e2b wird nicht mehr unterstützt — Lukas führt jetzt auf " +
-        "{{BETREIBERS}} DigitalOcean-Droplet aus. Setze 'docker' (empfohlen), 'ssh' oder 'host'.",
+      localizedCopy.executionBackendLukasExecutionBackendEB +
+        localizedCopy.executionBackendBetreibersDigitalOceanDropletSet,
     );
   }
   throw new Error(`Unbekanntes LUKAS_EXECUTION_BACKEND: ${value}`);
@@ -99,44 +100,44 @@ export function sshDiagnose(err: unknown): string {
   const wo = `${process.env.VPS_SSH_HOST ?? "?"}:${process.env.VPS_SSH_PORT ?? "22"}`;
 
   const suffix = process.env.LUKAS_BROWSER_URL?.trim()
-    ? ` Betroffen sind die VPS-Shell und die VPS-Sandbox. Der separate Railway-Browser ` +
-      `ist davon unabhängig: browse_page, browser_do und web_search bleiben verfügbar. ` +
-      `Wiederhole keine SSH-Versuche; melde das Zugangsproblem über melde_dich_beim_betreiber.`
-    : ` Betroffen ist damit ALLES, was auf dem Droplet läuft — Sandbox, Browser, ` +
-    `Seiten bedienen. Probier nicht die anderen Werkzeuge durch, die scheitern ` +
-    `am selben Punkt. Das kannst du nicht selbst reparieren: sag es {{BETREIBER}} über ` +
+    ? localizedCopy.suffixSshDiagnoseVpsShellVpsSandboxAre +
+      localizedCopy.suffixSshDiagnoseIndependentBrowsePageBrowserWeb +
+      localizedCopy.suffixSshDiagnoseNotRepeatSshAttemptsReport
+    : localizedCopy.suffixSshDiagnoseAffectsEverythingThatRunsDroplet +
+    localizedCopy.suffixSshDiagnoseDonTTryOtherTools +
+    localizedCopy.suffixSshDiagnoseCanTFixYourselfSay +
     `melde_dich_beim_betreiber.`;
 
   if (/waiting for handshake/i.test(raw)) {
     return (
-      `Der Droplet (${wo}) antwortet nicht auf SSH — der Verbindungsaufbau lief in ` +
-      `die Zeitüberschreitung. Meistens heißt das: der Server ist aus, oder eine ` +
-      `Firewall lässt uns nicht mehr durch.` + suffix
+      localizedCopy.sshDiagnoseDropletDoesNotRespondSsh(`${wo}`) +
+      localizedCopy.sshDiagnoseMostTimeThatMeansServer +
+      localizedCopy.sshDiagnoseFirewallsAreNoLongerLetting + suffix
     );
   }
   if (/authentication|All configured authentication methods failed/i.test(raw)) {
     return (
-      `Der Droplet (${wo}) ist erreichbar, weist den Schlüssel aber ab. Der ` +
-      `Zugang in VPS_SSH_KEY passt nicht (mehr) zum Server.` + suffix
+      localizedCopy.sshDiagnoseDropletReachableButRejectsKey(`${wo}`) +
+      localizedCopy.sshDiagnoseAccessVpsSshKeyDoes + suffix
     );
   }
   if (code === "ECONNREFUSED" || /ECONNREFUSED/.test(raw)) {
     return (
-      `Der Droplet (${wo}) ist da, aber auf dem SSH-Port nimmt niemand ab — der ` +
-      `SSH-Dienst läuft nicht oder hört auf einem anderen Port.` + suffix
+      localizedCopy.sshDiagnoseDropletThereButSshPort(`${wo}`) +
+      localizedCopy.sshDiagnoseSshServiceNotRunningListening + suffix
     );
   }
   if (code === "ENOTFOUND" || /ENOTFOUND|EAI_AGAIN/.test(raw)) {
     return (
-      `Der Name in VPS_SSH_HOST (${wo}) lässt sich nicht auflösen — die Adresse ` +
-      `stimmt nicht oder der Droplet existiert nicht mehr.` + suffix
+      localizedCopy.sshDiagnoseNameVpsSshHostCannot(`${wo}`) +
+      localizedCopy.sshDiagnoseNotTrueDropletNoLonger + suffix
     );
   }
   if (code === "ETIMEDOUT" || /ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/.test(raw)) {
-    return `Der Droplet (${wo}) ist über das Netz nicht erreichbar.` + suffix;
+    return localizedCopy.sshDiagnoseDropletNotAccessibleViaNetwork(`${wo}`) + suffix;
   }
-  // Unknown: the original message MIT classification, not instead of it.
-  return `SSH zum Droplet (${wo}) fehlgeschlagen: ${raw}` + suffix;
+  // Include the original diagnostic with the classification.
+  return localizedCopy.sshDiagnoseSshDropletFailed(`${wo}`, `${raw}`) + suffix;
 }
 
 export function sshExec(
@@ -166,7 +167,7 @@ export function sshExec(
     };
 
     const timer = setTimeout(
-      () => finish(() => reject(new Error(`Zeitüberschreitung nach ${Math.round(timeoutMs / 1000)}s`))),
+      () => finish(() => reject(new Error(localizedCopy.timerSshExecTimeOutAfterS(`${Math.round(timeoutMs / 1000)}`)))),
       timeoutMs + 5000,
     );
 
@@ -231,11 +232,11 @@ function formatResult(
   const parts: string[] = [];
   if (result.stdout) parts.push(`STDOUT:\n${result.stdout}`);
   if (result.stderr) parts.push(`STDERR:\n${result.stderr}`);
-  if (result.code === 124) parts.push(`(Abgebrochen: Zeitlimit von ${timeout}s erreicht)`);
+  if (result.code === 124) parts.push(localizedCopy.formatResultCanceledTimeLimitSReached(`${timeout}`));
   parts.push(`EXIT CODE: ${result.code}`);
 
   const out = parts.join("\n\n");
-  return out.length > MAX_OUTPUT ? out.slice(0, MAX_OUTPUT) + "\n\n[... gekürzt]" : out;
+  return out.length > MAX_OUTPUT ? out.slice(0, MAX_OUTPUT) + localizedCopy.formatResultAbbreviated : out;
 }
 
 async function ensureContainer(conversationId: number): Promise<string> {
@@ -284,7 +285,7 @@ async function ensureContainer(conversationId: number): Promise<string> {
     90000,
   );
   if (create.code !== 0) {
-    throw new Error(`Container konnte nicht gestartet werden: ${create.stderr.slice(0, 300)}`);
+    throw new Error(localizedCopy.ensureContainerContainerCouldNotLaunched(`${create.stderr.slice(0, 300)}`));
   }
   return name;
 }
@@ -300,7 +301,7 @@ function nsenterExec(
 ): Promise<{ stdout: string; stderr: string; code: number }> {
   if ((process.env.LUKAS_HOST_EXECUTOR_ENABLED ?? "").trim().toLowerCase() !== "true") {
     return Promise.reject(
-      new Error("Host-Executor ist deaktiviert. LUKAS_HOST_EXECUTOR_ENABLED=true setzen."),
+      new Error(localizedCopy.nsenterExecHostExecutorDisabledLukasHost),
     );
   }
 
@@ -358,7 +359,7 @@ export async function executeCommand(
   command: string,
   timeoutSeconds = 60,
 ): Promise<string> {
-  if (!command.trim()) throw new Error("command darf nicht leer sein");
+  if (!command.trim()) throw new Error(localizedCopy.executeCommandCommandMustNotEmpty);
   const timeout = Math.min(Math.max(timeoutSeconds, 1), 280);
   const backend = executionBackend();
 
@@ -396,7 +397,7 @@ export async function executeCommand(
  * policyhint() from it.
  */
 export async function executeOnHost(command: string, timeoutSeconds = 120): Promise<string> {
-  if (!command.trim()) throw new Error("command darf nicht leer sein");
+  if (!command.trim()) throw new Error(localizedCopy.executeCommandCommandMustNotEmpty);
   const timeout = Math.min(Math.max(timeoutSeconds, 1), 600);
   const runner =
     executionBackend() === "host"
@@ -408,14 +409,14 @@ export async function executeOnHost(command: string, timeoutSeconds = 120): Prom
 export async function resetSandbox(conversationId: number): Promise<string> {
   if (executionBackend() !== "docker") {
     return (
-      "Kein Container aktiv: LUKAS_EXECUTION_BACKEND läuft direkt auf dem Droplet-Host. " +
-      "Der ist dauerhaft und wird nicht zurückgesetzt."
+      localizedCopy.resetSandboxNoContainerActiveLukasExecution +
+      localizedCopy.resetSandboxPermanentWillNotReset
     );
   }
   const name = containerName(conversationId);
   await sshExec(`docker rm -f ${name} 2>/dev/null || true`, 30000);
   lastUsed.delete(name);
-  return "Sandbox zurückgesetzt — der nächste Befehl startet eine frische Umgebung.";
+  return localizedCopy.resetSandboxSandboxResetNextCommandStarts;
 }
 
 /*

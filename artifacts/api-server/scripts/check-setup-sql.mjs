@@ -77,20 +77,20 @@ try {
   assert.equal(r.status, 200);
   assert.equal(r.json.eingerichtet, false);
   assert.equal(r.json.urheber.name, "Issa Hareb");
-  assert.equal(r.json.telefon.eingerichtet, false, "ohne eigene Zugangsdaten kein Telefon");
+  assert.equal(r.json.telefon.eingerichtet, false, "without own access data no telephone");
   assert.equal(r.kopf.get("cache-control"), "no-store");
 
   // Completion needs a name; set up does not come via PUT.
   assert.equal((await calls("POST", "/lukas/einrichtung/abschliessen", {})).status, 400);
   r = await calls("PUT", "/lukas/profil", { name: "  Anna\u0007 Beispiel ", art: "hacker", eingerichtet: true, firma: "Beispiel Studio" });
   assert.equal(r.status, 200);
-  assert.equal(r.json.profil.name, "Anna Beispiel", "Steuerzeichen und Raender entfernt");
-  assert.equal(r.json.profil.art, null, "unbekannte Art wird verworfen");
-  assert.equal(r.json.profil.eingerichtet, false, "PUT /profil kann die Einrichtung nicht abschliessen");
+  assert.equal(r.json.profil.name, "Anna Beispiel", "Control signs and rowers removed");
+  assert.equal(r.json.profil.art, null, "Unknown species is rejected");
+  assert.equal(r.json.profil.eingerichtet, false, "PUT /profile cannot complete the device");
   r = await calls("POST", "/lukas/einrichtung/abschliessen", { art: "selbststaendig", ort: "Köln" });
   assert.equal(r.status, 200);
   assert.equal(r.json.profil.eingerichtet, true);
-  assert.equal(m.betreiberName(), "Anna", "Prompts sprechen den neuen Betreiber mit Vornamen an");
+  assert.equal(m.betreiberName(), "Anna", "Prompts address the new operator with first name");
   r = await calls("POST", "/lukas/einrichtung/erneut");
   assert.equal(r.json.profil.eingerichtet, false);
   assert.equal(r.json.profil.name, "Anna Beispiel", "erneut zeigen loescht nichts");
@@ -104,7 +104,7 @@ try {
   assert.equal((await calls("POST", "/lukas/firmenwissen", { titel: "Zu lang", inhalt: "x".repeat(40_001) })).status, 400);
   r = await calls("PATCH", `/lukas/firmenwissen/${wid}`, { oeffentlich: false, bereich: "quatsch" });
   assert.equal(r.json.eintrag.oeffentlich, false);
-  assert.equal(r.json.eintrag.bereich, "sonstiges", "unbekannter Bereich faellt auf sonstiges");
+  assert.equal(r.json.eintrag.bereich, "sonstiges", "unknown area is located on other");
   assert.equal((await calls("PATCH", "/lukas/firmenwissen/999999", { titel: "x" })).status, 404);
   assert.equal((await calls("PATCH", "/lukas/firmenwissen/abc", { titel: "x" })).status, 400);
   const away = (await calls("POST", "/lukas/firmenwissen", { titel: "Weg", inhalt: "gleich weg" })).json.eintrag.id;
@@ -120,11 +120,11 @@ try {
   assert.equal(r.json.methode, "modell"); assert.equal(r.json.vorschlaege.length, 1, "leere Titel fliegen raus");
   globalThis.__modell = () => "kein json";
   r = await calls("POST", "/lukas/firmenwissen/import/vorschau", { art: "text", text: "# Firma\nWir sind klein.\n\n# Angebot\nWebsites." });
-  assert.equal(r.json.methode, "abschnitte", "kaputte Modellantwort faellt auf Abschnitte zurueck");
+  assert.equal(r.json.methode, "abschnitte", "broken model response returns to sections");
   assert.ok(r.json.vorschlaege.length >= 1);
   globalThis.__modell = undefined;
   r = await calls("POST", "/lukas/firmenwissen/import/vorschau", { art: "url", url: "beispiel.de/leistungen" });
-  assert.equal(r.status, 200); assert.equal(globalThis.__abgerufen, "https://beispiel.de/leistungen", "ohne Schema wird https ergaenzt");
+  assert.equal(r.status, 200); assert.equal(globalThis.__abgerufen, "https://beispiel.de/leistungen", "https is obtained without a schema");
   assert.equal((await calls("POST", "/lukas/firmenwissen/import/vorschau", { art: "url", url: "ftp://x" })).status, 400);
   assert.equal((await calls("POST", "/lukas/firmenwissen/import/vorschau", { art: "url" })).status, 400);
   assert.equal((await calls("POST", "/lukas/firmenwissen/import/vorschau", { art: "text", text: "   " })).status, 400);
@@ -158,7 +158,7 @@ try {
   await m.merkeZielArbeit(goal); // Without a mandate: nothing
   await m.merkeZielArbeit(-1);
   const roots = (await db.query("SELECT root_id FROM lukas_ziel_arbeit WHERE goal_id=$1", [goal])).rows;
-  assert.equal(roots.length, 1, "ein Arbeitsgang, doppelt gemeldet, zaehlt einmal");
+  assert.equal(roots.length, 1, "one operation, reported twice, counts once");
   const root = roots[0].root_id;
   for (const [i, e] of [[1, 1000], [2, 3000]]) {
     await db.query(`INSERT INTO lukas_verbrauch_aufrufe (id,auftrag_id,root_id,model,provider,quelle,phase,status,eingabe,ausgabe,cache_lesen,kontext,dauer_ms)
@@ -181,25 +181,25 @@ try {
   assert.equal(exp.tabellen.lukas_memories.length, memories);
   assert.equal(exp.tabellen.lukas_ziel_arbeit.length, 1);
   assert.equal(exp.tabellen.lukas_profil[0].name, "Anna Beispiel");
-  assert.doesNotMatch(JSON.stringify(exp), /GEHEIM-/, "MCP-Tokens und Verifier stehen nie im Export");
+  assert.doesNotMatch(JSON.stringify(exp), /GEHEIM-/, "MCP Tokens and Verifiers Never Exported");
   assert.equal(exp.tabellen.lukas_mcp_servers[0].url, "https://mcp.example");
 
   // 9: only with affirmation word, only personal.
   r = await calls("GET", "/lukas/sicherung/uebersicht");
   assert.equal(r.json.persoenlich.lukas_goals, 1);
   assert.equal((await calls("POST", "/lukas/sicherung/zuruecksetzen", { bestaetigung: "ja" })).status, 400);
-  assert.equal(await count("lukas_memories"), memories, "ohne Bestaetigungswort bleibt alles");
+  assert.equal(await count("lukas_memories"), memories, "Without a word of assent, everything remains");
   r = await calls("POST", "/lukas/sicherung/zuruecksetzen", { bestaetigung: "ZURUECKSETZEN" });
   assert.equal(r.status, 200);
   assert.equal(r.json.geloescht.lukas_memories, memories);
   for (const t of ["lukas_memories", "lukas_goals", "lukas_diary", "lukas_skills", "lukas_ziel_arbeit"]) assert.equal(await count(t), 0, `${t} geleert`);
-  assert.equal(await count("lukas_telefon_anfragen"), 1, "Telefonanfragen bleiben");
-  assert.equal(await count("lukas_mcp_servers"), 1, "Zugaenge bleiben");
-  assert.equal(await count("lukas_firmenwissen"), 2, "Firmenwissen bleibt");
-  assert.equal(await count("lukas_verbrauch_aufrufe"), 2, "Verbrauchsbelege bleiben");
+  assert.equal(await count("lukas_telefon_anfragen"), 1, "Telephone requests remain");
+  assert.equal(await count("lukas_mcp_servers"), 1, "Remaining turns");
+  assert.equal(await count("lukas_firmenwissen"), 2, "Company knowledge remains");
+  assert.equal(await count("lukas_verbrauch_aufrufe"), 2, "Remaining consumption records");
   r = await calls("GET", "/lukas/einrichtung");
-  assert.equal(r.json.eingerichtet, false, "nach dem Zuruecksetzen erscheint der Assistent wieder");
-  assert.equal(r.json.profil.name, "Anna Beispiel", "der Name bleibt vorbelegt");
+  assert.equal(r.json.eingerichtet, false, "After the resetting, the assistant appears again");
+  assert.equal(r.json.profil.name, "Anna Beispiel", "The name remains pre-determined");
 
   // Read the export again – only what is selected.
   assert.equal((await calls("POST", "/lukas/sicherung/import/vorschau", { daten: { format: "anders" } })).status, 400);
@@ -210,8 +210,8 @@ try {
   r = await calls("POST", "/lukas/sicherung/import", { daten: exp, auswahl: { erinnerungen: true, ziele: true, tagebuch: true, skills: true, profil: true, firmenwissen: "ja" } });
   assert.equal(r.status, 200);
   assert.deepEqual(r.json.eingelesen, { profil: 1, erinnerungen: memories, ziele: 1, tagebuch: 1, skills: 1 });
-  assert.equal(await count("lukas_firmenwissen"), 2, "firmenwissen: \"ja\" ist keine Auswahl");
-  assert.equal((await db.query("SELECT status FROM lukas_skills")).rows[0].status, "entwurf", "importierte Skills muessen neu freigegeben werden");
+  assert.equal(await count("lukas_firmenwissen"), 2, "Company knowledge: \"Yes\" is not a choice");
+  assert.equal((await db.query("SELECT status FROM lukas_skills")).rows[0].status, "entwurf", "Imported skills must be released");
   r = await calls("POST", "/lukas/sicherung/import", { daten: exp, auswahl: { firmenwissen: true } });
   assert.equal(r.json.eingelesen.firmenwissen, 2);
   assert.equal(await count("lukas_firmenwissen"), 4);

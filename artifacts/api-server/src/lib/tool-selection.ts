@@ -50,7 +50,7 @@ export function isToolFreeTask(task: string): boolean {
   return /^(?:hallo|hi|hey|guten (?:morgen|tag|abend)|(?:vielen )?dank(?:e)?(?: dir)?)[.!\s]*$/i.test(task.trim());
 }
 
-export function waehleWerkzeuge(tools: OpenAI.Chat.Completions.ChatCompletionTool[], task?: string) {
+export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[], task?: string) {
   // Missing task context must never mean loading the complete catalogue.
   const text = task?.trim() ?? "";
   if (isToolFreeTask(text)) return [];
@@ -109,7 +109,7 @@ export function mergeDiscoveredTools(
 }
 
 // Preserve the established export and the wire-level tool identifiers.
-export { waehleWerkzeuge as selectTools };
+export { selectTools as waehleWerkzeuge };
 
 function accessError(name: string, error: unknown): boolean {
   const text = error instanceof Error ? error.message : String(error);

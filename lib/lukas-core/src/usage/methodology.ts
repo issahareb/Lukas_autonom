@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { usageMethodologyMessages as localizedCopy } from "../locales/de.ts";
 /** No model call and no prompt text is persisted by this classifier. Labels are descriptive, never a proof of equal difficulty. */
 const MEASUREMENT_VERSION = 2;
 export function messRevision(): string | null {
@@ -15,10 +16,10 @@ function typeOfTask(text: string, profile?: string): string {
 type CaseStudy = { serie: string; fall: string; abnahme: string };
 function checkCaseStudy(value: unknown): CaseStudy | undefined {
   if (value === undefined) return undefined;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RangeError('Ungültige Fallstudie.');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RangeError(localizedCopy.checkCaseStudyInvalidCaseStudy);
   const v = value as Record<string, unknown>;
   if (![v.serie, v.fall].every(x => typeof x === 'string' && /^[a-zA-Z0-9._-]{1,100}$/.test(x)) ||
-      typeof v.abnahme !== 'string' || !v.abnahme.trim() || v.abnahme.length > 2000) throw new RangeError('Fallstudie benötigt serie, fall und ein Abnahmekriterium.');
+      typeof v.abnahme !== 'string' || !v.abnahme.trim() || v.abnahme.length > 2000) throw new RangeError(localizedCopy.checkCaseStudyCaseStudyRequiresSeriesCase);
   return { serie: v.serie as string, fall: v.fall as string, abnahme: v.abnahme.trim() };
 }
 // Accept numeric usage counters only. A provider can return arbitrary keys
@@ -62,11 +63,11 @@ function usageReceipt(value: unknown): Record<string, unknown> | undefined {
 }
 const METHODOLOGY = {
   version: MEASUREMENT_VERSION,
-  einheit: 'Provider-gemeldete Tokens. Cache-Kategorien disjunkt. Reasoning ist Teil der Ausgabe, kein zusätzlicher Verbrauch.',
-  aufteilung: 'Kanal, Aufgabenart, Auftrag, Modell, Phase, Unterauftrag. Kontextanteile in Zeichen, keine erfundenen Tokenanteile.',
-  abnahme: 'Antwort erstellt ist kein Erfolg. Erfolg nur nach gesonderter Abnahme mit Beleg; Kosten fehlgeschlagener Versuche bleiben enthalten.',
-  vergleich: 'Gleiche Serie/Fall-ID, Abnahmekriterium, Aufgabenart und Kanal. Vollständige geschlossene UTC-Tage; aktuelle Zeiträume gesondert. Keine kausale Aussage aus bloßen Wochensummen.',
-  grenzen: ['Kein Rechnungsabgleich und keine Eurokosten ohne belegte Tarife.', 'Live-Sprache: gemeldete Sekunden separat. Audio-Transkription, Telnyx und ElevenLabs sind nicht vollständig in Texttokens enthalten.', 'Direkte VPS-Python-Aufrufe haben keinen zentralen Tokenbeleg. Deshalb keine Behauptung einer vollständigen Gesamt-Abdeckung.', 'SDK-interne Wiederholungen ohne Providerbeleg sind nicht einzeln auflösbar. Abgebrochene Streams können bezahlte Tokens ohne Nutzungsbeleg haben.'],
+  einheit: localizedCopy.einheitMethodologyProviderReportedTokensCacheCategories,
+  aufteilung: localizedCopy.aufteilungMethodologyChannelTaskTypeOrderModel,
+  abnahme: localizedCopy.abnahmeMethodologySuccessOnlyAfterSeparateAcceptance,
+  vergleich: localizedCopy.vergleichMethodologySameSerieFallIdAcceptance,
+  grenzen: [localizedCopy.grenzenMethodologyNoInvoiceReconciliationNoEuro, localizedCopy.grenzenMethodologyLiveVoiceReportedSecondsSeparately, localizedCopy.grenzenMethodologyDirectVpsPythonCallsNot, localizedCopy.grenzenMethodologySdkInternalRepetitionsWithoutProvider],
 };
 
 // Preserve the existing module API for consumers.

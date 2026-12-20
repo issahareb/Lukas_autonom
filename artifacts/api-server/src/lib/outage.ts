@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libOutageMessages as localizedCopy } from "../locales/de";
 /*
  * If a whole area is dead, don't run against it forty times. THE APPLICATION: the droplet was
  * unreachable. Every attempt to reach him ran twenty seconds into time — and Lukas kept trying:
@@ -48,10 +49,10 @@ function unavailable(area: string, nowValue = Date.now()): string | null {
   }
   const restSeconds = Math.ceil((z.offenBis - nowValue) / 1000);
   return (
-    `${z.grund}\n\n(Das ist die gespeicherte Diagnose vom letzten Versuch — es wurde gar ` +
-    `nicht erst wieder verbunden, weil derselbe Weg schon ${z.fehlschlaege} Mal in Folge ` +
-    `gescheitert ist. In ${restSeconds} Sekunden wird es wieder versucht. Bis dahin bringt ` +
-    `es nichts, es erneut aufzurufen — auch nicht mit einem anderen Werkzeug, das ` +
+    localizedCopy.unavailableStoredDiagnosisLastAttemptWas(`${z.grund}`) +
+    localizedCopy.unavailableNotOnlyReconnectedBecauseSame(`${z.fehlschlaege}`) +
+    localizedCopy.unavailableSecondsTriedAgain(`${restSeconds}`) +
+    localizedCopy.unavailableThereNothingCallAgainNot +
     `denselben Weg nimmt.)`
   );
 }

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libPhoneContactsMessages as localizedCopy } from "../locales/de";
 import { db, telefonNummern as phoneNumbers } from "@workspace/db";
 import { asc, ilike, or, sql } from "drizzle-orm";
 import { telefonNummer as phoneNumber } from "./phone-number";
@@ -24,7 +25,7 @@ async function phoneContacts(search = ""): Promise<string> {
   return JSON.stringify({ kontakte: rows.slice(0, 25).map(r => ({ id: r.id, name: r.name, nummer: "+" + r.nummer,
     darfAngerufenWerden: r.darfAngerufenWerden, gesperrt: r.stufe === "gesperrt", aufnahmeZustimmung: r.aufnahmeZustimmung })),
     weitereTreffer: rows.length > 25,
-    hinweis: "Bei mehreren Treffern nach dem vollständigen Namen oder der Nummer fragen. Keine Nummer raten. Zustimmung zur Aufzeichnung ist getrennt von der Anruffreigabe." });
+    hinweis: localizedCopy.hinweisPhoneContactsAskFullNameNumberIf });
 }
 
 // Preserve the existing module API for consumers.

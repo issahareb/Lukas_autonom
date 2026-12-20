@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Ende-zu-Ende-Probe des Lukas-Coders OHNE echtes Modell:
- * ein geskripteter OpenAI-kompatibler Server spielt das Modell, ein echter
- * Docker-Container ohne Netz traegt das Repository. Geprueft wird die ganze
- * Kette: Werkzeuge im Container, Testdatei-Sperre, finish-Tor (Patch +
- * Pruefung nach letzter Aenderung), Patch und result.json.
- *
- *   node bench/swe/smoke.mjs [image]   (Standard-Image: lukas-aufgabe:py)
+ * End-to-end sample of the Lukas coder WITHOUT a real model: a scripted OpenAI-compatible server
+ * plays the model, a real Docker container without a network carries the repository. The whole
+ * chain is tested: tools in the container, test file lock, finish gate (patch + check after last
+ * change), patch and result.json. node bench/swe/smoke.mjs [image] (default image: lukas task:py)
  */
 import { createServer } from "node:http";
 import { spawn, spawnSync, execFileSync } from "node:child_process";

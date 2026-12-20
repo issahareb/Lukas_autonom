@@ -17,7 +17,7 @@ import http from 'node:http';
 
 const dir = await mkdtemp(join(process.cwd(), '.check-vertrieb-'));
 try {
-  // 1 + 2: Rate limit address Strategie Strategie Edelstein
+  // 1 + 2: Rate limit address
   const ipOut = join(dir, 'ip.mjs');
   await build({ entryPoints: ['src/lib/client-ip.ts'], outfile: ipOut, bundle: true, platform: 'node', format: 'esm', logLevel: 'error' });
   const { clientIp, erstelleRateLimiter: createRateLimiter, istCloudflare: isCloudflare } = await import(pathToFileURL(ipOut).href);
@@ -67,7 +67,7 @@ try {
   assert.ok(!tel.includes('THEMENGRENZE'), 'witty off-topic persona stays in the web chat, not on the phone');
   assert.ok(!chat.includes('{{BETREIBER'), 'no unresolved placeholders');
 
-  // 5: Card adjustment Strategie Edelstein Modell — –
+  // 5: Card adjustment
   const card = v.bereinigeKontaktkarte({ name: 'Max\nMuster', email: 'nicht-gueltig', telefon: '+49 201 123456', leistung: 'Onlineshop', zusammenfassung: 'Fahrradladen, will online verkaufen, Start im März.', naechster_schritt: 'Angebot', extra: 'x' });
   assert.equal(card.name, 'Max Muster'); assert.equal(card.email, ''); assert.equal(card.telefon, '+49 201 123456');
   assert.equal('extra' in card, false);

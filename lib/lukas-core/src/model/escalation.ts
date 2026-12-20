@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { modelEscalationMessages as localizedCopy } from "../locales/de.ts";
 import type { LukasProvider, ModelRoute } from "./model-router";
 import { stufe as tier, version, type AutoKatalog as AutoCatalog } from "./auto-selection";
 
@@ -115,8 +116,8 @@ const ESCALATION_FROM_ROUND = 25;
 /** Why escalate – or zero, if the task is not (yet) difficult. */
 function escalationReason(s: Difficulty): string | null {
   if ((s.fehlrunden ?? 0) >= ESCALATION_FROM_FAILED_ROUNDS) return `${s.fehlrunden} Runden in Folge gescheitert`;
-  if ((s.weiterHinweise ?? 0) >= 1) return "Antwort blieb unfertig";
-  if ((s.runde ?? 0) >= ESCALATION_FROM_ROUND) return `schon ${s.runde} Runden ohne Abschluss`;
+  if ((s.weiterHinweise ?? 0) >= 1) return localizedCopy.escalationReasonAnswerWasUnfinished;
+  if ((s.runde ?? 0) >= ESCALATION_FROM_ROUND) return localizedCopy.escalationReasonAlreadyRoundsWithoutCompletion(`${s.runde}`);
   return null;
 }
 

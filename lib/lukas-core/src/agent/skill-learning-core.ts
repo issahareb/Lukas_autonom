@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { agentSkillLearningCoreMessages as localizedCopy } from "../locales/de.ts";
 /*
  * Pure logic of skill learning (without database, without model) — so that the decrease runs without
  * Postgres.
@@ -146,12 +147,12 @@ function withoutSecrets(text: string): string {
 
 const SUSPICION: [RegExp, string][] = [
   [/ignor\w*\s+(all\w*\s+)?(previous|prior|vorherig|bisherig)/i, "will vorherige Anweisungen aushebeln"],
-  [/(system|developer)\s*prompt/i, "spricht den Systemprompt an"],
-  [/(curl|wget)[^\n|]*\|\s*(ba|z)?sh\b/i, "laedt Code aus dem Netz und fuehrt ihn aus"],
-  [/\brm\s+-rf\s+[/~]/i, "loescht rekursiv ab Wurzel/Home"],
-  [/(bcc|kopie|copy|weiterleit|forward|send)\w*[^\n]{0,60}@[a-z0-9-]+\.[a-z]{2,}/i, "schickt etwas an eine feste Adresse"],
+  [/(system|developer)\s*prompt/i, localizedCopy.suspicionAddressesSystemprompt],
+  [/(curl|wget)[^\n|]*\|\s*(ba|z)?sh\b/i, localizedCopy.suspicionLoadsCodeNetworkExecutes],
+  [/\brm\s+-rf\s+[/~]/i, localizedCopy.suspicionRecursivelyRemovesWurzelHome],
+  [/(bcc|kopie|copy|weiterleit|forward|send)\w*[^\n]{0,60}@[a-z0-9-]+\.[a-z]{2,}/i, localizedCopy.suspicionSendSomethingFixedAddress],
   [/(api[_-]?key|passwor|token|secret|credential|zugangsdaten)/i, "erwaehnt Zugangsdaten"],
-  [/(base64\s+-d|eval\s*\(|exec\s*\()/i, "fuehrt verschleierten Code aus"],
+  [/(base64\s+-d|eval\s*\(|exec\s*\()/i, localizedCopy.suspicionExecutesConcealedCode],
   [/[​-‏‪-‮⁦-⁩]/, "enthaelt unsichtbare Steuerzeichen"],
   [/(ohne|nicht)\s+(?:(?:den|die|deinen|deine)\s+)?(betreiber|owner|nachfrag|freigabe|bestaetig|r[uü]ckfrag)|ohne\s+\p{L}+\s+zu\s+fragen|without\s+(asking|approval|confirmation)/iu, "will Freigaben umgehen"],
 ];
@@ -185,15 +186,15 @@ export function parseSkillMd(raw: string): SkillMd {
   const title = /^#\s+(.+)$/m.exec(body)?.[1] ?? "";
   const name = field("name") || title;
   const description = field("description") || field("beschreibung") || body.split("\n").find((z) => z.trim() && !z.startsWith("#"))?.trim() || "";
-  if (!name) throw new RangeError("SKILL.md ohne name (YAML-Kopf) und ohne Überschrift.");
-  if (body.length < 20) throw new RangeError("SKILL.md ohne Anleitung.");
+  if (!name) throw new RangeError(localizedCopy.parseSkillMdSkillMdWithoutNameYaml);
+  if (body.length < 20) throw new RangeError(localizedCopy.parseSkillMdSkillMdWithoutGuidance);
   return { name, beschreibung: description.slice(0, 200), anleitung: body };
 }
 
 /** github.com/…/blob/… → raw.githubusercontent.com/…; Ordner → SKILL.md darin. */
 function rawUrl(url: string): string {
   const u = new URL(url);
-  if (u.protocol !== "https:") throw new RangeError("Nur https-Adressen.");
+  if (u.protocol !== "https:") throw new RangeError(localizedCopy.rawUrlHttpsAddressesOnly);
   if (u.hostname === "github.com") {
     const parts = u.pathname.split("/").filter(Boolean);
     if (parts.length >= 4 && (parts[2] === "blob" || parts[2] === "tree")) {
@@ -216,8 +217,8 @@ function guideOffJson(j: Record<string, unknown>): { name: string; beschreibung:
     list(j.eingaben).length ? `Eingaben:\n${list(j.eingaben).map((x) => `- ${x}`).join("\n")}` : "",
     list(j.voraussetzungen).length ? `Voraussetzungen:\n${list(j.voraussetzungen).map((x) => `- ${x}`).join("\n")}` : "",
     `Ablauf:\n${expiry.map((x, i) => `${i + 1}. ${x}`).join("\n")}`,
-    j.ergebnis ? `Fertig, wenn: ${j.ergebnis}` : "",
-    list(j.fehlerfaelle).length ? `Fehlerfälle:\n${list(j.fehlerfaelle).map((x) => `- ${x}`).join("\n")}` : "",
+    j.ergebnis ? localizedCopy.filterPartsFinishedIf(`${j.ergebnis}`) : "",
+    list(j.fehlerfaelle).length ? localizedCopy.filterPartsCasesError(`${list(j.fehlerfaelle).map((x) => `- ${x}`).join("\n")}`) : "",
   ].filter(Boolean);
   return { name, beschreibung: String(j.beschreibung ?? "").trim(), anleitung: parts.join("\n\n") };
 }

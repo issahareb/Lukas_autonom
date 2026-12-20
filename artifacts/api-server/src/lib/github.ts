@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libGithubMessages as localizedCopy } from "../locales/de";
 /*
  * Narrow GitHub access. It's deliberately peculiar so that both Lukas' tools and suggestion
  * management can use it without importing each other.
@@ -12,7 +13,7 @@ export async function githubRequest(
   const token = process.env.GITHUB_TOKEN;
   if (!token) {
     throw new Error(
-      "GITHUB_TOKEN ist nicht gesetzt — {{BETREIBER}} muss einen GitHub Personal Access Token in den Railway-Variablen hinterlegen. Zum Lesen reicht 'Contents: Read-only'; damit Änderungen übernommen werden können, braucht es 'Contents: Read and write'.",
+      localizedCopy.githubRequestGithubTokenNotSetBetreiber,
     );
   }
   const res = await fetch(`https://api.github.com${path}`, {

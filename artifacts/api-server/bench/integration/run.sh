@@ -23,7 +23,7 @@ else
 fi
 export BENCH_DATABASE_URL="$URL"
 
-# Denselben Weg wie der Deploy, nicht `push`. Sonst prueft der
+# The same way as the deploy, not `push`.
 # Integration run a scheme that is never delivered like this – and right there
 # The imperfect migration chain has been hidden.
 echo "→ Schema einspielen (Deploy-Pfad)"
@@ -45,10 +45,10 @@ npx esbuild src/lib/browser-operator-script.ts --bundle --format=esm --platform=
 echo "→ messen"
 # Set the browser path ONLY if it exists.
 #
-# Hier stand fest "${PLAYWRIGHT_BROWSERS_PATH:-/opt/pw-browsers}". Das ist der
-# Pfad EINER Umgebung (des Entwicklungscontainers, wo Chromium vorinstalliert
+# It said, "${PLAYWRIGHT_BROWSERS_PATH:-/opt/pw-browsers}".
+# Path of ONE environment (of the development container where Chromium is pre-installed)
 # It's not on the CI runner: it's installed there.
-# `playwright install` nach ~/.cache/ms-playwright, die Voreinstellung zeigte
+# `playwright install` to ~/ .cache/ms-playwright, which showed preset
 # but on an empty directory — Playwright found nothing and the whole
 # Browser part fell around (3/12) while it was locally green.
 #

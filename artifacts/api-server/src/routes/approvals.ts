@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesApprovalsMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { approvals } from "@workspace/db";
@@ -100,7 +101,7 @@ router.post("/lukas/approvals/:id/allow-auftrag", async (req, res) => {
     if (!row) {
       return void res
         .status(404)
-        .json({ error: "Nicht gefunden, bereits entschieden oder abgelaufen" });
+        .json({ error: localizedCopy.notFoundAlreadyDecidedExpired });
     }
     logger.info(
       { approvalId: row.id, tool: row.tool, geltung: row.geltung },
@@ -119,7 +120,7 @@ router.post("/lukas/approvals/:id/allow", async (req, res) => {
     if (!row) {
       return void res
         .status(404)
-        .json({ error: "Nicht gefunden, bereits entschieden oder abgelaufen" });
+        .json({ error: localizedCopy.notFoundAlreadyDecidedExpired });
     }
     logger.info({ approvalId: row.id, tool: row.tool }, "Approval granted");
     res.json(serialize(row));
@@ -135,7 +136,7 @@ router.post("/lukas/approvals/:id/deny", async (req, res) => {
     if (!row) {
       return void res
         .status(404)
-        .json({ error: "Nicht gefunden, bereits entschieden oder abgelaufen" });
+        .json({ error: localizedCopy.notFoundAlreadyDecidedExpired });
     }
     logger.info({ approvalId: row.id, tool: row.tool }, "Rejection of authorisation");
     res.json(serialize(row));

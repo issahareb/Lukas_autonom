@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libPolicyMessages as localizedCopy } from "../locales/de";
 import crypto from "node:crypto";
 import { db } from "@workspace/db";
 import { approvals } from "@workspace/db";
@@ -22,7 +23,7 @@ export type RiskTier = "R0" | "R1" | "R2" | "R3";
  * of the respective service apply.
  */
 export const TOOL_RISK: Record<string, RiskTier> = {
-  // R0 — lesend
+  // R0 — Reading
   query_memory: "R0",
   firmenwissen_lesen: "R0",
   skill_lesen: "R0",
@@ -131,23 +132,9 @@ export const TOOL_RISK: Record<string, RiskTier> = {
    */
   send_sms: "R2",
 
-  /*
-   * Host-Ebene auf Betreibers Droplet.
-   *
-   * Stand vorher auf R3, also Freigabe für jeden einzelnen Befehl. Betreibers
-   * Einwand: der Droplet gehört ihm, Lukas hat dort ohnehin root, und ein
-   * Assistent, der für jedes `apt install` fragt, ist keiner.
-   *
-   * Also R1 — er arbeitet dort einfach. Wer es enger will, setzt
-   * LUKAS_HOST_APPROVAL=true. Der Container-Weg (execute_command) bleibt
-   * ohnehin die Standard-Ausführungsumgebung.
-   */
-  // execute_on_host steht bewusst NICHT hier: seine Stufe haengt an einem
-  // Schalter und wird in riskFor() bei jedem Aufruf frisch gelesen. Als
-  // Eintrag in dieser Tabelle wurde sie einmal beim Laden des Moduls
-  // festgeschrieben — dann greift LUKAS_HOST_APPROVAL erst nach einem
-  // Neustart, waehrend derselbe Schalter fuer execute_command sofort wirkte.
-  // Zwei Verhalten fuer einen Schalter sind eins zu viel.
+  // The host tier is evaluated on every call in riskFor(). Caching it here would make
+  // execute_on_host and non-isolated execute_command respond differently to a change
+  // in LUKAS_HOST_APPROVAL. Set it to true to require approval for every host command.
 };
 
 /*
@@ -353,7 +340,7 @@ function basisTier(tool: string): RiskTier {
  */
 function policyHint(tool: string): string {
   return needsApproval(riskFor(tool))
-    ? " Diese Aktion braucht {{BETREIBERS}} Freigabe; sie wird angefordert, sobald du sie aufrufst."
+    ? localizedCopy.policyHintActionNeedsBetreibersApprovalWill
     : "";
 }
 
@@ -496,8 +483,8 @@ function preview(tool: string, input: Record<string, unknown>): string {
     return `An:      ${input.to}\nBetreff: ${input.subject}\n\n${input.body}`;
   }
   if ((tool === "fetch_url" || tool === "browse_page") && Object.keys(input).length === 1 && typeof input.url === "string") {
-    const how = tool === "browse_page" ? "im Browser öffnen" : "abrufen";
-    return `Seite ${how}: ${input.url}\n\nDieser Link stammt aus fremden Inhalten. Die Antwort landet in Lukas' Kontext.`;
+    const how = tool === "browse_page" ? localizedCopy.howPreviewOpeningBrowser : "abrufen";
+    return localizedCopy.previewPageLinkForeignContentAnswer(`${how}`, `${input.url}`);
   }
   return JSON.stringify(input, null, 2);
 }
@@ -527,7 +514,7 @@ export async function checkPolicy(
   const argumentsPreview = preview(tool, input);
   // Bound stored private data. Never present an excerpt for approval.
   if (Buffer.byteLength(argumentsPreview, "utf8") > 64 * 1024) {
-    return { allow: false, message: "Nicht ausgeführt. Die Freigabe wäre zu groß, um alle Angaben anzuzeigen. Bitte kürze die Eingabe." };
+    return { allow: false, message: localizedCopy.checkPolicyNotExecutedAuthorisationWouldToo };
   }
 
   // Bind one-off approvals to the real conversation or durable job. Existing
@@ -675,7 +662,7 @@ export async function checkPolicy(
       .limit(1);
     if (consumed) return {
       allow: false, approvalId: consumed.id,
-      message: "Diese Freigabe wurde bereits verwendet. Für eine Wiederholung ist ein neuer Auftrag nötig.",
+      message: localizedCopy.checkPolicyAuthorisationHasAlreadyBeenUsed,
     };
   }
   const row =
@@ -701,10 +688,10 @@ export async function checkPolicy(
     allow: false,
     approvalId: row.id,
     message:
-      `NICHT ausgeführt — "${tool}" ist als ${tier} eingestuft und braucht {{BETREIBERS}} ausdrückliche Freigabe. ` +
-      `Eine Anfrage (#${row.id}) liegt jetzt im Dashboard unter "Freigaben". ` +
-      `Sag {{BETREIBER}}, was du vorhast und warum, und bitte ihn, es dort freizugeben. ` +
-      `Versuche NICHT, das über ein anderes Tool zu umgehen.`,
+      localizedCopy.checkPolicyNotRunningClassifiedRequiresBetreibers(`${tool}`, `${tier}`) +
+      localizedCopy.checkPolicyRequestNowDashboardUnderApprovals(`${row.id}`) +
+      localizedCopy.checkPolicySayBetreiberWhatReUp +
+      localizedCopy.checkPolicyNotTryCircumventViaAnother,
   };
 }
 

@@ -102,7 +102,7 @@ const check = (was, condition) => {
 
 const key = (...t) => fingerprint(...t);
 
-// 1st twice the same → once executed Strategie Strategie
+// 1st twice the same → once executed
 globalThis.__zeilen = [];
 {
   let ran = 0;
@@ -120,12 +120,12 @@ globalThis.__zeilen = [];
   check("The second is recognized as repetition.", two.wiederholung === true);
   check("and the shipment ran only once", ran === 1);
   check(
-    "das Ergebnis von damals kommt zurück, nicht ein leeres 'ok'",
+    "The result of that time comes back, not an empty 'ok'",
     two.ergebnis === "akzeptiert",
   );
 }
 
-// Edelstein —
+// Checks
 {
   let ran = 0;
   const other = await onlyOnce("email", key("kunde@example.com", "Angebot", "Anderer Text."), async () => {
@@ -144,7 +144,7 @@ globalThis.__zeilen = [];
   check("the same fingerprint is independently printed under another type", ran === 2);
 }
 
-// Strategie Edelstein
+// Checks
 /*
  * The case is, the process falls in the middle of the shipment, the reservation has to be ready,
  * otherwise the next attempt will send a second time.
@@ -221,11 +221,11 @@ globalThis.__zeilen = [];
     return "nach elf Minuten";
   });
   check(
-    "nach elf Minuten darf dieselbe Mail WIEDER raus — genau das ging vorher nicht",
+    "After eleven minutes, the same mail can be released again – that’s exactly what wasn’t possible before",
     afterwards.wiederholung === false && afterwards.ergebnis === "nach elf Minuten" && ran === 2,
   );
   check(
-    "und es entsteht keine zweite Zeile, die Sperre wird übernommen",
+    "and there is no second line, the lock is taken over",
     globalThis.__zeilen.length === 1,
   );
 
@@ -235,7 +235,7 @@ globalThis.__zeilen = [];
     return "drittes";
   });
   check(
-    "die übernommene Sperre greift sofort wieder",
+    "The accepted lock immediately reappears",
     sameAfterwards.wiederholung === true && ran === 2,
   );
 }
@@ -255,7 +255,7 @@ globalThis.__dbSchreibKaputt = true;
     return "akzeptiert";
   });
   check(
-    "eine Schreibstörung blockiert nicht, sie lässt durch",
+    "a write disorder does not block, it lets through",
     ran === 1 && anyway.wiederholung === false,
   );
 }

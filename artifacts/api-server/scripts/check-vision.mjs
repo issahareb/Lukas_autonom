@@ -159,7 +159,7 @@ check(
   calls[1].route.profile === "vision" && calls[2].route.profile === "vision",
 );
 
-// ++ Edelstein Strategie ÷ Strategie
+// ++
 const third = calls[2].messages;
 check(
   "The second click is just one picture in context, not two.",
@@ -176,7 +176,7 @@ check(
   JSON.stringify(third).includes("Bild entfernt"),
 );
 
-// The filing itself is Strategie Strategie Edelstein Edelstein • •
+// The filing itself is
 const { merkeBild: recordImage, nimmBilder: takeImages, entwerteAlteBilder: invalidateOldImages, BILD_MARKE: IMAGE_MARKER, bildschirmfotoErlaubt: screenshotAllowed } = await import(
   `file://${await (async () => {
     const d2 = mkdtempSync(join(process.cwd(), ".augen-check2-"));

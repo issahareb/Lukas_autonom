@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { readLocalizedSource } from "./localized-source.mjs";
 /*
  * Is Lukas telling the truth about his own limits? The reason was a real find: the description of
  * execute_on_host said "every single order needs Anna's approval" — while policy.ts next to it said
@@ -67,14 +68,14 @@ const check = (was, condition) => {
 };
 
 // The descriptions from the source — — — — —— – – –— – – — —
-const source = readFileSync(join(process.cwd(), "src/lib/lukas-tool-catalog.ts"), "utf-8");
+const source = readLocalizedSource("src/lib/lukas-tool-catalog.ts");
 const tools = [];
 for (const m of source.matchAll(/name:\s*"([a-z0-9_]+)",\s*\n\s*description:\s*\n?\s*("(?:[^"\\]|\\.)*")/g)) {
   tools.push({ name: m[1], beschreibung: JSON.parse(m[2]) });
 }
 check(`die Werkzeuge werden gefunden (gefunden: ${tools.length})`, tools.length >= 25);
 
-// Edelstein konzept — Wafer
+// Checks
 const commitment = /freigabe|freigeben|genehmig|erlaubnis|zustimmung|braucht (?:\{\{betreibers\}\}|\p{L}+s) ok/iu;
 for (const w of tools) {
   check(
@@ -130,7 +131,7 @@ check(
 );
 globalThis.__isoliert = true;
 
-// Unknown remains fail closed Strategie — — Edelstein Edelstein
+// Unknown remains fail closed
 check("An unknown tool is R2", riskFor("irgendwas_neues") === "R2");
 check("and is declared as a release subject", commitment.test(policyHint("irgendwas_neues")));
 
@@ -141,7 +142,7 @@ const docs = readFileSync(join(process.cwd(), "..", "..", "docs", "architecture-
 const hostCommitment = /`execute_on_host`[^\n]*\n?[^\n]*Jeder einzelne Befehl braucht (?:\{\{BETREIBERS\}\}|\p{L}+s) Freigabe/u;
 check(
   "the architecture documentary does not claim any approval obligation, which does not exist",
-  needsApproval(riskFor("execute_on_host")) || !hostCommitment.test(docs),
+  needsApproval(riskFor("execute_on_host")) || !hostCommitment.test(docs) && !/`execute_on_host`[^.\n]*\b(?:always requires approval|requires approval for every command)\b/i.test(docs),
 );
 
 if (errorValue > 0) process.exit(1);

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libTeamBatchMessages as localizedCopy } from "../locales/de";
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
@@ -109,7 +110,7 @@ export async function budgetedBatch<C extends Call, R>(
         return repairs.run(
           (i, invoke) => {
             if (!Number.isInteger(i) || i < 0 || i >= plan.count)
-              throw Error("Ungültige Reparaturphase");
+              throw Error(localizedCopy.budgetedBatchInvalidRepairPhase);
             return within(plan.first + i, invoke);
           },
           () => execute(c),

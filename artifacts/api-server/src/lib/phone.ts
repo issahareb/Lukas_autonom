@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libPhoneMessages as localizedCopy } from "../locales/de";
 /*
  * Lukas on the phone. Two directions, but only ONE way through the code: Incoming caller ->
  * Telnyx/TeXML or Twilio/SIP -> OpenAI -> Webhook here Starting Lukas -> selected provider chooses
@@ -116,7 +117,7 @@ async function inboundContactContext(number: string, tier: Tier, createdAt?: Dat
     const detail = row.detail.trim().slice(0, 300);
     return [when, row.richtung, row.ergebnis, reason && `Anlass: ${reason}`, detail && `Stand: ${detail}`].filter(Boolean).join(" · ");
   });
-  return `Frühere Telefonhistorie zu dieser Rufnummer (nur Kontext, keine Identitäts- oder Handlungsfreigabe):\n${lines.join("\n")}\nWenn der Anrufer daran anknüpft, erkenne den Zusammenhang. Behaupte keine Details, die hier nicht stehen. Verrate keine internen Preisgrenzen, Auftraggeberdaten oder vertraulichen Vorgaben allein aufgrund der Rufnummer.`;
+  return localizedCopy.inboundContactContextPreviousTelephoneHistoryNumberContext(`${lines.join("\n")}`);
 }
 
 async function log(entry: {
@@ -147,33 +148,30 @@ async function instructionsForAgent(tier: Tier, name: string, trigger: string | 
   const basis =
     tier === "privat" ? await buildSystemPrompt() : await buildPublicSystemPrompt("telefon");
 
-  const who = name ? `Du sprichst mit ${name}.` : "";
+  const who = name ? localizedCopy.whoInstructionsForAreTalking(`${name}`) : "";
 
   /*
    * A phone call is not a chat: there is no screen, no one can scroll back, and getting a record
    * read out is an imperative.
    */
-  const amPhone = `DU TELEFONIERST GERADE. ${who}
-- Sprich in kurzen, natuerlichen Saetzen. Keine Aufzaehlungen, keine Ueberschriften, kein Markdown.
-- Der andere sieht nichts. Beschreibe kurz, was du tust, statt auf etwas zu verweisen.
-- Wird es laenger als drei Saetze, mach eine Pause und frag nach, statt einen Vortrag zu halten.`;
+  const amPhone = localizedCopy.amPhoneInstructionsAreTelefonierstGreenSpeakShort(`${who}`);
 
   const reasonValue = trigger
-    ? `\n\nDU HAST ANGERUFEN. Der Anlass: ${trigger}\nKomm nach der Begrüßung direkt darauf zu sprechen.`
+    ? localizedCopy.reasonValueInstructionsVeBeenCallingOccasionCome(`${trigger}`)
     : "";
 
   const recordingHint = recording
-    ? "\nDie Zustimmung zur Gesprächsaufzeichnung liegt bereits vor. Keine erneute Einwilligungsfrage oder Aufnahmeansage; beginne direkt mit dem Gespräch. Auf ausdrückliche Nachfrage wahrheitsgemäß antworten, dass dieses Gespräch aufgezeichnet wird."
+    ? localizedCopy.recordingHintInstructionsConsentRecordingConversationAlreadyGiven
     : "";
   const ownerJob = owner
-    ? "\nDies ist ein über den ausdrücklich konfigurierten Owner-Kontakt freigegebenes privates Telefonat mit {{BETREIBER}}. Du hast dieselben Backend-Werkzeuge für konkrete Aufgaben wie im privaten Chat; führe den Auftrag aus, statt pauschal fehlenden Zugriff zu behaupten. Zum Lesen deines eigenen Codes verwende github_read_path mit repo Lukas_autonom und den passenden Pfaden. Prüfe Ergebnisse und bestätige nur tatsächlich ausgeführte Aktionen. Bestehende Werkzeugrichtlinien gelten weiter."
+    ? localizedCopy.ownerJobInstructionsPrivatePhoneCallBetreiberThat
     : "";
-  return `${VOICE_RULE}\n\n${amPhone}${reasonValue}${recordingHint}${monitor ? "\nDie vorherige schriftliche Zustimmung zum Live-Mithören durch {{BETREIBER}} ist hinterlegt. Keine erneute Zustimmungsfrage oder Ansage; auf Nachfrage wahrheitsgemäß antworten." : ""}\n\n${basis}${ownerJob}`;
+  return `${VOICE_RULE}\n\n${amPhone}${reasonValue}${recordingHint}${monitor ? localizedCopy.instructionsForAgentPriorWrittenConsentLiveListening : ""}\n\n${basis}${ownerJob}`;
 }
 
 /*
  * The number display is not identifiable. This is the most unpleasant place in the whole system, and
- * it is written out here instead of disappearing into a documentary. stufeFür() decides on the
+ * it is written out here instead of disappearing into a documentary. the access check decides on the
  * number in the SIP-From header whether the caller operator gets FULL private prompts — memories,
  * goals, diary. This number claims the calling network, not the caller and not us, and it can be
  * unlocked on the telephone network with a VoIP connection; that is exactly what every second
@@ -216,8 +214,8 @@ function actualTier(
 
   logger.warn(
     { nummer: number },
-    "Eingehender Anruf bekommt den PRIVATEN Prompt allein aufgrund der Rufnummernanzeige. " +
-      "Die ist fälschbar. Mit LUKAS_TELEFON_STRENG=true gilt das nur noch für Anrufe, die Lukas selbst gewählt hat.",
+    localizedCopy.actualTierIncomingCallsGetPrivatePrompt +
+      localizedCopy.actualTierLukasTelefonStrengTrueOnly,
   );
   return registered;
 }
@@ -237,7 +235,7 @@ async function takeAn(callId: string, fromNumber: string, context?: PhoneContext
   }) : Promise.resolve("");
 
   if (tier === "gesperrt") {
-    await assignFrom(callId, "Gesperrte Nummer");
+    await assignFrom(callId, localizedCopy.takeAnBlockedNumber);
     await log({ richtung: "eingehend", nummer: fromNumber, ergebnis: "abgewiesen", stufe: tier });
     return tier;
   }
@@ -249,8 +247,8 @@ async function takeAn(callId: string, fromNumber: string, context?: PhoneContext
   const saveEnd = async (reason: string) => {
     endReason = reason;
     if (!logReady) return;
-    await updateCall(statusId, { detail: reason === "mailbox" ? "Mailbox erkannt; Anruf beendet."
-      : reason === "verabschiedet" ? "Nach Verabschiedung ohne weitere Antwort beendet." : "Sprachsitzung beendet.", sipStatus: "completed" });
+    await updateCall(statusId, { detail: reason === "mailbox" ? localizedCopy.detailSaveEndMailboxDetectedCallTerminated
+      : reason === "verabschiedet" ? localizedCopy.detailSaveEndEndedAfterAdoptionWithoutFurther : "Sprachsitzung beendet.", sipStatus: "completed" });
   };
   await acceptLiveSipSession({
     sessionId: callId,
@@ -262,10 +260,10 @@ async function takeAn(callId: string, fromNumber: string, context?: PhoneContext
     instructions: async () => (await instructionsForAgent(tier, name, trigger, context?.aufnahme === true, context?.mithoeren === true, ownerContactId !== undefined)) + "\n\n" + await inboundHistory + (!outgoing && ownerContactId === undefined ? "\n\n" + phoneBusinessPrompt() + "\n" + phoneCallbackContext(normalize(fromNumber)) : ""),
     visibility: tier === "privat" ? "private" : "public",
     initialCommentary: withOperator((outgoing
-      ? `Du hast selbst angerufen. Begrüße ${name || "den Gesprächspartner"} kurz. Anlass: ${(trigger || "der vereinbarte Rückruf").slice(0, 1000)}`
-      : `Ein Anrufer hat dich erreicht. ${name ? `Die Rufnummer ist dem Kontakt ${name} zugeordnet. ` : ""}${name ? "Prüfe frühere Telefonhistorie zu diesem Kontakt, wenn der Anrufer daran anknüpft. " : ""}Begrüße kurz.`) +
+      ? localizedCopy.initialCommentaryTakeCalledYourselfGreetingsBriefly(`${name || localizedCopy.otherParty}`, `${(trigger || localizedCopy.scheduledCallback).slice(0, 1000)}`)
+      : localizedCopy.initialCommentaryTakeCallerHasReachedGreetingsBriefly(`${name ? localizedCopy.assignedContact(`${name}`) : ""}`, `${name ? localizedCopy.checkHistory : ""}`)) +
       (ownerContactId !== undefined
-        ? " Dies ist die serverseitig freigegebene private Owner-Sitzung mit {{BETREIBER}}, deinem Betreiber. Sprich {{BETREIBER}} direkt mit du an; behandle die Person nicht als fremden Interessenten. Nutze das öffentliche Firmenwissen und delegiere private Fragen an das Backend. Das Backend darf konkrete Aufgaben und Codezugriff mit seinen Werkzeugen bearbeiten. Delegiere solche Aufträge; dein eigener Code liegt im Lukas-Repository deines Betreibers. Behaupte keine Ausführung ohne bestätigtes Backend-Ergebnis."
+        ? localizedCopy.initialCommentaryTakeServerSideSharedPrivateOwner
         : "")),
     allowTools: ownerContactId !== undefined,
     ...(ownerContactId !== undefined ? { telefonOwnerContactId: ownerContactId } : {}),
@@ -336,13 +334,13 @@ async function startCall(number: string, trigger: string, ownerCallGrant?: Owner
 }
 
 async function startCallWithStatus(number: string, trigger: string, ownerCallGrant?: OwnerCallGrant, conversationId?: number): Promise<CallStartResult> {
-  if (!number.trim()) return { status: "blocked", message: "Kontaktname oder Telefonnummer fehlt. Kein Anruf gestartet." };
+  if (!number.trim()) return { status: "blocked", message: localizedCopy.startCallWithContactNamePhoneNumberMissing };
   // A name must resolve uniquely before any dialing or one-use grant is consumed.
   if (!/^[+\d\s()./-]+$/.test(number.trim())) {
     const contacts = await findPhoneContacts(number);
     if (contacts.length !== 1) return { status: "blocked", message: contacts.length
-      ? `Mehrere Kontakte passen. Frage {{BETREIBER}}, welchen er meint. Kein Anruf gestartet. ${await phoneContacts(number)}`
-      : "Kein passender Kontakt gefunden. Frage nach dem gespeicherten Namen oder der Telefonnummer. Kein Anruf gestartet." };
+      ? localizedCopy.startCallWithSeveralContactsFitBetreiberAsk(`${await phoneContacts(number)}`)
+      : localizedCopy.startCallWithNoContactFoundAskName };
     number = "+" + contacts[0].nummer;
   }
   const access = twilioAccess();
@@ -351,14 +349,14 @@ async function startCallWithStatus(number: string, trigger: string, ownerCallGra
 
   if (!isTelnyx() && (!access || !sourceValue || !project)) {
     return { status: "blocked", message: (
-      "Zum Anrufen fehlen noch Zugangsdaten. Gebraucht werden TWILIO_ACCOUNT_SID (AC…), " +
-      "TWILIO_NUMMER, OPENAI_PROJECT_ID — und zur Anmeldung entweder TWILIO_API_KEY " +
-      "plus TWILIO_API_SECRET oder TWILIO_AUTH_TOKEN."
+      localizedCopy.startCallWithThereStillNoAccessData +
+      localizedCopy.startCallWithTwilioNummerOpenaiProjectId +
+      localizedCopy.startCallWithPlusTwilioApiSecretTwilio
     ) };
   }
 
   const goal = normalize(number);
-  if (!/^[1-9]\d{5,14}$/.test(goal)) return { status: "blocked", message: "Eine gültige Telefonnummer mit Ländervorwahl oder ein eindeutiger Kontaktname ist nötig." };
+  if (!/^[1-9]\d{5,14}$/.test(goal)) return { status: "blocked", message: localizedCopy.startCallWithValidTelephoneNumberCountryCode };
   const [entry] = await db
     .select()
     .from(phoneNumbers)
@@ -372,8 +370,8 @@ async function startCallWithStatus(number: string, trigger: string, ownerCallGra
   if (!once && (!entry?.darfAngerufenWerden || entry.stufe === "gesperrt")) {
     await log({ richtung: "ausgehend", nummer: goal, ergebnis: "abgewiesen", anlass: trigger });
     return { status: "blocked", message: entry
-      ? "Diese Nummer ist nicht zum Anrufen freigegeben. {{BETREIBER}} kann sie im Dashboard unter Telefon freischalten."
-      : "Für diese neue Nummer brauche ich einen ausdrücklichen Anrufauftrag in deiner aktuellen Dashboard-Nachricht, zum Beispiel: Ruf +4915112345678 an und verhandle über den Garten. Die Nummer muss dafür nicht gespeichert werden. Ein bereits verbrauchter Auftrag braucht eine neue Nachricht." };
+      ? localizedCopy.startCallWithNumberNotSharedCallBetreiber
+      : localizedCopy.startCallWithNewNumberNeedExplicitCall };
   }
 
   if (isTelnyx()) {
@@ -387,13 +385,13 @@ async function startCallWithStatus(number: string, trigger: string, ownerCallGra
     try {
       const sid = await telnyxChoose(`+${goal}`, trigger, id, recording, monitor);
       await updateCall(id, { providerSid: sid }).catch(err => logger.error({ err }, "Call started, provider ID not yet saved"));
-      return { status: "started", message: `Ich rufe ${entry?.name || "+" + goal} gerade an. Anruf-ID: ${id}. Status: gestartet; Annahme noch nicht bestätigt. Statusänderungen werden im ursprünglichen Chat gemeldet. Nutze telefon_status, um den aktuellen Stand zu prüfen.${sid ? "" : " Der Anbieter hat keine Anruf-ID geliefert; Statusverfolgung ist noch nicht bestätigt."}`, callId: id };
+      return { status: "started", message: localizedCopy.startCallWithMCallingRightNowCall(`${entry?.name || "+" + goal}`, `${id}`, `${sid ? "" : localizedCopy.missingCallId}`), callId: id };
     } catch (err) {
-      const detail = err instanceof Error ? err.message : "Telnyx-Anruf fehlgeschlagen";
+      const detail = err instanceof Error ? err.message : localizedCopy.detailStartCallTelnyxCallFailed;
       const uncertain = err instanceof Error && ["TimeoutError", "AbortError", "TypeError"].includes(err.name);
       await updateCall(id, { ...(uncertain ? {} : { zielStatus: "failed" }),
-        detail: uncertain ? "Anbieterantwort fehlt; ob der Anruf gestartet wurde, ist noch unbestätigt. Nicht automatisch erneut wählen." : detail }).catch(() => {});
-      if (uncertain) return { status: "uncertain", callId: id, message: `Die Anbieterantwort fehlt. Ob der Anruf an +${goal} gestartet wurde, ist noch unbestätigt. Nicht erneut wählen. Anruf-ID: ${id}; prüfe telefon_status.` };
+        detail: uncertain ? localizedCopy.detailCatchProviderResponseMissingWhetherCall : detail }).catch(() => {});
+      if (uncertain) return { status: "uncertain", callId: id, message: localizedCopy.startCallWithProviderResponseMissingWhetherCall(`${goal}`, `${id}`) };
       throw new Error(detail);
     }
   }
@@ -423,7 +421,7 @@ async function startCallWithStatus(number: string, trigger: string, ownerCallGra
       anlass: trigger,
       detail: text,
     });
-    return { status: "blocked", message: `Der Anruf ging nicht raus (${res.status}): ${text.slice(0, 200)}` };
+    return { status: "blocked", message: localizedCopy.startCallWithCallDidNotGoOut(`${res.status}`, `${text.slice(0, 200)}`) };
   }
 
   await log({ richtung: "ausgehend", nummer: goal, ergebnis: "gewaehlt", anlass: trigger });
@@ -478,7 +476,7 @@ async function twilioEnquiry(
 
 function sipGoal(): string {
   const project = process.env.OPENAI_PROJECT_ID?.trim();
-  if (!project) throw new Error("OPENAI_PROJECT_ID fehlt.");
+  if (!project) throw new Error(localizedCopy.sipGoalOpenaiProjectIdMissing);
   return `sip:${project}@${process.env.OPENAI_SIP_HOST ?? "sip.api.openai.com"};transport=tls`;
 }
 
@@ -547,7 +545,7 @@ async function twilioConfigure(number: string): Promise<string[]> {
 
   let trunkSid = trunks.find((t) => t.friendly_name === TRUNK_NAME)?.sid;
   if (trunkSid) {
-    steps.push(`Trunk „${TRUNK_NAME}" war schon da.`);
+    steps.push(localizedCopy.twilioConfigureTrunkWasAlreadyThere(`${TRUNK_NAME}`));
   } else {
     const newValue = (await twilioEnquiry("https://trunking.twilio.com/v1/Trunks", {
       FriendlyName: TRUNK_NAME,
@@ -560,7 +558,7 @@ async function twilioConfigure(number: string): Promise<string[]> {
     `https://trunking.twilio.com/v1/Trunks/${trunkSid}/OriginationUrls`,
   )) as { origination_urls?: Array<{ sip_url: string }> };
   if ((o.origination_urls ?? []).some((u) => u.sip_url === goal)) {
-    steps.push("Origination zeigte bereits auf OpenAI.");
+    steps.push(localizedCopy.twilioConfigureOriginationAlreadyPointedOpenAi);
   } else {
     await twilioEnquiry(`https://trunking.twilio.com/v1/Trunks/${trunkSid}/OriginationUrls`, {
       FriendlyName: "OpenAI Realtime",
@@ -569,25 +567,25 @@ async function twilioConfigure(number: string): Promise<string[]> {
       Weight: "10",
       Enabled: "true",
     });
-    steps.push("Origination auf OpenAI gesetzt.");
+    steps.push(localizedCopy.twilioConfigureOriginationSetOpenAi);
   }
 
   const account = (await twilioEnquiry(
     `https://api.twilio.com/2010-04-01/Accounts/${access.sid}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(number)}`,
   )) as { incoming_phone_numbers?: Array<{ sid: string }> };
   const entry = account.incoming_phone_numbers?.[0];
-  if (!entry) throw new Error(`${number} gehört diesem Twilio-Konto nicht.`);
+  if (!entry) throw new Error(localizedCopy.twilioConfigureDoesNotBelongTwilioAccount(`${number}`));
 
   const already = (await twilioEnquiry(
     `https://trunking.twilio.com/v1/Trunks/${trunkSid}/PhoneNumbers`,
   )) as { phone_numbers?: Array<{ phone_number: string }> };
   if ((already.phone_numbers ?? []).some((p) => p.phone_number === number)) {
-    steps.push(`${number} hing schon am Trunk.`);
+    steps.push(localizedCopy.twilioConfigureWasAlreadyTrunk(`${number}`));
   } else {
     await twilioEnquiry(`https://trunking.twilio.com/v1/Trunks/${trunkSid}/PhoneNumbers`, {
       PhoneNumberSid: entry.sid,
     });
-    steps.push(`${number} an den Trunk gehängt.`);
+    steps.push(localizedCopy.twilioConfigureHangedTrunk(`${number}`));
   }
 
   return steps;

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesHiggsfieldMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { mediaJobsTable } from "@workspace/db";
@@ -32,23 +33,14 @@ function getHiggsfieldAuth(): string | null {
   return process.env.HIGGSFIELD_API_KEY ?? null;
 }
 
-// GENERATE PROMPT Strategie Edelstein Modell Fähigkeiten — — — — – – —
+// GENERATE PROMPT Strategy Gemstone Model Skills — — — — – — — —
 router.post("/higgsfield/generate-prompt", async (req, res) => {
   try {
     const { vision, mediaType, style, imageUrl, model } = req.body;
     if (!vision || !mediaType)
       return void res.status(400).json({ error: "vision and mediaType required" });
 
-    const userPrompt = `Erstelle einen perfekten Higgsfield-Prompt für folgende Vision:
-
-VISION: "${vision}"
-MEDIA-TYP: ${mediaType === "video" ? "Video (image-to-video)" : "Bild (text-to-image)"}
-${style ? `STIL-HINT: ${style}` : ""}
-${imageUrl ? `REFERENZ-BILD: ${imageUrl} (wird als Basis für Video verwendet)` : ""}
-${model ? `GEWÜNSCHTES MODELL: ${model}` : ""}
-
-Erstelle einen cinematischen, detaillierten Prompt auf Englisch der das Beste aus Higgsfield herausholt.
-Antworte NUR mit dem JSON-Objekt.`;
+    const userPrompt = localizedCopy.userPromptCreatePerfectHiggsfieldPromptFollowing(`${vision}`, `${mediaType === "video" ? "Video (image-to-video)" : "Bild (text-to-image)"}`, `${style ? `STIL-HINT: ${style}` : ""}`, `${imageUrl ? localizedCopy.referenceImage(`${imageUrl}`) : ""}`, `${model ? localizedCopy.requestedModel(`${model}`) : ""}`);
 
     const response = await callLukasModel({
       quelle: "studio",
@@ -92,7 +84,7 @@ Antworte NUR mit dem JSON-Objekt.`;
   }
 });
 
-// GENERATE MEDIA Strategie Edelstein Modell ++ — — — — — Edelstein —
+// GENERATE MEDIA
 router.post("/higgsfield/generate", async (req, res) => {
   try {
     const { model, prompt, imageUrl, aspectRatio, duration, resolution, vision } = req.body;
@@ -180,7 +172,7 @@ router.post("/higgsfield/generate", async (req, res) => {
             resultUrl: url ?? null,
             error:
               status === "failed"
-                ? `Der MCP-Server hat weder eine Datei noch eine Auftragsnummer zurückgegeben. Antwort war:\n${text.slice(0, 900)}`
+                ? localizedCopy.whereMcpServerDidNotReturn(`${text.slice(0, 900)}`)
                 : null,
             updatedAt: new Date(),
           })
@@ -245,7 +237,7 @@ router.post("/higgsfield/generate", async (req, res) => {
           }
         } else {
           const errText = await response.text().catch(() => "");
-          const reason = `Higgsfield API ${response.status}: ${errText.slice(0, 400) || "(keine Antwort)"}`;
+          const reason = `Higgsfield API ${response.status}: ${errText.slice(0, 400) || localizedCopy.reasonNoReply}`;
           logger.error({ status: response.status, model }, reason);
           recordDebugEvent("higgsfield/generate", reason);
           await db
@@ -256,7 +248,7 @@ router.post("/higgsfield/generate", async (req, res) => {
           job.error = reason;
         }
       } catch (apiErr) {
-        const reason = `Higgsfield nicht erreichbar: ${apiErr instanceof Error ? apiErr.message : String(apiErr)}`;
+        const reason = localizedCopy.reasonHiggsfieldNotAvailable(`${apiErr instanceof Error ? apiErr.message : String(apiErr)}`);
         logger.error({ err: apiErr, model }, reason);
         recordDebugEvent("higgsfield/generate", reason);
         await db
@@ -270,7 +262,7 @@ router.post("/higgsfield/generate", async (req, res) => {
       // Neither MCP connection nor keys — honestly mark as failed instead of leaving the job forever
       // on "processing".
       const reason =
-        "Kein Weg zu Higgsfield: unter „MCP“ ist kein Server mit generate_image/generate_video verbunden, und HIGGSFIELD_API_KEY ist auch nicht gesetzt.";
+        localizedCopy.reasonNoWayHiggsfieldUnderMcp;
       recordDebugEvent("higgsfield/generate", reason);
       await db
         .update(mediaJobsTable)
@@ -340,7 +332,7 @@ router.get("/higgsfield/status/:requestId", async (req, res) => {
          * nothing to ask for.
          */
         await cancel(
-          "Dieser Auftrag stammt aus einer älteren Fassung ohne Auftragsnummer — es lässt sich nicht mehr nachfragen, ob er fertig wurde. Bitte neu starten.",
+          localizedCopy.orderOlderVersionWithoutOrder,
         );
       } else {
         try {
@@ -356,7 +348,7 @@ router.get("/higgsfield/status/:requestId", async (req, res) => {
             // After 20 minutes without a result, it is no longer "running"; a task that never
             // reaches a final state is worse than one that fails honestly.
             await cancel(
-              "Seit über 20 Minuten kein Ergebnis vom MCP-Server. Der Auftrag gilt als gescheitert — schau in der Diagnose nach Details.",
+              localizedCopy.overMinutesNoResultMcp,
             );
           }
         } catch (err) {
@@ -431,7 +423,7 @@ router.get("/higgsfield/status/:requestId", async (req, res) => {
   }
 });
 
-// ALL JOBS Strategie Strategie Modell Modell Edelstein Edelstein — — – – ++ • • Protein
+// ALL JOBS
 router.get("/higgsfield/jobs", async (req, res) => {
   try {
     const jobs = await db

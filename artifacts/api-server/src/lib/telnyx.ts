@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libTelnyxMessages as localizedCopy } from "../locales/de";
 import { createHmac, createPublicKey, randomUUID, timingSafeEqual, verify } from "node:crypto";
 
 const API = "https://api.telnyx.com/v2";
@@ -19,7 +20,7 @@ function telnyxOperation(pathValue: string): string {
 
 async function telnyxEnquiry<T>(pathValue: string, body?: unknown, method?: "PATCH"): Promise<T> {
   const key = process.env.TELNYX_API_KEY?.trim();
-  if (!key) throw new Error("TELNYX_API_KEY fehlt.");
+  if (!key) throw new Error(localizedCopy.telnyxEnquiryTelnyxApiKeyMissing);
   const res = await fetch(`${API}${pathValue}`, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -34,9 +35,9 @@ async function telnyxEnquiry<T>(pathValue: string, body?: unknown, method?: "PAT
       typeof rawCode === "number" && Number.isInteger(rawCode) && rawCode >= 10000 && rawCode <= 99999
         ? String(rawCode) : "unbekannt";
     const hint = code === "10010"
-      ? " Telnyx verweigert die Berechtigung für diese Aktion. API-Zugriffsrechte und die Freigabe der betroffenen Voice-Anwendung prüfen."
+      ? localizedCopy.hintTelnyxEnquiryTelnyxRefusesPermissionActionCheck
       : "";
-    throw new Error(`Telnyx ${res.status} bei „${telnyxOperation(pathValue)}“ (Code ${code}).${hint}`);
+    throw new Error(localizedCopy.telnyxEnquiryTelnyxCode(`${res.status}`, `${telnyxOperation(pathValue)}`, `${code}`, `${hint}`));
   }
   return data as T;
 }
@@ -60,8 +61,8 @@ type PhoneContext = { nummer: string; richtung: "eingehend" | "ausgehend"; anlas
 /** Signed call context survives a restart and does not trust a SIP caller ID. */
 function phoneContext(number: string, direction: PhoneContext["richtung"], trigger = "", id: string = randomUUID(), recordingValue = false, monitor = false): string {
   const key = process.env.TELNYX_API_KEY;
-  if (!key) throw new Error("TELNYX_API_KEY fehlt.");
-  if (number && !E164.test(number)) throw new Error("Ungültige Telefonnummer.");
+  if (!key) throw new Error(localizedCopy.telnyxEnquiryTelnyxApiKeyMissing);
+  if (number && !E164.test(number)) throw new Error(localizedCopy.phoneContextInvalidTelephoneNumber);
   const data = Buffer.from(JSON.stringify({ nummer: number, richtung: direction, anlass: trigger.slice(0, 1000), exp: Date.now() + 180000, id, aufnahme: recordingValue, mithoeren: monitor })).toString("base64url");
   return `${data}.${createHmac("sha256", key).update(data).digest("base64url")}`;
 }
@@ -91,28 +92,28 @@ export function telnyxStatusUrl(): string {
   const domain = process.env.RAILWAY_PUBLIC_DOMAIN?.trim();
   const base = process.env.LUKAS_PUBLIC_URL?.trim() || (domain ? `https://${domain}` : "");
   const url = new URL(base);
-  if (url.protocol !== "https:" || url.username || url.password) throw new Error("Öffentliche HTTPS-Adresse für Anrufstatus fehlt.");
+  if (url.protocol !== "https:" || url.username || url.password) throw new Error(localizedCopy.telnyxStatusUrlPublicHttpsAddressCallStatus);
   return new URL("/api/telefon/telnyx/status", url).href;
 }
 
 export function telnyxSipRegion(): string {
   const region = process.env.TELNYX_SIP_REGION?.trim() || "Europe";
   if (!["US", "Europe", "Canada", "Australia", "Middle East"].includes(region)) {
-    throw new Error("Ungültige Telnyx-SIP-Region.");
+    throw new Error(localizedCopy.telnyxSipRegionInvalidTelnyxSipRegion);
   }
   return region;
 }
 
 export function telnyxXml(number: string, direction: PhoneContext["richtung"], trigger = "", id?: string, recordingValue = false, monitor = false): string {
   const project = process.env.OPENAI_PROJECT_ID?.trim();
-  if (!project || !/^proj_[A-Za-z0-9_-]+$/.test(project)) throw new Error("OPENAI_PROJECT_ID fehlt oder ist ungültig.");
+  if (!project || !/^proj_[A-Za-z0-9_-]+$/.test(project)) throw new Error(localizedCopy.telnyxXmlOpenaiProjectIdMissingInvalid);
   const host = process.env.OPENAI_SIP_HOST ?? "sip.api.openai.com";
-  if (!/^[a-zA-Z0-9.-]+$/.test(host)) throw new Error("Ungültiger SIP-Host.");
+  if (!/^[a-zA-Z0-9.-]+$/.test(host)) throw new Error(localizedCopy.telnyxXmlInvalidSipHost);
   const token = phoneContext(number, direction, trigger, id, recordingValue, monitor);
   const callback = id ? ` statusCallback="${xml(telnyxStatusUrl() + "?anruf=" + encodeURIComponent(id))}" statusCallbackMethod="POST" statusCallbackEvent="initiated ringing answered completed"` : "";
-  if (recordingValue && (!id || direction !== "ausgehend")) throw new Error("Aufzeichnung braucht einen zugeordneten ausgehenden Anruf.");
+  if (recordingValue && (!id || direction !== "ausgehend")) throw new Error(localizedCopy.telnyxXmlRecordingRequiresAssociatedOutgoingCall);
   const recording = recordingValue ? ` record="record-from-answer-dual" recordingChannels="dual" recordingStatusCallback="${xml(new URL("/api/telefon/telnyx/aufnahme", telnyxStatusUrl()).href + "?anruf=" + encodeURIComponent(id!))}" recordingStatusCallbackMethod="POST" recordingStatusCallbackEvent="in-progress completed absent" sendRecordingUrl="false"` : ' record="do-not-record"';
-  if (monitor && (!id || direction !== "ausgehend")) throw new Error("Mithören braucht einen zugeordneten ausgehenden Anruf.");
+  if (monitor && (!id || direction !== "ausgehend")) throw new Error(localizedCopy.telnyxXmlListeningRequiresAssignedOutgoingCall);
   let stream = "";
   if (monitor) {
     const streamUrl = new URL("/api/telefon/telnyx/live", telnyxStatusUrl());
@@ -138,24 +139,24 @@ export type TelnyxStand = {
 
 export async function telnyxStand(): Promise<TelnyxStand> {
   const number = process.env.TELNYX_NUMMER?.trim() ?? "";
-  if (!E164.test(number)) throw new Error("TELNYX_NUMMER fehlt oder ist ungültig.");
+  if (!E164.test(number)) throw new Error(localizedCopy.telnyxStandTelnyxNummerMissingInvalid);
   const result = await telnyxEnquiry<{ data: Array<{ phone_number: string; status: string; connection_id: string }> }>(
     `/phone_numbers?filter[phone_number]=${encodeURIComponent(number)}`,
   );
   const n = result.data.find(n => n.phone_number === number);
-  if (!n) throw new Error("Die konfigurierte Rufnummer gehört nicht zu diesem Telnyx-Konto.");
+  if (!n) throw new Error(localizedCopy.telnyxStandConfiguredPhoneNumberDoesNot);
   const connected = Boolean(process.env.TELNYX_APP_ID && n.connection_id === process.env.TELNYX_APP_ID);
   const configured = telnyxReady() && connected;
   const unlocked = n.status === "active";
   return { anbieter: "telnyx", nummer: number, status: n.status, verbunden: connected, konfiguriert: configured, freigeschaltet: unlocked,
     bereit: configured && unlocked,
-    hinweis: !unlocked ? `Telnyx hat die Rufnummer noch nicht freigeschaltet (${n.status}).` :
-      !configured ? "Die technische Einrichtung ist noch unvollständig." : "Rufnummer aktiv und der Anwendung zugeordnet. Anrufberechtigung, SIP-Verbindung und Audio sind damit noch nicht geprüft.",
+    hinweis: !unlocked ? localizedCopy.hinweisTelnyxStandTelnyxHasNotYetUnlocked(`${n.status}`) :
+      !configured ? localizedCopy.hinweisTelnyxStandTechnicalEquipmentStillIncomplete : localizedCopy.hinweisTelnyxStandCallAuthorizationSipConnectionAudio,
   };
 }
 
 async function telnyxChoose(number: string, trigger: string, id?: string, recordingValue = false, monitor = false): Promise<string | null> {
-  if (!E164.test(number)) throw new Error("Ungültige Zielrufnummer.");
+  if (!E164.test(number)) throw new Error(localizedCopy.telnyxChooseInvalidDestinationNumber);
   const stand = await telnyxStand();
   if (!stand.bereit) throw new Error(stand.hinweis);
   if (id) {
@@ -177,7 +178,7 @@ async function telnyxChoose(number: string, trigger: string, id?: string, record
 /** Provider-only ingestion capability, independent of SIP context and dashboard credentials. */
 function monitorTicket(id: string): string {
   const key = process.env.TELNYX_API_KEY;
-  if (!key) throw new Error("TELNYX_API_KEY fehlt.");
+  if (!key) throw new Error(localizedCopy.telnyxEnquiryTelnyxApiKeyMissing);
   const data = Buffer.from(JSON.stringify({ id, exp: Date.now() + 12 * 60 * 60 * 1000 })).toString("base64url");
   return `${data}.${createHmac("sha256", key).update("telefon-live:" + data).digest("base64url")}`;
 }

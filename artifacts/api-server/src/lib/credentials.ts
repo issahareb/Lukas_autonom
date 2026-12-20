@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libCredentialsMessages as localizedCopy } from "../locales/de";
 /*
  * The core is asymmetry, and that's the whole point of it: something comes IN through the dashboard
  * — operator only, writing only. HEREFORE it comes exclusively into the browser container, as an
@@ -57,14 +58,14 @@ async function setAccess(opts: {
   const field = String(opts.feld ?? "").trim().toUpperCase();
   const value = String(opts.wert ?? "");
 
-  if (!session) throw new Error("Ohne Sitzungsnamen weiß niemand, wofür der Zugang gilt.");
+  if (!session) throw new Error(localizedCopy.setAccessWithoutNameMeetingNoOne);
   if (!FIELD_MUSTER.test(field)) {
     throw new Error(
-      `"${field}" taugt nicht als Feldname. Erlaubt sind Großbuchstaben, Ziffern und _ — ` +
-        `genau das, was auch als {{PLATZHALTER}} funktioniert.`,
+      localizedCopy.setAccessNotFieldName(`${field}`) +
+        localizedCopy.setAccessExactlyWhatWorksPlatzhalter,
     );
   }
-  if (!value) throw new Error("Ein leerer Wert ist kein Zugang.");
+  if (!value) throw new Error(localizedCopy.setAccessEmptyValueNotAccess);
   /*
    * Fail closed — ONE place. Here was a separate guard who checks in advance if there is a key. He
    * was superfluous: lockessele() ejects itself, and this with the more precise reason ("not set"

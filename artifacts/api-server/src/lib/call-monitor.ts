@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libCallMonitorMessages as localizedCopy } from "../locales/de";
 import { randomBytes } from "node:crypto";
 import type { Server } from "node:http";
 import type { Request, Response } from "express";
@@ -24,15 +25,15 @@ const browserTickets = new Map<string, { id: number; expires: number }>();
 /** One-use capability issued only behind owner bearer authentication. */
 async function monitorTicketAnswer(req: Request, res: Response): Promise<void> {
   const id = Number(req.params.id);
-  if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: "Ungültige Anruf-ID." }); return; }
+  if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: localizedCopy.monitorTicketAnswerInvalidCallId }); return; }
   try {
-    if (stopping || !await permittedMonitorCall(id)) { res.status(409).json({ error: "Kein laufender Anruf mit gültiger Zustimmung zum Mithören." }); return; }
+    if (stopping || !await permittedMonitorCall(id)) { res.status(409).json({ error: localizedCopy.monitorTicketAnswerNoOngoingCallValidConsent }); return; }
     for (const [key, value] of browserTickets) if (value.expires < Date.now()) browserTickets.delete(key);
-    if (browserTickets.size >= 128) { res.status(429).json({ error: "Bitte kurz warten." }); return; }
+    if (browserTickets.size >= 128) { res.status(429).json({ error: localizedCopy.monitorTicketAnswerPleaseWaitMinute }); return; }
     const ticket = randomBytes(32).toString("hex");
     browserTickets.set(ticket, { id, expires: Date.now() + 30000 });
     res.set("Cache-Control", "no-store").json({ ticket });
-  } catch { res.status(503).json({ error: "Mithören ist gerade nicht verfügbar." }); }
+  } catch { res.status(503).json({ error: localizedCopy.monitorTicketAnswerListeningNotAvailableRightNow }); }
 }
 
 async function permittedMonitorCall(id: number | string): Promise<PhoneCall | null> {
@@ -57,9 +58,9 @@ function channel(call: PhoneCall): Channel {
 }
 function sendForAgent(k: Channel, event: Event) { for (const fn of [...k.listeners]) fn(event); }
 function wait(k: Channel): Event {
-  return { type: "waiting", message: k.lastAudio ? "Gesprächsaudio unterbrochen. Warte auf neue Audiodaten …" :
-    Date.now() - k.openedAt > 10000 ? "Noch kein Gesprächsaudio vom Anbieter empfangen. Der Anruf läuft weiter." :
-    k.provider ? "Audiostream verbunden. Warte auf Gesprächsaudio …" : "Verbinde mit dem Audiostream …" };
+  return { type: "waiting", message: k.lastAudio ? localizedCopy.waitTalkAudioInterruptedWaitNew :
+    Date.now() - k.openedAt > 10000 ? localizedCopy.waitNoCallAudioProviderYet :
+    k.provider ? localizedCopy.waitAudioStreamConnectedWaitConversational : localizedCopy.waitConnectAudioStream };
 }
 function endForAgent(k: Channel, message: string) {
   channelsValue.delete(k.context);
@@ -71,13 +72,13 @@ function endForAgent(k: Channel, message: string) {
 /** Dashboard-authenticated HTTP stream. Never accepts or forwards microphone audio. */
 async function monitorAnswer(req: Request, res: Response): Promise<void> {
   const id = Number(req.params.id);
-  if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: "Ungültige Anruf-ID." }); return; }
+  if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: localizedCopy.monitorTicketAnswerInvalidCallId }); return; }
   try {
     const call = await permittedMonitorCall(id);
-    if (!call || stopping) { res.status(409).json({ error: "Mithören ist nur bei laufenden Anrufen mit zuvor hinterlegter schriftlicher Zustimmung möglich." }); return; }
+    if (!call || stopping) { res.status(409).json({ error: localizedCopy.monitorAnswerListeningOnlyPossibleOngoingCalls }); return; }
     if (res.destroyed) return;
     const k = channel(call);
-    if (k.listeners.size >= 3) { res.status(429).json({ error: "Für diesen Anruf hören bereits drei Geräte mit." }); return; }
+    if (k.listeners.size >= 3) { res.status(429).json({ error: localizedCopy.monitorAnswerCallThreeDevicesAreAlready }); return; }
     let framesForwarded = 0;
     logger.info({ callId: k.id, phase: "listener_connected", providerConnected: Boolean(k.provider), frames: { ...k.frames } }, "Live telephone audio");
     res.set({ "Content-Type": "text/event-stream", "Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no" });
@@ -96,7 +97,7 @@ async function monitorAnswer(req: Request, res: Response): Promise<void> {
     });
     listener(k.format ?? wait(k));
   } catch {
-    if (!res.headersSent) res.status(503).json({ error: "Mithören ist gerade nicht verfügbar. Bitte erneut versuchen." });
+    if (!res.headersSent) res.status(503).json({ error: localizedCopy.monitorAnswerListeningNotAvailableRightNow });
     else res.end();
   }
 }
@@ -221,7 +222,7 @@ function startPhoneMonitor(server: Server): () => void {
           if (msg.event === "start" && !format && !starting) {
             starting = true;
             const candidate = streamFormat(msg);
-            if (!candidate) { logger.warn({ callId: k.id, phase: "unsupported_format" }, "Live telephone audio"); endForAgent(k, "Das Audioformat dieses Anrufs wird nicht unterstützt."); ws.close(1003, "unsupported codec"); return; }
+            if (!candidate) { logger.warn({ callId: k.id, phase: "unsupported_format" }, "Live telephone audio"); endForAgent(k, localizedCopy.upgradeStartPhoneAudioFormatCallNotSupported); ws.close(1003, "unsupported codec"); return; }
             const callSid = msg.start?.call_control_id ?? msg.start?.callSid;
             void (async () => {
               // The provider can answer before the dial response has reached our DB.
@@ -246,7 +247,7 @@ function startPhoneMonitor(server: Server): () => void {
             return;
           }
           if (!format || k.provider !== ws) return; // Drop early frames; never queue unverified audio.
-          if (msg.event === "stop") { endForAgent(k, "Mithören beendet."); return; }
+          if (msg.event === "stop") { endForAgent(k, localizedCopy.upgradeStartPhoneListeningOver); return; }
           if (msg.event === "media") {
             const frame = streamAudio(msg, format, rejected);
             // Keep monitoring after a malformed frame; log once per fixed reason.
@@ -266,15 +267,15 @@ function startPhoneMonitor(server: Server): () => void {
     checking = true;
     void Promise.all([...channelsValue.values()].map(async k => {
       try {
-        if (!await permittedMonitorCall(k.id)) endForAgent(k, "Anruf beendet oder Zustimmung zum Mithören nicht mehr gültig.");
+        if (!await permittedMonitorCall(k.id)) endForAgent(k, localizedCopy.finallyTimerCallTerminatedConsentListeningNo);
         else if (Date.now() - k.lastAudio > 5000) sendForAgent(k, wait(k));
-      } catch { endForAgent(k, "Verbindung zum Mithören unterbrochen. Bitte erneut verbinden."); }
+      } catch { endForAgent(k, localizedCopy.finallyTimerConnectionListeningInterruptedReconnectAgain); }
     })).finally(() => { checking = false; });
   }, 1000);
   timer.unref();
   return () => {
     stopping = true; browserTickets.clear(); clearInterval(timer); server.off("upgrade", upgrade);
-    for (const k of channelsValue.values()) endForAgent(k, "Server wird neu gestartet. Bitte erneut verbinden.");
+    for (const k of channelsValue.values()) endForAgent(k, localizedCopy.startPhoneMonitorServerRestartsPleaseReconnect);
     for (const ws of wss.clients) ws.terminate();
     wss.close();
     for (const ws of browsers.clients) ws.terminate();

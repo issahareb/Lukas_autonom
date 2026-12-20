@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libErrorMessageMessages as localizedCopy } from "../locales/de";
 /*
  * What really went wrong — instead of "fetch failed." THE ANLASS is in Lukas' own answer: he
  * couldn't say "whether DNS, TLS, proxy, egress or control plane is affected" because he only had
@@ -51,29 +52,29 @@ function errorText(err: unknown): string {
 function networkDiagnose(err: unknown, goal?: string): string {
   const raw = errorText(err);
   const wo = goal ? ` (${goal})` : "";
-  const again = " Ein zweiter Versuch kann klappen.";
-  const never = " Ein zweiter Versuch bringt nichts — hier stimmt die Konfiguration nicht.";
+  const again = localizedCopy.againNetworkDiagnoseSecondAttemptCanWork;
+  const never = localizedCopy.neverNetworkDiagnoseSecondAttemptUselessHereConfiguration;
 
   if (/ENOTFOUND|EAI_AGAIN/i.test(raw)) {
-    return `Der Name lässt sich nicht auflösen${wo} — DNS. ${raw}.${never}`;
+    return localizedCopy.networkDiagnoseNameCannotResolvedDns(`${wo}`, `${raw}`, `${never}`);
   }
   if (/ECONNREFUSED/i.test(raw)) {
-    return `Die Gegenstelle${wo} lehnt die Verbindung ab — dort hört niemand auf diesem Port. ${raw}.${never}`;
+    return localizedCopy.networkDiagnoseRemoteWillRefuseConnectNo(`${wo}`, `${raw}`, `${never}`);
   }
   if (/CERT_|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS|DEPTH_ZERO/i.test(raw)) {
-    return `Die TLS-Prüfung schlägt fehl${wo} — das Zertifikat der Gegenstelle passt nicht. ${raw}.${never}`;
+    return localizedCopy.networkDiagnoseTlsTestFailsCertificateOpposite(`${wo}`, `${raw}`, `${never}`);
   }
   if (/ETIMEDOUT|ConnectTimeout|UND_ERR_CONNECT_TIMEOUT|HeadersTimeout|BodyTimeout/i.test(raw)) {
-    return `Zeitüberschreitung beim Verbinden${wo} — die Gegenstelle antwortet nicht. ${raw}.${again}`;
+    return localizedCopy.networkDiagnoseTimeoutWhenConnectingCounterpartDoes(`${wo}`, `${raw}`, `${again}`);
   }
   if (/ECONNRESET|EPIPE|socket hang up|other side closed/i.test(raw)) {
-    return `Die Verbindung${wo} wurde mitten drin abgebrochen. ${raw}.${again}`;
+    return localizedCopy.networkDiagnoseCompoundWasTerminatedMiddle(`${wo}`, `${raw}`, `${again}`);
   }
   if (/EHOSTUNREACH|ENETUNREACH|ENETDOWN/i.test(raw)) {
-    return `Kein Netzweg zur Gegenstelle${wo}. ${raw}.${never}`;
+    return localizedCopy.networkDiagnoseNoNetworkRouteOppositeStation(`${wo}`, `${raw}`, `${never}`);
   }
   if (/407|proxy/i.test(raw)) {
-    return `Ein Proxy lehnt die Anfrage ab${wo}. ${raw}.${never}`;
+    return localizedCopy.networkDiagnoseProxyRejectsRequest(`${wo}`, `${raw}`, `${never}`);
   }
 
   /*
@@ -83,13 +84,13 @@ function networkDiagnose(err: unknown, goal?: string): string {
    */
   if (/^fetch failed$/i.test(raw)) {
     return (
-      `Die Verbindung${wo} ist gescheitert, ohne dass Node einen Grund mitgeliefert hat ` +
-      `("fetch failed" ohne Ursache). Das ist alles, was bekannt ist — ` +
-      `rate nicht, ob es DNS, TLS oder ein Proxy war.${again}`
+      localizedCopy.networkDiagnoseConnectionFailedWithoutNodeProviding(`${wo}`) +
+      localizedCopy.networkDiagnoseFetchFailedWithoutCauseThat +
+      localizedCopy.networkDiagnoseDonTGuessIfWas(`${again}`)
     );
   }
 
-  return `${raw}${wo ? ` — beim Zugriff auf ${goal}` : ""}`;
+  return `${raw}${wo ? localizedCopy.networkDiagnoseWhenAccessing(`${goal}`) : ""}`;
 }
 
 // Preserve the existing module API for consumers.

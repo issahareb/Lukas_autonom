@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libWhatsappMessages as localizedCopy } from "../locales/de";
 import crypto from "node:crypto";
 import { logger } from "./logger";
 
@@ -78,7 +79,7 @@ export async function sendWhatsAppMessage(to: string, text: string): Promise<voi
   // WhatsApp cuts messages over 4096 characters — prefer to stubble yourself so that nothing is cut
   // off unnoticed.
   const chunks: string[] = [];
-  let rest = text.trim() || "(keine Antwort)";
+  let rest = text.trim() || localizedCopy.restSendWhatsNoReply;
   while (rest.length > 0) {
     chunks.push(rest.slice(0, 3900));
     rest = rest.slice(3900);
@@ -101,7 +102,7 @@ export async function sendWhatsAppMessage(to: string, text: string): Promise<voi
     });
     if (!res.ok) {
       const body = await res.text().catch(() => "");
-      throw new Error(`WhatsApp senden fehlgeschlagen (${res.status}): ${body.slice(0, 300)}`);
+      throw new Error(localizedCopy.sendWhatsAppWhatsappSendFailed(`${res.status}`, `${body.slice(0, 300)}`));
     }
   }
 }

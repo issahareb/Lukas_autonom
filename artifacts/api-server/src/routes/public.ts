@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesPublicMessages as localizedCopy } from "../locales/de";
 import { merkeVerbrauch as recordUsage } from "../lib/ai/model-client";
 import { Router } from "express";
 import type { Request, Response } from "express";
@@ -41,7 +42,7 @@ const rateLimit = createRateLimiter();
 // ORIGIN TEST (only for the browser widget, not for the ElevenLabs Custom LLM endpoint — which is
 // accessed by ElevenLables on the server side and has no browser original; instead, it is protected
 // by ELEVENLABS_LLM_TOKEN) Strategie — — — — — —— - - - — • ÷ – -12 • Fonds Fonds Strategie gitter
-// gitter Edelstein Edelstein — Strategie — —• — —Fonds —Strategie -( ++ ≤ struktur stahl kette —
+// gitter
 // Targeted attackers with curl, but prevents the accidental or malicious embedding of the widget on
 // a foreign website (the main case that an origin check should cover). LUKAS_WIDGET_HOSTS:
 // comma-separated hostnames of the own website(s) on which the personal widget (text and language)
@@ -73,11 +74,11 @@ function isAllowedWidgetOrigin(req: Request): boolean {
 
 function requireWidgetOrigin(req: Request, res: Response): boolean {
   if (isAllowedWidgetOrigin(req)) return true;
-  res.status(403).json({ error: "Origin nicht erlaubt" });
+  res.status(403).json({ error: localizedCopy.requireWidgetOriginOriginNotAllowed });
   return false;
 }
 
-// Strategie Strategie — — —–———-——— “Never shows the real value, just a fingerprint (length,
+// Checks
 // first/last character, space/mark warning)—so that you can compare in the browser what the server
 // actually sees as value without needing railway logs.” Covers both tokens, as Railways Variable
 // Editor has already had a line break in both.
@@ -114,10 +115,10 @@ async function suggestFollowUp(
       {
         role: "system",
         content:
-          "Du schlägst EINE kurze, natürliche Folgefrage vor (max. 12 Wörter), die ein Website-Besucher als " +
-          "Nächstes an Lukas stellen könnte — passend zum gerade geführten Austausch, nicht generisch. " +
-          "Antworte NUR mit der Frage selbst (keine Anführungszeichen, kein Präfix), in derselben Sprache " +
-          "wie das Gespräch (Deutsch oder Englisch).",
+          localizedCopy.messagesProposeShortNaturalFollowUp +
+          localizedCopy.messagesNextCouldAskLukasAppropriate +
+          localizedCopy.messagesAnswerOnlyQuestionItselfNo +
+          localizedCopy.messagesLikeConversationGermanEnglish,
       },
       { role: "user", content: `Besucher fragte: "${lastUser?.content ?? ""}"` },
       { role: "assistant", content: answer.slice(0, 800) },
@@ -134,7 +135,7 @@ router.post("/public/chat", async (req, res) => {
   try {
     if (!salesChat && !requireWidgetOrigin(req, res)) return;
     if (!rateLimit(req, 20, 5 * 60 * 1000, "chat")) {
-      return void res.status(429).json({ error: "Zu viele Anfragen — kurz warten." });
+      return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
     }
 
     const raw = Array.isArray(req.body?.messages) ? req.body.messages : null;
@@ -269,7 +270,7 @@ router.post("/public/chat", async (req, res) => {
 function cardsSentence(lastMessage: string): string {
   if (/\b(the|and|please|website|price|call)\b/i.test(lastMessage)) return "I've put your details together — check them and send them off.";
   if (/\b(el|la|que|por favor|precio|llamada)\b/i.test(lastMessage)) return "He preparado tus datos: revísalos y envíalos.";
-  return "Ich habe deine Angaben zusammengestellt — prüf sie kurz und schick sie ab.";
+  return localizedCopy.cardsSentenceVePutDetailsTogetherCheck;
 }
 
 // PUBLIC TTS (ElevenLabs proxy, streaming) — — —— —–——— The key remains on the server; the browser
@@ -278,7 +279,7 @@ function cardsSentence(lastMessage: string): string {
 async function streamTts(text: string, res: Response): Promise<void> {
   const apiKey = process.env.ELEVENLABS_API_KEY;
   if (!apiKey) {
-    return void res.status(503).json({ error: "TTS nicht konfiguriert (ELEVENLABS_API_KEY fehlt)" });
+    return void res.status(503).json({ error: localizedCopy.streamTtsTtsNotConfiguredElevenlabsApi });
   }
   if (!text.trim()) return void res.status(400).json({ error: "text required" });
 
@@ -320,7 +321,7 @@ router.post("/public/tts", async (req, res) => {
   try {
     if (!requireWidgetOrigin(req, res)) return;
     if (!rateLimit(req, 40, 5 * 60 * 1000, "tts")) {
-      return void res.status(429).json({ error: "Zu viele Anfragen — kurz warten." });
+      return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
     }
     const text = typeof req.body?.text === "string" ? req.body.text.slice(0, 1000) : "";
     await streamTts(text, res);
@@ -336,7 +337,7 @@ router.get("/public/tts", async (req, res) => {
   try {
     if (!requireWidgetOrigin(req, res)) return;
     if (!rateLimit(req, 40, 5 * 60 * 1000, "tts")) {
-      return void res.status(429).json({ error: "Zu viele Anfragen — kurz warten." });
+      return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
     }
     const text = typeof req.query.text === "string" ? req.query.text.slice(0, 1000) : "";
     await streamTts(text, res);
@@ -355,14 +356,14 @@ router.get("/public/voice-session", async (req, res) => {
   try {
     if (!requireWidgetOrigin(req, res)) return;
     if (!rateLimit(req, 20, 5 * 60 * 1000, "voice")) {
-      return void res.status(429).json({ error: "Zu viele Anfragen — kurz warten." });
+      return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
     }
     const apiKey = process.env.ELEVENLABS_API_KEY;
     const agentId =
       (typeof req.query.agent_id === "string" ? req.query.agent_id : undefined) ??
       process.env.ELEVENLABS_AGENT_ID;
     if (!apiKey || !agentId) {
-      return void res.status(404).json({ error: "Voice-Session nicht konfiguriert" });
+      return void res.status(404).json({ error: localizedCopy.voiceSessionNotConfigured });
     }
     const upstream = await fetch(
       `${ELEVENLABS_BASE}/convai/conversation/get_signed_url?agent_id=${encodeURIComponent(agentId)}`,
@@ -389,17 +390,15 @@ router.post("/public/live-session", async (req, res) => {
   const sdp = req.body?.sdp;
   if (typeof sdp !== "string" || sdp.length > 64_000 ||
       !/^v=0\r?\n/.test(sdp) || !/(?:^|\r?\n)m=audio /.test(sdp) || sdp.includes("\0")) {
-    return void res.status(400).json({ error: "Gültiges Audio-SDP erforderlich." });
+    return void res.status(400).json({ error: localizedCopy.validAudioSdpRequired });
   }
   if (!rateLimit(req, 15, 5 * 60 * 1000, "live")) {
-    return void res.status(429).json({ error: "Zu viele Anfragen — kurz warten." });
+    return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
   }
   res.setHeader("Cache-Control", "no-store");
   try {
     const basePrompt = await buildPublicSystemPrompt();
-    const instructions = `SPRACHAUSGABE: Sprich natürliches Deutsch in kurzen, gut verständlichen Sätzen.
-
-${basePrompt}`;
+    const instructions = localizedCopy.instructionsSpeakNaturalGermanShortEasy(`${basePrompt}`);
     const session = await createLiveWebRtcSession({
       sdp, instructions, visibility: "public", allowTools: false,
     });
@@ -415,7 +414,7 @@ ${basePrompt}`;
     logger.error({ err }, "Public Live Session Error");
     recordDebugEvent("public/live-session", err);
     if (!res.headersSent && !res.destroyed) {
-      res.status(502).json({ error: "Sprachverbindung derzeit nicht verfügbar." });
+      res.status(502).json({ error: localizedCopy.voiceConnectionNotCurrentlyAvailable });
     }
   }
 });
@@ -426,7 +425,7 @@ router.post("/public/live-session/:sessionId/close", async (req, res) => {
   const closeToken = req.body?.closeToken;
   if (typeof sessionId !== "string" || !sessionId || sessionId.length > 256 ||
       typeof closeToken !== "string" || closeToken.length < 32 || closeToken.length > 128) {
-    return void res.status(400).json({ error: "Ungültige Sitzung." });
+    return void res.status(400).json({ error: localizedCopy.invalidSitting });
   }
   res.setHeader("Cache-Control", "no-store");
   try {
@@ -434,12 +433,12 @@ router.post("/public/live-session/:sessionId/close", async (req, res) => {
     res.sendStatus(closed ? 204 : 404);
   } catch (err) {
     logger.error({ err }, "Public Live Session close error");
-    res.status(502).json({ error: "Sprachverbindung konnte nicht beendet werden." });
+    res.status(502).json({ error: localizedCopy.voiceConnectionCouldNotTerminated });
   }
 });
 
 router.post("/public/realtime-session", (_req, res) => {
-  res.status(410).json({ error: "Sprachfunktion aktualisiert — bitte die Seite neu laden." });
+  res.status(410).json({ error: localizedCopy.languageFunctionUpdatedPleaseReload });
 });
 
 // QUESTIONS FROM THE WEBSITE — – — the operator’s website (e.g. /request) sends the filled-in form
@@ -450,25 +449,25 @@ router.post("/public/realtime-session", (_req, res) => {
 // server route of the site, not the visitor's browser — so there is no Origin at all. The token is
 // on both sides as an Env variable and never reaches the browser.
 const PROJECT_TYPES = [
-  "Komplett neue Website",
-  "Bestehende Website überarbeiten",
+  localizedCopy.completelyNewWebsite,
+  localizedCopy.reviseExistingWebsite,
   "Automatisierung",
-  "Sichtbarkeit erhöhen",
+  localizedCopy.increasingVisibility,
 ] as const;
 
 router.post("/public/anfrage", async (req, res) => {
   try {
     const token = process.env.ANFRAGE_TOKEN?.trim();
     if (!token) {
-      recordDebugEvent("public/anfrage", "ANFRAGE_TOKEN fehlt — 503 an Aufrufer");
-      return void res.status(503).json({ error: "Anfrage-Eingang nicht konfiguriert (ANFRAGE_TOKEN fehlt)" });
+      recordDebugEvent("public/anfrage", localizedCopy.anfrageTokenMissingCallers);
+      return void res.status(503).json({ error: localizedCopy.requestInputNotConfiguredAnfrage });
     }
     const header = req.headers.authorization;
     const provided = header?.startsWith("Bearer ") ? header.slice(7).trim() : undefined;
     if (!sameToken(provided, token)) {
       recordDebugEvent(
         "public/anfrage",
-        `401 Unauthorized — Bearer-Header ${header ? "vorhanden, aber falscher Token" : "fehlt komplett"}`,
+        `401 Unauthorized — Bearer-Header ${header ? localizedCopy.thereButWrongToken : localizedCopy.missingCompletely}`,
       );
       return void res.status(401).json({ error: "Unauthorized" });
     }
@@ -490,16 +489,16 @@ router.post("/public/anfrage", async (req, res) => {
     const projectTypeRaw = str(body.projektart ?? body.projectType, 120);
 
     if (!name || !email || !messageValue) {
-      return void res.status(422).json({ error: "name, email und nachricht sind Pflicht" });
+      return void res.status(422).json({ error: localizedCopy.nameEmailMessageAreMandatory });
     }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) {
-      return void res.status(422).json({ error: "E-Mail ungültig" });
+      return void res.status(422).json({ error: localizedCopy.emailInvalid });
     }
 
     // Return to the familiar list instead of accepting free text: the subject is built from it, and
     // a foreign string in it makes the message list unreadable.
     const projectTypeValue =
-      PROJECT_TYPES.find((p) => p.toLowerCase() === projectTypeRaw.toLowerCase()) ?? "Anfrage ohne Projektart";
+      PROJECT_TYPES.find((p) => p.toLowerCase() === projectTypeRaw.toLowerCase()) ?? localizedCopy.projectTypeValueRequestWithoutProjectType;
 
     const row = await enquiryFromWebsite({ name, email, projektart: projectTypeValue, firma: companyValue, nachricht: messageValue, quelle: sourceValue });
     res.status(201).json({ ok: true, id: row.id });
@@ -507,11 +506,11 @@ router.post("/public/anfrage", async (req, res) => {
     const message = err instanceof Error ? err.message : String(err);
     logger.error({ err }, "Request could not be saved");
     recordDebugEvent("public/anfrage", message);
-    res.status(500).json({ error: "Anfrage konnte nicht gespeichert werden" });
+    res.status(500).json({ error: localizedCopy.requestCouldNotSaved });
   }
 });
 
-// — • Edelstein Wafer Strategie – Fonds Fonds Instrumente gitter the ElevenLabs agent uses this
+// Checks
 // endpoint as his brain → he speaks to Lukas’ persona, mood and curated public memories. Auth:
 // Bearer ELEVENLABS_LLM_TOKEN (insert in the ElevenLabs console as API key of the Custom LLM).
 router.post("/public/llm/v1/chat/completions", async (req, res) => {
@@ -520,15 +519,15 @@ router.post("/public/llm/v1/chat/completions", async (req, res) => {
     // LUKAS_API_TOKEN-Fix) — tolerated here for the same reason.
     const token = process.env.ELEVENLABS_LLM_TOKEN?.trim();
     if (!token) {
-      recordDebugEvent("public/llm", "ELEVENLABS_LLM_TOKEN fehlt — 503 an Aufrufer");
-      return void res.status(503).json({ error: "Custom LLM nicht konfiguriert (ELEVENLABS_LLM_TOKEN fehlt)" });
+      recordDebugEvent("public/llm", localizedCopy.elevenlabsLlmTokenMissingCallers);
+      return void res.status(503).json({ error: localizedCopy.customLlmNotConfiguredElevenlabs });
     }
     const header = req.headers.authorization;
     const provided = header?.startsWith("Bearer ") ? header.slice(7).trim() : undefined;
     if (!sameToken(provided, token)) {
       recordDebugEvent(
         "public/llm",
-        `401 Unauthorized — Bearer-Header ${header ? "vorhanden, aber falscher Token" : "fehlt komplett"}`,
+        `401 Unauthorized — Bearer-Header ${header ? localizedCopy.thereButWrongToken : localizedCopy.missingCompletely}`,
       );
       return void res.status(401).json({ error: "Unauthorized" });
     }
@@ -571,12 +570,7 @@ router.post("/public/llm/v1/chat/completions", async (req, res) => {
     }
 
     const basePrompt = await buildPublicSystemPrompt();
-    const systemPrompt = `${basePrompt}
-
-DU SPRICHST GERADE (Sprach-Konversation über ElevenLabs):
-- Antworte SEHR kurz: 1-2 gesprochene Sätze. Keine Listen, kein Markdown, keine Emojis.
-- Natürliche gesprochene Sprache, wie am Telefon.
-${extraSystem ? `\nZUSATZKONTEXT DES VOICE-AGENTEN:\n${extraSystem}` : ""}`;
+    const systemPrompt = localizedCopy.systemPromptSpeakFeatureVoiceConversationAbout(`${basePrompt}`, `${extraSystem ? localizedCopy.voiceContext(`${extraSystem}`) : ""}`);
 
     const messagesForModel: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
       { role: "system", content: systemPrompt },
@@ -600,7 +594,7 @@ ${extraSystem ? `\nZUSATZKONTEXT DES VOICE-AGENTEN:\n${extraSystem}` : ""}`;
         const lastUserMsg = String(convo[convo.length - 1]?.content ?? "").slice(0, 200);
         recordDebugEvent(
           "public/llm",
-          `Leere Antwort von OpenAI (model=${PUBLIC_MODEL}, finish_reason=${response.choices[0]?.finish_reason}, ` +
+          localizedCopy.emptyResponseOpenAiModel(`${PUBLIC_MODEL}`, `${response.choices[0]?.finish_reason}`) +
             `nachrichten=${messagesForModel.length}, letzte_user_message="${lastUserMsg}")`,
         );
       }
@@ -662,7 +656,7 @@ ${extraSystem ? `\nZUSATZKONTEXT DES VOICE-AGENTEN:\n${extraSystem}` : ""}`;
       const lastUserMsg = String(convo[convo.length - 1]?.content ?? "").slice(0, 200);
       recordDebugEvent(
         "public/llm",
-        `Leerer Stream von OpenAI (model=${PUBLIC_MODEL}, finish_reason=${lastFinishReason}, ` +
+        localizedCopy.emptyStreamOpenAiModel(`${PUBLIC_MODEL}`, `${lastFinishReason}`) +
           `nachrichten=${messagesForModel.length}, letzte_user_message="${lastUserMsg}")`,
       );
     }

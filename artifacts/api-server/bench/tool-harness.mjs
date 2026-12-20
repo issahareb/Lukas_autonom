@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { readLocalizedSource } from "../scripts/localized-source.mjs";
 import { build } from 'esbuild';
 import ts from 'typescript';
 import { execFileSync } from 'node:child_process';
@@ -21,14 +22,14 @@ function declaration(source, name) {
 export async function toolHarness({baselineRef,live=false}={}) {
   const dir=mkdtempSync(resolve('.tool-harness-'));
   const pinned=baselineRef==='0f7e3a0'?JSON.parse(readFileSync('bench/baselines/tool-routing-0f7e3a0.json','utf8')):undefined;
-  const fromRepo=path=>pinned?pinned.files[path]:baselineRef?execFileSync('git',['show',`${baselineRef}:artifacts/api-server/${path}`],{encoding:'utf8'}):readFileSync(path,'utf8');
+  const fromRepo=path=>pinned?pinned.files[path]:baselineRef?execFileSync('git',['show',`${baselineRef}:artifacts/api-server/${path}`],{encoding:'utf8'}):readLocalizedSource(path);
   const toolsSource=fromRepo('src/lib/lukas-tools.ts');
   // Compare selection algorithms using one current schema catalogue. Prompt
   // edits must not invalidate the historical selector or skew byte savings.
   // Keep the pinned source intact for the baseline selection/loading logic.
-  const schemaSource=readFileSync('src/lib/lukas-tool-catalog.ts','utf8');
+  const schemaSource=readLocalizedSource('src/lib/lukas-tool-catalog.ts');
   writeFileSync(join(dir,'selection.ts'),fromRepo(baselineRef ? 'src/lib/werkzeug-auswahl.ts' : 'src/lib/tool-selection.ts'));
-  writeFileSync(join(dir,'task-requirements.ts'),readFileSync('src/lib/task-requirements.ts','utf8'));
+  writeFileSync(join(dir,'task-requirements.ts'),readLocalizedSource('src/lib/task-requirements.ts'));
   const external=join(dir,'external.mjs');
   writeFileSync(external,`
     ${live?`import {openai as provider} from ${JSON.stringify(resolve('../../lib/integrations-openai-ai/src/client.ts'))};`:''}

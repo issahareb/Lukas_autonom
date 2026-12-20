@@ -24,13 +24,13 @@ try {
   const u = await import(out);
   assert.equal(u.URHEBER.name, "Issa Hareb");
   assert.equal(u.URHEBER.portfolio, "https://issahareb.me");
-  assert.ok(Object.isFrozen(u.URHEBER), "URHEBER ist unveraenderlich");
+  assert.ok(Object.isFrozen(u.URHEBER), "Author metadata must be immutable");
   const fremd = u.urheberHinweis({ betreiberName: "Anna Beispiel", privat: true });
   assert.match(fremd, /Issa Hareb/); assert.match(fremd, /issahareb\.me/);
-  assert.doesNotMatch(fremd, /Erbauer/, "ein fremder Betreiber wird nicht zum Urheber");
-  assert.match(u.urheberHinweis({ betreiberName: "issa  hareb", privat: true }), /dein Erbauer/, "der Urheber wird in seiner eigenen Sitzung erkannt");
-  assert.doesNotMatch(u.urheberHinweis({ betreiberName: "Issa Hareb", privat: false }), /Erbauer/, "oeffentlich keine Sonderrolle");
-  assert.equal(u.istUrheber("Issa"), false, "nur der volle Name zaehlt");
+  assert.doesNotMatch(fremd, /Erbauer/, "Installing the app does not confer authorship");
+  assert.match(u.urheberHinweis({ betreiberName: "issa  hareb", privat: true }), /dein Erbauer/, "the author is recognized in his own session");
+  assert.doesNotMatch(u.urheberHinweis({ betreiberName: "Issa Hareb", privat: false }), /Erbauer/, "publicly no special role");
+  assert.equal(u.istUrheber("Issa"), false, "Only the full name counts");
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

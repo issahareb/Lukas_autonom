@@ -60,7 +60,7 @@ describe("Chat stream completion", () => {
     const r = readRun([
       packet({ tool: "browse_page" }),
       packet({ step: { name: "browse_page", ok: true } }),
-      // hier stirbt der Server
+      // The server stops here.
     ]);
     expect(r.abschluss).toBe(false);
     expect(r.text).toBe("");

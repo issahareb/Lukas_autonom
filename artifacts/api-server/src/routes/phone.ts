@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesPhoneMessages as localizedCopy } from "../locales/de";
 /*
  * Phone: the webhook for calls and number management. The webhook is deliberately in its own router.
  * It is mounted — like the WhatsApp webhook, for the same reason — BEFORE lukasAuth: OpenAI calls it
@@ -37,10 +38,10 @@ const phoneWebhookRouter = Router();
 phoneWebhookRouter.post("/telefon/telnyx/aufnahme", async (req, res) => {
   const raw = (req as typeof req & { rawBody?: Buffer }).rawBody;
   if (!isTelnyx() || !telnyxSignature(raw, req.get("telnyx-timestamp") ?? "", req.get("telnyx-signature-ed25519") ?? "")) {
-    return void res.status(401).send("ungültige Signatur");
+    return void res.status(401).send(localizedCopy.invalidSignature);
   }
   const id = typeof req.query.anruf === "string" ? req.query.anruf : "";
-  if (!/^[a-f0-9-]{36}$/.test(id)) return void res.status(400).send("ungültige Anruf-ID");
+  if (!/^[a-f0-9-]{36}$/.test(id)) return void res.status(400).send(localizedCopy.invalidCallId);
   try {
     await telnyxRecordingInbox(req.body ?? {}, id);
     res.status(200).send("ok");
@@ -53,10 +54,10 @@ phoneWebhookRouter.post("/telefon/telnyx/aufnahme", async (req, res) => {
 phoneWebhookRouter.post("/telefon/telnyx/status", async (req, res) => {
   const raw = (req as typeof req & { rawBody?: Buffer }).rawBody;
   if (!isTelnyx() || !telnyxSignature(raw, req.get("telnyx-timestamp") ?? "", req.get("telnyx-signature-ed25519") ?? "")) {
-    return void res.status(401).send("ungültige Signatur");
+    return void res.status(401).send(localizedCopy.invalidSignature);
   }
   const id = typeof req.query.anruf === "string" ? req.query.anruf : undefined;
-  if (id && !/^[a-f0-9-]{36}$/.test(id)) return void res.status(400).send("ungültige Anruf-ID");
+  if (id && !/^[a-f0-9-]{36}$/.test(id)) return void res.status(400).send(localizedCopy.invalidCallId);
   try {
     const tracked = await telnyxStatusInbox(req.body ?? {}, id);
     logger.info({ route: "telnyx/status", tracked }, "Telnyx call status processed");
@@ -71,7 +72,7 @@ phoneWebhookRouter.post("/telefon/telnyx/texml", async (req, res) => {
   const raw = (req as typeof req & { rawBody?: Buffer }).rawBody;
   if (!telnyxSignature(raw, req.get("telnyx-timestamp") ?? "", req.get("telnyx-signature-ed25519") ?? "")) {
     logger.warn({ route: "telnyx/texml", outcome: "rejected", reason: "invalid_signature", httpStatus: 401 }, "Telnyx-TeXML input rejected");
-    return void res.status(401).send("ungültige Signatur");
+    return void res.status(401).send(localizedCopy.invalidSignature);
   }
   // A valid signature from another application in this account is not enough.
   const checks = {
@@ -136,7 +137,7 @@ phoneWebhookRouter.post("/sms/eingehend", async (req, res) => {
      */
     if (inbox.angenommen && inbox.stufe !== "gesperrt") {
       await reportYouDuringOperator({
-        betreff: `SMS von ${inbox.nummer}`,
+        betreff: localizedCopy.betreffCatchSms(`${inbox.nummer}`),
         text: inbox.text,
       }).catch(() => {});
     }
@@ -147,14 +148,14 @@ phoneWebhookRouter.post("/sms/eingehend", async (req, res) => {
 
 phoneWebhookRouter.post("/telefon/eingehend", async (req, res) => {
   const rawBody = (req as typeof req & { rawBody?: Buffer }).rawBody;
-  if (!rawBody) return void res.status(400).send("kein Body");
+  if (!rawBody) return void res.status(400).send(localizedCopy.noBody);
   let event: unknown;
   try {
     // unwrap is asynchronous: only after valid signature and time stamp.
     event = await openai.webhooks.unwrap(rawBody.toString("utf8"), req.headers as Record<string, string>);
   } catch (err) {
     recordDebugEvent("telefon/webhook", err);
-    return void res.status(401).send("ungültige Signatur");
+    return void res.status(401).send(localizedCopy.invalidSignature);
   }
   if (!event || typeof event !== "object" ||
       (event as { type?: unknown }).type !== "live.transport.incoming") {
@@ -163,13 +164,13 @@ phoneWebhookRouter.post("/telefon/eingehend", async (req, res) => {
     return void res.status(200).send("ignoriert");
   }
   const parsed = LiveIncoming.safeParse(event);
-  if (!parsed.success) return void res.status(400).send("ungültiges Live-Ereignis");
+  if (!parsed.success) return void res.status(400).send(localizedCopy.invalidLiveEvent);
   const { session_id: sessionId, sip_headers: headers } = parsed.data.data;
   const nowValue = Date.now();
   for (const [id, time] of processedCalls) {
     if (nowValue - time > 600_000) processedCalls.delete(id);
   }
-  if (processedCalls.has(sessionId)) return void res.status(200).send("bereits bearbeitet");
+  if (processedCalls.has(sessionId)) return void res.status(200).send(localizedCopy.alreadyWorked);
 
   let work = runningCalls.get(sessionId);
   if (!work) {
@@ -179,7 +180,7 @@ phoneWebhookRouter.post("/telefon/eingehend", async (req, res) => {
       const contextHeader = headers.find(h => h.name.toLowerCase() === "x-lukas-context")?.value ?? "";
       const context = checkPhoneContext(contextHeader);
       if (isTelnyx() && !context) {
-        await assignFrom(sessionId, "Telnyx-Anruf ohne gültigen Gesprächskontext");
+        await assignFrom(sessionId, localizedCopy.telnyxCallWithoutValidConversation);
         return;
       }
       const number = context?.nummer ?? numberOffSip(sourceValue);
@@ -190,7 +191,7 @@ phoneWebhookRouter.post("/telefon/eingehend", async (req, res) => {
         recordDebugEvent("telefon/annehmen", err);
         await log({
           richtung: context?.richtung ?? "eingehend", nummer: number, ergebnis: "fehlgeschlagen",
-          detail: "Live-Annahme oder Verbindung zum Sprach-Backend fehlgeschlagen.",
+          detail: localizedCopy.detailLiveAcceptanceConnectionVoiceBackend,
         });
         // After successful acceptance, the manager terminates in the event of connection errors.
         if (err instanceof LiveSessionError && err.accepted) {
@@ -270,18 +271,18 @@ router.post("/lukas/telefon/anrufe/:id/hinweis", async (req, res) => {
   try {
     const parsed = z.object({ text: z.string().trim().min(1).max(2000) }).parse(req.body);
     res.json({ message: await phoneHint(Number(req.params.id), parsed.text) });
-  } catch (err) { res.status(409).json({ error: err instanceof Error ? err.message : "Hinweis nicht übermittelt." }); }
+  } catch (err) { res.status(409).json({ error: err instanceof Error ? err.message : localizedCopy.notificationNotSubmitted }); }
 });
 const whisperUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024, files: 1 } });
 const whisperBusy = new Set<number>();
 router.post("/lukas/telefon/anrufe/:id/einfluestern", (req, res, next) => {
-  whisperUpload.single("audio")(req, res, err => err ? res.status(400).json({ error: "Die Sprachaufnahme ist zu groß oder ungültig." }) : next());
+  whisperUpload.single("audio")(req, res, err => err ? res.status(400).json({ error: localizedCopy.voiceRecordingTooLargeInvalid }) : next());
 }, async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0 || !req.file || req.file.size < 100 || !/^(audio|video)\/(mp4|mpeg|webm|ogg|wav|x-wav)(;|$)/i.test(req.file.mimetype)) {
-    return void res.status(400).json({ error: "Bitte einen kurzen Sprachhinweis aufnehmen." });
+    return void res.status(400).json({ error: localizedCopy.pleaseIncludeShortSpeechNote });
   }
-  if (whisperBusy.has(id) || whisperBusy.size >= 4) return void res.status(429).json({ error: "Ein Sprachhinweis wird noch verarbeitet." });
+  if (whisperBusy.has(id) || whisperBusy.size >= 4) return void res.status(429).json({ error: localizedCopy.voiceIndicationStillBeingProcessed });
   whisperBusy.add(id);
   try {
     await hintCall(id);
@@ -289,27 +290,27 @@ router.post("/lukas/telefon/anrufe/:id/einfluestern", (req, res, next) => {
     const result = await openai.audio.transcriptions.create({ model: "gpt-4o-mini-transcribe", file, language: "de" }, { timeout: 30000, maxRetries: 0 });
     const text = result.text.trim();
     res.json({ text, message: await phoneHint(id, text) });
-  } catch { res.status(409).json({ error: "Sprachhinweis nicht übermittelt. Bitte erneut versuchen oder den Hinweis eintippen." }); }
+  } catch { res.status(409).json({ error: localizedCopy.speechNotProvidedPleaseTry }); }
   finally { whisperBusy.delete(id); }
 });
 
 
 router.get("/lukas/telefon/anrufe/:id/aufnahme", async (req, res) => {
   const id = Number(req.params.id);
-  if (!Number.isSafeInteger(id) || id <= 0) return void res.status(400).json({ error: "Ungültige Anruf-ID" });
+  if (!Number.isSafeInteger(id) || id <= 0) return void res.status(400).json({ error: localizedCopy.invalidCallId2 });
   res.setHeader("Cache-Control", "private, no-store");
   try {
     const media = await loadPhoneRecording(id);
-    if (!media) return void res.status(404).json({ error: "Noch keine Aufnahme verfügbar." });
+    if (!media) return void res.status(404).json({ error: localizedCopy.noRecordingAvailableYet });
     const type = media.headers.get("content-type")?.split(";")[0];
     res.setHeader("Content-Type", type?.startsWith("audio/") ? type : "application/octet-stream");
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Content-Disposition", `inline; filename="anruf-${id}.${type?.includes("wav") ? "wav" : "mp3"}"`);
+    res.setHeader("Content-Disposition", localizedCopy.inlineFilenameCall(`${id}`, `${type?.includes("wav") ? "wav" : "mp3"}`));
     await pipeline(Readable.fromWeb(media.body! as import("node:stream/web").ReadableStream), res);
   } catch (err) {
     logger.warn({ anrufId: id, code: err instanceof PhoneRecordingError ? err.code : "stream_failed",
       httpStatus: err instanceof PhoneRecordingError ? err.httpStatus : undefined }, "Phone recording failed");
-    if (!res.headersSent) res.status(502).json({ error: "Aufnahme konnte nicht geladen werden. Bitte erneut versuchen." });
+    if (!res.headersSent) res.status(502).json({ error: localizedCopy.recordingCouldNotLoadedPlease });
     else res.destroy();
   }
 });
@@ -320,7 +321,7 @@ router.get("/lukas/telefon/anrufe/:id/aufnahme", async (req, res) => {
  */
 router.get("/lukas/telefon/telnyx", async (_req, res) => {
   try { res.json(await telnyxStand()); }
-  catch (err) { res.status(502).json({ error: err instanceof Error ? err.message : "Telnyx nicht erreichbar" }); }
+  catch (err) { res.status(502).json({ error: err instanceof Error ? err.message : localizedCopy.telnyxNotReachable }); }
 });
 
 router.get("/lukas/telefon/twilio", async (_req, res) => {
@@ -334,7 +335,7 @@ router.get("/lukas/telefon/twilio", async (_req, res) => {
 router.post("/lukas/telefon/einrichten", async (req, res) => {
   const number = String((req.body ?? {}).nummer ?? "").trim();
   if (!number.startsWith("+")) {
-    return void res.status(400).json({ error: "Nummer in der Form +49… angeben." });
+    return void res.status(400).json({ error: localizedCopy.indicateNumberForm });
   }
   try {
     res.json({ schritte: await twilioConfigure(number) });
@@ -361,7 +362,7 @@ router.get("/lukas/sms", async (_req, res) => {
     });
   } catch (err) {
     logger.error({ err }, "SMS list could not be read");
-    res.status(500).json({ error: "SMS konnten nicht geladen werden" });
+    res.status(500).json({ error: localizedCopy.smsCouldNotLoaded });
   }
 });
 
@@ -384,9 +385,9 @@ router.post("/lukas/sms", async (req, res) => {
 
 router.post("/lukas/telefon/testanruf", async (req, res) => {
   const number = String((req.body ?? {}).nummer ?? "").trim();
-  if (!number) return void res.status(400).json({ error: "Nummer fehlt." });
+  if (!number) return void res.status(400).json({ error: localizedCopy.numberMissing });
   try {
-    res.json({ meldung: await startCall(number, "Testanruf aus dem Dashboard") });
+    res.json({ meldung: await startCall(number, localizedCopy.meldungTestCallDashboard) });
   } catch (err) {
     logger.error({ err }, "Test call failed");
     res.status(400).json({ error: err instanceof Error ? err.message : "Fehler" });
@@ -421,11 +422,11 @@ function recordingValues(data: z.infer<typeof NumberBody> | Partial<z.infer<type
 
 router.post("/lukas/telefon", async (req, res) => {
   const parsed = NumberBody.safeParse(req.body ?? {});
-  if (!parsed.success) return void res.status(400).json({ error: "Nummer ist nötig." });
+  if (!parsed.success) return void res.status(400).json({ error: localizedCopy.numberRequired });
 
   const number = normalize(parsed.data.nummer);
   if (number.length < 6) {
-    return void res.status(400).json({ error: "Das sieht nicht nach einer Telefonnummer aus." });
+    return void res.status(400).json({ error: localizedCopy.doesnTLookLikePhone });
   }
 
   try {
@@ -436,7 +437,7 @@ router.post("/lukas/telefon", async (req, res) => {
       .where(eq(phoneNumbers.nummer, number))
       .limit(1);
     if (existing) {
-      return void res.status(409).json({ error: "Diese Nummer steht schon in der Liste." });
+      return void res.status(409).json({ error: localizedCopy.numberAlreadyList });
     }
 
     const [row] = await db
@@ -461,17 +462,17 @@ router.patch("/lukas/telefon/:id", async (req, res) => {
   const id = Number.parseInt(String(req.params.id), 10);
   const parsed = NumberBody.partial().safeParse(req.body ?? {});
   if (!Number.isInteger(id) || !parsed.success) {
-    return void res.status(400).json({ error: "Ungültige Eingabe" });
+    return void res.status(400).json({ error: localizedCopy.invalidityEntry });
   }
   try {
     const { aufnahmeQuelle: _source, mithoerenQuelle: _monitorSource, ...rest } = parsed.data;
     const valuesValue: Record<string, unknown> = { ...rest, ...recordingValues(parsed.data), ...monitorValues(parsed.data) };
     if (typeof parsed.data.nummer === "string") {
       const number = normalize(parsed.data.nummer);
-      if (!/^[1-9]\d{5,14}$/.test(number)) return void res.status(400).json({ error: "Nummer mit Ländervorwahl nötig." });
+      if (!/^[1-9]\d{5,14}$/.test(number)) return void res.status(400).json({ error: localizedCopy.numberCountryCodeRequired });
       const [previous] = await db.select().from(phoneNumbers).where(eq(phoneNumbers.id, id)).limit(1);
       const [duplicate] = await db.select().from(phoneNumbers).where(eq(phoneNumbers.nummer, number)).limit(1);
-      if (duplicate && duplicate.id !== id) return void res.status(409).json({ error: "Diese Nummer steht schon in der Liste." });
+      if (duplicate && duplicate.id !== id) return void res.status(409).json({ error: localizedCopy.numberAlreadyList });
       valuesValue.nummer = number;
       if (number !== previous?.nummer && parsed.data.mithoerenZustimmung === undefined) Object.assign(valuesValue, monitorValues({ mithoerenZustimmung: false }));
       if (number !== previous?.nummer && parsed.data.aufnahmeZustimmung === undefined) Object.assign(valuesValue, recordingValues({ aufnahmeZustimmung: false }));
@@ -481,7 +482,7 @@ router.patch("/lukas/telefon/:id", async (req, res) => {
       .set(valuesValue)
       .where(eq(phoneNumbers.id, id))
       .returning();
-    if (!row) return void res.status(404).json({ error: "Nicht gefunden" });
+    if (!row) return void res.status(404).json({ error: localizedCopy.notFound });
     res.json(serialize(row));
   } catch (err) {
     logger.error({ err }, "Change phone number failed");
@@ -491,7 +492,7 @@ router.patch("/lukas/telefon/:id", async (req, res) => {
 
 router.delete("/lukas/telefon/:id", async (req, res) => {
   const id = Number.parseInt(String(req.params.id), 10);
-  if (!Number.isInteger(id)) return void res.status(400).json({ error: "Ungültige ID" });
+  if (!Number.isInteger(id)) return void res.status(400).json({ error: localizedCopy.invalidId });
   try {
     await db.delete(phoneNumbers).where(eq(phoneNumbers.id, id));
     res.status(204).end();

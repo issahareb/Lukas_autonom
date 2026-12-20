@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesEmergencyStopMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
 import { z } from "zod";
 import { ladeNotstopp as loadEmergencyStop, setzeNotstopp as setEmergencyStop } from "../lib/emergency-stop";
@@ -15,7 +16,7 @@ router.get("/lukas/notstopp", async (_req, res) => {
     res.json({ ...(await loadEmergencyStop()), startsperre: startupLockReason() });
   } catch (err) {
     logger.warn({ err }, "Not readable emergency stop");
-    res.status(503).json({ error: "Not-Stopp-Status nicht lesbar." });
+    res.status(503).json({ error: localizedCopy.notReadableEmergencyStopStatus });
   }
 });
 
@@ -26,7 +27,7 @@ router.post("/lukas/notstopp", async (req, res) => {
     res.json({ ...(await setEmergencyStop(body.data.aktiv, body.data.grund ?? "")), startsperre: startupLockReason() });
   } catch (err) {
     logger.error({ err }, "Not able to save emergency stop");
-    res.status(503).json({ error: "Not-Stopp konnte nicht gespeichert werden." });
+    res.status(503).json({ error: localizedCopy.notStopCouldNotSaved });
   }
 });
 
@@ -35,14 +36,14 @@ router.get("/lukas/aktionen", async (req, res) => {
     status: z.enum(["reserviert", "erfolgreich", "fehlgeschlagen", "unklar", "geklaert"]).optional(),
     limit: z.coerce.number().int().min(1).max(200).default(50),
   }).safeParse(req.query);
-  if (!q.success) { res.status(400).json({ error: "Ungültiger Filter." }); return; }
+  if (!q.success) { res.status(400).json({ error: localizedCopy.invalidFilter }); return; }
   res.json(await listActions(q.data.status, q.data.limit));
 });
 
 router.post("/lukas/aktionen/:id/geklaert", async (req, res) => {
   const id = z.coerce.number().int().positive().safeParse(req.params.id);
-  if (!id.success) { res.status(400).json({ error: "Ungültige ID." }); return; }
-  if (!(await clarifyAction(id.data))) { res.status(404).json({ error: "Keine unklare Aktion mit dieser ID." }); return; }
+  if (!id.success) { res.status(400).json({ error: localizedCopy.invalidId }); return; }
+  if (!(await clarifyAction(id.data))) { res.status(404).json({ error: localizedCopy.noUnclearActionId }); return; }
   res.json({ ok: true });
 });
 

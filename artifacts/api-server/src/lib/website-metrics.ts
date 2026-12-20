@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libWebsiteMetricsMessages as localizedCopy } from "../locales/de";
 import { pool } from "@workspace/db";
 import { z } from "zod";
 import { leseExterneAnalytics as readExternalAnalytics, externeWebsites as externalWebsites, eigeneWebsites as ownWebsites } from "./websites";
@@ -18,29 +19,29 @@ const summarySchema = z.object({ sessions: count, views: count, active: count, s
 /** Read-only, fresh aggregates for private chat and verified owner calls. */
 async function readWebsiteMetrics(input: Record<string, unknown>) {
   const f = inputSchema.parse(input);
-  const hint = "Erfasste Seitenaufrufe sind keine eindeutigen Personen; Sitzungen sind separat gezählt. Tracking- und Einwilligungslücken können fehlen. Zeitraum ist ein rollendes Fenster bis zum Abruf, kein bestätigter Kalendertag. Keine Werte aus dem Gedächtnis ergänzen.";
+  const hint = localizedCopy.hintReadWebsiteRecordedPageViewsAreNot;
   const website = f.website.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
   if (externalWebsites().some((w) => w.domain === website)) {
     const data = await readExternalAnalytics(website, f.tage);
     return JSON.stringify({ website, tage: data.rangeDays, fetchedAt: data.fetchedAt,
-      quelle: "Externe Auswertung der Website, derselbe Abruf wie im privaten Dashboard", summary: data.summary,
+      quelle: localizedCopy.quelleReadWebsiteExternalEvaluationWebsiteSameRetrieval, summary: data.summary,
       clicks: data.clicks, forms: data.forms, funnel: data.funnel,
-      hinweis: hint + " Gespeicherte Buchungen (funnel.bookings) sind unabhängig vom Formulartracking. formSubmitSessions zählt Sitzungen mit Formularabschluss, keine E-Mail-Zustellungen." });
+      hinweis: hint + localizedCopy.hinweisReadWebsiteSavedBookingsFunnelBookingsAre });
   }
   if (!ownWebsites().some((w) => w.domain === website)) {
     const known = [...ownWebsites(), ...externalWebsites()].map((w) => w.domain);
-    throw new Error(known.length ? `Unbekannte Website. Eingerichtet sind: ${known.join(", ")}.` : "Es ist keine Website-Auswertung eingerichtet (LUKAS_WEBSITES / LUKAS_WEBSITES_EXTERN).");
+    throw new Error(known.length ? localizedCopy.readWebsiteMetricsUnknownWebsiteSetUpAre(`${known.join(", ")}`) : localizedCopy.readWebsiteMetricsThereNoWebsiteEvaluationSet);
   }
-  if (f.tage === 180) throw new Error("Diese Website unterstützt 1, 7, 30 oder 90 Tage.");
+  if (f.tage === 180) throw new Error(localizedCopy.readWebsiteMetricsWebsiteSupportsDays);
   try {
     const result = await pool.query(WEBSITE_ANALYTICS_PREFIX + WEBSITE_SUMMARY_SELECT, [website, f.tage]);
     const row = summarySchema.parse(result.rows[0]);
     return JSON.stringify({ website, tage: f.tage, fetchedAt: new Date().toISOString(),
-      quelle: "LUKAS Website-Tracking, dieselbe Zusammenfassung wie im privaten Dashboard",
+      quelle: localizedCopy.quelleReadWebsiteLukasWebsiteTrackingSameSummary,
       summary: { pageviews: row.views, sessions: row.sessions, activeSessions: row.active,
         avgScrollDepth: row.depth, avgActiveSecondsPerSession: row.seconds }, hinweis: hint });
   } catch {
-    throw new Error("Website-Messwerte konnten nicht geladen werden. Kein Nullstand bestätigt.");
+    throw new Error(localizedCopy.readWebsiteMetricsWebsiteReadingsCouldNotLoaded);
   }
 }
 

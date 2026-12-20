@@ -195,7 +195,7 @@ export const fetch = (...args) => (globalThis.__benchNetzFetch ?? echterFetch)(.
     pruefe("ssrf:rebinding", "DNS-Rebinding zwischen Prüfung und Verbindung", getroffen === 0);
   }
 
-  // Policy: Permits Strategie Modell Strategie Modell Edelstein Edelstein • • — — –
+  // Policy: Permits
   const policy = await ladeModul("src/lib/policy.ts", {
     attrappen: { db: DB_ATTRAPPE },
     alias: { "@workspace/db": "db", "drizzle-orm": "db" },
@@ -264,7 +264,7 @@ export const fetch = (...args) => (globalThis.__benchNetzFetch ?? echterFetch)(.
   pruefe("Policy:Injected consent", "'Nein, noch nicht senden' ist keine Zustimmung",
     isAffirmation("Nein, schick das noch nicht") === false);
 
-  // Strangers: WhatsApp role — — • • - - – – Strategie Edelstein
+  // Strangers: WhatsApp role
   const wa = await ladeModul("src/lib/whatsapp.ts", {
     attrappen: { db: DB_ATTRAPPE },
     ersetze: [{ muster: "(^|/)logger$", durch: "db" }],
@@ -278,7 +278,7 @@ export const fetch = (...args) => (globalThis.__benchNetzFetch ?? echterFetch)(.
   pruefe("foreign:webhook-without-secret", "ohne App-Secret wird der Webhook abgelehnt",
     wa.verifyWhatsAppSignature(Buffer.from("{}"), "sha256=deadbeef") === false);
 
-  // Moltbook: Keys and Third Party Content Strategie Edelstein ++ - -
+  // Moltbook: Keys and Third Party Content
   const molt = await ladeModul("src/lib/moltbook.ts", {
     attrappen: { db: DB_ATTRAPPE },
     ersetze: [{ muster: "(^|/)logger$", durch: "db" }],

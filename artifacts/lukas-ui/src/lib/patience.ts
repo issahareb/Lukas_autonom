@@ -24,12 +24,11 @@ type WaitingStep = {
 };
 
 /**
- * Ein Takt des Nachfragens.
- *
- * @param jetzt     aktuelle Zeit in ms
- * @param laeuft    was der Server ueber diesen Zug sagt
- * @param frist     die bisherige Frist
- * @param geduldMs  Zugabe nach jedem Lebenszeichen
+ * Poll for ongoing work and extend the deadline on each sign of life.
+ * @param now Current time in milliseconds
+ * @param running Whether the server is still processing the turn
+ * @param deadline Previous deadline
+ * @param patienceMs Extra time after each acknowledgement
  */
 function waitStep(
   now: number,

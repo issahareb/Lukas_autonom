@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { modelModelRouterMessages as localizedCopy } from "../locales/de.ts";
 import { logger } from "../logger";
 import { modellWahlJetzt as modelChoiceNow } from "./model-selection";
 import { autoWahlJetzt as autoChoiceNow } from "./auto-selection";
@@ -98,7 +99,7 @@ export function fallbackRoutes(route: ModelRoute): ModelRoute[] {
     cheap ? "openai:gpt-4.1-mini" : "openai:gpt-4.1",
   ];
   const seen = new Set([route.provider + ":" + route.model]);
-  return specs.map((spec) => parseModelSpec(spec, route.profile, "Ersatz fuer " + route.provider + ":" + route.model))
+  return specs.map((spec) => parseModelSpec(spec, route.profile, localizedCopy.filterFallbackRoutesReplacement + route.provider + ":" + route.model))
     .filter((r) => {
       const key = r.provider + ":" + r.model;
       if (r.provider !== route.provider && process.env.LUKAS_CROSS_PROVIDER !== "true") return false;
@@ -149,11 +150,11 @@ export function routeLukasModel(input: RouteInput): ModelRoute {
   const tools = new Set(input.usedTools ?? []);
   const continuation = CONTINUATION.test(text.trim()) && input.previousUserText;
   let profile = profileFor(activeRoutingTask(text, input.previousUserText));
-  let reason = continuation ? "Fortsetzung des bisherigen Auftrags" : "Aufwand der aktuellen Aufgabe";
+  let reason: string = continuation ? localizedCopy.reasonRouteLukasContinuationPreviousMandate : localizedCopy.reasonRouteLukasExpenditureCurrentTask;
   if (tools.has("execute_command") || tools.has("github_search_code") ||
       (tools.has("github_read_path") && (profile === "code" || CONTINUATION.test(text.trim())))) {
     if (profile !== "long_context") profile = "code";
-    reason = "laufende Code-/Repo-Arbeit";
+    reason = localizedCopy.routeLukasModelCurrentCodeRepoArbeit;
   }
   /*
    * "Write Mr. K. that it will be Thursday" is short and without question - and ended up on
@@ -163,7 +164,7 @@ export function routeLukasModel(input: RouteInput): ModelRoute {
   const task = activeRoutingTask(text, input.previousUserText);
   if (profile === "fast" && (EXTERNAL_EFFECT.test(task) || [...tools].some((t) => EFFECT_TOOLS.has(t)))) {
     profile = "general";
-    reason = "Aussenwirkung (Mail, Anruf, Angebot) — nicht das kleinste Modell";
+    reason = localizedCopy.routeLukasModelExternalImpactMailCallOffer;
   }
   const kinds = input.attachmentKinds ?? [];
   const visual = kinds.some((k) => /image|video|pdf|bild|dokument/i.test(k)) || (input.hasAttachments && kinds.length === 0);
@@ -184,7 +185,7 @@ export function modelRoutingSnapshot(): ModelRoute[] {
 /** Compatibility for external users; use directRoute/callLukasModel internally. */
 export function directModel(profile: ModelProfile = "general"): string {
   const route = directRoute(profile);
-  if (route.provider !== "openai") throw new Error("directModel unterstuetzt nur OpenAI; directRoute/callLukasModel verwenden");
+  if (route.provider !== "openai") throw new Error(localizedCopy.directModelDirectModelSupportsOpenAi);
   return route.model;
 }
 

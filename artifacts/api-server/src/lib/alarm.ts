@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libAlarmMessages as localizedCopy } from "../locales/de";
 /*
  * Alarm: urgent messages reach operators outside the dashboard. Previously, "urgent" was only in the
  * inbox — if you didn't have the dashpad open, nothing was found out. Now a buzzed email goes to a
@@ -15,7 +16,7 @@ let lastMail = 0;
 export function alarmText(lines: { id: number; betreff: string; text: string }[]): string {
   return `Lukas meldet ${lines.length} dringende Sache${lines.length === 1 ? "" : "n"}:\n\n` +
     lines.map(z => `#${z.id} ${z.betreff}\n${z.text.slice(0, 600)}`).join("\n\n") +
-    "\n\nDashboard: Posteingang. Diese Mail ist automatisch und gebündelt.";
+    localizedCopy.alarmTextDashboardInboxMailAutomaticBundled;
 }
 
 async function checkAlerts(send: (an: string, subject: string, text: string) => Promise<unknown>, nowValue = Date.now()): Promise<number> {
@@ -27,7 +28,7 @@ async function checkAlerts(send: (an: string, subject: string, text: string) => 
   // First mark, then send: rather missed one mail than ten double.
   await pool.query("UPDATE lukas_meldungen SET alarmiert_at=now() WHERE id = ANY($1::int[])", [rows.map(r => r.id)]);
   lastMail = nowValue;
-  await send(an, `Lukas: ${rows.length} dringende Meldung${rows.length === 1 ? "" : "en"}`, alarmText(rows));
+  await send(an, localizedCopy.checkAlertsLukasUrgentMessage(`${rows.length}`, `${rows.length === 1 ? "" : "en"}`), alarmText(rows));
   return rows.length;
 }
 

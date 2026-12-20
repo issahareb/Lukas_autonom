@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesAnthropicMessages as localizedCopy } from "../locales/de";
 import { runTeamBatch as runToolBatch } from "../lib/team-batch";
 import { abschlussNachrichten as completionMessages, gestoppteAntwort as stoppedAnswer, ohneScheinaufrufe as withoutPseudoCalls } from "../lib/final-history";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "../lib/tool-batch";
@@ -67,7 +68,7 @@ const router = Router();
 
 router.post("/anthropic/conversations/:id/stop", (req, res) => {
   const id = parseInt(req.params.id);
-  if (!Number.isFinite(id)) return void res.status(400).json({ error: "id ungültig" });
+  if (!Number.isFinite(id)) return void res.status(400).json({ error: localizedCopy.idInvalid });
   stopConversationWork(id);
   // If the train is running on another instance, the stop must also arrive there.
   void sendEvent({ art: "stopp", conversationId: id });
@@ -176,7 +177,7 @@ router.post("/anthropic/conversations/:id/messages/:messageId/feedback", async (
     }
     const [msg] = await db.select().from(messages).where(eq(messages.id, messageId));
     if (!msg || msg.conversationId !== id || msg.role !== "assistant") {
-      return void res.status(404).json({ error: "Antwort nicht gefunden" });
+      return void res.status(404).json({ error: localizedCopy.answerNotFound });
     }
     await recordRating({ conversationId: id, messageId, gut, notiz: note });
     // In addition, count as acceptance of the order; if this fails, the evaluation remains stored anyway.
@@ -185,7 +186,7 @@ router.post("/anthropic/conversations/:id/messages/:messageId/feedback", async (
     res.status(204).end();
   } catch (err) {
     logger.warn({ err }, "Assessment not stored");
-    res.status(500).json({ error: "Bewertung nicht gespeichert" });
+    res.status(500).json({ error: localizedCopy.assessmentNotStored });
   }
 });
 
@@ -223,21 +224,21 @@ async function buildAttachmentParts(
       });
     } else if (kind === "text") {
       const decoded = Buffer.from(row.data, "base64").toString("utf-8");
-      const clipped = decoded.length > 30000 ? decoded.slice(0, 30000) + "\n\n[... gekürzt]" : decoded;
-      parts.push({ type: "text", text: `Datei "${row.filename}":\n\n${clipped}` });
+      const clipped = decoded.length > 30000 ? decoded.slice(0, 30000) + localizedCopy.clippedBuildAttachmentAbbreviated : decoded;
+      parts.push({ type: "text", text: localizedCopy.buildAttachmentPartsFile(`${row.filename}`, `${clipped}`) });
     } else if (kind === "video") {
       const extracted = await extractVideoFrames(row.data, row.filename);
       if (extracted.ok) {
         const duration = extracted.durationSeconds
           ? `${extracted.durationSeconds.toFixed(1)} Sekunden`
-          : "unbekannter Länge";
+          : localizedCopy.durationBuildAttachmentUnknownLength;
         parts.push({
           type: "text",
           text:
-            `[Video "${row.filename}" (${duration}): daraus ${extracted.frames.length} gleichmäßig ` +
-            `verteilte Standbilder in zeitlicher Reihenfolge. Du siehst KEIN durchgehendes Video ` +
-            `und hörst KEINEN Ton — zwischen zwei Bildern kann etwas passieren, das du nicht ` +
-            `siehst. Beschreibe nur, was tatsächlich zu sehen ist.]`,
+            localizedCopy.buildAttachmentPartsVideoEvenly(`${row.filename}`, `${duration}`, `${extracted.frames.length}`) +
+            localizedCopy.buildAttachmentPartsDonTSeeContinuousVideo +
+            localizedCopy.buildAttachmentPartsNotHearSoundBetweenTwo +
+            localizedCopy.buildAttachmentPartsJustDescribeWhatActuallySeen,
         });
         for (const frame of extracted.frames) {
           parts.push({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${frame}` } });
@@ -248,19 +249,19 @@ async function buildAttachmentParts(
         parts.push({
           type: "text",
           text:
-            `[Video "${row.filename}" (${Math.round(row.sizeBytes / 1024)} KB) wurde angehängt, ` +
-            `aber die Einzelbild-Extraktion ist fehlgeschlagen. Grund: ${extracted.reason} ` +
-            `Du kannst das Video nicht auswerten — nenne {{BETREIBER}} genau diesen Grund, erfinde ` +
-            `keinen Inhalt und spekuliere nicht über Dateipfade oder Berechtigungen. ` +
-            `Das ist ein Serverproblem, kein Problem mit seiner Datei.]`,
+            localizedCopy.buildAttachmentPartsVideoKbWasAttached(`${row.filename}`, `${Math.round(row.sizeBytes / 1024)}`) +
+            localizedCopy.buildAttachmentPartsButSingleImageExtractionFailed(`${extracted.reason}`) +
+            localizedCopy.buildAttachmentPartsCanTEvaluateVideoCall +
+            localizedCopy.buildAttachmentPartsNotSpeculateAboutAnyContent +
+            localizedCopy.buildAttachmentPartsServerProblemNotProblemIts,
         });
       }
     } else {
       parts.push({
         type: "text",
         text:
-          `[Datei "${row.filename}" (${row.mimeType}, ${Math.round(row.sizeBytes / 1024)} KB) ` +
-          `wurde angehängt, dieses Format kannst du nicht lesen. Sag das ehrlich.]`,
+          localizedCopy.buildAttachmentPartsFileKb(`${row.filename}`, `${row.mimeType}`, `${Math.round(row.sizeBytes / 1024)}`) +
+          localizedCopy.buildAttachmentPartsSBeenAttachedCanT,
       });
     }
   }
@@ -288,7 +289,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const { content } = req.body;
     if (!content) return void res.status(400).json({ error: "content required" });
     try { markJob(String(content), req.body.fallstudie); }
-    catch { jobStatus("abgebrochen"); return void res.status(400).json({ error: "Ungültige Fallstudie: serie, fall und abnahme erforderlich." }); }
+    catch { jobStatus("abgebrochen"); return void res.status(400).json({ error: localizedCopy.invalidCaseStudySeriesCase }); }
     res.setHeader("X-Lukas-Auftrag", currentJobId() ?? "");
     // This route is behind lukasAuth. Never mint this capability from model output.
     const ownerCallGrant = ownerCallGrantFromMessage(String(content));
@@ -362,7 +363,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       try { const result = JSON.parse(step.result); if (result.ok === true && result.surface === "lukas-web-chat" && ["neutral","happy","sad","angry","frustrated","surprised","curious","sleepy","wink"].includes(result.expression)) expression = result.expression; } catch {}
     }
     const convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-      { role: "system", content: systemPrompt + `\n${selfImage(routeLukasModel({ userText: routingInput, previousUserText: routingTask, hasAttachments: pendingAttachments.length > 0, attachmentKinds: pendingAttachments.map((a) => attachmentKind(a.mimeType, a.filename)), usedTools: [], iteration: 1 }))}\nAktueller sichtbarer Gesichtsausdruck dieses Webchats: ${expression}.` },
+      { role: "system", content: systemPrompt + localizedCopy.convoCurrentVisibleFacialExpressionWebchat(`${selfImage(routeLukasModel({ userText: routingInput, previousUserText: routingTask, hasAttachments: pendingAttachments.length > 0, attachmentKinds: pendingAttachments.map((a) => attachmentKind(a.mimeType, a.filename)), usedTools: [], iteration: 1 }))}`, `${expression}`) },
       ...history.map((m) => ({ role: m.role as "user" | "assistant", content: withClarificationContext(m, convId) })),
     ];
 
@@ -405,7 +406,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     let expired = false;
     const outOfTime = () => expired || loop.remainingMs() <= 0;
     const stopTools = () => stoppedValue() || outOfTime();
-    const deadlineNotice = "Aufgabenfrist erreicht. Der Zwischenstand ist ungeprüft.";
+    const deadlineNotice = localizedCopy.deadlineNoticeTimeLimitHasBeenReached;
     const send = (payload: unknown) => {
       if (!connectionAway && !res.writableEnded) {
         res.write(`data: ${JSON.stringify(payload)}\n\n`);
@@ -459,8 +460,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         if (escalatedOn !== spec) {
           escalatedOn = spec;
           logger.info({ conversationId: convId, von: `${route.provider}:${route.model}`, auf: spec, grund: premium.reason }, "Escalation to premium model");
-          stepsValue.push({ tool: "gedanke", input: "", result: `Schwere Aufgabe (${premium.reason.replace(/^Eskalation \(|\)$/g, "")}) — ich wechsle auf ${spec}.`, ok: true, ms: 0 });
-          send({ denken: `Wechsle auf ${spec} — die Aufgabe ist schwer.` });
+          stepsValue.push({ tool: "gedanke", input: "", result: localizedCopy.heavyTaskSwitch(`${premium.reason.replace(/^Eskalation \(|\)$/g, "")}`, `${spec}`), ok: true, ms: 0 });
+          send({ denken: localizedCopy.denkenChangeTaskHard(`${spec}`) });
         }
       }
       const roundsRoute = premium ?? route;
@@ -556,7 +557,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         const started = Date.now();
         await startWorkStep(toolCall);
         if (stopTools()) {
-          const cancelled = "Abgebrochen — Werkzeug wurde nicht ausgeführt.";
+          const cancelled = localizedCopy.cancelledToolMessagesCancelledToolDidNotRun;
           await finishWorkStep(toolCall, cancelled, "cancelled");
           return { role: "tool" as const, tool_call_id: toolCall.id, content: cancelled };
         }
@@ -589,14 +590,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
           );
         } catch (err) {
           logger.warn({ err, tool: toolCall.name }, "Lukas tool failed");
-          const reasonValue = `Fehler: ${err instanceof Error ? err.message : String(err)}`;
+          const reasonValue = localizedCopy.reasonValueToolError(`${err instanceof Error ? err.message : String(err)}`);
           failedAttempts.observeError(toolCall, err);
           const remainingTools = toolsAfterError(offeredTools, toolCall.name, err);
           for (const name of blockedToolNames(toolCall.name, err)) blockedTools.add(name);
           offeredTools = remainingTools;
           if (accessError(toolCall.name, err)) {
             jobStatus("blockiert");
-            hints.push({ role: "system", content: "Ein Werkzeug wurde aufgerufen, sein Zugang ist jedoch blockiert. Nenne die konkrete Ursache aus dem Werkzeugergebnis und die fehlende Voraussetzung. Behaupte nicht, das Werkzeug sei grundsätzlich nicht vorhanden oder der Versuch sei nicht erfolgt. Keine Wiederholung oder sachfremde Reparaturversuche; andere unabhängige Teilaufträge mit ihren verfügbaren Werkzeugen weiterführen." });
+            hints.push({ role: "system", content: localizedCopy.toolMessagesToolHasBeenCalledBut });
           }
           /*
            * That's exactly what was missing: failed tools were in Railways Log, which nobody reads,
@@ -685,7 +686,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         await db.insert(messages).values({
           conversationId: convId,
           role: "assistant",
-          content: `${draft}\n\n[Von dir gestoppt.]`,
+          content: localizedCopy.saveStoppedTurnStop(`${draft}`),
           steps: stepsValue.length ? stepsValue : null,
         });
       }
@@ -774,14 +775,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     if (imageMissing && fullResponse) fullResponse = IMAGE_HINT + "\n\n" + fullResponse;
     const answer =
       fullResponse ||
-      "Ich habe für diese Nachricht keine Antwort zustande gebracht. Das ist ein Fehler auf " +
-        "meiner Seite, nicht deiner — schick sie mir nochmal, und schau bei Diagnose nach, " +
+      localizedCopy.answerDidNotGetReplyMessage +
+        localizedCopy.answerMySideNotYoursSend +
         "was dort steht.";
 
     if (!fullResponse) {
       jobStatus("fehler");
       logger.warn({ conversationId: convId, usedTools }, "Chat with no response ended");
-      recordDebugEvent("chat", `Leere Antwort nach Werkzeugen: ${usedTools.join(", ") || "keine"}`);
+      recordDebugEvent("chat", localizedCopy.emptyAnswerTools(`${usedTools.join(", ") || "keine"}`));
     }
 
     send({ content: answer });

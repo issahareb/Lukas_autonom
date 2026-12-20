@@ -89,7 +89,7 @@ function coreOff(input: string): string | null {
       if (typeof value === "string" && value.trim()) return value.trim();
     }
   } catch {
-    /* Kein JSON — dann eben nichts. */
+    /* Ignore non-JSON output. */
   }
   return null;
 }
@@ -117,7 +117,7 @@ function Arguments({ input }: { input: string }) {
     const raw = JSON.parse(input);
     if (raw && typeof raw === "object" && !Array.isArray(raw)) values = raw;
   } catch {
-    /* kein JSON */
+    /* Non-JSON response */
   }
 
   const entriesValue = Object.entries(values ?? {});

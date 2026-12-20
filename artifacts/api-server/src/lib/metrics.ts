@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libMetricsMessages as localizedCopy } from "../locales/de";
 /*
  * Time series — and the sentence that pronounces it. WHAT HAS HAPPENED HERE was not the measurement.
  * The numbers are long in the database: every tool output in `lukas_experiences`, every model call
@@ -231,8 +232,8 @@ function anomalies(row: DailyValue[], nowValue = new Date()): Anomaly[] {
         ueblich: usual,
         schwere: today.fehlerquote >= usual + 0.3 ? "warnung" : "hinweis",
         satz:
-          `Heute scheitern ${percent(today.fehlerquote)} der Werkzeugaufrufe ` +
-          `(${today.werkzeugFehler} von ${today.werkzeugAufrufe}). Üblich sind ` +
+          localizedCopy.satzAnomaliesTodayToolCallsFail(`${percent(today.fehlerquote)}`) +
+          localizedCopy.satzAnomalies(`${today.werkzeugFehler}`, `${today.werkzeugAufrufe}`) +
           `${percent(usual)}.`,
       });
     }
@@ -249,8 +250,8 @@ function anomalies(row: DailyValue[], nowValue = new Date()): Anomaly[] {
         ueblich: usual,
         schwere: "hinweis",
         satz:
-          `Vom Prompt kommen heute nur ${percent(today.cacheQuote)} aus dem Cache, ` +
-          `sonst ${percent(usual)}. Das schlägt direkt auf die Rechnung durch.`,
+          localizedCopy.satzAnomaliesPromptTodayOnlyCache(`${percent(today.cacheQuote)}`) +
+          localizedCopy.satzAnomaliesOtherwiseThatGoesStraightThrough(`${percent(usual)}`),
       });
     }
   }
@@ -285,8 +286,8 @@ function anomalies(row: DailyValue[], nowValue = new Date()): Anomaly[] {
     (t) => t.tokenGesamt ?? (t.tokenRein + t.tokenRaus),
     100_000,
     (is, expected) =>
-      `Bis jetzt ${is.toLocaleString("de-DE")} Tokens verbraucht — um diese Uhrzeit ` +
-      `wären ${Math.round(expected).toLocaleString("de-DE")} üblich.`,
+      localizedCopy.anomaliesSoFarTokensConsumedTime(`${is.toLocaleString("de-DE")}`) +
+      localizedCopy.anomaliesCommon(`${Math.round(expected).toLocaleString("de-DE")}`),
   );
 
   amountCompare(
@@ -294,7 +295,7 @@ function anomalies(row: DailyValue[], nowValue = new Date()): Anomaly[] {
     (t) => t.stoerungen,
     5,
     (is, expected) =>
-      `${is} Störungen im Fehlerprotokoll, üblich wären um diese Zeit ` +
+      localizedCopy.anomaliesErrorsErrorLogCommonWould(`${is}`) +
       `${Math.round(expected)}.`,
   );
 
@@ -318,7 +319,7 @@ async function worstTools(): Promise<Metrics["schlechtesteWerkzeuge"]> {
     const key = r.kontext ? `${r.werkzeug}@${r.kontext}` : r.werkzeug;
     const e = after.get(key) ?? { fehler: 0, gruende: new Map() };
     e.fehler++;
-    const g = (r.grund || "ohne Grund").slice(0, 160);
+    const g = (r.grund || localizedCopy.sliceGWithoutReason).slice(0, 160);
     e.gruende.set(g, (e.gruende.get(g) ?? 0) + 1);
     after.set(key, e);
   }
@@ -367,16 +368,16 @@ async function metricsHint(): Promise<string> {
     );
 
     if (k.schlechtesteWerkzeuge.length > 0) {
-      lines.push("  Was heute am häufigsten scheitert:");
+      lines.push(localizedCopy.metricsHintWhatMostOftenFailsToday);
       for (const w of k.schlechtesteWerkzeuge.slice(0, 3)) {
         lines.push(`  - ${w.schluessel}: ${w.fehler}× — ${w.grund}`);
       }
     }
 
     return (
-      `\n\nWAS HEUTE ANDERS LÄUFT ALS SONST:\n${lines.join("\n")}\n` +
-      `Das ist kein Auftrag. Aber wenn du gleich dasselbe Werkzeug brauchst, ` +
-      `weißt du jetzt, woran es liegt.`
+      localizedCopy.metricsHintWhatDifferentTodayThanOtherwise(`${lines.join("\n")}`) +
+      localizedCopy.metricsHintNotJobButIfNeed +
+      localizedCopy.metricsHintNowKnowWhatSAll
     );
   } catch (err) {
     // A surveillance that tips the barrel it monitors is worse than none.
@@ -404,14 +405,14 @@ async function reportAnomalies(): Promise<number> {
     for (const a of warnings) {
       const details =
         a.kennzahl === "werkzeug-fehlerquote" && k.schlechtesteWerkzeuge.length > 0
-          ? `\n\nWas dabei am häufigsten scheitert:\n` +
+          ? localizedCopy.detailsReportAnomaliesWhatMostOftenFails +
             k.schlechtesteWerkzeuge
               .map((w) => `- ${w.schluessel}: ${w.fehler}× — ${w.grund}`)
               .join("\n")
           : "";
       await reportYouDuringOperator({
-        betreff: `Auffällig: ${a.kennzahl}`,
-        text: `${a.satz}${details}\n\nGemessen über die letzten 14 Tage, Vergleich gegen den Median der Vortage.`,
+        betreff: localizedCopy.betreffReportAnomaliesConspicuous(`${a.kennzahl}`),
+        text: localizedCopy.reportAnomaliesMeasuredOverLastDaysComparison(`${a.satz}`, `${details}`),
       });
       reported++;
     }

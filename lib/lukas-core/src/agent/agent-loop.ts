@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { agentAgentLoopMessages as localizedCopy } from "../locales/de.ts";
 import { attemptKey } from "./attempt-key";
 
 /*
@@ -32,9 +33,7 @@ function wordQuantity(text: string): Set<string> {
     text
       .toLowerCase()
       .split(/[^\p{L}\p{N}]+/u)
-      // Ziffern bleiben drin, auch einstellige: die Seitenzahl in
-      // .../seite/3 ist oft das Einzige, was einen Aufruf vom naechsten
-      // unterscheidet.
+      // Keep single digits. A page number can be the only difference between two requests.
       .filter((w) => w.length > 1 || /\d/.test(w)),
   );
 }
@@ -124,7 +123,7 @@ export class Arbeitsschleife {
   /** Why was it over, if it was over. For protocol and answer. */
   abbruchGrund(): string | null {
     if (!this.remainingMs()) return "Aufgabenfrist erreicht";
-    if (this.runde >= EMERGENCY_BRAKE) return `Notbremse nach ${this.runde} Runden`;
+    if (this.runde >= EMERGENCY_BRAKE) return localizedCopy.abbruchGrundArbeitsschleifeEmergencyBrakeAfterLaps(`${this.runde}`);
     if (this.budgetAnteil() >= 1.5) {
       const minutes = Math.round((Date.now() - this.begonnen) / 60000);
       return `Budget aufgebraucht (${this.tokens.toLocaleString("de-DE")} Tokens, ${minutes} min)`;
@@ -155,9 +154,9 @@ export class Arbeitsschleife {
     if (stage > this.checkpoint && left > 0) {
       this.checkpoint = stage;
       const instruction = stage === 1
-        ? "Sichere einen nutzbaren Zwischenstand am verlangten Ort. Prüfe Abdeckung und harte Bedingungen. Bei unveränderten Fehlern wechsle die Methode."
-        : "Sichere und validiere jetzt das Ergebnis. Keine neuen Nebenpfade. Berichte offene Punkte ehrlich.";
-      out.push({ role: "system", content: "Noch höchstens " + Math.floor(left / 1000) + " Sekunden. " + instruction });
+        ? localizedCopy.instructionHinweiseSecureUsableIntermediateRequiredLocation
+        : localizedCopy.instructionHinweiseNowMakeSureValidateResult;
+      out.push({ role: "system", content: localizedCopy.hinweiseNotMoreThan + Math.floor(left / 1000) + " Sekunden. " + instruction });
     }
 
     const inRound = new Set<string>();
@@ -175,8 +174,8 @@ export class Arbeitsschleife {
         out.push({
           role: "system",
           content:
-            "Ein Werkzeug wurde mehrfach mit denselben Argumenten aufgerufen. Prüfe, ob sich der Zustand ändern konnte. " +
-            "Weitermachen ist ausdrücklich erlaubt. Wenn du nicht weiterkommst, nutze einen anderen freigegebenen Weg oder benenne die Lücke.",
+            localizedCopy.hinweiseToolWasCalledSeveralTimes +
+            localizedCopy.hinweiseIfReStuckUseAnother,
         });
       }
     }
@@ -202,7 +201,7 @@ export class Arbeitsschleife {
         out.push({
           role: "system",
           content:
-            "Du hast ein Werkzeug mehrfach sehr ähnlich aufgerufen. Falls neue Belege ausbleiben, wechsle das Werkzeug oder die Quelle.",
+            localizedCopy.hinweiseHaveCalledToolSeveralTimes,
         });
       }
     }
@@ -218,10 +217,10 @@ export class Arbeitsschleife {
       out.push({
         role: "system",
         content:
-          `Dein Budget für diesen Zug ist aufgebraucht: ${this.tokens.toLocaleString("de-DE")} ` +
-          `Tokens, ${minutes} Minuten, ${this.runde} Runden. Komm jetzt zum Ende — sag, was du ` +
-          `herausgefunden hast, was fehlt und was der nächste Schritt wäre. Wenn die Sache ` +
-          `größer ist als ein Zug, leg sie als Ziel an oder melde dich bei {{BETREIBER}}, statt hier ` +
+          localizedCopy.hinweiseBudgetTrainExhausted(`${this.tokens.toLocaleString("de-DE")}`) +
+          localizedCopy.hinweiseTokensMinutesRounds(`${minutes}`, `${this.runde}`) +
+          localizedCopy.hinweiseVeFiguredOutWhatS +
+          localizedCopy.hinweiseLargerThanTurnSetDestination +
           `weiterzulaufen.`,
       });
     }
@@ -231,10 +230,10 @@ export class Arbeitsschleife {
       out.push({
         role: "system",
         content:
-          `Standortbestimmung: du bist bei Runde ${this.runde}, seit etwa ${minutes} Minuten dran. ` +
-          `Das ist völlig in Ordnung, solange du vorankommst — arbeite weiter, wenn du weißt, was ` +
-          `als Nächstes zu tun ist. Falls du dich im Kreis drehst oder das Ziel unklar geworden ` +
-          `ist, brich hier ab und sag, was du hast und was fehlt.`,
+          localizedCopy.hinweiseLocationAreRoundSinceAbout(`${this.runde}`, `${minutes}`) +
+          localizedCopy.hinweiseThatSPerfectlyFineLong +
+          localizedCopy.hinweiseIfReGoingTurnCircles +
+          localizedCopy.hinweiseBreakUpHereSayWhat,
       });
     }
 

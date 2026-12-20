@@ -86,7 +86,7 @@ const through = (mw, req) => {
   return { weiter: next, res };
 };
 
-// Strategie Modell Edelstein Fähigkeiten Strategie — — — — —
+// Strategy Model Gemstone Skills Strategy — — — —
 process.env.LUKAS_ALLOWED_ORIGINS = "https://beispiel.de, www.beispiel.de";
 
 check(
@@ -154,7 +154,7 @@ korsRules(enquiry("/api/public/chat", { origin: "https://boese.example" }), (_e,
 });
 check("and allows the public part", rule?.origin === true);
 
-// Headers Strategie Modell Fähigkeiten Edelstein konzept ++ ÷ philosophie Protein —
+// Headers strategy model skills gemstone concept ++ ÷ philosophy protein —
 {
   const { weiter: next, res } = through(securityHeaders, enquiry("/chat"));
   check("The headers don't stop anything", next);
@@ -162,11 +162,11 @@ check("and allows the public part", rule?.origin === true);
   check("No foreign framework", res.kopf["X-Frame-Options"] === "SAMEORIGIN");
   check("Referrers restricted", Boolean(res.kopf["Referrer-Policy"]));
   check(
-    "das MIKROFON bleibt erlaubt — sonst ist der Sprachkanal stumm",
+    "The microphone must be allowed for voice input",
     /microphone=\(self\)/.test(res.kopf["Permissions-Policy"] ?? ""),
   );
   check(
-    "Kamera und Ort sind zu",
+    "Camera and location are",
     /camera=\(\)/.test(res.kopf["Permissions-Policy"] ?? "") &&
       /geolocation=\(\)/.test(res.kopf["Permissions-Policy"] ?? ""),
   );
@@ -177,7 +177,7 @@ check("and allows the public part", rule?.origin === true);
   check("But behind HTTPS,", Boolean(res.kopf["Strict-Transport-Security"]));
 }
 
-// Strategie Edelstein ÷ konzept struktur — – • • the only realistic way to read it is through a
+// Checks
 // script introduced — which is opposed to script-src.
 {
   const { res } = through(securityHeaders, enquiry("/chat"));
@@ -212,7 +212,7 @@ check("and allows the public part", rule?.origin === true);
   delete process.env.LUKAS_CSP;
 }
 
-// Strategie Edelstein Strategie ÷ ÷ Edelstein – – — — `a !== b` breaks off at the first false sign,
+// Checks
 // and from this one can guess a token piece by piece.
 check("The right token fits", sameToken("geheim-123", "geheim-123"));
 check("a false not", !sameToken("geheim-124", "geheim-123"));
@@ -244,12 +244,12 @@ check("And an empty one, especially not", !sameToken("", ""));
   );
   check("same token compares time constant", /timingSafeEqual\(oneA, oneB\)/.test(body));
   check(
-    "und nirgends direkt mit === oder !==",
+    "and nowhere directly with === or !==",
     !/\b(a|oneA)\s*[!=]==\s*(b|oneB)\b/.test(body),
   );
 }
 
-// 3. Limit Edelstein Edelstein Edelstein — —
+// 3. Limit
 process.env.LUKAS_RATE_LIMIT = "5";
 throttleReset();
 

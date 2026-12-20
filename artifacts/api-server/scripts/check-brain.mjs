@@ -219,7 +219,7 @@ check(
 // Feelings are summarized, not 800 individual events.
 check("Feelings are patterns, not individual events", g.zahlen.gefuehl === 2);
 
-// Edelstein Edelstein Edelstein — — — — —
+// Checks
 const files = brainVault(g);
 const paths = new Set(files.map((d) => d.pfad));
 check("There is an entry", paths.has("index.md"));

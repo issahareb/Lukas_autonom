@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libUsageArchiveMessages as localizedCopy } from "../locales/de";
 import { db, verbrauchBerichte as usageReports } from '@workspace/db';
 import { eq } from 'drizzle-orm';
 import { fallstudienBericht as caseStudiesReport } from './usage-case-study';
@@ -23,7 +24,7 @@ async function archiveUsage() {
     await db.insert(usageReports).values({id,sha256:report.nachweis.sha256,daten:JSON.parse(JSON.stringify(report))}).onConflictDoNothing();
     [row] = await db.select().from(usageReports).where(eq(usageReports.id,id)).limit(1);
   }
-  if (!row) throw new Error('Verbrauchsarchiv konnte nicht bestätigt werden.');
+  if (!row) throw new Error(localizedCopy.archiveUsageConsumptionArchiveCouldNotConfirmed);
   const b = row.daten as Awaited<ReturnType<typeof caseStudiesReport>>;
   const basis = {berichtId:row.id,sha256:row.sha256,stand:b.stand,version:2};
   for (const data of archiveLogData(basis,b)) logReceipt(data);

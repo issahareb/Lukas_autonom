@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libBrainMessages as localizedCopy } from "../locales/de";
 import { projektFuerAlias as projectForAlias, projekteImText as projectsInText } from "./project-aliases";
 /*
  * Lukas' brain as knots and edges. His memory is in a dozen Postgres tables, and each table is a
@@ -76,8 +77,8 @@ type Brain = {
 };
 
 const DIRECTORY: Record<NodeType, string> = {
-  identitaet: "01 Identität",
-  gefuehl: "02 Gefühle",
+  identitaet: localizedCopy.identitaetDirectoryIdentity,
+  gefuehl: localizedCopy.gefuehlDirectoryFeelings,
   ziel: "03 Ziele",
   erinnerung: "04 Erinnerungen",
   kategorie: "05 Kategorien",
@@ -90,7 +91,7 @@ const DIRECTORY: Record<NodeType, string> = {
   strategie: "10 Strategien",
   mitarbeiter: "11 Team",
   tagebuch: "12 Tagebuch",
-  meldung: "13 Meldungen",
+  meldung: localizedCopy.meldungDirectoryNotifications,
 };
 
 /*
@@ -105,7 +106,7 @@ const safe = (s: string) => {
     .replace(/…/g, "")
     .trim();
   const shortEnough = raw.length <= 62 ? raw : raw.slice(0, raw.lastIndexOf(" ", 62) > 20 ? raw.lastIndexOf(" ", 62) : 62);
-  return shortEnough.replace(/[\s.,;:!?–-]+$/, "") || "ohne Titel";
+  return shortEnough.replace(/[\s.,;:!?–-]+$/, "") || localizedCopy.safeUntitled;
 };
 
 const short = (s: string, n = 60) => {
@@ -187,7 +188,7 @@ async function buildBrain(): Promise<Brain> {
   const c = character[0];
   const SELF = setValue("identitaet", "lukas", "Lukas", {
     gewicht: 1,
-    text: c?.selfImage || "Noch kein Selbstbild geschrieben.",
+    text: c?.selfImage || localizedCopy.selfNoSelfImageHasBeen,
     daten: {
       ...(c
         ? Object.fromEntries(Object.entries(c.traits).map(([k, v]) => [k, Number(Number(v).toFixed(2))]))
@@ -236,14 +237,14 @@ async function buildBrain(): Promise<Brain> {
         angelegt: tag(g.createdAt),
       },
     });
-    connect(SELF, id, g.status === "active" ? "verfolgt" : "hatte vor", g.status === "active" ? 0.9 : 0.4);
+    connect(SELF, id, g.status === "active" ? "verfolgt" : localizedCopy.buildBrainHadBefore, g.status === "active" ? 0.9 : 0.4);
   }
 
   // Memories, their categories and their themes – — – –– – – – –— – – – They cling to their category
   // and their subjects — and that’s where the actual structure comes into being.
   for (const m of memories) {
     const kat = setValue("kategorie", `kategorie/${m.category}`, m.category, { gewicht: 0.55 });
-    connect(kat, SELF, "gehört zu", 0.5);
+    connect(kat, SELF, localizedCopy.buildBrainPart, 0.5);
 
     const id = setValue("erinnerung", `erinnerung/${m.id}`, short(m.content), {
       gewicht: between(m.importance / 10),
@@ -268,7 +269,7 @@ async function buildBrain(): Promise<Brain> {
     }
   }
 
-  // agents he knows Strategie Edelstein — – - -12
+  // agents he knows
   const agentNodes = new Map<string, string>();
   for (const a of agents) {
     const id = setValue("agent", `agent/${a.id}`, a.handle, {
@@ -294,7 +295,7 @@ async function buildBrain(): Promise<Brain> {
   // instead of on a second This is where semantic and social memory grow together.
   const statusWort: Record<string, string> = {
     verified: "verifiziert",
-    corroborated: "mehrfach gestützt",
+    corroborated: localizedCopy.corroboratedStatusWortMultipleSided,
     contradicted: "widersprüchlich",
     retracted: "zurückgezogen",
     unverified: "unbelegt",
@@ -318,7 +319,7 @@ async function buildBrain(): Promise<Brain> {
       },
     });
     connect(subjectId, id, cl.predicate, cl.confidence);
-    if (cl.episodeId) connect(id, `episode/${cl.episodeId}`, "stammt aus", 0.3);
+    if (cl.episodeId) connect(id, `episode/${cl.episodeId}`, localizedCopy.buildBrainOriginates, 0.3);
   }
 
   // ── Episoden ──────────────────────────────────────────────────────────────
@@ -352,7 +353,7 @@ async function buildBrain(): Promise<Brain> {
     connect(SELF, id, s.active ? "nutzt" : "verworfen", s.active ? between(s.successScore) : 0.2);
   }
 
-  // His team ++ Strategie Edelstein Modell Fähigkeiten ÷ • — – - -12
+  // His team ++ Strategy Gemstone Model Skills ÷ • — – – -12
   for (const t of team) {
     const id = setValue("mitarbeiter", `mitarbeiter/${t.slug}`, t.name, {
       gewicht: between(0.35 + Math.min(t.einsaetze, 20) / 40),
@@ -382,18 +383,17 @@ async function buildBrain(): Promise<Brain> {
   for (const m of notificationsRows) {
     const id = setValue("meldung", `meldung/${m.id}`, m.betreff, {
       gewicht: m.status === "offen" ? 0.7 : 0.25,
-      text: m.antwort ? withOperator(`${m.text}\n\n**{{BETREIBERS}} Antwort:** ${m.antwort}`) : m.text,
+      text: m.antwort ? withOperator(localizedCopy.idBetreibersAnswer(`${m.text}`, `${m.antwort}`)) : m.text,
       daten: {
         status: m.status,
         dringend: m.dringend,
         gefragt: tag(m.createdAt),
       },
     });
-    connect(SELF, id, m.status === "offen" ? "wartet auf Antwort" : "geklärt", m.status === "offen" ? 0.8 : 0.2);
+    connect(SELF, id, m.status === "offen" ? localizedCopy.buildBrainWaitingAnswer : "geklärt", m.status === "offen" ? 0.8 : 0.2);
   }
 
-  // Clean up edges ≤ Edelstein Strategie Fähigkeiten ÷ • • ≤ — — – – naught is worse than none: the
-  // graph cannot be drawn and Obsidian creates a ghost file for the link.
+  // A dangling graph edge can create an unwanted placeholder file in Obsidian.
   const seen = new Set<string>();
   const edgesValue = rawEdges.filter((k) => {
     if (!nodesValue.has(k.von) || !nodesValue.has(k.nach)) return false;
@@ -451,7 +451,7 @@ function note(k: Nodes, outgoing: Edge[], incoming: Edge[], after: Map<string, N
   }
   if (incoming.length) {
     parts.push(
-      `## Hängt daran\n${incoming.map((e) => `- ${link(e.von)} — ${e.art}`).join("\n")}`,
+      localizedCopy.relatedItems(`${incoming.map((e) => `- ${link(e.von)} — ${e.art}`).join("\n")}`),
     );
   }
   return `${parts.join("\n\n")}\n`;
@@ -566,25 +566,7 @@ function brainVault(g: Brain): VaultFile[] {
 
   files.push({
     pfad: "index.md",
-    inhalt: `---
-typ: snapshot
-stand: ${g.stand}
-knoten: ${g.zahlen.knoten}
-kanten: ${g.zahlen.kanten}
----
-# Lukas — Gehirn-Snapshot
-
-Momentaufnahme vom ${g.stand.slice(0, 16).replace("T", " ")} UTC.
-Die Datenbank ist die Wahrheit; das hier ist eine Sicht darauf. Änderungen in
-diesem Vault gehen **nicht** zurück.
-
-## Wo anfangen
-- [[${after.get("lukas")?.datei ?? "Lukas"}|Er selbst]] — Selbstbild und Charakter
-- \`Gehirn.canvas\` öffnen: die Übersichtskarte, bereits gelegt
-- Graph-Ansicht (Strg/Cmd + G): der ganze Graph, aus den [[Wikilinks]] gebaut
-
-## Was drin ist
-${[
+    inhalt: localizedCopy.inhaltBrainVaultTypeSnapshotReadNodeEdges(`${g.stand}`, `${g.zahlen.knoten}`, `${g.zahlen.kanten}`, `${g.stand.slice(0, 16).replace("T", " ")}`, `${after.get("lukas")?.datei ?? "Lukas"}`, `${[
   line("gefuehl", "Gefühle"),
   line("ziel", "Ziele"),
   line("erinnerung", "Erinnerungen"),
@@ -600,13 +582,7 @@ ${[
   line("meldung", "Meldungen"),
 ]
   .filter(Boolean)
-  .join("\n")}
-
-Zusammen ${g.zahlen.knoten} Knoten und ${g.zahlen.kanten} Kanten.
-
-## Zum Weiterrechnen
-\`gehirn.json\` enthält denselben Graphen roh: \`{ stand, knoten[], kanten[] }\`.
-`,
+  .join("\n")}`, `${g.zahlen.knoten}`, `${g.zahlen.kanten}`),
   });
 
   files.push({ pfad: "Gehirn.canvas", inhalt: canvas(g) });

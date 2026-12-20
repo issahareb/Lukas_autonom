@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libAiPhoneEnquiryMessages as localizedCopy } from "../../locales/de";
 import { z } from "zod";
 import { PhoneTranscript, type PhoneFragment } from "./phone-memory";
 
@@ -14,7 +15,7 @@ export const enquirySummarySchema = z.object({
   ergebnis: field.default(""), naechsteSchritte: field.default(""),
 }).superRefine((summary, context) => {
   if (summary.weitergabe !== "abgelehnt" && !summary.zusammenfassung.trim()) {
-    context.addIssue({ code: "custom", path: ["zusammenfassung"], message: "Gesprächsnotiz fehlt" });
+    context.addIssue({ code: "custom", path: ["zusammenfassung"], message: localizedCopy.enquirySummarySchemaMissingConversationNote });
   }
 });
 export type EnquirySummary = z.infer<typeof enquirySummarySchema>;
@@ -57,13 +58,13 @@ export class PhoneEnquiry {
           await this.sink.save(summary, revision, complete);
           this.lastSaved = revision;
           if (!this.closed && summary.weitergabe !== "abgelehnt") {
-            try { this.acknowledge("Technische Bestätigung: Die bisherige interne Gesprächsnotiz ist im privaten Dashboard gespeichert. Das bestätigt weder eine E-Mail-Weiterleitung noch einen Rückruf oder Termin. Spätere Ergänzungen werden weiter erfasst."); } catch { /* Stored even if the caller disconnected. */ }
+            try { this.acknowledge(localizedCopy.finallyFlushTechnicalConfirmationPreviousInternalCall); } catch { /* Stored even if the caller disconnected. */ }
           }
           return;
         } catch { /* One bounded retry; no raw speech or credentials in errors. */ }
       }
       await this.sink.failed(complete).catch(() => {});
-      if (!this.closed) this.acknowledge("Technischer Hinweis: Die Anfrage konnte noch nicht zuverlässig gespeichert werden. Behaupte keinen Erfolg; biete an, die Anfrage später noch einmal aufzunehmen, oder nenne die Kontaktadresse aus dem Firmenwissen, falls dort eine steht.");
+      if (!this.closed) this.acknowledge(localizedCopy.finallyFlushTechnicalNoteRequestHasNot);
     }).finally(() => { this.queued = false; });
     return this.queue;
   }

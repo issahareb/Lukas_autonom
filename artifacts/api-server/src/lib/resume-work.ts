@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libResumeWorkMessages as localizedCopy } from "../locales/de";
 /*
  * An agent who writes "I haven't found the cause yet, the next thing I should check X" and then
  * finishes the move is not autonomous: the operator has to type "go ahead". If a final answer sounds
@@ -23,10 +24,10 @@ function worksUnfinished(text: string | null | undefined): boolean {
 }
 
 const NEXT_HINT =
-  "Du hast den Auftrag noch nicht erledigt, aber selbst nächste Schritte genannt oder angekündigt. " +
-  "Führe sie JETZT mit deinen Werkzeugen aus, statt den Zug zu beenden, etwas als Ziel abzulegen oder um Erlaubnis zu fragen. " +
-  "Beende erst, wenn (a) der Auftrag erledigt ist, (b) eine Freigabe oder Entscheidung deines Betreibers wirklich nötig ist (dann frage_betreiber), " +
-  "oder (c) mehrere echte Ansätze gescheitert sind — dann berichte konkret, was du geprüft und gefunden hast und was genau fehlt.";
+  localizedCopy.haveNotYetCompletedTask +
+  localizedCopy.runNowToolsInsteadFinishing +
+  localizedCopy.finishOnlyWhenOrderCompleted +
+  localizedCopy.cSeveralRealApproachesHave;
 
 // Preserve the existing module API for consumers.
 export { MAX_NEXT_HINTS as MAX_WEITER_HINWEISE };

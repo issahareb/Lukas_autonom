@@ -55,7 +55,7 @@ export const firmenwissenTable = pgTable(
     /** "company" | "offer" | "references" | "telephone" | "other" */
     bereich: text("bereich").notNull().default("sonstiges"),
     oeffentlich: boolean("oeffentlich").notNull().default(true),
-    /** "text" | "datei" | "url" | "chat" | "import" */
+    /** "text" | "file" | "url" | "chat" | "import" */
     quelle: text("quelle").notNull().default("text"),
     quelleDetail: text("quelle_detail"),
     reihenfolge: integer("reihenfolge").notNull().default(0),

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libBrainPdfMessages as localizedCopy } from "../locales/de";
 import type { Gehirn as Brain, Kante as Edge, Knoten as Nodes } from "./brain";
 
 type ExportNodes = { knoten: Nodes; tiefe: number };
@@ -141,7 +142,7 @@ function pdfOffPages(pages: string[][]): Buffer {
 function collect(g: Brain, startId: string): ExportNodes[] {
   const index = new Map(g.knoten.map((k) => [k.id, k]));
   const root = index.get(startId);
-  if (!root) throw new Error("Eintrag nicht gefunden.");
+  if (!root) throw new Error(localizedCopy.collectEntryNotFound);
 
   // A theme export is deliberately NOT a graph crawl, but a common word like "workflow", "video" or
   // "project" connects almost all of the memory after a few jumps. For "everything on this subject"
@@ -188,7 +189,7 @@ function edgesInExcerpt(g: Brain, ids: Set<string>): Edge[] {
 
 function nodesBlock(g: Brain, k: Nodes, depth: number): string[] {
   const out = [
-    `${depth === 0 ? "HAUPTEINTRAG" : `VERBUNDENER EINTRAG · EBENE ${depth}`}`,
+    `${depth === 0 ? "HAUPTEINTRAG" : localizedCopy.outNodesBlockRelatedEntryLevel(`${depth}`)}`,
     k.titel,
     `Typ: ${k.art}`,
   ];
@@ -224,13 +225,13 @@ function topicsPdf(g: Brain, startId: string): {
     root.titel,
     `Stand: ${g.stand}`,
     `Enthalten: ${excerpt.length} Eintraege · ${edges.length} Verbindungen`,
-    `Umfang: gewähltes Thema + alle direkt daran gespeicherten Einträge; deren eigene Verbindungen werden als Kontext aufgeführt`,
+    localizedCopy.linesTopicsPdfScopeSelectedTopicAllEntries,
     "",
     ...nodesBlock(g, root, 0),
-    "VERBINDUNGEN IM AUSZUG",
+    localizedCopy.linesTopicsPdfExtractRelations,
   ];
 
-  if (!edges.length) lines.push("Keine gespeicherten Verbindungen.");
+  if (!edges.length) lines.push(localizedCopy.topicsPdfNoStoredConnections);
   for (const e of edges) {
     const sourceValue = index.get(e.von)?.titel ?? e.von;
     const after = index.get(e.nach)?.titel ?? e.nach;

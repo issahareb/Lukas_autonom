@@ -31,7 +31,7 @@ if (!adminUrl) throw new Error("ADMIN_DATABASE_URL for disposable PostgreSQL req
 const RAUSCHEN = Number(process.env.LANGZEIT_RAUSCHEN ?? 2900);
 assert.ok(Number.isSafeInteger(RAUSCHEN) && RAUSCHEN >= 0, "Invalid noise count");
 
-/* Deterministic randomness ++ Strategie Edelstein Modell Fähigkeiten — */
+/* Deterministic randomness ++ gemstone model skills — */
 let saat = 20261217;
 const zufall = () => { saat = (saat * 1103515245 + 12345) % 2147483648; return saat / 2147483648; };
 const wahl = (a) => a[Math.floor(zufall() * a.length)];
@@ -132,7 +132,7 @@ const F = [
   "Was hat die Metzgerei Hofbauer für ihr Logo bezahlt?",
 ];
 
-/* Noise: one year of everyday life Edelstein • — */
+/* Noise: one year of everyday life */
 const FIRMEN = Array.from({ length: 60 }, (_, i) => wahl(["Malerbetrieb", "Elektro", "Café", "Friseursalon", "Kanzlei", "Physiopraxis", "Tischlerei", "Bioladen", "Fahrschule", "Hofladen", "Sanitär", "Optik", "Tanzschule", "Pension", "Kfz-Service"]) + " " +
   wahl(["Becker", "Wagner", "Schulz", "Hoffmann", "Koch", "Richter", "Klein", "Wolf", "Neumann", "Schwarz", "Zimmermann", "Braun", "Krüger", "Hartmann", "Lange", "Werner", "Krause2", "Meier", "Lehmann", "Schmitt"]) + (i % 3 ? "" : " & Söhne"));
 const VORLAGEN = [

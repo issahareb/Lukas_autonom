@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libVaultMessages as localizedCopy } from "../locales/de";
 /*
  * Lock and unlock — for secrets that are dormant. WHY OCCASIC. A password that is in plain text in
  * Postgres is also in the next backup, in the trigger for a troubleshooting and in every tool that
@@ -37,12 +38,12 @@ function keyForAgent(): Buffer {
   const raw = process.env.LUKAS_TRESOR_SCHLUESSEL?.trim();
   if (!raw) {
     throw new Error(
-      "LUKAS_TRESOR_SCHLUESSEL ist nicht gesetzt — ohne Schlüssel wird nichts gespeichert. " +
-        "Setz eine lange, zufällige Passphrase in der Umgebung des Servers.",
+      localizedCopy.keyForAgentLukasTresorSchluesselNotSet +
+        localizedCopy.keyForAgentSetLongRandomPassphraseServer,
     );
   }
   if (raw.length < 16) {
-    throw new Error("LUKAS_TRESOR_SCHLUESSEL ist zu kurz — mindestens 16 Zeichen.");
+    throw new Error(localizedCopy.keyForAgentLukasTresorSchluesselTooShort);
   }
   if (cached && offValue === raw) return cached;
 
@@ -86,7 +87,7 @@ function encrypt(plainText: string): string {
  */
 function decrypt(saved: string): string {
   const parts = saved.split(":");
-  if (parts.length !== 3) throw new Error("Gespeicherter Wert hat nicht die erwartete Form.");
+  if (parts.length !== 3) throw new Error(localizedCopy.decryptStoredValueDoesNotHave);
   const [ivB64, tagB64, dataB64] = parts;
 
   const d = createDecipheriv(ALGO, keyForAgent(), Buffer.from(ivB64, "base64url"));

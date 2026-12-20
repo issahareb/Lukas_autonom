@@ -456,7 +456,7 @@ function SmsArea({ nummern: numbersValue }: { nummern: Number[] }) {
       setLines(dataValue.nachrichten ?? []);
       setReady(Boolean(dataValue.bereit));
     } catch {
-      /* Die Liste ist Beiwerk; ein Fehler hier darf das Feld nicht blockieren. */
+      /* The optional list must not block editing. */
     }
   }, []);
 

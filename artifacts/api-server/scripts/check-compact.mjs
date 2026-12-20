@@ -79,7 +79,7 @@ const lang = (n, characters = 15000) =>
   check("The question remains", newValue[1].content === "Recherchier das mal.");
 }
 
-// Short is short Strategie Modell Edelstein Fähigkeiten konzept ++ — – ÷ philosophie • Protein
+// Short is short strategy model gemstone skills concept ++ — – ÷ philosophy • Protein
 {
   const convo = [
     tool("a", "Der Befehl lief durch. Exit 0."),
@@ -102,7 +102,7 @@ const lang = (n, characters = 15000) =>
   check("with the number of characters removed", /\d[\d.]* Zeichen/.test(text));
   check("How to get the rest back", /offset/.test(text));
   check(
-    "der Grund steht dabei, nicht nur die Tatsache",
+    "The reason is there, not just the fact",
     /erneut bezahlt|bezahlt würden/.test(text),
   );
 }
@@ -135,7 +135,7 @@ const lang = (n, characters = 15000) =>
   const once = eng.verdichteWerkzeugErgebnisse(convo);
   check("for narrow threshold is shortened at all", once[0].content !== convo[0].content);
   check(
-    "und das Ergebnis liegt WIEDER über der Schwelle — sonst prüft dieser Test nichts",
+    "and the result is AGAIN above the threshold - otherwise this test does not test anything",
     once[0].content.length > 800,
   );
 
@@ -150,7 +150,7 @@ const lang = (n, characters = 15000) =>
   delete process.env.LUKAS_VERDICHTEN_FUSS;
 }
 
-// Edelstein — ÷ • konzept Strategie ++
+// Checks
 /*
  * Only the version for THIS call will be shortened, the conversation will be stored elsewhere, and
  * that is where the full text belongs.
@@ -175,7 +175,7 @@ const lang = (n, characters = 15000) =>
     { role: "assistant", content: "z".repeat(50_000) },
   ];
   check(
-    "ein langer System-Prompt wird NICHT gekürzt — der ist der gecachte Teil",
+    "a long system prompt is NOT shortened — this is the cached part",
     compactToolResults(convo) === convo,
   );
 }

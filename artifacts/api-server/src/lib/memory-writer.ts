@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libMemoryWriterMessages as localizedCopy } from "../locales/de";
 import { projektSchluessel as projectKey } from "./project-aliases";
 /*
  * Memory writer — the only place to write into long-term memory. Principle against false memories:
@@ -206,16 +207,16 @@ export function formatClaim(c: Claim): string {
       : c.status === "verified"
       ? "verifiziert"
       : c.status === "corroborated"
-        ? "mehrfach erfasst, Unabhängigkeit der Quellen ungeprüft"
+        ? localizedCopy.statusTextFormatMultipleCapturesSourceIndependenceUnchecked
         : c.status === "contradicted"
           ? "WIDERSPRÜCHLICH"
           : c.evidenceLevel <= 1
-            ? "eigene Einschätzung, unbelegt"
+            ? localizedCopy.statusTextFormatOwnAssessmentUnsupported
             : "behauptet, unbelegt";
   return `${c.subject} → ${c.predicate}: "${c.value}" (${statusText}, Vertrauen ${(c.confidence * 100).toFixed(0)}%, ${date}, Quelle: ${c.sourceType})`;
 }
 
-// Known agents Strategie Strategie Modell Modell Edelstein Edelstein — —
+// Known agents
 
 export async function updateKnownAgent(input: {
   handle: string;

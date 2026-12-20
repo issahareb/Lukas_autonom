@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libWebSearchMessages as localizedCopy } from "../locales/de";
 import { browserServiceCall, browserServiceConfigured } from "./browser-service";
 
 type SearchResult = { title: string; url: string; snippet?: string };
@@ -43,7 +44,7 @@ const PATHS: Array<{ hole: (q: string, signal: AbortSignal) => Promise<Response>
 ];
 
 export async function webSearch(query: string): Promise<string> {
-  if (!query.trim()) return "Suchanfrage fehlt.";
+  if (!query.trim()) return localizedCopy.webSearchSearchRequestMissing;
   const q = query.slice(0,1000);
   /*
    * Each individual can wait at the most 10 seconds, all together at the most ALL_MS; otherwise
@@ -66,7 +67,7 @@ export async function webSearch(query: string): Promise<string> {
         break;
       }
       if (status === 401 || status === 403 || status === 429) {
-        throw Object.assign(new Error("HTTP " + status + " bei der Websuche"), {
+        throw Object.assign(new Error("HTTP " + status + localizedCopy.webSearchWhenSearchingWeb), {
           status, retryAfter: status === 429 ? response.headers.get("retry-after") : undefined,
         });
       }
@@ -85,10 +86,10 @@ export async function webSearch(query: string): Promise<string> {
         independentOnly ? "search-independent" : "search", {query:q},
       );
       if (result.ok && result.results?.length) return "[Browser-Websuche]\n" + format(result.results);
-      return "Websuche derzeit nicht erfolgreich: " + (result.fehler || "Keine verifizierbaren Treffer vom Suchanbieter.") + " Bekannte Quellseiten können direkt mit browse_page geprüft werden.";
-    } catch { return "Websuche und Railway-Browser derzeit nicht erreichbar. Keine Suchergebnisse verifiziert. Bei bekannter Quelle fetch_url verwenden; nicht behaupten, es gebe keine Treffer."; }
+      return localizedCopy.webSearchWebSearchCurrentlyNotSuccessful + (result.fehler || localizedCopy.webSearchNoVerifiableHitsSearchProvider) + localizedCopy.webSearchKnownSourcePagesCanChecked;
+    } catch { return localizedCopy.webSearchWebSearchRailwayBrowserCurrently; }
   }
-  return "Websuche fehlgeschlagen; keine Suchergebnisse verifiziert. Der unabhängige Browser ist noch nicht konfiguriert.";
+  return localizedCopy.webSearchWebSearchFailedNoSearch;
 }
 
 // Preserve the existing module API for consumers.

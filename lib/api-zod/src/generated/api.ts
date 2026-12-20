@@ -138,7 +138,7 @@ export const GetLukasModelleResponse = zod.unknown()
  */
 export const UpdateLukasModellwahlBody = zod.looseObject({
 
-}).describe('wahl: { haupt?, fast?, general?, reasoning?, code?, vision?, long_context?, voice? } mit Werten wie "anthropic:claude-opus-5"')
+}).describe('wahl: { haupt?, fast?, general?, reasoning?, code?, vision?, long_context?, voice? } with values such as "anthropic:claude-opus-5"')
 
 export const UpdateLukasModellwahlResponse = zod.unknown()
 

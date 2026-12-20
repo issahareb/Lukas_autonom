@@ -37,13 +37,13 @@ const comment = (file) =>
       ? [`/* ${COPYRIGHT} */`, `/* ${ID} */`]
       : [`// ${COPYRIGHT}`, `// ${ID}`];
 
-export function dateien() {
+export function sourceFiles() {
   return execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
     .split("\0")
     .filter((d) => d && ENDINGS.test(d) && !EXCLUDED.some((m) => m.test(d)));
 }
 
-export function mitKopf(text, file) {
+export function withHeader(text, file) {
   if (text.slice(0, 600).includes("SPDX-License-Identifier:")) return text;
   const lines = text.split("\n");
   // Shebang and Python encoding lines must stay first.
@@ -54,19 +54,21 @@ export function mitKopf(text, file) {
   return lines.join("\n");
 }
 
+export { sourceFiles as dateien, withHeader as mitKopf };
+
 const fix = process.argv.includes("--fix");
 const missing = [];
-for (const file of dateien()) {
+for (const file of sourceFiles()) {
   const text = readFileSync(file, "utf8");
   if (text.slice(0, 600).includes("SPDX-License-Identifier:")) continue;
-  if (fix) writeFileSync(file, mitKopf(text, file));
+  if (fix) writeFileSync(file, withHeader(text, file));
   else missing.push(file);
 }
 
 if (missing.length) {
-  console.error(`FEHLER — ${missing.length} Quelldatei(en) ohne SPDX-Kopf:`);
+  console.error(`ERROR: ${missing.length} source files lack an SPDX header.`);
   for (const d of missing.slice(0, 30)) console.error("  " + d);
-  console.error("Beheben mit: node scripts/check-spdx.mjs --fix");
+  console.error("Verify authorship and license terms before using --fix.");
   process.exit(1);
 }
-console.log(fix ? "OK — SPDX-Köpfe ergänzt." : "OK — jede handgeschriebene Quelldatei trägt ihren SPDX-Kopf.");
+console.log(fix ? "Added missing SPDX headers." : "All checked source files have an SPDX header.");

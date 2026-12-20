@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libSelfImageMessages as localizedCopy } from "../locales/de";
 /*
  * Self-image: what Lukas technically knows about himself. If someone asks "On which model are you
  * running?", he should know instead of guessing: which model writes this answer, which applies to
@@ -10,17 +11,17 @@ import { profilAngabe as profileField, stimmAngabe as voiceField, type ModelProf
 import { verbundeneAnbieter as connectedProvider } from "./model-catalog";
 
 const TASKS: Array<[ModelProfile, string]> = [
-  ["fast", "Schnelle Antworten"], ["general", "Allgemein"], ["reasoning", "Denken & Planen"],
+  ["fast", localizedCopy.tasksQuickAnswers], ["general", "Allgemein"], ["reasoning", "Denken & Planen"],
   ["code", "Code"], ["vision", "Bilder & PDFs"], ["long_context", "Lange Texte"],
 ];
 
 const SOURCE: Record<ModelSource, string> = {
-  variable: "per Variable beim Hoster festgelegt",
-  dashboard: "im Dashboard gewählt",
-  dashboard_haupt: "Hauptmodell aus dem Dashboard",
+  variable: localizedCopy.variableSourceSetVariableHoster,
+  dashboard: localizedCopy.dashboardSourceSelectedDashboard,
+  dashboard_haupt: localizedCopy.sourceMainModelDashboard,
   variable_core: "per LUKAS_CORE_MODEL",
-  automatisch: "automatisch: neuestes passendes Modell des Anbieters",
-  standard: "Standard im Code (Modellliste noch nicht geladen)",
+  automatisch: localizedCopy.automatischSourceAutomaticLatestSuitableModelProvider,
+  standard: localizedCopy.standardSourceStandardCodeModelListNot,
 };
 
 const START = Date.now();
@@ -32,21 +33,21 @@ function runtime(): string {
 
 /** Compact prompt building block; `current` is the route of the ongoing response. */
 function selfImage(current?: Pick<ModelRoute, "provider" | "model" | "profile">): string {
-  const lines: string[] = ["SELBSTBILD (live, technische Fakten über dich — nutze sie, wenn jemand danach fragt):"];
+  const lines: string[] = [localizedCopy.linesSelfImageSelfLiveTechnicalFactsAbout];
   if (current) {
     const name = TASKS.find(([p]) => p === current.profile)?.[1] ?? current.profile;
-    lines.push(`- Diese Antwort schreibst du mit ${current.provider}:${current.model} (Aufgabe: ${name}). Der Router wählt je Nachricht neu; Werkzeugrunden können ein anderes Profil nutzen.`);
+    lines.push(localizedCopy.selfImageWriteAnswerTaskRouterDials(`${current.provider}`, `${current.model}`, `${name}`));
   }
-  lines.push("- Modelle je Aufgabe: " + TASKS.map(([p, name]) => {
+  lines.push(localizedCopy.selfImageModelsPerTask + TASKS.map(([p, name]) => {
     const a = profileField(p);
     return `${name}: ${a.spec} (${SOURCE[a.quelle]})`;
   }).join("; ") + `; Stimme/Politur: ${voiceField().spec}.`);
   const providerValue = connectedProvider();
-  lines.push(`- Verbundene Anbieter: ${providerValue.length ? providerValue.join(", ") : "keiner"}. Fällt ein Modell aus, springt ein Ersatzmodell ein.`);
-  lines.push("- Ändern lässt sich die Wahl im Dashboard unter Einstellungen → Modelle; API-Schlüssel liegen beim Hoster.");
+  lines.push(localizedCopy.selfImageConnectedVendorsIfOneModel(`${providerValue.length ? providerValue.join(", ") : "keiner"}`));
+  lines.push(localizedCopy.selfImageChangeChoiceDashboardUnderSettings);
   const commit = (process.env.RAILWAY_GIT_COMMIT_SHA ?? process.env.SOURCE_COMMIT ?? process.env.GIT_COMMIT ?? "").slice(0, 7);
   const host = process.env.RAILWAY_SERVICE_NAME ? `Railway (Dienst ${process.env.RAILWAY_SERVICE_NAME})` : process.env.RAILWAY_ENVIRONMENT ? "Railway" : "eigener Server";
-  lines.push(`- Version: ${commit ? `Commit ${commit}` : "unbekannt"}; Host: ${host}; läuft seit ${runtime()}; Node ${process.versions.node}.`);
+  lines.push(localizedCopy.selfImageVersionHostRunsSinceNode(`${commit ? `Commit ${commit}` : "unbekannt"}`, `${host}`, `${runtime()}`, `${process.versions.node}`));
   return lines.join("\n");
 }
 

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libSkillLearningMessages as localizedCopy } from "../locales/de";
 /*
  * Learning new skills — from his own work and from other instruction. BEFORE. Lukas could create a
  * draft with skill_design if he thought something worthwhile. That almost never happened, and the
@@ -30,7 +31,7 @@ async function createDraftAn(input: {
   const name = skillName(input.name);
   const guide = withoutSecrets(input.anleitung).slice(0, 6000);
   const description = withoutSecrets(input.beschreibung).replace(/\s+/g, " ").trim().slice(0, 200);
-  if (!description) throw new RangeError("Beschreibung fehlt.");
+  if (!description) throw new RangeError(localizedCopy.createDraftAnDescriptionMissing);
   const warnings = checkGuide(`${description}\n${guide}`);
   const { rows } = await pool.query<{ v: number }>("SELECT COALESCE(MAX(version),0)::int AS v FROM lukas_skills WHERE name=$1", [name]);
   const version = rows[0].v + 1;
@@ -44,19 +45,19 @@ async function skillImport(input: { text?: unknown; url?: unknown }): Promise<st
   let raw = typeof input.text === "string" ? input.text : "";
   let url = "";
   if (!raw.trim()) {
-    if (typeof input.url !== "string" || !input.url.trim()) throw new RangeError("text oder url erforderlich.");
+    if (typeof input.url !== "string" || !input.url.trim()) throw new RangeError(localizedCopy.skillImportTextUrlRequired);
     url = rawUrl(input.url.trim());
     const { sicherFetch: safeFetch } = await import("./network-guard");
     const res = await safeFetch(url, { signal: AbortSignal.timeout(15000), headers: { Accept: "text/markdown,text/plain,*/*" } });
-    if (!res.ok) throw new RangeError(`HTTP ${res.status} beim Abruf.`);
+    if (!res.ok) throw new RangeError(localizedCopy.skillImportHttpWhenRetrieved(`${res.status}`));
     raw = (await res.text()).slice(0, 40000);
-    if (/^\s*<(!doctype|html)/i.test(raw)) throw new RangeError("Die Adresse liefert eine Webseite, keine SKILL.md. Nimm den Rohlink der Datei.");
+    if (/^\s*<(!doctype|html)/i.test(raw)) throw new RangeError(localizedCopy.skillImportAddressProvidesWebPageNot);
   }
   const md = parseSkillMd(raw);
   const s = await createDraftAn({ ...md, herkunft: "import", quelle: url ? { url } : { text: true } });
-  return `Skill "${s.name}" v${s.version} als Entwurf #${s.id} importiert.` +
-    (s.warnungen.length ? ` Warnungen für {{BETREIBER}}: ${s.warnungen.join("; ")}.` : "") +
-    " Aktiv wird er erst nach {{BETREIBERS}} Freigabe (Probe oder direkt).";
+  return localizedCopy.skillImportSkillVImportedDraft(`${s.name}`, `${s.version}`, `${s.id}`) +
+    (s.warnungen.length ? localizedCopy.skillImportWarningsBetreiber(`${s.warnungen.join("; ")}`) : "") +
+    localizedCopy.skillImportBecomesActiveOnlyAfterBetreibers;
 }
 
 /** Chat runs of the last days: answers with tool steps + the request before. */
@@ -93,16 +94,9 @@ async function loadRuns(days = 30, limitValue = 1500): Promise<Run[]> {
 
 function distilledPrompt(g: Group): string {
   const examples = g.laeufe.slice(0, 5).map((l, i) =>
-    `Lauf ${i + 1}\nAufgabe: ${withoutSecrets(l.aufgabe).slice(0, 400)}\nSchritte: ` +
+    localizedCopy.joinExamplesRunTaskSteps(`${i + 1}`, `${withoutSecrets(l.aufgabe).slice(0, 400)}`) +
     l.schritte.slice(0, 25).map((s) => `${s.tool}${s.ok ? "" : " (fehlgeschlagen)"}`).join(" → ")).join("\n\n");
-  return `Du entwirfst aus wiederkehrenden Schritten eine Anleitung zur Prüfung. Ein gelungener Werkzeugaufruf belegt keinen Aufgabenerfolg.
-Benutzte Werkzeuge: ${g.signatur.replace(/\+/g, ", ")}
-
-${examples}
-
-Antworte NUR mit JSON:
-{"name":"kurz-mit-bindestrich","beschreibung":"ein Satz: wann man diesen Skill braucht","wann":"Auslöser","eingaben":["…"],"voraussetzungen":["…"],"ablauf":["Schritt mit Werkzeugname"],"ergebnis":"woran man erkennt, dass es fertig ist","fehlerfaelle":["Fehler → was tun"]}
-Regeln: nur die genannten Werkzeuge; keine Zugangsdaten, Adressen oder Namen aus den Beispielen; keine zusätzlichen Rechte; verallgemeinern statt einen Lauf nacherzählen. Wenn die Läufe nichts Gemeinsames haben, antworte {"name":""}.`;
+  return localizedCopy.distilledPromptLlDesignGuideTestRecurring(`${g.signatur.replace(/\+/g, ", ")}`, `${examples}`);
 }
 
 async function distill(g: Group): Promise<string | null> {

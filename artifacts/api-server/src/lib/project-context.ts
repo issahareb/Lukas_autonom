@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libProjectContextMessages as localizedCopy } from "../locales/de";
 import { allReferencesPresent } from "@workspace/lukas-core/agent/work-references";
 import { projekteImText as projectsInText, projektKontext as projectContext } from "./project-aliases";
 import { boundedMemory, memoryExcerpt, grundform as stem, queryWords, relevantEnough } from "./memory-relevance";
 
 type Hits = { kind: string; id: number; text: string; observedAt?: Date };
 const generic = new Set(["angabe", "angaben", "herr", "herrn", "frau", "wann", "womit", "worauf", "woran", "wieviel", "name", "namen"]);
-const partial = "[Teiltreffer im Wortlaut. Prüfe, ob die Quelle genau die gesuchte Angabe für diese Person oder Sache belegt. Fehlende Fakten offenlassen.]";
+const partial = localizedCopy.partialSubstantialHitsCheckThatSource;
 
 /** A related record may match the subject but answer a different question.
  * Never hide relevant context or claim an answer is unknown solely because
@@ -33,13 +34,13 @@ function needsCaution(question: string, hits: Hits[]) {
   });
 }
 type Area = "Zustand" | "Aufgaben und Blocker" | "Technik und Artefakte" | "Entscheidungen" | "Weitere Quellen";
-const ORDER: Area[] = ["Zustand", "Aufgaben und Blocker", "Technik und Artefakte", "Entscheidungen", "Weitere Quellen"];
+const ORDER: Area[] = ["Zustand", localizedCopy.orderTasksBlockers, localizedCopy.orderTechniqueArtifacts, "Entscheidungen", localizedCopy.orderOtherSources];
 function area(text: string): Area {
-  if (/\b(blocked.by|blockiert|blocker|has.task|aufgabe|offen|todo|freigabe|has.approval)\b/i.test(text)) return "Aufgaben und Blocker";
+  if (/\b(blocked.by|blockiert|blocker|has.task|aufgabe|offen|todo|freigabe|has.approval)\b/i.test(text)) return localizedCopy.orderTasksBlockers;
   if (/\b(has.decision|entscheidungen?|beschlossen|supersedes|ersetzt)\b/i.test(text)) return "Entscheidungen";
-  if (/\b(repository|repo|domain|hosting|deployed.on|uses.technology|has.artifact|artefakt|datei|technologie|technisch\w*|aufgebaut|architektur|nutzt|verwendet)\b/i.test(text)) return "Technik und Artefakte";
+  if (/\b(repository|repo|domain|hosting|deployed.on|uses.technology|has.artifact|artefakt|datei|technologie|technisch\w*|aufgebaut|architektur|nutzt|verwendet)\b/i.test(text)) return localizedCopy.orderTechniqueArtifacts;
   if (/\b(zustand|status|fortschritt|recent.change|geaendert|geändert|erledigt|abgeschlossen|deploy)\b/i.test(text)) return "Zustand";
-  return "Weitere Quellen";
+  return localizedCopy.orderOtherSources;
 }
 
 /** A bounded view of existing canonical-memory hits. No separate project store,
@@ -49,7 +50,7 @@ function projectMemory(query: string, hits: Hits[], maxChars = 6000): string {
   if (!packed || allReferencesPresent(query, packed)) return packed;
   // Only the visible excerpts can substantiate a comparison. Never introduce
   // request text or a new ID into this instruction.
-  const gap = "[Referenzen fehlen im sichtbaren Auszug. Vorgänge getrennt prüfen. Fehlende Zuordnungen offenlassen.]";
+  const gap = localizedCopy.gapProjectMemoryReferencesAreMissingVisibleExtract;
   const room = maxChars - gap.length - 1;
   if (room < 1) return "";
   return [gap, renderEvidence(query, hits, room)].filter(Boolean).join("\n");
@@ -75,8 +76,8 @@ function renderEvidence(query: string, hits: Hits[], maxChars: number) {
   const ids = new Set(projects.map(p => p.id));
   const matching = hits.filter(h => projectsInText(h.text).some(p => ids.has(p.id)));
   const priority = area(query);
-  const order = priority === "Weitere Quellen" ? ORDER : [priority, ...ORDER.filter(b => b !== priority)];
-  let pack = projectContext(query) + "\n[Projektkontext: gespeicherte Quellen, kein geprüfter Live-Status. Fehlende Angaben bleiben unbekannt.]";
+  const order = priority === localizedCopy.moreSources ? ORDER : [priority, ...ORDER.filter(b => b !== priority)];
+  let pack = projectContext(query) + localizedCopy.packRenderEvidenceProjectContextStoredSourcesNo;
   const used = new Set<Hits>();
   const packLimit = Math.min(3000, maxChars);
   for (const b of order) {
@@ -91,7 +92,7 @@ function renderEvidence(query: string, hits: Hits[], maxChars: number) {
       pack += line; heading = true; used.add(h);
     }
   }
-  if (!used.size) pack += "\nKeine passende gespeicherte Quelle im Abruf. Kein belegter Zustand oder Fortschritt.";
+  if (!used.size) pack += localizedCopy.renderEvidenceNoSuitableStoredSourceCall;
   const rest = boundedMemory(hits.filter(h => !used.has(h) && relevantEnough(query, h.text)), Math.max(0, maxChars - pack.length - 1), query);
   return [pack, rest].filter(Boolean).join("\n").slice(0, maxChars);
 }

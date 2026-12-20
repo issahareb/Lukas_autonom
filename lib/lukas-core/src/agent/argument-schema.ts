@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { agentArgumentSchemaMessages as localizedCopy } from "../locales/de.ts";
 /*
  * Check tool arguments against the offered scheme before a tool runs. What the prompt requires
  * ("only the required fields", "identities in identifiers", "only allowed status values"), is
@@ -69,15 +70,15 @@ function checkValue(path: string, name: string, raw: unknown, schema: Schema, de
   const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type];
   const value = convert(raw, types);
   if (types.length && !types.some((t) => typeMatches(value, t))) {
-    e.fehler.push(`${path}: erwartet ${types.join(" oder ")}`);
+    e.fehler.push(`${path}: erwartet ${types.join(localizedCopy.checkValue)}`);
     return value;
   }
   if (Array.isArray(schema.enum) && schema.enum.length && !schema.enum.some((x) => x === value)) {
-    e.fehler.push(`${path}: nur erlaubte Werte (${schema.enum.map((x) => JSON.stringify(x)).join(", ")})`);
+    e.fehler.push(localizedCopy.checkValueOnlyAllowedValues(`${path}`, `${schema.enum.map((x) => JSON.stringify(x)).join(", ")}`));
     return value;
   }
   if (IDENTIFIER.test(name) && typeof value === "string" && /\s/.test(value.trim())) {
-    e.fehler.push(`${path}: erwartet eine Kennung, keinen Namen – Kennung erst mit einem Werkzeug nachschlagen`);
+    e.fehler.push(localizedCopy.checkValueExpectsIdentifierNotNameLook(`${path}`));
     return value;
   }
   if (depth < 2 && isObject(value) && schema.properties) return checkObject(path, value, schema, depth + 1, e);
@@ -101,7 +102,7 @@ function checkObject(path: string, value: Record<string, unknown>, schema: Schem
     off[k] = checkValue(under, k, v, props[k], depth, e);
   }
   for (const k of schema.required ?? []) {
-    if (!(k in value) || value[k] === undefined) e.fehler.push(`${path ? `${path}.` : ""}${k}: Pflichtfeld fehlt`);
+    if (!(k in value) || value[k] === undefined) e.fehler.push(localizedCopy.checkObjectMandatoryFieldMissing(`${path ? `${path}.` : ""}`, `${k}`));
   }
   return off;
 }
@@ -121,8 +122,8 @@ function validateArguments(input: Record<string, unknown>, schema: unknown): Sch
 
 /** Note text for the model (field names, no values). */
 function schemaHint(e: SchemaResult): string | null {
-  if (e.fehler.length) return `Fehler: Argumente passen nicht zum Werkzeug – ${e.fehler.slice(0, 6).join("; ")}. Nicht ausgeführt.`;
-  if (e.entfernt.length) return `Hinweis: nicht verlangte Felder wurden nicht übergeben (${e.entfernt.slice(0, 8).join(", ")}). Setze nur Felder, die der Auftrag verlangt und das Werkzeug kennt.`;
+  if (e.fehler.length) return localizedCopy.schemaHintErrorArgumentsNotFitTool(`${e.fehler.slice(0, 6).join("; ")}`);
+  if (e.entfernt.length) return localizedCopy.schemaHintNoteUnrequestedFieldsHaveNot(`${e.entfernt.slice(0, 8).join(", ")}`);
   return null;
 }
 

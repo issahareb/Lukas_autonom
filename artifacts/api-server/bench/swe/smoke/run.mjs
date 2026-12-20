@@ -1,14 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Eigene SWE-Aufgaben ausfuehren.
- *
- *   node bench/swe/smoke/run.mjs --pruefen         Tests validieren (Original scheitert, Referenz besteht)
- *   node bench/swe/smoke/run.mjs [--nur id,id]     Lukas loest die Aufgaben (braucht ein Modell)
- *
- * Je Aufgabe: Container ohne Netz, Repository mit Git-Basis, Lukas-Coder
- * (bench/swe/dist/lukas-coder.mjs), danach versteckte Tests hinein und
- * bewerten. Ergebnis: bench/swe/smoke/result.md + result.json.
+ * Performing own SWE tasks. node bench/swe/smoke/run.mjs --check validate tests (original fails,
+ * reference passes) node bench/swe/smoke/run.mjs [-- only id,id] Lukas loest the tasks (needs a
+ * model) Per task: container without network, repository with Git base, Lukas coder
+ * (bench/swe/dist/lukas-coder.mjs), then put hidden tests in and evaluate.
+ * bench/swe/smoke/result.md + result.json.
  */
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";

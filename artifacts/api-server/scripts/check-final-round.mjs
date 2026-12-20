@@ -25,12 +25,12 @@ try {
   const newValue = historyWithoutToolBlocks(history);
   assert.equal(newValue.length, 4);
   assert.equal(newValue[0].content, 'S');
-  assert.ok(!newValue.some((m) => m.tool_calls || m.role === 'tool'), 'keine Werkzeugbloecke mehr');
+  assert.ok(!newValue.some((m) => m.tool_calls || m.role === 'tool'), "No more toolbloecks");
   assert.match(newValue[2].content, /Ich schaue nach\.\n\(Rückblick: ich habe hier mcp_call benutzt\.\)/);
   assert.equal(newValue[3].role, 'user');
   assert.match(newValue[3].content, /^\(Rückblick: Ergebnis von mcp_call:\)/);
-  assert.ok(newValue[3].content.length < 2200, 'Ergebnis gekuerzt');
-  assert.ok(!JSON.stringify(newValue).includes('{"x":1}'), 'keine Aufruf-Argumente im Verlauf');
+  assert.ok(newValue[3].content.length < 2200, "Result cut short");
+  assert.ok(!JSON.stringify(newValue).includes('{"x":1}'), "No call arguments in the course");
 
   // Fake call at the end (not closed) is cut off
   assert.equal(withoutPseudoCalls('Fast fertig.\n[tool call tooluse_x: mcp_call({"args": {"command": "cat >'), 'Fast fertig.');

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesMcpMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
 import { z } from "zod";
 import { db } from "@workspace/db";
@@ -53,12 +54,12 @@ const CreateBody = z.object({
 router.post("/lukas/mcp", async (req, res) => {
   const parsed = CreateBody.safeParse(req.body ?? {});
   if (!parsed.success) {
-    return void res.status(400).json({ error: "Name und gültige URL sind nötig." });
+    return void res.status(400).json({ error: localizedCopy.nameValidUrlAreRequired });
   }
   const url = new URL(parsed.data.url);
   if (url.protocol !== "https:" && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
     // The connection runs OAuth tokens. Without TLS, they are open.
-    return void res.status(400).json({ error: "Nur https ist erlaubt (außer localhost)." });
+    return void res.status(400).json({ error: localizedCopy.onlyHttpsAllowedExceptLocal });
   }
 
   try {
@@ -88,7 +89,7 @@ router.post("/lukas/mcp", async (req, res) => {
  */
 router.post("/lukas/mcp/:id/connect", async (req, res) => {
   const id = Number.parseInt(String(req.params.id), 10);
-  if (!Number.isInteger(id)) return void res.status(400).json({ error: "Ungültige ID" });
+  if (!Number.isInteger(id)) return void res.status(400).json({ error: localizedCopy.invalidId });
 
   try {
     const tools = await connectAndListTools(id);
@@ -125,13 +126,13 @@ router.get("/lukas/mcp/callback", async (req, res) => {
     `<!doctype html><meta charset="utf-8"><title>${title}</title>` +
     `<body style="font-family:system-ui;background:#0b0b0d;color:#e7e7ea;padding:2rem;line-height:1.6">` +
     `<h2>${title}</h2><p>${text}</p>` +
-    `<p><a style="color:#8ab4f8" href="/mcp">Zurück zum Dashboard</a></p></body>`;
+    localizedCopy.pagePStyleColorAbF;
 
   if (oauthError) {
-    return void res.status(400).send(page("Anmeldung abgebrochen", `Der Anbieter meldet: ${oauthError}`));
+    return void res.status(400).send(page("Anmeldung abgebrochen", localizedCopy.providerReports(`${oauthError}`)));
   }
   if (!code || !state) {
-    return void res.status(400).send(page("Unvollständige Rückleitung", "Es fehlen code oder state."));
+    return void res.status(400).send(page(localizedCopy.incompleteReturnLine, localizedCopy.lacksCodeState));
   }
 
   try {
@@ -140,7 +141,7 @@ router.get("/lukas/mcp/callback", async (req, res) => {
       // No suitable process: either haggled, already disengaged or too old.
       return void res
         .status(400)
-        .send(page("Ungültige Rückleitung", "Zu dieser Anmeldung gibt es keinen offenen Vorgang."));
+        .send(page(localizedCopy.invalidReturnLine, localizedCopy.thereNoOpenProcessApplication));
     }
 
     await connectAndListTools(row.id, code);
@@ -148,7 +149,7 @@ router.get("/lukas/mcp/callback", async (req, res) => {
     res.send(
       page(
         "Verbunden",
-        `„${row.name}“ ist jetzt mit Lukas verbunden. Seine Werkzeuge stehen ihm ab sofort zur Verfügung.`,
+        localizedCopy.nowConnectedLukasHisTools(`${row.name}`),
       ),
     );
   } catch (err) {
@@ -169,7 +170,7 @@ router.patch("/lukas/mcp/:id", async (req, res) => {
   const id = Number.parseInt(String(req.params.id), 10);
   const parsed = PatchBody.safeParse(req.body ?? {});
   if (!Number.isInteger(id) || !parsed.success) {
-    return void res.status(400).json({ error: "Ungültige Eingabe" });
+    return void res.status(400).json({ error: localizedCopy.invalidityEntry });
   }
   try {
     const [row] = await db
@@ -177,7 +178,7 @@ router.patch("/lukas/mcp/:id", async (req, res) => {
       .set({ ...parsed.data, updatedAt: new Date() })
       .where(eq(mcpServers.id, id))
       .returning();
-    if (!row) return void res.status(404).json({ error: "Nicht gefunden" });
+    if (!row) return void res.status(404).json({ error: localizedCopy.notFound });
     res.json(serialize(row));
   } catch (err) {
     logger.error({ err }, "MCP server change failed");
@@ -187,7 +188,7 @@ router.patch("/lukas/mcp/:id", async (req, res) => {
 
 router.delete("/lukas/mcp/:id", async (req, res) => {
   const id = Number.parseInt(String(req.params.id), 10);
-  if (!Number.isInteger(id)) return void res.status(400).json({ error: "Ungültige ID" });
+  if (!Number.isInteger(id)) return void res.status(400).json({ error: localizedCopy.invalidId });
   try {
     await db.delete(mcpServers).where(eq(mcpServers.id, id));
     res.status(204).end();

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libTaskRequirementsMessages as localizedCopy } from "../locales/de";
 /**
  * A text deliverable is not an instruction to operate the systems mentioned
  * inside it. Keep this gate conservative: ambiguous or combined action requests
@@ -25,7 +26,7 @@ function isAnswerDraft(task: string): boolean {
   return create && (vorlage || (onlyChat && limited) || synthetic);
 }
 
-const ANSWER_DRAFT_RULE = 'Dieser Auftrag verlangt eine Antwort oder Vorlage im Chat. Erwähnte Systeme und Funktionen sind Inhalt des Entwurfs, kein Auftrag zu ihrer Bedienung. Lege für eine hier erledigte Antwort kein Ziel an. Benötigst du eine zusätzliche Quelle oder Fähigkeit, lade sie gezielt über query_memory oder mcp_find_tool nach. Freigaben und alle übrigen Regeln gelten weiterhin.';
+const ANSWER_DRAFT_RULE = localizedCopy.jobRequiresResponseTemplateChat;
 
 /** A matching request offers a search tool. It never authorizes or invokes it. */
 export function requestsPublicSearch(task: string): boolean {

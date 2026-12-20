@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { readLocalizedSource } from "./localized-source.mjs";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
@@ -169,7 +170,7 @@ try {
   }
   // Exercise the actual tool dispatcher across an asynchronous policy boundary.
   {
-    const source = readFileSync("src/lib/lukas-tools.ts", "utf8");
+    const source = readLocalizedSource("src/lib/lukas-tools.ts");
     // Dispatcher plus execution (since the action book two functions in a row).
     const start = source.indexOf("export async function executeLukasTool("), end = source.indexOf("\n}\n", source.indexOf("async function runToolImplementation(", start));
     assert.ok(start >= 0 && end > start);

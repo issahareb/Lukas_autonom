@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libVideoFramesMessages as localizedCopy } from "../locales/de";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, writeFile, readFile, readdir, rm } from "node:fs/promises";
@@ -88,8 +89,8 @@ export async function extractVideoFrames(
     return {
       ok: false,
       reason:
-        "ffmpeg ist auf dem Server nicht auffindbar (weder über ffmpeg-static, " +
-        "noch über FFMPEG_BIN, noch im PATH). Ohne ffmpeg lässt sich kein Video " +
+        localizedCopy.reasonExtractVideoFfmpegNotFoundServerNeither +
+        localizedCopy.reasonExtractVideoStillAboutFfmpegBinStill +
         "in Einzelbilder zerlegen.",
     };
   }
@@ -128,7 +129,7 @@ export async function extractVideoFrames(
     if (frames.length === 0) {
       return {
         ok: false,
-        reason: `ffmpeg lief durch, hat aus "${filename}" aber kein einziges Bild erzeugt — die Datei enthält vermutlich keine auswertbare Videospur.`,
+        reason: localizedCopy.reasonExtractVideoFfmpegRanThroughButDid(`${filename}`),
       };
     }
     return { ok: true, frames, durationSeconds: duration };
@@ -141,7 +142,7 @@ export async function extractVideoFrames(
     return {
       ok: false,
       reason:
-        `ffmpeg (${binary}) ist beim Zerlegen von "${filename}" gescheitert: ` +
+        localizedCopy.reasonExtractVideoFfmpegFailedDisassembling(`${binary}`, `${filename}`) +
         (detail || (err as Error).message),
     };
   } finally {

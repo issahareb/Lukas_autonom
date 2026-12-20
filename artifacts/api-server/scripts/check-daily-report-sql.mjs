@@ -89,7 +89,7 @@ try {
   process.env.LUKAS_TAGESBERICHT_EMAIL = "betreiber@example.com";
   assert.equal(await m.tagesberichtFaellig(early, m.pool, mail), null);
   const two = await Promise.all([m.tagesberichtFaellig(late, m.pool, mail), m.tagesberichtFaellig(late, m.pool, mail)]);
-  assert.equal(two.filter(Boolean).length, 1, "genau eine Instanz erstellt den Bericht");
+  assert.equal(two.filter(Boolean).length, 1, "One instance creates the report");
   assert.equal(await m.tagesberichtFaellig(late, m.pool, mail), null, "zweiter Lauf am selben Tag");
   assert.equal(mails.length, 1);
   assert.deepEqual(mails[0].slice(0, 2), ["betreiber@example.com", "Lukas: Tagesbericht 16.12.2026"]);

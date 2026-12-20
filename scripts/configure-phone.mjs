@@ -2,26 +2,15 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Telefon einrichten, ohne die Twilio-Konsole zu oeffnen.
- *
- * Anlass: die Konsole ist auf dem Handy kaum bedienbar — Auswahlfelder und
- * halbe Tabellen fehlen schlicht. Alles, was dort geklickt wird, geht aber
- * genauso ueber die REST-API. Dieses Skript macht die vier Schritte, die
- * noetig sind, damit ein Anruf bei Lukas landet:
- *
- *   1. Trunk anlegen (oder den vorhandenen finden)
- *   2. Origination-URI auf OpenAI zeigen lassen
- *   3. Eine Nummer kaufen (optional) und an den Trunk haengen
- *   4. Sagen, was danach in die Railway-Variablen gehoert
- *
- * Aufruf:
- *   node scripts/configure-phone.mjs status
- *   node scripts/configure-phone.mjs nummern DE
- *   node scripts/configure-phone.mjs kaufen +4932112345678
- *   node scripts/configure-phone.mjs verbinden +4932112345678
- *
- * Gebraucht werden TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN und
- * OPENAI_PROJECT_ID in der Umgebung.
+ * Set up the phone without opening the Twilio console. Reason: the console is hard to use on the
+ * phone — selection fields and half tables are simply missing. Everything clicked on there, but
+ * also via the REST API. This script makes the four steps necessary for a call to land with Lukas:
+ * 1. create trunk (or find the one available) 2. show origination URI on OpenAI 3. buy a number
+ * (optional) and hang on the trunk 4. Say what afterwards belongs in the Railway variables call:
+ * node scripts/configure-phone.mjs Status node scripts/configure-phone.mjs n° DE node
+ * scripts/configure-phone.mjs buy +4932112345678 node scripts/configure-phone.mjs Connect
+ * +4932112345678 Used to be TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and OPENAI_PROJECT_ID in the
+ * surrounding area.
  */
 
 const SID = process.env.TWILIO_ACCOUNT_SID?.trim();

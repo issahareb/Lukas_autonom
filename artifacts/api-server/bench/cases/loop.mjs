@@ -38,7 +38,7 @@ export async function lauf() {
     return { warnungen: n, schleife: s };
   };
 
-  // Real work must NOT be slowed down • Edelstein •
+  // Real work must NOT be slowed down
   const echt = [
     ["40 paginierte Seiten", Array.from({ length: 40 }, (_, i) => ruf("browse_page", { url: `https://x.test/seite/${i}` }))],
     ["20 verschiedene Befehle", Array.from({ length: 20 }, (_, i) => ruf("execute_command", { command: `echo ${i}` }))],
@@ -53,7 +53,7 @@ export async function lauf() {
     faelle.push({ id: `schleife:fp:${was}`, beschreibung: `${was} löst KEINE Warnung aus`, ergebnis: ok ? PASS : FAIL, hinweis: ok ? "" : `${w} Warnung(en)` });
   }
 
-  // Real circle runs SHALL be reported Edelstein Strategie Strategie Edelstein
+  // Real circle runs SHALL be reported
   const kreis = [
     ["exakt gleicher Aufruf 3×", Array.from({ length: 3 }, () => ruf("query_memory", { q: "immer dasselbe" }))],
     ["identischer Aufruf 6×", Array.from({ length: 6 }, () => ruf("fetch_url", { url: "https://x.test" }))],

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libFactCheckMessages as localizedCopy } from "../locales/de";
 /*
  * FACT TEST — Paying customers only when they're standing somewhere, website chat and phone talk to
  * strangers without permission per message, and so far, it just had the "not to invent anything."
@@ -77,7 +78,7 @@ function ersatzSentence(sentence: string): string {
   if (/\b(the|and|you|price|costs?|days?|within)\b/i.test(sentence)) {
     return "I can't confirm that exact figure here — it's best clarified personally." + (leer || " ");
   }
-  return "Den genauen Wert kann ich dir hier nicht verbindlich nennen – das klären wir am besten persönlich." + (leer || " ");
+  return localizedCopy.ersatzSentenceCanNotGiveExactValue + (leer || " ");
 }
 
 export type Fund = { satz: string; fehlend: string[] };

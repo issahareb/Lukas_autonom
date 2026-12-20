@@ -34,7 +34,7 @@ export async function lauf() {
       `war: ${urheberAus(text)}`);
   }
 
-  // Supplier Relapse Strategie Modell Edelstein ++ — –
+  // Supplier Relapse
   const router = await ladeModul("src/lib/ai/model-router.ts", {
     attrappen: { still: "export const logger = { info(){}, warn(){}, error(){}, debug(){} };" },
     ersetze: [{ muster: "(^|/)logger$", durch: "still" }],
@@ -47,7 +47,7 @@ export async function lauf() {
     p("erholung:rueckfall-lokal", "ohne lokales Modell fällt jedes Profil auf einen erreichbaren Anbieter", ohneLokal);
   }
 
-  // Edelstein Edelstein Strategie Strategie — — — When a background run is cut off in the middle of
+  // Checks
   // it, the lock must be released—otherwise autonomy will never start again.
   const SPERRE_DB = `
 globalThis.__gesperrt = new Set(); globalThis.__offen = 0;

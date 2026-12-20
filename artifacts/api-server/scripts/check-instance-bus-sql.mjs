@@ -42,23 +42,23 @@ try {
 
   const recipient = (m) => ({ notstopp: () => m.ladeNotstopp(), stopp: (id) => m.stopConversationWork(id) });
   a.starteInstanzBus(recipient(a), 200); b.starteInstanzBus(recipient(b), 200);
-  assert.ok(await wait(() => a.instanzBusVerbunden() && b.instanzBusVerbunden()), "beide Instanzen hoeren mit");
+  assert.ok(await wait(() => a.instanzBusVerbunden() && b.instanzBusVerbunden()), "Both instances are with");
 
   // Emergency stop: A sets, B notices it without matching timer
   assert.equal(b.notstoppAktiv(), false);
   const t0 = Date.now();
   await a.setzeNotstopp(true, "Test über Instanzen");
-  assert.ok(await wait(() => b.notstoppAktiv()), "Not-Stopp kommt bei B an");
+  assert.ok(await wait(() => b.notstoppAktiv()), "Not stop arrives at B");
   // 10 s margin for utilized CI machines; the back-fall adjustment only after 15 s.
-  assert.ok(Date.now() - t0 < 10000, "innerhalb von Sekunden, nicht erst nach 15");
+  assert.ok(Date.now() - t0 < 10000, "within seconds, not after 15");
   assert.equal(b.notstoppGrund(), "Test über Instanzen");
   await a.setzeNotstopp(false);
   assert.ok(await wait(() => !b.notstoppAktiv()), "Aufheben kommt ebenso an");
 
   // Stop a Conversation
   a.stopConversationWork(42); await a.sendeEreignis({ art: "stopp", conversationId: 42 });
-  assert.ok(await wait(() => b.stoppWuensche.has(42)), "Stopp kommt bei B an");
-  assert.ok(a.stoppWuensche.has(42), "A hat ihn lokal");
+  assert.ok(await wait(() => b.stoppWuensche.has(42)), "Stop arrives at B");
+  assert.ok(a.stoppWuensche.has(42), "A has it locally");
 
   // Strangers on the Channel
   const fremd = new pg.Client({ connectionString: url.toString() }); await fremd.connect();
@@ -67,7 +67,7 @@ try {
   await fremd.query("SELECT pg_notify('lukas_ereignis', $1)", ['{"art":"beliebig","von":"x"}']);
   await fremd.end();
   await new Promise((r) => setTimeout(r, 300));
-  assert.deepEqual([...b.stoppWuensche], [42], "kaputte Nachrichten aendern nichts");
+  assert.deepEqual([...b.stoppWuensche], [42], "Broken messages do not change anything");
   assert.equal(a.leseUmschlag('{"art":"stopp","conversationId":0,"von":"x"}'), null);
   assert.deepEqual(a.leseUmschlag('{"art":"notstopp","von":"x","extra":1}'), { art: "notstopp", von: "x" });
 

@@ -66,7 +66,7 @@ outagesReset();
    * Lukas tries the siblings through.
    */
   check(
-    "und dass ein anderes Werkzeug auf demselben Weg auch nichts bringt",
+    "And that another tool on the same path does not help",
     /anderen Werkzeug/.test(text),
   );
 }
@@ -85,16 +85,16 @@ outagesReset();
 {
   recordOutage("droplet-ssh", REASON, T0 + 6 * MIN);
   check(
-    "nach dem gescheiterten Versuch ist wieder dicht",
+    "After the failed attempt is closed again",
     unavailable("droplet-ssh", T0 + 7 * MIN) !== null,
   );
   check(
-    "und zwar erneut fünf Minuten lang",
+    "for another five minutes.",
     unavailable("droplet-ssh", T0 + 12 * MIN) === null,
   );
 }
 
-// Strategie — — Edelstein
+// Checks
 {
   recordOutage("droplet-ssh", REASON, T0);
   recordOutage("droplet-ssh", REASON, T0);
@@ -104,7 +104,7 @@ outagesReset();
   check("And the counter is gone.", outageStand().length === 0);
 }
 
-// Strategie Fähigkeiten Edelstein Modell – — ++ • -12
+// Strategy Skills Gemstone Model — ++ • -12
 /*
  * The droplet may be dead, while GitHub answers flawlessly, and throwing them both in the same pot
  * blocks out working paths.
@@ -117,21 +117,21 @@ outagesReset();
   check("No other area", unavailable("github", T0 + 1) === null);
 }
 
-// Strategie Fähigkeiten Edelstein Modell — – - -12
+// Strategy Skills Gemstone Model — – – – -12
 {
   const source = await import("node:fs").then((fs) =>
     fs.readFileSync("src/lib/code-sandbox.ts", "utf8"),
   );
   check(
-    "sshExec fragt VOR dem Verbinden, ob der Weg bekannt tot ist",
+    "sshExec asks BEFORE connecting if the path is known dead",
     /const known = unavailable\(SSH_AREA\)/.test(source),
   );
   check(
-    "ein Fehlschlag wird gemerkt",
+    "A failure is noted",
     /recordOutage\(SSH_AREA, diagnose\)/.test(source),
   );
   check(
-    "und ein Erfolg räumt auf — sonst bleibt der Droplet für immer 'tot'",
+    "and a success cleans up – otherwise the droplet will remain 'dead' forever",
     /recordSuccess\(SSH_AREA\)/.test(source),
   );
 }

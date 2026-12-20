@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { indexMessages as localizedCopy } from "./locales/de";
 // Must load first: creates missing secrets before another module reads process.env.
 import { geheimnisStand as secretStand, GEHEIMNIS_DATEI as SECRET_FILE } from "./lib/secrets";
 import {requireReviewReceipt} from "./lib/review-receipt";
@@ -63,7 +64,7 @@ if(process.env.LUKAS_SUPERVISION==="true" && process.env.LUKAS_GOAL_EVENTS_ONLY=
     await requireReviewReceipt();
     await initReviews();
   } catch(e){
-    const reason = `Startpruefung der Ziel-Ereignisse fehlgeschlagen (${e instanceof Error ? e.name : "unbekannt"})`;
+    const reason = localizedCopy.reasonStartTestTargetEventsFailed(`${e instanceof Error ? e.name : "unbekannt"}`);
     lockAutoStart(reason);
     logger.error({ grund: reason }, "Self-started work blocked; chat and phone continue to run");
   }
@@ -123,15 +124,15 @@ const server = app.listen(bind, (err) => {
   }
   if (!process.env.LUKAS_API_TOKEN) {
     logger.warn(process.env.NODE_ENV === "development"
-      ? "LUKAS_API_TOKEN fehlt — Entwicklungsmodus: die private API ist offen."
-      : "LUKAS_API_TOKEN fehlt — die private API bleibt GESCHLOSSEN (503), bis der Token gesetzt ist.");
+      ? localizedCopy.serverLukasApiTokenMissingDevelopment
+      : localizedCopy.serverLukasApiTokenMissingPrivate);
   }
 
   if (process.env.LUKAS_BROWSER_URL && process.env.LUKAS_BROWSER_STARTUP_CHECK === "true") {
     void import("./lib/browser-service").then(async ({ browserServiceCall }) => {
       const result = await browserServiceCall<{ ok: boolean; status?: number }>("render", { url: "https://example.com", scrolls: 0 });
       logger.info({ ok: result.ok, status: result.status, backend: "railway" }, "Browser connection without VPS checked");
-      const search = await browserServiceCall<{ ok: boolean; results?: unknown[] }>("search", { query: "Wetter heute" });
+      const search = await browserServiceCall<{ ok: boolean; results?: unknown[] }>("search", { query: localizedCopy.querySearchWeatherToday });
       logger.info({ ok: search.ok, results: search.results?.length ?? 0, backend: "railway" }, "Browser web search checked");
     }).catch(() => logger.warn("Railway browser check failed; no VPS relapse"));
   }
@@ -153,7 +154,7 @@ const server = app.listen(bind, (err) => {
       telnyxXml("", "eingehend"); // Validate the configured OpenAI SIP destination.
       return telnyxStand();
     }).then(stand => logger.info(stand, "Telnyx-Status"))
-      .catch(err => logger.warn({ grund: err instanceof Error ? err.message : "Konfiguration unvollständig" }, "Telnyx-Status"));
+      .catch(err => logger.warn({ grund: err instanceof Error ? err.message : localizedCopy.grundServerConfigurationIncomplete }, "Telnyx-Status"));
   }
 
   if (process.env.LUKAS_TELEFON_DIAGNOSE === "true" || process.env.LUKAS_TELEFON_WEBHOOK_REPAIR === "true") {

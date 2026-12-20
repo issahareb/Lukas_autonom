@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { usageDelegationBudgetMessages as localizedCopy } from "../locales/de.ts";
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
@@ -31,7 +32,7 @@ export async function withDelegationHolds<T>(
     amount <= 0 ||
     !Number.isSafeInteger(count * amount)
   )
-    throw Error("Ungültiges Budget für das Team");
+    throw Error(localizedCopy.withDelegationHoldsInvalidBudgetTeam);
   const { pool } = await import("@workspace/db");
   const ids = Array.from({ length: count }, () => randomUUID());
   // Check total requested capacity against the current task and project too.
@@ -63,7 +64,7 @@ export async function withDelegationHolds<T>(
     [account, count * amount, ids, amount, ...(goal ? [goal.contractId] : [])],
   );
   if (held.rowCount !== count)
-    throw Error("Gesamtbudget für alle geplanten Agenten reicht nicht aus");
+    throw Error(localizedCopy.withDelegationHoldsTotalBudgetAllPlannedAgents);
   const started = new Set<number>();
   const inflight: Promise<unknown>[] = [];
   let accepting = true;
@@ -75,7 +76,7 @@ export async function withDelegationHolds<T>(
         !ids[index] ||
         started.has(index)
       )
-        throw Error("Ungültige oder bereits verwendete Teilreservierung");
+        throw Error(localizedCopy.withDelegationHoldsInvalidAlreadyUsedPartialReservation);
       started.add(index);
       const slot = { id: ids[index], account, closed: false };
       const child = active.run(slot, async () => {
@@ -101,7 +102,7 @@ export async function withDelegationHolds<T>(
       [ids, account, count],
     );
     if (released.rowCount !== 1)
-      throw Error("Teilreservierungen müssen manuell abgeglichen werden");
+      throw Error(localizedCopy.withDelegationHoldsPartialReservationsMustMatchedManually);
   }
 }
 
@@ -117,7 +118,7 @@ export async function debitDelegationHold(
     !Number.isSafeInteger(maxOutput) ||
     maxOutput < 1
   )
-    throw Error("Ungültige Teilreservierung");
+    throw Error(localizedCopy.debitDelegationHoldInvalidPartialReservation);
   const { pool } = await import("@workspace/db");
   const plan = planCharge(true);
   const debit = await pool.query(
@@ -141,6 +142,6 @@ export async function debitDelegationHold(
     ],
   );
   if (debit.rowCount !== 1)
-    throw Error("Modellaufruf ohne ausreichendes Teilbudget gesperrt");
+    throw Error(localizedCopy.debitDelegationHoldModelCallBlockedWithoutSufficient);
   return true;
 }

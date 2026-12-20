@@ -603,7 +603,7 @@ export default function Chat() {
         if (confirmed) { setStreamError(null); setPendingOnLateArrival(true); }
         else setStreamError(t("The connection dropped before your message was confirmed. Check the conversation before sending again."));
       } else if (err instanceof DOMException && err.name === "AbortError") {
-        // Vom Stopp-Knopf — kein Fehler.
+        // The user pressed Stop.
       } else {
         /*
          * The line is gone — radio gap, screen to, deploy. The server continues to work and saves

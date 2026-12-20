@@ -31,7 +31,7 @@ const done = [
 ];
 for (const t of unfinished) assert.equal(m.wirktUnfertig(t), true, `unfertig: ${t}`);
 for (const t of done) assert.equal(m.wirktUnfertig(t), false, `fertig: ${t}`);
-assert.equal(m.MAX_WEITER_HINWEISE, 2, "begrenzt, damit es kein Kreisen wird");
+assert.equal(m.MAX_WEITER_HINWEISE, 2, "limited so that it does not become circling");
 assert.match(m.WEITER_HINWEIS, /frage_betreiber/);
 assert.doesNotMatch(m.WEITER_HINWEIS, /\{\{/);
 console.log(`OK — Weiterarbeiten: ${unfinished.length} unfertige Antworten erkannt, ${done.length} fertige nicht, höchstens zwei Anläufe.`);

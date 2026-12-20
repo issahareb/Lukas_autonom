@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libSmsMessages as localizedCopy } from "../locales/de";
 import { createHash } from "node:crypto";
 import { db } from "@workspace/db";
 import { smsNachrichten as smsMessages, telefonNummern as phoneNumbers } from "@workspace/db";
@@ -88,19 +89,19 @@ async function sendSms(opts: {
   const text = String(opts.text ?? "").trim();
   const sourceValue = opts.quelle ?? "dashboard";
 
-  if (!text) throw new Error("Ohne Text keine SMS.");
+  if (!text) throw new Error(localizedCopy.sendSmsWithoutTextNoTextMessage);
   if (text.length > 1200) {
     throw new Error(
-      `Die Nachricht ist ${text.length} Zeichen lang. Ab etwa 1200 wird daraus eine teure ` +
-        `Kette aus einem Dutzend Einzel-SMS — schreib es kürzer oder schick eine Mail.`,
+      localizedCopy.sendSmsMessageCharactersLongAboutBecomes(`${text.length}`) +
+        localizedCopy.sendSmsChainDozenIndividualTextMessages,
     );
   }
 
   const number = normalizeNumber(opts.an);
   if (!number) {
     throw new Error(
-      `"${opts.an}" ist keine Nummer in internationaler Schreibweise (+49…). Ohne Ländervorwahl ` +
-        `wird nicht geraten — die SMS ginge sonst an irgendwen.`,
+      localizedCopy.sendSmsNotInternationalNumber(`${opts.an}`) +
+        localizedCopy.sendSmsAreNotAdvisedTextMessage,
     );
   }
 
@@ -150,13 +151,13 @@ async function sendSms(opts: {
     .where(eq(phoneNumbers.nummer, number))
     .limit(1);
   if (entry?.stufe === "gesperrt") {
-    throw new Error(`${number} steht in der Telefonliste auf "gesperrt" — an die geht nichts raus.`);
+    throw new Error(localizedCopy.sendSmsPhoneListLockedNothingGoes(`${number}`));
   }
 
   if (!accessExisting()) {
     throw new Error(
-      "Für SMS fehlen die Zugangsdaten: CLICKSEND_USERNAME und CLICKSEND_API_KEY setzen " +
-        "(optional CLICKSEND_ABSENDER als sichtbarer Absender).",
+      localizedCopy.sendSmsSmsAccessDataMissingClicksend +
+        localizedCopy.sendSmsOptionalClicksendAbsenderVisibleSender,
     );
   }
 
@@ -166,12 +167,7 @@ async function sendSms(opts: {
 
   const [line] = await db
     .insert(smsMessages)
-    /*
-     * Die Zeile entsteht VOR dem Versand, mit Status "offen" — das war schon
-     * so und ist genau richtig: damit wirkt der Fingerabdruck oben wie eine
-     * Reservierung. Ein zweiter Anlauf findet die Zeile auch dann, wenn der
-     * erste Versand noch unterwegs ist.
-     */
+    // Reserve the fingerprint before sending so concurrent attempts can see the pending row.
     .values({ richtung: "raus", nummer: number, text, quelle: sourceValue, status: "offen", fingerabdruck: fingerprint })
     .returning();
 
@@ -201,7 +197,7 @@ async function sendSms(opts: {
     try {
       dataValue = JSON.parse(raw);
     } catch {
-      /* Der Text unten reicht als Fehlerbild. */
+      /* The response body below provides the diagnostic. */
     }
 
     const notice = dataValue?.data?.messages?.[0];
@@ -238,7 +234,7 @@ async function sendSms(opts: {
       .set({ status: "fehlgeschlagen", fehler: reason.slice(0, 500) })
       .where(eq(smsMessages.id, line.id));
     logger.warn({ nummer: number, err }, "SMS failed");
-    throw new Error(`SMS an ${number} ging nicht raus: ${reason}`);
+    throw new Error(localizedCopy.sendSmsSmsDidNotGoOut(`${number}`, `${reason}`));
   }
 }
 

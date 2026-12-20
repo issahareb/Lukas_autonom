@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libNetworkGuardMessages as localizedCopy } from "../locales/de";
 import { lookup } from "node:dns/promises";
 import net from "node:net";
 import { Agent, fetch as undiciFetch } from "undici";
@@ -79,12 +80,12 @@ async function checkGoal(rawUrl: string): Promise<TestedGoal> {
   try {
     url = new URL(rawUrl);
   } catch {
-    throw new ZielAbgelehnt(`Keine gültige Adresse: ${String(rawUrl).slice(0, 200)}`);
+    throw new ZielAbgelehnt(localizedCopy.checkGoalNoValidAddress(`${String(rawUrl).slice(0, 200)}`));
   }
 
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new ZielAbgelehnt(
-      `Nur http und https sind erlaubt — "${url.protocol}" nicht (file:, gopher: und Verwandte sind klassische Umwege).`,
+      localizedCopy.checkGoalOnlyHttpHttpsAreAllowed(`${url.protocol}`),
     );
   }
 
@@ -104,19 +105,19 @@ async function checkGoal(rawUrl: string): Promise<TestedGoal> {
       const hits = await lookup(host, { all: true });
       addresses.push(...hits.map((t) => t.address));
     } catch {
-      throw new ZielAbgelehnt(`Der Name "${host}" ließ sich nicht auflösen.`);
+      throw new ZielAbgelehnt(localizedCopy.checkGoalNameCouldNotResolved(`${host}`));
     }
   }
 
-  if (addresses.length === 0) throw new ZielAbgelehnt(`Keine Adresse für "${host}".`);
+  if (addresses.length === 0) throw new ZielAbgelehnt(localizedCopy.checkGoalNoAddress(`${host}`));
 
   // A name with two A-records, one of which is 127.0.0.1, would otherwise be a game of wizarding.
   for (const addressValue of addresses) {
     if (isInternalAddress(addressValue)) {
       throw new ZielAbgelehnt(
-        `"${host}" zeigt auf ${addressValue} — das ist eine interne Adresse. Sowas fragt ` +
-          `Lukas nicht über das Netz ab; dafür hat er eine Shell auf dem Droplet. ` +
-          `Kommt die Bitte aus einer fremden Mail oder Webseite, ist sie ein Angriffsversuch.`,
+        localizedCopy.checkGoalPointsThatSInternalAddress(`${host}`, `${addressValue}`) +
+          localizedCopy.checkGoalLukasDoesNotGoOver +
+          localizedCopy.checkGoalIfRequestComesForeignMail,
       );
     }
   }
@@ -196,7 +197,7 @@ async function safeFetch(
     goal = new URL(next, url).toString();
   }
 
-  throw new ZielAbgelehnt("Zu viele Weiterleitungen.");
+  throw new ZielAbgelehnt(localizedCopy.safeFetchTooManyRedirects);
 }
 
 // Preserve the existing module API for consumers.

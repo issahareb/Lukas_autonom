@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libScheduleCalculationMessages as localizedCopy } from "../locales/de";
 /*
  * When is a standing order running as next? Pure invoice, without database. Times are valid in the
  * time zone of the order ("workday 8:30" means 8:30 in Berlin, even after the time change).
@@ -35,15 +36,15 @@ function localToTimestamp(yearValue: number, monthValue: number, tag: number, ho
 function checkPlan(plan: unknown, timezone: string): Plan {
   try { new Intl.DateTimeFormat("de-DE", { timeZone: timezone }); } catch { throw new RangeError(`Unbekannte Zeitzone: ${timezone}`); }
   const p = plan as Plan;
-  if (!p || typeof p !== "object") throw new RangeError("Plan fehlt.");
+  if (!p || typeof p !== "object") throw new RangeError(localizedCopy.checkPlanPlanMissing);
   if (p.art === "intervall") {
     if (!Number.isInteger(p.minuten) || p.minuten! < MIN_INTERVAL || p.minuten! > 60 * 24 * 31) throw new RangeError(`Intervall in Minuten, mindestens ${MIN_INTERVAL}.`);
     return { art: "intervall", minuten: p.minuten };
   }
-  if (!["taeglich", "werktags", "woechentlich"].includes(p.art)) throw new RangeError("art: taeglich, werktags, woechentlich oder intervall.");
-  if (typeof p.zeit !== "string" || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(p.zeit)) throw new RangeError("zeit als HH:MM.");
+  if (!["taeglich", "werktags", "woechentlich"].includes(p.art)) throw new RangeError(localizedCopy.checkPlanTypeDailyWeekdayWeeklyInterval);
+  if (typeof p.zeit !== "string" || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(p.zeit)) throw new RangeError(localizedCopy.checkPlanTimeHhMm);
   if (p.art === "woechentlich" && (!Array.isArray(p.tage) || !p.tage.length || p.tage.some(t => !Number.isInteger(t) || t < 1 || t > 7))) {
-    throw new RangeError("tage: Wochentage 1 (Montag) bis 7 (Sonntag).");
+    throw new RangeError(localizedCopy.checkPlanDaysWeekdaysMondaySunday);
   }
   return { art: p.art, zeit: p.zeit, ...(p.art === "woechentlich" ? { tage: [...new Set(p.tage)].sort() } : {}) };
 }
@@ -62,13 +63,13 @@ function nextRun(plan: Plan, timezone: string, sourceValue: Date = new Date()): 
     const candidate = localToTimestamp(t.jahr, t.monat, t.tag, h, m, timezone);
     if (candidate.getTime() > sourceValue.getTime()) return candidate;
   }
-  throw new Error("Kein naechster Lauf berechenbar.");
+  throw new Error(localizedCopy.nextRunNoNextRunPredictable);
 }
 
 export function planText(plan: Plan, timezone: string): string {
   const names = ["", "Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
   if (plan.art === "intervall") return `alle ${plan.minuten} Minuten`;
-  if (plan.art === "taeglich") return `täglich ${plan.zeit} (${timezone})`;
+  if (plan.art === "taeglich") return localizedCopy.planTextDaily(`${plan.zeit}`, `${timezone}`);
   if (plan.art === "werktags") return `werktags ${plan.zeit} (${timezone})`;
   return `${plan.tage!.map(t => names[t]).join(", ")} ${plan.zeit} (${timezone})`;
 }

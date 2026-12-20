@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libDailyBudgetMessages as localizedCopy } from "../locales/de";
 /*
  * What was used today — and when it ended. WHY THAT MISSED. There's a budget per TRAIN (work
  * loop.ts): tokens and minutes, then it's supposed to sum up. What didn't exist is a limit per DAY.
@@ -65,11 +66,7 @@ async function recordTag(input: {
         ausCache: input.ausCache ?? 0,
         inCache: input.inCache ?? 0,
       })
-      /*
-       * Aufaddieren statt lesen-rechnen-schreiben. Zwei gleichzeitige Zuege
-       * wuerden sich sonst gegenseitig ueberschreiben, und gerade im
-       * autonomen Betrieb laufen Dinge nebeneinander.
-       */
+      // Increment atomically so concurrent turns cannot overwrite one another.
       .onConflictDoUpdate({
         target: [dailyCostsTable.tag, dailyCostsTable.provider, dailyCostsTable.model, dailyCostsTable.quelle],
         set: {
@@ -165,16 +162,16 @@ export async function budgetTor(opts: { istBetreiber?: boolean } = {}): Promise<
   const stand = await dailyTotal();
   if (stand.problem && !opts.istBetreiber && (stand.stopp > 0 || stand.problem === "invalid-limit")) {
     const reason = stand.problem === "invalid-limit"
-      ? "Die Tagesgrenze ist ungültig. Autonome Läufe pausieren, bis eine gültige Grenze festgelegt ist."
-      : "Der heutige Tokenverbrauch ist unvollständig. Autonome Läufe pausieren, solange die Tagesgrenze nicht verlässlich geprüft werden kann.";
+      ? localizedCopy.reasonBudgetTorDailyLimitInvalidAutonomousRuns
+      : localizedCopy.reasonBudgetTorTodaySTokenConsumptionIncomplete;
     logger.warn({ problem: stand.problem }, "Daily budget not verifiable");
     return { weiter: false, grund: reason, stand };
   }
   if (stand.ueberStopp && !opts.istBetreiber) {
     const reason =
-      `Tagesbudget aufgebraucht: ${stand.tokens.toLocaleString("de-DE")} von ` +
-      `${stand.stopp.toLocaleString("de-DE")} Tokens. Autonome Läufe pausieren bis morgen; ` +
-      `{{BETREIBERS}} eigene Anfragen laufen weiter.`;
+      localizedCopy.reasonBudgetTorDailyBudgetDepleted(`${stand.tokens.toLocaleString("de-DE")}`) +
+      localizedCopy.reasonBudgetTorTokensAutonomousRunsPauseUntil(`${stand.stopp.toLocaleString("de-DE")}`) +
+      localizedCopy.reasonBudgetTorBetreibersOwnRequestsContinue;
     logger.warn({ tokens: stand.tokens, stopp: stand.stopp }, "Daily budget reached — pause autonomous runs");
     return { weiter: false, grund: reason, stand };
   }
@@ -184,13 +181,13 @@ export async function budgetTor(opts: { istBetreiber?: boolean } = {}): Promise<
 /** The set for the system prompt when it gets tight. */
 async function budgetHint(): Promise<string> {
   const stand = await dailyTotal();
-  if (stand.problem) return "Der Tagesverbrauch oder die Tagesgrenze lässt sich gerade nicht zuverlässig prüfen. Keine Aussagen über verbleibendes Guthaben ableiten.";
+  if (stand.problem) return localizedCopy.budgetHintDailyConsumptionDailyLimitCannot;
   if (!stand.ueberWarnung) return "";
   return (
     `HEUTIGER VERBRAUCH: ${stand.tokens.toLocaleString("de-DE")} Tokens in ${stand.aufrufe} Modellaufrufen — ` +
-    `über der Warnschwelle von ${stand.warnung.toLocaleString("de-DE")}. Arbeite sparsamer: ` +
-    `weniger Runden, kürzere Kontexte, kein Modellaufruf für etwas, das du schon weißt. ` +
-    `Wenn eine Aufgabe teuer wird, sag es {{BETREIBER}}, statt sie stillschweigend durchzuziehen.`
+    localizedCopy.budgetHintAboveWarningThreshold(`${stand.warnung.toLocaleString("de-DE")}`) +
+    localizedCopy.budgetHintFewerRoundsShorterContextsNo +
+    localizedCopy.budgetHintIfTaskGetsExpensiveSay
   );
 }
 

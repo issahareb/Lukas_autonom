@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libBackupMessages as localizedCopy } from "../locales/de";
 /**
  * Export operator data without credentials or MCP tokens. The setup wizard
  * can restore the archive. A personal reset clears learned state and leaves
@@ -68,7 +69,7 @@ async function writeExport(write: (part: string) => void | Promise<void>): Promi
   let tables = 0;
   await write(`{"format":${JSON.stringify(EXPORT_FORMAT)},"version":${EXPORT_VERSION},"erstelltAm":${JSON.stringify(new Date().toISOString())},` +
     `"urheber":${JSON.stringify({ name: AUTHOR.name, portfolio: AUTHOR.portfolio })},` +
-    `"hinweis":"Ohne Zugangsdaten und OAuth-Token. Einlesen: Einrichtung oder Einstellungen › Import.","tabellen":{`);
+    localizedCopy.writeExportNoteWithoutAccessDataOauth);
   let firstTable = true;
   for (const t of EXPORT_TABLES) {
     if (!present.has(t)) continue;
@@ -143,10 +144,10 @@ type ImportSelection = { profil: boolean; firmenwissen: boolean; erinnerungen: b
 function checkExport(data: unknown): ExportFile {
   const d = data as ExportFile;
   if (!d || typeof d !== "object" || d.format !== EXPORT_FORMAT || typeof d.tabellen !== "object" || !d.tabellen) {
-    throw new Error("Das ist kein Lukas-Export (format: lukas-export).");
+    throw new Error(localizedCopy.checkExportNotLukasExportFormatLukas);
   }
   if (typeof d.version !== "number" || d.version > EXPORT_VERSION) {
-    throw new Error("Dieser Export stammt aus einer neueren Lukas-Version.");
+    throw new Error(localizedCopy.checkExportExportComesNewerVersionLukas);
   }
   return d;
 }

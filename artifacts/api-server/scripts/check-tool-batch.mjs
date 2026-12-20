@@ -77,16 +77,16 @@ try{
   assert.deepEqual(clean.input,{employee_ref:"EMP020",address:{street:"Hauptstr. 1",city:"Bonn"}});
   assert.equal(clean.hinweis,undefined);
   const extra = schema({employee_ref:"EMP020",manager_ref:"EMP001",address:{city:"Bonn",country:"DE"}});
-  assert.deepEqual(extra.input,{employee_ref:"EMP020",address:{city:"Bonn"}},"unbekannte Felder erreichen das Werkzeug nicht");
+  assert.deepEqual(extra.input,{employee_ref:"EMP020",address:{city:"Bonn"}},"Unknown fields do not reach the tool");
   assert.match(extra.hinweis,/manager_ref/); assert.match(extra.hinweis,/address\.country/);
-  assert.ok(!extra.hinweis.includes("EMP001"),"Hinweis nennt keine Werte");
-  assert.match(schema({employee_ref:"Max Muster"}).error,/Kennung/,"Name im Kennungsfeld wird abgelehnt");
-  assert.ok(!schema({employee_ref:"Max Muster"}).error.includes("Muster"),"Fehler nennt keine Werte");
+  assert.ok(!extra.hinweis.includes("EMP001"),"Note does not specify values");
+  assert.match(schema({employee_ref:"Max Muster"}).error,/Kennung/,"Name in the identifier field is rejected");
+  assert.ok(!schema({employee_ref:"Max Muster"}).error.includes("Muster"),"Error does not give values");
   assert.match(schema({employee_ref:"EMP020",status:"on_leave"}).error,/erlaubte Werte/);
   assert.match(schema({status:"active"}).error,/employee_ref: Pflichtfeld fehlt/);
   assert.match(schema({employee_ref:"EMP020",count:"viele"}).error,/count: erwartet integer/);
-  assert.deepEqual(schema({employee_ref:"EMP020",count:"5",notify:"true"}).input,{employee_ref:"EMP020",count:5,notify:true},"eindeutige Texte werden umgewandelt");
+  assert.deepEqual(schema({employee_ref:"EMP020",count:"5",notify:"true"}).input,{employee_ref:"EMP020",count:5,notify:true},"Clear texts are converted");
   const pending=[{type:"function",function:{name:"mcp",parameters:{type:"object",properties:{q:{type:"string"}},additionalProperties:true}}}];
-  assert.deepEqual(validateToolCall({name:"mcp",arguments:'{"q":"a","x":1}'},pending).input,{q:"a",x:1},"additionalProperties:true laesst weitere Felder zu");
+  assert.deepEqual(validateToolCall({name:"mcp",arguments:'{"q":"a","x":1}'},pending).input,{q:"a",x:1},"additionalProperties :true allows for more fields");
   console.log('PASS tool batches: concurrent reads, ordered results, write/provenance/unknown barriers, bounded fan-out, sibling drain, stop and abort, schema-enforced arguments.');
 }finally{rmSync(dir,{recursive:true,force:true});}

@@ -171,7 +171,7 @@ try {
   check("empty MCP catalog", riskFor("mcp_call"), "R2");
 
   /*
-   * The approval path itself — Edelstein Strategie • ÷ -12 - – ≤ Fonds Fonds Edelmetall. The gap was
+   * The approval path itself
    * noticed by a mutation sample: if the line `tier === "R2"" is removed from the consent condition,
    * a casual "yes" in the chat would release an R3 call - root on the droplet. Not a single test
    * noticed this, because no test checkpolicy ever called it. A comment ("R3 ALWAYS sticks to

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libUsageAnalysisMessages as localizedCopy } from "../locales/de";
 import { createHash } from 'node:crypto';
 import { METHODIK as METHODOLOGY } from './usage-methodology';
 import { verbrauchsZeitraum as usagePeriod } from './usage-period';
@@ -104,12 +105,12 @@ function compareUsage(current: ReturnType<typeof valuesUsageOff>, before: Return
   return keys.map(key => {
     const newValue = current.gruppen.find(g=>g.key===key) ?? null, oldValue = before.gruppen.find(g=>g.key===key) ?? null;
     const reasons: string[] = [];
-    if (!newValue || !oldValue) reasons.push('Gleicher Fall fehlt in einem Zeitraum.');
-    if (!current.zeitraum.vollstaendig || !before.zeitraum.vollstaendig) reasons.push('Laufender UTC-Tag im Vergleich.');
-    if (!newValue?.kontrollierterFall || !oldValue?.kontrollierterFall) reasons.push('Keine vorab definierte identische Aufgabe mit Abnahmekriterium.');
-    if (!newValue?.vollstaendig || !oldValue?.vollstaendig) reasons.push('Offene Aufträge, fehlende Providerwerte oder fehlende Abnahme.');
-    if ((newValue?.auftraege ?? 0)<3 || (oldValue?.auftraege ?? 0)<3) reasons.push('Weniger als drei Wiederholungen je Zeitraum.');
-    if (!newValue?.bestaetigt || !oldValue?.bestaetigt) reasons.push('Kein bestätigter Erfolg in mindestens einem Zeitraum.');
+    if (!newValue || !oldValue) reasons.push(localizedCopy.compareUsageSameCaseMissingPeriodTime);
+    if (!current.zeitraum.vollstaendig || !before.zeitraum.vollstaendig) reasons.push(localizedCopy.compareUsageOngoingUtcDayComparison);
+    if (!newValue?.kontrollierterFall || !oldValue?.kontrollierterFall) reasons.push(localizedCopy.compareUsageNoPredefinedIdenticalTaskAcceptance);
+    if (!newValue?.vollstaendig || !oldValue?.vollstaendig) reasons.push(localizedCopy.compareUsageOpenOrdersMissingProviderValues);
+    if ((newValue?.auftraege ?? 0)<3 || (oldValue?.auftraege ?? 0)<3) reasons.push(localizedCopy.compareUsageLessThanThreeRepetitionsPer);
+    if (!newValue?.bestaetigt || !oldValue?.bestaetigt) reasons.push(localizedCopy.compareUsageNoConfirmedSuccessLeastOne);
     const delta = newValue?.tokensJeErfolg != null && oldValue?.tokensJeErfolg != null && oldValue.tokensJeErfolg>0 ? (newValue.tokensJeErfolg/oldValue.tokensJeErfolg-1)*100 : null;
     let rating = 'nicht_belastbar';
     if (!reasons.length && delta !== null) {
@@ -118,7 +119,7 @@ function compareUsage(current: ReturnType<typeof valuesUsageOff>, before: Return
     }
     return { key, kanal: (newValue??oldValue)!.kanal, aufgabenart:(newValue??oldValue)!.aufgabenart, serie:(newValue??oldValue)!.serie, fall:(newValue??oldValue)!.fall,
       bewertung: rating, gruende: reasons, aenderungProzent: delta, aktuell:newValue, vorher:oldValue,
-      aussage: 'Beobachtung für diese geprüften Fälle, keine kausale oder allgemeine Kosteneinsparung. ±5 % ist eine deskriptive Toleranz, kein Signifikanztest.' };
+      aussage: localizedCopy.aussageCompareUsageObservationTheseTestedCasesNo };
   });
 }
 

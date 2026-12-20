@@ -136,7 +136,7 @@ const check = (was, condition) => {
    * but passed on to the next one — with the lock.
    */
   check(
-    "die Sperre wird ausdrücklich freigegeben, nicht nur die Verbindung weggeworfen",
+    "the lock is explicitly released, not only the connection is thrown away",
     globalThis.__sql.some((q) => q.includes("pg_advisory_unlock")),
   );
   check("and the connection is returned", globalThis.__verbindungen === 0);
@@ -217,18 +217,18 @@ const check = (was, condition) => {
     return voiceEnd;
   });
   check(
-    "auf den Pool wird ein Fehler-Zuhörer gesetzt (sonst stirbt der Prozess an einer Leerlauf-Verbindung)",
+    "an error listener is placed on the pool (otherwise the process dies on an idle connection)",
     globalThis.__pool.fehlerZuhoerer === 1,
   );
 
   process.emit("SIGTERM");
   check("from the signal, the server reports sick", isShuttingDown() === true);
   check(
-    "und zwar BEVOR irgendetwas abgebaut wird — sonst laufen noch Anfragen herein",
+    "And before anything is dismantled, otherwise requests will come in.",
     expiry.indexOf("Taktgeber aus") === 0,
   );
   check(
-    "die Taktgeber gehen aus, bevor keine Verbindungen mehr angenommen werden",
+    "the clocks are deactivated before no more connections are accepted;",
     expiry.indexOf("Taktgeber aus") < expiry.indexOf("keine neuen Verbindungen"),
   );
 
@@ -240,7 +240,7 @@ const check = (was, condition) => {
   check("The database is closed last", globalThis.__pool.beendet === 1);
   check("and the process ends cleanly", endedWith === 0);
   check(
-    "die Notbremse blieb ungenutzt — es ging ja rechtzeitig zu Ende",
+    "The emergency brake was unused – it ended in time",
     !expiry.includes("alle getrennt"),
   );
 

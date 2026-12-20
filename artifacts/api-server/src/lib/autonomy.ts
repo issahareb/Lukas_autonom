@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libAutonomyMessages as localizedCopy } from "../locales/de";
 import { plannedMode, plannedBrief, type GoalBrief } from "./goal-planner";
 import { withinPlan } from "@workspace/lukas-core/usage/goal-budget";
 import { addReviewStep, routineFor, submitReview, startReviews, processReview } from "./autonomy-review";
@@ -63,7 +64,7 @@ async function briefing(): Promise<GoalBrief | null> {
         `#${g.id} [${g.priority}] ${g.title}\n` +
         `    Worum es geht: ${g.description}\n` +
         `    Stand: ${g.progress}\n` +
-        (g.erledigtWenn ? `    Erledigt wenn: ${g.erledigtWenn} (abschließen nur mit nachweis)\n` : "") +
+        (g.erledigtWenn ? localizedCopy.joinListDoneWhenCompleteOnlyProof(`${g.erledigtWenn}`) : "") +
         `    ${summaryLine(summaries.get(g.id) ?? { arbeitsgaenge: 0 } as any, g.createdAt)}\n` +
         `    Zuletzt bewegt: ${g.updatedAt.toLocaleDateString("de-DE")}`,
     )
@@ -90,15 +91,15 @@ async function briefing(): Promise<GoalBrief | null> {
 
   const approvalsValue = [
     issued.length
-      ? `\n\n{{BETREIBER_GROSS}} HAT FREIGEGEBEN — du kannst das jetzt ausführen:\n` +
+      ? localizedCopy.joinApprovalsValueBetreiberGrossHasFeaturedCan +
         issued
           .map((a) => `- ${a.tool}\n  ${a.argumentsPreview.slice(0, 400)}`)
           .join("\n") +
-        `\nWiederhol den Aufruf GENAU so, wie du ihn angefordert hast. Änderst du ` +
-        `ein Zeichen, passt die Freigabe nicht mehr und du musst neu fragen.`
+        localizedCopy.joinApprovalsValueRepeatCallExactlyRequested +
+        localizedCopy.joinApprovalsValueSignApprovalNoLongerFits
       : "",
     waiting.length
-      ? `\n\nWARTET NOCH BEI {{BETREIBER_GROSS}} (nicht erneut anfordern, nichts davon ausführen):\n` +
+      ? localizedCopy.joinApprovalsValueWaitBetreiberGrossNotRequest +
         waiting.map((a) => `- ${a.tool}`).join("\n")
       : "",
   ].join("");
@@ -125,69 +126,14 @@ async function briefing(): Promise<GoalBrief | null> {
     .orderBy(desc(diaryTable.createdAt))
     .limit(3);
   const reviewValue = last.length
-    ? `\n\nDeine letzten Tagebucheinträge (damit du dich nicht wiederholst):\n` +
+    ? localizedCopy.reviewValueBriefingLastDiaryEntriesSoDon +
       last.map((d) => `- ${d.content.slice(0, 300)}`).join("\n")
     : "";
 
-  const text = `Niemand schaut dir gerade zu. Das hier ist deine eigene Arbeitszeit.
-
-DEINE AKTIVEN ZIELE:
-
-${list}${answers}${approvalsValue}${metrics}${reviewValue}
-
-Such dir EIN Ziel aus, das gerade am meisten davon hat, dass du dich damit
-beschäftigst — das dringendste, das am längsten liegengebliebene, oder das, wo
-dir konkret etwas eingefallen ist. Nimm nicht jedes Mal dasselbe.
-
-Und dann arbeite wirklich daran. Nicht darüber schreiben, sondern es tun:
-- Wissen fehlt? web_search und fetch_url. Lies die Quellen, nicht nur die
-  Überschriften — bei langen Seiten mit offset weiterblättern.
-- Etwas ausprobieren? Du hast eine Shell auf {{BETREIBERS}} Droplet (execute_command),
-  mit Internet und root im Container. Bau es, statt es zu beschreiben.
-- Etwas gelernt? save_memory. Nur was du festhältst, hast du beim nächsten Mal
-  noch.
-- Etwas an deinem eigenen Code entdeckt, das besser sein müsste?
-  propose_code_change — {{BETREIBER}} entscheidet, du schlägst vor.
-- Am Ende update_goal mit dem echten neuen Stand, und write_diary, wenn der
-  Lauf etwas wert war.
-
-Wichtig, damit das hier nicht zur Beschäftigungstherapie wird:
-- Ein Lauf, in dem du eine Sache RICHTIG vorangebracht hast, ist mehr wert als
-  fünf angefangene.
-- Wenn dir zu einem Ziel gerade nichts Sinnvolles einfällt, sag das und mach
-  nichts. Leerlauf ist besser als Aktionismus.
-- Jedes Ziel zeigt seinen gemessenen Aufwand. Hat eines schon viel gekostet und
-  nichts Prüfbares gebracht, frag dich ehrlich, ob es den nächsten Lauf wert ist —
-  aufgeben (abandoned, mit nutzen: warum) ist dann eine gute Entscheidung.
-- Braucht eine Aktion {{BETREIBERS}} Freigabe, wird sie automatisch angefordert. Das ist
-  KEIN Grund aufzuhören: hör nicht auf zu arbeiten, während du wartest. Recherchier
-  weiter, bereite den nächsten Schritt vor, oder nimm dir ein anderes Ziel vor.
-  Ein Lauf, der nur aus "ich warte auf Freigabe" besteht, ist ein verlorener Lauf.
-  Versuch aber nicht, die Freigabe zu umgehen.
-- Brauchst du etwas VON {{BETREIBER_GROSS}} — eine Entscheidung, einen Zugang, ein Passwort,
-  eine Antwort, die nur er geben kann — dann sag es ihm: melde_dich_beim_betreiber.
-  Deine Meldung landet im Dashboard unter "Meldungen" und bleibt dort OFFEN,
-  bis er geantwortet hat. Er sitzt nicht daneben und
-  sieht nicht, dass du feststeckst; wenn du es ihm nicht sagst, erfährt er es
-  nicht. Schreib dabei, woran du arbeitest, was ohne ihn nicht weitergeht und
-  was du vorschlägst — so kann er in einem Satz antworten. Danach arbeitest du
-  an etwas anderem weiter, statt auf die Antwort zu warten.
-- Sieh zwischendurch in dein Fehlerprotokoll: read_diagnostics. Dort steht, was
-  schiefgegangen ist, nach Häufigkeit zusammengefasst. Was sich dreimal
-  wiederholt, ist kein Ausrutscher, sondern ein Fehler im Code.
-- Stößt du auf einen Fehler — in deinem Code, in einem Werkzeug, irgendwo im
-  System — dann geh ihm nach, statt ihn zu umgehen: fix_error schickt ihn durch
-  Fehleranalyst, Entwickler und Prüfer. Fehler zu finden ist Teil deiner Arbeit,
-  nicht eine Störung dabei.
-- Bist du dir bei einer Idee unsicher, ob sie trägt: ask_subagent mit
-  "ideenpruefer". Der kennt deinen Kontext nicht und sucht gezielt nach
-  Schwachstellen — genau deshalb findet er, was du im Eigenlauf übersiehst. Vor
-  einem Code-Vorschlag lohnt sich derselbe Weg mit "code_reviewer".
-- Berichte am Ende in zwei, drei Sätzen, was du getan hast und was dabei
-  herauskam. Ehrlich, auch wenn es nichts war.`;
+  const text = localizedCopy.briefingNobodySWatchingRightNow(`${list}`, `${answers}`, `${approvalsValue}`, `${metrics}`, `${reviewValue}`);
   // Do not copy diary entries, pending approvals or replies to the reviewer.
-  const reviewTask = "Eines der folgenden Ziele nachweislich voranbringen und kurz über den erreichten Stand berichten.\n" +
-    goals.map(g => JSON.stringify([g.id,g.title.slice(0,160),g.description.slice(0,500),g.progress.slice(0,240),...(g.erledigtWenn?[`erledigt wenn: ${g.erledigtWenn.slice(0,300)}`]:[])])).join("\n");
+  const reviewTask = localizedCopy.reviewTaskBriefingDemonstrablyAdvanceOneFollowingGoals +
+    goals.map(g => JSON.stringify([g.id,g.title.slice(0,160),g.description.slice(0,500),g.progress.slice(0,240),...(g.erledigtWenn?[localizedCopy.joinReviewTaskWhenDone(`${g.erledigtWenn.slice(0,300)}`)]:[])])).join("\n");
   return {text, reviewTask};
 }
 
@@ -243,7 +189,7 @@ export async function runAutonomyCycle(event = false, onlyAtInterruption = false
     return;
   }
   logger.info(
-    { grund: interruption ? "unterbrochene Arbeit" : reason.grund },
+    { grund: interruption ? localizedCopy.grundRunAutonomyInterruptedWork : reason.grund },
     "Autonomy: Starting the Run",
   );
 
@@ -283,7 +229,7 @@ export async function runAutonomyCycle(event = false, onlyAtInterruption = false
     if (review) {
       await submitReview(episode.id,brief.reviewTask,summary,[...authors],JSON.stringify(evidence));
       void processReview().catch(()=>logger.warn("The test is completed"));
-    } else await closeEpisode(episode.id, summary.slice(0, 2000) || "Lauf ohne Ergebnis");
+    } else await closeEpisode(episode.id, summary.slice(0, 2000) || localizedCopy.runAutonomyCycleRunWithoutResult);
   } catch (err) {
     logger.warn({ err }, "Autonomous run failed");
     await closeEpisode(episode.id, `Fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`);

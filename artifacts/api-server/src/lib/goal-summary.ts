@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libGoalSummaryMessages as localizedCopy } from "../locales/de";
 /*
  * Goal balance — what a goal cost and what it brought. Lukas sets his own goals and works on them in
  * autonomy. Until now, it was not visible whether this was worth it: one goal could eat twenty runs
@@ -77,7 +78,7 @@ const tsd = (x: number) => (x >= 1_000_000 ? `${(x / 1_000_000).toFixed(1)} Mio.
 
 /** A line for prompt and tool response. */
 function summaryLine(b: GoalSummary, since?: Date, now = new Date()): string {
-  if (!b.arbeitsgaenge) return "Aufwand: noch nichts gemessen";
+  if (!b.arbeitsgaenge) return localizedCopy.summaryLineEffortNothingMeasuredYet;
   const days = since ? Math.max(0, Math.round((now.getTime() - since.getTime()) / 86_400_000)) : undefined;
   const parts = [
     `${b.arbeitsgaenge} ${b.arbeitsgaenge === 1 ? "Arbeitsgang" : "Arbeitsgänge"}`,

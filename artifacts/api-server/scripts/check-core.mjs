@@ -17,7 +17,7 @@ const core = resolve("../../lib/lukas-core/src");
 let checks = 0;
 const ok = (was, condition) => { assert.ok(condition, was); checks++; };
 
-// Strategie Modell Edelstein Fähigkeiten strategie konzept ++ philosophie ÷ – — • Protein -
+// Strategy model gemstone skills strategy concept ++ philosophy ÷ – – Protein –
 const files = [];
 const collect = (d) => { for (const n of readdirSync(d)) { const p = join(d, n); statSync(p).isDirectory() ? collect(p) : /\.ts$/.test(n) && files.push(p); } };
 collect(core);

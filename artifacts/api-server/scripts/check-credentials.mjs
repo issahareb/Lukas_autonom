@@ -102,7 +102,7 @@ const throws = async (fn, was, muster) => {
 
 const SECRET = "S3hr-Geheim-Passwort!";
 
-// — — Edelstein Edelstein —
+// Checks
 globalThis.__zeilen = [];
 globalThis.__protokoll = [];
 {
@@ -115,7 +115,7 @@ globalThis.__protokoll = [];
   check("instead three parts: iv, checksum, data", line.geheim.split(":").length === 3);
   check("the note remains readable", line.notiz === "Studio-Login");
   check(
-    "und im Protokoll steht der Wert auch nicht",
+    "And in the protocol, the value is not",
     !globalThis.__protokoll.join(" ").includes(SECRET),
   );
 }
@@ -127,12 +127,12 @@ globalThis.__protokoll = [];
   check("and nothing else foreign", Object.keys(values).join() === "PASSWORT");
   check("the use is noted", globalThis.__zeilen[0].zuletztBenutzt instanceof Date);
   check(
-    "die Feldliste nennt Namen, keine Werte",
+    "The field list names, not values",
     (await availableFields("higgsfield")).join() === "PASSWORT",
   );
 }
 
-// The list NEVER returns a value Strategie struktur konzept Edelstein ++ •
+// The list NEVER returns a value
 /*
  * The case where such a thing practically always fails: someone expands the overview and writes
  * `...row` instead of counting the fields. Then the cryptotext is in the API answer – and it is
@@ -198,7 +198,7 @@ globalThis.__protokoll = [];
   const values = await accessFor("dienst-a");
   check("A changed secret is TRANSMISSED, not typed", values.PASSWORT === undefined);
   check(
-    "und der Wert steht auch dabei nicht im Protokoll",
+    "And the value is not in the protocol.",
     !globalThis.__protokoll.join(" ").includes(SECRET),
   );
 }
@@ -211,7 +211,7 @@ globalThis.__protokoll = [];
   check("With the wrong key, nothing comes back.", values.PASSWORT === undefined);
   process.env.LUKAS_TRESOR_SCHLUESSEL = "eine-lange-zufaellige-passphrase-fuer-den-test";
   check(
-    "mit dem richtigen wieder der echte Wert",
+    "with the right again the real value",
     (await accessFor("dienst-c")).PASSWORT === SECRET,
   );
 }
@@ -252,7 +252,7 @@ globalThis.__protokoll = [];
   delete process.env.LUKAS_WEB_ALTMODISCH_PASS;
 }
 
-// Strategie Modell Fähigkeiten Edelstein strategie konzept ++ — –
+// Strategy model skills Gemstone strategy concept ++ — –
 {
   check("Delete reports success", (await deleteAccess("bank", "pin")) === true);
   check("And the gateway is gone.", (await accessFor("bank")).PIN === undefined);

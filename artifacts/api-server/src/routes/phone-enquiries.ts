@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesPhoneEnquiriesMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
 import { pool } from "@workspace/db";
 import { z } from "zod";
@@ -14,7 +15,7 @@ router.get("/telefon/anfragen", async (req, res) => {
     q: z.string().max(200).optional(),
     offset: z.coerce.number().int().min(0).max(100000).default(0),
   }).safeParse(req.query);
-  if (!query.success) { res.status(400).json({ error: "Ungültiger Filter." }); return; }
+  if (!query.success) { res.status(400).json({ error: localizedCopy.invalidFilter }); return; }
   const { status, q, offset } = query.data;
   // User text is a parameter; wildcard characters are escaped for literal searching.
   const search = q ? `%${q.replace(/[\\%_]/g, "\\$&")}%` : null;
@@ -28,7 +29,7 @@ router.get("/telefon/anfragen", async (req, res) => {
     ]);
     res.setHeader("Cache-Control", "no-store");
     res.json({ rows: result.rows.map(row => ({ ...row, details: JSON.parse(row.details) })), total: count.rows[0].total });
-  } catch { res.status(500).json({ error: "Telefonanfragen konnten nicht geladen werden." }); }
+  } catch { res.status(500).json({ error: localizedCopy.phoneRequestsCouldNotLoaded }); }
 });
 router.get("/telefon/anfragen/personal-number", async (_req, res) => {
   res.setHeader("Cache-Control", "no-store");
@@ -83,12 +84,12 @@ router.patch("/telefon/anfragen/:id", async (req, res) => {
   const id = Number(req.params.id);
   const body = z.object({ status: z.enum(["neu", "in_bearbeitung", "erledigt", "archiviert"]).optional(), notiz: z.string().max(5000).optional() }).strict().safeParse(req.body);
   if (!Number.isSafeInteger(id) || id < 1 || !body.success || Object.keys(body.data).length === 0) {
-    res.status(400).json({ error: "Ungültige Änderung." }); return;
+    res.status(400).json({ error: localizedCopy.invalidAmendment }); return;
   }
   try {
     const result = await pool.query(`UPDATE lukas_telefon_anfragen SET status=COALESCE($2,status), notiz=COALESCE($3,notiz), updated_at=now() WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM lukas_phone_inbox_settings WHERE id=1 AND personal_number=nummer) RETURNING id`, [id, body.data.status ?? null, body.data.notiz ?? null]);
-    if (!result.rowCount) { res.status(404).json({ error: "Anfrage nicht gefunden." }); return; }
+    if (!result.rowCount) { res.status(404).json({ error: localizedCopy.noRequestFound }); return; }
     res.json({ ok: true });
-  } catch { logger.warn({ phase: "enquiry_update_failed" }, "Phone request could not be updated"); res.status(500).json({ error: "Änderung nicht gespeichert." }); }
+  } catch { logger.warn({ phase: "enquiry_update_failed" }, "Phone request could not be updated"); res.status(500).json({ error: localizedCopy.changeNotSaved }); }
 });
 export default router;

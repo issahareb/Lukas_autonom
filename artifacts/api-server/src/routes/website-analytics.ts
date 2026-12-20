@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesWebsiteAnalyticsMessages as localizedCopy } from "../locales/de";
 import { Router } from 'express';
 import { EventEmitter } from 'node:events';
 import { pool } from '@workspace/db';
@@ -38,7 +39,7 @@ router.get("/lukas/websites",(_req,res)=>{res.set('Cache-Control','no-store');re
 router.get("/lukas/websites/extern/analytics",async(req,res)=>{
   const days=Number(req.query.days||30);
   try{res.set('Cache-Control','no-store');res.json(await readExternalAnalytics(String(req.query.site||''),days))}
-  catch(error){res.status(503).json({error:error instanceof Error?error.message:'Messwerte konnten nicht geladen werden.'})}
+  catch(error){res.status(503).json({error:error instanceof Error?error.message:localizedCopy.measuredValuesCouldNotLoaded})}
 });
 
 router.get("/lukas/websites/analytics",async(req,res)=>{

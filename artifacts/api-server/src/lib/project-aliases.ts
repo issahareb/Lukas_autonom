@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/** Reviewed project identities. Add aliases only with evidence; never
- * infer an identity from fuzzy similarity ("Shopbot" is not "Shop B").
- *
- * Konfiguration statt Code: LUKAS_PROJEKTE ist ein JSON-Array mit
- * { id, titel, domain, repository, aliases[] } je Projekt des Betreibers.
- * Ohne Variable kennt Lukas keine festen Projektidentitaeten. */
+import { libProjectAliasesMessages as localizedCopy } from "../locales/de";
+/**
+ * Reviewed project identities. Add aliases only with evidence; never infer an identity from fuzzy
+ * similarity ("Shopbot" is not "Shop B"). Configuration instead of code: LUKAS_PROJEKTE is a JSON
+ * array with { id, title, domain, repository, aliases[] } per project of the operator. Without
+ * variables, Lukas knows no fixed project identities.
+ */
 type Project = { id: string; titel: string; domain: string; repository: string; aliases: string[] };
 function loadProjects(): Project[] {
   try {
@@ -63,7 +64,7 @@ function aliasKey(keys: string[]): string[] {
 }
 function projectContext(query: string): string {
   return projectsInText(query).map(p => `[Projekt ${p.id}] ${p.titel}; Domain: ${p.domain}; Repository: ${p.repository}. ` +
-    `Diese Bezeichnungen gehören zum selben Projekt. Angaben zu Zustand und Fortschritt brauchen die folgenden Quellen.`).join("\n");
+    localizedCopy.joinProjectContextTheseNamesBelongSameProject).join("\n");
 }
 
 // Preserve the existing module API for consumers.

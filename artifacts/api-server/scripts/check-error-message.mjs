@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { readLocalizedSource } from "./localized-source.mjs";
 /*
  * Check that a network failure has its cause. ANLASS: Lukas himself wrote that he could not say
  * "whether DNS, TLS, proxy, egress or control plane is affected" — he only had "fetch failed." Node
@@ -38,7 +39,7 @@ const howNode = (causeText, code) => {
   return Object.assign(new TypeError("fetch failed"), { cause: causeValue });
 };
 
-// The cause comes with Strategie — — • • Edelstein –
+// The cause comes with
 {
   const err = howNode("getaddrinfo ENOTFOUND api.github.com", "ENOTFOUND");
   const text = errorText(err);
@@ -46,12 +47,12 @@ const howNode = (causeText, code) => {
   check("And the real cause is there.", text.includes("ENOTFOUND"));
   check("samt Host", text.includes("api.github.com"));
   check(
-    "sie ist NICHT mehr nur 'fetch failed'",
+    "She is no longer just 'fetch failed'",
     text !== "fetch failed" && text.length > "fetch failed".length,
   );
 }
 
-// Strategie Fähigkeiten — — • • Strategie Edelstein Edelstein –
+// Strategy Skills — — • • Strategy Gemstone Gemstone –
 /*
  * undici likes to package several times: fetch failed → ConnectTimeoutError → ETIMEDOUT. Only the
  * last level is the usable one.
@@ -125,25 +126,25 @@ for (const [msg, code, muster, worthAgain] of cases) {
   check("And it doesn't have an invented network cause.", !/DNS|TLS|Proxy/.test(text));
 }
 
-// And it's wired. Strategie Fähigkeiten Edelstein Modell ++ — – -
+// And it's wired
 /*
  * The source code, and this is expressly what it says here: the alternative would be to replicate an
  * entire tool run just to see which function generates the message.
  */
 {
   const fs = await import("node:fs");
-  const brain = fs.readFileSync("src/lib/lukas-brain.ts", "utf8");
+  const brain = readLocalizedSource("src/lib/lukas-brain.ts");
   check(
-    "der Werkzeugfehler geht durch networkDiagnose",
+    "The tool error goes through networkDiagnose",
     /content: `Fehler: \$\{networkDiagnose\(err\)\}`/.test(brain),
   );
   check(
-    "und die rohe Meldung wird dort nicht mehr benutzt",
+    "and the raw message is no longer used there",
     !/content: `Fehler: \$\{err instanceof Error \? err\.message/.test(brain),
   );
-  const dbg = fs.readFileSync("src/lib/debug-log.ts", "utf8");
+  const dbg = readLocalizedSource("src/lib/debug-log.ts");
   check(
-    "das Fehlerprotokoll speichert die Ursachenkette",
+    "the error log stores the cause chain",
     /const message = errorText\(err\)/.test(dbg),
   );
 }

@@ -71,8 +71,7 @@ export function Orb({
       }
     >
       {/*
-       * Der Schein liegt UNTER dem Bild und ist eine eigene Ebene: er darf
-       * über den Rand hinauswachsen, ohne das Bild selbst zu verzerren.
+       * A separate layer lets the glow extend past the image without distorting it.
        */}
       <div className="orb__schein" aria-hidden="true" />
       <img className="orb__bild" src={orbGif} alt="" aria-hidden="true" draggable={false} />

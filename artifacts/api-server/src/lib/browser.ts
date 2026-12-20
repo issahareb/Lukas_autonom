@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libBrowserMessages as localizedCopy } from "../locales/de";
 import { browserServiceConfigured, browserServiceCall } from "./browser-service";
 import { sshExec, shQuote } from "./code-sandbox";
 import { BROWSER_SCRIPT } from "./browser-script";
@@ -93,7 +94,7 @@ async function startContainer(): Promise<void> {
     120000,
   );
   if (start.code !== 0) {
-    throw new Error(`Browser-Container startet nicht: ${start.stderr.slice(0, 300)}`);
+    throw new Error(localizedCopy.startContainerBrowserContainerDoesNotStart(`${start.stderr.slice(0, 300)}`));
   }
 
   logger.info("Browser set up in the container – this takes a few minutes the first time");
@@ -129,7 +130,7 @@ async function startContainer(): Promise<void> {
   );
   if (!probe.stdout.includes("bereit")) {
     throw new Error(
-      `Der Browser lässt sich nach der Installation nicht starten:\n` +
+      localizedCopy.startContainerBrowserCannotStartedAfterInstallation +
         `${(probe.stderr || probe.stdout).slice(0, 600)}`,
     );
   }
@@ -175,7 +176,7 @@ export async function renderPage(url: string, scrolls = 12): Promise<BrowseResul
   if (browserServiceConfigured()) return browserServiceCall<BrowseResult>("render", { url, scrolls });
   const parsed = new URL(url);
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error("Nur http/https URLs sind erlaubt");
+    throw new Error(localizedCopy.renderPageOnlyHttpHttpsUrlsAre);
   }
   await ensureBrowser();
 
@@ -187,7 +188,7 @@ export async function renderPage(url: string, scrolls = 12): Promise<BrowseResul
     BROWSER_SCRIPT,
   );
   if (write.code !== 0) {
-    throw new Error(`Browser-Skript liess sich nicht ablegen: ${write.stderr.slice(0, 300)}`);
+    throw new Error(localizedCopy.renderPageBrowserScriptCouldNotDiscarded(`${write.stderr.slice(0, 300)}`));
   }
 
   const run = await sshExec(
@@ -204,7 +205,7 @@ export async function renderPage(url: string, scrolls = 12): Promise<BrowseResul
     return {
       ok: false,
       fehler:
-        `Der Browser hat nichts Lesbares zurueckgegeben (Exit ${run.code}).\n` +
+        localizedCopy.fehlerRenderPageBrowserDidNotReturnAnything(`${run.code}`) +
         `${run.stderr.slice(0, 500)}`,
     };
   }
@@ -248,10 +249,10 @@ async function operatePage(
   access?: Record<string, string>,
 ): Promise<OperationResult> {
   if (!Array.isArray(steps) || steps.length === 0) {
-    return { ok: false, fehler: "Kein Schritt angegeben." };
+    return { ok: false, fehler: localizedCopy.fehlerOperatePageNoStepSpecified };
   }
   if (steps.length > 40) {
-    return { ok: false, fehler: "Mehr als 40 Schritte auf einmal — teil das in mehrere Aufrufe." };
+    return { ok: false, fehler: localizedCopy.fehlerOperatePageMoreThanStepsOncePart };
   }
   if (browserServiceConfigured()) return browserServiceCall<OperationResult>("operate", { sitzung: session, schritte: steps, zugang: access });
   await ensureBrowser();
@@ -262,7 +263,7 @@ async function operatePage(
     BROWSER_OPERATOR_SCRIPT,
   );
   if (store.code !== 0) {
-    return { ok: false, fehler: `Skript liess sich nicht ablegen: ${store.stderr.slice(0, 300)}` };
+    return { ok: false, fehler: localizedCopy.fehlerOperatePageScriptWasNotPutDown(`${store.stderr.slice(0, 300)}`) };
   }
 
   const planStore = await sshExec(
@@ -271,7 +272,7 @@ async function operatePage(
     JSON.stringify(steps),
   );
   if (planStore.code !== 0) {
-    return { ok: false, fehler: `Plan liess sich nicht ablegen: ${planStore.stderr.slice(0, 300)}` };
+    return { ok: false, fehler: localizedCopy.fehlerOperatePagePlanWasNotAbandoned(`${planStore.stderr.slice(0, 300)}`) };
   }
 
   /*
@@ -298,7 +299,7 @@ async function operatePage(
     return {
       ok: false,
       fehler:
-        `Der Browser hat nichts Lesbares zurueckgegeben (Exit ${run.code}).\n` +
+        localizedCopy.fehlerRenderPageBrowserDidNotReturnAnything(`${run.code}`) +
         `${run.stderr.slice(0, 500)}`,
     };
   }

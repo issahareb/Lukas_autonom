@@ -166,7 +166,7 @@ check(retrieval.length === 1, `Ein Pfad = ein Abruf, waren: ${retrieval.length}`
 check(individual.includes("[... gekürzt]"), "Eine grosse Datei muss weiterhin gekuerzt werden");
 const singleLength = individual.length;
 
-// Strategie Edelstein konzept — Wafer
+// Checks
 retrieval = [];
 const many = await executeLukasTool("github_read_path", {
   repo: "lukas",

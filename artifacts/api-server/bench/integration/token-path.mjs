@@ -216,7 +216,7 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
     !JSON.stringify(a?.body ?? {}).includes(marke.CACHE_TRENNER),
   );
 
-  // Edelstein ÷ — Strategie
+  // Checks
   const zeile = mc.verbrauchsUebersicht().find((z) => z.model === "claude-test");
   p(
     "token:cache-gezaehlt",
@@ -264,7 +264,7 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
     `${quote.toFixed(1)} %`,
   );
 
-  // Without cache fields, nothing falls apart ÷ Edelstein — •
+  // Without cache fields, nothing falls apart
   /*
    * Not every provider reports cache fields, so then 'pure' has to be the whole input — and the
    * quota 0, not NaN.

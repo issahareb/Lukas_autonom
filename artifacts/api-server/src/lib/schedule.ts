@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libScheduleMessages as localizedCopy } from "../locales/de";
 /*
  * Operator says once "view the inbox at 8:30 a.m. on weekdays," and Lukas does so by himself. Like
  * recalls, the owner’s expressive assignments are not a self-initiative: they therefore also run at
@@ -16,13 +17,13 @@ type RecurringJob = { id: number; titel: string; auftrag: string; plan: Plan; ze
 async function createRecurringJobAn(input: { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }) {
   const title = String(input.titel ?? "").trim().slice(0, 120);
   const job = String(input.auftrag ?? "").trim().slice(0, 2000);
-  if (!title || !job) throw new RangeError("titel und auftrag erforderlich.");
+  if (!title || !job) throw new RangeError(localizedCopy.createRecurringJobTitleOrderRequired);
   const timezone = typeof input.zeitzone === "string" && input.zeitzone ? input.zeitzone : "Europe/Berlin";
   const plan = checkPlan(input.plan, timezone);
   const next = nextRun(plan, timezone);
   const { rows } = await pool.query<RecurringJob>(`INSERT INTO lukas_dauerauftraege(titel, auftrag, plan, zeitzone, naechster_lauf)
     VALUES ($1,$2,$3,$4,$5) RETURNING *`, [title, job, JSON.stringify(plan), timezone, next]);
-  return { ...rows[0], text: `${planText(plan, timezone)}, nächster Lauf ${next.toLocaleString("de-DE", { timeZone: timezone })}` };
+  return { ...rows[0], text: localizedCopy.createRecurringJobNextRun(`${planText(plan, timezone)}`, `${next.toLocaleString("de-DE", { timeZone: timezone })}`) };
 }
 
 async function listRecurringJobs() {
@@ -62,7 +63,7 @@ async function executeRecurringJobsOff(execute: (a: RecurringJob) => Promise<str
   const a = await takeDue();
   if (!a) return 0;
   let status: string;
-  try { status = (await execute(a)).trim().slice(0, 1500) || "Lauf ohne Ergebnis"; }
+  try { status = (await execute(a)).trim().slice(0, 1500) || localizedCopy.executeRecurringJobsRunWithoutResult; }
   catch (err) { status = `Fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500); }
   await pool.query("UPDATE lukas_dauerauftraege SET letzter_status=$2 WHERE id=$1", [a.id, status]);
   await pool.query("INSERT INTO lukas_meldungen(betreff, text, dringend) VALUES ($1,$2,false)", [`Dauerauftrag: ${a.titel}`, status]);
@@ -81,7 +82,7 @@ function startSchedule(): void {
       if (!(await budgetTor({ istBetreiber: false })).weiter) return;
       await withLock("dauerauftrag", () => executeRecurringJobsOff(a => runLukasTurn({
         quelle: "autonomie", progressKey: "dauerauftrag",
-        history: [{ role: "user", content: `DAUERAUFTRAG von {{BETREIBER}} (${planText(a.plan, a.zeitzone)}): ${a.titel}\n\n${a.auftrag}\n\nErledige ihn jetzt und berichte knapp und ehrlich, was du getan hast.` }],
+        history: [{ role: "user", content: localizedCopy.historyDurableOrderBetreiberDoneNow(`${planText(a.plan, a.zeitzone)}`, `${a.titel}`, `${a.auftrag}`) }],
         userText: a.auftrag, ohneZieleUndTagebuch: true,
       })));
     })().catch(err => logger.warn({ err: err instanceof Error ? err.message : "unbekannt" }, "Standing order failed"))

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesProposalsMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
 import { z } from "zod";
 import { listProposals, decideProposal, targetBranch, type Decision } from "../lib/proposals";
@@ -35,15 +36,15 @@ const DecisionBody = z.object({
 function decisionRoute(path: string, decision: Decision) {
   router.post(`/lukas/proposals/:id/${path}`, async (req, res) => {
     const id = Number.parseInt(String(req.params.id), 10);
-    if (!Number.isInteger(id)) return void res.status(400).json({ error: "Ungültige ID" });
+    if (!Number.isInteger(id)) return void res.status(400).json({ error: localizedCopy.decisionRouteInvalidId });
 
     const parsed = DecisionBody.safeParse(req.body ?? {});
-    if (!parsed.success) return void res.status(400).json({ error: "Ungültiger Kommentar" });
+    if (!parsed.success) return void res.status(400).json({ error: localizedCopy.decisionRouteInvalidComment });
 
     if (decision === "revision" && !parsed.data.comment?.trim()) {
       return void res
         .status(400)
-        .json({ error: "Zum Zurückschicken braucht Lukas einen Kommentar." });
+        .json({ error: localizedCopy.decisionRouteSendBackLukasNeedsComment });
     }
 
     try {

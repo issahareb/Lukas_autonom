@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { readLocalizedSource } from "./localized-source.mjs";
 /*
  * Check that Lukas treats Anna’s credentials as his thing — not his liability risk. ANLASS: Lukas
  * wrote Anna "Please don't send passwords, API keys or private access tokens." This sentence was
@@ -11,16 +12,15 @@
  * follows ("not yet completely freshly verified"). They sound green and protect the one who says
  * them.
  */
-import { readFileSync } from "node:fs";
 
-const soul = readFileSync("src/lib/lukas-soul.ts", "utf8");
+const soul = readLocalizedSource("src/lib/lukas-soul.ts");
 
 let errorValue = 0;
 const check = (was, condition) => {
   if (!condition) { console.error(`FEHLER: ${was}`); errorValue++; }
 };
 
-// — • Edelstein
+// Checks
 check(
   "The instruction to NEVER say \"don't send me passwords\" is in it",
   /NIE "bitte schick mir keine Passwörter"/i.test(soul),
@@ -30,7 +30,7 @@ check(
   /unter Verdacht/.test(soul),
 );
 
-// The care remains — with the right reason • — Edelstein struktur konzept
+// The care remains — with the right reason
 /*
  * If it had flown out, the change Loyalitaet would have exchanged for security — and that was not
  * what it meant.

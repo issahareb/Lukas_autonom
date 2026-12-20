@@ -75,7 +75,7 @@ try {
     stdin: { contents: entry, sourcefile: "background-pause-test-entry.ts", resolveDir: process.cwd(), loader: "ts" },
     outfile: out, bundle: true, format: "esm", platform: "node", logLevel: "silent",
     plugins: [{ name: "background-service-isolation", setup(b) {
-      b.onResolve({ filter: /.*/ }, args => dependencies.has(args.path) ? { path: stub } : undefined);
+      b.onResolve({ filter: /.*/ }, args => !args.path.endsWith("/locales/de") && dependencies.has(args.path) ? { path: stub } : undefined);
     } }],
   });
   process.env.LUKAS_BACKGROUND_PAUSED = "true";

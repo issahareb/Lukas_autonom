@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesLukasMessages as localizedCopy } from "../locales/de";
 import { fallstudienBericht as caseStudiesReport, nehmeAuftragAb as takeJobFrom } from "../lib/usage-case-study";
 import { fuehreMeldungenZusammen as executeNotificationsTogether } from "../lib/merge-notifications";
 import { meldungIstVeraltet as noticeIsStale } from "../lib/notification-status";
@@ -361,7 +362,7 @@ router.get("/lukas/claims", async (req, res) => {
   }
 });
 
-// REFLECT Strategie Strategie Edelstein Edelstein ÷ • – Builds a true self-reflection: Lukas writes
+// REFLECT
 // a diary entry about the last conversations/goals and updates his status.
 router.post("/lukas/reflect", async (req, res) => {
   try {
@@ -373,7 +374,7 @@ router.post("/lukas/reflect", async (req, res) => {
   }
 });
 
-// DEBUG-LOG Edelstein Strategie ÷ Fonds Fähigkeiten — – - • — – • - Edelstein Strategie Fonds Fonds
+// DEBUG-LOG Gemstone Strategy ÷ Fund Skills — – – – – • – – – Gemstone strategy Fund Funds
 // Fonds recent errors from chat/public chat/custom LLM/TTS/voice session — to be visible in the
 // dashboard so that the causes of error (e.g. ElevenLabs test) are visible without railway log
 // access. Located in the DB, survives restarts.
@@ -445,7 +446,7 @@ router.put("/lukas/zugaenge", async (req, res) => {
 router.delete("/lukas/zugaenge/:sitzung/:feld", async (req, res) => {
   try {
     const away = await deleteAccess(String(req.params.sitzung), String(req.params.feld));
-    if (!away) return void res.status(404).json({ error: "Nicht gefunden" });
+    if (!away) return void res.status(404).json({ error: localizedCopy.notFound });
     res.status(204).end();
   } catch (err) {
     logger.error({ err }, "Access could not be deleted");
@@ -456,35 +457,35 @@ router.delete("/lukas/zugaenge/:sitzung/:feld", async (req, res) => {
 // Same authenticated data source for dashboard, CLI and agent; no browser session required.
 router.get("/lukas/verbrauch", async (req, res) => {
   try { res.setHeader("Cache-Control","no-store"); res.json(await usageReport(req.query.von === undefined && req.query.bis === undefined ? 14 : {von:req.query.von,bis:req.query.bis})); }
-  catch (err) { if (err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({ err }, "Consumption not legible"); res.status(503).json({ error: "Verbrauchsdaten gerade nicht verfügbar." }); }
+  catch (err) { if (err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({ err }, "Consumption not legible"); res.status(503).json({ error: localizedCopy.consumptionDataNotAvailable }); }
 });
 router.get("/lukas/verbrauch/fallstudie", async (req,res) => {
   try { res.setHeader("Cache-Control","no-store"); res.json(await caseStudiesReport({von:req.query.von,bis:req.query.bis,vergleichVon:req.query.vergleichVon,vergleichBis:req.query.vergleichBis})); }
-  catch (err) { if (err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({err},"Case study not readable"); res.status(503).json({error:"Fallstudie gerade nicht verfügbar."}); }
+  catch (err) { if (err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({err},"Case study not readable"); res.status(503).json({error:localizedCopy.caseStudyNotAvailable}); }
 });
 router.get("/lukas/verbrauch/archiv/:id", async(req,res)=>{
   try {
     const [row]=await db.select().from(usageReports).where(eq(usageReports.id,String(req.params.id))).limit(1);
-    if(!row)return void res.status(404).json({error:"Bericht nicht gefunden."});
+    if(!row)return void res.status(404).json({error:localizedCopy.reportNotFound});
     res.setHeader("Cache-Control","no-store");
     res.setHeader("X-Lukas-Bericht",row.id);res.setHeader("X-Lukas-SHA256",row.sha256);
     res.json(row.daten);
-  }catch(err){logger.error({err},"Consumption archive not readable");res.status(503).json({error:"Archiv nicht verfügbar."});}
+  }catch(err){logger.error({err},"Consumption archive not readable");res.status(503).json({error:localizedCopy.archiveNotAvailable});}
 });
 // Owner/runner acceptance is append-only. There is intentionally no model tool to grant itself success.
 router.post("/lukas/verbrauch/auftraege/:id/abnahme", async(req,res) => {
   try { res.status(201).json(await takeJobFrom(String(req.params.id),req.body)); }
-  catch(err) { if(err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({err},"Acceptance not stored"); res.status(503).json({error:"Abnahme nicht gespeichert."}); }
+  catch(err) { if(err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({err},"Acceptance not stored"); res.status(503).json({error:localizedCopy.acceptanceNotStored}); }
 });
 
 router.put("/lukas/openai-guthaben", async (req, res) => {
   const { usd, organisation } = req.body ?? {};
   if (typeof usd !== "number" || !Number.isFinite(usd) || usd < -1000000 || usd > 10000000 ||
       typeof organisation !== "string" || !organisation.trim() || organisation.length > 120) {
-    return void res.status(400).json({ error: "Gültigen USD-Betrag und die OpenAI-Organisation angeben." });
+    return void res.status(400).json({ error: localizedCopy.validUsdAmountOpenAi });
   }
   try { res.json(await confirmBalance(usd, organisation.trim())); }
-  catch (err) { logger.error({ err }, "Balance sheet not stored"); res.status(503).json({ error: "Guthabenstand konnte nicht gespeichert werden." }); }
+  catch (err) { logger.error({ err }, "Balance sheet not stored"); res.status(503).json({ error: localizedCopy.balanceCouldNotStored }); }
 });
 
 router.get("/lukas/kennzahlen", async (_req, res) => {
@@ -515,24 +516,24 @@ router.get("/lukas/meldungen", async (_req, res) => {
     );
   } catch (err) {
     logger.error({ err }, "Messages could not be read");
-    res.status(500).json({ error: "Failed to get meldungen" });
+    res.status(500).json({ error: localizedCopy.failedGetMessages });
   }
 });
 
 router.post("/lukas/meldungen/:id/zusammenfassen", async (req, res) => {
   const id = Number(req.params.id), goalId = req.body?.zielId;
   if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(goalId) || goalId <= 0 || id === goalId) {
-    return void res.status(400).json({ error: "Zwei verschiedene Meldungs-IDs erforderlich." });
+    return void res.status(400).json({ error: localizedCopy.twoDifferentMessageIdsAre });
   }
   try { await executeNotificationsTogether(id, goalId); res.json({ ok: true }); }
-  catch (err) { logger.warn({ err }, "Not reported in aggregated form"); res.status(409).json({ error: "Meldungen konnten nicht zusammengefasst werden." }); }
+  catch (err) { logger.warn({ err }, "Not reported in aggregated form"); res.status(409).json({ error: localizedCopy.notificationsCouldNotSummarised }); }
 });
 
 router.post("/lukas/meldungen/:id/bestaetigen", async (req, res) => {
   const id = Number(req.params.id);
-  if (!Number.isSafeInteger(id) || id <= 0) return void res.status(400).json({ error: "id ungültig" });
+  if (!Number.isSafeInteger(id) || id <= 0) return void res.status(400).json({ error: localizedCopy.idInvalid });
   try { res.json(await confirmNotice(id)); }
-  catch (err) { logger.warn({ err }, "Notification not confirmed"); res.status(409).json({ error: "Offene Meldung konnte nicht bestätigt werden." }); }
+  catch (err) { logger.warn({ err }, "Notification not confirmed"); res.status(409).json({ error: localizedCopy.openNotificationCouldNotConfirmed }); }
 });
 
 // Reading a report must never inject a synthetic operator reply into the agent.
@@ -549,7 +550,7 @@ router.post("/lukas/meldungen/:id/read", async (req, res) => {
 router.post("/lukas/meldungen/:id/antwort", async (req, res) => {
   try {
     const id = parseInt(req.params.id);
-    if (!Number.isFinite(id)) return void res.status(400).json({ error: "id ungültig" });
+    if (!Number.isFinite(id)) return void res.status(400).json({ error: localizedCopy.idInvalid });
     const row = await answerNotice(id, String(req.body?.antwort ?? ""));
     res.json({
       ...row,
@@ -597,7 +598,7 @@ router.get("/lukas/gehirn/export/:id", async (req, res) => {
     res.setHeader("X-Lukas-Export-Edges", String(exported.kanten));
     res.end(exported.pdf);
   } catch (err) {
-    if (err instanceof Error && err.message === "Eintrag nicht gefunden.") {
+    if (err instanceof Error && err.message === localizedCopy.entryMissing) {
       return void res.status(404).json({ error: "Brain entry not found" });
     }
     logger.error({ err }, "Brain PDF could not be built");
@@ -628,7 +629,7 @@ const LiveClose = z.object({ closeToken: z.string().min(32).max(128) });
 
 router.post("/lukas/live-session", async (req, res) => {
   const parsed = LiveOffer.safeParse(req.body);
-  if (!parsed.success) return void res.status(400).json({ error: "Ungültiges SDP-Angebot." });
+  if (!parsed.success) return void res.status(400).json({ error: localizedCopy.invalidSdpOffer });
   res.setHeader("Cache-Control", "no-store");
   try {
     const session = await createLiveWebRtcSession({
@@ -647,27 +648,27 @@ router.post("/lukas/live-session", async (req, res) => {
     logger.error({ err }, "Live language session could not be set up");
     recordDebugEvent("live-session", err);
     if (!res.destroyed) res.status(502).json({
-      error: "Die Sprachverbindung konnte nicht aufgebaut werden. Bitte erneut versuchen.",
+      error: localizedCopy.voiceConnectionCouldNotSet,
     });
   }
 });
 
 router.post("/lukas/live-session/:sessionId/close", async (req, res) => {
   const parsed = LiveClose.safeParse(req.body);
-  if (!parsed.success) return void res.status(400).json({ error: "Ungültige Sitzungsfreigabe." });
+  if (!parsed.success) return void res.status(400).json({ error: localizedCopy.invalidSessionRelease });
   res.setHeader("Cache-Control", "no-store");
   try {
     const closed = await closeLiveSession(String(req.params.sessionId), parsed.data.closeToken);
     res.status(closed ? 204 : 404).end();
   } catch (err) {
     logger.warn({ err }, "Live language session could not be terminated");
-    res.status(502).json({ error: "Sprachsitzung konnte nicht beendet werden." });
+    res.status(502).json({ error: localizedCopy.languageSessionCouldNotEnded });
   }
 });
 
 // Old clients may not send a live model to a real-time endpoint.
 router.post("/lukas/realtime-session", (_req, res) => {
-  res.status(410).json({ error: "Bitte die Seite neu laden. Der Sprachkanal verwendet jetzt GPT Live." });
+  res.status(410).json({ error: localizedCopy.pleaseReloadPageVoiceChannel });
 });
 
 export default router;

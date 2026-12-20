@@ -114,7 +114,7 @@ for (const op of promised) {
 }
 errorValue += promised.length;
 
-// direction 2: the ratchet • • Edelstein —
+// direction 2: the ratchet
 const undocumented = [...server].filter((op) => !spec.has(op)).sort();
 
 if (undocumented.length > UNDOCUMENTED_EXPECTED) {

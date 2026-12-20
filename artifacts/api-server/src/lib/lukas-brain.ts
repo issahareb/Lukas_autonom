@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libLukasBrainMessages as localizedCopy } from "../locales/de";
 import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
 import { agentenRunden as agentsRounds } from "../../../../lib/lukas-core/src/agent/rounds";
 import { runTeamBatch as runToolBatch } from "./team-batch";
@@ -178,8 +179,8 @@ export async function runLukasTurn(opts: {
           usedTools,
           iteration: i,
         }));
-    // Budget bewusst offen lassen — siehe callOpenAI: bei Reasoning-Modellen
-    // teilen sich Denken und Antwort dasselbe max_output_tokens.
+    // Leave budget consciously open — see callOpenAI : for reasoning models
+    // Thinking and answering share the same max_output_tokens.
     // The shared model client compacts the filtered transcript exactly once.
     // Duplicate-only savings do not require a tool. Preserve closed scopes.
     if (opts.tools === undefined) {
@@ -278,7 +279,7 @@ export async function runLukasTurn(opts: {
         tools = remainingTools;
         if (accessError(tc.name, err)) {
           jobStatus("blockiert");
-          hints.push({ role: "system", content: "Ein Werkzeug wurde aufgerufen, sein Zugang ist jedoch blockiert. Nenne die konkrete Ursache aus dem Werkzeugergebnis und die fehlende Voraussetzung. Behaupte nicht, das Werkzeug sei grundsätzlich nicht vorhanden oder der Versuch sei nicht erfolgt. Keine Wiederholung oder sachfremde Reparaturversuche; andere unabhängige Teilaufträge mit ihren verfügbaren Werkzeugen weiterführen." });
+          hints.push({ role: "system", content: localizedCopy.toolMessagesToolHasBeenCalledBut });
         }
         /*
          * This line was lost once at the merge of Lukas' own proposal #3 - he had been working
@@ -286,7 +287,7 @@ export async function runLukasTurn(opts: {
          * what makes read_diagnostics and self-healing live.
          */
         recordDebugEvent(`tool:${tc.name}`, err);
-        await finishWorkStep(tc, `Fehler: ${networkDiagnose(err)}`, true);
+        await finishWorkStep(tc, localizedCopy.toolMessagesRunError(`${networkDiagnose(err)}`), true);
         message = {
           role: "tool",
           tool_call_id: tc.id,
@@ -296,7 +297,7 @@ export async function runLukasTurn(opts: {
            * and could only conclude from it to try again - even if a second attempt could never work
            * out.
            */
-          content: `Fehler: ${networkDiagnose(err)}`,
+          content: localizedCopy.toolMessagesRunError(`${networkDiagnose(err)}`),
         };
         // A mistake thrown is the most obvious failure there is — nothing is guessed here.
         if (!opts.scopedExecutor) void recordExperience({
@@ -452,29 +453,29 @@ export async function runLukasTurn(opts: {
 
     if (toolsValue.length > 0) {
       parts.push(
-        `Ich habe in diesem Zug ${loop.rundenZahl} Runde(n) gearbeitet und dabei ` +
+        localizedCopy.runLukasTurnWorkedMoveLapS(`${loop.rundenZahl}`) +
           `${toolsValue.join(", ")} benutzt.`,
       );
     } else {
-      parts.push("Ich bin in diesem Zug zu keinem Werkzeugaufruf gekommen.");
+      parts.push(localizedCopy.runLukasTurnDidnTComeAnyTool);
     }
 
     if (abort) {
       parts.push(
-        `Dann war Schluss: ${abort}. Das heisst, ich war noch nicht fertig — ` +
-          `frag mich das Gleiche gern noch einmal, dann arbeite ich an der Stelle weiter.`,
+        localizedCopy.runLukasTurnThenWasFinishedThatMeans(`${abort}`) +
+          localizedCopy.runLukasTurnAskMeSameAgainThen,
       );
     }
 
     if (completionError) {
       parts.push(
-        `Und die Antwort selbst ist mir dann auch noch misslungen: ` +
+        localizedCopy.runLukasTurnAnswerItselfFailedMeThen +
           `${networkDiagnose(completionError)}`,
       );
     } else if (!abort) {
       parts.push(
-        "Zu einer Antwort in Worten bin ich nicht mehr gekommen — das ist ein Fehler " +
-          "von mir, nicht deine Schuld. Sag es mir noch einmal.",
+        localizedCopy.runLukasTurnHaveNotComeAnswerWords +
+          localizedCopy.runLukasTurnMeNotFaultTellMe,
       );
     }
 
@@ -483,7 +484,7 @@ export async function runLukasTurn(opts: {
       { runden: loop.rundenZahl, werkzeuge: toolsValue, abbruch: abort },
       "Train without text finished – replacement response sent",
     );
-    recordDebugEvent("antwort:leer", new Error(`${abort ?? "kein Text"} nach ${loop.rundenZahl} Runden`));
+    recordDebugEvent("antwort:leer", new Error(localizedCopy.runLukasTurnRounds(`${abort ?? localizedCopy.noText}`, `${loop.rundenZahl}`)));
     workProgressStatus("interrupted");
     return emergency;
   }

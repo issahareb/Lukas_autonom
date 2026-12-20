@@ -78,7 +78,7 @@ check(
   sentences.size === cases.length,
 );
 
-// Edelstein — — – – ++ Edelstein • •
+// Checks
 for (const [msg, code] of cases) {
   const text = sshDiagnose(withCode(msg, code));
   check(
@@ -95,7 +95,7 @@ for (const [msg, code] of cases) {
   );
 }
 
-// Unknown is classified, not replaced ÷ Edelstein • — Strategie
+// Unknown is classified, not replaced
 /*
  * If we do NOT know the cause, the original message must be preserved – otherwise you have a
  * huebsche diagnosis and no trace of the actual error.
@@ -111,7 +111,7 @@ for (const [msg, code] of cases) {
 {
   const text = sshDiagnose(new Error("Timed out while waiting for handshake"));
   check(
-    "die nackte ssh2-Meldung wird NICHT einfach durchgereicht",
+    "The naked ssh2 message is NOT simply passed through",
     text !== "Timed out while waiting for handshake" && text.length > 120,
   );
 }
@@ -134,11 +134,11 @@ for (const [msg, code] of cases) {
    * A test that turns red when renamed will teach you to adjust it instead of reading it.
    */
   check(
-    "die Diagnose wird im Fehlerpfad erzeugt",
+    "The diagnosis is generated in the error path",
     /sshDiagnose\(err\)/.test(source),
   );
   check(
-    "und geworfen wird sie, nicht der rohe Fehler",
+    "and thrown it, not the raw mistake",
     /reject\(new Error\(diagnose\)\)|reject\(new Error\(sshDiagnose\(err\)\)\)/.test(source) &&
       !/finish\(\(\) => reject\(err\)\)/.test(source),
   );
@@ -147,7 +147,7 @@ for (const [msg, code] of cases) {
    * 180 — which is exactly why the call failed in the dashboard after 20.0 seconds.
    */
   check(
-    "das Zeitlimit des Aufrufers gilt auch für den Verbindungsaufbau",
+    "caller time limit also applies to the establishment of the call",
     /readyTimeout:\s*Math\.min\(Math\.max\(timeoutMs/.test(source),
   );
 }

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { agentActionLedgerMessages as localizedCopy } from "../locales/de.ts";
 /*
  * Action book, common core for Lukas and Enterprise. Every action with external impact is reserved
  * beforehand and completed afterwards. A reservation without a conclusion means "unclear": the same
@@ -66,21 +67,21 @@ async function withActionLedger(
   work: () => Promise<string>, book: Book, opt: ActionLedgerOptions = {},
 ): Promise<string> {
   const resolver = opt.klaerer ?? "{{BETREIBER}}";
-  const ort = opt.ort ?? "im Dashboard unter Aktionen";
+  const ort = opt.ort ?? localizedCopy.ortWithActionDashboardUnderActions;
   const fp = actionFingerprint(tool, input);
   let id: number;
   try {
     if ((await book.offeneUnklare(tool, fp)).length) {
-      return `NICHT AUSGEFUEHRT: Ein frueherer Versuch genau dieser Aktion (${tool}) hat keinen Abschluss — ob er beim Gegenueber angekommen ist, ist unklar. ` +
-        `Nicht wiederholen und keinen Umweg suchen. Sag ${resolver}, dass der Stand geprueft und die Aktion ${ort} als geklaert markiert werden muss.`;
+      return localizedCopy.withActionLedgerNotExpectedEarlierAttemptAction(`${tool}`) +
+        localizedCopy.withActionLedgerDonTRepeatDonT(`${resolver}`, `${ort}`);
     }
     const reserved = await book.reserviere(tool, fp, context);
     if (reserved === null)
-      return "NICHT AUSGEFUEHRT: Identische Aktion läuft bereits oder ihr Ergebnis ist unklar. Stand prüfen und nicht erneut ausführen.";
+      return localizedCopy.withActionLedgerNotExpectedIdenticalActionAlready;
     id = reserved;
   } catch (err) {
-    opt.log?.error({ err, werkzeug: tool }, "Aktionsbuch nicht erreichbar; Aktion mit Aussenwirkung wird nicht ausgefuehrt");
-    return `NICHT AUSGEFUEHRT: Das Aktionsbuch ist gerade nicht erreichbar, deshalb laeuft "${tool}" nicht (sonst koennte die Aktion unbemerkt doppelt passieren). Sag das ehrlich.`;
+    opt.log?.error({ err, werkzeug: tool }, localizedCopy.withActionLedgerActionBookNotReachableAction);
+    return localizedCopy.withActionLedgerNotExportedActionBookNot(`${tool}`);
   }
   try {
     const result = await work();
@@ -88,7 +89,7 @@ async function withActionLedger(
     try { uncertain = ["uncertain", "unklar"].includes(JSON.parse(result)?.status); }
     catch { /* Legacy text result. */ }
     const status: ActionStatus = uncertain ? "unklar" : isFailure(result) ? "fehlgeschlagen" : "erfolgreich";
-    await book.schliesse(id, status, result).catch(() => opt.log?.warn({ id }, "Aktionsbuch: Abschluss nicht gespeichert"));
+    await book.schliesse(id, status, result).catch(() => opt.log?.warn({ id }, localizedCopy.withActionLedgerActionBookClosureNotSaved));
     return result;
   } catch (err) {
     const status: ActionStatus = isOutcomeUncertain(err) ? "unklar" : "fehlgeschlagen";

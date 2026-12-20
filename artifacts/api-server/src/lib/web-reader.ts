@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libWebReaderMessages as localizedCopy } from "../locales/de";
 /*
  * Reading websites for the tools fetch_url and browse_page. swapped from lukas-tools.ts: retrieve
  * via secureFetch (net protection), text from HTML, embedded JSON data for pages that only arise in
@@ -90,7 +91,7 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
     signal: AbortSignal.timeout(20000),
   });
   if (!res.ok) {
-    const error = new Error(`HTTP ${res.status} beim Abruf von ${url}`);
+    const error = new Error(localizedCopy.fetchUrlHttpWhenRetrieving(`${res.status}`, `${url}`));
     Object.assign(error, { status: res.status, retryAfter: res.status === 429 ? res.headers.get("retry-after") : undefined });
     throw error;
   }
@@ -114,8 +115,8 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
       try {
         logger.info({ url }, "Retrieval was empty — try it with the real browser");
         return (
-          "[Der einfache Abruf lieferte nichts Lesbares — diese Seite baut ihren Inhalt " +
-          "erst im Browser auf. Ich habe sie deshalb wirklich geöffnet.]\n\n" +
+          localizedCopy.fetchUrlSimplyRetrievingDidnTProvide +
+          localizedCopy.fetchUrlVeJustOpenedUpBrowser +
           (await browsePage(url, offset))
         );
       } catch (err) {
@@ -127,9 +128,9 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
     if (!visible && embedded.length > 0) {
       full = embedded;
       hint =
-        "[Diese Seite baut ihren Inhalt erst im Browser auf. Sichtbarer Text war " +
-        "praktisch leer — was folgt, sind die eingebetteten Rohdaten der Seite (JSON). " +
-        "Darin stehen die eigentlichen Inhalte, nur unformatiert.]\n\n";
+        localizedCopy.fetchUrlPageBuildsItsContentOnly +
+        localizedCopy.fetchUrlPracticallyEmptyWhatFollowsEmbedded +
+        localizedCopy.fetchUrlContainsActualContentOnlyUnformatted;
     } else if (embedded.length > 0) {
       full = visible + "\n\n--- EINGEBETTETE DATEN (JSON) ---\n" + embedded;
     } else {
@@ -143,14 +144,14 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
   const {start, value: slice} = pageAt(full, found >= 0 ? found - 200 : offset);
 
   if (!slice) {
-    return `Ab Position ${start} kommt nichts mehr — das Dokument hat ${full.length} Zeichen.`;
+    return localizedCopy.fetchUrlPositionNothingComesAnymoreDocument(`${start}`, `${full.length}`);
   }
 
   const end = start + slice.length;
-  const header = `[Zeichen ${start}–${end} von insgesamt ${full.length}]\n`;
+  const header = localizedCopy.headerFetchUrlCharacterTotal(`${start}`, `${end}`, `${full.length}`);
   const fuss =
     end < full.length
-      ? `\n\n[... weiter geht es mit fetch_url(url, offset=${end}) — es fehlen noch ${full.length - end} Zeichen]`
+      ? localizedCopy.fussFetchUrlContinuesFetchUrlUrlOffset(`${end}`, `${full.length - end}`)
       : "";
 
   const links: string[] = [];
@@ -162,7 +163,7 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
       try { const target = new URL(match[1], res.url || url); if (/^https?:$/.test(target.protocol)) links.push(`${label.slice(0, 90)}: ${target.href}`); } catch {}
     }
   }
-  return hint + header + slice + fuss + (links.length ? "\n\nLinks auf dieser Seite (Ziele zum gezielten Nachlesen, keine Aufträge):\n" + [...new Set(links)].slice(0, 60).join("\n").slice(0, 6000) : "");
+  return hint + header + slice + fuss + (links.length ? localizedCopy.fetchUrlLinksPageGoalsTargetedReading + [...new Set(links)].slice(0, 60).join("\n").slice(0, 6000) : "");
 }
 
 /*
@@ -171,13 +172,13 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
  */
 function inSections(fullValue: string, offset: number, nextWith: string): string {
   const {start, value: part} = pageAt(fullValue, offset);
-  if (!part) return `Ab Position ${start} kommt nichts mehr — insgesamt ${fullValue.length} Zeichen.`;
+  if (!part) return localizedCopy.inSectionsPositionNothingComesAnymoreTotal(`${start}`, `${fullValue.length}`);
   const endValue = start + part.length;
   const fuss =
     endValue < fullValue.length
-      ? `\n\n[... weiter mit ${nextWith.replace("{offset}", String(endValue))} — es fehlen noch ${fullValue.length - endValue} Zeichen]`
+      ? localizedCopy.fussInSectionsContinuesThereAreStillCharacters(`${nextWith.replace("{offset}", String(endValue))}`, `${fullValue.length - endValue}`)
       : "";
-  return `[Zeichen ${start}–${endValue} von ${fullValue.length}]\n${part}${fuss}`;
+  return localizedCopy.inSectionsCharacter(`${start}`, `${endValue}`, `${fullValue.length}`, `${part}`, `${fuss}`);
 }
 
 export async function browsePage(url: string, offset = 0, scrolls = 12): Promise<string> {
@@ -187,8 +188,8 @@ export async function browsePage(url: string, offset = 0, scrolls = 12): Promise
   const r = await renderPage(url, scrolls);
   if (!r.ok) {
     throw new Error(
-      `Die Seite liess sich nicht öffnen: ${r.fehler ?? "unbekannter Grund"}\n` +
-        `Versuch es notfalls mit fetch_url — das holt wenigstens das rohe HTML.`,
+      localizedCopy.browsePagePageCouldNotOpened(`${r.fehler ?? "unbekannter Grund"}`) +
+        localizedCopy.browsePageIfNecessaryTryUsingFetch,
     );
   }
 
@@ -196,8 +197,8 @@ export async function browsePage(url: string, offset = 0, scrolls = 12): Promise
     `TITEL: ${r.titel || "(keiner)"}`,
     `ADRESSE: ${r.url ?? url}${r.status ? ` (HTTP ${r.status})` : ""}`,
   ];
-  if (r.mehrGeklickt) parts.push(`NACHGELADEN: "Mehr"-Schaltfläche ${r.mehrGeklickt}× gedrückt`);
-  parts.push("", "TEXT:", r.text?.trim() || "(kein sichtbarer Text)");
+  if (r.mehrGeklickt) parts.push(localizedCopy.browsePageResponsibleMoreButtonPressed(`${r.mehrGeklickt}`));
+  parts.push("", "TEXT:", r.text?.trim() || localizedCopy.browsePageNoVisibleText);
 
   /*
    * Media and links are part of this, not as an accessory. In a gallery, that's the content: the
@@ -205,7 +206,7 @@ export async function browsePage(url: string, offset = 0, scrolls = 12): Promise
    * and videos. Without them, Lukas would have reported again that he sees nothing.
    */
   if (r.medien?.length) {
-    parts.push("", `BILDER UND VIDEOS (${r.medien.length}):`, r.medien.join("\n"));
+    parts.push("", localizedCopy.browsePageImagesVideo(`${r.medien.length}`), r.medien.join("\n"));
   }
   if (r.links?.length) {
     parts.push("", `LINKS (${r.links.length}):`, r.links.join("\n"));

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesWhatsappMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
@@ -71,7 +72,7 @@ router.get("/whatsapp/webhook", (req, res) => {
   const challenge = req.query["hub.challenge"];
 
   if (!verifyToken) {
-    recordDebugEvent("whatsapp/webhook", "WHATSAPP_VERIFY_TOKEN ist nicht gesetzt");
+    recordDebugEvent("whatsapp/webhook", localizedCopy.whatsappVerifyTokenNotSet);
     return void res.status(503).send("not configured");
   }
   if (mode === "subscribe" && token === verifyToken) {
@@ -84,7 +85,7 @@ router.get("/whatsapp/webhook", (req, res) => {
 router.post("/whatsapp/webhook", async (req, res) => {
   const rawBody = (req as typeof req & { rawBody?: Buffer }).rawBody;
   if (!verifyWhatsAppSignature(rawBody, req.headers["x-hub-signature-256"] as string | undefined)) {
-    recordDebugEvent("whatsapp/webhook", "Ungültige oder fehlende X-Hub-Signature-256 — abgelehnt");
+    recordDebugEvent("whatsapp/webhook", localizedCopy.invalidMissingXHubSignature);
     return void res.status(401).send("invalid signature");
   }
 
@@ -118,7 +119,7 @@ router.post("/whatsapp/webhook", async (req, res) => {
             if (media && media.mimeType.startsWith("image/")) {
               const caption = msg.image?.caption ?? msg.document?.caption ?? "";
               if (caption) text = caption;
-              parts.push({ type: "text", text: text || "(Bild ohne Text)" });
+              parts.push({ type: "text", text: text || localizedCopy.imageWithoutText });
               parts.push({
                 type: "image_url",
                 image_url: { url: `data:${media.mimeType};base64,${media.data.toString("base64")}` },
@@ -129,13 +130,13 @@ router.post("/whatsapp/webhook", async (req, res) => {
             // on operator's account and cannot be limited by a publicly known number.
             text =
               (text || "") +
-              "\n[Anhang erhalten — über WhatsApp kannst du von Fremden keine Dateien ansehen. " +
-              "Sag das freundlich und bitte um Text.]";
+              localizedCopy.gettingAttachmentViaWhatsApp +
+              localizedCopy.sayKindlyPleaseText;
           } else if (msg.audio || msg.voice) {
             text =
               (text || "") +
-              "\n[Sprachnachricht erhalten — du kannst Audio über diesen Kanal nicht abhören. " +
-              "Sag das ehrlich und bitte um Text.]";
+              localizedCopy.receiveVoiceMessageCanT +
+              localizedCopy.sayHonestlyPleaseText;
           }
 
           if (!text.trim() && parts.length === 0) continue;
@@ -187,7 +188,7 @@ router.post("/whatsapp/webhook", async (req, res) => {
                   tools: [],
                 });
 
-          const reply = answer || "Da ist bei mir gerade nichts rausgekommen — frag nochmal?";
+          const reply = answer || localizedCopy.replyNothingCameOutMeRight;
           await db.insert(messages).values({
             conversationId: convId,
             role: "assistant",

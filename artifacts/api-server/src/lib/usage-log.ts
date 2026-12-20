@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libUsageLogMessages as localizedCopy } from "../locales/de";
 import { belegHash as receiptHash, werteVerbrauchAus as valuesUsageOff } from './usage-analysis';
 import type { fallstudienBericht as caseStudiesReport } from './usage-case-study';
 type Report = Awaited<ReturnType<typeof caseStudiesReport>>;
@@ -18,7 +19,7 @@ function isoWeek(tag: string): string {
 function archiveLogData(basis: Basis, b: Report): Record<string, unknown>[] {
   const { nachweis: evidence, ...payload } = b;
   if (basis.sha256 !== evidence.sha256 || receiptHash(payload) !== basis.sha256 || basis.stand !== b.stand) {
-    throw new Error('Verbrauchsarchiv: SHA-256 oder Datenstand stimmt nicht.');
+    throw new Error(localizedCopy.archiveLogDataConsumptionArchiveShaDataStatus);
   }
   const rows: Record<string, unknown>[] = [];
   const add = (data: Record<string, unknown>) => rows.push({ ...basis, ...data });
@@ -51,7 +52,7 @@ function archiveLogData(basis: Basis, b: Report): Record<string, unknown>[] {
       bereiche: part.bereiche, abdeckung: part.abdeckung,
       live: daysValue.filter(t => t.tag >= sourceValue && t.tag <= until).map(t => ({ tag: t.tag, sekunden: t.liveSekunden,
         sitzungen: t.liveSitzungen, ohneMesswert: t.liveOhneMesswert, offen: t.liveOffen })),
-      hinweis: 'Nur Archivfenster; fehlende Wochentage bleiben fehlend. Texttokens und Live-Sekunden getrennt. Keine Effizienzbewertung aus Wochensummen.' });
+      hinweis: localizedCopy.hinweisArchiveLogArchiveWindowsOnlyMissingWeekdays });
   }
   return rows;
 }

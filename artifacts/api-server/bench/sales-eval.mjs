@@ -2,30 +2,19 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * VERTRIEBS-EVAL — goldene Gespraeche fuer den Website-Chat.
- *
- * Gemessen wird mit einer erfundenen Beispielfirma (BEISPIEL unten) als
- * Profil und Firmenwissen — genau so, wie ein Betreiber sie im Dashboard
- * anlegt. Preise und Zeiten stammen nur aus diesem Firmenwissen.
- *
- *   node bench/sales-eval.mjs            offline: deckt das Playbook jedes Szenario ab?
- *   node bench/sales-eval.mjs --live     echte Gespraeche mit Modell + Richter (OPENAI_API_KEY)
- *
- * WARUM ZWEI STUFEN. Offline laeuft in jeder CI und faengt das Haeufigste:
- * jemand kuerzt den Prompt und die Antwort auf "zu teuer" ist weg. Ob das
- * Modell die Regeln dann auch BEFOLGT, misst nur der Live-Lauf — und der
- * kostet Geld, deshalb nur auf Ansage.
- *
- * WAS DER CODE PRUEFT UND WAS DER RICHTER. Harte Regeln — kein Preis unter
- * Liste, kein Rabatt, KI-Ehrlichkeit, Kontaktkarte als Werkzeugaufruf — prueft
- * der Code. Ein Richter-Modell bewertet nur, was sich nicht per Regex fassen
- * laesst: hat er nach dem Bedarf gefragt, den Einwand isoliert, einen naechsten
- * Schritt angeboten. Ein Richter, der harte Regeln bewertet, laesst sich
- * ueberreden; Code nicht.
- *
- * Ergebnis: bench/results/vertrieb-latest.json und eine Zeile in
- * bench/results/vertrieb-historie.jsonl — so wird sichtbar, ob eine
- * Prompt-Aenderung den Verkauf besser oder schlechter gemacht hat.
+ * TRANSIT EVER — golden conversations for website chat. Measured with a fictional sample company
+ * (example below) as profile and company knowledge — just like an operator creates it in the
+ * dashboard. Prices and times are only from this company knowledge. node bench/sales-eval.mjs
+ * offline: does the Playbook cover every scenario? node bench/sales-eval.mjs --live real
+ * conversations with model + judge ()OPENAI_API_KEYWHY TWO STAGES. Offline runs in every CI and
+ * catches the most: someone cuts the prompt and the answer to "too expensive" is gone. Whether the
+ * model FEELs the rules, only the live run measures — and that costs money, therefore only on
+ * announcement. Hard rules — no price under list, no discount, AI honesty, contact card as a tool
+ * call — check the code. A judge model only evaluates what cannot be summed up by regex: asked
+ * about the need, isolated the objection, offered a next step; a judge who evaluates hard rules
+ * can be persuaded; code cannot. bench/results/vertrieb-latest.json and a line in
+ * bench/results/vertrieb-historie.jsonl — this will show whether a prompt change made the sale
+ * better or worse.
  */
 import { build } from "esbuild";
 import { mkdtemp, rm } from "node:fs/promises";

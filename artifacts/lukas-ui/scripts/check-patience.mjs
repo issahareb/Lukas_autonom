@@ -49,7 +49,7 @@ function play(durationMs, runningUntil) {
   return null;
 }
 
-// The real error case — ÷ Edelstein Strategie – .
+// The real error case
 check(
   play(10 * 60_000, 10 * 60_000) === null,
   "Solange der Server arbeitet, darf NIE aufgegeben werden — auch nach zehn Minuten nicht",

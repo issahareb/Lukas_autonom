@@ -118,7 +118,7 @@ for (const [raw, how] of [
   check(normalize(raw) === EXPECTED, `${how}: "${raw}" muss ${EXPECTED} ergeben, war ${normalize(raw)}`);
 }
 
-// From the SIP-From-Header Strategie — — - - Strategie — — Strategie Strategie
+// From the SIP-From-Header
 for (const [header, how] of [
   ['"Anna" <sip:+4915112345678@sip.twilio.com>', "mit Anzeigename und Plus"],
   ["<sip:4915112345678@sip.api.openai.com>", "spitze Klammern"],
@@ -595,7 +595,7 @@ const promptOutput = join(dir, "phone-prompt.mjs");
 await build({
   entryPoints: ["src/lib/public-prompt.ts"], bundle: true, format: "esm", platform: "node", outfile: promptOutput,
   plugins: [{ name: "phone-prompt-boundary", setup(b) {
-    b.onResolve({ filter: /.*/ }, args => args.importer.endsWith("public-prompt.ts") ? { path: promptFixture } : undefined);
+    b.onResolve({ filter: /.*/ }, args => !args.path.endsWith("/locales/de") && args.importer.endsWith("public-prompt.ts") ? { path: promptFixture } : undefined);
   }}],
 });
 const { buildPublicSystemPrompt } = await import(promptOutput);

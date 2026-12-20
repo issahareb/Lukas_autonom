@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesSetupWizardMessages as localizedCopy } from "../locales/de";
 /*
  * Set up, profile, company knowledge, import of reminders, export/import and reset. Everything is
  * behind lukasAuth (private). Grosse Bodies reads this router first (see GROSSER_BODY in app.ts),
@@ -28,7 +29,7 @@ const router = Router();
 const gross = express.json({ limit: "30mb" });
 
 function errorForAgent(res: Response, err: unknown, status = 400) {
-  const msg = err instanceof Error ? err.message : "Unbekannter Fehler";
+  const msg = err instanceof Error ? err.message : localizedCopy.msgErrorForUnknownError;
   res.status(status).json({ error: msg.slice(0, 300) });
 }
 
@@ -53,13 +54,13 @@ router.get("/lukas/modelle", async (req, res) => {
 router.put("/lukas/modellwahl", async (req, res) => {
   try {
     const raw = (req.body?.wahl ?? {}) as Record<string, unknown>;
-    if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("wahl muss ein Objekt sein");
+    if (typeof raw !== "object" || Array.isArray(raw)) throw new Error(localizedCopy.choiceMustObject);
     const choice: Record<string, string> = {};
     for (const [slot, value] of Object.entries(raw)) {
-      if (!(CHOICE_SLOTS as readonly string[]).includes(slot)) throw new Error(`Unbekannte Aufgabe: ${slot}`);
+      if (!(CHOICE_SLOTS as readonly string[]).includes(slot)) throw new Error(localizedCopy.unknownTask(`${slot}`));
       if (value === null || value === undefined || value === "") continue;
-      if (!isModelSpec(value)) throw new Error(`Ungültige Modellangabe für ${slot}: erwartet "anbieter:modell"`);
-      if (!providerConnected(value)) throw new Error(`Anbieter für ${slot} ist nicht verbunden. Schlüssel beim Hoster hinterlegen.`);
+      if (!isModelSpec(value)) throw new Error(localizedCopy.invalidModelSpecificationExpectedProvider(`${slot}`));
+      if (!providerConnected(value)) throw new Error(localizedCopy.providerNotConnected(`${slot}`));
       choice[slot] = value.trim();
     }
     const saved = await saveModelChoice(choice);
@@ -89,7 +90,7 @@ router.put("/lukas/ki/zugaenge/:id", async (req, res) => {
 router.delete("/lukas/ki/zugaenge/:id", async (req, res) => {
   try {
     const away = await disconnectAi(String(req.params.id));
-    if (!away) return void res.status(404).json({ error: "Nicht verbunden" });
+    if (!away) return void res.status(404).json({ error: localizedCopy.notConnected });
     await modelCatalog(true).catch(() => undefined);
     res.json(aiCredentialsOverview());
   } catch (err) { errorForAgent(res, err, 500); }
@@ -122,15 +123,15 @@ router.get("/lukas/betrieb", async (_req, res) => {
 router.put("/lukas/betrieb", async (req, res) => {
   try {
     const raw = req.body ?? {};
-    if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("Erwartet ein Objekt");
+    if (typeof raw !== "object" || Array.isArray(raw)) throw new Error(localizedCopy.expectObject);
     for (const k of Object.keys(raw)) {
       if (!["herzschlagMin", "ruhetaktMin", "premiumErlaubt", "anbieterWechselErlaubt"].includes(k)) throw new Error(`Unbekannte Einstellung: ${k}`);
     }
     for (const k of ["premiumErlaubt", "anbieterWechselErlaubt"] as const) {
-      if (k in raw && typeof raw[k] !== "boolean") throw new Error(`${k} muss true oder false sein`);
+      if (k in raw && typeof raw[k] !== "boolean") throw new Error(localizedCopy.mustTrueFalse(`${k}`));
     }
     for (const k of ["herzschlagMin", "ruhetaktMin"] as const) {
-      if (k in raw && !(typeof raw[k] === "number" && Number.isFinite(raw[k]) && raw[k] >= 0)) throw new Error(`${k} muss eine Zahl ab 0 sein`);
+      if (k in raw && !(typeof raw[k] === "number" && Number.isFinite(raw[k]) && raw[k] >= 0)) throw new Error(localizedCopy.mustNumber(`${k}`));
     }
     await saveRuntime(raw);
     res.json(runtimeOverview());
@@ -165,7 +166,7 @@ router.post("/lukas/einrichtung/abschliessen", async (req, res) => {
     // First check, then save: a rejected conclusion must not mark the facility as completed.
     const input = (req.body ?? {}) as ProfileInput;
     const name = typeof input.name === "string" && input.name.trim() ? input.name : profileNow()?.name;
-    if (!name?.trim()) return void res.status(400).json({ error: "Bitte gib einen Namen ein." });
+    if (!name?.trim()) return void res.status(400).json({ error: localizedCopy.pleaseEnterName });
     const profile = await saveProfile({ ...input, eingerichtet: true });
     res.json({ profil: profile });
   } catch (err) { errorForAgent(res, err); }
@@ -191,17 +192,17 @@ router.post("/lukas/firmenwissen", async (req, res) => {
 
 router.patch("/lukas/firmenwissen/:id", async (req, res) => {
   const id = Number(req.params.id);
-  if (!Number.isInteger(id)) return void res.status(400).json({ error: "Ungültige ID" });
+  if (!Number.isInteger(id)) return void res.status(400).json({ error: localizedCopy.invalidId });
   try {
     const entry = await changeKnowledge(id, req.body as Partial<KnowledgeInput>);
-    if (!entry) return void res.status(404).json({ error: "Nicht gefunden" });
+    if (!entry) return void res.status(404).json({ error: localizedCopy.notFound });
     res.json({ eintrag: entry });
   } catch (err) { errorForAgent(res, err); }
 });
 
 router.delete("/lukas/firmenwissen/:id", async (req, res) => {
   const id = Number(req.params.id);
-  if (!Number.isInteger(id)) return void res.status(400).json({ error: "Ungültige ID" });
+  if (!Number.isInteger(id)) return void res.status(400).json({ error: localizedCopy.invalidId });
   res.status((await deleteKnowledge(id)) ? 204 : 404).end();
 });
 
@@ -215,14 +216,14 @@ router.post("/lukas/firmenwissen/import/vorschau", gross, async (req, res) => {
     let text = "";
     let title = "Importiertes Wissen";
     if (b.art === "url") {
-      if (!b.url) throw new Error("Adresse fehlt.");
+      if (!b.url) throw new Error(localizedCopy.addressMissing);
       text = await readPageForKnowledge(b.url);
       title = b.url;
     } else {
       text = String(b.text ?? "");
       if (b.art === "datei" && b.dateiname) title = b.dateiname.replace(/\.[a-z0-9]+$/i, "");
     }
-    if (!text.trim()) throw new Error("Kein Inhalt gefunden.");
+    if (!text.trim()) throw new Error(localizedCopy.noContentFound);
     if (b.gliedern === false) {
       return void res.json({ vorschlaege: [{ titel: title.slice(0, 200), inhalt: text.slice(0, 40_000), bereich: "sonstiges" }], methode: "roh" });
     }
@@ -234,7 +235,7 @@ router.post("/lukas/firmenwissen/import/vorschau", gross, async (req, res) => {
 router.post("/lukas/firmenwissen/import", gross, async (req, res) => {
   const b = (req.body ?? {}) as { eintraege?: KnowledgeInput[]; quelle?: string; quelleDetail?: string };
   const list = Array.isArray(b.eintraege) ? b.eintraege.slice(0, 100) : [];
-  if (!list.length) return void res.status(400).json({ error: "Keine Einträge." });
+  if (!list.length) return void res.status(400).json({ error: localizedCopy.noEntries });
   let saved = 0;
   const errorList: string[] = [];
   for (const e of list) {
@@ -305,7 +306,7 @@ router.post("/lukas/sicherung/import", gross, async (req, res) => {
     profil: a.profil === true, firmenwissen: a.firmenwissen === true, erinnerungen: a.erinnerungen === true,
     ziele: a.ziele === true, tagebuch: a.tagebuch === true, skills: a.skills === true,
   };
-  if (!Object.values(selection).some(Boolean)) return void res.status(400).json({ error: "Nichts ausgewählt." });
+  if (!Object.values(selection).some(Boolean)) return void res.status(400).json({ error: localizedCopy.nothingSelected });
   try { res.json({ eingelesen: await readExportOne(req.body?.daten, selection) }); }
   catch (err) { errorForAgent(res, err); }
 });
@@ -316,7 +317,7 @@ router.post("/lukas/sicherung/import", gross, async (req, res) => {
  */
 router.post("/lukas/sicherung/zuruecksetzen", async (req, res) => {
   if (req.body?.bestaetigung !== "ZURUECKSETZEN") {
-    return void res.status(400).json({ error: "Bestätigung fehlt (ZURUECKSETZEN)." });
+    return void res.status(400).json({ error: localizedCopy.confirmationMissingCause });
   }
   try { res.json({ geloescht: await setPersonalBack() }); }
   catch (err) { errorForAgent(res, err, 500); }

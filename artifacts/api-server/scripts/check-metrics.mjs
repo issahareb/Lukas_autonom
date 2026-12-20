@@ -101,7 +101,7 @@ const clear = () => {
 };
 const tagFrom = (d) => d.toISOString().slice(0, 10);
 
-// Strategie Edelstein Fähigkeiten —
+// Gemstone Skills Strategy —
 clear();
 {
   for (let i = 0; i < 12; i++) {
@@ -134,7 +134,7 @@ clear();
    * quota above 100% is not an inaccurate figure, but an impossible one.
    */
   check(
-    "Cache-Quote am GANZEN Eingang, nicht am frisch bezahlten",
+    "Cache quota at the WHOLE entrance, not the newly paid",
     Math.abs(today.cacheQuote - 30_000 / 80_000) < 1e-9,
   );
   check("Permits counted", today.freigabenGefragt === 2 && today.freigabenErteilt === 1);
@@ -162,7 +162,7 @@ clear();
   check("the quota remains at or below 100 %;", q !== null && q <= 1);
   check("And is very high here, as it should be", q > 0.9);
   check(
-    "gerechnet wird 120.000 von 125.000",
+    "It is estimated that 120,000 out of 125,000",
     Math.abs(q - 120_000 / 125_000) < 1e-9,
   );
 }
@@ -177,7 +177,7 @@ clear();
   }
   const row = await timeSeries(14);
   check(
-    "unter zehn Aufrufen gibt es KEINE Quote, nicht 100 %",
+    "under ten calls there is NO quota, not 100%",
     row.at(-1).fehlerquote === null,
   );
   check("Therefore, nothing is reported", anomalies(row).length === 0);
@@ -203,12 +203,12 @@ clear();
   check("The sentence calls both numbers", hits && /30 %/.test(hits.satz) && /10 %/.test(hits.satz));
 }
 
-// Small rashes are not findings ÷ • Strategie Edelstein — – -
+// Small rashes are not findings
 {
   const buildValue = (q) => ({ fehlerquote: q, werkzeugAufrufe: 20, werkzeugFehler: q * 20, cacheQuote: null, tokenRein: 0, tokenRaus: 0, stoerungen: 0, tag: "x" });
   const row = [...Array.from({ length: 10 }, () => buildValue(0.1)), buildValue(0.2)];
   check(
-    "von 10 % auf 20 % ist noch kein Befund",
+    "from 10% to 20% is not yet a result",
     anomalies(row, new Date()).every((x) => x.kennzahl !== "werkzeug-fehlerquote"),
   );
   const row2 = [...Array.from({ length: 10 }, () => buildValue(0.1)), buildValue(0.45)];
@@ -216,7 +216,7 @@ clear();
   check("from 10% to 45% is a warning", b2?.schwere === "warnung");
 }
 
-// Edelstein Strategie • ÷ — – -
+// Checks
 /*
  * Without weighting, every morning would be a finding and every evening would be none, the same
  * dates, two times — the finding may come only once.
@@ -241,7 +241,7 @@ clear();
   const row = [...Array.from({ length: 10 }, () => buildValue(1_000_000)), buildValue(900_000)];
   const night = new Date(Date.UTC(2026, 8, 2, 0, 30, 0));
   check(
-    "um 00:30 wird über Mengen nichts behauptet",
+    "at 00:30 nothing is said about quantities",
     anomalies(row, night).every((x) => x.kennzahl !== "tokenverbrauch"),
   );
 
@@ -249,7 +249,7 @@ clear();
   const q = (v) => ({ fehlerquote: v, werkzeugAufrufe: 20, werkzeugFehler: v * 20, cacheQuote: null, tokenRein: 0, tokenRaus: 0, stoerungen: 0, tag: "x" });
   const rowQ = [...Array.from({ length: 10 }, () => q(0.05)), q(0.5)];
   check(
-    "eine Fehlerquote fällt auch nachts um 00:30 auf",
+    "an error rate is also noticeable at 00:30 at night",
     anomalies(rowQ, night).some((x) => x.kennzahl === "werkzeug-fehlerquote"),
   );
 }
@@ -275,7 +275,7 @@ clear();
   check("The failures are counted", worst?.fehler === 20);
   check("And the most common reason is", worst?.grund === "Element nicht gefunden");
   check(
-    "ein einzelner Fehlschlag ist keine Auffälligkeit",
+    "One failure does not establish a pattern",
     k.schlechtesteWerkzeuge.every((w) => w.schluessel !== "web_search"),
   );
 }
@@ -307,11 +307,11 @@ clear();
   const count = await reportAnomalies();
   check("Anna gets a message", count === 1 && globalThis.__gemeldet.length === 1);
   check(
-    "der Betreff trägt die KENNZAHL, damit die Wiederholungssperre greift",
+    "the subject is bearing the IDENTIFICATION so that the repetition lock is effective",
     globalThis.__gemeldet[0].betreff === "Auffällig: werkzeug-fehlerquote",
   );
   check(
-    "und kein Messwert im Betreff, der sich täglich ändert",
+    "and no measured value in the subject that changes daily",
     !/%|\d\d/.test(globalThis.__gemeldet[0].betreff),
   );
 }

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libPhoneRecordingMessages as localizedCopy } from "../locales/de";
 import { db, telefonAnrufe as phoneCalls } from "@workspace/db";
 import { and, desc, eq } from "drizzle-orm";
 import { telnyxAnfrage as telnyxEnquiry } from "./telnyx";
@@ -14,11 +15,11 @@ async function telnyxRecordingInbox(body: Record<string, unknown>, id: string): 
   if (status !== "in-progress" && status !== "completed" && status !== "absent") throw new Error("Unbekannter Aufnahmestatus");
   const sid = typeof body.RecordingSid === "string" ? body.RecordingSid : "";
   const account = typeof body.AccountSid === "string" ? body.AccountSid : "";
-  if (!uuid.test(sid) || !uuid.test(account)) throw new Error("Aufnahme-ID fehlt");
+  if (!uuid.test(sid) || !uuid.test(account)) throw new Error(localizedCopy.telnyxRecordingInboxInclusionIdMissing);
   await db.transaction(async tx => {
     const [call] = await tx.select().from(phoneCalls).where(eq(phoneCalls.kontextId, id)).for("update");
-    if (!call?.aufnahmeZustimmung || !call.providerSid) throw new Error("Aufnahme nicht zugeordnet");
-    if (body.CallSid !== call.providerSid && (!call.sipSid || body.CallSid !== call.sipSid)) throw new Error("Falscher Anruf");
+    if (!call?.aufnahmeZustimmung || !call.providerSid) throw new Error(localizedCopy.telnyxRecordingInboxNotAllocated);
+    if (body.CallSid !== call.providerSid && (!call.sipSid || body.CallSid !== call.sipSid)) throw new Error(localizedCopy.telnyxRecordingInboxWrongCall);
     if (call.aufnahmeSid && (call.aufnahmeSid !== sid || call.aufnahmeAccountSid !== account)) throw new Error("Falsche Aufnahme");
     // A delayed start/absent event must not replace a completed recording.
     if (call.aufnahmeStatus === "completed" || (call.aufnahmeStatus === "absent" && status === "in-progress")) return;

@@ -43,7 +43,7 @@ rmSync(dir, { recursive: true, force: true });
 let errorValue = 0;
 const check = (was, ok) => { if (!ok) { console.error(`FEHLER: ${was}`); errorValue++; } };
 
-// Read cache Strategie Strategie Modell Modell Edelstein Edelstein — — — —
+// Read cache
 await m.mitErgebnisAblage(async () => {
   const t0 = 1_000_000;
   m.leseCacheLeeren();
@@ -72,7 +72,7 @@ m.leseCacheMerke("web_search", { q: "no-scope" }, "forbidden");
 check("No global reading cache", m.leseCacheStand().eintraege === 0);
 
 
-// Result by reference — — Edelstein
+// Result by reference
 {
   await m.mitErgebnisAblage(async () => {
     const lang = "A".repeat(1200) + "MITTE-" + "B".repeat(6000) + "Z".repeat(400);
@@ -157,7 +157,7 @@ check("No global reading cache", m.leseCacheStand().eintraege === 0);
   check("Rejection without model has zero tokens", g.reason === "unsupported" && g.tokens === 0 && g.routine.length >= 2);
 }
 
-// Adaptive depth of thought Strategie Modell Strategie Edelstein —
+// Adaptive depth of thought
 {
   const r = (model, profile) => ({ model, profile, provider: "openai" });
   check("Standard remains without raising", m.reasoningEffort(r("gpt-5.5", "general")) === "low" && m.reasoningEffort(r("gpt-5.5", "code")) === "medium");

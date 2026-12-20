@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libEmergencyStopStateMessages as localizedCopy } from "../locales/de";
 /*
  * Emergency stop and start-up lock, without database dependency. Separate from lib/emergency-stop.ts so
  * that any location that only needs to QUESTION (tool gate, background workers, recalls) runs
@@ -21,9 +22,9 @@ function startupLockReason(): string | null { return startupLock; }
 function autoStartBlocked(): boolean { return emergencyStop.aktiv || startupLock !== null; }
 
 function emergencyStopNotice(tool: string): string {
-  return `NOT-STOPP AKTIV: "${tool}" wurde nicht ausgefuehrt. {{BETREIBER}} hat alle Aktionen mit Wirkung angehalten` +
+  return localizedCopy.emergencyStopNoticeNotStopActivivalHasNot(`${tool}`) +
     (emergencyStop.grund ? ` (Grund: ${emergencyStop.grund.slice(0, 200)})` : "") +
-    ". Lesen geht weiter. Sag ehrlich, dass die Aktion nicht passiert ist, und versuche keinen Umweg.";
+    localizedCopy.emergencyStopNoticeReadTellMeHonestlyThat;
 }
 
 // Preserve the existing module API for consumers.

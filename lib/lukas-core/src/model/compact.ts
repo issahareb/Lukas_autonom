@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { modelCompactMessages as localizedCopy } from "../locales/de.ts";
 import type OpenAI from "openai";
 import { legeAb as createFrom, resultCapacity } from "./result-store";
 
@@ -33,7 +34,7 @@ function foldRepeatedLines(text: string): string {
     while (text.startsWith(line, end)) end += line.length;
     const count = (end - start) / line.length;
     if (count >= 5 && end - next - line.length >= 512) {
-      out += text.slice(outputStart, next) + runMarker + "weitere " + (count - 2) + " Mal…]\n";
+      out += text.slice(outputStart, next) + runMarker + localizedCopy.foldRepeatedLinesOther + (count - 2) + " Mal…]\n";
       outputStart = end - line.length;
     }
     start = end;
@@ -49,8 +50,8 @@ function shorten(text: string, retrievable: boolean): string {
   const ref = retrievable ? createFrom(text) : undefined;
   const notice = ref
     ? 'lies_ergebnis({ref:"' + ref + '", offset:' + start + '})'
-    : "Kein lokaler Abruf.";
-  const gap = "\n" + COMPACTED_MARKER + " " + (end - start) + " Zeichen würden erneut bezahlt. " + notice + "\n";
+    : localizedCopy.noticeShortenNoLocalRetrieval;
+  const gap = "\n" + COMPACTED_MARKER + " " + (end - start) + localizedCopy.gapShortenSignsWouldPaidAgain + notice + "\n";
   if (gap.length >= end - start) return text;
   return text.slice(0, start) + gap + text.slice(end);
 }
@@ -108,7 +109,7 @@ export function compactToolResults(
     const previous = seen.get(original);
     if (previous !== undefined) {
       changed = true;
-      return { ...message, content: "[Identisches Werkzeugergebnis wie " + (index - previous) + " Nachrichten zuvor.]" };
+      return { ...message, content: localizedCopy.viewIdenticalToolResult + (index - previous) + " Nachrichten zuvor.]" };
     }
     if (original.length >= 512) seen.set(original, index);
     const folded = foldedByText.get(original) ?? foldRepeatedLines(original);

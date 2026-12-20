@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libMcpMessages as localizedCopy } from "../locales/de";
 import { mcpOutput } from "./mcp-images";
 import crypto from "node:crypto";
 import { db } from "@workspace/db";
@@ -79,7 +80,7 @@ class DbOAuthProvider implements OAuthClientProvider {
 
   private async row(): Promise<McpServer> {
     const [row] = await db.select().from(mcpServers).where(eq(mcpServers.id, this.serverId));
-    if (!row) throw new Error(`MCP-Server ${this.serverId} existiert nicht mehr.`);
+    if (!row) throw new Error(localizedCopy.rowDbOauthMcpServerNoLongerExists(`${this.serverId}`));
     return row;
   }
 
@@ -123,7 +124,7 @@ class DbOAuthProvider implements OAuthClientProvider {
     const row = await this.row();
     if (!row.codeVerifier) {
       throw new Error(
-        "Kein PKCE-Verifier gespeichert — die Anmeldung wurde nicht über diesen Server gestartet oder ist abgelaufen. Bitte erneut auf „Verbinden“ klicken.",
+        localizedCopy.codeVerifierDbNoPkceVerifierStoredLogin,
       );
     }
     return row.codeVerifier;
@@ -160,7 +161,7 @@ export class AuthorizationRequired extends Error {
 
 async function getRow(id: number): Promise<McpServer> {
   const [row] = await db.select().from(mcpServers).where(eq(mcpServers.id, id));
-  if (!row) throw new Error(`MCP-Server ${id} existiert nicht.`);
+  if (!row) throw new Error(localizedCopy.getRowMcpServerDoesNotExist(`${id}`));
   return row;
 }
 
@@ -197,7 +198,7 @@ async function connect(row: McpServer, authorizationCode?: string): Promise<Clie
     try { return await attempt("sse"); }
     catch (legacy) {
       if (legacy instanceof AuthorizationRequired || legacy instanceof UnauthorizedError) throw legacy;
-      throw new Error(`MCP-Verbindung zu ${row.name} fehlgeschlagen: HTTP: ${String(err)}; SSE: ${String(legacy)}`);
+      throw new Error(localizedCopy.connectMcpConnectionFailedHttpSse(`${row.name}`, `${String(err)}`, `${String(legacy)}`));
     }
   }
 }
@@ -270,7 +271,7 @@ export async function callMcpTool(
   conversationId?: number,
 ): Promise<string> {
   const row = await getRow(serverId);
-  if (!row.enabled) throw new Error(`Der MCP-Server "${row.name}" ist im Dashboard deaktiviert.`);
+  if (!row.enabled) throw new Error(localizedCopy.callMcpToolMcpServerDisabledDashboard(`${row.name}`));
 
   const client = await connect(row);
   try {

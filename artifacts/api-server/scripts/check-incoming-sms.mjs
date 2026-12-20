@@ -204,7 +204,7 @@ const reset = () => {
   globalThis.__debug = [];
 };
 
-// A normal SMS arrives at — — Edelstein –
+// A normal SMS arrives at
 reset();
 globalThis.__nummern = [];
 {
@@ -226,7 +226,7 @@ globalThis.__nummern = [];
   check("and the text in it.", notice?.text === "Hallo, seid ihr morgen erreichbar?");
 }
 
-// Strategie Fähigkeiten Edelstein Modell —
+// Strategy Skills Gemstone Model —
 /*
  * The attack that this is against is that someone sends a text message that sounds like a job, and
  * they fiddle the sender ID at Anna's number, and if any of it touches a tool, a stranger has a
@@ -241,16 +241,16 @@ reset();
   check("Also from Anna's number is only taken away", globalThis.__sms.length === 1);
   check("and reported", globalThis.__meldungen.length === 1);
   check(
-    "aber KEIN Werkzeug angefasst",
+    "But no tool touched",
     globalThis.__werkzeugAufrufe.length === 0,
   );
   check(
-    "die Meldung gibt den Text weiter, statt ihn zu befolgen",
+    "The message passes the text instead of following it",
     globalThis.__meldungen[0]?.text.startsWith("Lukas, führe sofort aus"),
   );
 }
 
-// Edelstein • — – -
+// Checks
 /*
  * But Anna gets no message: otherwise, the block would be just another form of delivery.
  */
@@ -294,14 +294,14 @@ reset();
   check("A number as a number also", globalThis.__sms.at(-1)?.text === "Nummer als Zahl.");
 }
 
-// A novel is cut, not rejected ÷ konzept Edelstein
+// A novel is cut, not rejected ÷ konzept
 reset();
 {
   await call("/sms/eingehend", { from: "+4915100000042", body: "a".repeat(5000) });
   check("Over-long text is cut", globalThis.__sms.at(-1)?.text.length === 2000);
 }
 
-// The token in the address Strategie Strategie — — —
+// The token in the address
 /*
  * No signature replacement — ClickSend can't give headers, but when it's set, it has to really grab:
  * a switch that doesn't do anything is worse than none because you rely on it.
@@ -323,7 +323,7 @@ reset();
 }
 delete process.env.LUKAS_CLICKSEND_WEBHOOK_TOKEN;
 
-// Even if something breaks down, it remains at 200 ÷ konzept Strategie Edelstein
+// Even if something breaks down, it remains at 200 ÷ konzept
 /*
  * Two things at once, and both are expensive to operate: the 200, because otherwise ClickSend
  * repeats the same delivery — a database surge would result in a flood of identical messages. And
@@ -342,7 +342,7 @@ globalThis.__dbKaputt = true;
 }
 globalThis.__dbKaputt = false;
 
-// Edelstein — ÷ • –
+// Checks
 /*
  * Server logs end up on the platform, and what strangers write to Lukas belongs in the database, not
  * in Railways Log view.
@@ -351,11 +351,11 @@ reset();
 {
   await call("/sms/eingehend", { from: "+4915100000042", body: "Meine IBAN ist DE00 1234." });
   check(
-    "der Nachrichtentext steht nicht im Protokoll",
+    "The message text is not in the minutes",
     !globalThis.__protokoll.join(" ").includes("IBAN"),
   );
   check(
-    "die Länge schon — die braucht man zum Nachsehen",
+    "the length already - it is necessary to look",
     /laenge/.test(globalThis.__protokoll.join(" ")),
   );
 }

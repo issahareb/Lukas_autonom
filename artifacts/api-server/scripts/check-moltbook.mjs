@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { readLocalizedSource } from "./localized-source.mjs";
 /**
  * Check the boundary between untrusted feed content and durable actions.
  * The model reads without tools. Its suggestions must pass origin, ID,
@@ -87,7 +88,7 @@ check("mal", solveMathInstruction("What is 6 times 7?") === 42);
 check("Nonsense Makes Nothing Instead of Anything", solveMathInstruction("hallo welt") === null);
 check("and by zero also not", solveMathInstruction("What is 5 divided by 0?") === null);
 
-// Strategie Modell Fähigkeiten Edelstein konzept ++ Strategien philosophie ÷ strategie struktur kette [+] • — –
+// Strategy model skills Gemstone concept ++ Strategies philosophy ÷ strategy structure chain [+] — –
 /*
  * The core: one answer alone must not count as a success. Otherwise the system learns that "the
  * earth is flat" works excellently — thirty contradictions are thirty reactions.
@@ -115,7 +116,7 @@ check("And everything stays between 0 and 1.", [provocation, anschluss, insignif
   (b) => b.engagementScore >= 0 && b.engagementScore <= 1,
 ));
 
-// Edelstein Strategie — Strategie • •
+// Checks
 /*
  * These three sit in the middle of runMoltbookCycle, between real network calls and a model call —
  * for this, half the world would have to be rebuilt, and the test confirmed in the end, above all,
@@ -124,7 +125,7 @@ check("And everything stays between 0 and 1.", [provocation, anschluss, insignif
  * exactly the case that happens realistically: someone rebuilds the loop and the test line
  * disappears.
  */
-const source = (await import("node:fs")).readFileSync(
+const source = readLocalizedSource(
   new URL("../src/lib/moltbook-worker.ts", import.meta.url),
   "utf8",
 );
@@ -169,7 +170,7 @@ check(
   /category: "moltbook",\s*\n\s*importance: 3,/.test(source),
 );
 
-const fetch = (await import("node:fs")).readFileSync(
+const fetch = readLocalizedSource(
   new URL("../src/lib/memory-retrieval.ts", import.meta.url),
   "utf8",
 );

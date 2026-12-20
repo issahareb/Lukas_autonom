@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libSelfRepairMessages as localizedCopy } from "../locales/de";
 import { backgroundPaused, pauseKonfiguriert as pauseConfigured } from "./background-pause";
 import { fehlerGruppen as errorGroups, recordDebugEvent, type Fehlergruppe as FaultGroup } from "./debug-log";
 import { fixError } from "./subagents";
@@ -87,9 +88,9 @@ async function runSelfRepair(): Promise<void> {
   try {
     const reviews = await fixError(
       group.beispiel,
-      `Dieser Fehler ist in den letzten ${WINDOW_HOURS} Stunden ${group.anzahl}× ` +
-        `aufgetreten, im Bereich "${group.scope}". Zuletzt: ${group.zuletzt}. ` +
-        `Niemand hat ihn gemeldet — er ist im Fehlerprotokoll aufgefallen.`,
+      localizedCopy.reviewsRunSelfErrorLastHours(`${WINDOW_HOURS}`, `${group.anzahl}`) +
+        localizedCopy.reviewsRunSelfOccurredAreaLastly(`${group.scope}`, `${group.zuletzt}`) +
+        localizedCopy.reviewsRunSelfNoOneReportedWasNoticed,
     );
 
     /*
@@ -97,26 +98,26 @@ async function runSelfRepair(): Promise<void> {
      * an error — reports the operator.
      */
     await runLukasTurn({
-      userText: `Wiederkehrender Fehler: ${group.beispiel.slice(0, 200)}`,
+      userText: localizedCopy.userTextRunRecurringError(`${group.beispiel.slice(0, 200)}`),
       history: [
         {
           role: "user",
           content:
-            `Niemand hat dich darum gebeten — dir ist in deinem eigenen Fehlerprotokoll ` +
-            `aufgefallen, dass sich etwas häuft, und du hast es untersuchen lassen.\n\n` +
-            `DER FEHLER (${group.anzahl}× in ${WINDOW_HOURS} Stunden, Bereich "${group.scope}"):\n` +
+            localizedCopy.historyNoOneAskedReOwn +
+            localizedCopy.historyNoticedThatSomethingPilingUp +
+            localizedCopy.historyMissionHoursRange(`${group.anzahl}`, `${WINDOW_HOURS}`, `${group.scope}`) +
             `${group.beispiel}\n\n` +
             `${reviews}\n\n` +
-            `Entscheide jetzt:\n` +
-            `- Überzeugt dich die Änderung? Dann mach einen propose_code_change daraus, ` +
-            `damit {{BETREIBER}} sie annehmen kann. Schreib in die Begründung, dass DU den Fehler ` +
-            `bemerkt hast, nicht er.\n` +
-            `- Widersprechen sich die drei? Dann liegt dort das eigentliche Problem — ` +
-            `schick die Kette mit dem Widerspruch als Kontext noch einmal los.\n` +
-            `- Brauchst du dafür etwas von {{BETREIBER}}, das du nicht selbst herausfinden kannst: ` +
+            localizedCopy.historyNowDecide +
+            localizedCopy.historyCanConvinceYourselfChangeMake +
+            localizedCopy.historySoBetreiberCanAccept +
+            localizedCopy.historyNoticedNotHim +
+            localizedCopy.historyThreeThemContradictEachOther +
+            localizedCopy.historySendChainOffAgainContradiction +
+            localizedCopy.historyNeedSomethingBetreiberThatCan +
             `melde_dich_beim_betreiber.\n` +
-            `- Ist es kein echter Fehler, sondern erwartetes Verhalten? Dann sag das in ` +
-            `einem Satz und lass es gut sein. Nicht jede Meldung ist ein Defekt.`,
+            localizedCopy.historyIsnTRealMistakeBut +
+            localizedCopy.historyLetSSaySSentence,
         },
       ],
     });

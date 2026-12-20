@@ -104,7 +104,7 @@ const allowed = async (url, was) => {
   }
 };
 
-// Strategie Strategie Modell Modell Edelstein Edelstein Protein —
+// Checks
 for (const [ip, intern] of [
   ["169.254.169.254", true], // der Metadaten-Dienst
   ["127.0.0.1", true],
@@ -130,7 +130,7 @@ for (const [ip, intern] of [
   );
 }
 
-// Names are dissolved, not believed ÷ Edelstein
+// Names are dissolved, not believed
 await allowed("https://harmlos.example/artikel", "eine normale Seite geht durch");
 await denied("https://boese.example/", "ein Name, der auf 127.0.0.1 zeigt, nicht");
 await denied(
@@ -144,7 +144,7 @@ await denied("https://v6intern.example/", "ein Name auf ::1 nicht");
 await denied("https://abbild.example/", "verpacktes IPv4-Loopback nicht");
 await allowed("https://v6.example/", "eine öffentliche IPv6-Adresse dagegen schon");
 
-// Strategie Edelstein konzept strategie ++ philosophie ÷ – — - -12
+// Checks
 await denied("file:///etc/passwd", "file: ist kein Weg ins Netz");
 await denied("gopher://boese.example/", "gopher: auch nicht");
 await denied("nicht-mal-eine-url", "und Unsinn schon gar nicht");
@@ -158,7 +158,7 @@ await allowed(
 delete process.env.LUKAS_FETCH_ALLOWLIST;
 await denied("http://eigener-dienst.intern:9000/status", "ohne Eintrag wieder nicht");
 
-// Strategie Edelstein Strategie — — —— — The standard trick: the first address is harmless, the
+// Checks
 // second is not.
 const answers = [];
 globalThis.fetch = async (url) => {
@@ -184,7 +184,7 @@ globalThis.fetch = async (url) => {
   }
   check("A forwarding to the inside is intercepted", thrown instanceof GoalDenied);
   check(
-    "und der Metadaten-Dienst wurde NIE angefragt",
+    "and the metadata service was NEVER requested",
     !answers.some((u) => u.includes("169.254")),
   );
 }

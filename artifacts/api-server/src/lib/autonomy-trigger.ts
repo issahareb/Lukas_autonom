@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libAutonomyTriggerMessages as localizedCopy } from "../locales/de";
 import { db } from "@workspace/db";
 import { goalsTable, approvals, meldungen as notifications, debugLogTable, autonomieStandTable as autonomyStandTable } from "@workspace/db";
 import { eq, inArray, gte, desc } from "drizzle-orm";
@@ -127,11 +128,11 @@ async function trigger(): Promise<{ starten: boolean; grund: string }> {
    * removal does not change anything.
    */
   if (lastStand === null) {
-    return { starten: true, grund: "kein gespeicherter Stand — erster Lauf" };
+    return { starten: true, grund: localizedCopy.grundTriggerNoStoredStatusFirstRun };
   }
 
   if (signature !== lastStand) {
-    return { starten: true, grund: "es hat sich etwas bewegt (Ziele, Freigaben oder eine Antwort von {{BETREIBER}})" };
+    return { starten: true, grund: localizedCopy.grundTriggerHasMovedBitGoalsApprovals };
   }
 
   /*
@@ -144,21 +145,21 @@ async function trigger(): Promise<{ starten: boolean; grund: string }> {
    */
   const error = await newError(new Date(lastRun));
   if (error >= 3) {
-    return { starten: true, grund: `${error} verschiedene neue Fehler seit dem letzten Lauf` };
+    return { starten: true, grund: localizedCopy.grundTriggerVariousNewErrorsSinceLast(`${error}`) };
   }
 
   if (baseInterval === 0) {
-    return { starten: false, grund: "nichts bewegt — eingestellt: nur bei Anlass arbeiten" };
+    return { starten: false, grund: localizedCopy.grundTriggerNothingMovesSetOnlyWork };
   }
 
   if (nowValue - lastRun >= baseInterval) {
-    return { starten: true, grund: "Grundtakt — auch ohne Anlass wird weitergearbeitet" };
+    return { starten: true, grund: localizedCopy.grundTriggerBasicClockEvenWithoutReason };
   }
 
   const restMinutes = Math.ceil((baseInterval - (nowValue - lastRun)) / 60000);
   return {
     starten: false,
-    grund: `nichts bewegt, nächster Grundtakt in ${restMinutes} min`,
+    grund: localizedCopy.grundTriggerNothingMovesNextBasicClock(`${restMinutes}`),
   };
 }
 

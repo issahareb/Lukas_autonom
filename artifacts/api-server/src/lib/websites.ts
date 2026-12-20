@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libWebsitesMessages as localizedCopy } from "../locales/de";
 /*
  * What websites Lukas evaluates — configuration, not code. LUKAS_WEBSITES: own pages that send
  * events to /api/public/website-events. Comage separated "domain:NAME_DER_TOKEN_VARIABLE", such as
@@ -62,10 +63,10 @@ export const externAnalyticsSchema = z.object({
 /** Common for dashboard and tool; the token remains on the server. */
 async function readExternalAnalytics(domain: string, days: number) {
   const source = externalWebsites().find((w) => w.domain === domain);
-  if (!source) throw new Error(`Für ${domain} ist keine externe Auswertung eingerichtet.`);
-  if (![7, 30, 90, 180].includes(days)) throw new Error("Externe Auswertungen unterstützen 7, 30, 90 oder 180 Tage.");
+  if (!source) throw new Error(localizedCopy.readExternalAnalyticsNoExternalEvaluationSetUp(`${domain}`));
+  if (![7, 30, 90, 180].includes(days)) throw new Error(localizedCopy.readExternalAnalyticsExternalEvaluationsSupportDays);
   const token = process.env[source.tokenVar];
-  if (!token) throw new Error(`Die Auswertung für ${domain} ist noch nicht verbunden (Token fehlt).`);
+  if (!token) throw new Error(localizedCopy.readExternalAnalyticsEvaluationNotYetConnectedToken(`${domain}`));
   try {
     const url = new URL(source.url);
     url.searchParams.set("days", String(days));
@@ -77,7 +78,7 @@ async function readExternalAnalytics(domain: string, days: number) {
     if (data.rangeDays !== days) throw new Error("Unexpected analytics range");
     return { ...data, fetchedAt: new Date().toISOString() };
   } catch {
-    throw new Error(`Die Messwerte für ${domain} konnten nicht geladen werden. Bitte erneut versuchen.`);
+    throw new Error(localizedCopy.readExternalAnalyticsReadingsCouldNotLoaded(`${domain}`));
   }
 }
 

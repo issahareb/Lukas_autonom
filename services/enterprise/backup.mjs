@@ -1,28 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Sicherung der Enterprise-Datenbank. Betreiberwerkzeug: wird nie vom
- * Webserver oder einem Agenten geladen. Übernommen aus
- * feature/enterprise-maintenance und an main angepasst (kein Mandanten-
- * Arbeitsbereich, auch entfernte Datenbanken, Aufbewahrung, Liste).
- *
- *   node services/enterprise/backup.mjs create          neue Sicherung
- *   node services/enterprise/backup.mjs verify <id>     entschlüsseln + pg_restore --list
- *   node services/enterprise/backup.mjs drill <id>      in eine Wegwerf-Datenbank zurückspielen und prüfen
- *   node services/enterprise/backup.mjs list            Katalog
- *
- * Jede Sicherung ist ein pg_dump (custom format), verschlüsselt mit
- * AES-256-GCM. Die Datenbank und die Sicherungs-ID sind als zusätzliche
- * Daten gebunden: eine Datei lässt sich weder umbenennen noch einer anderen
- * Datenbank unterschieben. Der Katalog (enterprise_snapshots) hält Größe
- * und SHA-256 jeder Datei; eine veränderte Datei fällt bei verify auf.
- *
- * Umgebung: DATABASE_URL, ENTERPRISE_ISOLATED_DB=true,
- * ENTERPRISE_BACKUP_DIR (absolut, nur für den Betreiber lesbar),
- * ENTERPRISE_BACKUP_KEY (32 Byte hex, getrennt vom Plugin-Schlüssel
- * aufbewahren), optional ENTERPRISE_BACKUP_KEEP (Standard 14) und
- * ENTERPRISE_PG_BIN (Verzeichnis von pg_dump/pg_restore in der Hauptversion
- * des Servers, z. B. /usr/lib/postgresql/16/bin).
+ * Enterprise database backup. Operator tool: never loaded from the web server or an agent.
+ * feature/enterprise-maintenance and adapted to main (no client workspace, also remote databases,
+ * storage, list). services/enterprise/backup.mjs Create new security node
+ * services/enterprise/backup.mjs Verify <id> Decryption + pg_restore --list node
+ * services/enterprise/backup.mjs drill <id> play back into a disposable database and check node
+ * services/enterprise/backup.mjs List catalogue Every security is a pg_dump (custom format),
+ * encrypted with AES-256-GCM. The database and the backup ID are bound as additional data: a file
+ * cannot be renamed or moved to another database.enterprise_snapshots) holds the size and SHA-256
+ * of each file; a modified file is noticeable at verify. DATABASE_URL,
+ * ENTERPRISE_ISOLATED_DB=true, ENTERPRISE_BACKUP_DIR (absolute, readable only for the operator),
+ * ENTERPRISE_BACKUP_KEY (32 byte hex, stored separately from the plugin key), optional
+ * ENTERPRISE_BACKUP_KEEP (Standard 14) and ENTERPRISE_PG_BIN (List of pg_dump/pg_restore in the
+ * main version of the server, e.g. /usr/lib/postgresql/16/bin).
  */
 import { spawnSync } from "node:child_process";
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID, createHash } from "node:crypto";

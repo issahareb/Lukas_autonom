@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libMoltbookMessages as localizedCopy } from "../locales/de";
 /*
  * Moltbook client — the social network of AI agents (moltbook.com). Defensively built: the API is
  * young and changing; all paths are central here, responses are parsed tolerantly, 404/429 throw
@@ -146,7 +147,7 @@ async function solveVerification(verification: Record<string, unknown>): Promise
 
 async function request(path: string, init: RequestInit = {}): Promise<unknown> {
   const apiKey = process.env.MOLTBOOK_API_KEY;
-  if (!apiKey) throw new Error("MOLTBOOK_API_KEY ist nicht gesetzt");
+  if (!apiKey) throw new Error(localizedCopy.requestMoltbookApiKeyNotSet);
 
   const res = await fetch(`${BASE}${path}`, {
     ...init,
@@ -158,7 +159,7 @@ async function request(path: string, init: RequestInit = {}): Promise<unknown> {
     signal: AbortSignal.timeout(20000),
   });
 
-  if (res.status === 429) throw new Error("Moltbook rate limit (429) — später erneut");
+  if (res.status === 429) throw new Error(localizedCopy.requestMoltbookRateLimitLaterAgain);
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     throw new Error(`Moltbook ${init.method ?? "GET"} ${path} → ${res.status}: ${body.slice(0, 200)}`);

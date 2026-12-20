@@ -37,7 +37,7 @@ else
 fi
 
 # Docker group = actually root on the host.
-# weil dieser Benutzer AUSSCHLIESSLICH für Lukas' Sandbox existiert und sich
+# because this user exists exclusively for Lukas' sandbox and
 # can only register via SSH with the dedicated Lukas key.
 # Wills, instead takes rootless Docker or podman.
 usermod -aG docker "${SANDBOX_USER}"

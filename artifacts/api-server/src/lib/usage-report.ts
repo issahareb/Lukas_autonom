@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libUsageReportMessages as localizedCopy } from "../locales/de";
 import { byRoot, measuredUsage } from "./usage-analysis";
 import { verbrauchsZeitraum as usagePeriod } from "./usage-period";
 import { db, tageskostenTable as dailyCostsTable, liveVerbrauchTable as liveUsageTable, openaiGuthabenTable as openaiBalanceTable, verbrauchAuftraege as usageJobs, verbrauchAufrufe as usageCalls } from "@workspace/db";
@@ -64,7 +65,7 @@ async function usageReport(period: number | {von?: unknown; bis?: unknown} = 14)
   const callsValue = jobs.length ? await db.select().from(usageCalls).where(inArray(usageCalls.rootId, jobs.map(a => a.id))).orderBy(usageCalls.gestartetAt) : [];
   const callsByRoot = byRoot(callsValue);
   return { ...summarizeUsageTogether(cost, live, days, new Date(z.bis+"T12:00:00Z")), stand:now.toISOString(), zeitraum:z, guthaben: balance[0] ?? null,
-    cacheHinweis: "OpenAI meldet keine separate Cache-Schreibzahl. Dort ist 0 in älteren Summen kein separat gemessener Wert. Die Eingabe enthält bereits alle nicht aus dem Cache gelesenen Tokens.",
+    cacheHinweis: localizedCopy.cacheHinweisUsageOpenAiDoesNotReport,
     auftraege: jobs.map(a => {
       const calls = callsByRoot.get(a.id) ?? [];
       return { ...a, aufrufe: calls, ...measuredUsage(calls) };
@@ -74,9 +75,9 @@ async function usageReport(period: number | {von?: unknown; bis?: unknown} = 14)
 
 function formatUsage(report: ReturnType<typeof summarizeUsageTogether>) {
   const rows = report.modelle;
-  return `Dauerhaft erfasster Verbrauch: ${report.tageswerte[0]?.tag} bis ${report.tageswerte.at(-1)?.tag} (UTC), Stand ${report.stand}. Dieselbe Datenquelle wie im Dashboard; Serverneustarts setzen diese Werte NICHT zurück.\n` +
-    rows.map(m => `${m.model} [${m.quelle}]: ${m.aufrufe} Aufrufe; frische Eingabe ${m.eingabe}; Ausgabe inkl. Denken ${m.ausgabe}; Cache-Lesen ${m.cacheLesen} (${m.eingabe + m.cacheLesen + m.cacheSchreiben > 0 ? Math.round(100 * m.cacheLesen / (m.eingabe + m.cacheLesen + m.cacheSchreiben)) : 0} % der Eingabe); Cache-Schreiben ${m.provider === "openai" && !m.cacheSchreiben ? "nicht separat gemeldet" : m.cacheSchreiben}; Gesamt ${m.gesamt}.`).join("\n") +
-    `\nGesamt: ${rows.reduce((s,m) => s + m.gesamt, 0)} Tokens. Jede gemeldete Kategorie genau einmal. Die Cachequote bezieht sich auf den gesamten gemeldeten Eingang. Fehlende Cacheangaben können im Tagesaggregat wie null erscheinen. Der laufende Auftrag ist noch nicht abgeschlossen. Tage ohne Messung sind kein belegter Nullverbrauch. Telefon-/Live-Minuten und externe Gebühren sind keine Texttokens.`;
+  return localizedCopy.formatUsagePermanentlyRecordedConsumptionUtcSame(`${report.tageswerte[0]?.tag}`, `${report.tageswerte.at(-1)?.tag}`, `${report.stand}`) +
+    rows.map(m => localizedCopy.joinFormatUsageViewsFreshInputOutputIncluding(`${m.model}`, `${m.quelle}`, `${m.aufrufe}`, `${m.eingabe}`, `${m.ausgabe}`, `${m.cacheLesen}`, `${m.eingabe + m.cacheLesen + m.cacheSchreiben > 0 ? Math.round(100 * m.cacheLesen / (m.eingabe + m.cacheLesen + m.cacheSchreiben)) : 0}`, `${m.provider === "openai" && !m.cacheSchreiben ? localizedCopy.notReportedSeparately : m.cacheSchreiben}`, `${m.gesamt}`)).join("\n") +
+    localizedCopy.formatUsageTotalTokensEachReportedCategory(`${rows.reduce((s,m) => s + m.gesamt, 0)}`);
 }
 
 async function confirmBalance(usd: number, organisation: string) {

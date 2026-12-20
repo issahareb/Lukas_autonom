@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { readLocalizedSource } from "./localized-source.mjs";
 /*
  * Prompt truth: What the Prompt Lukas says about permits, shipping and presentation must fit in with
  * what the code does – and must not contradict itself. Every point here was once wrong: - "Send mail
@@ -16,11 +17,11 @@ import { join } from 'node:path';
 let errorValue = 0;
 const check = (was, ok) => { if (!ok) { console.error('FEHLER: ' + was); errorValue++; } };
 
-const soul = await readFile('src/lib/lukas-soul.ts', 'utf8');
+const soul = readLocalizedSource('src/lib/lukas-soul.ts');
 const sources = await Promise.all([
   'src/lib/lukas-soul.ts', 'src/lib/system-prompt.ts', 'src/lib/public-prompt.ts', 'src/lib/sales.ts', 'src/lib/business-phone.ts',
   'src/lib/ai/live-session.ts', 'src/lib/ai/phone-voice-profile.ts', 'src/lib/lukas-tools.ts', 'src/lib/lukas-tool-catalog.ts',
-].map(async p => [p, await readFile(p, 'utf8')]));
+].map(async p => [p, readLocalizedSource(p)]));
 
 // Email: exactly one rule — —
 check("No \"send mail\" without a question", !/Mails?\s+schreiben\s+und\s+verschicken/.test(soul));
@@ -66,7 +67,7 @@ check("No cut-up telephone_reference sentence", !/Aufnahme erst, wenn telefon_hi
 check("No line starting with a lowercase toolname without a count",
   !/^telefon_status den Aufnahmestatus/m.test(soul));
 
-// AI clue in every imagination Edelstein
+// AI clue in every imagination
 for (const [pathValue, text] of sources) {
   check(`${pathValue}: kein "ohne den Zusatz KI"`, !/ohne den Zusatz\s*[„'"]KI/.test(text));
   check(`${pathValue}: kein "KI-Natur nicht ungefragt"`, !/KI-Natur nicht ungefragt/.test(text));

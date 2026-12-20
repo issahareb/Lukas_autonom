@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libLearningMessages as localizedCopy } from "../locales/de";
 /*
  * Learn from what actually happened. What was there before. A closed loop — but only for Moltbook:
  * recordAction writes an action with strategy, recordActionOutcome checks if a response came,
@@ -241,9 +242,9 @@ async function operatorCorrectionsText(limitValue = 6): Promise<string> {
     .limit(limitValue);
   if (lines.length === 0) return "";
   return (
-    "{{BETREIBER_GROSS}}S KORREKTUREN AN DEINEN LETZTEN ANTWORTEN (er hat sie mit Daumen runter markiert):\n" +
+    localizedCopy.operatorCorrectionsTextBetreiberGrossSCorrectionsLast +
     lines.map((z) => `- ${z.createdAt.toISOString().slice(0, 10)}: ${z.grund}`).join("\n") +
-    "\nNimm das ernst: es ist sein direktes Urteil über deine Antworten, nicht eine Vermutung."
+    localizedCopy.operatorCorrectionsTextTakeSeriouslyHisDirectJudgment
   );
 }
 
@@ -252,17 +253,17 @@ async function toolLessonsText(): Promise<string> {
   if (lessons.length === 0) return "";
 
   const lines = lessons.map((l) => {
-    const wo = l.kontext ? ` bei ${l.kontext}` : "";
+    const wo = l.kontext ? localizedCopy.woLines(`${l.kontext}`) : "";
     const onWhich = l.haeufigsterGrund ? ` — meist: ${l.haeufigsterGrund}` : "";
-    return `- ${l.werkzeug}${wo}: ${l.gelungen} von ${l.versuche} Versuchen gelungen${onWhich}`;
+    return localizedCopy.linesToolLessonsAttemptsSucceeded(`${l.werkzeug}`, `${wo}`, `${l.gelungen}`, `${l.versuche}`, `${onWhich}`);
   });
 
   return (
-    `WAS BEI DIR ZULETZT NICHT FUNKTIONIERT HAT (aus deinen eigenen Versuchen der letzten ${WINDOW_DAYS} Tage):\n` +
+    localizedCopy.toolLessonsTextWhatNotWorkedOwnAttempts(`${WINDOW_DAYS}`) +
     lines.join("\n") +
-    `\n\nDas ist eine Zählung, kein Verbot. Wenn du eines davon wieder vorhast: nimm einen anderen Weg, ` +
-    `oder ändere vorher genau das, woran es lag. Dasselbe ein viertes Mal identisch zu versuchen, ` +
-    `hat bisher nichts gebracht.`
+    localizedCopy.toolLessonsTextCountNotBanIfPlan +
+    localizedCopy.toolLessonsTextChangeExactThingThatWas +
+    localizedCopy.toolLessonsTextHasNotWorkedSoFar
   );
 }
 

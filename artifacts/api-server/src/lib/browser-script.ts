@@ -32,7 +32,7 @@ const scrolls = Number(process.argv[3] || 12);
   const antwort = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
   try { await page.waitForLoadState('networkidle', { timeout: 15000 }); } catch {}
 
-  // Nachladen ausloesen: scrollen, und wenn es einen "Mehr"-Knopf gibt, druecken.
+  // Trigger lazy loading by scrolling and clicking the load-more button if present.
   let mehrGeklickt = 0;
   let letzteHoehe = 0;
   for (let i = 0; i < scrolls; i++) {

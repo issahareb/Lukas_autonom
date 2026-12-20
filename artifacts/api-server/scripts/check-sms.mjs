@@ -117,7 +117,7 @@ const throws = async (fn, was, muster) => {
   }
 };
 
-// Strategie Modell Edelstein konzept ++ ÷ philosophie holz Protein — – • ≤ - -12
+// Checks
 check("International number remains", normalizeNumber("+4915100000042") === "+4915100000042");
 check(
   "Spaces and hyphens do not interfere",
@@ -134,14 +134,14 @@ check(
 );
 delete process.env.LUKAS_LAENDERVORWAHL;
 
-// Strategie Modell Edelstein ++ konzept Fähigkeiten — – ÷ Protein • - -12
+// Strategy model gemstone ++ concept skills — – ÷ Protein • – -12
 check("Short text is an SMS", segments("Bin um 15 Uhr da.") === 1);
 check("160 characters are still one", segments("a".repeat(160)) === 1);
 check("161 are two", segments("a".repeat(161)) === 2);
 check("Surrounds remain favorable", segments("ä".repeat(160)) === 1);
 check("An emoji makes the whole message expensive", segments("Hallo 👋" + "a".repeat(80)) === 2);
 
-// Strategie Strategie Edelstein Edelstein • • — — – – -
+// Checks
 process.env.CLICKSEND_USERNAME = "anna";
 process.env.CLICKSEND_API_KEY = "GEHEIMER-SCHLUESSEL";
 check("with access data he is ready", accessExisting());
@@ -176,7 +176,7 @@ globalThis.fetch = async (url, init) => {
   check("to the normalized number", bodyValue.messages[0].to === "+4915100000042");
   check("with the text", bodyValue.messages[0].body === "Bin um 15 Uhr da.");
   check(
-    "und Basic-Auth im Kopf",
+    "Basic Auth in your head",
     lastCall.init.headers.Authorization ===
       `Basic ${Buffer.from("anna:GEHEIMER-SCHLUESSEL").toString("base64")}`,
   );
@@ -213,7 +213,7 @@ globalThis.fetch = async (url, init) => {
   check("SMS written by Lukas is recognizable", globalThis.__sms.at(-1)?.quelle === "lukas");
 }
 
-// Strategie — — Edelstein • • ++ –
+// Checks
 await throws(
   () => sendSms({ an: "015100000042", text: "Hallo" }),
   "ohne Ländervorwahl geht nichts raus",
@@ -233,7 +233,7 @@ await throws(
   /gesperrt/i,
 );
 
-// Strategie — — Edelstein
+// Checks
 globalThis.fetch = async () =>
   new Response(JSON.stringify({ response_code: "INVALID_RECIPIENT", data: { messages: [{ status: "INVALID_RECIPIENT" }] } }), {
     status: 400,
@@ -243,7 +243,7 @@ globalThis.fetch = async () =>
   check("A rejected recipient is not a success", e.ok === false);
   check("And the reason is there", /INVALID_RECIPIENT/.test(`${e.fehler} ${e.status}`));
   check(
-    "der Schlüssel steht NICHT in der Antwort",
+    "The key is NOT in the answer",
     !JSON.stringify(e).includes("GEHEIMER-SCHLUESSEL"),
   );
 }

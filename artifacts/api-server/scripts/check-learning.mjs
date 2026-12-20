@@ -123,7 +123,7 @@ for (const text of [
   check(`gilt NICHT als Misserfolg: "${text.slice(0, 40)}…"`, !isFailure(text));
 }
 
-// Strategie Modell Strategie Modell Edelstein Edelstein • • — — – – - ++ Protein
+// Checks
 globalThis.__eingefuegt = [];
 await recordExperience({
   werkzeug: "browser_do",
@@ -148,7 +148,7 @@ try {
 check("a mistake in noting does not throw into the train", !thrown);
 globalThis.__eingefuegt = [];
 
-// Edelstein Strategie Strategie Edelstein • • — – — –
+// Checks
 const experience = (tool, context, succeeded, reason = "") => ({ werkzeug: tool, kontext: context, gelungen: succeeded, grund: reason });
 
 // Twice failed, no pattern has yet.
@@ -190,7 +190,7 @@ const separated = await badLessons();
 check("The broken domain is reported", separated.length === 1 && separated[0].kontext === "a.test");
 check("the not functioning", !separated.some((l) => l.kontext === "b.test"));
 
-// Fähigkeiten Strategie Modell Edelstein ++ konzept — – • ≤ Protein
+// Skills Strategy Model Gemstone ++ concept — – • ≤ Protein
 globalThis.__zeilen = [
   experience("browser_do", "higgsfield", false, "Cookie-Banner im Weg"),
   experience("browser_do", "higgsfield", false, "Cookie-Banner im Weg"),
@@ -213,7 +213,7 @@ check(
 globalThis.__zeilen = [];
 check("Without experience, nothing is in the prompt", (await lessonsText()) === "");
 
-// The targeted question is Edelstein — — • • Edelstein – –
+// The targeted question is
 globalThis.__zeilen = [
   experience("browser_do", "higgsfield", false, "Cookie-Banner im Weg"),
   experience("browser_do", "higgsfield", false, "Cookie-Banner im Weg"),
@@ -222,7 +222,7 @@ const stand = await previousFailed("browser_do", { sitzung: "higgsfield" });
 check("The specific question counts with", stand.versuche === 2 && stand.gelungen === 0);
 check("and gives the reason", stand.grund === "Cookie-Banner im Weg");
 
-// Operator thumb Strategie Strategie Strategie — — —
+// Operator thumb
 globalThis.__eingefuegt = [];
 await recordRating({ conversationId: 3, messageId: 41, gut: false, notiz: "  Zu lang,\n  und der Preis war falsch " });
 const rating = globalThis.__eingefuegt[0];

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libImageStorageMessages as localizedCopy } from "../locales/de";
 /*
  * The clipboard for images that Lukas' tools create on the side. Its own module, not as a hookup in
  * lukas tools: there is nothing about database, MCP or SSH, and that's why the clipboard can be
@@ -82,7 +83,7 @@ function invalidateOldImages(
       .filter((t) => t?.type !== "image_url")
       .map((t) =>
         t?.type === "text"
-          ? { ...t, text: `${String(t.text)} (Bild entfernt — inzwischen überholt.)` }
+          ? { ...t, text: localizedCopy.invalidateOldImagesImageRemovedNowObsolete(`${String(t.text)}`) }
           : t,
       );
   }

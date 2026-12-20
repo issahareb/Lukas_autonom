@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libNotifyMessages as localizedCopy } from "../locales/de";
 import { db } from "@workspace/db";
 import { meldungen as notifications, type Meldung as Notice } from "@workspace/db";
 import { and, asc, desc, eq } from "drizzle-orm";
@@ -41,16 +42,16 @@ async function reportYouDuringOperator(opts: {
   const subject = opts.betreff.trim();
   const text = opts.text.trim();
   if (!subject || !text) {
-    throw new Error("Ohne Betreff und Text weiss {{BETREIBER}} nicht, worum es geht.");
+    throw new Error(localizedCopy.reportYouDuringWithoutSubjectTextBetreiberDoes);
   }
 
   const pending = await alreadyPending(subject);
   if (pending) {
     return (
-      `Das liegt bei {{BETREIBER}} schon offen ("${subject}", seit ` +
-      `${pending.createdAt.toLocaleString("de-DE")}). Er hat es also — warte auf seine Antwort ` +
-      `und arbeite in der Zwischenzeit an etwas anderem weiter. Noch einmal zu fragen bringt ` +
-      `nichts und geht ihm auf die Nerven.`
+      localizedCopy.reportYouDuringAlreadyOpenBetreiberSince(`${subject}`) +
+      localizedCopy.reportYouDuringSoHeHasWaitHis(`${pending.createdAt.toLocaleString("de-DE")}`) +
+      localizedCopy.reportYouDuringMeantimeMGoingWorkSomething +
+      localizedCopy.reportYouDuringNothingGetsHisNerves
     );
   }
 
@@ -62,9 +63,9 @@ async function reportYouDuringOperator(opts: {
   logger.info({ id: row.id, betreff: subject }, "Lukas has contacted the operator");
 
   return (
-    `Deine Meldung "${subject}" liegt jetzt im Dashboard unter "Meldungen" und wartet auf {{BETREIBER}}. ` +
-    `Bleib nicht stehen: arbeite an etwas anderem weiter. Seine Antwort bekommst du beim ` +
-    `nächsten Lauf vorgelegt.`
+    localizedCopy.reportYouDuringMessageNowDashboardUnderMessages(`${subject}`) +
+    localizedCopy.reportYouDuringDonTStopKeepWorking +
+    localizedCopy.reportYouDuringNextRun
   );
 }
 
@@ -87,14 +88,14 @@ async function enquiryFromWebsite(opts: {
   const name = opts.name.trim();
   const email = opts.email.trim();
   if (!name || !email) {
-    throw new Error("Ohne Name und E-Mail ist eine Anfrage nicht beantwortbar.");
+    throw new Error(localizedCopy.enquiryFromWebsiteWithoutNameEmailRequestCannot);
   }
 
   /*
    * The subject is what Operator sees in the list before it opens anything, so get to what it's
    * about and who — not the word request alone.
    */
-  const subject = `Anfrage: ${opts.projektart.trim()} – ${name}`;
+  const subject = localizedCopy.subjectEnquiryFromRequest(`${opts.projektart.trim()}`, `${name}`);
 
   const lines = [
     `Name:        ${name}`,
@@ -104,13 +105,13 @@ async function enquiryFromWebsite(opts: {
     `Eingegangen: ${new Date().toLocaleString("de-DE")}`,
     opts.quelle?.trim() ? `Quelle:      ${opts.quelle.trim()}` : null,
     "",
-    opts.nachricht.trim() || "(keine Nachricht hinterlassen)",
+    opts.nachricht.trim() || localizedCopy.filterLinesNotLeaveMessage,
     "",
     /*
      * The answer in this tab goes to Lukas, not to the customer, and without this sentence, that
      * would be an obvious and expensive confusion.
      */
-    `Antworten an: ${email}`,
+    localizedCopy.filterLinesResponses(`${email}`),
   ].filter(Boolean);
 
   const [row] = await db
@@ -142,7 +143,7 @@ async function pendingNotifications(limit = 5): Promise<Notice[]> {
 async function confirmNotice(id: number): Promise<Notice> {
   const [row] = await db.update(notifications).set({ geprueftAt: new Date() })
     .where(and(eq(notifications.id, id), eq(notifications.status, "offen"))).returning();
-  if (!row) throw new Error("Offene Meldung nicht gefunden.");
+  if (!row) throw new Error(localizedCopy.confirmNoticeOpenMessageNotFound);
   return row;
 }
 
@@ -168,7 +169,7 @@ async function answerNotice(id: number, answer: string): Promise<Notice> {
     })
     .where(eq(notifications.id, id))
     .returning();
-  if (!row) throw new Error(`Meldung ${id} existiert nicht.`);
+  if (!row) throw new Error(localizedCopy.answerNoticeMessageDoesNotExist(`${id}`));
   logger.info({ id }, "Message answered");
   return row;
 }
@@ -193,15 +194,15 @@ async function newAnswers(): Promise<string> {
   }
 
   return (
-    `\n\n{{BETREIBER_GROSS}} HAT AUF DEINE MELDUNGEN GEANTWORTET:\n` +
+    localizedCopy.newAnswersBetreiberGrossHasAnsweredNotifications +
     rows
       .map(
         (r) =>
-          `- "${r.betreff}"\n  Deine Frage: ${r.text.slice(0, 300)}\n` +
-          `  Seine Antwort: ${r.antwort?.trim() || "(ohne Text abgehakt)"}`,
+          localizedCopy.joinNewAnswersQuestion(`${r.betreff}`, `${r.text.slice(0, 300)}`) +
+          localizedCopy.joinNewAnswersHisAnswer(`${r.antwort?.trim() || localizedCopy.acknowledgedWithoutText}`),
       )
       .join("\n") +
-    `\nDas ist der Grund, warum du gewartet hast — nimm die Sache jetzt wieder auf.`
+    localizedCopy.newAnswersThatSWhyWaitedTake
   );
 }
 

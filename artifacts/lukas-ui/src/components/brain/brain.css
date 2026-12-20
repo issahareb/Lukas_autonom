@@ -882,7 +882,7 @@
   accent-color: var(--brain-accent);
 }
 
-/* Der Leser scrollt unabhängig von der Karte. Seine Navigation bleibt da. */
+/* The reader scrolls independently of the map. His navigation remains there. */
 .gehirn-inspector.has-selection {
   position: sticky;
   top: 12px;
@@ -1065,9 +1065,10 @@
   }
 }
 
-/* ── App-Durchgang ─────────────────────────────────────────────────────
- * Ausgewählte Knöpfe stehen auf Lime und brauchen dessen Schriftfarbe —
- * im Dunkelmodus wäre helle Schrift auf Lime kaum lesbar.
+/*
+ * ── App-going ────♠───∞─── ──♠♠──♠∞──♠‰───‰──♠―───―──♠‒─── Strategie─── Edelstein───‒──♠
+ * Strategie──♠ ──∞♠──∞ ── ♠── ‒── ∞── ◦───‐───–───•───-───—─── –───­──────, Selected buttons are
+ * on Lime and need its typeface — in dark mode, light font on Lime would be hard to read.
  */
 :is(.gehirn-page,.gehirn-reader) button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
 .gehirn-page { background: none; padding-top: 0; }
@@ -1077,7 +1078,7 @@
 @media (max-width: 600px) { .gehirn-page { --kopf-rand: 14px; } }
 .gehirn-regions button, .gehirn-view-switch button { transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast); }
 
-/* Raumansicht: die Karte ist der Raum, die Steuerung schwebt als Glasleiste darüber. */
+/* Room view: the map is the room, the control floats over it as a glass strip. */
 .gehirn-page[data-view="raum"] .gehirn-main { position: relative; }
 .gehirn-page[data-view="raum"] .gehirn-steuerung {
   position: absolute;

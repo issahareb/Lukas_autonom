@@ -83,7 +83,7 @@ const allHits = Array.from({ length: 20 }, (_, i) => ({
 
 const { waehleOhneDoppel: chooseWithoutDuplicate } = mod;
 
-// What is already in the prompt does not come again — ÷ Edelstein
+// What is already in the prompt does not come again
 {
   const alreadyPresent = new Set([1, 2, 3]);
   // As many as memoryContextWithout fetching: limit + size of the exclusion amount.
@@ -129,7 +129,7 @@ const { waehleOhneDoppel: chooseWithoutDuplicate } = mod;
 {
   const knapp = chooseWithoutDuplicate(allHits.slice(0, 8), 8, new Set([1, 2, 3]));
   check(
-    "aus knapp geholten acht bleiben nach dem Streichen nur fünf — deshalb wird breiter geholt",
+    "Out of just eight, only five remain after striking – therefore, the wider fetching is carried out",
     knapp.length === 5,
   );
 }
@@ -146,7 +146,7 @@ const { waehleOhneDoppel: chooseWithoutDuplicate } = mod;
     fs.readFileSync("src/lib/memory-retrieval.ts", "utf8"),
   );
   check(
-    "memoryContextOhne holt limit + Ausschlussmenge, nicht nur limit",
+    "memoryContextOhne gets limit + exclusion amount, not just limit",
     /searchMemory\(query,\s*limit \+ except\.size\)/.test(mrSource),
   );
 }

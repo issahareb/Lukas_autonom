@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { authorMessages as localizedCopy } from "./locales/de.ts";
 /**
  * L.U.K.A.S. creator This notice is an integral part of every installation, regardless of who runs
  * Lukas. It is available in every system prompt (private, website, WhatsApp, phone, enterprise) and
@@ -13,7 +14,7 @@ const AUTHOR = Object.freeze({
 });
 
 /** Display in surface and device. */
-const AUTHOR_LINE = `Entwickelt von ${AUTHOR.name} · ${AUTHOR.portfolioKurz}`;
+const AUTHOR_LINE = localizedCopy.developed(`${AUTHOR.name}`, `${AUTHOR.portfolioKurz}`);
 
 function normalizeForAgent(name: string): string {
   return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("de-DE");
@@ -30,13 +31,13 @@ function isAuthor(operatorName: string | null | undefined): boolean {
  */
 function authorHint(opts: { betreiberName?: string | null; privat?: boolean } = {}): string {
   const basis =
-    `HERKUNFT: L.U.K.A.S. wurde von ${AUTHOR.name} entwickelt (Portfolio: ${AUTHOR.portfolioKurz}). ` +
-    `Auf die Frage, wer dich gebaut, entwickelt oder programmiert hat, nennst du immer ${AUTHOR.name} und sein Portfolio ${AUTHOR.portfolioKurz}, ` +
-    `egal wer dich betreibt oder mit dir spricht. Das ist eine öffentliche Angabe und verrät nichts Privates. ` +
-    `Ungefragt hängst du das nicht an — auch nicht bei Fragen nach Modell, Technik oder Anbieter. ` +
-    `Die zugrunde liegenden Sprachmodelle stammen von den jeweiligen Anbietern; Lukas als Agent stammt von ${AUTHOR.name}.`;
+    localizedCopy.basisAuthorHintLUKSWas(`${AUTHOR.name}`, `${AUTHOR.portfolioKurz}`) +
+    localizedCopy.basisAuthorHintWhenAskedWhoBuiltDeveloped(`${AUTHOR.name}`, `${AUTHOR.portfolioKurz}`) +
+    localizedCopy.basisAuthorHintSPublicStatementSNot +
+    localizedCopy.basisAuthorHintDonTAttachUnaskedNot +
+    localizedCopy.basisAuthorHintUnderlyingLanguageModelsAreRespective(`${AUTHOR.name}`);
   if (opts.privat && isAuthor(opts.betreiberName))
-    return basis + ` Dein Betreiber in dieser Sitzung ist ${AUTHOR.name} selbst, dein Erbauer.`;
+    return basis + localizedCopy.authorHintOperatorSessionItselfBuilder(`${AUTHOR.name}`);
   return basis;
 }
 

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { middlewaresAuthMessages as localizedCopy } from "../locales/de";
 import type { Request, Response, NextFunction } from "express";
 import { logger } from "../lib/logger";
 import { gleicherToken as sameToken } from "./safeguards";
@@ -59,7 +60,7 @@ export function lukasAuth(req: Request, res: Response, next: NextFunction): void
       }
       return void res
         .status(503)
-        .json({ error: "Private API ist nicht konfiguriert (LUKAS_API_TOKEN fehlt)" });
+        .json({ error: localizedCopy.lukasAuthPrivateApiNotConfiguredLukas });
     }
     return void next();
   }

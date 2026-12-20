@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libChatWorkStateMessages as localizedCopy } from "../locales/de";
 /** Shared foreground work state for dashboard chat and verified owner calls. */
 const stopWishes = new Set<number>();
 const runningTurns = new Map<number, number>();
@@ -31,13 +32,13 @@ const phoneWork = new Map<number, AbortController>();
 export function stopConversationWork(id: number): void {
   stopWishes.add(id);
   for (const controller of modelWork.get(id) ?? []) controller.abort();
-  phoneWork.get(id)?.abort(new DOMException("Von dir gestoppt", "AbortError"));
+  phoneWork.get(id)?.abort(new DOMException(localizedCopy.stopConversationWorkStopped, "AbortError"));
 }
 export function shutdownOwnerPhoneWork(): void {
-  for (const controller of phoneWork.values()) controller.abort(new DOMException("Server wird neu gestartet", "AbortError"));
+  for (const controller of phoneWork.values()) controller.abort(new DOMException(localizedCopy.shutdownOwnerPhoneServerRestarted, "AbortError"));
 }
 export function beginOwnerPhoneWork(id: number, controller: AbortController): () => void {
-  if (runningTurns.has(id)) throw new Error("Diese Unterhaltung wird bereits bearbeitet.");
+  if (runningTurns.has(id)) throw new Error(localizedCopy.beginOwnerPhoneConversationAlreadyBeingWorked);
   stopWishes.delete(id); runningTurns.set(id, Date.now()); phoneWork.set(id, controller);
   return () => {
     if (phoneWork.get(id) !== controller) return;

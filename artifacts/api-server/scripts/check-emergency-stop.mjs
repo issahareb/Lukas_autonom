@@ -37,8 +37,8 @@ try {
   assert.equal(m.goalEventsOnly(), true); assert.equal(m.backgroundPaused(), false);
   m.setzeNotstoppZustand(true, "Test");
   assert.equal(m.backgroundPaused(), true, "Not-Stopp pausiert Hintergrundarbeit");
-  assert.equal(m.goalEventsOnly(), false, "Ziel-Ereignis-Ausnahme gilt nicht gegen den Not-Stopp");
-  assert.equal(m.goalEventsKonfiguriert(), true, "Startentscheidung bleibt bei der Konfiguration");
+  assert.equal(m.goalEventsOnly(), false, "Target event exception does not apply to emergency stop");
+  assert.equal(m.goalEventsKonfiguriert(), true, "Start decision remains with the configuration");
   assert.match(m.notstoppMeldung("ruf_an"), /NOT-STOPP AKTIV.*ruf_an.*Test/);
   ok("Emergency Stop stops self-started work and the event exception");
   m.setzeNotstoppZustand(false);
@@ -60,7 +60,7 @@ try {
   assert.equal(await m.mitAktionsbuch("ruf_an", { nummer: "1", anlass: "x" }, 1, work, book), "angerufen");
   assert.equal(rows[0].status, "erfolgreich");
   assert.equal(await m.mitAktionsbuch("ruf_an", { anlass: "x", nummer: "1" }, 1, work, book), "angerufen");
-  assert.equal(effects, 2); assert.equal(rows[0].fp, rows[1].fp, "Argumentreihenfolge aendert den Fingerabdruck nicht");
+  assert.equal(effects, 2); assert.equal(rows[0].fp, rows[1].fp, "Argument order does not change fingerprint");
   ok("Successful action may run again; fingerprint is independent of order");
 
   const network = Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
@@ -68,7 +68,7 @@ try {
   assert.equal(rows.at(-1).status, "unklar");
   const before = effects;
   const answer = await m.mitAktionsbuch("ruf_an", { nummer: "2" }, 1, work, book);
-  assert.match(answer, /NICHT AUSGEFUEHRT.*unklar/); assert.equal(effects, before, "unklare Aktion wird nicht wiederholt");
+  assert.match(answer, /NICHT AUSGEFUEHRT.*unklar/); assert.equal(effects, before, "Unclear action is not repeated");
   ok("Network error means unclear; the same action remains blocked until the closure");
 
   await assert.rejects(m.mitAktionsbuch("ruf_an", { nummer: "3" }, 1, async () => { throw new Error("Kontakt nicht freigegeben"); }, book));
@@ -83,18 +83,18 @@ try {
   ok("Book not reachable: action does not run (fail-closed)");
 
   assert.ok(m.brauchtAktionsbuch("ruf_an") && m.brauchtAktionsbuch("mcp__x__send") && m.brauchtAktionsbuch("execute_on_host"));
-  assert.ok(!m.brauchtAktionsbuch("query_memory") && !m.brauchtAktionsbuch("email_send"), "E-Mail hat die eigene Versandsperre");
+  assert.ok(!m.brauchtAktionsbuch("query_memory") && !m.brauchtAktionsbuch("email_send"), "Email has its own shipping block");
   ok("External impact tools are captured");
 
   // Dispatcher: Not-Stop before policy, Action book after policy.
   const src = readFileSync("src/lib/lukas-tools.ts", "utf8");
   const exec = src.slice(src.indexOf("export async function executeLukasTool("), src.indexOf("async function runToolImplementation("));
-  assert.ok(exec.indexOf("emergencyStopActive()") > 0 && exec.indexOf("emergencyStopActive()") < exec.indexOf("checkPolicy("), "Not-Stopp vor der Policy");
-  assert.ok(exec.indexOf("withActionLedger(") > exec.indexOf("checkPolicy("), "Aktionsbuch erst nach der Freigabe");
+  assert.ok(exec.indexOf("emergencyStopActive()") > 0 && exec.indexOf("emergencyStopActive()") < exec.indexOf("checkPolicy("), "Not-Stop before the policy");
+  assert.ok(exec.indexOf("withActionLedger(") > exec.indexOf("checkPolicy("), "Record the action in the ledger only after the policy check");
   const back = readFileSync("src/lib/callbacks.ts", "utf8");
-  assert.ok(back.indexOf("if (emergencyStopActive()) return;") < back.indexOf("SET status='startet'"), "Rueckrufe starten nichts im Not-Stopp");
+  assert.ok(back.indexOf("if (emergencyStopActive()) return;") < back.indexOf("SET status='startet'"), "Calls do not start in the emergency stop");
   const index = readFileSync("src/index.ts", "utf8");
-  assert.ok(!/Goal release gate failed[\s\S]{0,80}process\.exit\(1\)/.test(index) && index.includes("lockAutoStart(reason)"), "Startpruefung beendet den Prozess nicht mehr");
+  assert.ok(!/Goal release gate failed[\s\S]{0,80}process\.exit\(1\)/.test(index) && index.includes("lockAutoStart(reason)"), "Start test does not end the process anymore");
   ok("Dispatcher, Callbacks and Start are Wired");
   console.log(`OK — Not-Stopp und Aktionsbuch: ${checks} Pruefungen.`);
 } finally {

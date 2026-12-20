@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libAutonomyReviewMessages as localizedCopy } from "../locales/de";
 import { pool } from "@workspace/db";
 import {
   reviewSchema,
@@ -103,8 +104,8 @@ function preliminaryTest(evidence: string): { pass: false; reason: "unsupported"
   return {
     pass: false, reason: "unsupported", routine: ["outcome", "sources"], reviewer: "deterministisch", tokens: 0,
     hinweis: work.length
-      ? `Deterministisch abgelehnt: alle ${work.length} Arbeitsschritte sind gescheitert, kein Beleg für Fortschritt.`
-      : "Deterministisch abgelehnt: kein einziger Arbeitsschritt am Ziel, nur Bericht.",
+      ? localizedCopy.hinweisPreliminaryTestDeterministicallyRejectedAllWorkSteps(`${work.length}`)
+      : localizedCopy.hinweisPreliminaryTestDeterministicallyRejectedNotSingleStep,
   };
 }
 export async function processReview() {
@@ -170,7 +171,7 @@ export async function processReview() {
           job.episode,
           verdict.pass
             ? job.draft.slice(0, 2000)
-            : "Prüfung abgelehnt. Zielerfüllung manuell prüfen.",
+            : localizedCopy.processReviewTestRejectedTestTargetFulfilment,
           JSON.stringify({ review: verdict.reason, reviewer, ...(preliminary ? { hinweis: preliminary.hinweis } : {}) }),
         ],
       );

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libProposalsMessages as localizedCopy } from "../locales/de";
 import { db } from "@workspace/db";
 import { codeProposals, type CodeProposal, type ProposalFile } from "@workspace/db";
 import { desc, eq, inArray } from "drizzle-orm";
@@ -133,10 +134,10 @@ async function checkFreshness(proposal: CodeProposal): Promise<Conflict[]> {
       pfad: pathValue,
       grund:
         file.baseSha === null
-          ? "Die Datei gab es beim Vorschlag noch nicht, inzwischen schon."
+          ? localizedCopy.grundCheckFreshnessFileDidNotExistTime
           : now === null
-            ? "Die Datei wurde inzwischen gelöscht."
-            : "Die Datei wurde seit dem Vorschlag geändert.",
+            ? localizedCopy.grundCheckFreshnessFileHasSinceBeenDeleted
+            : localizedCopy.grundCheckFreshnessFileHasBeenChangedSince,
     });
   }
 
@@ -149,14 +150,14 @@ async function headerCommit(owner: string, repo: string, branch: string | null):
     const ref = (await githubRequest(
       `/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(branch)}`,
     )) as { object?: { sha?: string } };
-    if (!ref?.object?.sha) throw new Error(`Branch ${branch} hat keinen Kopf-Commit.`);
+    if (!ref?.object?.sha) throw new Error(localizedCopy.headerCommitBranchDoesNotHaveHead(`${branch}`));
     return ref.object.sha;
   }
   const info = (await githubRequest(`/repos/${owner}/${repo}`)) as { default_branch?: string };
   const ref = (await githubRequest(
     `/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(info.default_branch ?? "main")}`,
   )) as { object?: { sha?: string } };
-  if (!ref?.object?.sha) throw new Error("Default-Branch hat keinen Kopf-Commit.");
+  if (!ref?.object?.sha) throw new Error(localizedCopy.headerCommitDefaultBranchDoesNotHave);
   return ref.object.sha;
 }
 
@@ -187,8 +188,8 @@ async function applyProposal(proposal: CodeProposal): Promise<string> {
   };
   if (!basisCommit?.tree?.sha) {
     throw new Error(
-      `Der Basiscommit ${basis.slice(0, 7)} ist nicht mehr auffindbar. ` +
-        "Der Vorschlag muss neu erstellt werden.",
+      localizedCopy.applyProposalBasicComplexNoLongerFindable(`${basis.slice(0, 7)}`) +
+        localizedCopy.applyProposalProposalMustReEstablished,
     );
   }
 
@@ -204,7 +205,7 @@ async function applyProposal(proposal: CodeProposal): Promise<string> {
       })),
     },
   })) as { sha?: string };
-  if (!baum?.sha) throw new Error("GitHub hat keinen Baum zurueckgegeben.");
+  if (!baum?.sha) throw new Error(localizedCopy.applyProposalGitHubHasNotReturned);
 
   // A commit, parent is exactly the basic commit.
   const commit = (await githubRequest(`/repos/${owner}/${repo}/git/commits`, {
@@ -212,12 +213,12 @@ async function applyProposal(proposal: CodeProposal): Promise<string> {
     body: {
       message:
         `${proposal.title}\n\n${proposal.summary}\n\n` +
-        `Vorschlag #${proposal.id} von Lukas, angenommen von ${operatorName()}.`,
+        localizedCopy.bodyProposalLukasAdopted(`${proposal.id}`, `${operatorName()}`),
       tree: baum.sha,
       parents: [basis],
     },
   })) as { sha?: string; html_url?: string };
-  if (!commit?.sha) throw new Error("GitHub hat keinen Commit zurueckgegeben.");
+  if (!commit?.sha) throw new Error(localizedCopy.applyProposalGitHubDidNotReturn);
 
   // It's only here that the change becomes visible at all.
   const proposalBranch = `lukas/vorschlag-${proposal.id}`;
@@ -239,16 +240,16 @@ async function applyProposal(proposal: CodeProposal): Promise<string> {
         head: proposalBranch,
         ...(goal ? { base: goal } : {}),
         body:
-          `${proposal.summary}\n\n**Warum:** ${proposal.reasoning}\n\n` +
-          `Vorschlag #${proposal.id}, im Dashboard angenommen.\n` +
+          localizedCopy.bodyBodyWhy(`${proposal.summary}`, `${proposal.reasoning}`) +
+          localizedCopy.bodyBodyProposalAdoptedDashboard(`${proposal.id}`) +
           `Basis: \`${basis.slice(0, 7)}\``,
       },
     })) as { html_url?: string; mergeable?: boolean };
     prUrl = pr?.html_url ?? null;
   } catch (err) {
     prHint =
-      `\n\nDer Pull Request liess sich nicht anlegen (${(err as Error).message}). ` +
-      `Der Branch \`${proposalBranch}\` steht aber — von dort aus ist alles erhalten.`;
+      localizedCopy.applyProposalPullRequestCouldNotCreated(`${(err as Error).message}`) +
+      localizedCopy.applyProposalBranchHoweverThereEverythingPreserved(`${proposalBranch}`);
   }
 
   await db
@@ -262,13 +263,13 @@ async function applyProposal(proposal: CodeProposal): Promise<string> {
   );
 
   const basisHint = withoutBasis
-    ? "\n\nHinweis: Dieser Vorschlag stammt von vor der Einführung des Basiscommits — " +
-      "er wurde gegen den aktuellen Stand gebaut. Bitte den Commit kurz ansehen."
+    ? localizedCopy.basisHintApplyNoteProposalWasMadeBefore +
+      localizedCopy.basisHintApplyWasBuiltAgainstCurrentState
     : "";
 
   const filesValue = proposal.files.map((f) => f.path).join(", ");
   return (
-    `Übernommen als **ein** Commit auf \`${proposalBranch}\` (${proposal.files.length} Datei(en): ${filesValue}).` +
+    localizedCopy.applyProposalTakenOverCommitFileS(`${proposalBranch}`, `${proposal.files.length}`, `${filesValue}`) +
     (prUrl ? `\n\nPull Request: ${prUrl}` : "") +
     basisHint +
     prHint
@@ -283,9 +284,9 @@ export async function decideProposal(
   comment?: string,
 ): Promise<CodeProposal> {
   const proposal = await getProposal(id);
-  if (!proposal) throw new Error(`Vorschlag ${id} existiert nicht.`);
+  if (!proposal) throw new Error(localizedCopy.decideProposalProposalDoesNotExist(`${id}`));
   if (proposal.status === "accepted") {
-    throw new Error(`Vorschlag ${id} wurde bereits übernommen.`);
+    throw new Error(localizedCopy.decideProposalProposalHasAlreadyBeenAdopted(`${id}`));
   }
 
   if (decision !== "accept") {
@@ -310,12 +311,12 @@ export async function decideProposal(
   const conflicts = await checkFreshness(proposal);
   if (conflicts.length > 0) {
     const rationale =
-      `Nicht übernommen — der Vorschlag ist nicht mehr aktuell:\n` +
+      localizedCopy.rationaleDecideProposalNotAdoptedProposalNoLonger +
       conflicts.map((k) => `- ${k.pfad}: ${k.grund}`).join("\n") +
-      `\n\nEr enthält den vollständigen Dateiinhalt von damals. Übernommen würde er ` +
-      `alles überschreiben, was seitdem an diesen Dateien passiert ist. ` +
-      `Lukas soll die betroffenen Dateien neu lesen und den Vorschlag gegen den ` +
-      `jetzigen Stand noch einmal schreiben.`;
+      localizedCopy.rationaleDecideProposalContainsFullFileContentsThat +
+      localizedCopy.rationaleDecideProposalOverwriteEverythingThatHasHappened +
+      localizedCopy.rationaleDecideProposalLukasReReadAffectedFiles +
+      localizedCopy.rationaleDecideProposalWriteCurrentStatusAgain;
 
     logger.warn({ proposalId: id, konflikte: conflicts }, "Proposal obsolete — not adopted");
 
@@ -378,15 +379,15 @@ export async function getProposalContext(): Promise<string> {
   const lines = rows.map((r) => {
     if (r.status === "revision") {
       return (
-        `- #${r.id} "${r.title}" — {{BETREIBER}} hat zurückgeschickt und kommentiert: ` +
+        localizedCopy.linesGetProposalBetreiberHasSentBackCommented(`${r.id}`, `${r.title}`) +
         `"${(r.comment ?? "").slice(0, 400)}" ` +
-        `Arbeite den Kommentar ein und schick den Vorschlag neu.`
+        localizedCopy.linesGetProposalWorkCommentReSendProposal
       );
     }
-    return `- #${r.id} "${r.title}" — liegt im Dashboard und wartet auf {{BETREIBERS}} Entscheidung. Schlag das nicht nochmal vor.`;
+    return localizedCopy.linesGetProposalDashboardWaitingBetreibersDecision(`${r.id}`, `${r.title}`);
   });
 
-  return ["## DEINE OFFENEN CODE-VORSCHLÄGE", ...lines].join("\n");
+  return [localizedCopy.pendingCodeChanges, ...lines].join("\n");
 }
 
 // Preserve the existing module API for consumers.
