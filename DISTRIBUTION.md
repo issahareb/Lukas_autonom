@@ -57,6 +57,29 @@ Verify the downloadable source as a user. Do not publish secrets, API keys,
 private customer data or the contributor register. An upstream link is not
 a substitute for the source of your modifications.
 
+## Customer deployments
+
+For the unmodified public repository, Railway supplies the revision through
+RAILWAY_GIT_COMMIT_SHA. For a different repository, set LUKAS_SOURCE_URL
+before building. A private Git URL cannot serve customers without access.
+Use a release-specific URL and check the archive contents separately.
+
+For a customer build, set LUKAS_REQUIRE_PINNED_SOURCE=1 to reject missing
+revision metadata and moving GitHub branch links. Both Compose files read
+the build arguments from the shell or the Compose interpolation file.
+For an unmodified, clean upstream checkout, run:
+
+```sh
+SOURCE_COMMIT="$(git rev-parse HEAD)" LUKAS_REQUIRE_PINNED_SOURCE=1 \
+  docker compose -f compose.enterprise.yaml build enterprise
+```
+
+For modifications, replace SOURCE_COMMIT with LUKAS_SOURCE_URL pointing
+to your complete release. The check cannot verify an external archive's
+contents or availability. Without strict mode or metadata, local archive
+builds still use main for development. Check /licenses.txt before and after
+login and offer that link in each enabled chat channel.
+
 ## Pre-release checks
 
 Run npm ci from the root, then npm run check:licenses. For the real video

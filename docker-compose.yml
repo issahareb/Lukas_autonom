@@ -19,7 +19,12 @@
 services:
   lukas:
     image: ${LUKAS_IMAGE:-ghcr.io/issahareb/lukas_autonom:latest}
-    build: .
+    build:
+      context: .
+      args:
+        SOURCE_COMMIT: ${SOURCE_COMMIT:-}
+        LUKAS_SOURCE_URL: ${LUKAS_SOURCE_URL:-}
+        LUKAS_REQUIRE_PINNED_SOURCE: ${LUKAS_REQUIRE_PINNED_SOURCE:-0}
     restart: unless-stopped
     depends_on:
       datenbank:
