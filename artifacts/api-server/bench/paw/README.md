@@ -10,7 +10,7 @@ null Aufgabenfehler. Hermes erreicht 72,29, OpenClaw 72,50 und QwenPaw
 Vom Repository-Stamm mit separatem offiziellen Checkout in PAWBENCH ausführen.
 
 ```sh
-python3 artifacts/api-server/bench/paw/vergleich.py "$PAWBENCH" > vergleich.csv
+python3 artifacts/api-server/bench/paw/comparison.py "$PAWBENCH" > vergleich.csv
 ```
 
 ## Technischer Pilot vom 15. Dezember 2026

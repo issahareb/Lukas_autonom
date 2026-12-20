@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { fallstudienBericht, nehmeAuftragAb } from "../lib/verbrauch-fallstudie";
-import { fuehreMeldungenZusammen } from "../lib/meldungen-merge";
-import { meldungIstVeraltet } from "../lib/meldungs-status";
-import { verbrauchsbericht, bestaetigeGuthaben } from "../lib/verbrauchsbericht";
+import { fallstudienBericht, nehmeAuftragAb } from "../lib/usage-case-study";
+import { fuehreMeldungenZusammen } from "../lib/merge-notifications";
+import { meldungIstVeraltet } from "../lib/notification-status";
+import { verbrauchsbericht, bestaetigeGuthaben } from "../lib/usage-report";
 import { Router } from "express";
 import { db, verbrauchBerichte } from "@workspace/db";
 import {
@@ -19,13 +19,13 @@ import { getLukasStatus, DEFAULT_STATUS } from "../lib/lukas-status";
 import { getCharacter } from "../lib/emotion-engine";
 import { runReflection } from "../lib/reflection";
 import { getDebugLog, recordDebugEvent } from "../lib/debug-log";
-import { listeMeldungen, beantworteMeldung, bestaetigeMeldung } from "../lib/melden";
-import { kennzahlen } from "../lib/kennzahlen";
-import { wartendes } from "../lib/wartet";
-import { listeZugaenge, setzeZugang, loescheZugang } from "../lib/zugaenge";
-import { tresorBereit } from "../lib/tresor";
-import { baueGehirn, gehirnVault } from "../lib/gehirn";
-import { themenPdf } from "../lib/gehirn-pdf";
+import { listeMeldungen, beantworteMeldung, bestaetigeMeldung } from "../lib/notify";
+import { kennzahlen } from "../lib/metrics";
+import { wartendes } from "../lib/pending";
+import { listeZugaenge, setzeZugang, loescheZugang } from "../lib/credentials";
+import { tresorBereit } from "../lib/vault";
+import { baueGehirn, gehirnVault } from "../lib/brain";
+import { themenPdf } from "../lib/brain-pdf";
 import { packeZip } from "../lib/zip";
 import { buildSystemPrompt } from "../lib/system-prompt";
 import { z } from "zod";

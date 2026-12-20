@@ -94,12 +94,12 @@ from the absence of a seat cap.
 | [Policy](../../artifacts/api-server/src/lib/policy.ts) | `checkPolicy` | Permissions, risk tier and approvals for each action |
 | [Success claims](../../artifacts/api-server/src/lib/action-receipts.ts) | `unsupportedClaims` | Recognized claims against tool outcomes in the same turn |
 | [Autonomy](../../artifacts/api-server/src/lib/autonomy.ts) | `runAutonomyCycle` | Start conditions, progress and optional review |
-| [Knowledge view](../../artifacts/api-server/src/lib/gehirn.ts) | `baueGehirn`, `gehirnVault` | Graph rendering and export. Retrieval lives in [memory-retrieval.ts](../../artifacts/api-server/src/lib/memory-retrieval.ts). |
-| [Skills](../../artifacts/api-server/src/lib/skill-lernen.ts) | `skillImportieren`, `skillPflege` | Import, evidence and lifecycle |
+| [Knowledge view](../../artifacts/api-server/src/lib/brain.ts) | `baueGehirn`, `gehirnVault` | Graph rendering and export. Retrieval lives in [memory-retrieval.ts](../../artifacts/api-server/src/lib/memory-retrieval.ts). |
+| [Skills](../../artifacts/api-server/src/lib/skill-learning.ts) | `skillImportieren`, `skillPflege` | Import, evidence and lifecycle |
 | [Affect](../../artifacts/api-server/src/lib/emotion-engine.ts) | `computeAffect` | Event-derived signals and their limits |
 | [Review](../../artifacts/api-server/src/lib/supervision.ts) | `pickReviewer`, `checkDraft` | Reviewer separation, evidence and metering. [Prechecks](../../artifacts/api-server/src/lib/autonomy-review.ts) record a rejection in the episode without adding a model sample. |
-| [Fact checks](../../artifacts/api-server/src/lib/faktenpruefung.ts) | `pruefeSatz` | Supported numbers and source text. Broader claims need primary evidence. |
-| [Daily usage](../../artifacts/api-server/src/lib/tagesbudget.ts) | `budgetTor` | UTC counts and the operator exception |
+| [Fact checks](../../artifacts/api-server/src/lib/fact-check.ts) | `pruefeSatz` | Supported numbers and source text. Broader claims need primary evidence. |
+| [Daily usage](../../artifacts/api-server/src/lib/daily-budget.ts) | `budgetTor` | UTC counts and the operator exception |
 
 ## Scope of the Personal safeguards
 

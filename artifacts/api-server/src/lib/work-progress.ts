@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isTaskContinuation } from "./ai/model-router";
-import { istMisserfolg } from "./werkzeug-ergebnis";
+import { istMisserfolg } from "./tool-result";
 import { logger } from "./logger";
-import { isToolFreeTask } from "./werkzeug-auswahl";
+import { isToolFreeTask } from "./tool-selection";
 import { isParallelRead } from "./tool-batch";
 
 type Step = { id: string; werkzeug: string; eingabe: string; status: string; ergebnis?: string };

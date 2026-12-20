@@ -11,16 +11,16 @@ sparsamer oder selbstständiger, profitieren beide im selben Commit.
 | Bereich | Dateien | Inhalt |
 |---|---|---|
 | Modell | `modell/model-client.ts`, `model-router.ts` | Aufruf aller Anbieter (OpenAI, Anthropic, Google, lokal/OpenRouter), Profile, Ersatzmodelle, Kundenschlüssel (`providerKey`), strikte Anbietertrennung (`allowFallback: false`) |
-| Kontext | `modell/context-window.ts`, `verdichten.ts`, `ergebnis-ablage.ts`, `cache-marke.ts` | Kontextfenster, Verdichtung alter Werkzeugergebnisse, Cache-Präfix |
-| Verbrauch | `verbrauch/auftrag.ts`, `methodik.ts`, `quelle.ts` | Messung pro Auftrag und Aufruf, gemessen vs. nicht gemessen |
-| Anschlüsse | `haken.ts` | Produktabhängiges, z. B. das dauerhafte Tagesbudget |
+| Kontext | `modell/context-window.ts`, `compact.ts`, `result-store.ts`, `cache-marker.ts` | Kontextfenster, Verdichtung alter Werkzeugergebnisse, Cache-Präfix |
+| Verbrauch | `verbrauch/job.ts`, `methodology.ts`, `source.ts` | Messung pro Auftrag und Aufruf, gemessen vs. nicht gemessen |
+| Anschlüsse | `hooks.ts` | Produktabhängiges, z. B. das dauerhafte Tagesbudget |
 | Protokoll | `logger.ts` | ein gemeinsamer Logger |
 
 ## Regeln
 
 1. **Der Kern kennt kein Produkt.** Kein Import aus `artifacts/` oder
    `services/`, kein relativer Pfad aus dem Kern hinaus. Was ein Produkt
-   anders macht, hängt es über `haken.ts` ein. `scripts/check-kern.mjs`
+   anders macht, hängt es über `hooks.ts` ein. `scripts/check-core.mjs`
    prüft das in jeder CI.
 2. **Produkte importieren den Kern, nicht einander.** Der persönliche Lukas
    hat an den alten Pfaden (`src/lib/ai/model-client.ts` usw.) dünne

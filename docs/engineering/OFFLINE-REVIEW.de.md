@@ -104,12 +104,12 @@ gelten unabhängig davon. Die Anzahl zugelassener Konten gibt keine Auskunft
 | [Richtlinien](../../artifacts/api-server/src/lib/policy.ts) | `checkPolicy` | Rechte, Risiko und Freigabe je Aktion |
 | [Erfolgsmeldungen](../../artifacts/api-server/src/lib/action-receipts.ts) | `unsupportedClaims` | Erkannte Behauptungen und Werkzeugergebnisse im selben Zug |
 | [Autonomie](../../artifacts/api-server/src/lib/autonomy.ts) | `runAutonomyCycle` | Startbedingungen, Fortschritt, optionale Kontrolle |
-| [Wissensansicht](../../artifacts/api-server/src/lib/gehirn.ts) | `baueGehirn`, `gehirnVault` | Graph und Export. Für die Suche siehe [memory-retrieval.ts](../../artifacts/api-server/src/lib/memory-retrieval.ts). |
-| [Skills](../../artifacts/api-server/src/lib/skill-lernen.ts) | `skillImportieren`, `skillPflege` | Import, Belege und Pflege |
+| [Wissensansicht](../../artifacts/api-server/src/lib/brain.ts) | `baueGehirn`, `gehirnVault` | Graph und Export. Für die Suche siehe [memory-retrieval.ts](../../artifacts/api-server/src/lib/memory-retrieval.ts). |
+| [Skills](../../artifacts/api-server/src/lib/skill-learning.ts) | `skillImportieren`, `skillPflege` | Import, Belege und Pflege |
 | [Stimmung](../../artifacts/api-server/src/lib/emotion-engine.ts) | `computeAffect` | Aus Ereignissen berechnete Signale und ihre Grenzen |
 | [Kontrolle](../../artifacts/api-server/src/lib/supervision.ts) | `pickReviewer`, `checkDraft` | Auswahl, Belege und Verbrauch. Die [Vorprüfung](../../artifacts/api-server/src/lib/autonomy-review.ts) hält eine Ablehnung in der Episode fest, ohne eine Modellmessung anzulegen. |
-| [Faktenprüfung](../../artifacts/api-server/src/lib/faktenpruefung.ts) | `pruefeSatz` | Belegte Zahlen und Quelltext. Weitergehende Aussagen brauchen Primärquellen. |
-| [Tagesverbrauch](../../artifacts/api-server/src/lib/tagesbudget.ts) | `budgetTor` | UTC-Zähler und Ausnahme für den Betreiber |
+| [Faktenprüfung](../../artifacts/api-server/src/lib/fact-check.ts) | `pruefeSatz` | Belegte Zahlen und Quelltext. Weitergehende Aussagen brauchen Primärquellen. |
+| [Tagesverbrauch](../../artifacts/api-server/src/lib/daily-budget.ts) | `budgetTor` | UTC-Zähler und Ausnahme für den Betreiber |
 
 ## Reichweite der Schutzmechanismen in Personal
 

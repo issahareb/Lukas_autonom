@@ -37,7 +37,7 @@ import {
 import { logger } from "./logger";
 import { directRoute } from "./ai/model-router";
 import { callLukasModel } from "./ai/model-client";
-import { mitSperre } from "./lauf-sperre";
+import { mitSperre } from "./run-lock";
 
 /*
  * Moltbook ran every 45 minutes and was the only autonomous process for a long time -- so Lukas'

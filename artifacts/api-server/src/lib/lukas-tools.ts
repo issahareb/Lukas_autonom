@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { currentPlan } from "@workspace/lukas-core/verbrauch/goal-budget";
+import { currentPlan } from "@workspace/lukas-core/usage/goal-budget";
 import { webSearch } from "./web-search";
-import { waehleWerkzeuge, stabilerWerkzeugsatz } from "./werkzeug-auswahl";
+import { waehleWerkzeuge, stabilerWerkzeugsatz } from "./tool-selection";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { memoriesTable, goalsTable, diaryTable } from "@workspace/db";
@@ -16,28 +16,28 @@ import { githubRequest, resolveGithubOwner, ownRepoRef } from "./github";
 import { createProposal } from "./proposals";
 import { MCP_TOOL_PREFIX, activeServers, callMcpTool } from "./mcp";
 import { runSubagent, subagentUebersicht, createSubagent, fixError } from "./subagents";
-import { meldeDichBeimBetreiber } from "./melden";
-import { starteAnruf } from "./telefon";
-import { telefonStatus } from "./telefon-status";
-import { telefonKontakte } from "./telefon-kontakte";
+import { meldeDichBeimBetreiber } from "./notify";
+import { starteAnruf } from "./phone";
+import { telefonStatus } from "./phone-status";
+import { telefonKontakte } from "./phone-contacts";
 import type { OwnerCallGrant } from "./owner-call-grant";
 import { fehlerGruppen } from "./debug-log";
 import { verbrauchsUebersicht } from "./ai/model-client";
 import { logger } from "./logger";
 import { checkPolicy, setMcpRiskTiers, policyHinweis, markiereFremdinhalt, riskFor } from "./policy";
-import { notstoppAktiv, notstoppMeldung } from "./notstopp-zustand";
-import { brauchtAktionsbuch, mitAktionsbuch } from "./aktionsbuch";
-import { istCachebar, readOnce, leseCacheLeeren } from "./lese-cache";
+import { notstoppAktiv, notstoppMeldung } from "./emergency-stop-state";
+import { brauchtAktionsbuch, mitAktionsbuch } from "./action-ledger";
+import { istCachebar, readOnce, leseCacheLeeren } from "./read-cache";
 import { sendeSms } from "./sms";
 import { bedienePage, type Schritt } from "./browser";
-import { merkeBild, bildschirmfotoErlaubt } from "./bildablage";
-import { merkeZielArbeit, zielBilanz, bilanzZeile } from "./ziel-bilanz";
-import { zugangFuer } from "./zugaenge";
-import { nurEinmal, fingerabdruck } from "./versandsperre";
+import { merkeBild, bildschirmfotoErlaubt } from "./image-storage";
+import { merkeZielArbeit, zielBilanz, bilanzZeile } from "./goal-summary";
+import { zugangFuer } from "./credentials";
+import { nurEinmal, fingerabdruck } from "./send-guard";
 
-export { LUKAS_TOOLS } from "./lukas-tools-katalog";
-import { LUKAS_TOOLS } from "./lukas-tools-katalog";
-import { fetchUrl, browsePage } from "./web-lesen";
+export { LUKAS_TOOLS } from "./lukas-tool-catalog";
+import { LUKAS_TOOLS } from "./lukas-tool-catalog";
+import { fetchUrl, browsePage } from "./web-reader";
 
 /*
  * His own error log, readable. It was in the database all along, and it was read from one place: the
@@ -323,27 +323,27 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
 
   switch (name) {
     case 'frage_betreiber': {
-      const { frageBetreiber } = await import('./frage-betreiber');
+      const { frageBetreiber } = await import('./ask-operator');
       return frageBetreiber(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
     }
     case "lese_website_kennzahlen": {
-      const { leseWebsiteKennzahlen } = await import("./website-kennzahlen");
+      const { leseWebsiteKennzahlen } = await import("./website-metrics");
       return await leseWebsiteKennzahlen(input);
     }
     case "lese_anfragen": {
-      const { leseAnfragen } = await import("./anfragen-lesen");
+      const { leseAnfragen } = await import("./read-enquiries");
       return await leseAnfragen(input);
     }
     case "plane_rueckruf": {
-      const { planeRueckruf } = await import("./rueckrufe");
+      const { planeRueckruf } = await import("./callbacks");
       return await planeRueckruf(input, ctx);
     }
     case "rueckruf_status": {
-      const { rueckrufStatus } = await import("./rueckrufe");
+      const { rueckrufStatus } = await import("./callbacks");
       return JSON.stringify(await rueckrufStatus());
     }
     case "storniere_rueckruf": {
-      const { storniereRueckruf } = await import("./rueckrufe");
+      const { storniereRueckruf } = await import("./callbacks");
       return JSON.stringify(await storniereRueckruf(String(input.id ?? "")));
     }
     case "set_expression": {
@@ -352,7 +352,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       return JSON.stringify({ ok: true, expression, surface: "lukas-web-chat" });
     }
     case "firmenwissen_lesen": {
-      const { wissenJetzt, ladeWissen } = await import("./profil");
+      const { wissenJetzt, ladeWissen } = await import("./profile");
       const alle = wissenJetzt().length ? wissenJetzt() : await ladeWissen();
       const id = Number(input.id);
       const suche = typeof input.suche === "string" ? input.suche.trim().toLowerCase() : "";
@@ -367,7 +367,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
         : treffer.map((e) => `#${e.id} [${e.bereich}${e.oeffentlich ? "" : ", intern"}] ${e.titel}`).join("\n");
     }
     case "firmenwissen_speichern": {
-      const { legeWissenAn, aendereWissen } = await import("./profil");
+      const { legeWissenAn, aendereWissen } = await import("./profile");
       const daten = { titel: String(input.titel ?? ""), inhalt: String(input.inhalt ?? ""), bereich: String(input.bereich ?? "sonstiges"),
         oeffentlich: input.oeffentlich !== false, quelle: "chat" };
       const ersetzt = Number(input.ersetzt);
@@ -399,7 +399,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       return `Erinnerung #${row.id} gespeichert.`;
     }
     case "lies_ergebnis": {
-      const { liesAusschnitt } = await import("./ai/ergebnis-ablage");
+      const { liesAusschnitt } = await import("./ai/result-store");
       return liesAusschnitt(input.ref, input.offset, input.laenge);
     }
     case "skill_lesen": {
@@ -412,12 +412,12 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       catch (err) { return err instanceof RangeError ? `Nicht angelegt: ${err.message}` : Promise.reject(err); }
     }
     case "skill_importieren": {
-      const { skillImportieren } = await import("./skill-lernen");
+      const { skillImportieren } = await import("./skill-learning");
       try { return await skillImportieren(input as { url?: unknown; text?: unknown }); }
       catch (err) { return err instanceof RangeError ? `Nicht importiert: ${err.message}` : Promise.reject(err); }
     }
     case "plane_dauerauftrag": {
-      const { legeDauerauftragAn } = await import("./zeitplan");
+      const { legeDauerauftragAn } = await import("./schedule");
       try { const a = await legeDauerauftragAn(input as { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }); return `Dauerauftrag #${a.id} "${a.titel}" angelegt: ${a.text}.`; }
       catch (err) { return err instanceof RangeError ? `Nicht angelegt: ${err.message}` : Promise.reject(err); }
     }
@@ -554,13 +554,13 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       return await starteAnruf(String(input.nummer), String(input.anlass ?? ""), ctx.ownerCallGrant, ctx.conversationId, true);
     case "telefon_hinweis": {
       if (!ctx.conversationId) return "Nutze für Hinweise das Feld beim laufenden Anruf im Telefonbereich.";
-      const { telefonHinweis } = await import("./telefon-hinweis");
+      const { telefonHinweis } = await import("./phone-notice");
       return await telefonHinweis(Number(input.anruf_id), String(input.text ?? ""), ctx.conversationId > 0 ? ctx.conversationId : undefined);
     }
     case "telefon_status":
       return await telefonStatus(input);
     case "telefon_einrichtung":
-      return (await import("./telefon-einrichtung")).telefonEinrichtungsStand();
+      return (await import("./phone-setup")).telefonEinrichtungsStand();
     case "telefon_kontakte":
       return await telefonKontakte(typeof input.suche === "string" ? input.suche : "");
     case "github_read_path":
@@ -577,7 +577,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
     case "ask_subagent":
       return await runSubagent(String(input.agent), String(input.auftrag ?? ""));
     case "read_usage": {
-      const { fallstudienBericht, formatiereFallstudie } = await import("./verbrauch-fallstudie");
+      const { fallstudienBericht, formatiereFallstudie } = await import("./usage-case-study");
       return formatiereFallstudie(await fallstudienBericht({von:input.von,bis:input.bis,vergleichVon:input.vergleichVon,vergleichBis:input.vergleichBis}));
     }
     case "read_diagnostics":

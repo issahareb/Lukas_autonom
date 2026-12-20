@@ -1,37 +1,37 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
-import { agentenRunden } from "../../../../lib/lukas-core/src/agent/runden";
+import { agentenRunden } from "../../../../lib/lukas-core/src/agent/rounds";
 import { runTeamBatch as runToolBatch } from "./team-batch";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
 import { checkFinalAnswer, type ToolOutcome } from "./action-receipts";
-import { istMisserfolg } from "./werkzeug-ergebnis";
-import { markiereAuftrag, mitVerbrauchsAuftrag, auftragsStatus } from "./verbrauch-auftrag";
-import { zugangsFehler, werkzeugeNachFehler, gesperrteWerkzeugNamen, discoveredToolNames, mergeDiscoveredTools } from "./werkzeug-auswahl";
+import { istMisserfolg } from "./tool-result";
+import { markiereAuftrag, mitVerbrauchsAuftrag, auftragsStatus } from "./usage-job";
+import { zugangsFehler, werkzeugeNachFehler, gesperrteWerkzeugNamen, discoveredToolNames, mergeDiscoveredTools } from "./tool-selection";
 import { randomInt } from "node:crypto";
 import type OpenAI from "openai";
 import { allLukasTools, executeLukasTool } from "./lukas-tools";
-import { nimmBilder, entwerteAlteBilder } from "./bildablage";
-import { BILD_HINWEIS, werkzeugbildNachricht } from "../../../../lib/lukas-core/src/modell/medien";
-import { merkeErfahrung } from "./lernen";
+import { nimmBilder, entwerteAlteBilder } from "./image-storage";
+import { BILD_HINWEIS, werkzeugbildNachricht } from "../../../../lib/lukas-core/src/model/media";
+import { merkeErfahrung } from "./learning";
 import { buildSystemPrompt } from "./system-prompt";
 import { ensureResultReader } from "./result-reader";
-import { KontextRegler, kontextSignaleDerRunde } from "@workspace/lukas-core/modell/kontext-stufe";
-import { eskalierteRoute } from "../../../../lib/lukas-core/src/modell/eskalation";
+import { KontextRegler, kontextSignaleDerRunde } from "@workspace/lukas-core/model/context-tier";
+import { eskalierteRoute } from "../../../../lib/lukas-core/src/model/escalation";
 import { fuehleWerkzeug } from "./emotion-engine";
 import { logger } from "./logger";
-import { fehlerText, netzDiagnose } from "./fehlertext";
+import { fehlerText, netzDiagnose } from "./error-message";
 import { recordDebugEvent } from "./debug-log";
 import { routeLukasModel, directRoute, modelRoutingSnapshot, previousRoutingTask, activeRoutingTask } from "./ai/model-router";
 import { callLukasModel, type LukasModelResult } from "./ai/model-client";
 import { renderLukasVoice } from "./ai/voice-renderer";
-import type { VerbrauchsQuelle } from "./verbrauch-quelle";
-import { Arbeitsschleife } from "./arbeitsschleife";
+import type { VerbrauchsQuelle } from "./usage-source";
+import { Arbeitsschleife } from "./agent-loop";
 import type { OwnerCallGrant } from "./owner-call-grant";
 import type { ToolStep } from "@workspace/db";
 import { toolStep } from "./tool-step";
-import { abschlussNachrichten, gestoppteAntwort, ohneScheinaufrufe } from "./abschluss-verlauf";
+import { abschlussNachrichten, gestoppteAntwort, ohneScheinaufrufe } from "./final-history";
 
 /*
  * A Lukas pass without streaming — for Kanaele like WhatsApp. Special models work internally. Only

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type OpenAI from "openai";
-import { needsResultReader } from "./ai/verdichten";
+import { needsResultReader } from "./ai/compact";
 
 type Tool = OpenAI.Chat.Completions.ChatCompletionTool;
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;

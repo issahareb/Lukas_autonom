@@ -66,7 +66,7 @@ without printing secret values.
 **Data flow.** Connected providers can process conversation text, retrieved
 documents, tool output and screenshots. Check the actual destination, permitted
 data classes, retention terms and any required contract. `LUKAS_ROUTE_POLICY`
-can restrict routes for the [shared client](../../lib/lukas-core/src/modell/route-policy.ts).
+can restrict routes for the [shared client](../../lib/lukas-core/src/model/route-policy.ts).
 With no policy, routes are unrestricted by this control. A `local` endpoint may
 proxy a paid remote service. Check browser, telephony and other integrations separately.
 
@@ -94,7 +94,7 @@ A copied fact may outlive that window or move into another context.
 
 ### Spending
 
-- The [daily counter](../../artifacts/api-server/src/lib/tagesbudget.ts) records usage
+- The [daily counter](../../artifacts/api-server/src/lib/daily-budget.ts) records usage
   after calls. `LUKAS_TAGESBUDGET_WARNUNG` defaults to 2,000,000 tokens per UTC day.
   `LUKAS_TAGESBUDGET_STOPP` defaults to 0 (off). A positive threshold can stop
   later autonomous starts. Direct operator requests are exempt from this stop.
@@ -114,12 +114,12 @@ A copied fact may outlive that window or move into another context.
 
 - **Goals.** The [autonomy loop](../../artifacts/api-server/src/lib/autonomy.ts)
   checks for work every 270 minutes by default. When nothing changed it can skip
-  the model. [Schedules](../../artifacts/api-server/src/lib/zeitplan.ts) and
+  the model. [Schedules](../../artifacts/api-server/src/lib/schedule.ts) and
   [goal criteria](../engineering/GOAL-PLANNER.md) support recurring work and
   explicit acceptance. Owners can rate replies and correct outcomes.
 - **Memory.** [Hybrid retrieval](../../artifacts/api-server/src/lib/memory-retrieval.ts)
   combines text, vector and keyword signals. Earlier versions of facts remain
-  history. A [knowledge graph](../../artifacts/api-server/src/lib/gehirn.ts),
+  history. A [knowledge graph](../../artifacts/api-server/src/lib/brain.ts),
   summaries and [reviewed skills](../engineering/SKILL-EVIDENCE.md) inform later
   actions. Feedback changes the context supplied to the model.
 - **Tools.** [Specialist agents](../../artifacts/api-server/src/lib/subagents.ts),
@@ -177,14 +177,14 @@ the autonomous turn. Completed effects remain in place.
 
 Use the persistent emergency stop in the dashboard or `/api/lukas/notstopp`.
 After a restart, inspect [checkpoints](../../artifacts/api-server/src/lib/run-recovery.ts)
-and the [action ledger](../../artifacts/api-server/src/lib/aktionsbuch.ts).
+and the [action ledger](../../artifacts/api-server/src/lib/action-ledger.ts).
 Resolve uncertain external effects against the destination before retrying.
 A fresh agent turn can continue from saved state. Do not assume exact replay
 or guaranteed delivery.
 
 For several instances, use PostgreSQL, route chat streams to the same worker
 for their lifetime, and separate `LUKAS_ROLLE=web` and `LUKAS_ROLLE=worker`.
-The [instance bus](../../artifacts/api-server/src/lib/instanz-bus.ts) propagates
+The [instance bus](../../artifacts/api-server/src/lib/instance-bus.ts) propagates
 stop events. The [Railway configuration](../../railway.json) uses versioned
 migrations before startup. Rehearse restores on a disposable installation
 before working with real customer data.

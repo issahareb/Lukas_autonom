@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { PhoneEnquiry } from "./telefon-anfrage";
-import { mitBetreiber } from "../betreiber";
-import { telefonGeschaeftPrompt, telefonRueckrufKontext, anfragenspeicherFehlt } from "../telefon-geschaeft";
-import type { PhoneMemory, PhonePeer } from "./telefon-memory";
+import type { PhoneEnquiry } from "./phone-enquiry";
+import { mitBetreiber } from "../operator";
+import { telefonGeschaeftPrompt, telefonRueckrufKontext, anfragenspeicherFehlt } from "../business-phone";
+import type { PhoneMemory, PhonePeer } from "./phone-memory";
 import type { OwnerPhoneChat } from "../owner-phone-chat";
 import { shutdownOwnerPhoneWork } from "../chat-work-state";
 /** GPT Live: server-owned delegation over the authenticated sideband. */
@@ -11,13 +11,13 @@ import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { WebSocket } from "undici";
 import type OpenAI from "openai";
 import { logger } from "../logger";
-import { verbrauchSchreiben } from "../verbrauch-quelle";
-import { sprachModell, sprachStimme, telefonSprachStimme } from "./sprach-sitzung";
+import { verbrauchSchreiben } from "../usage-source";
+import { sprachModell, sprachStimme, telefonSprachStimme } from "./voice-session";
 
-import { TelefonGespraech } from "./telefon-gespraech";
-import { merkeTelefonSitzung, entferneTelefonSitzung } from "../telefon-laufend";
+import { TelefonGespraech } from "./phone-conversation";
+import { merkeTelefonSitzung, entferneTelefonSitzung } from "../current-call";
 import { LiveOutputAudio } from "./live-output-audio";
-import { TELEFON_SPRACHREGELN, telefonStartInput } from "./telefon-sprachprofil";
+import { TELEFON_SPRACHREGELN, telefonStartInput } from "./phone-voice-profile";
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 type Visibility = "private" | "public";
@@ -40,7 +40,7 @@ export type LiveWebRtcSession = {
   sdp: string; sessionId: string; closeToken: string; model: string; voice: string;
 };
 import { LiveSessionError } from "./live-error";
-import { faktenBeobachter } from "../faktenpruefung";
+import { faktenBeobachter } from "../fact-check";
 export { LiveSessionError } from "./live-error";
 type Transcript = { role: "user" | "assistant"; text: string; endMs: number };
 type Work = { id: string; messages: Message[]; userText: string };
@@ -480,7 +480,7 @@ function persistUsage(state: ManagedSession, endeBestaetigt = false) {
     quelle: state.transport === "sip" ? "telefon" : state.options.visibility === "public" ? "portfolio" : "sprache",
     sekunden: state.usageReported ? state.usageSeconds : null,
     gestartetAt: new Date(state.createdAt), beendet: endeBestaetigt };
-  verbrauchSchreiben(import("../live-verbrauch").then(m => m.speichereLiveVerbrauch(input))
+  verbrauchSchreiben(import("../live-usage").then(m => m.speichereLiveVerbrauch(input))
     .catch(err => logger.warn({ err }, "Live consumption not stored")));
 }
 
@@ -870,7 +870,7 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
       const connection = connectionConfig(), config = liveConfig(true);
       if (options.telefonPeer) {
         try {
-          const { preparePhoneMemory } = await import("./telefon-memory");
+          const { preparePhoneMemory } = await import("./phone-memory");
           phoneMemory = await preparePhoneMemory(options.sessionId, options.telefonPeer, options.visibility);
         } catch { logger.warn({ phase: "lookup_failed" }, "Phone memory not loaded"); }
       }
@@ -881,7 +881,7 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
       let lastEnquiryNotice: string | undefined;
       if (options.telefonPeer) {
         try {
-          const { preparePhoneEnquiry } = await import("../telefon-anfragen");
+          const { preparePhoneEnquiry } = await import("../phone-enquiries");
           phoneEnquiry = await preparePhoneEnquiry(options.sessionId, options.telefonPeer.nummer, options.telefonKontextId,
             message => {
               if (!businessReception || !state || state.ended || state.closing || message === lastEnquiryNotice) return;
@@ -904,7 +904,7 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
       if (businessReception) {
         // The source is everything Lukas has heard for this conversation (instructions, company knowledge, merit).
         state.faktenpruefung = faktenBeobachter([JSON.stringify(acceptSession)], (fund) => {
-          void import("../tagesbericht").then(({ merkeFund }) => merkeFund("telefon", fund, false)).catch(() => {});
+          void import("../daily-report").then(({ merkeFund }) => merkeFund("telefon", fund, false)).catch(() => {});
         });
       }
       reservations.delete(reservation);

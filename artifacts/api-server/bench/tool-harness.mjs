@@ -26,9 +26,9 @@ export async function toolHarness({baselineRef,live=false}={}) {
   // Compare selection algorithms using one current schema catalogue. Prompt
   // edits must not invalidate the historical selector or skew byte savings.
   // Keep the pinned source intact for the baseline selection/loading logic.
-  const schemaSource=readFileSync('src/lib/lukas-tools-katalog.ts','utf8');
-  writeFileSync(join(dir,'selection.ts'),fromRepo('src/lib/werkzeug-auswahl.ts'));
-  writeFileSync(join(dir,'aufgaben-bedarf.ts'),readFileSync('src/lib/aufgaben-bedarf.ts','utf8'));
+  const schemaSource=readFileSync('src/lib/lukas-tool-catalog.ts','utf8');
+  writeFileSync(join(dir,'selection.ts'),fromRepo('src/lib/tool-selection.ts'));
+  writeFileSync(join(dir,'task-requirements.ts'),readFileSync('src/lib/task-requirements.ts','utf8'));
   const external=join(dir,'external.mjs');
   writeFileSync(external,`
     ${live?`import {openai as provider} from ${JSON.stringify(resolve('../../lib/integrations-openai-ai/src/client.ts'))};`:''}
@@ -51,7 +51,7 @@ export async function toolHarness({baselineRef,live=false}={}) {
     // Aeltere Baselines kennen den stabilen Werkzeugsatz noch nicht.
     const stabilerWerkzeugsatz=(auswahl as any).stabilerWerkzeugsatz??((_k:unknown,g:string[])=>g);
     import {policyHinweis,setMcpRiskTiers} from '../src/lib/policy';
-    import {ordneMcpWerkzeuge} from '../src/lib/mcp-auswahl';
+    import {ordneMcpWerkzeuge} from '../src/lib/mcp-selection';
     const MCP_TOOL_PREFIX='mcp__'; const MCP_TOOLS_PER_SERVER=18;
     const activeServers=async()=>globalThis.__toolBenchServers??[];
     const logger={info(){},warn(){}};
@@ -65,7 +65,7 @@ export async function toolHarness({baselineRef,live=false}={}) {
   const outfile=join(dir,'harness.mjs');
   await build({entryPoints:[entry],outfile,bundle:true,format:'esm',platform:'node',packages:'external',logLevel:'silent',
     alias:{'@workspace/db':external,'@workspace/integrations-openai-ai':external},plugins:[{name:'isolated-external-systems',setup(b){
-      b.onResolve({filter:/(^|\/)(logger|code-sandbox|email|verbrauch-auftrag|tagesbudget)$/},()=>({path:external}));
+      b.onResolve({filter:/(^|\/)(logger|code-sandbox|email|usage-job|daily-budget)$/},()=>({path:external}));
     }}]});
   return {dir,api:await import(pathToFileURL(outfile))};
 }

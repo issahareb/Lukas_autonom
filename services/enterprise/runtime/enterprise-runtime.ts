@@ -2,20 +2,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
-import { agentenRunden } from "@workspace/lukas-core/agent/runden";
-import { Arbeitsschleife } from "@workspace/lukas-core/agent/arbeitsschleife";
-import { callLukasModel } from "@workspace/lukas-core/modell/model-client";
+import { agentenRunden } from "@workspace/lukas-core/agent/rounds";
+import { Arbeitsschleife } from "@workspace/lukas-core/agent/agent-loop";
+import { callLukasModel } from "@workspace/lukas-core/model/model-client";
 import {
   routeLukasModel,
   previousRoutingTask,
   type LukasProvider,
-} from "@workspace/lukas-core/modell/model-router";
-import { CACHE_TRENNER } from "@workspace/lukas-core/modell/cache-marke";
-import { urheberHinweis } from "@workspace/lukas-core/urheber";
-import { mitVerbrauchsAuftrag, markiereAuftrag } from "@workspace/lukas-core/verbrauch/auftrag";
+} from "@workspace/lukas-core/model/model-router";
+import { CACHE_TRENNER } from "@workspace/lukas-core/model/cache-marker";
+import { urheberHinweis } from "@workspace/lukas-core/author";
+import { mitVerbrauchsAuftrag, markiereAuftrag } from "@workspace/lukas-core/usage/job";
 import type OpenAI from "openai";
 // Writing actions run through the same action book as with Lukas.
-export { mitAktionsbuch, aktionsFingerabdruck } from "@workspace/lukas-core/agent/aktionsbuch";
+export { mitAktionsbuch, aktionsFingerabdruck } from "@workspace/lukas-core/agent/action-ledger";
 
 /**
  * A suggestion tool does not perform anything: it creates an action for approval, and it is only

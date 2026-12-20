@@ -30,10 +30,10 @@ const sprachStand = {
   starten: vi.fn(),
   beenden: vi.fn(),
 };
-vi.mock("@/hooks/use-sprachsitzung", () => ({
+vi.mock("@/hooks/use-voice-session", () => ({
   useSprachsitzung: () => sprachStand,
 }));
-vi.mock("@/hooks/use-audio-pegel", () => ({
+vi.mock("@/hooks/use-audio-level", () => ({
   useAudioPegel: () => ({ current: 0 }),
 }));
 
@@ -63,7 +63,7 @@ vi.mock("@workspace/api-client-react", () => ({
 }));
 // The block "Wait for you" gets its own data; it has nothing to check here and is therefore
 // decommissioned.
-vi.mock("@/components/wartet-auf-dich", () => ({ WartetAufDich: () => null }));
+vi.mock("@/components/pending-actions", () => ({ WartetAufDich: () => null }));
 
 import Dashboard from "./dashboard";
 import { readHandoff } from "@/lib/chat-draft";

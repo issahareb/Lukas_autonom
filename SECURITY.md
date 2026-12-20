@@ -30,7 +30,7 @@ Telnyx, Twilio, Railway …) and social engineering of an operator.
 
 The security model — trust boundaries, risk tiers R0–R3, fail-closed defaults,
 untrusted-content tainting, emergency stop, action ledger — is documented in
-[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md) (German). Known residual
+[docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md) (German). Known residual
 risks are tracked but deliberately not published as a how-to.
 
 Read the [OWASP risk review, test instructions and installed npm inventory scope](docs/engineering/SECURITY-REVIEW.md).
@@ -71,7 +71,7 @@ Betreiber.
 
 Das Sicherheitsmodell — Vertrauensgrenzen, Risikostufen R0–R3, Fail-closed,
 Markierung fremder Inhalte, Not-Stopp, Aktionsbuch — steht in
-[docs/SICHERHEITSMODELL.md](docs/SICHERHEITSMODELL.md). Bekannte Restrisiken
+[docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md). Bekannte Restrisiken
 werden verfolgt, aber bewusst nicht als Anleitung veröffentlicht.
 
 Die [OWASP-Selbstprüfung](docs/engineering/SECURITY-REVIEW.md) erläutert die Tests, die Abhängigkeitsliste und die Grenzen der Prüfung.

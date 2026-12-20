@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Request, Response, NextFunction } from "express";
 import { logger } from "../lib/logger";
-import { gleicherToken } from "./schutz";
+import { gleicherToken } from "./safeguards";
 
 /*
  * Bearer-Auth for the private API. Always stay open: /healthz Railways Healthcheck — otherwise the

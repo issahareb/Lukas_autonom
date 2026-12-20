@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { bereichFuer, seiteFuer, seitenImBereich } from "@/lib/navigation";
-import { useWartet } from "@/hooks/use-wartet";
+import { useWartet } from "@/hooks/use-pending";
 
 /*
  * The sidehead. Compact, sticks up as you scroll, and gets narrower. Symbol, title, and

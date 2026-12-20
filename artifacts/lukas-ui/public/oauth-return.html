@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lukas</title>
+<meta name="referrer" content="no-referrer">
+<style>body{font:15px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#f6f5ef;color:#1d1f1b}</style></head>
+<body>
+<p id="t">Lukas …</p>
+<script>
+/* Return the authorization code only to the same-origin opener. */
+(function () {
+  var q = new URLSearchParams(location.search);
+  var code = q.get("code");
+  var language;
+  try { language = localStorage.getItem("lukas_sprache"); } catch { /* use browser */ }
+  if (language !== "de" && language !== "en")
+    language = /^de(?:[-_]|$)/i.test(navigator.languages?.[0] || navigator.language || "") ? "de" : "en";
+  document.documentElement.lang = language;
+  document.getElementById("t").textContent = code
+    ? (language === "en" ? "Returning to Lukas …" : "Zurück zu Lukas …")
+    : (language === "en" ? "Sign-in did not finish. Close this window and try again." : "Anmeldung nicht abgeschlossen. Schließe das Fenster und versuche es erneut.");
+  if (window.opener && code) {
+    window.opener.postMessage({ lukasOauth: "openrouter", code: code }, location.origin);
+    setTimeout(function () { window.close(); }, 400);
+  } else if (code) {
+    /* Complete authorization in the current tab if popups are blocked. */
+    sessionStorage.setItem("lukas_oauth_code", code);
+    location.replace(location.pathname.replace(/oauth-(?:return|rueckkehr)\.html$/, ""));
+  }
+})();
+</script>
+</body></html>

@@ -8,7 +8,7 @@ Use the [TokenRhythm reference implementation](https://github.com/TokenRhythm/cl
 Preparing the commands needs no model key. Step 4 includes an **optional paid command**
 inside a shell function. Only call that function with an approved budget.
 
-The [historical run](ergebnisse/lukas-v3-350-1.md) was one adaptive pass.
+The [historical run](results/lukas-v3-350-1.md) was one adaptive pass.
 It went from 278/350 (79.4%) to 289/350 (82.6%) after 16 credit-related
 retries. The original task patches, transcripts and evaluation reports were
 lost. This guide prepares a new fixed-effort comparison. It cannot reconstruct
@@ -71,7 +71,7 @@ It leaves the prompts and patch collection unchanged.
 
 ```bash
 PYTHONPATH="$CLAW_BENCH" "$CLAW_PYTHON" -B "$CLAW_ADAPTER/upstream/test_lukas_adapter.py"
-python3 -B "$CLAW_ADAPTER/test_auswertung.py"
+python3 -B "$CLAW_ADAPTER/test_scoring.py"
 python3 -B "$CLAW_ADAPTER/test_evidence.py"
 export RUN_ID="lukas-fixed-mini-$(date -u +%Y%m%dT%H%M%SZ)"
 export TASKS="$CLAW_BENCH/config/verified_mini_50.txt"
@@ -109,7 +109,7 @@ run_paid_pass() (
   export CLAW_SINGLE_PASS=1 CLAW_TIMEOUT=3600 CLAW_WORKERS=1 EVAL_WORKERS=1
   export SWE_NETWORK_WHITELIST=off LUKAS_CONTAINER_NETZ=0 NETZ_CA=off
   export DATENSATZ=verified STAPEL=5 BILDER_BEHALTEN=1
-  bash "$CLAW_ADAPTER/lauf.sh" "$RUN_ID" "$TASKS" \
+  bash "$CLAW_ADAPTER/run.sh" "$RUN_ID" "$TASKS" \
     --model local:deepseek/deepseek-v4.1-flash --max_turns 300 --reasoning_effort xhigh
 )
 ```
@@ -117,7 +117,7 @@ run_paid_pass() (
 **Calling `run_paid_pass` spends money.** Set a provider spending cap first.
 The function keeps images and refuses an existing run ID. Limit disk usage
 on a disposable runner by setting `BILDER_BEHALTEN=0` in the function, which
-removes batch image tags. The legacy `durchlauf.sh` resumes work and may
+removes batch image tags. The legacy `run-pass.sh` resumes work and may
 retry. Keep it out of a single-pass comparison.
 
 For a full replicate, run the 50 and 300 tasks under different IDs. For the
@@ -133,7 +133,7 @@ After each part, inspect the summary and package its individual files
 before deleting the server. These commands do not call a model.
 
 ```bash
-python3 -B "$CLAW_ADAPTER/auswertung.py" "$RUN_ID" "$TASKS"
+python3 -B "$CLAW_ADAPTER/scoring.py" "$RUN_ID" "$TASKS"
 python3 -B "$CLAW_ADAPTER/evidence.py" "$RUN_ID" "$TASKS" \
   "$CLAW_RESULTS/$RUN_ID/private.zip" --effort xhigh
 (cd "$CLAW_RESULTS/$RUN_ID" && sha256sum setup.txt registration.diff private.zip > SHA256SUMS)

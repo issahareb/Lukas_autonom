@@ -87,7 +87,7 @@ LUKAS_DOMAIN=app.example.org \
 
 - **Follow up on work.** Schedule goals, recall earlier decisions from PostgreSQL
   and use saved steps to guide recovery. An interrupted external action can require a
-  decision before another attempt. The [goal report](artifacts/api-server/src/lib/ziel-bilanz.ts)
+  decision before another attempt. The [goal report](artifacts/api-server/src/lib/goal-summary.ts)
   shows measured effort alongside the agent’s estimate of the benefit.
 - **Use tools.** Read documents, browse the web, delegate to specialist agents,
   run code in a configured sandbox and prepare replies. The [tool policy](artifacts/api-server/src/lib/policy.ts)
@@ -95,26 +95,26 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Personal in practice
 
-- **Coordinate specialists.** Personal can draw on [more than 40 tools](artifacts/api-server/src/lib/lukas-tools-katalog.ts)
+- **Coordinate specialists.** Personal can draw on [more than 40 tools](artifacts/api-server/src/lib/lukas-tool-catalog.ts)
   and [9 built-in roles](artifacts/api-server/src/lib/subagent-profiles.ts), from
   research to code review. [MCP](artifacts/api-server/src/lib/mcp.ts) can connect additional tools.
   Availability depends on permissions and configuration.
-- **Choose a model for each task.** [Model routing](docs/modellrouting.md)
+- **Choose a model for each task.** [Model routing](docs/model-routing.md)
   supports hosted providers and local endpoints. Reasoning effort and the
-  context window can adapt to the task. [How usage is managed](docs/prompting-optimierung.md)
+  context window can adapt to the task. [How usage is managed](docs/prompt-optimization.md)
 - **Learn from feedback.** A knowledge graph connects facts. Past versions remain
   available when a fact changes. Repeated workflows can become [skill drafts](docs/engineering/SKILL-EVIDENCE.md).
   The operator controls trials. Negative feedback can return a skill to draft.
   The [emotion engine](artifacts/api-server/src/lib/emotion-engine.ts) turns events such as repeated failures into guidance for the next step.
 - **Check customer commitments.** Connect WhatsApp, email, SMS, website chat or
-  [telephony](docs/TELNYX.md). The [number check](artifacts/api-server/src/lib/faktenpruefung.ts)
+  [telephony](docs/TELNYX.md). The [number check](artifacts/api-server/src/lib/fact-check.ts)
   can replace unsupported prices, percentages or deadlines in website chat.
   On a call it flags them for review after they have been spoken.
 - **Check completed actions.** L.U.K.A.S. [checks tool receipts](artifacts/api-server/src/lib/action-receipts.ts)
   for common English and German claims about outgoing messages.
   Mail server acceptance still leaves delivery unconfirmed.
-  A [daily report](artifacts/api-server/src/lib/tagesbericht.ts) summarizes actions, approvals and usage.
-  [Recurring errors](artifacts/api-server/src/lib/selbstheilung.ts) can lead to proposed fixes for review.
+  A [daily report](artifacts/api-server/src/lib/daily-report.ts) summarizes actions, approvals and usage.
+  [Recurring errors](artifacts/api-server/src/lib/self-repair.ts) can lead to proposed fixes for review.
 
 ### Enterprise and other options
 
@@ -123,7 +123,7 @@ LUKAS_DOMAIN=app.example.org \
   customer. The default limits are 40 jobs per day, 10 per person and 3 concurrent
   jobs. The optional account limit is separate.
 
-[Feature and code map](docs/operations/README.md#capabilities) · [Architecture](docs/ARCHITEKTUR.md) · [Security model](docs/SICHERHEITSMODELL.md) · [Documentation](docs/README.md)
+[Feature and code map](docs/operations/README.md#capabilities) · [Architecture](docs/ARCHITECTURE.md) · [Security model](docs/SECURITY-MODEL.md) · [Documentation](docs/README.md)
 
 ## How it is tested
 
@@ -151,12 +151,12 @@ for the same run. Both exclude infrastructure.
 [Review of the 7 passes and 5 separate cases excluded above](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md)
 
 **Earlier adaptive run.** A credit interruption led to 16 new agent attempts.
-Only [aggregate results](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)
+Only [aggregate results](artifacts/api-server/bench/swe/claw/results/lukas-v3-350-1.md)
 survive. The task records were lost when the rented server was deleted.
 
 The [published comparison](https://claw-swe-bench.github.io/) averages 3 fixed
 `xhigh` runs. Neither L.U.K.A.S. run establishes a ranking. The
-[7/7 in-repository Python tasks](artifacts/api-server/bench/swe/eigene/ergebnis.md)
+[7/7 in-repository Python tasks](artifacts/api-server/bench/swe/smoke/result.md)
 are a smoke test with visible tests and solutions.
 
 ### Grok 4.7

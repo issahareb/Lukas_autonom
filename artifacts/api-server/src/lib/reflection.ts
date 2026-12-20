@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { ohneAuftragsKontext } from "./verbrauch-auftrag";
+import { ohneAuftragsKontext } from "./usage-job";
 import { backgroundPaused } from "./background-pause";
 import { db } from "@workspace/db";
 import { diaryTable, goalsTable, messages, memoriesTable } from "@workspace/db";
@@ -18,7 +18,7 @@ import { queryRows } from "./vps-db";
 import { logger } from "./logger";
 import { directRoute } from "./ai/model-router";
 import { callLukasModel } from "./ai/model-client";
-import { betreiberName } from "./betreiber";
+import { betreiberName } from "./operator";
 
 const REFLECTION_COOLDOWN_MS = 6 * 60 * 60 * 1000; // max. one auto-reflection every 6h
 

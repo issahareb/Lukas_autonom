@@ -91,7 +91,7 @@ LUKAS_DOMAIN=app.example.org \
 - **Aufträge weiterverfolgen.** Plane Ziele, greife auf frühere Entscheidungen in
   PostgreSQL zurück und nutze gespeicherte Schritte zur Orientierung nach einem Abbruch.
   Bei einer externen Aktion mit unklarem Ausgang kann vor dem nächsten Versuch eine Entscheidung nötig sein.
-  Die [Zielbilanz](artifacts/api-server/src/lib/ziel-bilanz.ts) stellt dem gemessenen Aufwand den von L.U.K.A.S. geschätzten Nutzen gegenüber.
+  Die [Zielbilanz](artifacts/api-server/src/lib/goal-summary.ts) stellt dem gemessenen Aufwand den von L.U.K.A.S. geschätzten Nutzen gegenüber.
 - **Werkzeuge einsetzen.** L.U.K.A.S. liest Dokumente, recherchiert im Web,
   beauftragt spezialisierte Agenten, führt Code in einer eingerichteten Sandbox
   aus und entwirft Antworten. Die [Berechtigungsprüfung](artifacts/api-server/src/lib/policy.ts)
@@ -99,26 +99,26 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Personal im Alltag
 
-- **Spezialisten koordinieren.** Personal bietet [über 40 Werkzeuge](artifacts/api-server/src/lib/lukas-tools-katalog.ts)
+- **Spezialisten koordinieren.** Personal bietet [über 40 Werkzeuge](artifacts/api-server/src/lib/lukas-tool-catalog.ts)
   und [9 vordefinierte Rollen](artifacts/api-server/src/lib/subagent-profiles.ts)
   von der Recherche bis zur Codeprüfung. Über [MCP](artifacts/api-server/src/lib/mcp.ts)
   lassen sich weitere Werkzeuge anbinden. Verfügbarkeit und Zugriff hängen von Konfiguration und Rechten ab.
-- **Modelle je Aufgabe wählen.** Die [Modellauswahl](docs/modellrouting.md) unterstützt
+- **Modelle je Aufgabe wählen.** Die [Modellauswahl](docs/model-routing.md) unterstützt
   externe Anbieter und lokale Endpunkte. Denktiefe und Kontextfenster können sich der
-  Aufgabe anpassen. [Wie der Verbrauch gesteuert wird](docs/prompting-optimierung.md)
+  Aufgabe anpassen. [Wie der Verbrauch gesteuert wird](docs/prompt-optimization.md)
 - **Aus Rückmeldungen lernen.** Ein Wissensgraph verknüpft Fakten. Bei Änderungen
   bleiben frühere Versionen erhalten. Wiederkehrende Abläufe können zu [Skill-Entwürfen](docs/engineering/SKILL-EVIDENCE.md)
   werden. Der Betreiber steuert die Erprobung. Negative Bewertungen können einen Skill in den Entwurf zurücksetzen.
   Die [Emotions-Engine](artifacts/api-server/src/lib/emotion-engine.ts) leitet aus Ereignissen wie wiederholten Fehlschlägen Hinweise für den nächsten Schritt ab.
 - **Kundenzusagen prüfen.** Binde WhatsApp, E-Mail, SMS, Website-Chat oder
-  [Telefonie](docs/TELNYX.md) an. Die [Zahlenprüfung](artifacts/api-server/src/lib/faktenpruefung.ts)
+  [Telefonie](docs/TELNYX.md) an. Die [Zahlenprüfung](artifacts/api-server/src/lib/fact-check.ts)
   kann unbelegte Preise, Prozentsätze oder Fristen im Website-Chat ersetzen.
   Am Telefon markiert sie bereits gesprochene Aussagen zur Nachprüfung.
 - **Ausgeführte Aktionen prüfen.** Bei typischen deutschen und englischen
   Versandmeldungen [prüft L.U.K.A.S. die Werkzeugbelege](artifacts/api-server/src/lib/action-receipts.ts).
   Die Annahme durch den Mailserver lässt die Zustellung offen.
-  Ein [Tagesbericht](artifacts/api-server/src/lib/tagesbericht.ts) fasst Aktionen, Freigaben und Verbrauch zusammen.
-  Bei [wiederkehrenden Fehlern](artifacts/api-server/src/lib/selbstheilung.ts) kann L.U.K.A.S. Korrekturen zur Prüfung vorschlagen.
+  Ein [Tagesbericht](artifacts/api-server/src/lib/daily-report.ts) fasst Aktionen, Freigaben und Verbrauch zusammen.
+  Bei [wiederkehrenden Fehlern](artifacts/api-server/src/lib/self-repair.ts) kann L.U.K.A.S. Korrekturen zur Prüfung vorschlagen.
 
 ### Enterprise und weitere Optionen
 
@@ -127,7 +127,7 @@ LUKAS_DOMAIN=app.example.org \
   Kunde. Standardmäßig gelten 40 Aufträge pro Tag, 10 pro Person und 3 gleichzeitige
   Aufträge. Ein Kontolimit lässt sich separat einstellen.
 
-[Funktionen und Quellcode](docs/operations/README.de.md#funktionen) · [Architektur](docs/ARCHITEKTUR.md) · [Sicherheitsmodell](docs/SICHERHEITSMODELL.md) · [Dokumentation](docs/README.md)
+[Funktionen und Quellcode](docs/operations/README.de.md#funktionen) · [Architektur](docs/ARCHITECTURE.md) · [Sicherheitsmodell](docs/SECURITY-MODEL.md) · [Dokumentation](docs/README.md)
 
 ## Wie hier geprüft wird
 
@@ -155,12 +155,12 @@ für denselben Lauf. Beide Beträge schließen die Infrastruktur aus.
 [Prüfprotokoll der 7 Treffer und 5 hier ausgeschlossenen Sonderfälle](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md)
 
 **Früherer adaptiver Lauf.** Nach einer Unterbrechung durch fehlendes Guthaben
-gab es 16 neue Lösungsversuche. Nur die [Gesamtergebnisse](artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)
+gab es 16 neue Lösungsversuche. Nur die [Gesamtergebnisse](artifacts/api-server/bench/swe/claw/results/lukas-v3-350-1.md)
 sind erhalten. Mit dem gemieteten Server gingen die Einzelbelege verloren.
 
 Der [veröffentlichte Vergleich](https://claw-swe-bench.github.io/) mittelt 3 Läufe
 mit festem `xhigh`. Für L.U.K.A.S. lässt sich daraus kein Rang ableiten. Die
-[7/7 eigenen Python-Aufgaben](artifacts/api-server/bench/swe/eigene/ergebnis.md)
+[7/7 eigenen Python-Aufgaben](artifacts/api-server/bench/swe/smoke/result.md)
 sind ein Funktionstest mit einsehbaren Tests und Lösungen.
 
 ### Grok 4.7

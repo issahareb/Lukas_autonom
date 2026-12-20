@@ -674,7 +674,7 @@ async function putDoc(c, p) {
   return d.id;
 }
 if (process.env.ENTERPRISE_PUBLIC_REFERENCES === "true") {
-  for (const name of ["pr38-verification.md", "prompting-optimierung.md"]) {
+  for (const name of ["pr38-verification.md", "prompt-optimization.md"]) {
     const source =
       "https://github.com/issahareb/Lukas_autonom/blob/main/docs/" + name;
     if (

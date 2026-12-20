@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { projektSchluessel, projekteImText, aliasSchluessel } from "./projekt-aliasse";
+import { projektSchluessel, projekteImText, aliasSchluessel } from "./project-aliases";
 /*
  * Targeted access to memory through the graph — instead of reading everything. So far, each memory
  * question went like this: get 500 memories, 300 claims, 150 episodes, and up to 300 chat lines from

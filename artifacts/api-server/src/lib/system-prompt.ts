@@ -1,19 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { db } from "@workspace/db";
-import { CACHE_TRENNER } from "./ai/cache-marke";
+import { CACHE_TRENNER } from "./ai/cache-marker";
 import { goalsTable, diaryTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
-import { waehleLukasPrompt } from "./lukas-prompt-auswahl";
+import { waehleLukasPrompt } from "./lukas-prompt-selection";
 import { getLukasStatus, DEFAULT_STATUS } from "./lukas-status";
 import { getEmotionalContext, getCharacterContext } from "./emotion-engine";
-import { lehrenText } from "./lernen";
-import { budgetHinweis } from "./tagesbudget";
+import { lehrenText } from "./learning";
+import { budgetHinweis } from "./daily-budget";
 import { getProposalContext } from "./proposals";
 import { logger } from "./logger";
-import { mitBetreiber, betreiberVollname } from "./betreiber";
-import { betreiberAbschnitt } from "./profil-stand";
-import { urheberHinweis } from "../../../../lib/lukas-core/src/urheber";
+import { mitBetreiber, betreiberVollname } from "./operator";
+import { betreiberAbschnitt } from "./profile-status";
+import { urheberHinweis } from "../../../../lib/lukas-core/src/author";
 
 const CONTINUITY_PROMPT = `
 IDENTITÄTS- UND KONTINUITÄTSREGELN (NICHT VERHANDELBAR):

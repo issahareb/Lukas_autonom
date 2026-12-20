@@ -14,7 +14,7 @@ import {
   supervised,
   goalEventsOnly,
 } from "./background-pause";
-import { budgetTor } from "./tagesbudget";
+import { budgetTor } from "./daily-budget";
 import { logger } from "./logger";
 
 const scope = "personal/autonomy";

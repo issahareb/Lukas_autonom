@@ -6,8 +6,8 @@ import { useGetDiaryEntries } from "@workspace/api-client-react";
 import { BookOpen, Search } from "lucide-react";
 import { format } from "date-fns";
 import { de, enUS } from "date-fns/locale";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/seite";
-import { stimmung, energie } from "@/lib/worte";
+import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/page";
+import { stimmung, energie } from "@/lib/words";
 
 /*
  * The diary as a progression, not a list of boxes: a line runs through the entries, the points on it

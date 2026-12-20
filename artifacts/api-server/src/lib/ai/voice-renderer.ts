@@ -4,7 +4,7 @@ import type OpenAI from "openai";
 import { callLukasModel } from "./model-client";
 import { routeLukasVoiceModel } from "./model-router";
 import { logger } from "../logger";
-import { hatMedien } from "../../../../../lib/lukas-core/src/modell/medien";
+import { hatMedien } from "../../../../../lib/lukas-core/src/model/media";
 
 const VOICE_RULES = `
 INTERNE LUKAS-AUSGABESCHICHT:

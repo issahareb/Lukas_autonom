@@ -3,8 +3,8 @@
 import { prioritizeReferences } from "@workspace/lukas-core/agent/work-references";
 import { sucheFreigegeben } from "../../../../lib/lukas-core/src/agent/memory-relevance";
 import { queryWords, lexicalRelevance, relevantEnough, grundform, seltenheit } from "./memory-relevance";
-import { projekteImText } from "./projekt-aliasse";
-import { projektGedachtnis } from "./projekt-kontext";
+import { projekteImText } from "./project-aliases";
+import { projektGedachtnis } from "./project-context";
 /*
  * Memory retrieval — rated searches across memories, claims, episodes AND the raw chat archive
  * stock, so not in the current model context is not synonymous with forgetting: old original
@@ -24,7 +24,7 @@ import { formatClaim } from "./memory-writer";
 import { graphTreffer, erinnerungenZuKnoten, episodenZuIds } from "./memory-graph";
 import { logger } from "./logger";
 import { actionInCompound, identityConstraint, memoryWeight, isCurrentCopy, isCurrentInput } from "./memory-evidence";
-import { betreiberName } from "./betreiber";
+import { betreiberName } from "./operator";
 
 /*
  * Categories that are NOT from Operator, and not from Lukas' own work, but from strangers, and when

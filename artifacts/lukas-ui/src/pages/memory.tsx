@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Plus, Trash2, Search, Brain, Star } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/seite";
+import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/page";
 import { useSprache } from "@/lib/i18n";
 
 const CATEGORIES = ["personal", "preference", "goal", "project", "finance", "gaming", "health", "learning", "trading", "work", "other"];

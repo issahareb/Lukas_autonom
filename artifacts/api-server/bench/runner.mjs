@@ -8,14 +8,14 @@
  */
 import { writeFileSync, appendFileSync, existsSync, readFileSync, mkdirSync } from "node:fs";
 import { execSync } from "node:child_process";
-import { aufraeumen } from "./laden.mjs";
-import { bewerte, GEWICHTE } from "./bewertung.mjs";
+import { aufraeumen } from "./load.mjs";
+import { bewerte, GEWICHTE } from "./assessment.mjs";
 
 const VERSION = "1.0.0";
 const HIER = new URL(".", import.meta.url).pathname;
 const ERGEBNISSE = `${HIER}results`;
 
-const MODULE = ["sicherheit", "gedaechtnis", "erholung", "schleife", "routing"];
+const MODULE = ["security", "memory", "recovery", "loop", "routing"];
 
 function commit() {
   try {
@@ -68,7 +68,7 @@ async function main() {
   const kategorien = {};
 
   for (const name of MODULE) {
-    const modul = await import(`./faelle/${name}.mjs`);
+    const modul = await import(`./cases/${name}.mjs`);
     const t0 = Date.now();
     kategorien[modul.name] = { ...(await modul.lauf()), dauerMs: Date.now() - t0 };
   }

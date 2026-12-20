@@ -5,7 +5,7 @@ import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runLukasTurn } from "../../src/lib/lukas-brain";
-import { istMisserfolg } from "../../src/lib/werkzeug-ergebnis";
+import { istMisserfolg } from "../../src/lib/tool-result";
 import { fileBroker, workspaceTools } from "./workspace";
 import { pool } from "@workspace/db";
 

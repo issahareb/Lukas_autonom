@@ -5,7 +5,7 @@ import { codeProposals, type CodeProposal, type ProposalFile } from "@workspace/
 import { desc, eq, inArray } from "drizzle-orm";
 import { githubRequest, resolveGithubOwner, selfBranch } from "./github";
 import { logger } from "./logger";
-import { betreiberName } from "./betreiber";
+import { betreiberName } from "./operator";
 
 /*
  * Lukas' code proposition. The path is intentionally short: Lukas creates a suggestion, Operator

@@ -13,14 +13,14 @@ import whatsappRouter from "./whatsapp";
 import approvalsRouter from "./approvals";
 import proposalsRouter from "./proposals";
 import mcpRouter from "./mcp";
-import rueckrufRouter from "./rueckrufe";
-import telefonRouter from "./telefon";
-import telefonAnfragenRouter from "./telefon-anfragen";
-import notstoppRouter from "./notstopp";
-import plaeneRouter from "./plaene";
+import rueckrufRouter from "./callbacks";
+import telefonRouter from "./phone";
+import telefonAnfragenRouter from "./phone-enquiries";
+import notstoppRouter from "./emergency-stop";
+import plaeneRouter from "./plans";
 
 import websiteAnalyticsRouter from "./website-analytics";
-import einrichtungRouter from "./einrichtung";
+import einrichtungRouter from "./setup-wizard";
 
 const router: IRouter = Router();
 

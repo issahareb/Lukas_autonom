@@ -12,8 +12,8 @@ import { desc, gte } from "drizzle-orm";
 import { eq } from "drizzle-orm";
 import { setLukasStatus } from "./lukas-status";
 import { logger } from "./logger";
-import { bewerte, urheberAus } from "./bewertung";
-import { bisherGescheitert } from "./lernen";
+import { bewerte, urheberAus } from "./assessment";
+import { bisherGescheitert } from "./learning";
 
 // Half-life of feelings: after ~8h, an emotion weighs only half as much.
 const DECAY_HOURS = 12; // w = intensity * exp(-alter_h / 12) → half-life ≈ 8.3h
@@ -226,7 +226,7 @@ export async function evolveCharacter(selfImage?: string): Promise<CharacterRow>
   const neg = sum((e) => e.valence < -0.3);
   /*
    * German AND English, and this is not a beauty flaw. The character development searched for
-   * "pride", "hurt", "anger". Since the feelings are derived from bewertung.ts, they are called
+   * "pride", "hurt", "anger". Since the feelings are derived from assessment.ts, they are called
    * "proud", "sham", "aerger" — and none of these lists have hit more. The Traits would have
    * stopped, with hundreds of feelings coming in, a character that doesn't evolve without a mistake
    * somewhere, but the old names still stand. There are weeks of lines with the English words in the

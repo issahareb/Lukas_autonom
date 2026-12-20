@@ -49,7 +49,7 @@ esac
         path.chmod(0o700)
 
     def invoke(self, *args, status=2):
-        result = subprocess.run(["bash", Path(__file__).resolve().with_name("lauf.sh"),
+        result = subprocess.run(["bash", Path(__file__).resolve().with_name("run.sh"),
                                  "test", self.tasks.name, *args], env=self.env,
                                 cwd=self.root, timeout=15, capture_output=True, text=True)
         self.assertEqual(result.returncode, status, result.stderr + result.stdout)
@@ -74,7 +74,7 @@ esac
         self.assertFalse(self.calls.exists())
 
     def test_single_pass_never_uses_legacy_resume(self):
-        path = Path(__file__).resolve().with_name("durchlauf.sh")
+        path = Path(__file__).resolve().with_name("run-pass.sh")
         result = subprocess.run(["bash", path], env=self.env, cwd=self.root, timeout=5,
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 2)

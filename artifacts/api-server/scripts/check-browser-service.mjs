@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const dir=mkdtempSync(join(process.cwd(),'.browser-service-check-'));
 const stub=join(dir,'stub.mjs');const output=join(dir,'entry.mjs');
 writeFileSync(stub,'export const sshExec=()=>{throw Error("SSH MUST NOT RUN")};export const shQuote=x=>x;export const logger={info(){},warn(){}};');
-await build({stdin:{contents:'export { renderPage, bedienePage } from "./src/lib/browser"; export { webSearch } from "./src/lib/web-search"; export { waehleWerkzeuge, werkzeugeNachFehler } from "./src/lib/werkzeug-auswahl";',resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'esm',outfile:output,plugins:[{name:'no-ssh',setup(b){b.onResolve({filter:/(code-sandbox|logger)$/},()=>({path:stub}));}}]});
+await build({stdin:{contents:'export { renderPage, bedienePage } from "./src/lib/browser"; export { webSearch } from "./src/lib/web-search"; export { waehleWerkzeuge, werkzeugeNachFehler } from "./src/lib/tool-selection";',resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'node',format:'esm',outfile:output,plugins:[{name:'no-ssh',setup(b){b.onResolve({filter:/(code-sandbox|logger)$/},()=>({path:stub}));}}]});
 const oldFetch=globalThis.fetch;const oldUrl=process.env.LUKAS_BROWSER_URL;const oldToken=process.env.LUKAS_BROWSER_TOKEN;
 try{
  const {renderPage,bedienePage,webSearch,waehleWerkzeuge,werkzeugeNachFehler}=await import(output);

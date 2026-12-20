@@ -14,7 +14,7 @@ import { sql } from "drizzle-orm";
 import { syncObsidianVault } from "./obsidian-sync";
 import { embedNewRows } from "./memory-retrieval";
 import { logger } from "./logger";
-import { mitSperre } from "./lauf-sperre";
+import { mitSperre } from "./run-lock";
 
 const CYCLE_MS = 24 * 60 * 60 * 1000;
 
@@ -95,7 +95,7 @@ export async function runConsolidation(): Promise<void> {
   const vaultDir = await syncObsidianVault();
   runGraphifyIfAvailable(vaultDir);
   // New skills from repeated successful runs, trial balance, decay.
-  await import("./skill-lernen").then((m) => m.skillPflege()).catch((err) => logger.warn({ err }, "Skill-care failed"));
+  await import("./skill-learning").then((m) => m.skillPflege()).catch((err) => logger.warn({ err }, "Skill-care failed"));
   logger.info({ decayed, embedded, prunedDebugLogs }, "Memory consolidation completed");
 }
 

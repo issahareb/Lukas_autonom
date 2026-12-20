@@ -18,8 +18,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Plus, Trash2, CheckCircle2, Target, Clock, AlertCircle, RotateCcw, Search } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/seite";
-import { prioritaet, zielstand } from "@/lib/worte";
+import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/page";
+import { prioritaet, zielstand } from "@/lib/words";
 
 const PRIO_TON = { high: "schlecht", medium: "warnung", low: "gut" } as const;
 

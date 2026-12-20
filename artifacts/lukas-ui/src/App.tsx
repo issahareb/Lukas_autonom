@@ -4,14 +4,14 @@ import { Suspense, lazy, useEffect } from "react";
 import { ThemeProvider } from "next-themes";
 import { MotionConfig } from "framer-motion";
 import { SprachProvider, useT } from "@/lib/i18n";
-import { registriereVorlader, useUebergangsOrt } from "@/lib/uebergang";
+import { registriereVorlader, useUebergangsOrt } from "@/lib/transition";
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Layout } from "@/components/layout";
 import { AuthGate } from "@/components/auth-gate";
-import { EinrichtungsGate } from "@/components/einrichtungs-gate";
+import { EinrichtungsGate } from "@/components/setup-gate";
 import NotFound from "@/pages/not-found";
 
 import Dashboard from "@/pages/dashboard";
@@ -23,22 +23,22 @@ import Studio from "@/pages/studio";
 import Diagnostics from "@/pages/diagnostics";
 import Approvals from "@/pages/approvals";
 import Proposals from "@/pages/proposals";
-import Meldungen from "@/pages/meldungen";
-import Kennzahlen from "@/pages/kennzahlen";
-import Zugaenge from "@/pages/zugaenge";
+import Meldungen from "@/pages/notifications";
+import Kennzahlen from "@/pages/metrics";
+import Zugaenge from "@/pages/credentials";
 import Skills from "@/pages/skills";
-import Firmenwissen from "@/pages/firmenwissen";
-import Einstellungen from "@/pages/einstellungen";
+import Firmenwissen from "@/pages/company-knowledge";
+import Einstellungen from "@/pages/settings";
 /*
  * The 3D view comes with 3.js — half a megabyte that no one who just wants to chat should load, so
  * only when the tab opens.
  */
-const ladeGehirn = () => import("@/pages/gehirn");
+const ladeGehirn = () => import("@/pages/brain");
 const Gehirn = lazy(ladeGehirn);
 import Mcp from "@/pages/mcp";
-import Telefon from "@/pages/telefon";
+import Telefon from "@/pages/phone";
 const ladeChat = () => import("@/pages/chat");
-const ladeTelefonanfragen = () => import("@/pages/telefonanfragen");
+const ladeTelefonanfragen = () => import("@/pages/call-enquiries");
 const Telefonanfragen = lazy(ladeTelefonanfragen);
 
 /*

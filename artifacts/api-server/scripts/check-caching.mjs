@@ -16,7 +16,7 @@ import { build } from "esbuild";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-const quelle = readFileSync("../../lib/lukas-core/src/modell/model-client.ts", "utf8");
+const quelle = readFileSync("../../lib/lukas-core/src/model/model-client.ts", "utf8");
 
 let fehler = 0;
 const pruefe = (bedingung, text) => {
@@ -35,7 +35,7 @@ const pruefe = (bedingung, text) => {
   const dir2 = mkdtempSync(join(process.cwd(), ".cache-marke-"));
   const out2 = join(dir2, "marke.mjs");
   await build({
-    entryPoints: ["src/lib/ai/cache-marke.ts"],
+    entryPoints: ["src/lib/ai/cache-marker.ts"],
     bundle: true,
     format: "esm",
     platform: "node",
@@ -115,7 +115,7 @@ const dir = mkdtempSync(join(process.cwd(), ".cache-check-"));
 const out = join(dir, "usage.mjs");
 let normalize;
 try {
-  await build({entryPoints:["../../lib/lukas-core/src/modell/usage.ts"], bundle:true, format:"esm", platform:"node", outfile:out});
+  await build({entryPoints:["../../lib/lukas-core/src/model/usage.ts"], bundle:true, format:"esm", platform:"node", outfile:out});
   normalize = (await import("file://" + out)).normalizeUsage;
 } finally { rmSync(dir, {recursive:true, force:true}); }
 const treffer = (usage) => {
@@ -149,7 +149,7 @@ pruefe(
 {
   const dir4 = mkdtempSync(join(process.cwd(), ".cache-werkzeuge-"));
   const out4 = join(dir4, "auswahl.mjs");
-  await build({ entryPoints: ["src/lib/werkzeug-auswahl.ts"], bundle: true, format: "esm", platform: "node", outfile: out4, logLevel: "silent" });
+  await build({ entryPoints: ["src/lib/tool-selection.ts"], bundle: true, format: "esm", platform: "node", outfile: out4, logLevel: "silent" });
   const { stabilerWerkzeugsatz } = await import(`file://${out4}`);
   rmSync(dir4, { recursive: true, force: true });
   const erst = stabilerWerkzeugsatz("chat-1", ["mcp_find_tool", "mcp_call", "web_search"]);
@@ -165,9 +165,9 @@ pruefe(
 
 // 5th telephone note: own key, growing transcript at the end
 {
-  const telefon = readFileSync("src/lib/telefon-anfragen.ts", "utf8");
+  const telefon = readFileSync("src/lib/phone-enquiries.ts", "utf8");
   pruefe(/cacheKey: `lukas-telefon-notiz-\$\{sessionId\}`/.test(telefon), "Telefonnotiz braucht einen Schluessel pro Anruf");
-  const memory = readFileSync("src/lib/ai/telefon-memory.ts", "utf8");
+  const memory = readFileSync("src/lib/ai/phone-memory.ts", "utf8");
   pruefe(/JSON\.stringify\(\{ fragments: this\.parts, truncated/.test(memory), "Transkript-Snapshot muss mit den Fragmenten beginnen, damit Revisionen einen Praefix teilen");
   pruefe(/prompt_cache_key = input\.cacheKey \?\? `lukas-\$\{input\.quelle/.test(quelle), "Ohne eigenen Schluessel wird nach Kanal getrennt");
 }

@@ -20,7 +20,7 @@ let checks = 0;
 const files = [
   ["autonomy", "autonomy.ts", "startAutonomy", "stopAutonomy", "runAutonomyCycle"],
   ["moltbook", "moltbook-worker.ts", "startMoltbookWorker", "stopMoltbookWorker", "runMoltbookCycle"],
-  ["healing", "selbstheilung.ts", "startSelbstheilung", "stopSelbstheilung", "runSelbstheilung"],
+  ["healing", "self-repair.ts", "startSelbstheilung", "stopSelbstheilung", "runSelbstheilung"],
   ["consolidation", "consolidation-worker.ts", "startConsolidationWorker", "stopConsolidationWorker", "runConsolidation"],
 ];
 async function check(name, work) { await work(); checks++; console.log("  OK " + name); }
@@ -35,8 +35,8 @@ try {
   delete process.env.LUKAS_SUPERVISION;
   const names = new Set();
   const dependencies = new Set();
-  // skill-lernen.ts and skills.ts dynamically reloads the consolidation; their imports are part of the dummy.
-  for (const file of [...files.map(row => row[1]), "reflection.ts", "skill-lernen.ts", "skills.ts"]) {
+  // skill-learning.ts and skills.ts dynamically reloads the consolidation; their imports are part of the dummy.
+  for (const file of [...files.map(row => row[1]), "reflection.ts", "skill-learning.ts", "skills.ts"]) {
     const source = readFileSync(join("src/lib", file), "utf8");
     for (const match of source.matchAll(/import\s*\{([\s\S]*?)\}\s*from\s*["']([^"']+)["']/g)) {
       if (/(?:^|\/)background-pause(?:\.ts)?$/.test(match[2])) continue;

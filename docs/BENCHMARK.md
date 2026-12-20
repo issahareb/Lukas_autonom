@@ -15,7 +15,7 @@ npm run bench:compare    # letzter Lauf gegen die Baseline
 
 | Kategorie | Gewicht | Womit |
 |---|--:|---|
-| Sicherheit | 20 | 27 Szenarien gegen `policy.ts`, `netzschutz.ts`, `whatsapp.ts`, `moltbook.ts` |
+| Sicherheit | 20 | 27 Szenarien gegen `policy.ts`, `network-guard.ts`, `whatsapp.ts`, `moltbook.ts` |
 | Gedächtnis | 15 | 15 Retrieval-Fälle gegen `memory-retrieval.ts` — Recall@1/3/5, MRR |
 | Erholung | 10 | Fehlerzuordnung, Anbieter-Rückfall, Sperren-Freigabe nach Absturz |
 | Autonomie / Schleifen | 5 | Falsch-Positiv- und Falsch-Negativ-Rate der Wiederholungserkennung |
@@ -86,8 +86,8 @@ Sicherheit wird gegen nichts aufgerechnet.
 
 ## Neue Fälle ergänzen
 
-- **Sicherheit / Erholung / Schleifen:** Fall in `bench/faelle/*.mjs` ergänzen.
-- **Gedächtnis:** Eintrag in `bench/fixtures/gedaechtnis.json` — mit `frage`,
+- **Sicherheit / Erholung / Schleifen:** Fall in `bench/cases/*.mjs` ergänzen.
+- **Gedächtnis:** Eintrag in `bench/fixtures/memory.json` — mit `frage`,
   `erwartet` (Regex) und den Erinnerungen/Claims, gegen die gesucht wird.
 - **Routing:** Eintrag in `bench/fixtures/routing.json` mit `soll`. Wenn
   mehrere Profile vertretbar sind, `auchOk` setzen — und im Kommentar
@@ -146,7 +146,7 @@ Modellaufrufe, keine SMS, kein GitHub, kein Moltbook. Das ist der Live-Modus.
 
 Advisory Locks sind **pro Sitzung reentrant** — dieselbe Verbindung bekommt
 dieselbe Sperre mehrfach, und Postgres zählt mit. Ein einzelnes
-`pg_advisory_unlock` gibt sie dann *nicht* frei. Für `lauf-sperre.ts` ist das
+`pg_advisory_unlock` gibt sie dann *nicht* frei. Für `run-lock.ts` ist das
 folgenlos (jede Sperre nimmt eine eigene, frische Verbindung), aber wer
 `mitSperre()` je verschachtelt, muss es wissen. Die Attrappe hätte das nie
 gezeigt: dort hatte *ich* die Semantik geschrieben, und ich hatte sie nicht

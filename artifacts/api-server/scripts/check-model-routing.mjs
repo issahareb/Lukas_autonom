@@ -14,12 +14,12 @@ writeFileSync(stub, [
 ].join("\n"));
 writeFileSync(entry, ["model-router", "model-client", "context-window", "voice-renderer"]
   .map((n) => 'export * from "../src/lib/ai/' + n + '.ts";')
-  .concat('export {checkRoute} from "../../../lib/lukas-core/src/modell/route-policy.ts";').join("\n"));
+  .concat('export {checkRoute} from "../../../lib/lukas-core/src/model/route-policy.ts";').join("\n"));
 await build({
   entryPoints: [entry], outfile: join(dir, "test.mjs"), bundle: true, format: "esm", platform: "node",
   alias: { "@workspace/integrations-openai-ai": stub },
   plugins: [{ name: "providers", setup(b) {
-    b.onResolve({ filter: /(^|\/)(logger|tagesbudget)$/ }, () => ({ path: stub }));
+    b.onResolve({ filter: /(^|\/)(logger|daily-budget)$/ }, () => ({ path: stub }));
   } }], logLevel: "silent",
 });
 const { checkRoute, routeLukasModel, previousRoutingTask, directRoute, callLukasModel, fitLukasContext, renderLukasVoice, isModelBroken } =

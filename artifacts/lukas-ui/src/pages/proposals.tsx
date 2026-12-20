@@ -14,7 +14,7 @@ import {
   ChevronRight,
   GitPullRequest,
 } from "lucide-react";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/seite";
+import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/page";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 

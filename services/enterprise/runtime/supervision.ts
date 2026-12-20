@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { callLukasModel } from "@workspace/lukas-core/modell/model-client";
-import type { LukasProvider } from "@workspace/lukas-core/modell/model-router";
+import { callLukasModel } from "@workspace/lukas-core/model/model-client";
+import type { LukasProvider } from "@workspace/lukas-core/model/model-router";
 
 // Only these steps can graduate into a reusable routine. No model text,
 // credentials, arguments or customer examples become future instructions.

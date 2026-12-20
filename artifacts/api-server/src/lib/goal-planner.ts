@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { PlannedGoal } from "@workspace/lukas-core/verbrauch/goal-budget";
+import type { PlannedGoal } from "@workspace/lukas-core/usage/goal-budget";
 
 export type GoalBrief = {
   text: string;

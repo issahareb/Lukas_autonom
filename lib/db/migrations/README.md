@@ -52,7 +52,7 @@ schlimmer als keine.
 
 ### Was geprüft ist
 
-`lib/db/check-migrationen.mjs` läuft in CI gegen ein echtes Postgres 16 und
+`lib/db/check-migrations.mjs` läuft in CI gegen ein echtes Postgres 16 und
 benutzt **denselben Weg wie der Deploy** (`npm run db:deploy`), nicht einen
 nachgebauten. Verglichen wird gegen `drizzle-kit push` aus demselben Schema —
 Spalte für Spalte, mit Typ und Nullbarkeit:

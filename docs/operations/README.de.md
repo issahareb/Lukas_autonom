@@ -66,7 +66,7 @@ Einstellungen, ohne geheime Werte auszugeben.
 **Datenfluss.** Angebundene Anbieter können Gesprächstexte, abgerufene Dokumente,
 Werkzeugausgaben und Bildschirmfotos verarbeiten. Prüfe Zieladresse, zulässige
 Datenklassen, Speicherfristen und nötige Verträge. `LUKAS_ROUTE_POLICY` kann
-Modellwege im [gemeinsamen Client](../../lib/lukas-core/src/modell/route-policy.ts)
+Modellwege im [gemeinsamen Client](../../lib/lukas-core/src/model/route-policy.ts)
 einschränken. Ohne diese Regel greift dort keine Beschränkung. Ein `local`-Endpunkt
 kann an einen kostenpflichtigen externen Dienst weiterleiten. Prüfe Browser,
 Telefonie und weitere Integrationen separat.
@@ -98,7 +98,7 @@ Eine kopierte Information kann länger bestehen oder den Kontext wechseln.
 
 ### Kosten
 
-- Der [Tageszähler](../../artifacts/api-server/src/lib/tagesbudget.ts) erfasst den
+- Der [Tageszähler](../../artifacts/api-server/src/lib/daily-budget.ts) erfasst den
   Verbrauch nach Aufrufen. `LUKAS_TAGESBUDGET_WARNUNG` steht standardmäßig auf
   2.000.000 Token je UTC-Tag. `LUKAS_TAGESBUDGET_STOPP` steht auf 0 (aus).
   Ein positiver Grenzwert kann weitere autonome Starts verhindern. Direkte
@@ -120,12 +120,12 @@ Eine kopierte Information kann länger bestehen oder den Kontext wechseln.
 
 - **Ziele.** Die [Autonomiefunktion](../../artifacts/api-server/src/lib/autonomy.ts)
   prüft standardmäßig alle 270 Minuten, ob Arbeit ansteht. Ohne Änderungen kann
-  der Modellaufruf entfallen. [Zeitpläne](../../artifacts/api-server/src/lib/zeitplan.ts)
+  der Modellaufruf entfallen. [Zeitpläne](../../artifacts/api-server/src/lib/schedule.ts)
   und [Zielkriterien](../engineering/GOAL-PLANNER.md) unterstützen wiederkehrende
   Arbeit und eine ausdrückliche Abnahme. Betreiber können Antworten bewerten und korrigieren.
 - **Gedächtnis.** Die [kombinierte Suche](../../artifacts/api-server/src/lib/memory-retrieval.ts)
   verbindet Text-, Vektor- und Stichwortsignale. Frühere Faktenstände bleiben als
-  Verlauf erhalten. Ein [Wissensgraph](../../artifacts/api-server/src/lib/gehirn.ts),
+  Verlauf erhalten. Ein [Wissensgraph](../../artifacts/api-server/src/lib/brain.ts),
   Zusammenfassungen und [geprüfte Fähigkeiten](../engineering/SKILL-EVIDENCE.md)
   fließen in spätere Aktionen ein. Rückmeldungen ändern den Modellkontext.
 - **Werkzeuge.** [Spezialisierte Agenten](../../artifacts/api-server/src/lib/subagents.ts),
@@ -187,14 +187,14 @@ Bereits ausgeführte Aktionen bleiben wirksam.
 
 Nutze den dauerhaften Not-Stopp im Dashboard oder `/api/lukas/notstopp`.
 Prüfe nach einem Neustart [Kontrollpunkte](../../artifacts/api-server/src/lib/run-recovery.ts)
-und das [Aktionsbuch](../../artifacts/api-server/src/lib/aktionsbuch.ts).
+und das [Aktionsbuch](../../artifacts/api-server/src/lib/action-ledger.ts).
 Kläre externe Aktionen mit ungewissem Ausgang vor einer Wiederholung am Ziel.
 Ein neuer Durchgang kann auf dem gespeicherten Stand aufbauen. Verlasse dich
 weder auf eine exakte Wiederholung noch auf garantierte Zustellung.
 
 Verwende bei mehreren Instanzen PostgreSQL, halte jeden Chat-Datenstrom über
 seine Laufzeit auf derselben Instanz und trenne `LUKAS_ROLLE=web` und `LUKAS_ROLLE=worker`.
-Der [Instanzbus](../../artifacts/api-server/src/lib/instanz-bus.ts) verteilt
+Der [Instanzbus](../../artifacts/api-server/src/lib/instance-bus.ts) verteilt
 Stoppmeldungen. Die [Railway-Konfiguration](../../railway.json) nutzt versionierte
 Migrationen vor dem Start. Probe die Wiederherstellung auf einer getrennten
 Testinstallation, bevor du mit echten Kundendaten arbeitest.

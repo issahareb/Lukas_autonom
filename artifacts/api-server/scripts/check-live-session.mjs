@@ -20,8 +20,8 @@ const stubSources = {
         const options={quelle:'telefon',conversationId:id,telefonOwnerContactId:contactId,userText,history:[{role:'user',content:userText}],systemPromptExtra:context,signal:controller.signal};
         f.calls.push(options);return f.backend?await f.backend(options):f.answer; }};
   }`,
-  "../telefon-anfragen": `export async function preparePhoneEnquiry(id, number, context, acknowledge) { const f=globalThis.__liveSessionTest; const note={id, number, context, acknowledge, parts:[], closed:0}; f.enquiry=note; (f.enquiries??=[]).push(note); return {observe: part=>note.parts.push(part), close:async()=>{note.closed++}}; }`,
-  "./telefon-memory": `export async function preparePhoneMemory(id, peer, visibility) { const f = globalThis.__liveSessionTest; f.memoryPeer = {id, peer, visibility}; return {input: [{type:"message", role:"user", content:[{type:"input_text", text:"ARCHIVE_SAMSTAG"}]}], observe: part => f.memoryParts.push(part), recall: async () => "ARCHIVE_SAMSTAG", close: async complete => f.memoryClosed.push({id,complete})}; }`,
+  "../phone-enquiries": `export async function preparePhoneEnquiry(id, number, context, acknowledge) { const f=globalThis.__liveSessionTest; const note={id, number, context, acknowledge, parts:[], closed:0}; f.enquiry=note; (f.enquiries??=[]).push(note); return {observe: part=>note.parts.push(part), close:async()=>{note.closed++}}; }`,
+  "./phone-memory": `export async function preparePhoneMemory(id, peer, visibility) { const f = globalThis.__liveSessionTest; f.memoryPeer = {id, peer, visibility}; return {input: [{type:"message", role:"user", content:[{type:"input_text", text:"ARCHIVE_SAMSTAG"}]}], observe: part => f.memoryParts.push(part), recall: async () => "ARCHIVE_SAMSTAG", close: async complete => f.memoryClosed.push({id,complete})}; }`,
   undici: [
     'const fixture = globalThis.__liveSessionTest;',
     'export class WebSocket extends EventTarget {',
@@ -36,16 +36,16 @@ const stubSources = {
     'emit(data) { this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(data) })); }',
     '}',
   ].join("\n"),
-  "../live-verbrauch": 'export async function speichereLiveVerbrauch(input) { globalThis.__liveSessionTest.usage.push(input); }',
+  "../live-usage": 'export async function speichereLiveVerbrauch(input) { globalThis.__liveSessionTest.usage.push(input); }',
   "../logger": 'const record = (data, message) => globalThis.__liveSessionTest.logs.push({data, message}); export const logger = { info: record, warn: record, error: record };',
-  "./sprach-sitzung": 'export const sprachModell = () => process.env.LUKAS_LIVE_MODEL || "gpt-live-1"; export const sprachStimme = () => process.env.LUKAS_LIVE_VOICE || "cedar"; export const telefonSprachStimme = () => process.env.LUKAS_TELEFON_LIVE_VOICE || sprachStimme();',
+  "./voice-session": 'export const sprachModell = () => process.env.LUKAS_LIVE_MODEL || "gpt-live-1"; export const sprachStimme = () => process.env.LUKAS_LIVE_VOICE || "cedar"; export const telefonSprachStimme = () => process.env.LUKAS_TELEFON_LIVE_VOICE || sprachStimme();',
   "../lukas-brain": 'export async function runLukasTurn(options) { const fixture = globalThis.__liveSessionTest; fixture.calls.push(options); return fixture.backend ? await fixture.backend(options) : fixture.answer; }',
 };
 await build({
-  stdin: { contents: 'export * from "./src/lib/ai/live-session.ts"; export { aktuellerAnruf } from "./src/lib/telefon-laufend.ts";', resolveDir: resolve(dirname(fileURLToPath(import.meta.url)), ".."), loader: "ts" },
+  stdin: { contents: 'export * from "./src/lib/ai/live-session.ts"; export { aktuellerAnruf } from "./src/lib/current-call.ts";', resolveDir: resolve(dirname(fileURLToPath(import.meta.url)), ".."), loader: "ts" },
   outfile: output, bundle: true, platform: "node", target: "node22", format: "esm", logLevel: "silent",
   plugins: [{ name: "live-isolation", setup(builder) {
-    builder.onResolve({ filter: /^(undici|\.\.\/live-verbrauch|\.\.\/logger|\.\/sprach-sitzung|\.\.\/lukas-brain|\.\/telefon-memory|\.\.\/telefon-anfragen|\.\.\/owner-phone-chat)$/ },
+    builder.onResolve({ filter: /^(undici|\.\.\/live-usage|\.\.\/logger|\.\/voice-session|\.\.\/lukas-brain|\.\/phone-memory|\.\.\/phone-enquiries|\.\.\/owner-phone-chat)$/ },
       (args) => ({ path: args.path, namespace: "live-stub" }));
     builder.onLoad({ filter: /.*/, namespace: "live-stub" }, (args) => ({ contents: stubSources[args.path], loader: "js" }));
   } }],
@@ -124,7 +124,7 @@ try {
   assert.equal(fixture.calls.at(-1).systemPromptOverride, "PRIVATE_BACKEND_ONLY");
   assert.ok(fixture.calls.at(-1).conversationId < 0);
   assert.equal(await api.closeLiveSession(first.sessionId, first.closeToken), true);
-  const ownerCloseLog = fixture.logs.find(entry => entry.data.sessionId === first.sessionId && entry.message === "GPT-Live-Sitzung beendet");
+  const ownerCloseLog = fixture.logs.find(entry => entry.data.sessionId === first.sessionId && entry.message === "GPT Live Session Ended");
   assert.equal(ownerCloseLog.data.reason, "client_closed");
   assert.equal(ownerCloseLog.data.requestedCloseReason, "client_closed");
   assert.equal(ownerCloseLog.data.providerCloseReason, "close_requested");
@@ -150,7 +150,7 @@ try {
   assert.equal(fixture.calls.length, callsBefore + 1);
   for (const seconds of [2, 5, 3]) publicSocket.emit({ type: "session.usage.updated", usage: { seconds } });
   fire(180_000); await settle();
-  const finalLog = fixture.logs.find((entry) => entry.data.sessionId === publicSession.sessionId && entry.message === "GPT-Live-Sitzung beendet");
+  const finalLog = fixture.logs.find((entry) => entry.data.sessionId === publicSession.sessionId && entry.message === "GPT Live Session Ended");
   assert.equal(finalLog.data.audioSeconds, 5);
   assert.equal(finalLog.data.reason, "duration_limit");
   assert.equal(finalLog.data.requestedCloseReason, "duration_limit");
@@ -202,10 +202,10 @@ try {
   assert.ok(progressReply); assert.match(progressReply.content, /bestätigtes Ergebnis liegt noch nicht vor/);
   assert.equal(fixture.calls.length, beforeWaiting);
   waitingSocket.emit({ type: "session.commentary.appended", client_event_id: "wrong_id" });
-  assert.equal(fixture.logs.filter(l => l.data.sessionId === waiting.sessionId && l.message.includes("Kontext zugestellt")).length, 0);
+  assert.equal(fixture.logs.filter(l => l.data.sessionId === waiting.sessionId && l.message.includes("Context delivered")).length, 0);
   waitingSocket.emit({ type: "session.commentary.appended", client_event_id: progressReply.event_id });
   waitingSocket.emit({ type: "session.commentary.appended", client_event_id: progressReply.event_id });
-  assert.equal(fixture.logs.filter(l => l.data.sessionId === waiting.sessionId && l.message.includes("Kontext zugestellt")).length, 1);
+  assert.equal(fixture.logs.filter(l => l.data.sessionId === waiting.sessionId && l.message.includes("Context delivered")).length, 1);
   const beforeHello = waitingSocket.sent.length, helloNow = Date.now;
   Date.now = () => helloNow() + 6000;
   try { input(waitingSocket, "Hallo, bist du noch da?"); } finally { Date.now = helloNow; }
@@ -229,7 +229,7 @@ try {
   releaseStuck("STALE_RESULT_MUST_NOT_SPEAK"); await settle();
   assert.ok(!JSON.stringify(stuckSocket.sent).includes("STALE_RESULT_MUST_NOT_SPEAK"));
   fire(10000);
-  assert.ok(fixture.logs.some(l => l.data.sessionId === stuck.sessionId && l.message === "Live-Antwort ohne Zustellbestätigung"));
+  assert.ok(fixture.logs.some(l => l.data.sessionId === stuck.sessionId && l.message === "Live response without delivery confirmation"));
   await api.closeLiveSession(stuck.sessionId, stuck.closeToken); fixture.backend = null;
   assert.equal([...timers.values()].some(t => [8000, 30000, 120000, 10000].includes(t.milliseconds)), false,
     "progress, deadline and delivery timers are cleared after hangup");
@@ -259,7 +259,7 @@ try {
   assert.equal(fixture.calls.length, callsBeforeRecovery + 1);
   assert.ok(afterRecovery.sent.some(event => event.delegation_id === "after_four_recoveries"));
   await api.closeLiveSession(reconnectSession.sessionId, reconnectSession.closeToken);
-  const recoveredClose = fixture.logs.find(entry => entry.data.sessionId === reconnectSession.sessionId && entry.message === "GPT-Live-Sitzung beendet");
+  const recoveredClose = fixture.logs.find(entry => entry.data.sessionId === reconnectSession.sessionId && entry.message === "GPT Live Session Ended");
   assert.equal(recoveredClose.data.reconnects, 4);
 
   const failedReconnect = await api.createLiveWebRtcSession(createOptions);
@@ -267,7 +267,7 @@ try {
   socketFor(failedReconnect.sessionId).close(1006, "untrusted reconnect text");
   await settle(); fixture.failSockets = 3;
   for (const delay of [500, 1000, 2000]) { fire(delay); await settle(); }
-  const failedReconnectLog = fixture.logs.find(entry => entry.data.sessionId === failedReconnect.sessionId && entry.message === "GPT-Live-Sitzung beendet");
+  const failedReconnectLog = fixture.logs.find(entry => entry.data.sessionId === failedReconnect.sessionId && entry.message === "GPT Live Session Ended");
   assert.ok(failedReconnectLog, "Consecutive failed recovery must remain bounded");
   assert.equal(failedReconnectLog.data.reason, "sideband_reconnect_limit");
   assert.equal(failedReconnectLog.data.requestedCloseReason, "sideband_reconnect_limit");
@@ -283,12 +283,12 @@ try {
     const remote = await api.createLiveWebRtcSession(createOptions);
     socketFor(remote.sessionId).emit({ type: "session.closed", reason: providerReason, usage: { seconds: 7 } });
     await settle();
-    const ended = fixture.logs.find(entry => entry.data.sessionId === remote.sessionId && entry.message === "GPT-Live-Sitzung beendet");
+    const ended = fixture.logs.find(entry => entry.data.sessionId === remote.sessionId && entry.message === "GPT Live Session Ended");
     assert.ok(ended); assert.equal(ended.data.reason, "provider_closed");
     assert.equal(ended.data.requestedCloseReason, null); assert.equal(ended.data.providerCloseReason, expectedReason);
     assert.equal(ended.data.audioSeconds, 7);
     assert.equal(await api.closeLiveSession(remote.sessionId, remote.closeToken), false);
-    assert.equal(fixture.logs.filter(entry => entry.data.sessionId === remote.sessionId && entry.message === "GPT-Live-Sitzung beendet").length, 1);
+    assert.equal(fixture.logs.filter(entry => entry.data.sessionId === remote.sessionId && entry.message === "GPT Live Session Ended").length, 1);
     assert.equal(JSON.stringify(fixture.logs.filter(entry => entry.data.sessionId === remote.sessionId)).includes("secret close words"), false);
   }
 
@@ -298,13 +298,13 @@ try {
   telemetrySocket.emit({ type: "session.input_transcript.delta", event_id: privateFragments[2], delta: privateFragments[0], start_ms: 0, end_ms: 100 });
   telemetrySocket.emit({ type: "session.output_transcript.delta", event_id: "different " + privateFragments[2], delta: privateFragments[1], start_ms: 100, end_ms: 200 });
   telemetrySocket.close(1006, privateFragments[3]); await settle();
-  const transportClose = fixture.logs.find(entry => entry.data.sessionId === privateTelemetry.sessionId && entry.message === "GPT-Live-Steuerverbindung geschlossen");
+  const transportClose = fixture.logs.find(entry => entry.data.sessionId === privateTelemetry.sessionId && entry.message === "GPT-Live control connection closed");
   assert.ok(transportClose); assert.equal(transportClose.data.code, 1006); assert.equal(transportClose.data.wasClean, false);
   fire(500); await settle();
   socketFor(privateTelemetry.sessionId).emit({ type: "error", event_id: "error " + privateFragments[2],
     error: { code: privateFragments[4], type: privateFragments[4], message: privateFragments[4], param: privateFragments[4] } });
   await settle();
-  const telemetryClose = fixture.logs.find(entry => entry.data.sessionId === privateTelemetry.sessionId && entry.message === "GPT-Live-Sitzung beendet");
+  const telemetryClose = fixture.logs.find(entry => entry.data.sessionId === privateTelemetry.sessionId && entry.message === "GPT Live Session Ended");
   assert.ok(telemetryClose); assert.equal(telemetryClose.data.reason, "provider_error");
   assert.equal(telemetryClose.data.requestedCloseReason, "provider_error");
   const telemetryText = JSON.stringify(fixture.logs.filter(entry => entry.data.sessionId === privateTelemetry.sessionId));
@@ -318,7 +318,7 @@ try {
     fire(delay); await settle();
     socketFor(flapping.sessionId).close(1006); await settle();
   }
-  const flapLog = fixture.logs.find(entry => entry.data.sessionId === flapping.sessionId && entry.message === "GPT-Live-Sitzung beendet");
+  const flapLog = fixture.logs.find(entry => entry.data.sessionId === flapping.sessionId && entry.message === "GPT Live Session Ended");
   assert.ok(flapLog);
   assert.equal(flapLog.data.reason, "sideband_reconnect_limit");
   assert.equal(flapLog.data.reconnects, 3);
@@ -348,7 +348,7 @@ try {
     message: "Unsupported voice " + privateErrorText };
   await assert.rejects(api.acceptLiveSipSession({ sessionId: "live_error_probe", instructions: "PRIVATE_BACKEND_ONLY", visibility: "private" }),
     error => /HTTP 400/.test(error.message) && /invalid_value/.test(error.message) && !error.message.includes(privateErrorText));
-  const voiceError = fixture.logs.filter(row => row.message === "OpenAI Live HTTP-Anfrage abgewiesen").at(-1);
+  const voiceError = fixture.logs.filter(row => row.message === "OpenAI Live HTTP Request Rejected").at(-1);
   assert.equal(voiceError.data.operation, "sip_accept");
   assert.equal(voiceError.data.code, "invalid_value");
   assert.equal(voiceError.data.param, "session.audio.output.voice");
@@ -356,7 +356,7 @@ try {
   assert.ok(!JSON.stringify(voiceError).includes(privateErrorText));
   fixture.apiError = { code: privateErrorText, type: privateErrorText, param: privateErrorText, message: privateErrorText };
   await assert.rejects(api.acceptLiveSipSession({ sessionId: "live_error_private", instructions: "PRIVATE_BACKEND_ONLY", visibility: "private" }), /HTTP 400/);
-  const hiddenError = fixture.logs.filter(row => row.message === "OpenAI Live HTTP-Anfrage abgewiesen").at(-1);
+  const hiddenError = fixture.logs.filter(row => row.message === "OpenAI Live HTTP Request Rejected").at(-1);
   assert.equal(hiddenError.data.code, "unknown"); assert.equal(hiddenError.data.param, "unknown");
   assert.equal(hiddenError.data.errorType, "unknown"); assert.ok(!JSON.stringify(hiddenError).includes(privateErrorText));
   fixture.apiError = { code: "credit_balance_exhausted", type: "invalid_request_error", message: "Insufficient credit balance." };
@@ -623,7 +623,7 @@ try {
   assert.ok(fixture.memoryParts.some(p => p.text === "Wie lautet die öffentliche Adresse?"));
   sipSocket.emit({ type: "session.closed", reason: "remote_hangup", usage: { seconds: 3 } });
   assert.deepEqual(fixture.memoryClosed, [{id: "live_phone_ok", complete: true}]);
-  const startupLog = fixture.logs.find(row => row.data.sessionId === sipOptions.sessionId && row.message === "GPT-Live-Sitzung beendet");
+  const startupLog = fixture.logs.find(row => row.data.sessionId === sipOptions.sessionId && row.message === "GPT Live Session Ended");
   for (const key of ["greetingSentMs", "greetingAcceptedMs", "firstInputAudioEventMs", "firstOutputAudioEventMs", "firstInputTranscriptMs", "firstOutputTranscriptMs"]) {
     assert.equal(typeof startupLog.data.phoneStartup[key], "number", key + " is content-free timing");
   }
@@ -718,7 +718,7 @@ try {
       assert.equal(recovered.sent.some(event => event.type === "session.instructions.append"),false);
       recovered.emit({ type: "session.closed", reason: "remote_hangup" });
     } else active.emit({ type: "session.closed", reason: "remote_hangup" });
-    const closeLog = fixture.logs.find(entry => entry.data.sessionId === sessionId && entry.message === "GPT-Live-Sitzung beendet");
+    const closeLog = fixture.logs.find(entry => entry.data.sessionId === sessionId && entry.message === "GPT Live Session Ended");
     assert.ok(closeLog);
     if (test.audible) {
       assert.equal(closeLog.data.reflectedOutput.segments,2);

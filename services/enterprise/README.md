@@ -51,7 +51,7 @@ Ist Entra konfiguriert, gibt es keine Schlüsselanmeldung mehr. Wer sich anmelde
 
 Der Projekt-Agent kann eine neue ClickUp-Aufgabe nur **vorschlagen** (`propose_clickup_task`, höchstens ein Vorschlag pro Auftrag, nur in Listen aus `ENTERPRISE_CLICKUP_LIST_IDS`). Der Vorschlag erscheint unter *Freigaben*; ausgeführt wird er erst, wenn die Person, die ihn veranlasst hat, ihn bestätigt. Die Geschäftsführung kann ablehnen, aber nicht für andere ausführen. Vor der Ausführung werden Rechte und Liste erneut geprüft.
 
-Die Ausführung läuft über das Aktionsbuch aus dem gemeinsamen Kern (`lib/lukas-core/src/agent/aktionsbuch.ts`), dasselbe wie im Einzelbetrieb: erst reservieren, dann ausführen, dann abschließen (`erfolgreich`, `fehlgeschlagen`, `unklar`). Bricht die Verbindung nach dem Absenden ab oder antwortet ClickUp mit 5xx, gilt die Aktion als `unklar`; dieselbe Aufgabe bleibt gesperrt, bis die Geschäftsführung sie nach Prüfung in ClickUp als geklärt markiert. Ist das Aktionsbuch nicht erreichbar, wird nichts ausgeführt. Reservierungen eines abgebrochenen Prozesses werden beim Start zu `unklar`. Jeder Schritt steht im Audit (`action_proposed`, `action_run`, `action_rejected`, `action_resolved`). Geprüft in `actions.test.mjs` und `sso-server.test.mjs`.
+Die Ausführung läuft über das Aktionsbuch aus dem gemeinsamen Kern (`lib/lukas-core/src/agent/action-ledger.ts`), dasselbe wie im Einzelbetrieb: erst reservieren, dann ausführen, dann abschließen (`erfolgreich`, `fehlgeschlagen`, `unklar`). Bricht die Verbindung nach dem Absenden ab oder antwortet ClickUp mit 5xx, gilt die Aktion als `unklar`; dieselbe Aufgabe bleibt gesperrt, bis die Geschäftsführung sie nach Prüfung in ClickUp als geklärt markiert. Ist das Aktionsbuch nicht erreichbar, wird nichts ausgeführt. Reservierungen eines abgebrochenen Prozesses werden beim Start zu `unklar`. Jeder Schritt steht im Audit (`action_proposed`, `action_run`, `action_rejected`, `action_resolved`). Geprüft in `actions.test.mjs` und `sso-server.test.mjs`.
 
 ### Sicherung
 `services/enterprise/backup.mjs` ist ein Betreiberwerkzeug, das der Webserver nie lädt. Es erstellt einen `pg_dump`, verschlüsselt ihn mit AES-256-GCM (Datenbank und Sicherungs-ID sind gebunden) und führt einen Katalog mit Größe und SHA-256.
@@ -92,7 +92,7 @@ Der interne MCP-Server über InMemoryTransport durchsucht ausschließlich freige
 
 ### Betrieb und Prüfung
 
-Der Docker-Start führt Migrationen und den Supervisor aus. Die automatische Railway-Prüfung arbeitet mit isolierten, lokalen Testantworten. Sie erhält keine Anbieterschlüssel. Sie prüft HTTP, Datenbank, Dokumentensuche, Workflow und Prüfschritte. [Betrieb und Grenzen](BETRIEB.md#freigabe-und-rückkehr)
+Der Docker-Start führt Migrationen und den Supervisor aus. Die automatische Railway-Prüfung arbeitet mit isolierten, lokalen Testantworten. Sie erhält keine Anbieterschlüssel. Sie prüft HTTP, Datenbank, Dokumentensuche, Workflow und Prüfschritte. [Betrieb und Grenzen](OPERATIONS.md#freigabe-und-rückkehr)
 
 `ENTERPRISE_ADDITIONAL_MODELS` ergänzt die Modellliste. `ENTERPRISE_MODEL_CHECK` bezeichnet einen Satz gespeicherter Prüfergebnisse. Beim Start bleiben Modelle mit fehlgeschlagener Prüfung für diese Kennung gesperrt. Die Kennung allein startet keinen Test.
 

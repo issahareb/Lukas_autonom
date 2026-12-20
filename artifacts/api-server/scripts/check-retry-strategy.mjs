@@ -10,13 +10,13 @@ const dir = mkdtempSync(join(process.cwd(), ".local-tests-"));
 let m;
 try {
   const outfile = join(dir, "retry.mjs");
-  const exports = ["./src/lib/tool-batch", "./src/lib/arbeitsschleife", "./src/lib/read-outcome",
-    "./src/lib/lese-cache", "./src/lib/ai/ergebnis-ablage", "./src/lib/web-lesen", "./src/lib/werkzeug-auswahl"];
+  const exports = ["./src/lib/tool-batch", "./src/lib/agent-loop", "./src/lib/read-outcome",
+    "./src/lib/read-cache", "./src/lib/ai/result-store", "./src/lib/web-reader", "./src/lib/tool-selection"];
   await build({
     stdin:{ contents: exports.map(x => 'export * from "' + x + '";').join("\n"), loader:"ts", resolveDir:process.cwd() },
     outfile, platform:"node", format:"esm", bundle:true,
     plugins:[{name:"offline",setup(b){
-      b.onResolve({filter:/^\.\/(browser|logger|netzschutz)$/}, () => ({path:"fixture",namespace:"local"}));
+      b.onResolve({filter:/^\.\/(browser|logger|network-guard)$/}, () => ({path:"fixture",namespace:"local"}));
       b.onLoad({filter:/.*/,namespace:"local"}, () => ({contents:
         'export const logger={};export function renderPage(){throw Error("unexpected")}export function pruefeZiel(){}'+
         'export async function sicherFetch(){return globalThis.__pageFixture?.() ?? new Response("",{status:429,headers:{"retry-after":"19"}})}'}));

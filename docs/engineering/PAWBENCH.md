@@ -11,7 +11,7 @@ Der Lauf pawbench-4models-opusjudge-20260529 enthält 27 Einreichungen für neun
 Mit Python 3 und PyYAML aus dem Projektstamm, separater offizieller Git-Checkout in PAWBENCH.
 
 ```sh
-python3 -B artifacts/api-server/bench/paw/vergleich.py "$PAWBENCH"
+python3 -B artifacts/api-server/bench/paw/comparison.py "$PAWBENCH"
 python3 -B artifacts/api-server/bench/paw/manifest.py "$PAWBENCH" | sha256sum
 ```
 

@@ -1,0 +1,206 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import { db } from "@workspace/db";
+import { meldungen, type Meldung } from "@workspace/db";
+import { and, asc, desc, eq } from "drizzle-orm";
+import { logger } from "./logger";
+import { normalisiereBetreff, meldungIstVeraltet } from "./notification-status";
+
+/*
+ * What Luke needs from Operator. In autonomous running, he works alone. If he needs something that
+ * only Operator can give — a decision, an access, an answer — he has stood still until Operator
+ * looked in the wrong way. The first attempt wrote it into the chat and sent it to the phone, both
+ * of which were wrong, and the chat contains a message between messages, and you don't see what's
+ * left open; WhatsApp is a break that Operator didn't want. So it's a place with a state: a message
+ * is OPEN until the operator responds. The dashboard says the number of open ones — so you can see
+ * at a glance if Lukas is waiting for something.
+ */
+
+/*
+ * Not twice the same. The autonomous run starts again and again. Without a lock, the same open
+ * question ends up in the tab every time it passes — and a tab where the same question is repeated
+ * is no longer read. How fast this is rampant is hanging on the clock (LUKAS_AUTONOMY_INTERVAL_MIN);
+ * that it is ramping, not. The lock is hanged here NOT on the memory, but on the open message
+ * itself: as long as one is open with the same subject, no second one is added. This also survives a
+ * new start, and it is the more honest rule – it is about the fact that the question is still
+ * unanswered.
+ */
+async function bereitsOffen(betreff: string): Promise<Meldung | undefined> {
+  const rows = await db
+    .select()
+    .from(meldungen)
+    .where(eq(meldungen.status, "offen"));
+  return rows.find(m => normalisiereBetreff(m.betreff) === normalisiereBetreff(betreff));
+}
+
+export async function meldeDichBeimBetreiber(opts: {
+  betreff: string;
+  text: string;
+  dringend?: boolean;
+}): Promise<string> {
+  const betreff = opts.betreff.trim();
+  const text = opts.text.trim();
+  if (!betreff || !text) {
+    throw new Error("Ohne Betreff und Text weiss {{BETREIBER}} nicht, worum es geht.");
+  }
+
+  const offen = await bereitsOffen(betreff);
+  if (offen) {
+    return (
+      `Das liegt bei {{BETREIBER}} schon offen ("${betreff}", seit ` +
+      `${offen.createdAt.toLocaleString("de-DE")}). Er hat es also — warte auf seine Antwort ` +
+      `und arbeite in der Zwischenzeit an etwas anderem weiter. Noch einmal zu fragen bringt ` +
+      `nichts und geht ihm auf die Nerven.`
+    );
+  }
+
+  const [row] = await db
+    .insert(meldungen)
+    .values({ betreff, text, dringend: opts.dringend === true })
+    .returning();
+
+  logger.info({ id: row.id, betreff }, "Lukas has contacted the operator");
+
+  return (
+    `Deine Meldung "${betreff}" liegt jetzt im Dashboard unter "Meldungen" und wartet auf {{BETREIBER}}. ` +
+    `Bleib nicht stehen: arbeite an etwas anderem weiter. Seine Antwort bekommst du beim ` +
+    `nächsten Lauf vorgelegt.`
+  );
+}
+
+/*
+ * A request from the website. DO NOT know about Operator(): the feature has a repetition lock at the
+ * top because Lukas asks the same question 48 times a day in 30-minute intervals. Two people can
+ * solve "New request - Max" on the same day, and the second one would have quietly disappeared. A
+ * lost prospect is more expensive than a double entry, so it is inserted here without a lock.
+ * urgent: true is not a drama, but the truth about the object - someone is waiting for answer, and
+ * the message list sorts urgent visible up.
+ */
+export async function anfrageVonWebsite(opts: {
+  name: string;
+  email: string;
+  projektart: string;
+  firma?: string;
+  nachricht: string;
+  quelle?: string;
+}): Promise<Meldung> {
+  const name = opts.name.trim();
+  const email = opts.email.trim();
+  if (!name || !email) {
+    throw new Error("Ohne Name und E-Mail ist eine Anfrage nicht beantwortbar.");
+  }
+
+  /*
+   * The subject is what Operator sees in the list before it opens anything, so get to what it's
+   * about and who — not the word request alone.
+   */
+  const betreff = `Anfrage: ${opts.projektart.trim()} – ${name}`;
+
+  const zeilen = [
+    `Name:        ${name}`,
+    `E-Mail:      ${email}`,
+    opts.firma?.trim() ? `Firma:       ${opts.firma.trim()}` : null,
+    `Projektart:  ${opts.projektart.trim()}`,
+    `Eingegangen: ${new Date().toLocaleString("de-DE")}`,
+    opts.quelle?.trim() ? `Quelle:      ${opts.quelle.trim()}` : null,
+    "",
+    opts.nachricht.trim() || "(keine Nachricht hinterlassen)",
+    "",
+    /*
+     * The answer in this tab goes to Lukas, not to the customer, and without this sentence, that
+     * would be an obvious and expensive confusion.
+     */
+    `Antworten an: ${email}`,
+  ].filter(Boolean);
+
+  const [row] = await db
+    .insert(meldungen)
+    .values({ betreff, text: zeilen.join("\n"), dringend: true })
+    .returning();
+
+  logger.info({ id: row.id, email }, "Request received from the website");
+  return row;
+}
+
+/*
+ * What's waiting for Operator right now — for the start page. Know the REPORTS SELF, not just their
+ * number. A number says "something's up" and moves work to a second click; that's how counters are
+ * created that are up to 3 for weeks. If you read the subject, you decide in the same second whether
+ * it's now. recent confirmed messages, long ago unchecked ones. Within these groups: urgent first,
+ * then the oldest.
+ */
+export async function offeneMeldungen(limit = 5): Promise<Meldung[]> {
+  const rows = await db
+    .select()
+    .from(meldungen)
+    .where(eq(meldungen.status, "offen"))
+    .orderBy(desc(meldungen.dringend), asc(meldungen.createdAt));
+  return rows.sort((a, b) => Number(meldungIstVeraltet(a)) - Number(meldungIstVeraltet(b)) ||
+    Number(b.dringend) - Number(a.dringend) || a.createdAt.getTime() - b.createdAt.getTime()).slice(0, limit);
+}
+
+export async function bestaetigeMeldung(id: number): Promise<Meldung> {
+  const [row] = await db.update(meldungen).set({ geprueftAt: new Date() })
+    .where(and(eq(meldungen.id, id), eq(meldungen.status, "offen"))).returning();
+  if (!row) throw new Error("Offene Meldung nicht gefunden.");
+  return row;
+}
+
+export async function listeMeldungen(): Promise<Meldung[]> {
+  return db.select().from(meldungen).orderBy(desc(meldungen.createdAt)).limit(200);
+}
+
+export async function offeneAnzahl(): Promise<number> {
+  const rows = await db.select().from(meldungen).where(eq(meldungen.status, "offen"));
+  return rows.length;
+}
+
+/** Operator responds. So the message is done — the response goes to Lukas. */
+export async function beantworteMeldung(id: number, antwort: string): Promise<Meldung> {
+  const [row] = await db
+    .update(meldungen)
+    .set({
+      status: "erledigt",
+      antwort: antwort.trim() || null,
+      // The answer is false: Luke has not yet seen the answer.
+      gelesen: false,
+      erledigtAt: new Date(),
+    })
+    .where(eq(meldungen.id, id))
+    .returning();
+  if (!row) throw new Error(`Meldung ${id} existiert nicht.`);
+  logger.info({ id }, "Message answered");
+  return row;
+}
+
+/*
+ * Answers that Lukas doesn't know yet — and then mark them as seen. Without that, the tab would be a
+ * dead end: Lukas asks, operator answers, and the answer never arrives. That's the difference
+ * between a mailbox and a complaint box.
+ */
+export async function neueAntworten(): Promise<string> {
+  const rows = await db
+    .select()
+    .from(meldungen)
+    .where(and(eq(meldungen.status, "erledigt"), eq(meldungen.gelesen, false)))
+    .orderBy(desc(meldungen.erledigtAt))
+    .limit(10);
+
+  if (rows.length === 0) return "";
+
+  for (const r of rows) {
+    await db.update(meldungen).set({ gelesen: true }).where(eq(meldungen.id, r.id));
+  }
+
+  return (
+    `\n\n{{BETREIBER_GROSS}} HAT AUF DEINE MELDUNGEN GEANTWORTET:\n` +
+    rows
+      .map(
+        (r) =>
+          `- "${r.betreff}"\n  Deine Frage: ${r.text.slice(0, 300)}\n` +
+          `  Seine Antwort: ${r.antwort?.trim() || "(ohne Text abgehakt)"}`,
+      )
+      .join("\n") +
+    `\nDas ist der Grund, warum du gewartet hast — nimm die Sache jetzt wieder auf.`
+  );
+}

@@ -6,7 +6,7 @@ import { useEffect, useState, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Plug, RefreshCw, Plus, Trash2, ExternalLink, ChevronDown, ChevronRight, Search, CircleCheck, Wrench, AlertCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Seite, Leer, Laedt, Fehler } from "@/components/seite";
+import { Seite, Leer, Laedt, Fehler } from "@/components/page";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 

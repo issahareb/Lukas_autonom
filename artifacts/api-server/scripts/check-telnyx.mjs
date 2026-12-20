@@ -136,7 +136,7 @@ export const twilioZugang = () => null, twilioStand = async () => ({}), twilioEi
 export const sendeSms = async () => ({}), letzteSms = async () => [], zugangVorhanden = () => false, nimmSmsEntgegen = async () => ({}), meldeDichBeimBetreiber = async () => {}, recordDebugEvent = () => {};
 `);
   const routes = join(dir, 'routes.mjs');
-  await build({ entryPoints: ['src/routes/telefon.ts'], outfile: routes, bundle: true, platform: 'node', format: 'esm', packages: 'external', plugins: [{ name: 'test-adapters', setup(b) {
+  await build({ entryPoints: ['src/routes/phone.ts'], outfile: routes, bundle: true, platform: 'node', format: 'esm', packages: 'external', plugins: [{ name: 'test-adapters', setup(b) {
     b.onResolve({ filter: /^(@workspace\/|drizzle-orm$|\.\.\/lib\/)/ }, args => args.path === '../lib/telnyx' ? undefined : { path: stub });
   } }] });
   const require = createRequire(import.meta.url);

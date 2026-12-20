@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, RefreshCw, ShieldCheck } from "lucide-react";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/seite";
+import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/page";
 import { useSprache } from "@/lib/i18n";
 
 interface DebugLogEntry {

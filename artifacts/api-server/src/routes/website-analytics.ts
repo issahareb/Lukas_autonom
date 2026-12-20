@@ -3,9 +3,9 @@
 import { Router } from 'express';
 import { EventEmitter } from 'node:events';
 import { pool } from '@workspace/db';
-import { gleicherToken } from '../middlewares/schutz';
+import { gleicherToken } from '../middlewares/safeguards';
 import { websiteBatch } from '../lib/website-event-schema';
-import { WEBSITE_ANALYTICS_PREFIX, WEBSITE_SUMMARY_SELECT } from '../lib/website-kennzahlen';
+import { WEBSITE_ANALYTICS_PREFIX, WEBSITE_SUMMARY_SELECT } from '../lib/website-metrics';
 import { schreibTokenFuer, websiteListe, eigeneWebsites, leseExterneAnalytics } from '../lib/websites';
 
 const router=Router(), changes=new EventEmitter();changes.setMaxListeners(100);

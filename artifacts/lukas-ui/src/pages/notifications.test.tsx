@@ -1,0 +1,170 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+/*
+ * It's the only back channel from Anna to Lukas when he's working alone: Lukas asks, stops, and the
+ * answer here is why he keeps going. If she gets the wrong ID or does not get out at all, he
+ * continues to wait – without anyone noticing what. Two things that break easily and are both
+ * expensive: an empty reply, which is sent anyway (the message is then considered to be completed
+ * without anything being answered), and a draft, which stops after sending (it goes out a second
+ * time at the next click).
+ */
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import Meldungen from "./notifications";
+
+type Ruf = { url: string; init?: RequestInit };
+
+function mitMeldungen(rows: unknown[]): Ruf[] {
+  const rufe: Ruf[] = [];
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    rufe.push({ url: String(url), init });
+    const body = init?.method === "POST" ? {} : rows;
+    return Promise.resolve(
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+  });
+  return rufe;
+}
+
+const offen = {
+  id: 7,
+  betreff: "Zugang zum Kundenpostfach fehlt",
+  text: "Ich komme an die Mails nicht ran und kann das Angebot nicht nachfassen.",
+  dringend: false,
+  status: "offen" as const,
+  antwort: null,
+  createdAt: new Date().toISOString(),
+  erledigtAt: null,
+};
+
+describe("Meldungen", () => {
+  it("keeps old messages open and requires an explicit confirmation of timeliness", async () => {
+    const rufe = mitMeldungen([{ ...offen, veraltet: true }]);
+    render(<Meldungen />);
+    await screen.findByText(/ältere Meldung/);
+    expect(screen.queryByText(offen.betreff)).not.toBeInTheDocument();
+    expect(screen.getByText("1 offen")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ältere Meldungen prüfen" }));
+    expect(screen.getByText(offen.betreff)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Weiterhin aktuell" }));
+    expect(rufe.find(r => r.init?.method === "POST")?.url).toBe("/api/lukas/meldungen/7/bestaetigen");
+  });
+
+  it("retains the response draft in the event of a server error", async () => {
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => init?.method === "POST" ? new Response("", {status:503}) : Response.json([offen]));
+    render(<Meldungen />);
+    await screen.findByText(offen.betreff);
+    await userEvent.type(screen.getByRole("textbox"), "Mein Entwurf");
+    await userEvent.click(screen.getByRole("button", {name:/Antworten/}));
+    await screen.findByRole("alert");
+    expect(screen.getByRole("textbox")).toHaveValue("Mein Entwurf");
+  });
+
+  it("Shows the subject and text of the open message", async () => {
+    mitMeldungen([offen]);
+    render(<Meldungen />);
+
+    expect(await screen.findByText("Zugang zum Kundenpostfach fehlt")).toBeInTheDocument();
+    expect(screen.getByText(/nicht nachfassen/)).toBeInTheDocument();
+    expect(screen.getByText("1 offen")).toBeInTheDocument();
+  });
+
+  it("sends the answer as JSON to the correct message", async () => {
+    const rufe = mitMeldungen([offen]);
+    render(<Meldungen />);
+    await screen.findByText("Zugang zum Kundenpostfach fehlt");
+
+    await userEvent.type(screen.getByRole("textbox"), "Zugang liegt im Passwortmanager.");
+    await userEvent.click(screen.getByRole("button", { name: /Antworten/ }));
+
+    await waitFor(() => {
+      const post = rufe.find((r) => r.init?.method === "POST");
+      expect(post?.url).toBe("/api/lukas/meldungen/7/antwort");
+      expect(JSON.parse(String(post?.init?.body))).toEqual({
+        antwort: "Zugang liegt im Passwortmanager.",
+      });
+    });
+  });
+
+  /*
+   * Without text, NOTHING happens. Otherwise, a miss-click will choke off the message: it is
+   * considered finished, Lukas gets an empty answer and continues with it — the question is gone, it
+   * is not answered.
+   */
+  it("Do not send an empty reply", async () => {
+    const rufe = mitMeldungen([offen]);
+    render(<Meldungen />);
+    await screen.findByText("Zugang zum Kundenpostfach fehlt");
+
+    const taste = screen.getByRole("button", { name: /Antworten/ });
+    expect(taste).toBeDisabled();
+
+    await userEvent.type(screen.getByRole("textbox"), "   ");
+    expect(taste).toBeDisabled();
+    expect(rufe.some((r) => r.init?.method === "POST")).toBe(false);
+  });
+
+  it("Then empty the draft so that it does not go out a second time.", async () => {
+    mitMeldungen([offen]);
+    render(<Meldungen />);
+    await screen.findByText("Zugang zum Kundenpostfach fehlt");
+
+    const feld = screen.getByRole("textbox");
+    await userEvent.type(feld, "Erledigt.");
+    await userEvent.click(screen.getByRole("button", { name: /Antworten/ }));
+
+    await waitFor(() => expect(feld).toHaveValue(""));
+  });
+
+  it("Take the token with you", async () => {
+    localStorage.setItem("lukas_token", "geheim-123");
+    const rufe = mitMeldungen([offen]);
+    render(<Meldungen />);
+    await screen.findByText("Zugang zum Kundenpostfach fehlt");
+
+    await userEvent.type(screen.getByRole("textbox"), "Ja.");
+    await userEvent.click(screen.getByRole("button", { name: /Antworten/ }));
+
+    await waitFor(() => {
+      const post = rufe.find((r) => r.init?.method === "POST");
+      const kopf = post?.init?.headers as Record<string, string>;
+      expect(kopf.Authorization).toBe("Bearer geheim-123");
+      expect(kopf["Content-Type"]).toBe("application/json");
+    });
+  });
+
+  /*
+   * Urgent is not just a color — otherwise no one else sees it who perceives colors differently, and
+   * no one on an expression.
+   */
+  it("Makes urgent things visible without color", async () => {
+    mitMeldungen([{ ...offen, dringend: true }]);
+    render(<Meldungen />);
+    expect(await screen.findByLabelText("dringend")).toBeInTheDocument();
+  });
+
+  it("shows Anna's response to a completed message", async () => {
+    mitMeldungen([
+      {
+        ...offen,
+        status: "erledigt",
+        antwort: "Steht im Passwortmanager unter 'Kunde X'.",
+        erledigtAt: new Date().toISOString(),
+      },
+    ]);
+    render(<Meldungen />);
+
+    expect(await screen.findByText(/Steht im Passwortmanager/)).toBeInTheDocument();
+    expect(screen.getByText("nichts offen")).toBeInTheDocument();
+  });
+
+  it("says it if Lukas has never spoken before", async () => {
+    mitMeldungen([]);
+    render(<Meldungen />);
+    expect(await screen.findByText(/hat sich noch nicht gemeldet/)).toBeInTheDocument();
+  });
+});

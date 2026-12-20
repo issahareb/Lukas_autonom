@@ -14,7 +14,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { GraduationCap, Sparkles, Download, AlertTriangle, ChevronDown, FlaskConical, Check, Archive, Undo2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/seite";
+import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/page";
 
 type Status = "entwurf" | "probe" | "aktiv" | "archiviert";
 type Skill = {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { currentLocale, t as translate, useSprache } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
-import { stimmung, energie } from "@/lib/worte";
+import { stimmung, energie } from "@/lib/words";
 import { useLocation } from "wouter";
 import { useGetLukasDashboard } from "@workspace/api-client-react";
 import { formatDistanceToNow } from "date-fns";
@@ -23,16 +23,16 @@ import {
   X,
 } from "lucide-react";
 import { motion, type Variants } from "framer-motion";
-import { Zahl, kurz } from "@/components/zahl";
-import { Verlaufslinie } from "@/components/verlaufslinie";
+import { Zahl, kurz } from "@/components/number";
+import { Verlaufslinie } from "@/components/history-line";
 import { useTelefonStand, useVerbrauchStand, useWebsiteStand } from "@/hooks/use-cockpit";
-import { useEinrichtung } from "@/components/einrichtungs-gate";
-import { offenGesamt, useWartet } from "@/hooks/use-wartet";
-import { morphQuelle } from "@/lib/uebergang";
+import { useEinrichtung } from "@/components/setup-gate";
+import { offenGesamt, useWartet } from "@/hooks/use-pending";
+import { morphQuelle } from "@/lib/transition";
 import { LukasAvatar, type LukasMood } from "@/components/lukas-avatar";
-import { WartetAufDich } from "@/components/wartet-auf-dich";
-import { Notstopp } from "@/components/notstopp";
-import { useSprachsitzung } from "@/hooks/use-sprachsitzung";
+import { WartetAufDich } from "@/components/pending-actions";
+import { Notstopp } from "@/components/emergency-stop";
+import { useSprachsitzung } from "@/hooks/use-voice-session";
 import "./dashboard.css";
 import { queueChat, readHomeDraft, saveHomeDraft } from '@/lib/chat-draft';
 

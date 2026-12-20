@@ -5,9 +5,9 @@ import { memoriesTable } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
 import { lukasSoul } from "./lukas-soul";
 import { getLukasStatus } from "./lukas-status";
-import { mitBetreiber, profilJetzt } from "./betreiber";
-import { oeffentlichesWissen } from "./profil-stand";
-import { urheberHinweis } from "../../../../lib/lukas-core/src/urheber";
+import { mitBetreiber, profilJetzt } from "./operator";
+import { oeffentlichesWissen } from "./profile-status";
+import { urheberHinweis } from "../../../../lib/lukas-core/src/author";
 
 /*
  * The public Luke. It's deliberately peculiar because it needs several canals: the widget on the

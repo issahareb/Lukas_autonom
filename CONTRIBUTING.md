@@ -31,8 +31,8 @@ For testing a task or permission flow in isolation, use the
 | Change | Entry point | Focused check |
 |---|---|---|
 | Dashboard, navigation and accessibility | [React source](artifacts/lukas-ui/src) | `npm run test -w @workspace/lukas-ui` |
-| Consent and tool permissions | [Policy](artifacts/api-server/src/lib/policy.ts) | Run `node scripts/check-policy-wahrheit.mjs` and `node scripts/check-consent.mjs` from `artifacts/api-server` |
-| Follow-up questions | [Dialog](artifacts/lukas-ui/src/components/rueckfrage.tsx) and [conversation scope](artifacts/api-server/src/lib/frage-betreiber.ts) | Run `node scripts/check-frage-betreiber.mjs` from `artifacts/api-server` |
+| Consent and tool permissions | [Policy](artifacts/api-server/src/lib/policy.ts) | Run `node scripts/check-policy-consistency.mjs` and `node scripts/check-consent.mjs` from `artifacts/api-server` |
+| Follow-up questions | [Dialog](artifacts/lukas-ui/src/components/clarification.tsx) and [conversation scope](artifacts/api-server/src/lib/ask-operator.ts) | Run `node scripts/check-ask-operator.mjs` from `artifacts/api-server` |
 | Shared model, context and memory logic | [Shared core](lib/lukas-core/src) | `npm run test:offline-core -w @workspace/api-server` uses loopback sockets |
 | API contract | [OpenAPI](lib/api-spec/openapi.yaml) | `npm run codegen` and review the generated changes |
 | Enterprise accounts and data separation | [Service](services/enterprise/server.mjs) | [Disposable PostgreSQL procedure](docs/engineering/INDEPENDENT-REVIEW.md) |

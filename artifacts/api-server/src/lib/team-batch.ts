@@ -3,7 +3,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
-import { withDelegationHolds } from "@workspace/lukas-core/verbrauch/delegation-budget";
+import { withDelegationHolds } from "@workspace/lukas-core/usage/delegation-budget";
 import { runToolBatch } from "./tool-batch";
 
 type Call = { name: string; arguments: string };

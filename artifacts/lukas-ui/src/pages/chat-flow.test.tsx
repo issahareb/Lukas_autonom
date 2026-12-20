@@ -16,7 +16,7 @@ vi.mock('@workspace/api-client-react', () => ({
 }));
 vi.mock('@tanstack/react-query', () => ({useQueryClient:()=>({invalidateQueries:state.invalidate})}));
 vi.mock('@/hooks/use-mobile',()=>({useIsMobile:()=>true}));
-vi.mock('@/hooks/use-sprachsitzung',()=>({useSprachsitzung:()=>({aktiv:false,status:'aus',zeilen:[],starten:vi.fn(),beenden:vi.fn()})}));
+vi.mock('@/hooks/use-voice-session',()=>({useSprachsitzung:()=>({aktiv:false,status:'aus',zeilen:[],starten:vi.fn(),beenden:vi.fn()})}));
 vi.mock('@/components/lukas-avatar',()=>({LukasAvatar:()=>null}));
 import Chat from './chat';
 let sent: {url:string;content:string}[];

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { plannedMode, plannedBrief, type GoalBrief } from "./goal-planner";
-import { withinPlan } from "@workspace/lukas-core/verbrauch/goal-budget";
+import { withinPlan } from "@workspace/lukas-core/usage/goal-budget";
 import { addReviewStep, routineFor, submitReview, startReviews, processReview } from "./autonomy-review";
 import { backgroundPaused, supervised, goalEventsOnly, pauseKonfiguriert, goalEventsKonfiguriert } from "./background-pause";
 import { db } from "@workspace/db";
@@ -10,14 +10,14 @@ import { eq, desc, and, gt, inArray } from "drizzle-orm";
 import { runLukasTurn } from "./lukas-brain";
 import { openEpisode, closeEpisode } from "./memory-writer";
 import { logger } from "./logger";
-import { neueAntworten } from "./melden";
-import { anlass, laufNotiert } from "./autonomie-anlass";
-import { mitSperre } from "./lauf-sperre";
-import { budgetTor } from "./tagesbudget";
-import { kennzahlenHinweis, meldeAuffaelligkeiten } from "./kennzahlen";
+import { neueAntworten } from "./notify";
+import { anlass, laufNotiert } from "./autonomy-trigger";
+import { mitSperre } from "./run-lock";
+import { budgetTor } from "./daily-budget";
+import { kennzahlenHinweis, meldeAuffaelligkeiten } from "./metrics";
 import { closeInterruptedRuns, recoveryNotice, recordCheckpoint, delayUntilRecoveryCheck } from "./run-recovery";
-import { zielBilanzen, bilanzZeile } from "./ziel-bilanz";
-import { herzschlag, beiTaktAenderung, meldeHerzschlagQuelle } from "./betrieb";
+import { zielBilanzen, bilanzZeile } from "./goal-summary";
+import { herzschlag, beiTaktAenderung, meldeHerzschlagQuelle } from "./runtime-settings";
 
 /*
  * Lukas is working on Operators Goals. So far, there was exactly ONE autonomous process: every 45

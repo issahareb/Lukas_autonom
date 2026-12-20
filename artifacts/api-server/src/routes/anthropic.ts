@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { runTeamBatch as runToolBatch } from "../lib/team-batch";
-import { abschlussNachrichten, gestoppteAntwort, ohneScheinaufrufe } from "../lib/abschluss-verlauf";
+import { abschlussNachrichten, gestoppteAntwort, ohneScheinaufrufe } from "../lib/final-history";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "../lib/tool-batch";
 import { unsupportedClaims, checkFinalAnswer, correctionHint, selectFinalAnswer, type ToolOutcome } from "../lib/action-receipts";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
-import { istMisserfolg } from "../lib/werkzeug-ergebnis";
-import { eskalierteRoute } from "../../../../lib/lukas-core/src/modell/eskalation";
-import { aktuellerAuftragId, markiereAuftrag, mitVerbrauchsAuftrag, auftragsStatus } from "../lib/verbrauch-auftrag";
-import { zugangsFehler, werkzeugeNachFehler, gesperrteWerkzeugNamen, discoveredToolNames, mergeDiscoveredTools } from "../lib/werkzeug-auswahl";
+import { istMisserfolg } from "../lib/tool-result";
+import { eskalierteRoute } from "../../../../lib/lukas-core/src/model/escalation";
+import { aktuellerAuftragId, markiereAuftrag, mitVerbrauchsAuftrag, auftragsStatus } from "../lib/usage-job";
+import { zugangsFehler, werkzeugeNachFehler, gesperrteWerkzeugNamen, discoveredToolNames, mergeDiscoveredTools } from "../lib/tool-selection";
 import { Router } from "express";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
@@ -16,10 +16,10 @@ import { conversations, messages, attachments as attachmentsTable } from "@works
 import { eq, desc, asc, and, isNull } from "drizzle-orm";
 import { allLukasTools, executeLukasTool } from "../lib/lukas-tools";
 import { ownerCallGrantFromMessage } from "../lib/owner-call-grant";
-import { nimmBilder, entwerteAlteBilder } from "../lib/bildablage";
-import { BILD_HINWEIS, werkzeugbildNachricht } from "../../../../lib/lukas-core/src/modell/medien";
-import { merkeErfahrung, merkeBewertung } from "../lib/lernen";
-import { abnahmeAusChatBewertung } from "../lib/verbrauch-fallstudie";
+import { nimmBilder, entwerteAlteBilder } from "../lib/image-storage";
+import { BILD_HINWEIS, werkzeugbildNachricht } from "../../../../lib/lukas-core/src/model/media";
+import { merkeErfahrung, merkeBewertung } from "../lib/learning";
+import { abnahmeAusChatBewertung } from "../lib/usage-case-study";
 import { fuehleWerkzeug } from "../lib/emotion-engine";
 import { maybeReflect } from "../lib/reflection";
 import { buildSystemPrompt } from "../lib/system-prompt";
@@ -28,23 +28,23 @@ import { recordDebugEvent } from "../lib/debug-log";
 import { attachmentKind } from "./attachments";
 import { extractVideoFrames } from "../lib/video-frames";
 import { markCurrentInput } from "../lib/memory-evidence";
-import { betreiberName } from "../lib/betreiber";
+import { betreiberName } from "../lib/operator";
 import { rememberAssistantMessage, rememberUserMessage } from "../lib/conversation-memory";
 import { routeLukasModel, previousRoutingTask, activeRoutingTask } from "../lib/ai/model-router";
 import { callLukasModel } from "../lib/ai/model-client";
-import type { StromDelta } from "../../../../lib/lukas-core/src/modell/strom";
-import { selbstbild } from "../lib/selbstbild";
-import { MAX_WEITER_HINWEISE, WEITER_HINWEIS, wirktUnfertig } from "../lib/weiterarbeiten";
+import type { StromDelta } from "../../../../lib/lukas-core/src/model/stream";
+import { selbstbild } from "../lib/self-image";
+import { MAX_WEITER_HINWEISE, WEITER_HINWEIS, wirktUnfertig } from "../lib/resume-work";
 import { renderLukasVoice } from "../lib/ai/voice-renderer";
 import type { ToolStep } from "@workspace/db";
 import type { Response } from "express";
 import { ensureResultReader } from "../lib/result-reader";
-import { Arbeitsschleife } from "../lib/arbeitsschleife";
+import { Arbeitsschleife } from "../lib/agent-loop";
 import { withChatCancellation, stoppWuensche, laufendeZuege, stopConversationWork } from "../lib/chat-work-state";
-import { sendeEreignis } from "../lib/instanz-bus";
+import { sendeEreignis } from "../lib/instance-bus";
 import { toolStep } from "../lib/tool-step";
 
-import { mitRueckfrageKontext, rueckfrageRoutingText } from "../lib/frage-betreiber";
+import { mitRueckfrageKontext, rueckfrageRoutingText } from "../lib/ask-operator";
 
 const router = Router();
 
@@ -163,7 +163,7 @@ router.delete("/anthropic/conversations/:id", async (req, res) => {
 
 /*
  * Operator's thumb on a response. Only on Lukas' own responses in this conversation; the note at
- * "down" lands as a correction in the prompt (lib/lernen.ts, operatorcorrection text).
+ * "down" lands as a correction in the prompt (lib/learning.ts, operatorcorrection text).
  */
 router.post("/anthropic/conversations/:id/messages/:messageId/feedback", async (req, res) => {
   try {
@@ -378,7 +378,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     let letzteRunde = "";
     let belegGeprueft = false;
     let weiterHinweise = 0;
-    // Difficulty of this train for the optional premium escalation (eskalation.ts).
+    // Difficulty of this train for the optional premium escalation (escalation.ts).
     let fehlrunden = 0;
     let eskaliertAuf: string | null = null;
     const usedTools: string[] = [];
@@ -570,7 +570,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
           await finishWorkStep(toolCall, toolResult);
           ausgaenge.push({ name: toolCall.name, ergebnis: String(toolResult) });
           message = { role: "tool", tool_call_id: toolCall.id, content: checked.hinweis ? `${toolResult}\n\n${checked.hinweis}` : toolResult };
-          // Remember output — see lib/lernen.ts. No model call, no interpretation, just what
+          // Remember output — see lib/learning.ts. No model call, no interpretation, just what
           // happened.
           void merkeErfahrung({
             werkzeug: toolCall.name,
@@ -621,7 +621,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
             zeigeSchritt(toolCall.name, input, grund, false, Date.now() - begonnen, sende),
           );
           if (toolCall.name !== "feel") {
-            // The situation decides what becomes of it — see lib/bewertung.ts.
+            // The situation decides what becomes of it — see lib/assessment.ts.
             void fuehleWerkzeug({
               werkzeug: toolCall.name,
               eingabe: input,

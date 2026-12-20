@@ -39,7 +39,7 @@ memory-vault/
 .bench-*/
 .vertrieb-eval-*/
 artifacts/api-server/bench/swe/dist/
-artifacts/api-server/bench/swe/eigene/ca.crt
+artifacts/api-server/bench/swe/smoke/ca.crt
 
 # Private case-study answers and provider exports
 case-study-results/

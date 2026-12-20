@@ -30,13 +30,13 @@ Werkzeuge laufen per `docker exec` im Container.
 | `claw/lukas.py` | Adapter für Claw-SWE-Bench (`--claw lukas`) |
 | `claw/install.sh` | Registriert den Adapter in einem Claw-SWE-Bench-Checkout |
 | `claw/upstream/` | Paket für einen PR an Claw-SWE-Bench: `setup.sh` baut Lukas dort aus dem Quellcode, `pr.sh` trägt Adapter, Registrierung und README-Zeilen ein, `PR.md` ist der Beschreibungstext |
-| `claw/bilder.sh` | Lädt SWE-bench-Images (Standard: `mirror.gcr.io`) und taggt sie passend |
-| `claw/lauf.sh` | Inferenz + offizielle Auswertung, auf Wunsch in Stapeln (`STAPEL=10`) |
-| `claw/netz-ca.sh` | Gibt den Auswertungs-Images das Zertifikat eines TLS-Proxys (sonst scheitern Tests, die das Internet brauchen) |
-| `claw/auswertung.py` | Fasst einen Lauf aus den offiziellen Berichten zusammen und weist Lücken aus |
+| `claw/images.sh` | Lädt SWE-bench-Images (Standard: `mirror.gcr.io`) und taggt sie passend |
+| `claw/run.sh` | Inferenz + offizielle Auswertung, auf Wunsch in Stapeln (`STAPEL=10`) |
+| `claw/network-ca.sh` | Gibt den Auswertungs-Images das Zertifikat eines TLS-Proxys (sonst scheitern Tests, die das Internet brauchen) |
+| `claw/scoring.py` | Fasst einen Lauf aus den offiziellen Berichten zusammen und weist Lücken aus |
 | `claw/pipeline-probe.mjs` | Prüft die Kette mit dem Gold-Patch (muss „resolved“ ergeben) |
 | `claw/mini10.txt` | 10 Instanzen aus dem offiziellen `verified_mini_50` (5 Django, 5 Sphinx) |
-| `eigene/` | 7 eigene Python-Funktionstests mit öffentlich einsehbaren Tests und Musterlösungen |
+| `smoke/` | 7 eigene Python-Funktionstests mit öffentlich einsehbaren Tests und Musterlösungen |
 
 ## Werkzeuge und Schutz
 
@@ -75,7 +75,7 @@ Einrichtung keinen Modellschlüssel. Ein echter Modelllauf kann Kosten auslösen
 Für die internen sieben Funktionstests im Verzeichnis `artifacts/api-server`:
 
 ```bash
-docker build -t lukas-aufgabe:py bench/swe/eigene
+docker build -t lukas-aufgabe:py bench/swe/smoke
 ```
 
 ## Modell
@@ -93,14 +93,14 @@ export LUKAS_LOCAL_BASE_URL=https://openrouter.ai/api/v1 LUKAS_LOCAL_API_KEY=...
 Hinter einem HTTPS-Proxy, der den Schlüssel selbst einsetzt (Cloud-Umgebung):
 `NODE_USE_ENV_PROXY=1` setzen (Nodes `fetch` liest `HTTPS_PROXY` sonst nicht)
 und als Schlüssel einen Platzhalter wie `proxy-injected` eintragen.
-`lauf.sh` setzt `NODE_USE_ENV_PROXY=1` von selbst, wenn `HTTPS_PROXY` gesetzt ist.
+`run.sh` setzt `NODE_USE_ENV_PROXY=1` von selbst, wenn `HTTPS_PROXY` gesetzt ist.
 
 ## Laufen lassen
 
 ```bash
 npm run bench:swe:smoke      # Kette ohne Modell prüfen
 npm run bench:swe:pruefen    # eigene Aufgaben validieren (Original scheitert, Referenz besteht)
-npm run bench:swe:eigene     # Lukas löst die eigenen Aufgaben → bench/swe/eigene/ergebnis.md
+npm run bench:swe:eigene     # Lukas löst die eigenen Aufgaben → bench/swe/smoke/result.md
 ```
 
 ### Vergleich mit anderen Agenten
@@ -115,11 +115,11 @@ Der historische adaptive Lauf ist separat zu behandeln.
 Netz: Lukas' Arbeitscontainer läuft mit `--network none` (das Modell wird vom
 Host gerufen). Das ist strenger als bei der Rangliste, deren Agenten genau
 openrouter.ai erreichen durften. Die Auswertungs-Container haben Internet wie
-beim offiziellen Harness; hinter einem TLS-Proxy ergänzt `netz-ca.sh` dessen
+beim offiziellen Harness; hinter einem TLS-Proxy ergänzt `network-ca.sh` dessen
 Zertifikat (Gegenprobe: die Gold-Patches der netzabhängigen Sphinx-Fälle
 lösen damit 3/3, ohne Zertifikat 0/3).
 
-`lauf.sh` setzt `SWEBENCH_NAMESPACE=swebench`: Ausgewertet wird mit den
+`run.sh` setzt `SWEBENCH_NAMESPACE=swebench`: Ausgewertet wird mit den
 veröffentlichten, vorgebauten SWE-bench-Images statt sie neu zu bauen. Ergebnis:
 `<claw-swe-bench>/artifacts/<run_id>/` (Patches, Protokolle, `result.json` je
 Instanz) und der Bericht des offiziellen Harness im Arbeitsverzeichnis.
@@ -128,7 +128,7 @@ Instanz) und der Bericht des offiziellen Harness im Arbeitsverzeichnis.
 
 - `smoke.mjs`: 6 Runden, Werkzeuge im Container ohne Netz, Testsperre,
   finish-Tor, Patch korrekt, Cache-Tokens gezählt.
-- `pipeline-probe.mjs` auf `django__django-11790` über `lauf.sh`: Patch
+- `pipeline-probe.mjs` auf `django__django-11790` über `run.sh`: Patch
   eingesammelt, offizielle Auswertung **resolved (1/1)**. Das beweist nur die
   Verkabelung, nicht Lukas' Lösungsfähigkeit.
 
@@ -136,8 +136,8 @@ Instanz) und der Bericht des offiziellen Harness im Arbeitsverzeichnis.
 
 | Lauf | Gelöst | Tokens (frisch / Cache / Ausgabe) | Details |
 |---|---|---|---|
-| Interner Python-Funktionstest | **7 / 7** | 32.876 / 78.663 / 7.532 | `eigene/ergebnis.md` |
-| Claw-SWE-Bench `lukas-mini10-1` (Verified, 5 Django + 5 Sphinx) | **7 / 10** | 181.245 / 537.512 / 16.037 | `claw/ergebnisse/lukas-mini10-1.md` |
+| Interner Python-Funktionstest | **7 / 7** | 32.876 / 78.663 / 7.532 | `smoke/result.md` |
+| Claw-SWE-Bench `lukas-mini10-1` (Verified, 5 Django + 5 Sphinx) | **7 / 10** | 181.245 / 537.512 / 16.037 | `claw/results/lukas-mini10-1.md` |
 
 Beide nutzten die Standard-Code-Route. Die sieben Aufgaben prüfen die
 Verkabelung. Tests und Lösungen stehen im Repository und eignen sich nicht
@@ -151,8 +151,8 @@ offiziellen Checkout verwenden. Das Beispiel läuft im Verzeichnis
 `artifacts/api-server/bench/swe`. Die vier Pfade über die Umgebung setzen.
 
 ```sh
-python3 claw/test_auswertung.py
-python3 claw/auswertung.py lukas-v2-lite80 --lite80 \
+python3 claw/test_scoring.py
+python3 claw/scoring.py lukas-v2-lite80 --lite80 \
   --teil lukas-v2-lite80-multi "${MULTI_LIST:?}" \
   --teil lukas-v2-lite80-verified "${VERIFIED_LIST:?}" \
   --bench "${CLAW_BENCH:?}" --work "${SWEBENCH_WORK_DIR:?}"

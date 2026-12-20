@@ -21,7 +21,7 @@ if (!process.env.DATABASE_URL) {
  * database waits for unlimited time. The browser sees a page that loads and loads; an error after
  * ten seconds is more honest. - WITHOUT LOANSLAUF-TIMELIMIT, connections remain open at night until
  * the provider cuts them from his side - and then the error comes on a connection that is no longer
- * attributed to a request (see pool.on("error") in abschied.ts).
+ * attributed to a request (see pool.on("error") in farewell.ts).
  */
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL,

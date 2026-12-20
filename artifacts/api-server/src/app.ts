@@ -7,9 +7,9 @@ import path from "path";
 import fs from "fs";
 import router from "./routes";
 import whatsappRouter from "./routes/whatsapp";
-import { telefonWebhookRouter } from "./routes/telefon";
+import { telefonWebhookRouter } from "./routes/phone";
 import { lukasAuth } from "./middlewares/auth";
-import { korsRegeln, sicherheitsKopfzeilen, apiDrossel } from "./middlewares/schutz";
+import { korsRegeln, sicherheitsKopfzeilen, apiDrossel } from "./middlewares/safeguards";
 import { logger } from "./lib/logger";
 
 const app: Express = express();
@@ -42,7 +42,7 @@ app.use(
  * the world was allowed to access this API in a registered person's browser and read the answer. The
  * token caught it; the token was still open. The public part (/api/public/*, webhooks) remains
  * deliberately open, everything else is limited to your own host plus LUKAS_ALLOWED_ORIGINS —
- * details in middlewares/schutz.ts.
+ * details in middlewares/safeguards.ts.
  */
 app.use(sicherheitsKopfzeilen);
 app.use(cors(korsRegeln));

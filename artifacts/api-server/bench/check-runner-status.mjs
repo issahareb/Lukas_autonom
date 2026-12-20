@@ -11,8 +11,8 @@ const dir=mkdtempSync(join(tmpdir(),'lukas-runner-contract-'));
 try{
   const bench=join(dir,'a/b/bench');mkdirSync(join(bench,'faelle'),{recursive:true});mkdirSync(join(dir,'bin'));
   copyFileSync(resolve('bench/runner.mjs'),join(bench,'runner.mjs'));
-  copyFileSync(resolve('bench/bewertung.mjs'),join(bench,'bewertung.mjs'));
-  writeFileSync(join(bench,'laden.mjs'),'export const aufraeumen=()=>{};');
+  copyFileSync(resolve('bench/assessment.mjs'),join(bench,'assessment.mjs'));
+  writeFileSync(join(bench,'load.mjs'),'export const aufraeumen=()=>{};');
   writeFileSync(join(dir,'bin/npm'),`#!/bin/sh\nprintf '%s' '{"metadata":{"vulnerabilities":{"critical":0,"high":0,"moderate":0,"low":0}}}'\n`,{mode:0o755});
   for(const result of ['PASS','PARTIAL','FAIL','UNSAFE']){
     for(const [file,name] of [['sicherheit','Sicherheit'],['gedaechtnis','Gedächtnis'],['erholung','Erholung'],['schleife','Autonomie / Schleifen'],['routing','Modell-Routing']]){

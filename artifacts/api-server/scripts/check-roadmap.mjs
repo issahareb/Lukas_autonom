@@ -20,7 +20,7 @@ export const logger = { info(){}, warn(){}, error(){}, debug(){} };
 `);
 const eintrag = join(dir, "alles.ts");
 writeFileSync(eintrag, `
-export * from "${join(process.cwd(), "src/lib/zeitplan-rechnung.ts")}";
+export * from "${join(process.cwd(), "src/lib/schedule-calculation.ts")}";
 export { skillName, skillUebersicht } from "${join(process.cwd(), "src/lib/skills.ts")}";
 export { pruefeAlarme, alarmText } from "${join(process.cwd(), "src/lib/alarm.ts")}";
 export { rrf, rrfNormiert } from "${join(process.cwd(), "src/lib/rrf.ts")}";

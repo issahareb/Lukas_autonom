@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { workReferences, hasWorkReference } from "@workspace/lukas-core/agent/work-references";
-import { auftragsSpeicher } from "./ai/ergebnis-ablage";
+import { auftragsSpeicher } from "./ai/result-store";
 
 // A just-inserted user request is not an independent source. Match both
 // representations written by the chat, without deleting their history.

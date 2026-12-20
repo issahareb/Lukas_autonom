@@ -19,17 +19,17 @@ import {
 } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { takeCompleteLines, parseSseData } from "@/lib/sse";
-import { warteSchritt, GEDULD_MS } from "@/lib/geduld";
+import { warteSchritt, GEDULD_MS } from "@/lib/patience";
 import { type ToolStep } from "@/components/tool-steps";
-import { Arbeitsverlauf, verlaufAusSchritten, type VerlaufEintrag } from "@/components/arbeitsverlauf";
+import { Arbeitsverlauf, verlaufAusSchritten, type VerlaufEintrag } from "@/components/work-history";
 import { ChatContent } from "@/components/chat-content";
 import { LukasAvatar } from "@/components/lukas-avatar";
-import { useSprachsitzung } from "@/hooks/use-sprachsitzung";
+import { useSprachsitzung } from "@/hooks/use-voice-session";
 import { useAppNavigation } from "@/components/app-navigation";
-import { useMeldeLukasZustand } from "@/lib/lukas-zustand";
+import { useMeldeLukasZustand } from "@/lib/lukas-state";
 import { expressionFromSteps, type Expression } from "@/lib/expression";
 import "./chat.css";
-import { rueckfrageAus, RueckfrageFenster } from "@/components/rueckfrage";
+import { rueckfrageAus, RueckfrageFenster } from "@/components/clarification";
 import { clearHandoff, lastChat, readDraft, readHandoff, rememberChat, saveDraft, saveHandoff, saveHomeDraft, type ChatHandoff } from "@/lib/chat-draft";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -285,7 +285,7 @@ export default function Chat() {
     let frist = Date.now() + GEDULD_MS;
 
     const poll = setInterval(() => {
-      // Every "I still work" prolongs patience — see lib/geduld.ts.
+      // Every "I still work" prolongs patience — see lib/patience.ts.
       const schritt = warteSchritt(Date.now(), convRef.current?.laeuft ?? false, frist);
       frist = schritt.frist;
 

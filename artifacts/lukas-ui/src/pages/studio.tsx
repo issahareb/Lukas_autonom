@@ -34,7 +34,7 @@ import {
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
 import { PageHeader } from "@/components/page-header";
-import { Fehler } from "@/components/seite";
+import { Fehler } from "@/components/page";
 
 type MediaType = "image" | "video";
 type Step = "vision" | "prompt" | "generating" | "done";

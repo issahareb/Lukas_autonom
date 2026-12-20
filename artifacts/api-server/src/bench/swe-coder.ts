@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { mitFortsetzung } from "@workspace/lukas-core/modell/fortsetzung";
+import { mitFortsetzung } from "@workspace/lukas-core/model/continuation";
 /*
  * LUKAS ALS CODING-AGENT FUER SWE-BENCHMARKS (Claw-SWE-Bench, eigene Aufgaben).
  *
@@ -29,11 +29,11 @@ import { join } from "node:path";
 import type OpenAI from "openai";
 import { callLukasModel, verbrauchsUebersicht } from "../lib/ai/model-client";
 import { directRoute } from "../lib/ai/model-router";
-import { verdichteWerkzeugErgebnisse } from "../lib/ai/verdichten";
-import { liesAusschnitt, mitErgebnisAblage } from "../lib/ai/ergebnis-ablage";
-import { Arbeitsschleife } from "../lib/arbeitsschleife";
-import { denktiefeFuerRunde, festeDenktiefeAusUmgebung } from "./denktiefe";
-import { KontextRegler, kontextSignaleDerRunde } from "@workspace/lukas-core/modell/kontext-stufe";
+import { verdichteWerkzeugErgebnisse } from "../lib/ai/compact";
+import { liesAusschnitt, mitErgebnisAblage } from "../lib/ai/result-store";
+import { Arbeitsschleife } from "../lib/agent-loop";
+import { denktiefeFuerRunde, festeDenktiefeAusUmgebung } from "./reasoning-effort";
+import { KontextRegler, kontextSignaleDerRunde } from "@workspace/lukas-core/model/context-tier";
 
 type Nachricht = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 type Werkzeug = OpenAI.Chat.Completions.ChatCompletionTool;

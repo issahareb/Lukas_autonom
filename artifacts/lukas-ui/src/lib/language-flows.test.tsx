@@ -6,15 +6,15 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { AuthGate } from "@/components/auth-gate";
 import { LanguageSelect } from "@/components/language-select";
-import { ErinnerungsImport } from "@/components/erinnerungs-import";
-import { TelefonAnleitung } from "@/components/telefon-anleitung";
+import { ErinnerungsImport } from "@/components/memory-import";
+import { TelefonAnleitung } from "@/components/phone-guide";
 import { beschrifte } from "@/components/tool-steps";
-import { BEREICHE, ARTEN } from "@/components/gehirn/modell";
-import { KI_ANBIETER, importPrompt } from "./ki-anbieter";
+import { BEREICHE, ARTEN } from "@/components/brain/model";
+import { KI_ANBIETER, importPrompt } from "./ai-providers";
 import { bereiche, navigation, navigationGroups } from "./navigation";
 import { SprachProvider, uebersetze } from "./i18n";
 import { EN } from "./i18n-en";
-import { stimmung, zielstand } from "./worte";
+import { stimmung, zielstand } from "./words";
 
 afterEach(() => vi.unstubAllGlobals());
 

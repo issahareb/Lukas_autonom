@@ -7,7 +7,7 @@ import Memory from './memory';
 import Goals from './goals';
 import Diary from './diary';
 import Studio from './studio';
-import Zugaenge from './zugaenge';
+import Zugaenge from './credentials';
 
 const state=vi.hoisted(()=>({readError:true,create:vi.fn(),send:vi.fn()}));
 vi.mock('@workspace/api-client-react',()=>({

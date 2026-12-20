@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { istMisserfolg as failed } from "./werkzeug-ergebnis";
+import { istMisserfolg as failed } from "./tool-result";
 
 // Keep the tool-result wire format stable for callers. Only accept receipts from
 // this turn. A server accepting a message cannot attest to final delivery.

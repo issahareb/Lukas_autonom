@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { aktionsFingerabdruck } from "./aktionsbuch.ts";
+import { aktionsFingerabdruck } from "./action-ledger.ts";
 import { toolArguments } from "./strict-json.ts";
 
 /** For per-turn duplicate detection only. Never use as authorization.

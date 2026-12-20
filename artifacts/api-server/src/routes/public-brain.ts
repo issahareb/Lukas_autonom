@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Router } from 'express';
-import { baueGehirn } from '../lib/gehirn';
+import { baueGehirn } from '../lib/brain';
 import { publicBrain, type PublicBrain } from '../lib/public-brain';
 
 const router = Router();

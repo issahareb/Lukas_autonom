@@ -34,11 +34,11 @@ try {
     'export const logger={info(){},debug(){},warn(){},error(){}};',
     'export const betreiberName=()=>"Test user";'
   ].join("\n"));
-  const imports=["ai/ergebnis-ablage","memory-retrieval","memory-writer","memory-evidence","conversation-memory","projekt-kontext","memory-relevance"];
+  const imports=["ai/result-store","memory-retrieval","memory-writer","memory-evidence","conversation-memory","project-context","memory-relevance"];
   await build({
     stdin:{contents:imports.map(name=>'export * from "./src/lib/'+name+'";').join("\n"), loader:"ts",resolveDir:process.cwd()},
     bundle:true,outfile:bundle,platform:"node",format:"esm",external:["drizzle-orm","drizzle-zod","zod"],
-    plugins:[{name:"in-memory",setup(b){b.onResolve({filter:/^@workspace\/db$|(^|\/)(?:logger|betreiber)$/},()=>({path:stub}));}}],
+    plugins:[{name:"in-memory",setup(b){b.onResolve({filter:/^@workspace\/db$|(^|\/)(?:logger|operator)$/},()=>({path:stub}));}}],
   });
   const api=await import(pathToFileURL(bundle));
   const {searchMemory, memoryContextFor}=api;

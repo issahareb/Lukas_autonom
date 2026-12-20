@@ -9,15 +9,15 @@ import { memoriesTable } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
 import { openai } from "@workspace/integrations-openai-ai";
 import { buildPublicSystemPrompt } from "../lib/public-prompt";
-import { anfrageVonWebsite } from "../lib/melden";
+import { anfrageVonWebsite } from "../lib/notify";
 import { logger } from "../lib/logger";
-import { gleicherToken } from "../middlewares/schutz";
+import { gleicherToken } from "../middlewares/safeguards";
 import { recordDebugEvent } from "../lib/debug-log";
 import { createLiveWebRtcSession, closeLiveSession } from "../lib/ai/live-session";
 import { erstelleRateLimiter } from "../lib/client-ip";
-import { websiteChatPrompt, angebotAbschnitt, KONTAKTKARTE_TOOL, bereinigeKontaktkarte } from "../lib/vertrieb";
-import { faktenFilter } from "../lib/faktenpruefung";
-import { merkeFund, zaehleAntwort } from "../lib/tagesbericht";
+import { websiteChatPrompt, angebotAbschnitt, KONTAKTKARTE_TOOL, bereinigeKontaktkarte } from "../lib/sales";
+import { faktenFilter } from "../lib/fact-check";
+import { merkeFund, zaehleAntwort } from "../lib/daily-report";
 
 const router = Router();
 
@@ -52,7 +52,7 @@ const ALLOWED_WIDGET_HOSTS = [
 ];
 
 // LUKAS_VERTRIEBS_CHAT_ORIGINS: comma-separated origins (https://...) of the company website with
-// the sales text chat. Voice endpoints keep their own host list. Prompt: lib/vertrieb.ts (together
+// the sales text chat. Voice endpoints keep their own host list. Prompt: lib/sales.ts (together
 // with the phone).
 const VERTRIEBS_CHAT_ORIGINS = new Set(
   (process.env.LUKAS_VERTRIEBS_CHAT_ORIGINS ?? "").split(",").map((o) => o.trim().replace(/\/$/, "")).filter((o) => /^https:\/\/[a-z0-9.-]+$/i.test(o)),

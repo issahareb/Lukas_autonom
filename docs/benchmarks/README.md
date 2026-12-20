@@ -45,11 +45,11 @@ count only `1` as solved and keep all 350 rows in the denominator.
 - **Technical** adds 2 cases with parser discrepancies and 3 recovered patches.
   Keep these separate even when the supplementary outcome is favorable.
 
-The [earlier adaptive run](../../artifacts/api-server/bench/swe/claw/ergebnisse/lukas-v3-350-1.md)
+The [earlier adaptive run](../../artifacts/api-server/bench/swe/claw/results/lukas-v3-350-1.md)
 survives only as a summary. OpenRouter credit ran out during 18 tasks.
 Two already had solutions. Retrying the other 16 added 11 solves, taking
 the count from 278 to 289. The check can guard these transcribed values only.
-The reported USD 14.38 and [USD 21.77 reference price](../benchmark-kosten.md)
+The reported USD 14.38 and [USD 21.77 reference price](../benchmark-costs.md)
 cover retained attempts. Total key spend that day also included other activity.
 
 For fixed effort, the [price calculation](claw-swe-xhigh-2026-12-19/README.md#cost-and-comparison)
@@ -116,11 +116,11 @@ these suites.
 
 | Scope | Observation and limit |
 |---|---|
-| Server | 74.05% line and 81.47% function coverage. Of 240 measured files, 45 had no coverage. [Coverage driver](../../artifacts/api-server/scripts/abdeckung-server.mjs) |
+| Server | 74.05% line and 81.47% function coverage. Of 240 measured files, 45 had no coverage. [Coverage driver](../../artifacts/api-server/scripts/coverage-server.mjs) |
 | Dashboard | 267 tests in 41 files passed. 3,146 of 5,209 lines covered (60.39%). Run `npm run test:abdeckung -w @workspace/lukas-ui` after installing dependencies. |
 | API routes | [Static comparison](../../artifacts/api-server/scripts/check-openapi.mjs) found documentation for all 141 detected method/path pairs. It does not check permissions or live payloads. |
-| Memory | [Small retrieval set](../../artifacts/api-server/bench/gedaechtnis-eval-sql.mjs) with 20 current facts, 3 distractors and 4 superseded entries. Top-five hits for 18/18 queries, mean reciprocal rank 0.963. The earlier implementation also found the 10 held-out items. |
-| Simulated year | [PostgreSQL fixture](../../artifacts/api-server/bench/gedaechtnis-langzeit-sql.mjs) with 2,958 notes. Top-five hits for 11/12 older facts. All 6 versioned updates suppressed superseded facts. The newest unmarked fact ranked first in 5/6 tests. Multi-note questions retrieved 10/12 required notes. |
+| Memory | [Small retrieval set](../../artifacts/api-server/bench/memory-eval-sql.mjs) with 20 current facts, 3 distractors and 4 superseded entries. Top-five hits for 18/18 queries, mean reciprocal rank 0.963. The earlier implementation also found the 10 held-out items. |
+| Simulated year | [PostgreSQL fixture](../../artifacts/api-server/bench/long-term-memory-sql.mjs) with 2,958 notes. Top-five hits for 11/12 older facts. All 6 versioned updates suppressed superseded facts. The newest unmarked fact ranked first in 5/6 tests. Multi-note questions retrieved 10/12 required notes. |
 
 **What happens when the information is missing?** In the small fixture all 4
 unknown questions returned no memories. In the simulated year only 2/6 unknown

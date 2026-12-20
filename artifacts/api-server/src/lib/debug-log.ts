@@ -6,7 +6,7 @@
 // in-memory buffer would practically always be empty as soon as you look at it.
 
 import { db } from "@workspace/db";
-import { fehlerText } from "./fehlertext";
+import { fehlerText } from "./error-message";
 import { debugLogTable } from "@workspace/db";
 import { desc, gte } from "drizzle-orm";
 import { logger } from "./logger";

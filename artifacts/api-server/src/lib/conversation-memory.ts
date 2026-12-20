@@ -3,7 +3,7 @@
 import { db } from "@workspace/db";
 import { memoriesTable } from "@workspace/db";
 import { logger } from "./logger";
-import { betreiberName } from "./betreiber";
+import { betreiberName } from "./operator";
 
 /*
  * The canonical chat history is in the messages table, and each page of the conversation is also

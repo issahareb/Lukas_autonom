@@ -3,9 +3,9 @@
 import { apiMessage } from "@/lib/api-message";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { aktualisiereWartet } from "@/hooks/use-wartet";
+import { aktualisiereWartet } from "@/hooks/use-pending";
 import { ShieldCheck, RefreshCw, Check, CheckCheck, X, Clock, Search, History } from "lucide-react";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/seite";
+import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/page";
 import { approvalLabel, approvalScope, offersTaskApproval, riskLabel } from "@/lib/approval-labels";
 import { useSprache } from "@/lib/i18n";
 

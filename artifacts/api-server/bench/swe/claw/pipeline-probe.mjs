@@ -12,7 +12,7 @@
  *   node pipeline-probe.mjs <patch-file> [port]
  *   # then, in another shell:
  *   LUKAS_MODEL_CODE=local:probe LUKAS_LOCAL_BASE_URL=http://127.0.0.1:<port>/v1 \
- *     bash lauf.sh probe-1 <instance-file>
+ *     bash run.sh probe-1 <instance-file>
  */
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
