@@ -216,6 +216,21 @@ try {
     assert.equal(await status(second), "vorgeschlagen", "bleibt bis zur Klärung offen");
     assert.equal(clickup.length, 1, "kein zweiter Aufruf");
   });
+  await check("An unfamiliar provider exception cannot authorize a duplicate after handoff", async () => {
+    clickup=[];
+    answerValue = () => Error("Synthetic lost acknowledgement");
+    const propose = () => actions.propose(mia,"project","clickup_task",{list_id:"111",name:"No acknowledgement"},config);
+    const first = await propose();
+    const result = await actions.decide(mia,first.id,true,access());
+    assert.equal(result.result.status,"unklar");
+    assert.doesNotMatch(result.result.detail,/Synthetic lost acknowledgement/);
+    const retry=await propose();
+    await actions.decide(mia,retry.id,true,access());
+    assert.equal(await status(retry.id),"vorgeschlagen");
+    assert.equal(clickup.length,1);
+    await actions.decide(mia,retry.id,false,access());
+    await actions.resolve(owner,first.id);
+  });
   await check("5xx from ClickUp is considered unclear", async () => {
     answerValue = () => ({ status: 502 });
     const id = (await actions.propose(ben, "project", "clickup_task", { list_id: "222", name: "Gateway" }, config)).id;

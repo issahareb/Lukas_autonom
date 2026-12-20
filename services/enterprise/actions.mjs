@@ -100,7 +100,7 @@ export const KINDS = {
       permit("createTask");
       p = KINDS.clickup_task.validate(p, config);
       if (!config.ENTERPRISE_CLICKUP_TOKEN) throw Error("ClickUp ist nicht verbunden");
-      const r = await fetcher("https://api.clickup.com/api/v2/list/" + p.list_id + "/task", {
+      const init = {
         method: "POST",
         redirect: "error",
         signal: AbortSignal.timeout(15000),
@@ -110,12 +110,23 @@ export const KINDS = {
           ...(p.description ? { description: p.description } : {}),
           ...(p.due_date ? { due_date: Date.parse(p.due_date + "T12:00:00Z"), due_date_time: false } : {}),
         }),
-      });
+      };
+      // The service may already have applied this request. A transport
+      // exception is never evidence that a retry is safe.
+      let r;
+      try {
+        r = await fetcher("https://api.clickup.com/api/v2/list/" + p.list_id + "/task", init);
+      } catch {
+        return JSON.stringify({ status:"unklar", detail:"ClickUp did not confirm the handoff." });
+      }
+      if (!Number.isInteger(r?.status) || r.status < 200 || (r.status >= 300 && r.status < 400))
+        return JSON.stringify({ status:"unklar", detail:"Invalid ClickUp response." });
       // A 5xx response can come after creation: then the outcome is unclear.
       if (r.status >= 500 || r.status === 408 || r.status === 202)
         return JSON.stringify({ status: "unklar", detail: "ClickUp antwortete mit " + r.status });
       if (!r.ok) return JSON.stringify({ status: "fehlgeschlagen", detail: "ClickUp lehnte ab (" + r.status + ")" });
-      const data = await r.json().catch(() => ({}));
+      let data;
+      try { data = await r.json(); } catch { data = undefined; }
       if (typeof data?.id !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(data.id) ||
           (data.list !== undefined && String(data.list?.id) !== p.list_id) ||
           (data.name !== undefined && data.name !== p.name) || data.err || data.error)
