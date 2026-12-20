@@ -158,6 +158,12 @@
 .kiv-quelle { color: var(--hd-muted); font-variant-numeric: tabular-nums; }
 .kiv-trennen { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; color: var(--hd-muted); transition: background .2s, color .2s; }
 .kiv-trennen:hover { background: var(--bad-soft); color: var(--bad); }
+.kiv-guide { padding: 10px 12px; border: 1px solid var(--hd-line); border-radius: 12px; color: var(--hd-muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.kiv-guide summary { cursor: pointer; font-weight: 600; color: var(--hd-ink); }
+.kiv-guide :is(p, ol, li, a, code) { margin-top: 6px; }
+.kiv-guide ol { padding-left: 1.35em; list-style: decimal; }
+.kiv-guide code { display: block; padding: 6px 8px; border-radius: 8px; background: var(--hd-paper); user-select: all; }
+.kiv-guide a { margin-right: 12px; }
 .kiv-wege { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 4px; border-radius: 16px; background: color-mix(in oklch, var(--hd-ink) 6%, transparent); }
 .kiv-weg { position: relative; padding: 9px 6px; border-radius: 12px; font-size: 13.5px; font-weight: 600; color: var(--hd-muted); transition: color .2s; display: flex; justify-content: center; }
 .kiv-weg.is-aktiv { color: var(--hd-ink); }

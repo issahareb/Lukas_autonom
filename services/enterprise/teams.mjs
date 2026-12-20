@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { pluginEnabled } from "./access-policy.mjs";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 // Single-tenant Azure Bot, public Microsoft cloud. Only personal Teams conversations.
@@ -10,7 +11,7 @@ const keys = createRemoteJWKSet(
   new URL("https://login.botframework.com/v1/.well-known/keys"),
 );
 export const teams = Boolean(
-  tenant && client && secret && process.env.ENTERPRISE_TEAMS_USERS,
+  pluginEnabled("teams") && tenant && client && secret && process.env.ENTERPRISE_TEAMS_USERS,
 );
 
 export async function activity(req, data) {

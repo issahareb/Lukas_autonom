@@ -403,6 +403,7 @@ const selectedSkill = (k) =>
   state.skills.find((s) => s.agent === k && s.active);
 function connectionLabel(k) {
   const v = state.plugins[k];
+  if (v?.blocked && !v.local) return uiText("Disabled by your organization");
   if (v?.local) return uiText("Company Brain · internal");
   if (!v?.configured) return uiText("Disconnected");
   if (v.verified)
@@ -894,6 +895,10 @@ function renderPlugins() {
     const top = add(box, "summary");
     add(top, "strong", labels[k]);
     add(top, "span", connectionLabel(k), "pill");
+    if (status.blocked) {
+      add(box, "p", uiText("External access is off. Ask your administrator to approve this connection before setup."), "small");
+      continue;
+    }
     const fields = {};
     const field = (key, label, type = "text", options) => {
       const l = add(box, "label", label),

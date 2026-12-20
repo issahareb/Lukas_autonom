@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { pluginEnabled } from "./access-policy.mjs";
 import { ohneGeheimnisse as withoutSecrets } from "./dist/knowledge.mjs";
 import yaml from "js-yaml";
 import crypto from "node:crypto";
@@ -129,7 +130,7 @@ export function workspace({
       plugins: connections,
       usage: usage.rows[0],
       hosts,
-      mcpServers: allowed.includes("mcp") ? available : [],
+      mcpServers: pluginEnabled("mcp") && allowed.includes("mcp") ? available : [],
       writable,
       history: transcript.rows
         .reverse()
@@ -157,6 +158,7 @@ export function workspace({
     if (path === "/api/plugin") {
       if (
         !kinds.includes(kind) ||
+        (!pluginEnabled(kind) && p.action !== "disconnect") ||
         (kind === "slack" ? user.role !== "owner" : !granted(kind))
       )
         return reject("Keine Freigabe für diese Verbindung.", 403);

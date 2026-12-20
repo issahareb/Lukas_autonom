@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { providerHelp } from "@workspace/lukas-core/model/provider-help";
 import { libAiCredentialsMessages as localizedCopy } from "../locales/de";
 /*
  * Connect AI — without hoster variables, right in the assistant or dashboard. The model is the setup
@@ -39,7 +40,7 @@ type Definition = {
 
 const AI_DEFINITIONS: Definition[] = [
   { id: "openai", name: "OpenAI", env: "AI_INTEGRATIONS_OPENAI_API_KEY", muster: /^sk-(?!ant-|or-)/, schluesselUrl: "https://platform.openai.com/api-keys" },
-  { id: "anthropic", name: "Anthropic (Claude)", env: "ANTHROPIC_API_KEY", muster: /^sk-ant-/, schluesselUrl: "https://console.anthropic.com/settings/keys" },
+  { id: "anthropic", name: "Anthropic (Claude)", env: "ANTHROPIC_API_KEY", muster: /^sk-ant-/, schluesselUrl: "https://platform.claude.com/keys/api-keys" },
   { id: "google", name: "Google (Gemini)", env: "GEMINI_API_KEY", envAuch: ["GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY"], muster: /^AIza/, schluesselUrl: "https://aistudio.google.com/apikey" },
   { id: "openrouter", name: "OpenRouter", env: "OPENROUTER_API_KEY", muster: /^sk-or-/, schluesselUrl: "https://openrouter.ai/keys" },
   { id: "endpunkt", name: "Eigener Endpunkt", env: "LUKAS_LOCAL_API_KEY", schluesselUrl: "" },
@@ -96,13 +97,19 @@ function mask(value: string): string {
 
 const CHECK_TIMEOUT = 10_000;
 
+async function checkResponse(res: Response) {
+  if (res.ok) return;
+  const message = (await res.text().catch(() => "")).slice(0, 2048);
+  throw new Error(providerHelp({ status: res.status, message }) ?? localizedCopy.modelsRetrieveProviderRespondsHttp(String(res.status)));
+}
+
 async function modelsRetrieve(url: string, headers: Record<string, string>): Promise<number> {
   const res = await fetch(url, { headers, redirect: "error", signal: AbortSignal.timeout(CHECK_TIMEOUT) });
-  if (res.status === 401 || res.status === 403) throw new Error(localizedCopy.modelsRetrieveProviderRejectsKeyInvalidWithout);
-  if (res.status === 429) throw new Error(localizedCopy.modelsRetrieveProviderReportsTooManyRequests);
-  if (!res.ok) throw new Error(localizedCopy.modelsRetrieveProviderRespondsHttp(`${res.status}`));
+  await checkResponse(res);
   const data = (await res.json().catch(() => ({}))) as { data?: unknown[]; models?: unknown[] };
-  return (data.data ?? data.models ?? []).length;
+  const models = data.data ?? data.models;
+  if (!Array.isArray(models) || !models.length) throw new Error(providerHelp({ code: "empty_catalog" }));
+  return models.length;
 }
 
 function basis(url: string): string {
@@ -119,15 +126,14 @@ async function checkAccess(id: AiAccessId, keyValue: string | undefined, basisUr
     if (id === "openrouter") {
       // /models is public on OpenRouter — the key is checked on /key.
       const res = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${key}` }, redirect: "error", signal: AbortSignal.timeout(CHECK_TIMEOUT) });
-      if (res.status === 401 || res.status === 403) throw new Error(localizedCopy.checkAccessOpenRouterRejectsKey);
-      if (!res.ok) throw new Error(localizedCopy.checkAccessOpenRouterRespondsHttp(`${res.status}`));
+      await checkResponse(res);
       return await modelsRetrieve("https://openrouter.ai/api/v1/models", {});
     }
     if (!basisUrl) throw new Error(localizedCopy.checkAccessAddressEndpointMissing);
     return await modelsRetrieve(`${basis(basisUrl)}/models`, key ? { Authorization: `Bearer ${key}` } : {});
   } catch (err) {
+    if (err instanceof TypeError || (err instanceof Error && err.name === "TimeoutError")) throw new Error(providerHelp({ status: 503 }));
     if (err instanceof Error && /timeout|aborted/i.test(err.name + err.message)) throw new Error(localizedCopy.checkAccessNoResponseProviderTimeout);
-    if (err instanceof TypeError) throw new Error(localizedCopy.checkAccessProviderNotReachableCheckAddress);
     throw err;
   }
 }

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { pluginEnabled } from "./access-policy.mjs";
 import { available, searchMcp } from "./mcp.mjs";
 import crypto from "node:crypto";
 import { ImapFlow } from "imapflow";
@@ -117,6 +118,8 @@ export async function verify(kind, config) {
 export function pluginStore(q) {
   const scope = (uid, kind) => (kind === "slack" ? "owner" : uid);
   async function config(uid, kind) {
+    // Never use a saved credential or environment fallback for a disabled connector.
+    if (!pluginEnabled(kind)) return {};
     const key = scope(uid, kind);
     const row = (
       await q(
@@ -142,6 +145,11 @@ export function pluginStore(q) {
     );
     return Object.fromEntries(
       visible.map((k) => {
+        if (!pluginEnabled(k)) {
+          // Local document grants remain usable without an external MCP server.
+          const local = k === "mcp" && user.agents.includes("knowledge");
+          return [k, { blocked: true, local, configured: local, verified: null, managed: false }];
+        }
         const row = rows.find((x) => x.kind === k);
         const fallback =
           k === "slack"
@@ -161,6 +169,7 @@ export function pluginStore(q) {
     );
   }
   async function save(c, uid, k, data) {
+    if (!pluginEnabled(k)) throw Error("Plugin disabled");
     const blob = seal(data, uid + "/" + k);
     await c.query(
       "INSERT INTO enterprise_plugins(user_id,kind,secret,verified_at) VALUES($1,$2,$3,$4) ON CONFLICT(user_id,kind) DO UPDATE SET secret=EXCLUDED.secret,verified_at=EXCLUDED.verified_at",

@@ -96,6 +96,29 @@ describe("Connecting AI", () => {
     expect(redeem.verifier).toMatch(/^[\w.~-]{64}$/);
   });
 
+  it("offers a manual request and local instructions without connecting or sending a key", async () => {
+    const calls = serverMock(r => r.pfad === "/lukas/ki/lokal" ? { body: { gefunden: [] } }
+      : { body: { zugaenge: leer(), vorlagen: templates, tresor: true } });
+    render(<AiConnect />);
+    await userEvent.click(screen.getByText("Hosting bei Hareb Digital anfragen"));
+    expect(screen.getByRole("link", { name: /E-Mail-Entwurf/ })).toHaveAttribute("href", expect.stringMatching(/^mailto:kontakt@hareb[.]digital/));
+    await userEvent.click(screen.getByRole("tab", { name: /Lokal/ }));
+    expect(await screen.findByText("ollama pull qwen3:4b")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("ollama pull qwen3:4b").closest("details")).toHaveAttribute("open"));
+    expect(calls.some(r => r.methode === "PUT")).toBe(false);
+  });
+
+  it("clears a pasted key when switching providers and changes the instructions", async () => {
+    serverMock(() => ({ body: { zugaenge: leer(), vorlagen: templates, tresor: true } }));
+    render(<AiConnect />);
+    await userEvent.click(screen.getByRole("tab", { name: /Eigener Schlüssel/ }));
+    await userEvent.type(await screen.findByLabelText("API-Schlüssel"), "sk-fixture");
+    await userEvent.click(screen.getByRole("radio", { name: "Google" }));
+    expect(screen.getByLabelText("API-Schlüssel")).toHaveValue("");
+    expect(screen.getByText(/In Google AI Studio/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Prüfen & verbinden/ })).toBeDisabled();
+  });
+
   it("ignores messages of foreign origin", async () => {
     const callsValue = serverMock((r) => (r.pfad === "/lukas/ki/zugaenge" ? { body: { zugaenge: leer(), vorlagen: templates, tresor: true } } : undefined));
     vi.spyOn(window, "open").mockReturnValue({ closed: false } as Window);
