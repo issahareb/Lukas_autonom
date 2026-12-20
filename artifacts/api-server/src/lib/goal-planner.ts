@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libGoalPlannerMessages as localizedCopy } from "../locales/de";
 
+import { inspectGoal } from "./goal-approval";
 import type { PlannedGoal } from "@workspace/lukas-core/usage/goal-budget";
 
 export type GoalBrief = {
@@ -24,21 +25,28 @@ export async function plannedBrief(): Promise<GoalBrief | null> {
   if (!account || !/^[a-zA-Z0-9_-]{1,80}$/.test(account))
     throw Error(localizedCopy.plannedBriefProjectAccountMissing);
   const { pool } = await import("@workspace/db");
-  const {
-    rows: [choice],
-  } = await pool.query<{
-    contract_id: string;
-    goal_id: number;
-    title: string;
-    description: string;
-    acceptance: string;
-    progress: string;
-  }>(
-    "SELECT contract_id,goal_id,title,description,acceptance,progress FROM lukas_plan_candidates " +
-      "WHERE account_id=$1 ORDER BY score DESC, last_attempt_at ASC NULLS FIRST, goal_id LIMIT 1",
-    [account],
-  );
-  if (!choice) return null;
+  // The SQL view verifies the immediate prerequisites. Check complete
+  // ancestry before waking a model, including already accepted subgraphs.
+  const seen = new Set<string>();
+  let snapshot: Awaited<ReturnType<typeof inspectGoal>>;
+  for (;;) {
+    const { rows } = await pool.query<{ contract_id: string; goal_id: number }>(
+      "SELECT contract_id,goal_id FROM lukas_plan_candidates WHERE account_id=$1 AND NOT(contract_id=ANY($2::uuid[])) " +
+        "ORDER BY score DESC, last_attempt_at ASC NULLS FIRST, goal_id LIMIT 16",
+      [account, [...seen]],
+    );
+    if (!rows.length) return null;
+    for (const choice of rows) {
+      seen.add(choice.contract_id);
+      snapshot = await inspectGoal({
+        contractId: choice.contract_id,
+        goalId: choice.goal_id,
+        account,
+      });
+      if (snapshot) break;
+    }
+    if (snapshot) break;
+  }
   const {
     contract_id: contractId,
     goal_id: goalId,
@@ -46,7 +54,7 @@ export async function plannedBrief(): Promise<GoalBrief | null> {
     description,
     acceptance,
     progress,
-  } = choice;
+  } = snapshot.root;
   if (
     title.length > 512 ||
     description.length > 6000 ||
@@ -68,5 +76,9 @@ export async function plannedBrief(): Promise<GoalBrief | null> {
     localizedCopy.joinToolResponseAloneDoesNot,
     localizedCopy.joinExistingPermitsCostLimitsEmergency,
   ].join("\n");
-  return { text, reviewTask, plan: { contractId, goalId, account } };
+  return {
+    text,
+    reviewTask,
+    plan: { contractId, goalId, account, revision: snapshot.revision },
+  };
 }

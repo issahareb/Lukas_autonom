@@ -5,10 +5,21 @@ import { libTeamBatchMessages as localizedCopy } from "../locales/de";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
 import { withDelegationHolds } from "@workspace/lukas-core/usage/delegation-budget";
-import { runToolBatch } from "./tool-batch";
+import { runToolBatch, isParallelRead } from "./tool-batch";
+import { currentPlan } from "@workspace/lukas-core/usage/goal-budget";
+import {
+  prepareSteps,
+  executeWaves,
+} from "@workspace/lukas-core/agent/step-graph";
 
-type Call = { name: string; arguments: string };
-type Options = {
+type Call = { id?: string; name: string; arguments: string };
+type Options<C extends Call, R> = {
+  successful?: (value: NoInfer<R>) => boolean;
+  skip?: (
+    call: C,
+    reason: "dependency" | "expired" | "review_limit" | "authority",
+  ) => Promise<NoInfer<R>>;
+  budgetedReader?: (call: C) => boolean;
   signal?: AbortSignal;
   stopped?: () => boolean;
   concurrency?: number;
@@ -60,26 +71,66 @@ export function withRepairBudget<R>(
 export async function runTeamBatch<C extends Call, R>(
   calls: C[],
   execute: (c: C) => Promise<R>,
-  opts: Options = {},
+  opts: Options<C, R> = {},
 ): Promise<R[]> {
   if (
     process.env.LUKAS_SUBAGENT_RESERVE_MICROUSD === undefined ||
     !calls.some(helperCount)
   )
-    return runToolBatch(calls, execute, opts);
+    return schedule(calls, execute, opts);
   opts.signal?.throwIfAborted();
   const { SUBAGENTS } = await import("./subagent-profiles");
   return budgetedBatch(calls, execute, opts, SUBAGENTS);
 }
 
+async function schedule<C extends Call, R>(
+  calls: C[],
+  execute: (call: C) => Promise<R>,
+  opts: Options<C, R>,
+) {
+  const goal = currentPlan();
+  if (!goal || !calls.length) return runToolBatch(calls, execute, opts);
+  const mode = process.env.LUKAS_EXECUTION_PLAN ?? "observe";
+  if (mode === "off") return runToolBatch(calls, execute, opts);
+  if (mode !== "active" && mode !== "observe")
+    throw Error("Invalid reviewed execution setting.");
+  const steps = prepareSteps(
+    calls,
+    (c) => isParallelRead(c.name) || !!opts.budgetedReader?.(c),
+    mode === "observe",
+  );
+  const { recordExecutionPlan } = await import("./work-progress");
+  const recorded = await recordExecutionPlan(calls, steps);
+  if (mode === "observe") return runToolBatch(calls, execute, opts);
+  if (!goal.revision || !recorded || !opts.successful || !opts.skip)
+    throw Error("Reviewed execution requires a validated parent and journal.");
+  const { inspectGoal } = await import("./goal-approval");
+  return executeWaves<R>(steps, {
+    concurrency: Number(
+      opts.concurrency ?? process.env.LUKAS_TOOL_CONCURRENCY ?? 2,
+    ),
+    signal: opts.signal,
+    stopped: opts.stopped,
+    successful: opts.successful,
+    fresh: async () => (await inspectGoal(goal))?.revision === goal.revision,
+    skip: (step, reason) => opts.skip!(calls[step.index]!, reason),
+    execute: async (step) => {
+      const c = calls[step.index]!;
+      if (helperCount(c) && !opts.budgetedReader?.(c))
+        return opts.skip!(c, "authority");
+      return execute(c);
+    },
+  });
+}
+
 export async function budgetedBatch<C extends Call, R>(
   calls: C[],
   execute: (c: C) => Promise<R>,
-  opts: Options,
+  opts: Options<C, R>,
   profiles: Profiles,
 ): Promise<R[]> {
   const members = calls.filter(helperCount);
-  if (!members.length) return runToolBatch(calls, execute, opts);
+  if (!members.length) return schedule(calls, execute, opts);
   let total = 0;
   const indices = new Map(
     members.map((c) => {
@@ -101,7 +152,7 @@ export async function budgetedBatch<C extends Call, R>(
     );
   };
   return withDelegationHolds(total, (within) =>
-    runToolBatch(
+    schedule(
       calls,
       (c) => {
         const plan = indices.get(c);

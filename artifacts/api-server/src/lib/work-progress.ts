@@ -10,7 +10,8 @@ import { isToolFreeTask } from "./tool-selection";
 import { isParallelRead } from "./tool-batch";
 
 type Link = Readonly<{ id: number; tool: string; fingerprint: string; conversation: number | null }>;
-type Step = { id: string; werkzeug: string; eingabe: string; status: string; ergebnis?: string; link?: Link; interrupted?: boolean };
+import type { PlanStep } from "@workspace/lukas-core/agent/step-graph";
+type Step = { coordination?: PlanStep; id: string; werkzeug: string; eingabe: string; status: string; ergebnis?: string; link?: Link; interrupted?: boolean };
 type Journal = { auftrag: string; status: string; schritte: Step[] };
 type Previous = "uncertain" | "completed";
 type Work = { journal: Journal; save: () => Promise<void>; recovered: string; held: Map<string, Previous>; turn: Map<string, Step> };
@@ -96,6 +97,18 @@ export async function planWorkBatch(calls: Call[]): Promise<void> {
     work.journal.schritte.push(step);
   }
   await work.save();
+}
+
+export async function recordExecutionPlan(calls:readonly {id?:string}[],steps:readonly PlanStep[]) {
+  const work=current.getStore();
+  if (!work) return false;
+  for (const [i,call] of calls.entries()) {
+    const row=call.id ? work.turn.get(call.id) : undefined;
+    if(!row || row.status!=="pending" || !steps[i]) throw Error("Plan does not match pending work.");
+    row.coordination=steps[i];
+  }
+  await work.save();
+  return true;
 }
 
 export async function startWorkStep(call: Call): Promise<StepBinding | undefined> {

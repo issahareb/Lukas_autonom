@@ -344,7 +344,24 @@ export async function runLukasTurn(opts: {
         await opts.onToolStep(toolStep(tc.name, input, resultText, !isFailure(resultText), Date.now() - started));
       }
       return message;
-    }, { signal: opts.signal });
+    }, {
+      signal: opts.signal,
+      successful: message => {
+        const text = String(message.content??"").trim();
+        if (!text || isFailure(text)) return false;
+        try {
+          const result = JSON.parse(text);
+          if (result?.ok===false || result?.error || ["pending","denied","cancelled","waiting","approval_required"].includes(result?.status)) return false;
+        } catch { /* Legacy callers also return plain text. */ }
+        return true;
+      },
+      skip: async (call,reason) => {
+        const content=JSON.stringify({status:"blocked",reason,executed:false});
+        await finishWorkStep(call,content,"cancelled");
+        await opts.onToolStep?.(toolStep(call.name,{},content,false,0));
+        return { role:"tool" as const, tool_call_id:call.id, content };
+      },
+    });
     for (const [index, call] of result.toolCalls.entries()) {
       if (["email_send", "send_sms", "ruf_an", "plane_rueckruf"].includes(call.name))
         receipts.push({ name: call.name, ergebnis: String(toolMessages[index]?.content ?? "") });
