@@ -24,7 +24,10 @@ function getClient(): OpenAI {
     ? rawBaseUrl.replace(/^["']+/, "").replace(/["'\s/]+$/, "")
     : "https://api.openai.com/v1";
 
-  _client = new OpenAI({ apiKey: apiKey.trim(), baseURL });
+  _client = new OpenAI({
+    apiKey: apiKey.trim(), baseURL,
+    fetch: (url, init) => fetch(url, { ...init, redirect: "error" }),
+  });
   return _client;
 }
 

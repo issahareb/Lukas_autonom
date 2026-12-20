@@ -142,6 +142,11 @@ async function briefing(): Promise<GoalBrief | null> {
  * and does not start an additional run.
  */
 export async function runAutonomyCycle(event = false, onlyAtInterruption = false): Promise<void> {
+  const {inSpendScope} = await import("@workspace/lukas-core/usage/spend-policy");
+  return inSpendScope("autonomie", () => runFundedCycle(event, onlyAtInterruption));
+}
+
+async function runFundedCycle(event: boolean, onlyAtInterruption: boolean): Promise<void> {
   if (backgroundPaused() && !(event && goalEventsOnly())) return;
   /*
    * First, see if there's anything to do — that costs four little queries and no token — and without
@@ -183,6 +188,11 @@ export async function runAutonomyCycle(event = false, onlyAtInterruption = false
     return;
   }
 
+  const {hasBackgroundBudget} = await import("@workspace/lukas-core/usage/spend-policy");
+  if (!(await hasBackgroundBudget())) {
+    logger.info("Autonomous model work paused until a spending account or free loopback route is configured");
+    return;
+  }
   const brief = await briefing();
   if (!brief) {
     logger.info("Autonomy: no active goals — nothing to do");

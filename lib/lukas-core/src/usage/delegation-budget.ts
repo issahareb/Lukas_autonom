@@ -6,7 +6,6 @@ import { usageDelegationBudgetMessages as localizedCopy } from "../locales/de.ts
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { currentPlan, planCharge } from "./goal-budget.ts";
-import type { ModelRoute } from "../model/model-router";
 
 type Slot = { id: string; account: string; closed: boolean };
 const active = new AsyncLocalStorage<Slot>();
@@ -108,7 +107,7 @@ export async function withDelegationHolds<T>(
 }
 
 export async function debitDelegationHold(
-  route: ModelRoute,
+  route: {provider: string; model: string},
   maxOutput: number,
   capture?: CaptureHold,
 ): Promise<boolean> {

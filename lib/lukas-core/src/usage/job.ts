@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { mitErgebnisAblage as withResultStorage } from "../model/result-store";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { inSpendScope } from "./spend-policy";
 import { createHash, randomUUID } from "node:crypto";
 import type { HoldReceipt } from "./hold-receipt.ts";
 import { safeRequestId } from "./reconcile.ts";
@@ -34,11 +35,11 @@ async function withUsageJob<T>(source: string, conversationId: number | undefine
   // Serialize start/end writes: a late start write must never overwrite completion.
   const start = writeJob({ ...a }).catch(() => logger.warn("Order start not stored"));
   save(start);
-  return jobValue.run(a, async () => {
+  return inSpendScope(source, () => jobValue.run(a, async () => {
     try { const result = await withResultStorage(fn); if (a.status === "laeuft") a.status = "antwort"; return result; }
     catch (err) { a.status = err instanceof Error && err.name === "AbortError" ? "abgebrochen" : "fehler"; throw err; }
     finally { a.beendetAt = new Date(); save(start.then(() => writeJob({ ...a }))); }
-  });
+  }));
 }
 
 function currentJobId(): string | undefined { return jobValue.getStore()?.rootId; }

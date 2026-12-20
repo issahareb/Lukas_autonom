@@ -19,6 +19,7 @@ import { verdichteWerkzeugErgebnisse as compactToolResults } from "./compact";
 import { CACHE_TRENNER as CACHE_SEPARATOR, ohneTrenner as withoutSeparator, systemBloecke as systemBlocks } from "./cache-marker";
 import { checkRoute } from "./route-policy";
 import { reserveModelAttempt } from "../usage/reservation";
+import { assertSpendingPolicy } from "../usage/spend-policy";
 import type { HoldReceipt } from "../usage/hold-receipt.ts";
 import { requestIdFrom, safeRequestId } from "../usage/reconcile.ts";
 import { missingUsageHook, tagesbudgetHaken as dailyBudgetHooks } from "../hooks";
@@ -484,6 +485,8 @@ function extensionLimit(previousValue: number): number {
 }
 // Retry only a rejected streaming option. A generic 400 can also indicate
 // unsupported media, invalid tool arguments or a context limit.
+class StreamingUnsupported extends Error {}
+
 function rejectsStreaming(raw: string): boolean {
   let message = raw.slice(0, 2048);
   try {
@@ -775,6 +778,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   checkRoute(input.route, input.dataCategory ?? input.quelle ?? "sonstige", base);
   const url = `${base.replace(/\/+$/, "")}/chat/completions`;
   const key = localApiKey();
+  assertSpendingPolicy(input.quelle, {model:input.route.model,base,key}, !!input.attemptLimit);
 
   const body: any = {
     model: input.route.model,
@@ -811,8 +815,8 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
       if (hatMedia(input.messages) && illegitimateMedia(raw)) throw new MediaError();
       // Some local servers lack streaming support. Replaying a rejected
       // image as non-streaming sends the identical unsupported input twice.
-      if (!input.attemptLimit && process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400 && rejectsStreaming(raw))
-        return callLocal({ ...input, onDelta: undefined });
+      if (!input.attemptLimit && input.onDelta && response.status === 400 && rejectsStreaming(raw))
+        throw new StreamingUnsupported("Provider declined streaming");
       throw new Error(`Lokales Modell ${response.status}: ${raw.slice(0, 500)}`);
     }
     try {
@@ -873,8 +877,8 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
   recordProviderReceipt({ requestId: requestIdFrom(response.headers) });
   if (!response.ok) {
     const raw = await response.text();
-    if (!input.attemptLimit && process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400 &&
-        !hatMedia(input.messages) && rejectsStreaming(raw)) return callGoogle({ ...input, onDelta: undefined });
+    if (!input.attemptLimit && input.onDelta && response.status === 400 &&
+        !hatMedia(input.messages) && rejectsStreaming(raw)) throw new StreamingUnsupported("Provider declined streaming");
     throw new Error(`Gemini ${response.status}: ${raw.slice(0, 1000)}`);
   }
   const data = (input.onDelta
@@ -947,6 +951,8 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     input.signal?.throwIfAborted();
     checkRoute(route, input.dataCategory ?? input.quelle ?? "sonstige", route.provider === "local" ? localBaseUrl() : undefined);
     if (!input.providerKey && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
+    assertSpendingPolicy(input.quelle, route.provider === "local" ?
+      {model:route.model,base:localBaseUrl(),key:localApiKey() ?? input.providerKey} : undefined, !!input.attemptLimit);
     // A replacement model starts from the beginning: the displayed partial text is discarded.
     if (attempts++ > 0) {
       logger.info({ from: input.route.provider, to: route.provider, model: route.model }, "Modellersatz");
@@ -976,7 +982,19 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       try {
         result = await calls(prepared, route !== input.route ? "fallback" : !input.tools?.length ? "antwort" : input.messages.some(m => m.role === "tool") ? "werkzeugfortsetzung" : "start");
       } catch (err) {
-        if (!(err instanceof TruncatedOutputError) || !canRetry) throw err;
+        if (err instanceof StreamingUnsupported && prepared.onDelta && !input.attemptLimit) {
+          // A protocol rejection is still an attempted request. Retry once
+          // only after acquiring a new hold, with a separate usage record.
+          retrying = true;
+          input.signal?.throwIfAborted();
+          hold = undefined;
+          if (process.env.LUKAS_SPEND_ACCOUNT !== undefined) {
+            await reserveModelAttempt(route, previous, undefined, receipt => { hold = receipt; });
+          }
+          input.signal?.throwIfAborted();
+          prepared.onDelta = undefined;
+          result = await calls(prepared, "stream_compatibility");
+        } else if (!(err instanceof TruncatedOutputError) || !canRetry) throw err;
       }
       input.signal?.throwIfAborted();
       // Empty responses and partial responses share one retry, including failures.

@@ -249,9 +249,9 @@ A `verified_mini_50` pilot covers Python only. A complete comparison needs
   identifiable chat or job. Unidentified contexts share a protective marker.
   Selected actions require extra approval for 30 minutes by default.
   Stored information has no universal record of origin.
-- **Spending.** The daily autonomous token stop defaults to off.
-  Configure [spending controls](docs/operations/README.md#before-connecting-a-provider)
-  and provider limits before unattended use. Model charges and hosting costs are separate.
+- **Spending.** Paid autonomous model work needs an active [spending account](docs/engineering/BUDGET.md).
+  You can approve a free local model instead. Interactive requests can still incur charges.
+  Configure [provider limits](docs/operations/README.md#before-connecting-a-provider) separately.
 - **Assurance.** Independent security review and a production restore drill are
   still open. Use test data for evaluation. [Security policy](SECURITY.md) ·
   [Review and recovery procedure](docs/engineering/INDEPENDENT-REVIEW.md)

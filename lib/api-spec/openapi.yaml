@@ -543,7 +543,7 @@ paths:
       security:
         - LukasBearer: []
       responses:
-        "200": { description: "betrieb { herzschlagMin, ruhetaktMin, premiumErlaubt, anbieterWechselErlaubt }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, modellWechsel (last 20), nextHerzschlag, letzterLauf" }
+        "200": { description: "betrieb { herzschlagMin, ruhetaktMin, premiumErlaubt, anbieterWechselErlaubt }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, modellWechsel (last 20), naechsterHerzschlag, letzterLauf, autonomousSpending (missing, unavailable, local or available). The spending check is informational and never grants dispatch authority." }
         "401": { description: "Sign-in required" }
     put:
       operationId: updateLukasBetrieb

@@ -21,6 +21,7 @@ import {
 } from "../lib/backup";
 import { logger } from "../lib/logger";
 import { betriebUebersicht as runtimeOverview } from "../lib/runtime-settings";
+import { backgroundSpending } from "@workspace/lukas-core/usage/spend-policy";
 import { ZugangsFehler as AccessError, kiZugaengeUebersicht as aiCredentialsOverview, openrouterAnmeldung as openrouterLogin, sucheLokal as searchLocal, trenneKi as disconnectAi, verbindeKi as connectAi } from "../lib/ai-credentials";
 import { anbieterVerbunden as providerConnected, modellKatalog as modelCatalog, modellPlaetze as modelSlots } from "../lib/model-catalog";
 import { WAHL_PLAETZE as CHOICE_SLOTS, istModellSpec as isModelSpec, modellWahlJetzt as modelChoiceNow } from "../../../../lib/lukas-core/src/model/model-selection";
@@ -117,7 +118,7 @@ router.post("/lukas/ki/openrouter/code", async (req, res) => {
 
 router.get("/lukas/betrieb", async (_req, res) => {
   res.set("Cache-Control", "no-store");
-  res.json(runtimeOverview());
+  res.json({ ...runtimeOverview(), autonomousSpending: await backgroundSpending() });
 });
 
 router.put("/lukas/betrieb", async (req, res) => {
@@ -134,7 +135,7 @@ router.put("/lukas/betrieb", async (req, res) => {
       if (k in raw && !(typeof raw[k] === "number" && Number.isFinite(raw[k]) && raw[k] >= 0)) throw new Error(localizedCopy.mustNumber(`${k}`));
     }
     await saveRuntime(raw);
-    res.json(runtimeOverview());
+    res.json({ ...runtimeOverview(), autonomousSpending: await backgroundSpending() });
   } catch (err) { errorForAgent(res, err); }
 });
 

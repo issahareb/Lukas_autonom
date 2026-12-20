@@ -16,6 +16,7 @@ import { useSprache as useLanguage, useT } from "@/lib/i18n";
  * to work anyway.
  */
 type RuntimeAnswer = {
+  autonomousSpending?: "missing" | "unavailable" | "local" | "available";
   betrieb: { herzschlagMin: number; ruhetaktMin: number; premiumErlaubt: boolean; anbieterWechselErlaubt?: boolean };
   herzschlag: { minuten: number; quelle: "variable" | "dashboard" };
   ruhetakt: { minuten: number; quelle: "variable" | "dashboard" };
@@ -177,6 +178,8 @@ function HeartbeatSetting() {
   const idleRaw = data?.ruhetakt?.minuten ?? heart;
   const idleValue: number | "herz" = idleRaw === 0 ? 0 : idleRaw <= heart ? "herz" : (IDLE.find((r) => r.min === idleRaw)?.min ?? "herz");
   const next = timeText(data?.naechsterHerzschlag, locale);
+  const funding = data?.autonomousSpending;
+  const paused = funding === "missing" || funding === "unavailable";
   const heartOptions = HEART.some((h) => h.min === heart) ? HEART : [...HEART, { min: heart, de: `${heart} min` }].sort((a, b) => a.min - b.min);
 
   return (
@@ -190,6 +193,17 @@ function HeartbeatSetting() {
       <p className="mb-4 text-sm text-muted-foreground">
         {t("How often Lukas checks on his own whether there is something to do.")}
       </p>
+      {paused && (
+        <div className="mb-4 rounded-xl border border-border bg-muted/50 p-3 text-sm" role="status">
+          <p>{funding === "missing"
+            ? t("No model budget is configured. Paid background work is paused.")
+            : t("No funded model route is available. Check the account, balance, expiry and route limits.")}</p>
+          <a className="mt-2 inline-flex font-medium underline underline-offset-4" href="https://github.com/issahareb/Lukas_autonom/blob/main/docs/engineering/BUDGET.md" target="_blank" rel="noopener noreferrer">
+            {t("Set up a budget")}
+          </a>
+        </div>
+      )}
+      {funding === "local" && <p className="mb-3 text-sm text-muted-foreground">{t("Background work can use only the approved free local model.")}</p>}
 
       <div className="flex flex-wrap items-center gap-3">
         <Segments name={t("Heartbeat")} wert={heart} gesperrt={heartVariable || saving === "herz"}
@@ -199,7 +213,7 @@ function HeartbeatSetting() {
       </div>
       {heartVariable && <p className="mt-2 text-xs text-muted-foreground">{t("Set by your host (LUKAS_AUTONOMY_INTERVAL_MIN). Remove the variable to choose here.")}</p>}
       <p className="mt-2 text-sm" aria-live="polite">
-        {heart === 0 ? t("Heartbeat off — Lukas only works on scheduled tasks and when you write to him.")
+        {paused ? null : heart === 0 ? t("Heartbeat off — Lukas only works on scheduled tasks and when you write to him.")
           : next ? t("Next heartbeat: {zeit}", { zeit: next }) : null}
       </p>
 

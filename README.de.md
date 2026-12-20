@@ -259,9 +259,9 @@ braucht es 3 komplette Läufe mit festen Einstellungen. Echte Läufe erfordern e
   eine Schutzmarkierung über Neustarts hinweg. Andere Kontexte teilen eine
   Schutzmarkierung. Bestimmte Aktionen erfordern standardmäßig 30 Minuten lang
   eine zusätzliche Freigabe. Eine lückenlose Herkunftshistorie fehlt.
-- **Kosten.** Der tägliche Token-Stopp für autonome Arbeit ist standardmäßig aus.
-  Richte vor unbeaufsichtigten Aufträgen [Ausgabengrenzen](docs/operations/README.de.md#vor-der-anbieterwahl)
-  und Limits beim Anbieter ein. Modell- und Hostingkosten fallen getrennt an.
+- **Kosten.** Kostenpflichtige autonome Modellaufrufe brauchen ein aktives [Budgetkonto](docs/engineering/BUDGET.md).
+  Alternativ kannst du ein kostenloses lokales Modell freigeben. Direkte Anfragen können weiterhin Geld kosten.
+  Richte [Limits beim Anbieter](docs/operations/README.de.md#vor-der-anbieterwahl) separat ein.
 - **Absicherung.** Eine unabhängige Sicherheitsprüfung und eine Wiederherstellungsprobe
   mit der Produktionsdatenbank stehen aus. Nutze zur Erprobung Testdaten. [Sicherheitsrichtlinie](SECURITY.md) ·
   [Prüfung und Wiederherstellung](docs/engineering/INDEPENDENT-REVIEW.md)

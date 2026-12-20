@@ -67,6 +67,8 @@ async function feelTradingResults(since: Date): Promise<string> {
 // further. Returns zero when the cooldown takes hold (without force).
 export async function runReflection(force = false): Promise<DiaryRow | null> {
   if (!force && backgroundPaused()) return null;
+  const {hasBackgroundBudget} = await import("@workspace/lukas-core/usage/spend-policy");
+  if (!(await hasBackgroundBudget())) return null;
   const [lastEntry] = await db
     .select()
     .from(diaryTable)

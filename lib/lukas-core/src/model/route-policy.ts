@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { modelRoutePolicyMessages as localizedCopy } from "../locales/de.ts";
 import { parseStrictJson } from "../agent/strict-json";
-import type { ModelRoute } from "./model-router";
 
 // Only trusted application code assigns a category. User prompts cannot relax it.
-export function checkRoute(route: Pick<ModelRoute, "model" | "provider">, category: string, base?: string) {
+export function checkRoute(route: {model: string; provider: string}, category: string, base?: string) {
   const raw = process.env.LUKAS_ROUTE_POLICY;
   if (raw === undefined) return;
   const denied = () => new Error(localizedCopy.deniedCheckRouteModelPolicyRefusesRoute);

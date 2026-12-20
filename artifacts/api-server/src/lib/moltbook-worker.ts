@@ -168,6 +168,12 @@ function scoreAnswer(text: string): { engagementScore: number; informationGain: 
 
 export async function runMoltbookCycle(): Promise<void> {
   if (backgroundPaused()) return;
+  const {hasBackgroundBudget, inSpendScope} = await import("@workspace/lukas-core/usage/spend-policy");
+  if (!(await hasBackgroundBudget())) return;
+  return inSpendScope("moltbook", fundedMoltbookCycle);
+}
+
+async function fundedMoltbookCycle(): Promise<void> {
   const episode = await openEpisode("moltbook_session");
   try {
     const [posts, notifs] = await Promise.all([

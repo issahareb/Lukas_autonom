@@ -79,7 +79,8 @@ function startSchedule(): void {
     running = true;
     void (async () => {
       const [{ runLukasTurn }, { mitSperre: withLock }, { budgetTor }] = await Promise.all([import("./lukas-brain"), import("./run-lock"), import("./daily-budget")]);
-      if (!(await budgetTor({ istBetreiber: false })).weiter) return;
+      const {hasBackgroundBudget} = await import("@workspace/lukas-core/usage/spend-policy");
+      if (!(await hasBackgroundBudget()) || !(await budgetTor({ istBetreiber: false })).weiter) return;
       await withLock("dauerauftrag", () => executeRecurringJobsOff(a => runLukasTurn({
         quelle: "autonomie", progressKey: "dauerauftrag",
         history: [{ role: "user", content: localizedCopy.historyDurableOrderBetreiberDoneNow(`${planText(a.plan, a.zeitzone)}`, `${a.titel}`, `${a.auftrag}`) }],

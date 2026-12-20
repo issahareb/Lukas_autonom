@@ -99,11 +99,11 @@ A copied fact may outlive that window or move into another context.
   `LUKAS_TAGESBUDGET_STOPP` defaults to 0 (off). A positive threshold can stop
   later autonomous starts. Direct operator requests are exempt from this stop.
   Set `LUKAS_LOCAL_BILLABLE=true` for a paid local proxy.
-- `LUKAS_SPEND_ACCOUNT` opts the shared client into [pre-call reservations](../engineering/BUDGET.md).
-  The database needs an active account with a balance, expiry and per-route ceilings.
-  Leaving the variable unset disables reservations. If a hard limit is required,
-  keep paid routes disconnected until refusal is tested. Each model attempt
-  reserves a configured amount. An interrupted attempt can keep its reservation.
+- Paid autonomous model work requires `LUKAS_SPEND_ACCOUNT` and an active database
+  account with funds, an expiry and [per-route ceilings](../engineering/BUDGET.md).
+  Interrupted attempts keep their holds. An operator can name a single free
+  loopback route in `LUKAS_FREE_LOCAL_ROUTE`. To require authorization for
+  interactive model requests too, set `LUKAS_REQUIRE_MODEL_BUDGET=true`.
 - Set separate provider and infrastructure limits. Direct API clients, telephony
   and hosting can incur charges outside the shared client. Test refusal in a
   disposable setup before unattended work.

@@ -72,8 +72,9 @@ if (!process.argv.includes("--worker")) {
       LUKAS_REVIEW_MODELS: "local:qa-author,local:qa-review",
       LUKAS_LOCAL_BASE_URL:
         "http://127.0.0.1:" + fixture.address().port + "/v1",
-      LUKAS_LOCAL_API_KEY: "fixture",
+      LUKAS_FREE_LOCAL_ROUTE: JSON.stringify(["qa-review", "http://127.0.0.1:" + fixture.address().port + "/v1"]),
     });
+    delete process.env.LUKAS_LOCAL_API_KEY;
     ({ pool } = await import("@workspace/db"));
     const q = pool.query.bind(pool);
     const { initReviews, submitReview, processReview, claimWake, routineFor } =

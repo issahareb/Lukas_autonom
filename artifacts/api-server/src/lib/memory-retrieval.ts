@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libMemoryRetrievalMessages as localizedCopy } from "../locales/de";
 import { prioritizeReferences } from "@workspace/lukas-core/agent/work-references";
+import { reserveDirectAttempt, SpendingDenied } from "@workspace/lukas-core/usage/direct-spend";
 import { sucheFreigegeben as searchApproved } from "../../../../lib/lukas-core/src/agent/memory-relevance";
 import { queryWords, lexicalRelevance, relevantEnough, grundform as stem, seltenheit as rarity } from "./memory-relevance";
 import { projekteImText as projectsInText } from "./project-aliases";
@@ -20,7 +21,7 @@ import {
   messages,
   type Claim,
 } from "@workspace/db";
-import { desc, eq, isNull, ilike, or, inArray } from "drizzle-orm";
+import { and, desc, eq, isNull, ilike, or, inArray, sql } from "drizzle-orm";
 import { formatClaim } from "./memory-writer";
 import { graphTreffer as graphHits, erinnerungenZuKnoten as memoriesToNodes, episodenZuIds as episodesToIds } from "./memory-graph";
 import { logger } from "./logger";
@@ -46,23 +47,35 @@ export type MemoryHit = {
   observedAt?: Date;
 };
 
-async function embed(texts: string[]): Promise<number[][] | null> {
+async function embed(texts: string[], background = false): Promise<number[][] | null> {
   const key = process.env.VOYAGE_API_KEY;
   if (!key || texts.length === 0) return null;
   try {
+    const input = texts.slice(0, 128);
+    await reserveDirectAttempt("voyage", VOYAGE_MODEL, input.length, "memory", background);
     const res = await fetch("https://api.voyageai.com/v1/embeddings", {
+      redirect: "error",
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: VOYAGE_MODEL, input: texts.slice(0, 128) }),
+      body: JSON.stringify({ model: VOYAGE_MODEL, input }),
       signal: AbortSignal.timeout(20000),
     });
     if (!res.ok) {
       logger.warn({ status: res.status }, "Voyage embedding failed");
       return null;
     }
-    const data = (await res.json()) as { data?: Array<{ embedding: number[] }> };
-    return data.data?.map((d) => d.embedding) ?? null;
+    const data = (await res.json()) as { data?: Array<{ index?: number; embedding: number[] }> };
+    if (!Array.isArray(data.data) || data.data.length !== input.length) return null;
+    const vectors: number[][] = [];
+    for (const item of data.data) {
+      const index = item.index ?? (input.length === 1 ? 0 : -1);
+      if (!Number.isInteger(index) || index < 0 || index >= input.length || vectors[index] ||
+          !Array.isArray(item.embedding) || !item.embedding.length || !item.embedding.every(Number.isFinite)) return null;
+      vectors[index] = item.embedding;
+    }
+    return vectors.every(vector => vector.length === vectors[0].length) ? vectors : null;
   } catch (err) {
+    if (err instanceof SpendingDenied) return null;
     logger.warn({ err }, localizedCopy.embedVoyageEmbeddingError);
     return null;
   }
@@ -86,17 +99,19 @@ export async function embedNewRows(): Promise<number> {
   const newMemories = await db
     .select()
     .from(memoriesTable)
-    .where(isNull(memoriesTable.embedding))
+    .where(and(isNull(memoriesTable.gueltigBis),
+      or(isNull(memoriesTable.embedding), sql`${memoriesTable.embedding} = 'null'::jsonb`)))
     .limit(64);
   if (newMemories.length > 0) {
-    const vecs = await embed(newMemories.map((m) => m.content));
+    const vecs = await embed(newMemories.map((m) => m.content), true);
     if (vecs) {
       for (let i = 0; i < newMemories.length && i < vecs.length; i++) {
-        await db
+        const saved = await db
           .update(memoriesTable)
           .set({ embedding: vecs[i] })
-          .where(eq(memoriesTable.id, newMemories[i].id));
-        count++;
+          .where(and(eq(memoriesTable.id, newMemories[i].id), isNull(memoriesTable.gueltigBis),
+            eq(memoriesTable.content, newMemories[i].content))).returning({id:memoriesTable.id});
+        count += saved.length;
       }
     }
   }
@@ -104,17 +119,20 @@ export async function embedNewRows(): Promise<number> {
   const newClaims = await db
     .select()
     .from(claimsTable)
-    .where(isNull(claimsTable.embedding))
+    .where(and(inArray(claimsTable.status, ["unverified", "corroborated", "verified"]),
+      or(isNull(claimsTable.embedding), sql`${claimsTable.embedding} = 'null'::jsonb`)))
     .limit(64);
   if (newClaims.length > 0) {
-    const vecs = await embed(newClaims.map((c) => `${c.subject} ${c.predicate} ${c.value}`));
+    const vecs = await embed(newClaims.map((c) => `${c.subject} ${c.predicate} ${c.value}`), true);
     if (vecs) {
       for (let i = 0; i < newClaims.length && i < vecs.length; i++) {
-        await db
+        const saved = await db
           .update(claimsTable)
           .set({ embedding: vecs[i] })
-          .where(eq(claimsTable.id, newClaims[i].id));
-        count++;
+          .where(and(eq(claimsTable.id, newClaims[i].id), eq(claimsTable.status, newClaims[i].status),
+            eq(claimsTable.value, newClaims[i].value), eq(claimsTable.subject, newClaims[i].subject),
+            eq(claimsTable.predicate, newClaims[i].predicate))).returning({id:claimsTable.id});
+        count += saved.length;
       }
     }
   }
