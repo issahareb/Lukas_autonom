@@ -269,3 +269,14 @@ describe("home inbox integrity", () => {
     expect(screen.queryByText(/Nothing pending/)).not.toBeInTheDocument();
   });
 });
+
+it("acknowledges daily reports without submitting a reply", async () => {
+  const report = { ...meldung, betreff: "Tagesbericht 17.12.2026", text: "Tagesbericht für 17.12.2026\n\nErzeugt aus der Datenbank, ohne Modell. Details im Dashboard." };
+  const calls = mitAntwort({ ...leer, meldungen:[report], gesamt:{meldungen:1,freigaben:0} });
+  render(<WartetAufDich />);
+  await userEvent.click(await screen.findByRole("button",{name:"Als gelesen markieren"}));
+  expect(screen.queryByRole("textbox")).toBeNull();
+  const post = calls.find(call=>call.init?.method==="POST");
+  expect(post?.url).toMatch(/meldungen\/7\/read$/);
+  expect(post?.init?.body).toBeUndefined();
+});

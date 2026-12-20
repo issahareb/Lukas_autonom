@@ -23,7 +23,7 @@ export async function leseAnfragen(input: Record<string, unknown> = {}) {
       CASE WHEN btrim(zusammenfassung)='' THEN 'kein_inhalt_gespeichert'
         ELSE 'notiz_vorhanden' END AS inhaltsstatus
     FROM lukas_telefon_anfragen, zeitraum
-    WHERE created_at>=seit AND weitergabe<>'abgelehnt'
+    WHERE created_at>=seit AND NOT EXISTS (SELECT 1 FROM lukas_phone_inbox_settings WHERE id=1 AND personal_number=nummer) AND weitergabe<>'abgelehnt'
       AND ($2::text='alle' OR status IN ('neu','in_bearbeitung'))
   ), notizseite AS (
     SELECT * FROM telefonnotizen ORDER BY eingegangen_am DESC,id DESC LIMIT $3 OFFSET $4
@@ -31,7 +31,7 @@ export async function leseAnfragen(input: Record<string, unknown> = {}) {
     SELECT 'telefon' AS quelle, id, status, created_at AS eingegangen_am,
       left(zusammenfassung,1200) AS inhalt, auswertung AS auswertungsstatus
     FROM lukas_telefon_anfragen, zeitraum
-    WHERE created_at>=seit AND kategorie='anfrage' AND weitergabe='erlaubt'
+    WHERE created_at>=seit AND NOT EXISTS (SELECT 1 FROM lukas_phone_inbox_settings WHERE id=1 AND personal_number=nummer) AND kategorie='anfrage' AND weitergabe='erlaubt'
       AND ($2::text='alle' OR status IN ('neu','in_bearbeitung'))
     UNION ALL
     SELECT 'website' AS quelle, id, status, created_at AS eingegangen_am,

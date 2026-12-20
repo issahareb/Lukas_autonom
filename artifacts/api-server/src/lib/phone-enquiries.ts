@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { telefonNummer } from "./phone-number";
 import { pool } from "@workspace/db";
 import { callLukasModel } from "./ai/model-client";
 import { directRoute } from "./ai/model-router";
@@ -15,10 +16,15 @@ Nur echte Geschäftsanfragen zu Leistungen oder Produkten des Auftraggebers als 
 Erstelle für JEDES Gespräch eine knappe interne Notiz, auch für Rückfragen, Firmenabgleiche, Lieferanten, Testanrufe und ausgehende Gespräche. zusammenfassung beantwortet konkret: Was hat die andere Person gesagt, gefragt oder gewollt? ergebnis enthält nur tatsächlich besprochene Ergebnisse, naechsteSchritte nur ausdrücklich vereinbarte nächste Schritte; fehlende Vereinbarungen nicht erfinden. Ein Anrufauftrag oder eine Aussage des Assistenten beweist keine Bestätigung durch die andere Person. Bei unklarem Anliegen genau die belegte Aussage und die offene Frage festhalten. Bei truncated=true kennzeichnen, dass nur ein Gesprächsausschnitt vorliegt. Keine sensiblen privaten Nebengespräche oder Zugangsdaten aufnehmen.
 Interne Notiz und E-Mail-Weiterleitung sind getrennt: weitergabe=erlaubt nur wenn die andere Person die Weitergabe der Anfrage/Rückrufdaten ausdrücklich beauftragt oder auf eine entsprechende Rückfrage zustimmt; ein beliebiges Ja zu einer anderen Frage genügt nicht. Ein späterer Widerruf ergibt abgelehnt. Bei offen die sachliche interne Notiz trotzdem ausfüllen. Bei abgelehnt alle personenbezogenen und inhaltlichen Felder leer lassen. zusammenfassung maximal 3000 Zeichen, andere Strings maximal 1500 Zeichen.`;
 
-export async function preparePhoneEnquiry(sessionId: string, nummer: string, kontextId: string | undefined, acknowledge: (message: string) => void): Promise<PhoneEnquiry> {
+export async function preparePhoneEnquiry(sessionId: string, nummer: string, kontextId: string | undefined, acknowledge: (message: string) => void): Promise<PhoneEnquiry | undefined> {
   // Server-supplied identity only. SIP/session IDs never come from model output.
-  await pool.query(`INSERT INTO lukas_telefon_anfragen(session_id, kontext_id, nummer)
-    VALUES ($1,$2,$3) ON CONFLICT (session_id) DO NOTHING`, [sessionId, kontextId ?? null, nummer]);
+  // Filter before buffering any transcript or requesting a summary. Caller ID
+  // is a display preference, never authentication or a grant of tool access.
+  const inserted = await pool.query(`INSERT INTO lukas_telefon_anfragen(session_id, kontext_id, nummer)
+    SELECT $1,$2,$3::text WHERE NOT EXISTS (
+      SELECT 1 FROM lukas_phone_inbox_settings WHERE id=1 AND personal_number=$3 AND $3<>''
+    ) ON CONFLICT (session_id) DO NOTHING RETURNING id`, [sessionId, kontextId ?? null, telefonNummer(nummer)]);
+  if (inserted.rowCount !== 1) return undefined;
   return new PhoneEnquiry({
     async summarize(transcript) {
       const speech = JSON.parse(transcript) as { fragments: { role: string }[] };
@@ -54,6 +60,7 @@ export async function preparePhoneEnquiry(sessionId: string, nummer: string, kon
       // Fixed, owner-authorized destination. Callers/model cannot change recipient or trigger arbitrary email.
       const claimed = await pool.query(`UPDATE lukas_telefon_anfragen SET email_status='sendet'
         WHERE session_id=$1 AND email_status='ausstehend' AND kategorie='anfrage' AND weitergabe='erlaubt' AND auswertung='fertig'
+        AND NOT EXISTS (SELECT 1 FROM lukas_phone_inbox_settings WHERE id=1 AND personal_number=nummer)
         RETURNING id, nummer, created_at, zusammenfassung, details`, [sessionId]);
       const row = claimed.rows[0];
       if (!row) return;

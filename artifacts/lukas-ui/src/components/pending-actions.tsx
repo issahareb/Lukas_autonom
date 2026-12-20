@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { isDailyReport } from "@/lib/daily-report";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -90,16 +91,16 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
     return () => clearInterval(timer);
   }, [laden]);
 
-  const antworten = async (id: number) => {
+  const antworten = async (id: number, report = false) => {
     const antwort = (entwuerfe[id] ?? "").trim();
-    if (!antwort || beschaeftigt !== null || stale) return;
+    if ((!report && !antwort) || beschaeftigt !== null || stale) return;
     setFailed(null);
     setBeschaeftigt(`m${id}`);
     try {
-      const response = await fetch(`${BASE}/api/lukas/meldungen/${id}/antwort`, {
+      const response = await fetch(`${BASE}/api/lukas/meldungen/${id}/${report ? "read" : "antwort"}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ antwort }),
+        body: report ? undefined : JSON.stringify({ antwort }),
       });
       if (!response.ok) throw new Error();
       // Typing can continue while we wait. Only clear what was submitted.
@@ -273,6 +274,12 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
             {m.text}
           </p>
 
+          {isDailyReport(m) ? <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm text-muted-foreground">{t("Automatic report. No reply needed.")}</span>
+            <Button size="sm" variant="outline" disabled={beschaeftigt !== null || stale} onClick={() => antworten(m.id, true)}>
+              <CheckCheck />{t("Mark as read")}
+            </Button>
+          </div> : <>
           <Textarea
             value={entwuerfe[m.id] ?? ""}
             onChange={(e) =>
@@ -294,6 +301,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
               <Send className="h-4 w-4" /> {t("Reply")}
             </Button>
           </div>
+          </>}
         </motion.div>
       ))}
       </AnimatePresence>

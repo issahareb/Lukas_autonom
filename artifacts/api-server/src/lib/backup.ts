@@ -1,16 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/*
- * Export, import and reset. EXPORT: everything that makes this Luke, as a JSON file — profile,
- * company knowledge, merit, goals, diary, conversations, skills, phone and consumption data. Secrets
- * remain outside: Zugaenge (concealed values), OAuth tokens of the MCP servers. The file is both a
- * backup and a moving package: another Lukas can read it in the setup assistant. BACK (“personally
- * new”): delete what Lukas learned about his operator and experienced with him. What remains is what
- * business and operations need: telephone requests, contacts and call list, callbacks, consumption
- * and receipts, trains, MCP servers, emergency stop, action book, approvals, permanent contracts,
- * company knowledge and the profile. The setup assistant then appears again (pre-set), both require
- * the operator token (private API), and the setback additionally requires the word BACKSET and runs
- * in ONE transaction.
+/**
+ * Export operator data without credentials or MCP tokens. The setup wizard
+ * can restore the archive. A personal reset clears learned state and leaves
+ * business records, company knowledge, contact settings and approvals intact.
+ * The private API requires an operator token. Reset also needs confirmation
+ * and runs inside one transaction.
  */
 import { pool } from "@workspace/db";
 import { URHEBER } from "../../../../lib/lukas-core/src/author";
@@ -27,7 +22,7 @@ const EXPORT_TABELLEN = [
   "lukas_goals", "lukas_ziel_arbeit", "lukas_diary", "lukas_status", "lukas_emotions", "lukas_character", "lukas_autonomie_stand",
   "lukas_skills", "lukas_subagents", "lukas_dauerauftraege", "lukas_code_proposals", "lukas_meldungen", "lukas_approvals",
   "lukas_conversations", "lukas_messages", "lukas_attachments", "lukas_arbeitsfortschritt", "lukas_lauf_schritte", "lukas_media_jobs",
-  "lukas_telefon_nummern", "lukas_telefon_anrufe", "lukas_telefon_gedaechtnis", "lukas_telefon_anfragen", "lukas_rueckrufe", "lukas_sms",
+  "lukas_phone_inbox_settings", "lukas_telefon_nummern", "lukas_telefon_anrufe", "lukas_telefon_gedaechtnis", "lukas_telefon_anfragen", "lukas_rueckrufe", "lukas_sms",
   "lukas_mcp_servers", "lukas_aktionen", "lukas_notstopp", "lukas_versand",
   "lukas_tageskosten", "lukas_verbrauch_auftraege", "lukas_verbrauch_abnahmen", "lukas_verbrauch_berichte",
 ] as const;

@@ -1,14 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/*
- * DAY REPORT — what the agents did yesterday, in a brief review. The idea comes from a reader
- * comment: Trust stays in balance when you briefly see what happened every day — not just the
- * exceptions. The report consists only of database lines: action books, permits, chat and telephone
- * conversations, fact-checking findings, model calls. No model summarizes here — a summary of the
- * summary would be exactly the kind of plausible but incorrect text that is involved. Delivery: as a
- * message in the dashboard, optionally additionally by mail to a FIXED address
- * (LUKAS_TAGESREPORT_EMAIL). It is generated once per day from LUKAS_TAGESBERICHT_HUNDE (standard 7
- * o’clock German time) for the previous day. LUKAS-TAGESWEBREPORT=switches it off.
+/** One report per Berlin calendar day, built from database records without
+ * model calls. The dashboard receives a copy. Optional email delivery uses
+ * the fixed LUKAS_TAGESBERICHT_EMAIL address.
  */
 import { pool } from "@workspace/db";
 import { logger } from "./logger";
@@ -64,7 +58,7 @@ export async function erstelleTagesbericht(tag: string, q: Q = pool): Promise<st
     q.query(`SELECT count(*)::int n FROM lukas_approvals WHERE status='pending' AND expires_at > now()`),
     q.query(`SELECT coalesce(sum(antworten),0)::int n FROM lukas_kanal_antworten WHERE tag=$1::date AND kanal='web'`, [tag]),
     q.query(`SELECT richtung, count(*)::int n FROM lukas_telefon_anrufe WHERE ${amTag("created_at")} GROUP BY richtung`, [tag]),
-    q.query(`SELECT count(*)::int n FROM lukas_telefon_anfragen WHERE ${amTag("created_at")}`, [tag]),
+    q.query(`SELECT count(*)::int n FROM lukas_telefon_anfragen WHERE NOT EXISTS (SELECT 1 FROM lukas_phone_inbox_settings WHERE id=1 AND personal_number=nummer) AND ${amTag("created_at")}`, [tag]),
     q.query(`SELECT kanal, satz, fehlend, ersetzt FROM lukas_faktenpruefung WHERE ${amTag("created_at")} ORDER BY id`, [tag]),
     q.query(`SELECT count(*)::int n, coalesce(sum(eingabe),0)::bigint ein, coalesce(sum(ausgabe),0)::bigint aus
              FROM lukas_verbrauch_aufrufe WHERE ${amTag("gestartet_at")}`, [tag]),
@@ -146,4 +140,14 @@ export function starteTagesbericht(): void {
 export function stoppeTagesbericht(): void {
   if (timer) clearInterval(timer);
   timer = undefined;
+}
+
+/** Match the exact report before closing a notification. No agent reply is queued. */
+export async function markReportRead(id: number, q: Q = pool): Promise<boolean> {
+  const result = await q.query(`UPDATE lukas_meldungen AS m
+      SET status='erledigt', gelesen=true, antwort=NULL, erledigt_at=now()
+      FROM lukas_tagesberichte AS r
+      WHERE m.id=$1 AND m.status='offen' AND m.text=r.text
+        AND m.betreff='Tagesbericht ' || to_char(r.tag,'DD.MM.YYYY') RETURNING m.id`, [id]);
+  return result.rows.length === 1;
 }

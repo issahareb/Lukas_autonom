@@ -75,13 +75,13 @@ export const StreamWebsiteAnalyticsResponse = zod.unknown()
 
 
 /**
- * @summary Set up websites from LUKAS_WEBSITES and LUKAS-WEBSItes_EXTERN (domains only, no tokens)
+ * @summary Eingerichtete Websites aus LUKAS_WEBSITES und LUKAS_WEBSITES_EXTERN (nur Domains, keine Token)
  */
 export const GetLukasWebsitesResponse = zod.unknown()
 
 
 /**
- * @summary Aggregated evaluation of an externally set up website (token remains on the server)
+ * @summary Aggregierte Auswertung einer extern eingerichteten Website (Token bleibt auf dem Server)
  */
 export const getExterneWebsiteAnalyticsQuerySiteMax = 253;
 
@@ -96,25 +96,25 @@ export const GetExterneWebsiteAnalyticsResponse = zod.unknown()
 
 
 /**
- * @summary Setup Stand, Profile, Author, Provider List and Phone Status (only set/missing)
+ * @summary Einrichtungsstand, Profil, Urheber, Anbieter-Liste und Telefonstatus (nur gesetzt/fehlt)
  */
 export const GetLukasEinrichtungResponse = zod.unknown()
 
 
 /**
- * @summary Set up (requires a name in profile)
+ * @summary Einrichtung abschliessen (verlangt einen Namen im Profil)
  */
 export const FinishLukasEinrichtungResponse = zod.unknown()
 
 
 /**
- * @summary show assistant again
+ * @summary Einrichtungsassistent erneut zeigen
  */
 export const RestartLukasEinrichtungResponse = zod.unknown()
 
 
 /**
- * Save the operator's profile (name, type, company, contact)
+ * @summary Profil des Betreibers speichern (Name, Art, Firma, Kontakt)
  */
 export const UpdateLukasProfilBody = zod.looseObject({
 
@@ -124,8 +124,7 @@ export const UpdateLukasProfilResponse = zod.unknown()
 
 
 /**
- * @summary Connected AI providers, their models (requested live) and the current model choice per
- * task
+ * @summary Verbundene KI-Anbieter, ihre Modelle (live abgefragt) und die aktuelle Modellwahl je Aufgabe
  */
 export const GetLukasModelleQueryParams = zod.object({
   "neu": zod.enum(['1']).optional().describe('"1" lädt die Modelllisten neu statt aus dem 10-Minuten-Zwischenspeicher')
@@ -135,7 +134,7 @@ export const GetLukasModelleResponse = zod.unknown()
 
 
 /**
- * save the @summary model choice (provider:model per task; blank = default)
+ * @summary Modellwahl speichern (anbieter:modell je Aufgabe; leer = Standard)
  */
 export const UpdateLukasModellwahlBody = zod.looseObject({
 
@@ -145,15 +144,13 @@ export const UpdateLukasModellwahlResponse = zod.unknown()
 
 
 /**
- * @summary AI access (connected, source hoster/dashboard, masked key), endpoint templates, safe
- * ready
+ * @summary KI-Zugänge (verbunden, Quelle Hoster/Dashboard, maskierter Schlüssel), Endpunkt-Vorlagen, Tresor bereit
  */
 export const GetLukasKiZugaengeResponse = zod.unknown()
 
 
 /**
- * @summary KI connect — key or endpoint is checked before being stored at the provider and stored
- * only encrypted
+ * @summary KI verbinden — Schlüssel bzw. Endpunkt wird vor dem Speichern beim Anbieter geprüft und nur verschlüsselt abgelegt
  */
 export const ConnectLukasKiZugangParams = zod.object({
   "id": zod.enum(['openai', 'anthropic', 'google', 'openrouter', 'endpunkt'])
@@ -167,7 +164,7 @@ export const ConnectLukasKiZugangResponse = zod.unknown()
 
 
 /**
- * @summary Disconnecting connected AI access in the dashboard (remain hoster variables)
+ * @summary Im Dashboard verbundenen KI-Zugang trennen (Hoster-Variablen bleiben)
  */
 export const DisconnectLukasKiZugangParams = zod.object({
   "id": zod.coerce.string()
@@ -177,13 +174,13 @@ export const DisconnectLukasKiZugangResponse = zod.unknown()
 
 
 /**
- * @summary Seeks local AI servers (Ollama, LM Studio, llama.cpp, vLLM, Jan) at the usual addresses
+ * @summary Sucht lokale KI-Server (Ollama, LM Studio, llama.cpp, vLLM, Jan) an den üblichen Adressen
  */
 export const FindLukasLokaleModelleResponse = zod.unknown()
 
 
 /**
- * Complete @summary OpenRouter Sign-up (OAuth PKCE) — Exchange code for keys and store encrypted
+ * @summary OpenRouter-Anmeldung abschließen (OAuth PKCE) — Code gegen Schlüssel tauschen und verschlüsselt speichern
  */
 export const LoginLukasOpenrouterBody = zod.looseObject({
 
@@ -193,15 +190,13 @@ export const LoginLukasOpenrouterResponse = zod.unknown()
 
 
 /**
- * @summary heartbeat, resting beat and premium escalation (setting what applies, next heartbeat;
- * premium candidates)
+ * @summary Herzschlag, Ruhetakt und Premium-Eskalation (Einstellung, was gilt, nächster Herzschlag, Premium-Kandidaten)
  */
 export const GetLukasBetriebResponse = zod.unknown()
 
 
 /**
- * @summary save operating settings (heartbeatMin 0 = off, 10–1440; restingMin 0 = only on occasion;
- * premiumAllowed; provider changeAllowed)
+ * @summary Betriebseinstellungen speichern (herzschlagMin 0 = aus, 10–1440; ruhetaktMin 0 = nur bei Anlass; premiumErlaubt; anbieterWechselErlaubt)
  */
 export const UpdateLukasBetriebBody = zod.looseObject({
 
@@ -211,7 +206,7 @@ export const UpdateLukasBetriebResponse = zod.unknown()
 
 
 /**
- * @summary Company Knowledge entries, optionally filtered by area
+ * @summary Firmenwissen-Einträge, optional nach Bereich gefiltert
  */
 export const listFirmenwissenQueryBereichMax = 40;
 
@@ -225,7 +220,7 @@ export const ListFirmenwissenResponse = zod.unknown()
 
 
 /**
- * @summary Company Knowledge Entry
+ * @summary Firmenwissen-Eintrag anlegen
  */
 export const CreateFirmenwissenBody = zod.looseObject({
 
@@ -235,7 +230,7 @@ export const CreateFirmenwissenResponse = zod.void()
 
 
 /**
- * @summary Change company knowledge entry
+ * @summary Firmenwissen-Eintrag ändern
  */
 
 
@@ -252,7 +247,7 @@ export const UpdateFirmenwissenResponse = zod.unknown()
 
 
 /**
- * @summary Delete company knowledge entry
+ * @summary Firmenwissen-Eintrag löschen
  */
 
 
@@ -265,7 +260,7 @@ export const DeleteFirmenwissenResponse = zod.unknown()
 
 
 /**
- * @summary website, file or text in company knowledge suggestions (does not save anything)
+ * @summary Webseite, Datei oder Text in Firmenwissen-Vorschläge gliedern (speichert nichts)
  */
 export const PreviewFirmenwissenImportBody = zod.looseObject({
 
@@ -275,7 +270,7 @@ export const PreviewFirmenwissenImportResponse = zod.unknown()
 
 
 /**
- * @summary Save selected company knowledge proposals
+ * @summary Ausgewählte Firmenwissen-Vorschläge speichern
  */
 export const ImportFirmenwissenBody = zod.looseObject({
 
@@ -285,7 +280,7 @@ export const ImportFirmenwissenResponse = zod.unknown()
 
 
 /**
- * @summary Export another AI into reminder proposals (does not save anything)
+ * @summary Export einer anderen KI in Erinnerungs-Vorschläge zerlegen (speichert nichts)
  */
 export const PreviewErinnerungsImportBody = zod.looseObject({
 
@@ -295,7 +290,7 @@ export const PreviewErinnerungsImportResponse = zod.unknown()
 
 
 /**
- * @summary Take selected memories into memory
+ * @summary Ausgewählte Erinnerungen ins Gedächtnis übernehmen
  */
 export const ImportErinnerungenBody = zod.looseObject({
 
@@ -305,13 +300,13 @@ export const ImportErinnerungenResponse = zod.unknown()
 
 
 /**
- * @summary Number of entries per area (for export and reset)
+ * @summary Anzahl der Einträge je Bereich (für Export und Zurücksetzen)
  */
 export const GetSicherungUebersichtResponse = zod.unknown()
 
 
 /**
- * @summary Full export of personal Lukas as JSON download (without access data)
+ * @summary Vollständiger Export des persönlichen Lukas als JSON-Download (ohne Zugangsdaten)
  */
 export const ExportSicherungResponse = zod.looseObject({
 
@@ -319,7 +314,7 @@ export const ExportSicherungResponse = zod.looseObject({
 
 
 /**
- * @summary Lukas-Export check and count parts to choose from (does not save anything)
+ * @summary Lukas-Export prüfen und Teile zur Auswahl zählen (speichert nichts)
  */
 export const PreviewSicherungImportBody = zod.looseObject({
 
@@ -329,7 +324,7 @@ export const PreviewSicherungImportResponse = zod.unknown()
 
 
 /**
- * @summary Take selected parts of a Lukas export
+ * @summary Ausgewählte Teile eines Lukas-Exports übernehmen
  */
 export const ImportSicherungBody = zod.looseObject({
 
@@ -339,8 +334,7 @@ export const ImportSicherungResponse = zod.unknown()
 
 
 /**
- * @summary Delete personal information (reminders, conversations, goals, diary, learned, skills);
- * contacts, receipts, attitudes and access remain
+ * @summary Persönliches löschen (Erinnerungen, Gespräche, Ziele, Tagebuch, Gelerntes, Skills); Kontakte, Belege, Einstellungen und Zugänge bleiben
  */
 export const ResetLukasPersoenlichBody = zod.object({
   "bestaetigung": zod.enum(['ZURUECKSETZEN'])
@@ -350,7 +344,7 @@ export const ResetLukasPersoenlichResponse = zod.unknown()
 
 
 /**
- * @summary Private phone requests, latest first, maximum 50 per page
+ * @summary Private Telefonanfragen, neueste zuerst, maximal 50 pro Seite
  */
 export const getTelefonAnfragenQueryQMax = 200;
 
@@ -373,7 +367,50 @@ export const GetTelefonAnfragenResponse = zod.object({
 
 
 /**
- * @summary edit status or change internal note
+ * @summary Read the private inquiry exclusion for this installation
+ */
+export const GetPersonalPhoneNumberResponse = zod.object({
+  "number": zod.string().nullable()
+})
+
+
+/**
+ * @summary Exclude a phone number from inquiries or clear with null. This grants no privileges.
+ */
+export const setPersonalPhoneNumberBodyNumberMax = 48;
+
+
+
+export const SetPersonalPhoneNumberBody = zod.object({
+  "number": zod.string().max(setPersonalPhoneNumberBodyNumberMax).nullable()
+})
+
+export const SetPersonalPhoneNumberResponse = zod.object({
+  "number": zod.string().nullable()
+})
+
+
+/**
+ * @summary Complete or permanently delete selected inquiries and notes. Call history is separate.
+ */
+export const changePhoneInquiriesBodyIdsItemMax = 2147483647;
+
+export const changePhoneInquiriesBodyIdsMax = 50;
+
+
+
+export const ChangePhoneInquiriesBody = zod.object({
+  "action": zod.enum(['complete', 'delete']),
+  "ids": zod.array(zod.int().min(1).max(changePhoneInquiriesBodyIdsItemMax)).min(1).max(changePhoneInquiriesBodyIdsMax)
+})
+
+export const ChangePhoneInquiriesResponse = zod.object({
+  "changed": zod.int()
+})
+
+
+/**
+ * @summary Bearbeitungsstatus oder interne Notiz ändern
  */
 
 
@@ -397,11 +434,8 @@ export const UpdateTelefonAnfrageResponse = zod.object({
 
 
 /**
- * Input contains fresh tokens. Cache reading, cache writing and output are added once each time.
- * Missing measurements do not prove zero consumption. Sources before the introduction of the
- * assignment are called unassigned. Live seconds are cumulative provider values per session on the
- * UTC launch day, separate from model tokens. The balance is a manually confirmed USD score, not a
- * live query. @summary Captured model consumption with optional UTC date limits
+ * Eingabe enthält frische Tokens. Cache-Lesen, Cache-Schreiben und Ausgabe werden jeweils einmal addiert. Fehlende Messungen belegen keinen Nullverbrauch. Quellen vor Einführung der Zuordnung heißen unzugeordnet. Live-Sekunden sind kumulative Providerwerte pro Sitzung am UTC-Starttag, separat von Modell-Tokens. Das Guthaben ist ein manuell bestätigter USD-Stand, keine Live-Abfrage.
+ * @summary Erfasster Modellverbrauch mit optionalen UTC-Datumsgrenzen
  */
 export const GetVerbrauchQueryParams = zod.object({
   "von": zod.date().optional().describe('Erster UTC-Tag; gemeinsam mit bis. Ohne Grenzen letzte 14 Tage einschließlich heute.'),
@@ -424,7 +458,7 @@ export const GetVerbrauchResponse = zod.object({
 
 
 /**
- * @summary stand of the global emergency stop and a possible start-up lock
+ * @summary Stand des globalen Not-Stopps und einer eventuellen Startsperre
  */
 export const GetNotstoppResponse = zod.object({
   "aktiv": zod.boolean(),
@@ -435,8 +469,8 @@ export const GetNotstoppResponse = zod.object({
 
 
 /**
- * Active stops all tools with effect (everything except R0) and any self-started work, even over
- * restarts. Reading remains possible. @summary Not-Stop or uncheck
+ * Aktiv hält alle Werkzeuge mit Wirkung (alles außer R0) und jede selbst gestartete Arbeit an, auch über Neustarts hinweg. Lesen bleibt möglich.
+ * @summary Not-Stopp setzen oder aufheben
  */
 export const setNotstoppBodyGrundMax = 500;
 
@@ -456,7 +490,7 @@ export const SetNotstoppResponse = zod.object({
 
 
 /**
- * @summary Recurring assignments that Lukas does himself at the planned time
+ * @summary Wiederkehrende Aufträge, die Lukas zur geplanten Zeit selbst erledigt
  */
 export const ListDauerauftraegeResponseItem = zod.object({
   "id": zod.int(),
@@ -474,7 +508,7 @@ export const ListDauerauftraegeResponse = zod.array(ListDauerauftraegeResponseIt
 
 
 /**
- * @summary Create standing order (daily, weekly, weekday or interval from 15 minutes)
+ * @summary Dauerauftrag anlegen (täglich, werktags, wöchentlich oder Intervall ab 15 Minuten)
  */
 export const createDauerauftragBodyTitelMax = 120;
 
@@ -514,7 +548,7 @@ export const CreateDauerauftragResponse = zod.object({
 
 
 /**
- * @summary standing order pause or continue
+ * @summary Dauerauftrag pausieren oder fortsetzen
  */
 export const SetDauerauftragAktivParams = zod.object({
   "id": zod.coerce.number().int()
@@ -528,7 +562,7 @@ export const SetDauerauftragAktivResponse = zod.unknown()
 
 
 /**
- * @summary Reusable workflows (drafts, in sample, active and archived versions)
+ * @summary Wiederverwendbare Arbeitsabläufe (Entwürfe, in Probe, aktive und archivierte Versionen)
  */
 export const ListSkillsResponseItem = zod.object({
   "id": zod.int(),
@@ -548,8 +582,8 @@ export const ListSkillsResponse = zod.array(ListSkillsResponseItem)
 
 
 /**
- * SKILL.md as text or https URL (GitHub links become raw links) Suspects are noted as a warning.
- * @summary Skill learn from a SKILL (draft)
+ * SKILL.md als Text oder https-URL (GitHub-Links werden zu Rohlinks). Verdächtige Stellen werden als Warnung vermerkt.
+ * @summary Skill aus einer SKILL.md lernen (Entwurf)
  */
 export const importSkillBodyUrlMax = 2000;
 
@@ -568,8 +602,8 @@ export const ImportSkillResponse = zod.object({
 
 
 /**
- * Distills new designs from repeated successful runs, evaluates samples and highlights weak skills.
- * otherwise runs daily. @summary skill maintenance now
+ * Destilliert neue Entwürfe aus wiederholten erfolgreichen Läufen, wertet Proben aus und markiert schwache Skills. Läuft sonst täglich.
+ * @summary Skill-Pflege jetzt ausführen
  */
 export const LearnSkillsResponse = zod.object({
   "laeufe": zod.int(),
@@ -581,9 +615,8 @@ export const LearnSkillsResponse = zod.object({
 
 
 /**
- * probe: Lukas uses it marked, after 2 successful runs it becomes active, after 2 failed draft
- * again. A permit (active) archives the previously active version of the same name. @summary Skill
- * test, release, archive or back to the draft
+ * probe: Lukas nutzt ihn markiert, nach 2 erfolgreichen Läufen wird er aktiv, nach 2 gescheiterten wieder Entwurf. Eine Freigabe (aktiv) archiviert die bisher aktive Version desselben Namens.
+ * @summary Skill erproben, freigeben, archivieren oder zurück in den Entwurf
  */
 export const SetSkillStatusParams = zod.object({
   "id": zod.coerce.number().int()
@@ -597,7 +630,7 @@ export const SetSkillStatusResponse = zod.unknown()
 
 
 /**
- * @summary action book of tools with external impact
+ * @summary Aktionsbuch der Werkzeuge mit Außenwirkung
  */
 export const listAktionenQueryLimitDefault = 50;
 export const listAktionenQueryLimitMax = 200;
@@ -623,8 +656,8 @@ export const ListAktionenResponse = zod.array(ListAktionenResponseItem)
 
 
 /**
- * Only after this can the same action be executed again. @summary Unclear action after check mark as
- * clarified
+ * Erst danach darf dieselbe Aktion wieder ausgeführt werden.
+ * @summary Unklare Aktion nach Prüfung als geklärt markieren
  */
 export const KlaereAktionParams = zod.object({
   "id": zod.coerce.number().int()
@@ -634,9 +667,8 @@ export const KlaereAktionResponse = zod.unknown()
 
 
 /**
- * The standard is the last seven completed UTC days versus the seven before. Maximum 20000 receipts,
- * otherwise error instead of silent reduction. @summary Task-related consumption receipts and
- * comparison of the same length UTC window
+ * Standard sind die letzten sieben abgeschlossenen UTC-Tage gegen die sieben davor. Keine Effizienzbehauptung ohne identische abgenommene Fälle. Maximal 20000 Belege, sonst Fehler statt stiller Kürzung.
+ * @summary Aufgabenbezogene Verbrauchsbelege und Vergleich gleich langer UTC-Fenster
  */
 export const GetVerbrauchFallstudieQueryParams = zod.object({
   "von": zod.date().optional().describe('Aktueller erster UTC-Tag; gemeinsam mit bis.'),
@@ -649,7 +681,7 @@ export const GetVerbrauchFallstudieResponse = zod.record(zod.string(), zod.unkno
 
 
 /**
- * @summary Reading stored immutable daily report
+ * @summary Gespeicherten unveränderlichen Tagesbericht lesen
  */
 export const GetVerbrauchArchivParams = zod.object({
   "id": zod.coerce.string().describe('ID des gespeicherten Tagesberichts.')
@@ -659,9 +691,8 @@ export const GetVerbrauchArchivResponse = zod.record(zod.string(), zod.unknown()
 
 
 /**
- * Append-only. A generated response does not confirm professional completion. Owner access only; the
- * optional report Lesetoken does not allow acceptance. @summary Complement independent acceptance of
- * results for a completed root job
+ * Append-only. Eine erzeugte Antwort bestätigt keine fachliche Erledigung. Nur Owner-Zugang; der optionale Bericht-Lesetoken erlaubt keine Abnahme.
+ * @summary Unabhängige Ergebnisabnahme für einen abgeschlossenen Root-Auftrag ergänzen
  */
 export const CreateVerbrauchAbnahmeParams = zod.object({
   "id": zod.coerce.string().describe('ID des abgeschlossenen Root-Auftrags.')
@@ -683,8 +714,8 @@ export const CreateVerbrauchAbnahmeResponse = zod.record(zod.string(), zod.unkno
 
 
 /**
- * No automatic billing of use, top-ups or expired credits. @summary Manually read OpenAI balance
- * confirm
+ * Keine automatische Verrechnung von Nutzung, Aufladungen oder abgelaufenen Credits.
+ * @summary Manuell abgelesenen OpenAI-Guthabenstand bestätigen
  */
 export const confirmOpenaiGuthabenBodyUsdMin = -1000000;
 export const confirmOpenaiGuthabenBodyUsdMax = 10000000;
@@ -707,7 +738,7 @@ export const ConfirmOpenaiGuthabenResponse = zod.object({
 
 
 /**
- * @summary Confirm Open message as still current
+ * @summary Offene Meldung als weiterhin aktuell bestätigen
  */
 
 
@@ -720,8 +751,8 @@ export const ConfirmMeldungAktuellResponse = zod.unknown()
 
 
 /**
- * Texts are preserved. Target remains open; source receives a reference and is not delivered as a
- * new owner response. @summary Merge two selected open messages
+ * Texte bleiben erhalten. Das Ziel bleibt offen; die Quelle erhält einen Verweis und wird nicht als neue Besitzerantwort zugestellt.
+ * @summary Zwei ausgewählte offene Meldungen zusammenführen
  */
 
 
@@ -741,7 +772,7 @@ export const MergeMeldungenResponse = zod.unknown()
 
 
 /**
- * @summary GPT live voice channel via WebRTC
+ * @summary GPT-Live-Sprachkanal über WebRTC einrichten
  */
 export const createPrivateLiveSessionBodySdpMax = 64000;
 
@@ -782,7 +813,7 @@ export const ClosePrivateLiveSessionResponse = zod.void()
 
 
 /**
- * @summary GPT live voice channel via WebRTC
+ * @summary GPT-Live-Sprachkanal über WebRTC einrichten
  */
 export const createPublicLiveSessionBodySdpMax = 64000;
 
@@ -823,9 +854,8 @@ export const ClosePublicLiveSessionResponse = zod.void()
 
 
 /**
- * Valid for 30 seconds and exactly one connection to /api/phone/live-player?ticket=...; format and
- * audio as JSON events, only reception. Consent is checked when issuing, connecting and
- * continuously. @summary One-time access to live audio WebSocket
+ * Gültig für 30 Sekunden und genau eine Verbindung zu /api/telefon/live-player?ticket=…; Format und Audio als JSON-Ereignisse, nur Empfang. Zustimmung wird beim Ausstellen, beim Verbinden und fortlaufend geprüft.
+ * @summary Einmalzugang zum Live-Audio-WebSocket
  */
 
 
@@ -840,7 +870,7 @@ export const CreateTelefonLiveTicketResponse = zod.object({
 
 
 /**
- * @summary Confidential notice to Lukas in ongoing phone call
+ * @summary Vertraulichen Hinweis an Lukas im laufenden Telefonat senden
  */
 
 
@@ -861,7 +891,7 @@ export const SendTelefonHinweisResponse = zod.unknown()
 
 
 /**
- * @summary Transcribe short language notes and transmit them exclusively to Lukas
+ * @summary Kurzen Sprachhinweis transkribieren und ausschließlich an Lukas übermitteln
  */
 
 
@@ -878,9 +908,8 @@ export const SendTelefonSprachhinweisResponse = zod.unknown()
 
 
 /**
- * Requires written consent to listen before the call, which is stored and still valid. No microphone
- * transmission, no audio archive. To operate with an API instance. @summary Listen live to both
- * sides of a current phone call
+ * Empfangsmodus als SSE. Benötigt vor dem Anruf gespeicherte und weiterhin gültige schriftliche Zustimmung zum Mithören. Keine Mikrofonübertragung, kein Audioarchiv. Für den Betrieb mit einer API-Instanz.
+ * @summary Beide Seiten eines laufenden Telefonats live hören
  */
 
 
@@ -893,9 +922,8 @@ export const GetTelefonLiveAudioResponse = zod.unknown()
 
 
 /**
- * Requires the private dashboard bearer token. Renews the Telnyx media link and delivers the audio
- * data without a public provider URL. Only for calls with pre-deposited recording consent. @summary
- * Get a confirmed call recording
+ * Benötigt den privaten Dashboard-Bearer-Token. Erneuert den Telnyx-Medienlink und liefert die Audiodaten ohne öffentliche Anbieter-URL. Nur für Anrufe mit zuvor hinterlegter Aufnahmezustimmung.
+ * @summary Eine bestätigte Gesprächsaufzeichnung abrufen
  */
 
 
@@ -908,7 +936,7 @@ export const GetTelefonAufnahmeResponse = zod.unknown()
 
 
 /**
- * @summary Telnyx configuration and number sharing check
+ * @summary Telnyx-Konfiguration und Rufnummerfreigabe prüfen
  */
 export const GetTelnyxStatusResponse = zod.object({
   "anbieter": zod.enum(['telnyx']),
@@ -1239,9 +1267,8 @@ export const ExportBrainEntryPdfResponse = zod.unknown()
 
 
 /**
- * Unlike /healthz, this says not only "the process is alive" but "the database is responding." When
- * shutting down, it answers 503 so that the load distributor stops sending new requests. @summary
- * Ready to accept requests?
+ * Anders als /healthz sagt das hier nicht nur "der Prozess lebt", sondern "die Datenbank antwortet auch". Beim Herunterfahren antwortet es 503, damit der Lastverteiler keine neuen Anfragen mehr schickt.
+ * @summary Bereit, Anfragen anzunehmen?
  */
 export const ReadinessCheckResponse = zod.object({
   "status": zod.string().describe('ok | shutting_down | error'),
@@ -1250,7 +1277,7 @@ export const ReadinessCheckResponse = zod.object({
 
 
 /**
- * @summary Open and last decided approvals
+ * @summary Offene und zuletzt entschiedene Freigaben
  */
 export const GetApprovalsResponseItem = zod.object({
   "id": zod.int(),
@@ -1271,8 +1298,8 @@ export const GetApprovalsResponse = zod.array(GetApprovalsResponseItem)
 
 
 /**
- * Applies only to those arguments and only once. If Lukas changes a sign, the approval does not fit
- * anymore. @summary Allow them to make an appeal
+ * Gilt nur fuer genau diese Argumente und nur einmal. Aendert Lukas ein Zeichen, passt die Freigabe nicht mehr.
+ * @summary Diesen einen Aufruf erlauben
  */
 export const AllowApprovalParams = zod.object({
   "id": zod.coerce.number().int()
@@ -1296,8 +1323,8 @@ export const AllowApprovalResponse = zod.object({
 
 
 /**
- * Applies to this tool in THIS entertainment, limited and counted. Never for R3 — money, credentials
- * and irreversibles remain individual decisions. @summary Allow this tool for the ongoing task
+ * Gilt fuer dieses Werkzeug in DIESER Unterhaltung, befristet und gezaehlt. Nie fuer R3 — Geld, Zugangsdaten und Unumkehrbares bleiben Einzelentscheidungen.
+ * @summary Dieses Werkzeug fuer die laufende Aufgabe erlauben
  */
 export const AllowApprovalForTaskParams = zod.object({
   "id": zod.coerce.number().int()
@@ -1345,7 +1372,7 @@ export const DenyApprovalResponse = zod.object({
 
 
 /**
- * @summary What Lukas needs from the operator
+ * @summary Was Lukas vom Betreiber braucht
  */
 export const GetMeldungenResponseItem = zod.object({
   "id": zod.int(),
@@ -1362,8 +1389,21 @@ export const GetMeldungenResponse = zod.array(GetMeldungenResponseItem)
 
 
 /**
- * The answer is not a check-off: it will be presented to Lukas at the next autonomous run and is the
- * reason why he can continue working. @summary Reply to a message
+ * @summary Mark a stored daily report as read without sending an operator reply
+ */
+
+
+
+export const AcknowledgeDailyReportParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const AcknowledgeDailyReportResponse = zod.unknown()
+
+
+/**
+ * Die Antwort ist kein Abhaken: sie wird Lukas beim naechsten autonomen Lauf vorgelegt und ist der Grund, warum er weiterarbeiten kann.
+ * @summary Auf eine Meldung antworten
  */
 export const AnswerMeldungParams = zod.object({
   "id": zod.coerce.number().int()
@@ -1387,7 +1427,7 @@ export const AnswerMeldungResponse = zod.object({
 
 
 /**
- * @summary Anything that is waiting for a decision from the operator
+ * @summary Alles, was gerade auf eine Entscheidung des Betreibers wartet
  */
 export const GetWartendesResponse = zod.object({
   "meldungen": zod.array(zod.object({
@@ -1412,7 +1452,7 @@ export const GetWartendesResponse = zod.object({
 
 
 /**
- * @summary changes that Lukas proposes to his own code
+ * @summary Aenderungen, die Lukas an seinem eigenen Code vorschlaegt
  */
 export const GetProposalsResponseItem = zod.object({
   "id": zod.int(),
@@ -1439,7 +1479,7 @@ export const GetProposalsResponse = zod.array(GetProposalsResponseItem)
 
 
 /**
- * @summary What login data is stored (without the values)
+ * @summary Welche Anmeldedaten hinterlegt sind (ohne die Werte)
  */
 export const GetZugaengeResponse = zod.object({
   "bereit": zod.boolean().describe('Ob LUKAS_TRESOR_SCHLUESSEL gesetzt ist. Ohne ihn wird nichts gespeichert — ein Passwort im Klartext waere schlimmer als keins.\n'),
@@ -1454,7 +1494,7 @@ export const GetZugaengeResponse = zod.object({
 
 
 /**
- * @summary Deposit or Replace an Access
+ * @summary Einen Zugang hinterlegen oder ersetzen
  */
 export const SetZugangBody = zod.object({
   "sitzung": zod.string().describe('Der Dienst, z. B. "higgsfield"'),
@@ -1473,7 +1513,7 @@ export const SetZugangResponse = zod.object({
 
 
 /**
- * @summary Delete an access
+ * @summary Einen Zugang loeschen
  */
 export const DeleteZugangParams = zod.object({
   "sitzung": zod.coerce.string(),
@@ -1484,7 +1524,7 @@ export const DeleteZugangResponse = zod.void()
 
 
 /**
- * @summary What went wrong last
+ * @summary Was zuletzt schiefgegangen ist
  */
 export const GetDebugLogResponseItem = zod.object({
   "time": zod.coerce.date(),
@@ -1785,7 +1825,7 @@ export const ListBankrollHistoryResponse = zod.object({
 
 
 /**
- * @summary stop the ongoing work of a conversation (on all instances)
+ * @summary Laufenden Arbeitszug eines Gesprächs stoppen (auf allen Instanzen)
  */
 export const StopConversationParams = zod.object({
   "id": zod.coerce.number().int()
@@ -1797,7 +1837,7 @@ export const StopConversationResponse = zod.object({
 
 
 /**
- * @summary attachments of a conversation
+ * @summary Anhänge eines Gesprächs
  */
 export const ListAttachmentsParams = zod.object({
   "conversationId": zod.coerce.number().int()
@@ -1817,7 +1857,7 @@ export const ListAttachmentsResponse = zod.array(ListAttachmentsResponseItem)
 
 
 /**
- * @summary Upload up to five files before submitting
+ * @summary Bis zu fünf Dateien vor dem Absenden hochladen
  */
 export const UploadAttachmentsParams = zod.object({
   "conversationId": zod.coerce.number().int()
@@ -1845,7 +1885,7 @@ export const UploadAttachmentsResponse = zod.array(UploadAttachmentsResponseItem
 
 
 /**
- * @summary Deliver an attachment file (inline, unchangeably cached)
+ * @summary Datei eines Anhangs ausliefern (inline, unveränderlich gecacht)
  */
 export const GetAttachmentFileParams = zod.object({
   "id": zod.coerce.number().int()
@@ -1855,7 +1895,7 @@ export const GetAttachmentFileResponse = zod.unknown()
 
 
 /**
- * @summary Remove attachments that have not yet been sent
+ * @summary Noch nicht abgeschickten Anhang entfernen
  */
 export const DeleteAttachmentParams = zod.object({
   "id": zod.coerce.number().int()
@@ -1865,7 +1905,7 @@ export const DeleteAttachmentResponse = zod.void()
 
 
 /**
- * @summary model catalogue for the studio (a source for prompt and interface)
+ * @summary Modellkatalog für das Studio (eine Quelle für Prompt und Oberfläche)
  */
 export const GetHiggsfieldModelsResponse = zod.object({
   "image": zod.array(zod.object({
@@ -1880,7 +1920,7 @@ export const GetHiggsfieldModelsResponse = zod.object({
 
 
 /**
- * @summary brain moment recording as a graph (nodes, edges, numbers)
+ * @summary Gehirn-Momentaufnahme als Graph (Knoten, Kanten, Zahlen)
  */
 export const GetBrainResponse = zod.object({
   "stand": zod.coerce.date(),
@@ -1891,13 +1931,13 @@ export const GetBrainResponse = zod.object({
 
 
 /**
- * @summary brain as obsidian vault to download
+ * @summary Gehirn als Obsidian-Vault zum Herunterladen
  */
 export const GetBrainVaultZipResponse = zod.unknown()
 
 
 /**
- * @summary Key figures of the last 14 days with abnormalities
+ * @summary Kennzahlen der letzten 14 Tage mit Auffälligkeiten
  */
 export const GetKennzahlenResponse = zod.object({
   "reihe": zod.array(zod.record(zod.string(), zod.unknown())),
@@ -1922,7 +1962,7 @@ export const CreateLegacyRealtimeSessionResponse = zod.void()
 
 
 /**
- * @summary Connected MCP servers with status and tools (never tokens)
+ * @summary Verbundene MCP-Server mit Status und Werkzeugen (nie Tokens)
  */
 export const ListMcpServersResponse = zod.object({
   "callbackUrl": zod.string(),
@@ -1948,7 +1988,7 @@ export const ListMcpServersResponse = zod.object({
 
 
 /**
- * Create @summary MCP server (https only, except localhost)
+ * @summary MCP-Server anlegen (nur https, außer localhost)
  */
 export const createMcpServerBodyNameMax = 80;
 
@@ -1982,7 +2022,7 @@ export const CreateMcpServerResponse = zod.object({
 
 
 /**
- * @summary Risk Level, Activation or Tool Selection Change
+ * @summary Risikostufe, Aktivierung oder Werkzeugauswahl ändern
  */
 export const UpdateMcpServerParams = zod.object({
   "id": zod.coerce.number().int()
@@ -2031,7 +2071,7 @@ export const DeleteMcpServerResponse = zod.void()
 
 
 /**
- * @summary Connect and read tools, or return login URL
+ * @summary Verbinden und Werkzeuge lesen, oder Anmelde-URL zurückgeben
  */
 export const ConnectMcpServerParams = zod.object({
   "id": zod.coerce.number().int()
@@ -2045,7 +2085,7 @@ export const ConnectMcpServerResponse = zod.object({
 
 
 /**
- * @summary phonebook, last calls, provider and readiness
+ * @summary Telefonbuch, letzte Anrufe, Anbieter und Bereitschaft
  */
 export const GetTelefonOverviewResponse = zod.object({
   "nummern": zod.array(zod.object({
@@ -2074,7 +2114,7 @@ export const GetTelefonOverviewResponse = zod.object({
 
 
 /**
- * Add @summary number to the phonebook
+ * @summary Nummer ins Telefonbuch aufnehmen
  */
 export const createTelefonNummerBodyNummerMin = 4;
 export const createTelefonNummerBodyNummerMax = 32;
@@ -2116,7 +2156,7 @@ export const CreateTelefonNummerResponse = zod.object({
 
 
 /**
- * @summary change entry; a new number resets consents
+ * @summary Eintrag ändern; eine neue Nummer setzt Zustimmungen zurück
  */
 export const UpdateTelefonNummerParams = zod.object({
   "id": zod.coerce.number().int()
@@ -2162,7 +2202,7 @@ export const UpdateTelefonNummerResponse = zod.object({
 
 
 /**
- * Delete @summary entry
+ * @summary Eintrag löschen
  */
 export const DeleteTelefonNummerParams = zod.object({
   "id": zod.coerce.number().int()
@@ -2172,13 +2212,13 @@ export const DeleteTelefonNummerResponse = zod.void()
 
 
 /**
- * Check the @summary Twilio configuration
+ * @summary Twilio-Konfiguration prüfen
  */
 export const GetTwilioStatusResponse = zod.record(zod.string(), zod.unknown())
 
 
 /**
- * @summary Twilio number with Lukas
+ * @summary Twilio-Nummer mit Lukas verbinden
  */
 export const setupTwilioBodyNummerRegExp = new RegExp('^\\+');
 
@@ -2193,7 +2233,7 @@ export const SetupTwilioResponse = zod.object({
 
 
 /**
- * @summary test call from the dashboard
+ * @summary Testanruf aus dem Dashboard starten
  */
 export const StartTestCallBody = zod.object({
   "nummer": zod.string()
@@ -2205,7 +2245,7 @@ export const StartTestCallResponse = zod.object({
 
 
 /**
- * @summary Last 50 SMS (in and out)
+ * @summary Letzte 50 SMS (ein- und ausgehend)
  */
 export const ListSmsResponse = zod.object({
   "bereit": zod.boolean(),
@@ -2214,7 +2254,7 @@ export const ListSmsResponse = zod.object({
 
 
 /**
- * Send @summary SMS from the dashboard (same locks as Lukas' tool)
+ * @summary SMS aus dem Dashboard senden (gleiche Sperren wie Lukas' Werkzeug)
  */
 export const SendSmsBody = zod.object({
   "an": zod.string(),
@@ -2227,7 +2267,7 @@ export const SendSmsResponse = zod.object({
 
 
 /**
- * @summary Public website chat as server-sent events (stateless)
+ * @summary Öffentlicher Website-Chat als Server-Sent Events (zustandslos)
  */
 export const publicChatBodyMessagesItemContentMax = 2000;
 
@@ -2244,7 +2284,7 @@ export const PublicChatResponse = zod.unknown()
 
 
 /**
- * @summary text read out (audio stream, maximum 1000 characters)
+ * @summary Text vorlesen (Audio-Stream, höchstens 1000 Zeichen)
  */
 export const publicTtsBodyTextMax = 1000;
 
@@ -2258,7 +2298,7 @@ export const PublicTtsResponse = zod.unknown()
 
 
 /**
- * @summary text read aloud via query (for the audio element)
+ * @summary Text vorlesen per Query (für das audio-Element)
  */
 export const publicTtsGetQueryTextMax = 1000;
 
@@ -2293,7 +2333,7 @@ export const CreateLegacyPublicRealtimeSessionResponse = zod.void()
 
 
 /**
- * @summary fingerprint of the tokens for troubleshooting (never the value)
+ * @summary Fingerabdruck der Tokens zur Fehlersuche (nie der Wert)
  */
 export const CheckPublicTokensResponse = zod.record(zod.string(), zod.object({
   "set": zod.boolean(),
@@ -2305,7 +2345,7 @@ export const CheckPublicTokensResponse = zod.record(zod.string(), zod.object({
 
 
 /**
- * @summary Save the website contact form as an open message (server-to-server)
+ * @summary Kontaktformular der Website als offene Meldung speichern (Server-zu-Server)
  */
 export const createPublicAnfrageBodyNameMax = 120;
 
@@ -2337,7 +2377,7 @@ export const CreatePublicAnfrageResponse = zod.object({
 
 
 /**
- * @summary OpenAI compatible endpoint as the brain of an ElevenLabs voice agent
+ * @summary OpenAI-kompatibler Endpunkt als Gehirn eines ElevenLabs-Sprachagenten
  */
 export const PublicLlmChatCompletionsBody = zod.object({
   "messages": zod.array(zod.record(zod.string(), zod.unknown())),

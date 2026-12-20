@@ -168,3 +168,14 @@ describe("Meldungen", () => {
     expect(await screen.findByText(/hat sich noch nicht gemeldet/)).toBeInTheDocument();
   });
 });
+
+it("acknowledges daily reports without submitting a reply", async () => {
+  const report = { ...offen, betreff: "Tagesbericht 17.12.2026", text: "Tagesbericht für 17.12.2026\n\nErzeugt aus der Datenbank, ohne Modell. Details im Dashboard." };
+  const calls = mitMeldungen([report]);
+  render(<Meldungen />);
+  await userEvent.click(await screen.findByRole("button",{name:"Als gelesen markieren"}));
+  expect(screen.queryByRole("textbox")).toBeNull();
+  const post = calls.find(call=>call.init?.method==="POST");
+  expect(post?.url).toMatch(/meldungen\/7\/read$/);
+  expect(post?.init?.body).toBeUndefined();
+});

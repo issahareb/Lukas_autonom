@@ -31,6 +31,17 @@ try {
   const headers={Authorization:'Bearer test-enquiry-owner','Content-Type':'application/json'};
   assert.equal((await fetch(base)).status,401);assert.equal(queries.length,0);
   assert.equal((await fetch(base+'/7',{method:'PATCH',body:'{}',headers:{'Content-Type':'application/json'}})).status,401);
+  for (const [path,method] of [["/personal-number","GET"],["/personal-number","PUT"],["/batch","POST"]]) {
+    assert.equal((await fetch(base+path,{method})).status,401);
+  }
+  for(const body of [{action:"delete",ids:[]},{action:"delete",ids:[1,1]},{action:"delete",ids:[-1]},
+    {action:"delete",ids:[1],other:true},{action:"send",ids:[1]},{action:"complete",ids:Array.from({length:51},(_,i)=>i+1)}]) {
+    assert.equal((await fetch(base+"/batch",{method:"POST",headers,body:JSON.stringify(body)})).status,400);
+  }
+  for (const body of [{number:""},{number:"anonymous"},{number:"123"},{number:"++491511111111"},{number:null,owner:true}]) {
+    assert.equal((await fetch(base+"/personal-number",{method:"PUT",headers,body:JSON.stringify(body)})).status,400);
+  }
+  assert.equal(queries.length,0);
   const list=await fetch(base+'?q=%25&status=neu',{headers});assert.equal(list.status,200);assert.equal(list.headers.get('cache-control'),'no-store');
   assert.deepEqual((await list.json()).rows[0].details,{name:'Muster'});
   assert.equal(queries.at(-1).args[1],'%\\%%','literal wildcard remains a SQL parameter');

@@ -4,7 +4,30 @@
  * English texts. Key = original German text (lib/i18n.tsx).
  */
 export const EN: Record<string, string> = {
-  // Allgemein
+  // Phone inbox and daily reports
+  "Kein passender offener Tagesbericht.": "No matching open daily report.",
+  "Bericht konnte nicht als gelesen markiert werden.": "Could not mark report as read.",
+  "Telefoneinstellungen konnten nicht geladen werden.": "Cannot load phone settings.",
+  "Telefoneinstellungen konnten nicht gespeichert werden.": "Cannot save phone settings.",
+  "Die Auswahl ist ungültig.": "Invalid selection.",
+  "Anfragen konnten nicht geändert werden.": "Cannot update inquiries.",
+  "Persönliche Rufnummer": "Personal phone number",
+  "Deine persönliche Rufnummer": "Your personal phone number",
+  "Lukas blendet frühere Anfragen dieser Nummer aus. Bei neuen Anrufen entfallen Anfragenotiz und Weiterleitung. Anrufverlauf und Zugriffsrechte bleiben unverändert.": "Lukas hides earlier inquiries from this number and skips new inquiry notes and forwarding. Call history and access rights stay unchanged.",
+  "Mit + und Ländervorwahl eingeben. Ortsnummern mit führender 0 gelten als deutsche Nummern (+49).": "Use + and the country code. Local numbers starting with 0 use Germany (+49).",
+  "Gib eine gültige Rufnummer mit Vorwahl ein.": "Enter a valid phone number including area code.",
+  "Nummer entfernen": "Remove number",
+  "Anfrage {v1} auswählen": "Select inquiry {v1}",
+  "Seite auswählen": "Select page",
+  "{v1} ausgewählt": "{v1} selected",
+  "Als bearbeitet markieren": "Mark as handled",
+  "{v1} ausgewählte Anfragen samt Notizen endgültig löschen? Der Anrufverlauf bleibt erhalten.": "Permanently delete {v1} selected inquiries and their notes? Call history will be kept.",
+  "Anfragen gelöscht.": "Inquiries deleted.",
+  "Anfragen als bearbeitet markiert.": "Inquiries marked as handled.",
+  "Auswahl geändert oder noch in Bearbeitung. Bitte aktualisieren und erneut versuchen.": "Selection changed or still processing. Refresh and try again.",
+  "Automatischer Bericht. Keine Antwort nötig.": "Automatic report. No reply needed.",
+  "Als gelesen markieren": "Mark as read",
+  // General
   "Gespeichert": "Saved",
   "Speichern": "Save",
   "Lädt …": "Loading …",

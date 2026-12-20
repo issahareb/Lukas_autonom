@@ -535,6 +535,17 @@ router.post("/lukas/meldungen/:id/bestaetigen", async (req, res) => {
   catch (err) { logger.warn({ err }, "Notification not confirmed"); res.status(409).json({ error: "Offene Meldung konnte nicht bestätigt werden." }); }
 });
 
+// Reading a report must never inject a synthetic operator reply into the agent.
+router.post("/lukas/meldungen/:id/read", async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647) return void res.status(400).json({ error: "Invalid ID." });
+  try {
+    const { markReportRead } = await import("../lib/daily-report");
+    if (!await markReportRead(id)) return void res.status(409).json({ error: "No matching open daily report." });
+    res.json({ ok: true });
+  } catch { res.status(500).json({ error: "Could not mark report as read." }); }
+});
+
 router.post("/lukas/meldungen/:id/antwort", async (req, res) => {
   try {
     const id = parseInt(req.params.id);

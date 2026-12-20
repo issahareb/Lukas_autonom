@@ -8,12 +8,56 @@ import Telefonanfragen from "./call-enquiries";
 const row = { id: 7, nummer: "4915100000001", status: "neu", kategorie: "anfrage", zusammenfassung: "Website mit Terminbuchung gewünscht", details: { name: "Max", unternehmen: "Musterfirma", wuensche: "Terminbuchung" } as Record<string, string>, weitergabe: "erlaubt", auswertung: "fertig", notiz: "", email_status: "fehler", beendet_am: "2026-10-15T17:00:00Z", created_at: "2026-10-15T16:55:00Z", updated_at: "2026-10-15T17:00:00Z" };
 function setup(rows = [row], patchStatus=200) {
   const calls: {url:string; init?:RequestInit}[] = [];
-  vi.stubGlobal("fetch", async (url:string, init?:RequestInit) => { calls.push({url:String(url),init}); return Response.json(init?.method === "PATCH" ? {ok:patchStatus===200} : {rows,total:rows.length}, {status:init?.method === "PATCH" ? patchStatus : 200}); });
+  vi.stubGlobal("fetch", async (url:string, init?:RequestInit) => { calls.push({url:String(url),init}); if (String(url).endsWith("/personal-number")) return Response.json(init?.method === "PUT" ? { number: JSON.parse(String(init.body)).number === null ? null : "+4915100000001" } : { number: null });
+    if (init?.method === "POST") return Response.json({}, {status:patchStatus});
+    return Response.json(init?.method === "PATCH" ? {ok:patchStatus===200} : {rows,total:rows.length}, {status:init?.method === "PATCH" ? patchStatus : 200}); });
   const client = new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});
   render(<QueryClientProvider client={client}><Telefonanfragen /></QueryClientProvider>);
   return calls;
 }
-describe("Telefonanfragen", () => {
+describe("Phone inquiries", () => {
+  it("completes only selected IDs and clears the selection when filtering", async () => {
+    const calls = setup([row, {...row, id:8}, {...row, id:9, email_status:"sendet"}]);
+    await userEvent.click(await screen.findByLabelText("Seite auswählen"));
+    expect(screen.getByLabelText("Anfrage 9 auswählen")).toBeDisabled();
+    await userEvent.click(screen.getByLabelText("Anfrage 8 auswählen"));
+    await userEvent.click(screen.getAllByRole("button",{name:"Als bearbeitet markieren"})[0]);
+    await screen.findByText("Anfragen als bearbeitet markiert.");
+    const posts = calls.filter(call => call.init?.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0].url).toMatch(/anfragen\/batch$/);
+    expect(JSON.parse(String(posts[0].init?.body))).toEqual({action:"complete",ids:[7]});
+    await userEvent.click(screen.getByLabelText("Anfrage 7 auswählen"));
+    await userEvent.type(screen.getByRole("searchbox"),"X");
+    expect(screen.queryByText("Löschen")).toBeNull();
+  });
+  it("requires confirmation and keeps the selection on a batch conflict", async () => {
+    const calls = setup([row],409);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      await userEvent.click(await screen.findByLabelText("Anfrage 7 auswählen"));
+      await userEvent.click(screen.getByText("Löschen"));
+      expect(calls.some(call=>call.init?.method==="POST")).toBe(false);
+      await userEvent.click(screen.getByText("Löschen"));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Auswahl geändert");
+      expect(screen.getByLabelText("Anfrage 7 auswählen")).toBeChecked();
+      expect(JSON.parse(String(calls.find(call=>call.init?.method==="POST")?.init?.body))).toEqual({action:"delete",ids:[7]});
+    } finally { confirm.mockRestore(); }
+  });
+  it("loads the private number on demand, saves and explicitly removes it", async () => {
+    const calls = setup();
+    await screen.findByRole("heading", {name:"Musterfirma"});
+    expect(calls.some(call=>call.url.includes("personal-number"))).toBe(false);
+    await userEvent.click(screen.getByText("Persönliche Rufnummer"));
+    const field = await screen.findByLabelText("Deine persönliche Rufnummer");
+    await waitFor(()=>expect(field).toBeEnabled());
+    await userEvent.type(field,"0151 00000001");
+    await userEvent.click(screen.getByRole("button",{name:"Speichern"}));
+    await waitFor(()=>expect(field).toHaveValue("+4915100000001"));
+    await userEvent.click(screen.getByRole("button",{name:"Nummer entfernen"}));
+    await waitFor(()=>expect(field).toHaveValue(""));
+    expect(calls.filter(call=>call.init?.method==="PUT").map(call=>JSON.parse(String(call.init?.body)))).toEqual([{number:"0151 00000001"},{number:null}]);
+  });
   it("shows caller, time, wishes and mail failure; status is editable", async () => {
     const calls=setup();
     expect(await screen.findByRole("heading", {name:"Musterfirma"})).toBeVisible();

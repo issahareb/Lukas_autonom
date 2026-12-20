@@ -146,3 +146,9 @@ export const rueckrufe = pgTable("lukas_rueckrufe", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, t => [index("lukas_rueckrufe_faellig_idx").on(t.status,t.faelligAm)]);
+
+// One operator per Personal installation. This setting never grants access.
+export const phoneInboxSettings = pgTable("lukas_phone_inbox_settings", {
+  id: integer("id").primaryKey().default(1),
+  personalNumber: text("personal_number"),
+});

@@ -14,6 +14,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { build } from "esbuild";
 import pg from "pg";
+import express from "express";
 
 const adminUrl = process.env.ADMIN_DATABASE_URL;
 if (!adminUrl) throw new Error("ADMIN_DATABASE_URL for disposable PostgreSQL required");
@@ -22,7 +23,7 @@ const admin = new pg.Client({ connectionString: adminUrl });
 admin.on("error", () => {});
 await admin.connect();
 const dir = await mkdtemp(join(process.cwd(), ".tagesbericht-sql-"));
-let client, m;
+let client, m, server;
 try {
   await admin.query(`CREATE DATABASE "${name}"`);
   const url = new URL(adminUrl); url.pathname = "/" + name; process.env.DATABASE_URL = url.toString(); process.env.NODE_ENV = "production";
@@ -34,9 +35,11 @@ try {
 
   const out = join(dir, "t.mjs");
   await build({
-    stdin: { contents: "export * from './artifacts/api-server/src/lib/daily-report';export {pool} from '@workspace/db';", resolveDir: process.cwd() },
+    stdin: { contents: "export * from './artifacts/api-server/src/lib/daily-report';export {pool} from '@workspace/db';export {default as router} from './artifacts/api-server/src/routes/phone-enquiries';export {leseAnfragen} from './artifacts/api-server/src/lib/read-enquiries';export {preparePhoneEnquiry} from './artifacts/api-server/src/lib/phone-enquiries';", resolveDir: process.cwd() },
     outfile: out, bundle: true, platform: "node", format: "esm", packages: "external", logLevel: "silent",
     plugins: [{ name: "workspace", setup(b) {
+      b.onResolve({ filter: /^\.\/(ai\/model-client|ai\/model-router|email|operator|sales)$/ }, args => ({path:args.path,namespace:"offline"}));
+      b.onLoad({filter:/.*/,namespace:"offline"}, () => ({contents:`const fail=()=>{throw Error("External services disabled")}; export {fail as sendEmail,fail as callLukasModel,fail as directRoute,fail as profilJetzt,fail as auftraggeberName}`}));
       b.onResolve({ filter: /^@workspace\/db$/ }, () => ({ path: join(process.cwd(), "lib/db/src/index.ts") }));
     } }],
   });
@@ -94,6 +97,51 @@ try {
   assert.deepEqual(meld, [{ betreff: "Tagesbericht 16.12.2026", dringend: false }]);
   assert.equal((await client.query("SELECT count(*)::int n FROM lukas_tagesberichte")).rows[0].n, 1);
 
+  const reportId = (await client.query("SELECT id FROM lukas_meldungen")).rows[0].id;
+  assert.equal(await m.markReportRead(reportId),true);
+  assert.equal(await m.markReportRead(reportId),false);
+  assert.deepEqual((await client.query("SELECT status,gelesen,antwort FROM lukas_meldungen")).rows[0],
+    {status:"erledigt",gelesen:true,antwort:null});
+  const other = await client.query("INSERT INTO lukas_meldungen(betreff,text) VALUES ('Tagesbericht 16.12.2026','other') RETURNING id");
+  assert.equal(await m.markReportRead(other.rows[0].id),false);
+
+  // Local router and migrated database. Auth is covered separately by check-phone-enquiry-routes.
+  const app = express(); app.use(express.json(),m.router);
+  server = app.listen(0,"127.0.0.1");
+  await new Promise((resolve,reject)=>server.once("listening",resolve).once("error",reject));
+  const request = async (path, method="GET", body, expected=200) => {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/telefon/anfragen${path}`,{
+      method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
+    });
+    assert.equal(res.status,expected,path);
+    if(path==="/personal-number") assert.equal(res.headers.get("cache-control"),"no-store");
+    return res.json();
+  };
+  const existing = (await client.query(`INSERT INTO lukas_telefon_anfragen(session_id,nummer,auswertung,zusammenfassung,notiz)
+    VALUES ('old','4915100000001','fertig','private test','note'),('business','4915100000002','fertig','work','note'),
+      ('withheld','','fertig','anonymous','note') RETURNING id`)).rows.map(x=>x.id);
+  const [personal,work,unknown] = existing;
+  assert.equal((await request("/personal-number")).number,null);
+  await request("/personal-number","PUT",{number:"0151 00000001"});
+  assert.equal((await request("/personal-number")).number,"+4915100000001");
+  assert.equal(await m.preparePhoneEnquiry("private-new","004915100000001",undefined,()=>{}),undefined);
+  assert.ok(await m.preparePhoneEnquiry("business-new","+4915100000002",undefined,()=>{}));
+  assert.equal((await client.query("SELECT id FROM lukas_telefon_anfragen WHERE session_id='private-new'")).rowCount,0);
+  assert.equal((await request("?q=private")).total,0);
+  assert.ok(!(await m.leseAnfragen()).includes("private test"));
+  await request("/"+personal,"PATCH",{status:"erledigt"},404);
+  await request("/batch","POST",{ids:[personal,work],action:"delete"},409);
+  await request("/batch","POST",{ids:[work,2147483647],action:"complete"},409);
+  assert.equal((await request("?q=work")).rows[0].status,"neu");
+  assert.equal((await request("/batch","POST",{ids:[work,unknown],action:"complete"})).changed,2);
+  assert.equal((await request("?status=erledigt")).total,2);
+  assert.equal((await request("?q=work")).rows[0].notiz,"note");
+  assert.equal((await request("/batch","POST",{ids:[work,unknown],action:"delete"})).changed,2);
+  await request("/personal-number","PUT",{number:null});
+  assert.equal((await request("?q=private")).total,1);
+  assert.equal((await client.query("SELECT count(*)::int n FROM lukas_telefon_anrufe")).rows[0].n,4);
+  console.log("PASS Phone inbox: exclusion, normalization, history, atomic completion and deletion, report acknowledgement.");
+
   // Recording from ongoing operations.
   m.zaehleAntwort("web"); m.zaehleAntwort("web");
   m.merkeFund("web", { satz: "Nur heute 20 % günstiger.", fehlend: ["20"] }, true);
@@ -106,6 +154,7 @@ try {
 } catch (e) {
   console.error("TESTFEHLER:", e?.message); console.error(String(e?.stack).split("\n").filter((l) => l.includes(" at ")).slice(0, 3).join("\n")); process.exitCode = 1;
 } finally {
+  server?.close();
   if (m) await m.pool.end().catch(() => {});
   if (client) await client.end().catch(() => {});
   await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`); await admin.end(); await rm(dir, { recursive: true, force: true });

@@ -165,7 +165,7 @@ export interface Dauerauftrag {
   naechster_lauf: string;
   letzter_lauf?: string | null;
   letzter_status?: string;
-  /** A plan (only when you create). */
+  /** Lesbarer Plan (nur beim Anlegen). */
   text?: string;
 }
 
@@ -183,33 +183,31 @@ export interface HealthStatus {
 export interface Bereitschaft {
   /** ok | shutting_down | error */
   status: string;
-  /** How long did the database take to perform a trivial query */
+  /** Wie lange die Datenbank fuer eine triviale Abfrage brauchte */
   datenbankMs?: number;
 }
 
 /**
- * An action that Lukas may only carry out with the approval of the operator. `argumentsHash` is
- * deliberately NOT in it: the surface does not need him, and what does not go beyond can not be
- * abused either.
+ * Eine Aktion, die Lukas nur mit Zustimmung des Betreibers ausfuehren darf. `argumentsHash` steht bewusst NICHT drin: die Oberflaeche braucht ihn nicht, und was nicht hinausgeht, kann auch nicht missbraucht werden.
  */
 export interface Approval {
   id: number;
   /** @nullable */
   conversationId?: number | null;
   tool: string;
-  /** R0 | R1 | R2 | R3 – harmless to risky */
+  /** R0 | R1 | R2 | R3 — harmlos bis riskant */
   riskTier: string;
-  /** Readable, cut-off version of the arguments. Without secrets. */
+  /** Lesbare, gekuerzte Fassung der Argumente. Ohne Geheimnisse. */
   argumentsPreview: string;
   /** @nullable */
   reason?: string | null;
   /** pending | allowed | denied | used | expired */
   status: string;
-  /** once | order */
+  /** einmal | auftrag */
   geltung: string;
-  /** How many calls a release order still covers */
+  /** Wie viele Aufrufe eine Auftragsfreigabe noch deckt */
   verbleibend: number;
-  /** The same rule in two places is wrong at some point in one of them. */
+  /** Vom Server gerechnet, nicht von der Oberflaeche. Dieselbe Regel an zwei Orten ist irgendwann an einem davon falsch. */
   expired: boolean;
   createdAt: string;
   /** @nullable */
@@ -222,18 +220,18 @@ export interface MeldungAntwort {
 }
 
 /**
- * What Lukas needs from the operator to continue working.
+ * Was Lukas vom Betreiber braucht, um weiterzuarbeiten.
  */
 export interface Meldung {
   id: number;
   betreff: string;
   text: string;
   dringend: boolean;
-  /** Open | done */
+  /** offen | erledigt */
   status: string;
   /** @nullable */
   antwort?: string | null;
-  /** Whether Lukas has already received the answer */
+  /** Ob Lukas die Antwort schon vorgelegt bekommen hat */
   gelesen: boolean;
   createdAt: string;
   /** @nullable */
@@ -257,7 +255,7 @@ export type WartendesFreigabenItem = {
 };
 
 /**
- * Separate from the shown: "and 3 more" is more honest than a list that ends tacitly.
+ * Getrennt von den gezeigten: "und 3 weitere" ist ehrlicher als eine Liste, die stillschweigend endet.
  */
 export type WartendesGesamt = {
   meldungen: number;
@@ -265,19 +263,18 @@ export type WartendesGesamt = {
 };
 
 /**
- * Consciously cut versions, not the full objects: this is the preview on the front page, not the
- * approval page.
+ * Bewusst gekuerzte Fassungen, nicht die vollen Objekte: das hier ist die Vorschau auf der Startseite, nicht die Freigabe-Seite.
  */
 export interface Wartendes {
   meldungen: WartendesMeldungenItem[];
   freigaben: WartendesFreigabenItem[];
-  /** Separate from the shown: "and 3 more" is more honest than a list that ends tacitly. */
+  /** Getrennt von den gezeigten: "und 3 weitere" ist ehrlicher als eine Liste, die stillschweigend endet. */
   gesamt: WartendesGesamt;
 }
 
 export interface ProposalDatei {
   path: string;
-  /** Always the FULL STAGE new file content, no patch */
+  /** Immer der VOLLSTAENDIGE neue Dateiinhalt, kein Patch */
   content: string;
 }
 
@@ -287,14 +284,14 @@ export interface CodeProposal {
   conversationId?: number | null;
   repo: string;
   title: string;
-  /** In normal language, what happens when you accept */
+  /** In normaler Sprache, was beim Annehmen passiert */
   summary: string;
   reasoning: string;
   files: ProposalDatei[];
   /**
-   * The commit against which the proposal is written. If the target branch continues, the pull
-   * request reports a conflict — visible instead of silently overwriting. @nullable
-   */
+     * Der Commit, gegen den der Vorschlag geschrieben ist. Ist der Zielbranch weitergelaufen, meldet der Pull Request einen Konflikt — sichtbar, statt still zu ueberschreiben.
+     * @nullable
+     */
   baseCommit?: string | null;
   /** @nullable */
   branchName?: string | null;
@@ -307,8 +304,9 @@ export interface CodeProposal {
   /** @nullable */
   appliedResult?: string | null;
   /**
-   * Where "Accept" writes. Go out with it so that the button is not a black box. @nullable
-   */
+     * Wohin "Annehmen" schreibt. Geht mit raus, damit der Knopf keine Blackbox ist.
+     * @nullable
+     */
   targetBranch?: string | null;
   createdAt: string;
   /** @nullable */
@@ -316,8 +314,7 @@ export interface CodeProposal {
 }
 
 /**
- * It leaves the server only at the moment of logging in and does not appear in any response, even if
- * it is cut off.
+ * Ohne den Wert. Der verlaesst den Server nur im Moment einer Anmeldung und taucht in keiner Antwort auf, auch nicht gekuerzt.
  */
 export interface Zugang {
   sitzung: string;
@@ -330,25 +327,25 @@ export interface Zugang {
 }
 
 export interface ZugangEingabe {
-  /** The service, e.g. "higgsfield" */
+  /** Der Dienst, z. B. "higgsfield" */
   sitzung: string;
-  /** Capital letters, numbers and _ — becomes {{FELD}} */
+  /** Grossbuchstaben, Ziffern und _ — wird zu {{FELD}} */
   feld: string;
-  /** It is put down and never returned. */
+  /** Wird verschluesselt abgelegt und nie zurueckgegeben */
   wert: string;
   /** @nullable */
   notiz?: string | null;
 }
 
 export interface ZugangsListe {
-  /** If LUKAS_TRESOR_SCHLUESSEL is set, nothing is stored without it — a password in plain text would be worse than none. */
+  /** Ob LUKAS_TRESOR_SCHLUESSEL gesetzt ist. Ohne ihn wird nichts gespeichert — ein Passwort im Klartext waere schlimmer als keins. */
   bereit: boolean;
   zugaenge: Zugang[];
 }
 
 export interface DebugLogEintrag {
   time: string;
-  /** Where the error came from — chat, widget, elevenlabs, ... */
+  /** Woher der Fehler kam — chat, widget, elevenlabs, … */
   scope: string;
   message: string;
 }
@@ -599,7 +596,7 @@ export interface AnthropicConversationWithMessages {
   title: string;
   createdAt: string;
   messages: AnthropicMessage[];
-  /** The surface continues to ask for it as long as it is true, rather than giving up after a fixed deadline while Lukas is still working. */
+  /** Ob gerade ein Zug fuer diese Unterhaltung laeuft. Die Oberflaeche fragt weiter nach, solange das true ist, statt nach einer festen Frist aufzugeben, waehrend Lukas noch arbeitet. */
   laeuft?: boolean;
   laeuftSeit?: string | null;
 }
@@ -700,7 +697,8 @@ export type IngestWebsiteEventsBody = { [key: string]: unknown };
 
 export type GetWebsiteAnalyticsParams = {
 /**
- * A domain @maxLength 253 set up in LUKAS_WEBSITES
+ * Eine in LUKAS_WEBSITES eingerichtete Domain
+ * @maxLength 253
  */
 site?: string;
 days?: GetWebsiteAnalyticsDays;
@@ -735,14 +733,13 @@ export const GetExterneWebsiteAnalyticsDays = {
 } as const;
 
 /**
- * name, art (independent|private), company, industry, website, location, contactemail,
- * telephonepublic, via
+ * name, art (selbststaendig|privat), firma, branche, website, ort, kontaktEmail, telefonOeffentlich, ueber
  */
 export type UpdateLukasProfilBody = { [key: string]: unknown };
 
 export type GetLukasModelleParams = {
 /**
- * "1" reloads the model lists instead of from the 10-minute buffer
+ * "1" lädt die Modelllisten neu statt aus dem 10-Minuten-Zwischenspeicher
  */
 neu?: GetLukasModelleNeu;
 };
@@ -755,13 +752,12 @@ export const GetLukasModelleNeu = {
 } as const;
 
 /**
- * Choice: { main?, fast?, general?, reasoning?, code?, vision?, long_context?, voice? } with values
- * such as "anthropic:claude-opus-5"
+ * wahl: { haupt?, fast?, general?, reasoning?, code?, vision?, long_context?, voice? } mit Werten wie "anthropic:claude-opus-5"
  */
 export type UpdateLukasModellwahlBody = { [key: string]: unknown };
 
 /**
- * schluessel?, baseUrl? (only endpoint), designation?
+ * schluessel?, basisUrl? (nur endpunkt), bezeichnung?
  */
 export type ConnectLukasKiZugangBody = { [key: string]: unknown };
 
@@ -771,7 +767,7 @@ export type ConnectLukasKiZugangBody = { [key: string]: unknown };
 export type LoginLukasOpenrouterBody = { [key: string]: unknown };
 
 /**
- * HeartbeatMin?, restingMin?, premiumAllowed?, providerChangeAllowed
+ * herzschlagMin?, ruhetaktMin?, premiumErlaubt?, anbieterWechselErlaubt?
  */
 export type UpdateLukasBetriebBody = { [key: string]: unknown };
 
@@ -783,17 +779,17 @@ bereich?: string;
 };
 
 /**
- * Title, content, area, public
+ * titel, inhalt, bereich, oeffentlich
  */
 export type CreateFirmenwissenBody = { [key: string]: unknown };
 
 /**
- * Title, content, area, public (all optional)
+ * titel, inhalt, bereich, oeffentlich (alle optional)
  */
 export type UpdateFirmenwissenBody = { [key: string]: unknown };
 
 /**
- * art (url|file|text), text, filename, URL, structure
+ * art (url|datei|text), text, dateiname, url, gliedern
  */
 export type PreviewFirmenwissenImportBody = { [key: string]: unknown };
 
@@ -803,12 +799,12 @@ export type PreviewFirmenwissenImportBody = { [key: string]: unknown };
 export type ImportFirmenwissenBody = { [key: string]: unknown };
 
 /**
- * Provider, text
+ * anbieter, text
  */
 export type PreviewErinnerungsImportBody = { [key: string]: unknown };
 
 /**
- * Providers, reminders
+ * anbieter, erinnerungen
  */
 export type ImportErinnerungenBody = { [key: string]: unknown };
 
@@ -820,7 +816,7 @@ export type ExportSicherung200 = { [key: string]: unknown };
 export type PreviewSicherungImportBody = { [key: string]: unknown };
 
 /**
- * Data, selection
+ * daten, auswahl
  */
 export type ImportSicherungBody = { [key: string]: unknown };
 
@@ -865,6 +861,47 @@ export type GetTelefonAnfragen200 = {
   rows: GetTelefonAnfragen200RowsItem[];
 };
 
+export type GetPersonalPhoneNumber200 = {
+  /** @nullable */
+  number: string | null;
+};
+
+export type SetPersonalPhoneNumberBody = {
+  /**
+     * @maxLength 48
+     * @nullable
+     */
+  number: string | null;
+};
+
+export type SetPersonalPhoneNumber200 = {
+  /** @nullable */
+  number: string | null;
+};
+
+export type ChangePhoneInquiriesBodyAction = typeof ChangePhoneInquiriesBodyAction[keyof typeof ChangePhoneInquiriesBodyAction];
+
+
+export const ChangePhoneInquiriesBodyAction = {
+  complete: 'complete',
+  delete: 'delete',
+} as const;
+
+export type ChangePhoneInquiriesBody = {
+  action: ChangePhoneInquiriesBodyAction;
+  /**
+     * @minItems 1
+     * @maxItems 50
+     * @items.minimum 1
+     * @items.maximum 2147483647
+     */
+  ids: number[];
+};
+
+export type ChangePhoneInquiries200 = {
+  changed: number;
+};
+
 export type UpdateTelefonAnfrageBodyStatus = typeof UpdateTelefonAnfrageBodyStatus[keyof typeof UpdateTelefonAnfrageBodyStatus];
 
 
@@ -887,11 +924,11 @@ export type UpdateTelefonAnfrage200 = {
 
 export type GetVerbrauchParams = {
 /**
- * First UTC day; together with until without borders last 14 days including today.
+ * Erster UTC-Tag; gemeinsam mit bis. Ohne Grenzen letzte 14 Tage einschließlich heute.
  */
 von?: string;
 /**
- * Last UTC day included; maximum 90 days per window.
+ * Letzter UTC-Tag einschließlich; maximal 90 Tage je Fenster.
  */
 bis?: string;
 };
@@ -912,11 +949,11 @@ export type GetVerbrauch200LiveModelleItem = { [key: string]: unknown };
 export type GetVerbrauch200 = {
   stand: string;
   zeitzone: GetVerbrauch200Zeitzone;
-  /** tag, recorded, call, input, output, cacheRead, cacheWrite, total, liveSeconds, live Sessions, liveWithout reading, liveOpen. */
+  /** tag, erfasst, aufrufe, eingabe, ausgabe, cacheLesen, cacheSchreiben, gesamt, liveSekunden, liveSitzungen, liveOhneMesswert, liveOffen. */
   tageswerte: GetVerbrauch200TageswerteItem[];
-  /** Provider, model, source, views, input, output, cachereading, cachewriting, total. */
+  /** provider, model, quelle, aufrufe, eingabe, ausgabe, cacheLesen, cacheSchreiben, gesamt. */
   modelle: GetVerbrauch200ModelleItem[];
-  /** Model, source, seconds, sessions, without reading, open. */
+  /** model, quelle, sekunden, sitzungen, ohneMesswert, offen. */
   liveModelle: GetVerbrauch200LiveModelleItem[];
   guthaben: OpenaiGuthaben | null;
 };
@@ -939,11 +976,12 @@ export const CreateDauerauftragBodyPlanArt = {
 
 export type CreateDauerauftragBodyPlan = {
   art: CreateDauerauftragBodyPlanArt;
-  /** HH:MM in the time zone */
+  /** HH:MM in der Zeitzone */
   zeit?: string;
   /**
-   * @items.minimum 1 @itemS.maximum 7
-   */
+     * @items.minimum 1
+     * @items.maximum 7
+     */
   tage?: number[];
   /** @minimum 15 */
   minuten?: number;
@@ -994,7 +1032,7 @@ export type ListSkills200Item = {
   herkunft?: ListSkills200ItemHerkunft;
   quelle?: ListSkills200ItemQuelle;
   warnungen?: string[];
-  /** Successful runs with this skill (30 days) */
+  /** Erfolgreiche Läufe mit diesem Skill (30 Tage) */
   erfolge?: number;
   fehlschlaege?: number;
 };
@@ -1065,19 +1103,19 @@ export type ListAktionen200Item = {
 
 export type GetVerbrauchFallstudieParams = {
 /**
- * Current first UTC day; together with up to.
+ * Aktueller erster UTC-Tag; gemeinsam mit bis.
  */
 von?: string;
 /**
- * Current last UTC day; maximum 90 days.
+ * Aktueller letzter UTC-Tag; maximal 90 Tage.
  */
 bis?: string;
 /**
- * Optional first base day; together with vergleichBis.
+ * Optionaler erster Basistag; gemeinsam mit vergleichBis.
  */
 vergleichVon?: string;
 /**
- * Same length of previous window; beginning at most 180 days before current beginning.
+ * Gleich langes früheres Fenster; Anfang höchstens 180 Tage vor aktuellem Anfang.
  */
 vergleichBis?: string;
 };
@@ -1140,7 +1178,7 @@ export type CreatePrivateLiveSessionBody = {
 export type CreatePrivateLiveSession200 = {
   sdp: string;
   sessionId: string;
-  /** Entitlement to terminate this session only. */
+  /** Berechtigung ausschließlich zum Beenden dieser Sitzung. */
   closeToken: string;
   model: string;
   voice: string;
@@ -1166,7 +1204,7 @@ export type CreatePublicLiveSessionBody = {
 export type CreatePublicLiveSession200 = {
   sdp: string;
   sessionId: string;
-  /** Entitlement to terminate this session only. */
+  /** Berechtigung ausschließlich zum Beenden dieser Sitzung. */
   closeToken: string;
   model: string;
   voice: string;
@@ -1193,7 +1231,7 @@ export type SendTelefonHinweisBody = {
 };
 
 export type SendTelefonSprachhinweisBody = {
-  /** Audio recording up to 4 MiB */
+  /** Audioaufnahme bis 4 MiB */
   audio: Blob | File;
 };
 
@@ -1233,8 +1271,8 @@ search?: string | null;
  */
 limit?: number | null;
 /**
- * For conversation, every chat message is put down as a low-weighted reminder, and without this
- * filter, a 100-inlet page is almost all that. @nullable
+ * Kategorie, die NICHT geliefert wird. Gedacht fuer "conversation": jede Chatnachricht wird als niedrig gewichtete Erinnerung abgelegt, und ohne diesen Filter besteht eine Seite mit 100 Eintraegen fast nur daraus.
+ * @nullable
  */
 exclude?: string | null;
 };
@@ -1468,7 +1506,7 @@ export type PublicChatBodyMessagesItem = {
 };
 
 export type PublicChatBody = {
-  /** Previous history; the last 20 count, the last message comes from the visitor. */
+  /** Bisheriger Verlauf; die letzten 20 zählen, die letzte Nachricht kommt vom Besucher. */
   messages: PublicChatBodyMessagesItem[];
 };
 

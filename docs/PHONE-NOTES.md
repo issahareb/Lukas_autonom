@@ -1,55 +1,27 @@
-# Gesprächsnotizen und Creme-Dashboard
+# Phone inquiries and daily reports
 
-Jede SIP-Telefonsitzung mit serverseitig bekanntem Gesprächspartner bekommt eine
-interne Gesprächsnotiz: eingehend oder ausgehend, öffentlich oder privat,
-Kundenanfrage oder anderer Anlass. Die bestehende Authentifizierung schützt den
-Telefonanfragen-Tab. Anrufer bekommen dadurch keine zusätzlichen Werkzeugrechte.
+## Keep personal calls out of the inbox
 
-Die Notiz beschreibt die Aussagen und das Anliegen des Gesprächspartners.
-`details.ergebnis` und `details.naechsteSchritte` enthalten belegte Ergebnisse und
-vereinbarte nächste Schritte. Fehlende Angaben werden nicht erfunden. Ohne
-Äußerung des Gesprächspartners wird ohne Modellaufruf festgehalten, dass kein
-Anliegen erfasst wurde. Eine leere Modellnotiz wird als Auswertungsfehler behandelt.
+Open **Phone → Inquiries → Personal phone number** and enter your own number. Use international format with a country code. For example, the German formats `0151…`, `0049151…` and `+49151…` resolve to the same number. Save and check the displayed value. This preference applies to the whole Personal installation. An authenticated operator can remove or replace it.
 
-`weitergabe=offen` verhindert die interne Notiz nicht. Die vorhandene automatische
-E-Mail-Weiterleitung bleibt auf abgeschlossene Kundenanfragen mit ausdrücklicher
-Weitergabefreigabe begrenzt. Eine ausdrückliche Ablehnung löscht weiterhin den
-Inhalt und die Details im nächsten gespeicherten Stand. Die Oberfläche erklärt
-diesen Fall. Weder Anrufauftrag noch Speicherbestätigung beweisen E-Mail-Versand,
-Rückruf, Termin oder Zustimmung der anderen Person.
+- Future calls with that exact peer number skip inquiry creation, summary generation and inquiry email forwarding. Verified owner sessions also skip this flow. Withheld numbers cannot be matched.
+- Existing matching inquiries disappear from search, counts, new daily inquiry totals and the agent's inquiry reader. Removing the preference reveals those earlier records again. Calls skipped while the preference was active have no inquiry to recover.
+- This setting grants no tools, authentication or owner privileges. Caller ID alone is insufficient proof of identity. Calls, consent-based memory and recording settings remain separate. Existing reports, backups and previously sent emails stay unchanged. Save before starting your next call.
+- The number is saved in PostgreSQL and included in operator exports. Apply migration `0026_phone_inbox` before updating the service.
 
-Es werden weiterhin keine Rohtranskripte im Anfragenspeicher abgelegt. Ältere
-bereits verworfene Gesprächsinhalte werden nicht rekonstruiert. Bei fehlenden
-Notizen, Auswertungsfehlern und unterbrochener Erfassung erscheint ein Hinweis.
-Die getrennte, zustimmungsgebundene Telefon-Gedächtnisfunktion bleibt unverändert.
+## Manage inquiries
 
-Das Dashboard nutzt eine gemeinsame helle Palette für Seiten, Karten, Felder,
-native Auswahlfelder und Dialoge. Statusfarben haben dunkle Schrift. Die
-Gedächtniskarte nutzt Creme als Canvas-Hintergrund und normales Alpha-Blending,
-damit Knoten und Verbindungen auf hellem Hintergrund sichtbar bleiben.
+Select individual cards or all eligible entries on the current page (up to 50). Changing page, search or filter clears the selection. **Mark as handled** sets the existing completed status and retains notes. The status menu can reopen an inquiry. **Delete** permanently removes the selected inquiries and notes after confirmation. It leaves call history intact. If a selected record disappears, becomes private or is still processing, the batch makes no changes. Refresh before trying again.
 
-## Abruf durch LUKAS
+For other SIP calls, Lukas records a concise note and any supported outcomes and next steps. Silent calls skip model inference. A failed or interrupted extraction is shown as incomplete. Raw transcripts are not stored in the inquiry table. The `lese_anfragen` tool can read eligible notes and customer inquiries. These sets can overlap. Explicit refusal clears the saved content on the next write. Email forwarding requires a completed customer inquiry, explicit permission and a configured recipient.
 
-`lese_anfragen` liefert neben freigegebenen Kundenanfragen eine eigene paginierte
-Liste `telefonnotizen`. Diese enthält auch sachliche interne Notizen bei offener
-E-Mail-Freigabe und anderen Gesprächsanlässen. Fehlender Inhalt und noch offene
-Weiterleitung werden separat gezählt. Die Listen überschneiden sich und dürfen
-nicht als weitere Anrufe addiert werden. Ein weiterer Owner-Zustimmungsschritt
-stellt keine bereits verworfenen Inhalte wieder her. Der Abruf ist nur lesend;
-er ändert keine Freigaben und verschickt nichts.
+## Daily reports
 
-## Prüfen
+A daily report summarizes database records for the previous calendar day in Berlin. The model-call count describes activity on that day. Generating the report itself uses no model. **Mark as read** closes the notification without sending a reply to the agent. The report remains available in the completed list. A report never authorizes an action.
+
+## Local checks
 
 - `npm run test -w @workspace/lukas-ui -- --maxWorkers=2`
 - `npm run build:ui`
-- `cd artifacts/api-server && node scripts/check-phone-enquiries.mjs`
-- `cd artifacts/api-server && node scripts/check-phone-enquiry-routes.mjs`
-- `cd artifacts/api-server && node scripts/check-live-session.mjs`
-- `node artifacts/lukas-ui/scripts/check-cream-dashboard.mjs`
-
-Die Browserprüfung bedient ausschließlich einen lokalen Produktionsbuild mit
-synthetischen Daten. Externe Requests werden blockiert. Sie prüft 16 Routen bei
-390 und 1440 Pixeln, helle Karten und Auswahlfelder, Textkontrast, Dialoge,
-Gesprächsnotizen sowie fehlende historische Inhalte. `CREAM_SCREENSHOTS` und
-`CREAM_REPORT` legen die lokalen Belege fest. Die GitHub-Oberflächenprüfung führt
-diesen Test aus und bewahrt Screenshots als Workflow-Artefakt auf.
+- From `artifacts/api-server`, run `node scripts/check-phone-enquiries.mjs` and `node scripts/check-phone-enquiry-routes.mjs`.
+- From the repository root, run `node artifacts/api-server/scripts/check-daily-report-sql.mjs` with `ADMIN_DATABASE_URL` pointing to a disposable PostgreSQL instance. The test creates and drops its own database.

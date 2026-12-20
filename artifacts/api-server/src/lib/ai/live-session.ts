@@ -879,7 +879,7 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
       // Periodic note persistence is not conversational output. Only business
       // reception needs the last confirmed storage status for relevant questions.
       let lastEnquiryNotice: string | undefined;
-      if (options.telefonPeer) {
+      if (options.telefonPeer && !ownerSession) {
         try {
           const { preparePhoneEnquiry } = await import("../phone-enquiries");
           phoneEnquiry = await preparePhoneEnquiry(options.sessionId, options.telefonPeer.nummer, options.telefonKontextId,

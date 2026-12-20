@@ -494,15 +494,12 @@ try {
   let completeOwner;
   fixture.backend = () => new Promise(resolve => {completeOwner=resolve;});
   const deadlinesBefore=[...timers.values()].filter(t=>t.milliseconds===120000).length;
+  const previousEnquiry = fixture.enquiry;
   await api.acceptLiveSipSession({...ownerOptions,sessionId:"owner_long_job"});
   const longSocket=socketFor("owner_long_job");input(longSocket,"Bearbeite das Repository vollständig.");delegate(longSocket,"long_owner_work");await settle();
   const longCall=fixture.calls.at(-1);
-  const ownerNote=fixture.enquiry;
-  const ownerEventsBefore=longSocket.sent.length;
-  ownerNote.acknowledge("Technische Bestätigung: Die bisherige interne Gesprächsnotiz ist gespeichert.");
-  ownerNote.acknowledge("Technische Bestätigung: Die bisherige interne Gesprächsnotiz ist gespeichert.");
-  ownerNote.acknowledge("Technischer Hinweis: Die Anfrage konnte nicht gespeichert werden.");
-  assert.equal(longSocket.sent.length,ownerEventsBefore,"owner note events never enter the speech channel during work");
+  assert.equal(fixture.enquiry, previousEnquiry, "A verified owner session never opens a customer inquiry or sends storage notices");
+  assert.ok(!longSocket.sent.some(e => String(e.content).includes("Gesprächsnotiz")));
   assert.equal([...timers.values()].filter(t=>t.milliseconds===120000).length,deadlinesBefore,"verified owner work has dashboard budget rather than phone two-minute deadline");
   longSocket.emit({type:"session.closed",reason:"remote_hangup"});await settle();
   assert.equal(longCall.signal.aborted,false,"hangup does not revoke an already accepted owner task");
@@ -555,7 +552,7 @@ try {
   assert.match(noteEvents[0].content,/Nicht unaufgefordert vorlesen/);
   businessSocket.emit({ type: "session.closed", reason: "remote_hangup" });
   assert.equal(fixture.enquiry.closed, 1);
-  // Every SIP peer gets a note, independently of reception mode and direction.
+  // Other SIP peers get notes, independently of reception mode and direction.
   for (const [direction, visibility] of [["ausgehend", "public"], ["eingehend", "private"]]) {
     const id="note_"+direction+visibility;
     await api.acceptLiveSipSession({sessionId:id,telefonPeer:{nummer:"4915100000088",richtung:direction},visibility,instructions:"test"});

@@ -3,6 +3,15 @@
 // Some endpoints return English, others German. Map known errors only at
 // presentation time. Preserve the HTTP status, provider data and wire values.
 export const apiErrorKeys = new Map<string, string>([
+  ["Invalid ID.", "Ungültige ID."],
+  ["No matching open daily report.", "Kein passender offener Tagesbericht."],
+  ["Could not mark report as read.", "Bericht konnte nicht als gelesen markiert werden."],
+  ["Cannot load phone settings.", "Telefoneinstellungen konnten nicht geladen werden."],
+  ["Invalid number.", "Gib eine gültige Rufnummer mit Vorwahl ein."],
+  ["Cannot save phone settings.", "Telefoneinstellungen konnten nicht gespeichert werden."],
+  ["Invalid selection.", "Die Auswahl ist ungültig."],
+  ["Refresh your selection.", "Auswahl geändert oder noch in Bearbeitung. Bitte aktualisieren und erneut versuchen."],
+  ["Cannot update inquiries.", "Anfragen konnten nicht geändert werden."],
   ["Failed to get conversations", "Gespräche konnten nicht geladen werden."],
   ["title required", "Bitte gib einen Titel ein."],
   ["Failed to create conversation", "Gespräch konnte nicht erstellt werden."],

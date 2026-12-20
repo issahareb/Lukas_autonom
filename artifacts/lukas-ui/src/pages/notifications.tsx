@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { isDailyReport } from "@/lib/daily-report";
 import { useSprache } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -62,15 +63,15 @@ export default function Meldungen() {
     return () => clearInterval(t);
   }, [laden]);
 
-  const antworten = async (id: number, erledigen = false) => {
+  const antworten = async (id: number, erledigen = false, report = false) => {
     const antwort = erledigen ? t("Marked as resolved.") : (entwuerfe[id] ?? "").trim();
-    if (!antwort) return;
+    if (!report && !antwort) return;
     setSendet(id);
     try {
-      const response = await fetch(`${BASE}/api/lukas/meldungen/${id}/antwort`, {
+      const response = await fetch(`${BASE}/api/lukas/meldungen/${id}/${report ? "read" : "antwort"}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ antwort }),
+        body: report ? undefined : JSON.stringify({ antwort }),
       });
       if (!response.ok) throw new Error();
       setEntwuerfe((v) => ({ ...v, [id]: "" }));
@@ -164,6 +165,11 @@ export default function Meldungen() {
                   </div>
                 </div>
 
+                {isDailyReport(m) ? <div className="space-y-3">
+                  <p className="text-sm leading-relaxed whitespace-pre-wrap">{m.text}</p>
+                  <p className="text-sm text-muted-foreground">{t("Automatic report. No reply needed.")}</p>
+                  <button disabled={sendet === m.id} className="rounded-full border px-3 py-2" onClick={() => antworten(m.id, false, true)}>{t("Mark as read")}</button>
+                </div> : <>
                 {m.veraltet && <p className="text-xs text-[color:var(--warn)]">{t("Needs confirmation")}</p>}
                 {m.geprueftAt && <p className="text-xs text-muted-foreground">{t("Confirmed by you #2")} {new Date(m.geprueftAt).toLocaleString(locale)}</p>}
                 <div className="flex flex-wrap gap-3 text-sm"><button disabled={sendet === m.id} onClick={() => bestaetigen(m.id)} className="rounded-full border px-3 py-2">{t("Still relevant")}</button><button disabled={sendet === m.id} onClick={() => antworten(m.id, true)} className="rounded-full border px-3 py-2">{t("Mark resolved")}</button></div>
@@ -193,6 +199,7 @@ export default function Meldungen() {
                     </button>
                   </div>
                 </div>
+                </>}
               </motion.div>
             ))}
             </AnimatePresence>
