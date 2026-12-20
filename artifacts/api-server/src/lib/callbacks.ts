@@ -4,13 +4,14 @@ import { libCallbacksMessages as localizedCopy } from "../locales/de";
 /** Durable user-requested calls. No model runs in the scheduler. */
 import { notstoppAktiv as emergencyStopActive } from "./emergency-stop-state";
 import { randomUUID } from "node:crypto";
+import { calendarInstant } from "@workspace/lukas-core/agent/calendar-instant";
 import { pool } from "@workspace/db";
 import { logger } from "./logger";
 import { findeTelefonKontakte as findPhoneContacts } from "./phone-contacts";
 import { normalisiere as normalize, starteAnrufMitStatus as startCallWithStatus } from "./phone";
 
 type Job = { id: string; kontakt_id: number | null; nummer: string; anlass: string; faellig_am: Date; status: string; conversation_id: number | null };
-function callbackTime(input: { in_minuten?: unknown; zeitpunkt?: unknown }, now = Date.now()): Date {
+function callbackTime(input: { in_minuten?: unknown; zeitpunkt?: unknown; timeZone?: unknown }, now = Date.now()): Date {
   if ((input.in_minuten !== undefined) === (input.zeitpunkt !== undefined)) throw new Error(localizedCopy.callbackTimeSpecifyExactlyOneTimeMinuten);
   let at: number;
   if (input.in_minuten !== undefined) {
@@ -18,7 +19,8 @@ function callbackTime(input: { in_minuten?: unknown; zeitpunkt?: unknown }, now 
     at = now + input.in_minuten * 60_000;
   } else {
     if (typeof input.zeitpunkt !== "string" || !/(Z|[+-]\d{2}:\d{2})$/.test(input.zeitpunkt)) throw new Error(localizedCopy.callbackTimeTimeRequiredDateTimeTime);
-    at = Date.parse(input.zeitpunkt);
+    try { at = calendarInstant(input.zeitpunkt,input.timeZone); }
+    catch { throw Error(localizedCopy.callbackTimeTimeRequiredDateTimeTime); }
   }
   if (!Number.isFinite(at) || at < now + 30_000 || at > now + 30 * 86400_000) throw new Error(localizedCopy.callbackTimeCallBackTimeMustFuture);
   return new Date(at);

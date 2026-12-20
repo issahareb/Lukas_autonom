@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {calendarInstant} from "@workspace/lukas-core/agent/calendar-instant";
 // Pure interval checker. Reads only the supplied rows and never an account.
 const interval = {
   type: "object",
@@ -8,6 +9,7 @@ const interval = {
     person: { type: "string" },
     start: { type: "string" },
     end: { type: "string" },
+    timeZone: {type:"string",description:"IANA zone for the written local times in this row. Separate from the day-counting zone."},
   },
 };
 const rows = { type: "array", items: interval, maxItems: 512 };
@@ -32,20 +34,6 @@ export const scheduleTool = {
   },
 };
 
-function instant(time: unknown): number {
-  if (
-    typeof time !== "string" ||
-    !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/.test(
-      time,
-    ) ||
-    !Number.isFinite(Date.parse(time)) ||
-    new Date(time.slice(0, 10)).toISOString().slice(0, 10) !== time.slice(0, 10)
-  )
-    throw Error(
-      "Invalid calendar instant. Use ISO dates and an explicit offset.",
-    );
-  return Date.parse(time);
-}
 function intervals(value: unknown) {
   if (!Array.isArray(value) || value.length > rows.maxItems)
     throw Error("Expected up to 512 calendar entries per group.");
@@ -58,8 +46,8 @@ function intervals(value: unknown) {
       Object.keys(row).some((k) => !Object.hasOwn(interval.properties, k))
     )
       throw Error("Invalid calendar row.");
-    const start = instant(row.start),
-      end = instant(row.end);
+    const start = calendarInstant(row.start,row.timeZone),
+      end = calendarInstant(row.end,row.timeZone);
     if (end <= start)
       throw Error("Calendar interval must have positive duration.");
     return {

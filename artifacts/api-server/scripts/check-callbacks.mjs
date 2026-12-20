@@ -56,6 +56,12 @@ export async function starteAnrufMitStatus(){throw new Error('Real calls forbidd
   const q=await import(out);
   assert.ok(chooseLukasPrompt('Ruf mich in fünf Minuten zurück').module.includes('telefon'));
   assert.match(chooseLukasPrompt('Ruf mich in fünf Minuten zurück').dynamisch,/plane_rueckruf/);
+  const before=Date.parse("2027-03-26T10:00:00Z");
+  const zone="Europe/Berlin";
+  assert.equal(q.rueckrufZeit({zeitpunkt:"2027-03-28T03:30:00+02:00",timeZone:zone},before).toISOString(),"2027-03-28T01:30:00.000Z");
+  assert.throws(()=>q.rueckrufZeit({zeitpunkt:"2027-03-28T02:30:00+01:00",timeZone:zone},before));
+  assert.throws(()=>q.rueckrufZeit({zeitpunkt:"2027-02-29T10:00:00Z"},Date.parse("2027-02-26T12:00Z")));
+  assert.throws(()=>q.rueckrufZeit({zeitpunkt:"2027-03-28T01:30:00+18:00"},before));
   const now=Date.now();assert.equal(q.rueckrufZeit({in_minuten:5},now).getTime(),now+300000);
   for(const input of [{},{in_minuten:NaN},{in_minuten:-1},{in_minuten:50000},{zeitpunkt:'2027-01-01T10:00:00'},{in_minuten:5,zeitpunkt:'2027-01-01T10:00:00Z'}]) assert.throws(()=>q.rueckrufZeit(input,now));
   console.log("OK — Selection for callback language, real due date, time zones/validation, and error returns.");

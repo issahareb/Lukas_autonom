@@ -3,15 +3,12 @@
 import { randomUUID } from "node:crypto";
 import ICAL from "ical.js";
 
+import {calendarInstant} from "./calendar-instant.ts";
+
 // A file export only. No account lookup, invitations or network side effects.
-function instant(value: unknown) {
-  if (typeof value !== "string") throw Error("Time required");
-  const parts = /^(\d{4}-\d\d-\d\d)T([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(value);
-  if (!parts) throw Error("Expected ISO time with offset");
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime()) ||
-      new Date(parts[1] + "T00:00:00Z").toISOString().slice(0, 10) !== parts[1])
-    throw Error("Invalid date");
+function instant(value:unknown,zone:unknown) {
+  const date=new Date(calendarInstant(value,zone));
+  if(date.getUTCMilliseconds())throw Error("Calendar precision is one second.");
   return date;
 }
 
@@ -22,10 +19,10 @@ function text(value: unknown) {
 }
 
 export function calendarFile(args: Record<string, unknown>, now = new Date()): string {
-  const keys = ["title", "start", "end", "location", "description", "attendees"];
+  const keys = ["title", "start", "end", "location", "description", "attendees", "timeZone"];
   if (Object.keys(args).some(key => !keys.includes(key))) throw Error("Unsupported field");
-  const start = instant(args.start);
-  const end = args.end === undefined ? undefined : instant(args.end);
+  const start = instant(args.start,args.timeZone);
+  const end = args.end === undefined ? undefined : instant(args.end,args.timeZone);
   if (end && end <= start) throw Error("End must follow start");
   const calendar = new ICAL.Component("vcalendar");
   calendar.addPropertyWithValue("version", "2.0");
@@ -42,7 +39,9 @@ export function calendarFile(args: Record<string, unknown>, now = new Date()): s
   const people = args.attendees === undefined ? [] : args.attendees;
   if (!Array.isArray(people)) throw Error("Expected addresses");
   for (const address of new Set(people)) {
-    if (typeof address !== "string" || !/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(address))
+    if (typeof address !== "string" || address.length>254 || address.includes("..") ||
+      !/^[a-z0-9_+-](?:[a-z0-9._+-]*[a-z0-9_+-])?@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(address) ||
+      address.indexOf("@")>64)
       throw Error("Invalid attendee address");
     event.addPropertyWithValue("attendee", "mailto:" + address);
   }
