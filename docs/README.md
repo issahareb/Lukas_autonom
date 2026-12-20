@@ -1,5 +1,9 @@
 # Documentation
 
+For setup, provider access, spending and recovery see the operating guides in
+[English](operations/README.md) and [Deutsch](operations/README.de.md).
+For results, start with [what you can verify offline](benchmarks/README.md).
+
 Start with the operator and review guide in [English](engineering/OFFLINE-REVIEW.md)
 or [Deutsch](engineering/OFFLINE-REVIEW.de.md). The [glossary](GLOSSARY.md)
 explains common German terms and the English aliases available in code.
@@ -36,6 +40,10 @@ Several detailed guides remain in German.
 
 | Document | What it covers |
 |---|---|
+| [Evidence and independent review](benchmarks/README.md) | Offline checks, evidence limits and a [review template](benchmarks/REVIEW-RECORD.md) |
+| [Claw-SWE-Bench](benchmarks/claw-swe-xhigh-2026-12-19/README.md) | Fixed-effort run, first verdicts, rechecks and supplementary cases |
+| Grok 4.7 · [known records](benchmarks/grok-4.7/README.md) · [dynamic records](benchmarks/grok-4.7-dynamic/README.md) | Synthetic decisions and costs compared with two controls |
+| [Access and restart tests](engineering/six-hour-checks/README.md) | Three concurrent local checks with synthetic data |
 | [BENCHMARK.md](BENCHMARK.md) | LUKAS BENCH: own tasks and how they are scored |
 | [benchmark-kosten.md](benchmark-kosten.md) | Claw-SWE-Bench cost by the leaderboard formula |
 | [engineering/PAWBENCH.md](engineering/PAWBENCH.md) | PawBench pre-registration |

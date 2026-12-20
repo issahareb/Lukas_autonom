@@ -1,5 +1,9 @@
 # L.U.K.A.S. for Claw-SWE-Bench
 
+[Check published results offline](../../../../../docs/benchmarks/README.md) ·
+[Fixed-effort run](../../../../../docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md) ·
+[Record an independent evaluation](../../../../../docs/benchmarks/REVIEW-RECORD.md)
+
 Use the [TokenRhythm reference implementation](https://github.com/TokenRhythm/claw-swe-bench/tree/931b74f86bc3e087167672ddb63f85295025c251).
 Preparing the commands needs no model key. Step 4 includes an **optional paid command**
 inside a shell function. Only call that function with an approved budget.
@@ -13,6 +17,9 @@ the lost files or reproduce that historical agent version automatically.
 ## 1. Pick a workspace and pin the upstream revision
 
 Start in a clean L.U.K.A.S. checkout on a dedicated Linux x86-64 machine.
+To compare to the 19 December 2026 fixed run, use
+[the tested L.U.K.A.S. commit](https://github.com/issahareb/Lukas_autonom/tree/c2a9ed513d899c1352addc60a2becd89e8883625).
+Record a different checkout as a new version.
 Use Bash 4+, Git, Node.js 22.21+, npm 10+, Python 3.11 with venv and Docker.
 Reserve space for datasets, logs and images (roughly 1.5 GB per task before
 shared layers). The runner executes third-party code. Keep unrelated data,

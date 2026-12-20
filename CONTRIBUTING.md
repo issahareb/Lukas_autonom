@@ -41,6 +41,19 @@ For testing a task or permission flow in isolation, use the
 
 ## Translation changes
 
+Update [README.md](README.md) and [README.de.md](README.de.md) together.
+The [English](docs/operations/README.md) and [German](docs/operations/README.de.md)
+operating guides follow the same rule. Keep matching sections, paragraphs,
+commands, values and links in the same order. Localize the wording and number
+format. Match the destination section when translating an anchor.
+
+Run `python3 -I -S -B scripts/check_docs.py` from the repository root.
+This is the same offline check used in CI. It checks structure, local links
+and selected figures against [published records](docs/benchmarks/README.md).
+It cannot assess translation quality, external link availability or the
+independence of a study. Read both versions before merging. For a new result
+include its denominator, protocol, evidence location and limitations in both.
+
 Use `useT()` from [the dashboard language context](artifacts/lukas-ui/src/lib/i18n.tsx)
 in components. Add the German source label and English translation to
 [the dictionary](artifacts/lukas-ui/src/lib/i18n-en.ts). Keep placeholder

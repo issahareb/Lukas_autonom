@@ -67,4 +67,12 @@ The [previous adaptive run](https://github.com/issahareb/Lukas_autonom/blob/c2a9
 
 ## Checking the table
 
+The verifier checks the entire table against the
+[first published CSV](https://github.com/issahareb/Lukas_autonom/blob/de111daf6fd0b9306b7d55c0a3a9d79ffdd90066/docs/benchmarks/claw-swe-xhigh-2026-12-19/results.csv).
+After converting CRLF to LF, its SHA-256 is
+`7471defb94dd383ba0998e364f277d09a605edb2ae35ba27ccaa757e1f5a84e6`.
+This catches changes to individual rows even if all totals stay the same.
+It preserves the record of what was published. It cannot certify the original verdicts.
+See the [independent review procedure](../README.md#independent-run).
+
 Run `python3 -B verify.py` in this directory. The script checks task IDs, denominators, score changes, token totals and arithmetic offline. In [results.csv](results.csv), `initial`, `reviewed` and `technical` correspond to the three rows above. A 1 means solved and a 0 means unresolved. The evidence column distinguishes original, rechecked, parser and recovered cases. Token counts and rounded cost estimates come from the agent logs. The original patches, transcripts and test logs remain private. The public check cannot independently reproduce a test verdict.
