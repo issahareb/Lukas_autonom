@@ -721,8 +721,10 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       parameters: {
         type: "object",
         properties: {
-          query: { type: "string", description: "Suchbegriff, leer = neueste Mails" },
-          limit: { type: "integer", description: localizedCopy.limitMaxNumberHitsStandard },
+          query: { type: "string", description: "Search term. Blank lists the latest messages. Follow next until exhausted. Missing IDs mean the result is incomplete." },
+          limit: { type: "integer", minimum:1, maximum:50,description: localizedCopy.limitMaxNumberHitsStandard },
+          mailboxVersion:{type:"string"},
+          beforeUid:{type:"integer",description:"Copy next.beforeUid and next.mailboxVersion. Keep the same query."},
         },
       },
     },
@@ -736,6 +738,9 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         type: "object",
         properties: {
           uid: { type: "string", description: localizedCopy.uidUidMailEmailSearch },
+          mailboxVersion:{type:"string",description:"Use the mailboxVersion from email_search."},
+          offset:{type:"integer",minimum:0,description:"For longer messages copy all fields from next. Stop only at next=null."},
+          messageUid:{type:"string"},
         },
         required: ["uid"],
       },

@@ -114,6 +114,17 @@ if(!mode){
         const claimed=await Promise.all(Array.from({length:8},()=>checkPolicy("mcp_call",args,99)));
         assert.equal(claimed.filter(x=>x.allow).length,1);
         assert.equal((await checkPolicy("mcp_call",args,99)).allow,false);
+        for(const [tool,input] of [
+          ["email_send",{to:"recipient@example.invalid",subject:"Review",body:"Draft"}],
+          ["send_sms",{to:"+12025550173",body:"Review"}],
+          ["firmenwissen_speichern",{oeffentlich:true,text:"Example"}],
+        ]){
+          const decision=await checkPolicy(tool,input,99);
+          assert.equal(decision.allow,false);
+          assert.equal((await allow(decision.approvalId)).geltung,"einmal");
+          assert.equal((await checkPolicy(tool,input,99)).allow,true);
+          assert.equal((await checkPolicy(tool,input,99)).allow,false);
+        }
         setMcpRiskTiers([{slug:"mock",riskTier:"R2"}]);
         const named=await checkPolicy("mcp__mock__lookup",args.args,99);
         assert.equal(named.allow,false);

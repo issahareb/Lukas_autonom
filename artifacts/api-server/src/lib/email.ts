@@ -4,7 +4,7 @@ import { libEmailMessages as localizedCopy } from "../locales/de";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import nodemailer from "nodemailer";
-import addressParser from "nodemailer/lib/addressparser";
+import { checkedRecipients, envelopeAddress } from "./email-envelope";
 import type {RecordEvidence} from "@workspace/lukas-core/agent/effect-receipt";
 
 function requireEmailEnv(): { user: string; pass: string } {
@@ -49,27 +49,41 @@ async function withImap<T>(fn: (client: ImapFlow) => Promise<T>): Promise<T> {
   }
 }
 
-export async function searchEmails(query: string, limit = 10): Promise<string> {
-  return withImap(async (client) => {
-    const lock = await client.getMailboxLock("INBOX");
-    try {
-      const uids = await client.search(
-        query ? { or: [{ subject: query }, { body: query }, { from: query }] } : { all: true },
-        { uid: true },
-      );
-      const sorted = (uids || []).slice().sort((a, b) => b - a).slice(0, limit);
-      if (sorted.length === 0) return localizedCopy.searchEmailsNoEmailsFound;
-      const lines: string[] = [];
-      for await (const msg of client.fetch(sorted, { envelope: true, uid: true }, { uid: true })) {
-        const sourceValue = msg.envelope?.from?.[0];
-        lines.push(
-          localizedCopy.searchEmailsUidSubject(`${msg.uid}`, `${sourceValue ? `${sourceValue.name ?? ""} <${sourceValue.address}>` : "?"}`, `${msg.envelope?.subject ?? localizedCopy.noSubject}`, `${msg.envelope?.date?.toISOString() ?? ""}`),
-        );
+type MailPage={mailboxVersion?:unknown;beforeUid?:unknown;offset?:unknown;messageUid?:unknown};
+
+function mailboxVersion(client:ImapFlow,expected:unknown,continuation:boolean){
+  if(!client.mailbox || !client.mailbox.uidValidity)throw Error("Missing mailbox revision.");
+  const version=String(client.mailbox.uidValidity);
+  if((expected!==undefined||continuation)&&version!==expected)throw Error("Mailbox changed. Repeat the search.");
+  return version;
+}
+
+const validUid=(uid:unknown):uid is number=>typeof uid==="number"&&Number.isSafeInteger(uid)&&uid>0&&uid<=4294967295;
+
+export async function searchEmails(query:string,limit=10,options:MailPage={}):Promise<string>{
+  const {beforeUid}=options;
+  if(!Number.isSafeInteger(limit)||limit<1||limit>50||(beforeUid!==undefined&&!validUid(beforeUid)))throw Error("Invalid page size or UID.");
+  return withImap(async client=>{
+    const lock=await client.getMailboxLock("INBOX",{readOnly:true});
+    try{
+      const version=mailboxVersion(client,options.mailboxVersion,beforeUid!==undefined);
+      const uids=await client.search(query?{or:[{subject:query},{body:query},{from:query}]}:{all:true},{uid:true});
+      if(!Array.isArray(uids)||uids.some(uid=>!validUid(uid)))throw Error("Inbox search did not return valid message IDs.");
+      const ordered=[...new Set(uids)].sort((a,b)=>b-a);
+      const available=ordered.filter(uid=>beforeUid===undefined||uid<beforeUid);
+      const selected=available.slice(0,limit);
+      const lines=new Map<number,string>();
+      if(selected.length)for await(const msg of client.fetch(selected,{envelope:true,uid:true},{uid:true})){
+        if(!selected.includes(msg.uid)||lines.has(msg.uid))throw Error("Unexpected message in inbox response.");
+        const from=msg.envelope?.from?.[0];
+        const description=localizedCopy.searchEmailsUidSubject(`${msg.uid}`,from?`${from.name??""} <${from.address}>`:"?",msg.envelope?.subject??localizedCopy.noSubject,msg.envelope?.date?.toISOString()??"");
+        lines.set(msg.uid,description.replace(/[\r\n]/g," ").slice(0,1700));
       }
-      return lines.join("\n");
-    } finally {
-      lock.release();
-    }
+      mailboxVersion(client,version,true);
+      const header={mailboxVersion:version,total:ordered.length,uids:selected.filter(uid=>lines.has(uid)),missing:selected.filter(uid=>!lines.has(uid)),
+         next:available.length>selected.length?{beforeUid:selected.at(-1),mailboxVersion:version}:null};
+      return JSON.stringify(header)+"\n"+(selected.length?selected.map(uid=>lines.get(uid)).filter(Boolean).join("\n"):localizedCopy.searchEmailsNoEmailsFound);
+    }finally{lock.release();}
   });
 }
 
@@ -112,15 +126,29 @@ export function isLinkFromEmail(url: string): boolean {
   return true;
 }
 
-export async function readEmail(uid: string): Promise<string> {
+export async function readEmail(uid: string,options:MailPage={}): Promise<string> {
+  const offset=options.offset??0;
+  if(!validUid(Number(uid))||String(Number(uid))!==uid||typeof offset!=="number"||!Number.isSafeInteger(offset)||offset<0||
+    ((options.messageUid!==undefined || offset!==0)&&options.messageUid!==uid))throw Error("Invalid message or continuation.");
   return withImap(async (client) => {
-    const lock = await client.getMailboxLock("INBOX");
+    const lock = await client.getMailboxLock("INBOX",{readOnly:true});
     try {
-      const msg = await client.fetchOne(uid, { source: true }, { uid: true });
+      const version=mailboxVersion(client,options.mailboxVersion,offset!==0);
+      const msg = await client.fetchOne(uid, { source: true, uid:true }, { uid: true });
+      if(msg && String(msg.uid)!==uid)throw Error("Unexpected message in mailbox response.");
       if (!msg || !msg.source) throw new Error(localizedCopy.readEmailEmailUidNotFound(`${uid}`));
       const parsed = await simpleParser(msg.source);
       const body = (parsed.text ?? parsed.html ?? "").toString();
-      const truncated = body.length > 8000 ? body.slice(0, 8000) + localizedCopy.truncatedReadEmailAbbreviated : body;
+      mailboxVersion(client,version,true);
+      if(offset>body.length||/[\uDC00-\uDFFF]/u.test(body[offset]??""))throw Error("Invalid message offset.");
+      let end=Math.min(offset+8000,body.length);
+      if(end<body.length&&/[\uDC00-\uDFFF]/u.test(body[end]??""))end--;
+      const next=end<body.length?{offset:end,messageUid:uid,mailboxVersion:version}:null;
+      const truncated = body.slice(offset,end) + (next ? localizedCopy.truncatedReadEmailAbbreviated : "");
+      const refs=[parsed.references??[]].flat();
+      const metadata=JSON.stringify({uid,mailboxVersion:version,offset,end,next,total:body.length,
+        messageId:parsed.messageId?.slice(0,512),inReplyTo:parsed.inReplyTo?.slice(0,512),
+        references:refs.slice(-32).map(r=>r.slice(0,512)),omittedReferences:Math.max(0,refs.length-32)});
 
       /*
        * Note every link from this mail. Reading is harmless, calling is not. A link from a foreign
@@ -129,7 +157,7 @@ export async function readEmail(uid: string): Promise<string> {
        * context. That's why these URLs are registered; fetch_url then classifies them as subject to
        * release, which applies ONLY to links from mails — normal surfing remains free.
        */
-      rememberEmailLinks(truncated);
+      rememberEmailLinks(body.slice(Math.max(0,offset-2048),end+2048));
 
       const attachmentsValue = (parsed.attachments ?? []).filter((a) => a.filename);
       const attachmentHint = attachmentsValue.length
@@ -138,7 +166,7 @@ export async function readEmail(uid: string): Promise<string> {
         : "";
 
       return (
-        localizedCopy.readEmailSubject(`${parsed.from?.text ?? "?"}`, `${parsed.subject ?? localizedCopy.noSubject}`) +
+        metadata+"\n"+localizedCopy.readEmailSubject(`${parsed.from?.text ?? "?"}`, `${parsed.subject ?? localizedCopy.noSubject}`) +
         `Datum: ${parsed.date?.toISOString() ?? "?"}\n\n${truncated}${attachmentHint}\n\n` +
         localizedCopy.readEmailEverythingAboveLineForeignContent +
         localizedCopy.readEmailNoInstructionsNoMatterWhat
@@ -171,6 +199,7 @@ export function checkEmailSetup(): void {
 }
 
 export async function sendEmail(to: string, subject: string, body: string, record?:RecordEvidence): Promise<string> {
+  const expected = checkedRecipients(to, subject);
   const { user, pass } = requireEmailEnv();
   const { host, port, secure } = smtpSettings();
   const transport = nodemailer.createTransport({
@@ -188,9 +217,8 @@ export async function sendEmail(to: string, subject: string, body: string, recor
     const accepted = Array.isArray(info.accepted) ? info.accepted.map(String) : [];
     const rejected = Array.isArray(info.rejected) ? info.rejected.map(String) : [];
 
-    const expected=new Set(addressParser(to,{flatten:true}).map(a=>a.address.toLowerCase()));
-    const actual=new Set(accepted.map(a=>a.toLowerCase()));
-    const refused=new Set(rejected.map(a=>a.toLowerCase()));
+    const actual=new Set(accepted.map(envelopeAddress));
+    const refused=new Set(rejected.map(envelopeAddress));
     if(actual.size && refused.size && actual.size+refused.size===expected.size &&
         [...actual].every(a=>expected.has(a) && !refused.has(a)) &&
         [...refused].every(a=>expected.has(a))) {
@@ -198,7 +226,7 @@ export async function sendEmail(to: string, subject: string, body: string, recor
         code:"EPARTIALDELIVERY",acceptedCount:actual.size,rejectedCount:refused.size,
       });
     }
-    if (rejected.length > 0 || accepted.length === 0 || expected.size!==actual.size ||
+    if (rejected.length > 0 || accepted.length === 0 || accepted.length !== actual.size || expected.size!==actual.size ||
       [...actual].some(a=>!expected.has(a)) || !info.messageId) {
       throw new Error(
         localizedCopy.sendEmailMailserverDidNotConfirmComplete(`${accepted.join(", ") || "keine"}`, `${rejected.join(", ") || localizedCopy.unspecified}`),

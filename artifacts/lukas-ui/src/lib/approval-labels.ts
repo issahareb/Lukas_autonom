@@ -30,7 +30,7 @@ export function approvalLabel(status: string, t: Translate): string {
 // An unknown tier is never advertised as suitable for a multi-call grant.
 export function offersTaskApproval(item: { tool: string; riskTier: string; conversationId?: number | null }, feed = false): boolean {
   return ["R0", "R1", "R2"].includes(item.riskTier)
-    && item.tool !== "mcp_call"
+    && !["mcp_call", "email_send", "send_sms", "firmenwissen_speichern"].includes(item.tool)
     && ((feed && !("conversationId" in item)) || (item.conversationId ?? 0) > 0);
 }
 

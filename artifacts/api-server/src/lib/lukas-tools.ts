@@ -39,7 +39,8 @@ import { bedienePage as operatePage, type Schritt as Step } from "./browser";
 import { merkeBild as recordImage, bildschirmfotoErlaubt as screenshotAllowed } from "./image-storage";
 import { merkeZielArbeit as recordGoalWork, zielBilanz as goalSummary, bilanzZeile as summaryLine } from "./goal-summary";
 import { zugangFuer as accessFor } from "./credentials";
-import { nurEinmal as onlyOnce, fingerabdruck as fingerprint } from "./send-guard";
+import { nurEinmal as onlyOnce } from "./send-guard";
+import { emailReservation } from "./email-envelope";
 
 export { LUKAS_TOOLS } from "./lukas-tool-catalog";
 import { LUKAS_TOOLS } from "./lukas-tool-catalog";
@@ -726,9 +727,10 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       return await searchEmails(
         typeof input.query === "string" ? input.query : "",
         typeof input.limit === "number" ? input.limit : 10,
+        input,
       );
     case "email_read":
-      return await readEmail(String(input.uid));
+      return await readEmail(String(input.uid),input);
     case "email_send": {
       // The confirmation check is now completely in the policy gate at the top: either operator
       // confirms in the running train ("send this") or he shares in the dashboard. The previous
@@ -744,8 +746,9 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       checkEmailSetup();
       const unknown = JSON.stringify({ status: "uncertain", reason: "Check SMTP acceptance before any resend." });
       try {
-        const delivery = await onlyOnce("email", fingerprint(an, subjectValue, bodyValue), () =>
-          sendEmail(an, subjectValue, bodyValue,record), actionId);
+        const mail = emailReservation(an, subjectValue, bodyValue);
+        const delivery = await onlyOnce("email", mail.key, () =>
+          sendEmail(an, subjectValue, bodyValue,record), actionId, mail.legacy);
         if (delivery.uncertain) return unknown;
         if (delivery.wiederholung) return JSON.stringify({ status: "blocked", reason: "Duplicate. No new email was sent." });
         return String(delivery.ergebnis);
