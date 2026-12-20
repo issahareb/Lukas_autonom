@@ -44,6 +44,16 @@ type Metrics = {
   schlechtesteWerkzeuge: Array<{ schluessel: string; fehler: number; grund: string }>;
 };
 
+function usableMetrics(data: Metrics | null): data is Metrics {
+  const count = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  return data !== null && count(data?.jetzt?.freigabenOffen) && count(data?.jetzt?.meldungenOffen)
+    && Array.isArray(data.reihe) && data.reihe.every(day => typeof day?.tag === "string")
+    && Array.isArray(data.auffaelligkeiten) && data.auffaelligkeiten.every(item =>
+      typeof item?.kennzahl === "string" && typeof item.satz === "string")
+    && Array.isArray(data.schlechtesteWerkzeuge) && data.schlechtesteWerkzeuge.every(item =>
+      typeof item?.schluessel === "string" && typeof item.grund === "string" && count(item.fehler));
+}
+
 function authHeaders(): Record<string, string> {
   const token = localStorage.getItem("lukas_token");
   return token ? { Authorization: `Bearer ${token}` } : {};
@@ -79,11 +89,17 @@ function History({
   index?: number;
 }) {
   const { t, locale } = useLanguage();
-  const [over, setOver] = useState<number | null>(null);
-  const values = row.map(value);
+  // Keep the selected date stable when a refresh moves the window.
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const selectedIndex = selectedDate === null ? -1 : row.findIndex(day => day.tag === selectedDate);
+  const over = selectedIndex < 0 ? null : selectedIndex;
+  const values = row.map(day => {
+    const observed = value(day);
+    return Number.isFinite(observed) ? observed : null;
+  });
   const max = Math.max(...values.map((v) => v ?? 0), 0);
-  const today = values[values.length - 1];
-  const shown = over === null ? today : values[over];
+  const today = values[values.length - 1] ?? null;
+  const shown = over === null ? today : values[over] ?? null;
   /*
    * The comparison is a word next to the number: "about usual" says more than any curve. Usually,
    * the median of the previous days with the measured value, as above in the anomalies.
@@ -103,7 +119,7 @@ function History({
     <div
       className="kennzahl-verlauf"
       style={{ ["--i" as string]: index }}
-      onMouseLeave={() => setOver(null)}
+      onMouseLeave={() => setSelectedDate(null)}
     >
       <div className="kennzahl-verlauf-kopf">
         <span>{title}</span>
@@ -115,15 +131,14 @@ function History({
       </div>
       <div className="mt-1 flex items-baseline gap-1.5">
         <span className="text-[28px] font-semibold leading-none tracking-tight tabular-nums">{show(shown)}</span>
-        {/* Ohne Wert auch keine Einheit: "– %" behauptet eine Messung, die es
-            nicht gab. */}
+        {/* Omit the percentage sign when the value is missing. */}
         {unit && shown !== null && (
           <span className="text-xs text-muted-foreground">{unit}</span>
         )}
       </div>
       <div className="mt-1 h-4 text-[11px] text-muted-foreground">
         {over === null
-          ? "heute"
+          ? t("today")
           : new Date(row[over].tag).toLocaleDateString(locale, {
               weekday: "short",
               day: "2-digit",
@@ -160,8 +175,8 @@ function History({
               style={{ ["--b" as string]: i }}
               data-art={v === null ? "leer" : last ? "heute" : "tag"}
               data-gedimmt={over !== null && over !== i ? "" : undefined}
-              onMouseEnter={() => setOver(i)}
-              onClick={() => setOver(i)}
+              onMouseEnter={() => setSelectedDate(row[i].tag)}
+              onClick={() => setSelectedDate(row[i].tag)}
             />
           );
         })}
@@ -199,7 +214,7 @@ export default function MetricsPage() {
   const load = useCallback(() => {
     fetch(`${BASE}/api/lukas/kennzahlen`, { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: Metrics | null) => setData(d))
+      .then((d: Metrics | null) => setData(usableMetrics(d) ? d : null))
       .catch(() => setData(null))
       .finally(() => setLoading(false));
   }, []);
@@ -239,51 +254,57 @@ export default function MetricsPage() {
 
       {data && (
         <>
-          {/* ── Was heute anders läuft ────────────────────────────────── */}
-          <section className="space-y-2" aria-label={t("Unusual activity")}>
-            {data.auffaelligkeiten.length === 0 ? (
-              <div className="kennzahl-ruhig">
-                <ShieldCheck className="h-4 w-4 shrink-0" />
-                <span>{t("No anomalies detected in the available data. Gaps in measurements cannot rule out problems.")}</span>
-              </div>
-            ) : (
-              data.auffaelligkeiten.map((a) => (
-                <div
-                  key={a.kennzahl}
-                  className="kennzahl-hinweis"
-                  data-schwere={a.schwere}
-                >
-                  {a.schwere === "warnung" ? (
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                  ) : (
-                    <Info className="mt-0.5 h-4 w-4 shrink-0" />
-                  )}
-                  <div>
-                    {/* Nie nur die Farbe: das Wort steht daneben. */}
-                    <div className="font-medium">
-                      {a.schwere === "warnung" ? t("Warning") : t("Notice")} · {a.kennzahl}
-                    </div>
-                    <div className="text-muted-foreground">{a.satz}</div>
-                  </div>
+          {/* Changes observed today */}
+          {(data.reihe.length > 0 || data.auffaelligkeiten.length > 0) && (
+            <section className="space-y-2" aria-label={t("Unusual activity")}>
+              {data.auffaelligkeiten.length === 0 ? (
+                <div className="kennzahl-ruhig">
+                  <ShieldCheck className="h-4 w-4 shrink-0" />
+                  <span>{t("No anomalies detected in the available data. Gaps in measurements cannot rule out problems.")}</span>
                 </div>
-              ))
+              ) : (
+                data.auffaelligkeiten.map((a) => (
+                  <div
+                    key={a.kennzahl}
+                    className="kennzahl-hinweis"
+                    data-schwere={a.schwere}
+                  >
+                    {a.schwere === "warnung" ? (
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    ) : (
+                      <Info className="mt-0.5 h-4 w-4 shrink-0" />
+                    )}
+                    <div>
+                      {/* Show the severity in text as well as color. */}
+                      <div className="font-medium">
+                        {a.schwere === "warnung" ? t("Warning") : t("Notice")} · {a.kennzahl}
+                      </div>
+                      <div className="text-muted-foreground">{a.satz}</div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </section>
+          )}
+
+          {/* History */}
+          <section aria-labelledby="kennzahl-lukas">
+            <div className="workspace-subhead"><h2 id="kennzahl-lukas">{t("Lukas in operation")}</h2>{data.reihe.length > 0 && <p>{t("14 days · hover over the bars")}</p>}</div>
+            {data.reihe.length === 0 ? (
+              <p className="text-sm text-muted-foreground" role="status">{t("No daily measurements are available yet.")}</p>
+            ) : (
+              <div className="kennzahl-raster">
+                <History index={0} titel={t("Failed tool calls")} reihe={data.reihe} wert={(t) => t.fehlerquote} zeige={percent} einheit="%" />
+                <History index={1} titel={t("Tool calls")} reihe={data.reihe} wert={(t) => t.werkzeugAufrufe} zeige={number} />
+                <History index={2} titel="Tokens" reihe={data.reihe} wert={(t) => t.verbrauchErfasst === false ? null : (t.tokenGesamt ?? t.tokenRein + t.tokenRaus)} zeige={short} />
+                <History index={3} titel={t("From cache")} reihe={data.reihe} wert={(t) => t.cacheQuote} zeige={percent} einheit="%" />
+                <History index={4} titel={t("Incidents")} reihe={data.reihe} wert={(t) => t.stoerungen} zeige={number} />
+                <History index={5} titel={t("Approvals requested")} reihe={data.reihe} wert={(t) => t.freigabenGefragt} zeige={number} />
+              </div>
             )}
           </section>
 
-          {/* ── Die Verläufe ──────────────────────────────────────────── */}
-          <section aria-labelledby="kennzahl-lukas">
-            <div className="workspace-subhead"><h2 id="kennzahl-lukas">{t("Lukas in operation")}</h2><p>{t("14 days · hover over the bars")}</p></div>
-            <div className="kennzahl-raster">
-              <History index={0} titel={t("Failed tool calls")} reihe={data.reihe} wert={(t) => t.fehlerquote} zeige={percent} einheit="%" />
-              <History index={1} titel={t("Tool calls")} reihe={data.reihe} wert={(t) => t.werkzeugAufrufe} zeige={number} />
-              <History index={2} titel="Tokens" reihe={data.reihe} wert={(t) => t.verbrauchErfasst === false ? null : (t.tokenGesamt ?? t.tokenRein + t.tokenRaus)} zeige={short} />
-              <History index={3} titel={t("From cache")} reihe={data.reihe} wert={(t) => t.cacheQuote} zeige={percent} einheit="%" />
-              <History index={4} titel={t("Incidents")} reihe={data.reihe} wert={(t) => t.stoerungen} zeige={number} />
-              <History index={5} titel={t("Approvals requested")} reihe={data.reihe} wert={(t) => t.freigabenGefragt} zeige={number} />
-            </div>
-          </section>
-
-          {/* ── Was heute scheitert ───────────────────────────────────── */}
+          {/* Failed tools */}
           {data.schlechtesteWerkzeuge.length > 0 && (
             <section>
               <div className="workspace-subhead"><h2 className="flex items-center gap-2"><Wrench className="h-4 w-4" /> {t("Most frequent failures today")}</h2></div>
