@@ -167,8 +167,10 @@ try{
           const scroller=document.querySelector('.app-scroll').getBoundingClientRect();
           if(!field||document.activeElement!==field)return false;
           const box=field.getBoundingClientRect();
-          return box.top>=scroller.top&&box.bottom<=scroller.bottom;
-        },null,{timeout:4000});
+          const header=document.querySelector('.seitenkopf').getBoundingClientRect();
+          return box.top>=Math.max(scroller.top,header.bottom)&&box.bottom<=scroller.bottom &&
+            document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===field;
+        },null,{timeout:8000});
       }
       assert.deepEqual(f.errors,[]);
       assert.deepEqual(f.writes,[]);

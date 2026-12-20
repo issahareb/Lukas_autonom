@@ -50,8 +50,14 @@ export default function CompanyKnowledge() {
     setDraft({ id, titel, inhalt, bereich, oeffentlich });
     // The app shell scrolls independently of the window, including on iOS.
     requestAnimationFrame(() => {
-      titleField.current?.focus({ preventScroll: true });
-      titleField.current?.scrollIntoView({
+      const field = titleField.current;
+      if (!field) return;
+      field.focus({ preventScroll: true });
+      // On desktop the sticky header would cover a top-aligned input.
+      const target = window.matchMedia("(min-width: 768px)").matches
+        ? field.closest(".workspace-page") ?? field
+        : field;
+      target.scrollIntoView({
         block: "start",
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
       });
