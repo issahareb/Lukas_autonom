@@ -10,6 +10,14 @@ entscheidet, was davon ohne Rückfrage laufen darf.
 Dieses README beschreibt, was **da ist** (Stand: Dezember 2026). Was fehlt,
 steht unter [Aktuelle Grenzen](#aktuelle-grenzen) — mit derselben Sorgfalt.
 
+**WildClawBench mit GLM-5.** L.U.K.A.S. erreichte im zweiten eigenen Lauf
+**46,508 % über alle 60 Aufgaben**. Im ersten Lauf waren es 33,045 %.
+Die Modellkosten inklusive Prüfern und unterbrochenen Versuchen betrugen
+**9,50 USD**. Bei einer Aufgabe wechselte der Audioprüfer. Fünf Aufgaben
+wurden nach einer technischen Unterbrechung neu gestartet. Wir bitten um
+unabhängige Prüfung. Ein offizieller Rang steht aus.
+[Bericht und Methodik auf Englisch](docs/benchmarks/wildclaw-glm5-2026-12-20/README.md) · [Alle 60 Wertungen](docs/benchmarks/wildclaw-glm5-2026-12-20/results.csv)
+
 **Claw-SWE-Bench.** In einem eigenen Lauf mit adaptiver Denktiefe löste Lukas
 zunächst **278/350 (79,4 %)**. Nach der Wiederholung von 16 Aufgaben wegen
 aufgebrauchten OpenRouter-Guthabens waren es **289/350 (82,6 %)**. Patches,
