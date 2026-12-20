@@ -8,6 +8,10 @@
   "run2_percent": "46.5080",
   "run2_without_audio_task_percent": "46.2405",
   "run2_without_replacements_percent": "48.0036",
+  "simulated_audio_failure_percent": {
+    "run1": "32.5663",
+    "run2": "45.9222"
+  },
   "run2_zero_scores": 13,
   "run2_all_attempts": {
     "run2_attempts": "65",

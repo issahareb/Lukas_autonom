@@ -41,6 +41,17 @@ check(mean("run1_score") == D("33.0450"), "run 1 mean")
 check(mean("run2_score") == D("46.5080"), "run 2 mean")
 check(total("glm_usd") + total("grader_usd") == D("9.5019199110"), "reported charges")
 check(total("run2_calls") == 2494, "call count")
+def audio_control(key, translation, audio, visual):
+    # Both observed transcript components are zero. Keep 59 tasks unchanged.
+    task = rows[40]
+    check(task["task"].endswith("_video_en_to_zh_dub"), "audio task")
+    other = D(translation) + D(visual)
+    observed = ((other + 3 * D(audio)) / 7).quantize(D("0.0001"))
+    check(observed == D(task[key]), "audio components")
+    zero = (other / 7).quantize(D("0.0001"))
+    return ((total(key) - observed + zero) * 100 / 60).quantize(D("0.0001"))
+
+
 summary = {
     "harness": "L.U.K.A.S.",
     "model": "z-ai/glm-5",
@@ -51,6 +62,10 @@ summary = {
     "run2_percent": str(mean("run2_score")),
     "run2_without_audio_task_percent": str(mean("run2_score", (41,))),
     "run2_without_replacements_percent": str(mean("run2_score", (1, 5, 14, 15, 42))),
+    "simulated_audio_failure_percent": {
+        "run1": str(audio_control("run1_score", "0.96", "0.67", "0.91")),
+        "run2": str(audio_control("run2_score", "0.90", "0.82", "1.00")),
+    },
     "run2_zero_scores": sum(D(r["run2_score"]) == 0 for r in rows),
     "run2_all_attempts": {k: str(total(k)) for k in list(rows[0])[6:]},
     "run2_usd": str(total("glm_usd") + total("grader_usd")),
