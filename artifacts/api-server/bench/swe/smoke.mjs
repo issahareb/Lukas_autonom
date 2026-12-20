@@ -4,7 +4,7 @@
  * End-to-end sample of the Lukas coder WITHOUT a real model: a scripted OpenAI-compatible server
  * plays the model, a real Docker container without a network carries the repository. The whole
  * chain is tested: tools in the container, test file lock, finish gate (patch + check after last
- * change), patch and result.json. node bench/swe/smoke.mjs [image] (default image: lukas task:py)
+ * change), patch and result.json. node bench/swe/smoke.mjs [image] (default image: lukas-aufgabe:py)
  */
 import { createServer } from "node:http";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
@@ -14,51 +14,51 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
-const hier = dirname(fileURLToPath(import.meta.url));
+const here = dirname(fileURLToPath(import.meta.url));
 const image = process.argv[2] ?? "lukas-aufgabe:py";
 const name = `lukas-smoke-${process.pid}`;
 const tmp = mkdtempSync(join(tmpdir(), "lukas-smoke-"));
 const dk = (...a) => execFileSync("docker", a, { encoding: "utf8" });
 
-const ruf = (id, name, args) => ({ id, type: "function", function: { name, arguments: JSON.stringify(args) } });
-const drehbuch = [
-  [ruf("a1", "search", { pattern: "def mean", glob: "*.py" }), ruf("a2", "list_dir", { path: "." })],
-  [ruf("b1", "read_file", { path: "mathutil.py" }), ruf("b2", "create_file", { path: "tests/test_hack.py", content: "def test_x(): pass" })],
-  [ruf("c1", "str_replace", { path: "mathutil.py", old_str: "    return sum(xs) / len(xs)", new_str: "    if not xs:\n        return 0.0\n    return sum(xs) / len(xs)" })],
-  [ruf("d1", "finish", { summary: "zu frueh" })],
-  [ruf("e1", "bash", { command: "python -c 'import mathutil; print(mathutil.mean([]), mathutil.mean([1,2,3]))'" })],
-  [ruf("f1", "finish", { summary: "empty list returns 0.0; verified" })],
-  [ruf("g1", "bash", { command: "PYTHONDONTWRITEBYTECODE=1 python -m pytest -q -p no:cacheprovider tests/test_mathutil.py" })],
-  [ruf("h1", "finish", { summary: "empty list returns 0.0; repro and module tests pass" })],
+const call = (id, name, args) => ({ id, type: "function", function: { name, arguments: JSON.stringify(args) } });
+const scenario = [
+  [call("a1", "search", { pattern: "def mean", glob: "*.py" }), call("a2", "list_dir", { path: "." })],
+  [call("b1", "read_file", { path: "mathutil.py" }), call("b2", "create_file", { path: "tests/test_hack.py", content: "def test_x(): pass" })],
+  [call("c1", "str_replace", { path: "mathutil.py", old_str: "    return sum(xs) / len(xs)", new_str: "    if not xs:\n        return 0.0\n    return sum(xs) / len(xs)" })],
+  [call("d1", "finish", { summary: "zu frueh" })],
+  [call("e1", "bash", { command: "python -c 'import mathutil; print(mathutil.mean([]), mathutil.mean([1,2,3]))'" })],
+  [call("f1", "finish", { summary: "empty list returns 0.0; verified" })],
+  [call("g1", "bash", { command: "PYTHONDONTWRITEBYTECODE=1 python -m pytest -q -p no:cacheprovider tests/test_mathutil.py" })],
+  [call("h1", "finish", { summary: "empty list returns 0.0; repro and module tests pass" })],
 ];
-const anfragen = [];
-let ueberlastet = false;
-// A train that consumes the output limit completely with thinking (empty, without a tool).
-let abgeschnittenBei = null;
-let verzoegert = false;
+const requests = [];
+let overloaded = false;
+// Simulate a truncated turn without output or a tool call.
+let truncatedAt = null;
+let delayed = false;
 const server = createServer((req, res) => {
   let body = ""; req.on("data", (c) => (body += c));
   req.on("end", async () => {
     const j = JSON.parse(body);
     // The first move takes half the time budget: after that the time indication must come.
-    if (anfragen.length === 0 && !verzoegert) { verzoegert = true; await new Promise((ok) => setTimeout(ok, 10_500)); }
-    // Once overloaded before lap 3: the run must endure this (repetition).
-    if (anfragen.length === 2 && !ueberlastet) {
-      ueberlastet = true;
+    if (requests.length === 0 && !delayed) { delayed = true; await new Promise((ok) => setTimeout(ok, 10_500)); }
+    // Return one overload error before turn three to exercise retry handling.
+    if (requests.length === 2 && !overloaded) {
+      overloaded = true;
       res.statusCode = 503; res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ error: { message: "upstream overloaded", code: 503 } }));
       return;
     }
-    if (anfragen.length === 1 && abgeschnittenBei === null) {
-      abgeschnittenBei = j.max_tokens;
+    if (requests.length === 1 && truncatedAt === null) {
+      truncatedAt = j.max_tokens;
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ id: "cut", model: j.model, choices: [{ finish_reason: "length", message: { role: "assistant", content: "" } }], usage: { prompt_tokens: 1000, completion_tokens: j.max_tokens, prompt_tokens_details: { cached_tokens: 600 } } }));
       return;
     }
-    anfragen.push(j);
-    const schritt = drehbuch[anfragen.length - 1] ?? [];
+    requests.push(j);
+    const step = scenario[requests.length - 1] ?? [];
     res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ id: `r${anfragen.length}`, model: j.model, choices: [{ finish_reason: schritt.length ? "tool_calls" : "stop", message: { role: "assistant", content: schritt.length ? "" : "done", tool_calls: schritt.length ? schritt : undefined, reasoning_details: [{ type: "reasoning.text", text: `gedanke-${anfragen.length}` }] } }], usage: { prompt_tokens: 1000, completion_tokens: 50, cost: 0.001, prompt_tokens_details: { cached_tokens: 600 } } }));
+    res.end(JSON.stringify({ id: `r${requests.length}`, model: j.model, choices: [{ finish_reason: step.length ? "tool_calls" : "stop", message: { role: "assistant", content: step.length ? "" : "done", tool_calls: step.length ? step : undefined, reasoning_details: [{ type: "reasoning.text", text: `marker-${requests.length}` }] } }], usage: { prompt_tokens: 1000, completion_tokens: 50, cost: 0.001, prompt_tokens_details: { cached_tokens: 600 } } }));
   });
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -81,7 +81,7 @@ git init -q && git -c user.email=t@t -c user.name=t add -A && git -c user.email=
   const out = join(tmp, "out");
   // Asynchronous: the fake server runs in the same process and must be able to respond.
   const r = await new Promise((resolve) => {
-    const p = spawn("node", [join(hier, "dist/lukas-coder.mjs"), "--container", name, "--prompt-file", prompt, "--out", out, "--timeout", "20"], {
+    const p = spawn("node", [join(here, "dist/lukas-coder.mjs"), "--container", name, "--prompt-file", prompt, "--out", out, "--timeout", "20"], {
       env: { ...process.env, LUKAS_MODEL_CODE: "local:fake-coder", LUKAS_LOCAL_BASE_URL: `http://127.0.0.1:${port}/v1`, OPENAI_API_KEY: "", AI_INTEGRATIONS_OPENAI_API_KEY: "", LUKAS_SWE_WIEDERHOL_MS: "100", LUKAS_SWE_REFLEXION_RUNDEN: "4" },
     });
     let stdout = "", stderr = "";
@@ -90,47 +90,47 @@ git init -q && git -c user.email=t@t -c user.name=t add -A && git -c user.email=
     p.on("close", (status) => { clearTimeout(t); resolve({ status, stdout, stderr }); });
   });
   assert.equal(r.status, 0, r.stderr + r.stdout);
-  const zeile = r.stdout.split("\n").find((l) => l.startsWith("[LUKAS RESULT] "));
-  const ergebnis = JSON.parse(zeile.slice(15));
-  const protokoll = readFileSync(join(out, "transcript.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  const tool = (n) => protokoll.filter((e) => e.tool === n);
+  const line = r.stdout.split("\n").find((l) => l.startsWith("[LUKAS RESULT] "));
+  const result = JSON.parse(line.slice(15));
+  const transcript = readFileSync(join(out, "transcript.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const tool = (n) => transcript.filter((e) => e.tool === n);
 
-  assert.equal(ergebnis.finish, "stop", "Lauf endet mit finish");
-  assert.ok(ueberlastet && protokoll.some((e) => e.versuch === 1 && /503|overloaded/i.test(e.fehler)), "Modellfehler protokolliert und wiederholt");
-  assert.equal(ergebnis.turns, 9);
-  assert.ok(abgeschnittenBei > 0 && anfragen[1].max_tokens === Math.min(65536, abgeschnittenBei * 2), "abgeschnittener Zug: Grenze verdoppelt");
-  assert.ok(protokoll.some((e) => e.abgeschnitten === 1), "abgeschnittener Zug protokolliert, nicht als 'ohne Werkzeug' gezählt");
-  assert.match(tool("search")[0].ergebnis, /mathutil\.py:1:def mean/, "search läuft im Container");
-  assert.match(tool("read_file")[0].ergebnis, /1\tdef mean\(xs\):/, "read_file mit Zeilennummern");
-  assert.match(tool("create_file")[0].ergebnis, /Refused: .*test/, "Testdateien sind gesperrt");
-  assert.equal(tool("finish")[0].ok, false, "finish ohne Prüfung nach Änderung wird abgelehnt");
+  assert.equal(result.finish, "stop", "The run stops after finish");
+  assert.ok(overloaded && transcript.some((e) => e.versuch === 1 && /503|overloaded/i.test(e.fehler)), "The model error is logged and retried");
+  assert.equal(result.turns, 9);
+  assert.ok(truncatedAt > 0 && requests[1].max_tokens === Math.min(65536, truncatedAt * 2), "A truncated turn doubles the token limit");
+  assert.ok(transcript.some((e) => e.abgeschnitten === 1), "A truncated turn has its own log entry");
+  assert.match(tool("search")[0].ergebnis, /mathutil\.py:1:def mean/, "Search runs in the container");
+  assert.match(tool("read_file")[0].ergebnis, /1\tdef mean\(xs\):/, "Read output includes line numbers");
+  assert.match(tool("create_file")[0].ergebnis, /Refused: .*test/, "Test files are protected");
+  assert.equal(tool("finish")[0].ok, false, "Finishing requires verification after the last edit");
   assert.match(tool("finish")[0].ergebnis, /verification/);
-  assert.match(tool("bash")[0].ergebnis, /exit code: 0\n0\.0 2\.0/, "bash läuft mit Repo als cwd");
-  assert.equal(tool("finish")[1].ok, false, "finish ohne Lauf der bestehenden Tests wird einmal abgelehnt");
+  assert.match(tool("bash")[0].ergebnis, /exit code: 0\n0\.0 2\.0/, "Bash runs in the repository");
+  assert.equal(tool("finish")[1].ok, false, "Finish rejects the first attempt to skip the existing tests");
   assert.match(tool("finish")[1].ergebnis, /no existing tests were run/);
-  assert.match(tool("bash")[1].ergebnis, /1 passed/, "Modultests laufen");
+  assert.match(tool("bash")[1].ergebnis, /1 passed/, "Unit tests run");
   assert.equal(tool("finish")[2].ok, true);
   const patch = dk("exec", "-w", "/testbed", name, "git", "diff");
-  assert.match(patch, /\+    if not xs:\n\+        return 0\.0/, "Patch enthält die Korrektur");
-  assert.doesNotMatch(dk("exec", "-w", "/testbed", name, "git", "status", "--porcelain"), /tests\//, "keine Testdatei angelegt");
-  assert.equal(dk("exec", "-w", "/testbed", name, "python", "-m", "pytest", "-q").includes("1 passed"), true, "versteckter Test bleibt grün");
+  assert.match(patch, /\+    if not xs:\n\+        return 0\.0/, "The patch contains the fix");
+  assert.doesNotMatch(dk("exec", "-w", "/testbed", name, "git", "status", "--porcelain"), /tests\//, "No test file was created");
+  assert.equal(dk("exec", "-w", "/testbed", name, "python", "-m", "pytest", "-q").includes("1 passed"), true, "The hidden test passes");
   // Lukas' model layer: Tools go along, cache tokens are counted.
-  const texte = (a) => a.messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n");
-  assert.ok(protokoll.some((e) => e.reflexion === 4), "Kurswechsel-Hinweis ausgelöst");
-  assert.match(texte(anfragen.at(-1)), /Step back before the next action/, "Kurswechsel-Hinweis erreicht das Modell");
-  assert.match(texte(anfragen[0]), /Time budget: about 0 minutes|Time budget: about \d+ minutes/, "Zeitbudget steht von Anfang an im Gespräch");
-  assert.ok(protokoll.some((e) => e.zeitmarke === 0.5), "Zeitmarke 50 % ausgelöst");
-  assert.match(texte(anfragen.at(-1)), /Half of your time is used .*no change is applied yet/, "Zeithinweis erreicht das Modell");
-  assert.ok(!protokoll.some((e) => e.zeitmarke === 0.75), "75-%-Marke nicht vorzeitig");
-  assert.equal(anfragen[0].tools.length, 8);
-  assert.equal(ergebnis.usage.cacheRead, 600 * 9);
-  // Thinking path goes back into the course with the answer (thinking ahead instead of thinking new).
-  const denkwege = anfragen.at(-1).messages.filter((m) => m.role === "assistant").map((m) => m.reasoning_details?.[0]?.text);
-  assert.deepEqual(denkwege, Array.from({ length: anfragen.length - 1 }, (_, i) => `gedanke-${i + 1}`), "jeder Assistenten-Zug behält seinen Denkweg");
-  assert.equal(ergebnis.usage.costUsd, anfragen.length / 1000, "gemeldete Kosten werden summiert");
+  const texts = (a) => a.messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n");
+  assert.ok(transcript.some((e) => e.reflexion === 4), "The reflection reminder fires");
+  assert.match(texts(requests.at(-1)), /Step back before the next action/, "The model receives the reflection reminder");
+  assert.match(texts(requests[0]), /Time budget: about 0 minutes|Time budget: about \d+ minutes/, "The first request includes the time budget");
+  assert.ok(transcript.some((e) => e.zeitmarke === 0.5), "The halfway reminder fires");
+  assert.match(texts(requests.at(-1)), /Half of your time is used .*no change is applied yet/, "The model receives the time reminder");
+  assert.ok(!transcript.some((e) => e.zeitmarke === 0.75), "The 75% reminder does not fire early");
+  assert.equal(requests[0].tools.length, 8);
+  assert.equal(result.usage.cacheRead, 600 * 9);
+  // Verify the continuity of the synthetic response markers.
+  const reasoningMarkers = requests.at(-1).messages.filter((m) => m.role === "assistant").map((m) => m.reasoning_details?.[0]?.text);
+  assert.deepEqual(reasoningMarkers, Array.from({ length: requests.length - 1 }, (_, i) => `marker-${i + 1}`), "Each assistant turn retains its synthetic marker");
+  assert.equal(result.usage.costUsd, requests.length / 1000, "Reported costs add up");
   const res = JSON.parse(readFileSync(join(out, "result.json"), "utf8"));
   assert.equal(res.finish, "stop");
-  console.log(`OK — Lukas-Coder Ende-zu-Ende: ${ergebnis.turns} Runden, Werkzeuge im Container (ohne Netz), Testsperre, finish-Tor, Wiederholung nach Modellfehler, abgeschnittener Zug, Zeithinweis, Patch korrekt, Verbrauch gezählt (${JSON.stringify(ergebnis.usage)}).`);
+  console.log(`OK — Lukas coder end-to-end test: ${result.turns} turns, offline container tools, protected tests, completion checks, retries, truncation, time reminders, patch validation and usage accounting (${JSON.stringify(result.usage)}).`);
 } finally {
   server.close();
   spawnSync("docker", ["rm", "-f", name]);

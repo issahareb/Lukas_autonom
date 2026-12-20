@@ -124,10 +124,12 @@ LUKAS_DOMAIN=app.example.org \
 
 - **[Private Entwicklung](docs/engineering/RAILWAY-DEVELOPMENT.md).** Optionale Railway-Sandboxes für Prototypen mit Testdaten. Der Betrieb wird separat berechnet. Geprüfte Versionen lassen sich als ZIP herunterladen.
 
-- **Im Team arbeiten.** [Enterprise](services/enterprise/README.de.md) ist eine
-  separate Testversion mit Rollen, Dokumentenrechten und einer Installation je
-  Kunde. Standardmäßig gelten 40 Aufträge pro Tag, 10 pro Person und 3 gleichzeitige
-  Aufträge. Ein Kontolimit lässt sich separat einstellen.
+- **Im Team arbeiten.** [Enterprise](services/enterprise/README.de.md) läuft pro Organisation
+  getrennt mit Rollen und Dokumentenrechten. **Im Enterprise-Pilotbetrieb**
+  gelten reguläre Konten einschließlich des Inhabers 14 Tage und Testschlüssel
+  48 Stunden ab erster Nutzung. Für Personal gilt diese Frist nicht. Standardmäßig
+  sind 40 Aufträge pro Tag, 10 pro Person und 3 gleichzeitig möglich. Das
+  Kontolimit ist optional.
 
 [Funktionen und Quellcode](docs/operations/README.de.md#funktionen) · [Architektur](docs/ARCHITECTURE.de.md) · [Sicherheitsmodell](docs/SECURITY-MODEL.de.md) · [Dokumentation](docs/README.md)
 

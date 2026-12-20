@@ -13,13 +13,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pruefen:
+  verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-    # A real postgres for migration testing.
-    # If it were worthless, it would be checked just what Postgres from the
-    # Migrations are actually.
+    # Exercise migrations against a real PostgreSQL server.
     services:
       postgres:
         image: postgres:16-alpine
@@ -48,6 +46,7 @@ jobs:
       - name: Offline installer and evidence checks
         run: |
           bash -n install.sh
+          node --test artifacts/api-server/bench/swe/smoke/options.test.mjs
           python3 -B scripts/test_installer.py
           python3 -I -S -B scripts/check_docs.py
           for script in artifacts/api-server/bench/swe/claw/*.sh; do bash -n "$script"; done
@@ -70,17 +69,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # Generated API client and Zod schemes must fit the openapi.yaml:
-      # re-execute codegen, any deviation in the generated code is an error.
+      # Regenerate both clients and reject drift from the OpenAPI definition.
       - name: Verify generated API client
         run: |
           npm run codegen
           git diff --exit-code -- lib/api-client-react/src/generated lib/api-zod/src/generated
           test -z "$(git status --porcelain -- lib/api-client-react/src/generated lib/api-zod/src/generated)"
 
-      # Contains tsc about all packages AND all check-*.mjs — the checks
-      # consciously hang on the typecheck script so that they are local and here
-      # are the same.
+      # Use the same type checks and regression tests as local development.
       - name: Type checking and regression tests
         run: npm run typecheck
 
@@ -106,8 +102,6 @@ jobs:
           npm --prefix ../../services/browser audit --audit-level=moderate
 
       # Test the same deployment path used by production.
-
-
 
       - name: Fresh installation and migration upgrades
         env:
@@ -178,7 +172,6 @@ jobs:
 
       # Use a fresh database for the Enterprise suite.
 
-
       - name: Enterprise regression on an empty database
         env:
           PGPASSWORD: postgres
@@ -219,9 +212,6 @@ jobs:
           npm run bench
 
       # Use a disposable PostgreSQL service, two processes and a real browser.
-
-
-
 
       - name: Install the integration browser
         run: npx playwright install --with-deps chromium

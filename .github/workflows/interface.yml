@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  oberflaeche:
+  dashboard:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -28,27 +28,27 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck:libs
-      - name: Frontend-Typprüfung und bestehende Tests
+      - name: Type-check the dashboard and run its tests
         run: npm run typecheck -w @workspace/lukas-ui
-      - name: Testabdeckung der Oberfläche (Untergrenze)
-        run: npm run test:abdeckung -w @workspace/lukas-ui
-      - name: Produktionsbuild der Oberfläche
+      - name: Testcoverage der Oberfläche (Untergrenze)
+        run: npm run test:coverage -w @workspace/lukas-ui
+      - name: Build the dashboard for production
         run: npm run build:ui
-      - name: Browser installieren
+      - name: Install the browser
         run: npx playwright install --with-deps chromium
-      - name: Creme-Oberflächen und Telefonnotizen in allen Bereichen
+      - name: Check the cream theme and call notes across views
         run: node artifacts/lukas-ui/scripts/check-cream-dashboard.mjs
         env:
           CREAM_SCREENSHOTS: artifacts/lukas-ui/ui-preview/cream
           CREAM_REPORT: artifacts/lukas-ui/ui-preview/cream-report.json
-      - name: Layout und Bedienung mit festen Beispieldaten
+      - name: Check layout and interaction with fixed fixtures
         run: node artifacts/lukas-ui/scripts/check-ui-layout.mjs
         env:
           UI_INLINE_PREVIEW: "1"
-      - name: Screenshots aufbewahren
+      - name: Save screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: oberflaeche-desktop-mobil
+          name: dashboard-desktop-mobile
           path: artifacts/lukas-ui/ui-preview/
           if-no-files-found: ignore

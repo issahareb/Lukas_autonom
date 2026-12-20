@@ -4,7 +4,7 @@
  * Reference solutions — ONLY for testing the hidden tests (they have to fail with the original code
  * and pass with it).
  */
-export const LOESUNGEN = {
+export const SOLUTIONS = {
   "paginate-off-by-one": {
     "pager/core.py": `def paginate(items, page, per_page):
     """Return the items of a 1-based page."""

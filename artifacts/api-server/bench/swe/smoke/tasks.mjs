@@ -8,11 +8,11 @@
  * error, errors across multiple files, cases where the symptom sits somewhere else than the cause,
  * and cases with boundary conditions that the issue only hints at.
  */
-export const AUFGABEN = [
+export const TASKS = [
   {
     id: "paginate-off-by-one",
-    schwierigkeit: "leicht",
-    dateien: {
+    difficulty: "easy",
+    files: {
       "pager/__init__.py": "",
       "pager/core.py": `def paginate(items, page, per_page):
     """Return the items of a 1-based page."""
@@ -37,7 +37,7 @@ def test_rejects_zero_page():
 
 \`paginate(list(range(10)), 1, 3)\` returns \`[3, 4, 5]\` but page 1 should be \`[0, 1, 2]\`. Pages are documented as 1-based.
 Also \`page_count(10, 3)\` returns 3, so the UI never shows the last partial page.`,
-    versteckt: {
+    hidden: {
       "tests/test_hidden.py": `from pager.core import paginate, page_count
 
 def test_first_page():
@@ -58,8 +58,8 @@ def test_page_count_rounds_up():
   },
   {
     id: "iso-zulu",
-    schwierigkeit: "mittel",
-    dateien: {
+    difficulty: "medium",
+    files: {
       "timeparse.py": `from datetime import datetime
 
 
@@ -82,7 +82,7 @@ def test_offset():
 Our API returns some timestamps with offsets ("+02:00") and some naive ones without any zone (those are UTC by contract).
 \`seconds_between("2024-01-01T08:00:00", "2024-01-01T10:00:00+02:00")\` raises "can't subtract offset-naive and offset-aware datetimes".
 parse_timestamp is documented to return an aware datetime.`,
-    versteckt: {
+    hidden: {
       "tests/test_hidden.py": `from timeparse import parse_timestamp, seconds_between
 from datetime import timezone
 
@@ -103,8 +103,8 @@ def test_offset_kept():
   },
   {
     id: "flatten-strings",
-    schwierigkeit: "mittel",
-    dateien: {
+    difficulty: "medium",
+    files: {
       "flat.py": `from collections.abc import Iterable
 
 
@@ -128,7 +128,7 @@ def test_nested_lists():
 
 \`flatten(["ab", ["cd"]])\` ends in RecursionError instead of returning \`["ab", "cd"]\`. A string is a single value for us, not a collection of characters. Same for bytes.
 Tuples and generators should still be flattened.`,
-    versteckt: {
+    hidden: {
       "tests/test_hidden.py": `from flat import flatten
 
 def test_strings_are_atoms():
@@ -150,8 +150,8 @@ def test_still_nested():
   },
   {
     id: "lru-recency",
-    schwierigkeit: "mittel",
-    dateien: {
+    difficulty: "medium",
+    files: {
       "cache/__init__.py": "from .lru import LRUCache\n",
       "cache/lru.py": `from collections import OrderedDict
 
@@ -190,7 +190,7 @@ def test_capacity():
 With capacity 2: put a, put b, get a, put c — then "a" is gone although it was just used; "b" should have been evicted.
 Also updating an existing key with put() does not count as a use.
 Note: \`key in cache\` must NOT count as a use (we call it from monitoring).`,
-    versteckt: {
+    hidden: {
       "tests/test_hidden.py": `from cache import LRUCache
 
 def test_get_refreshes():
@@ -220,8 +220,8 @@ def test_get_missing_default():
   },
   {
     id: "csv-quoting-multifile",
-    schwierigkeit: "schwer",
-    dateien: {
+    difficulty: "hard",
+    files: {
       "report/__init__.py": "",
       "report/fmt.py": `def cell(value) -> str:
     """Render one CSV cell."""
@@ -254,7 +254,7 @@ def test_simple():
 
 Customer names like \`Muster, Anna\` or \`The "Best" Shop\` produce broken CSV files (extra columns). Both the export and the summary line are affected.
 Expected RFC 4180 behaviour: fields containing comma, double quote, CR or LF are wrapped in double quotes, and embedded double quotes are doubled. Header names need the same treatment. Plain fields stay unquoted. Please don't switch everything to the csv module — other code imports report.fmt.cell directly.`,
-    versteckt: {
+    hidden: {
       "tests/test_hidden.py": `import csv, io
 from report.export import to_csv
 from report.summary import summary_line
@@ -287,8 +287,8 @@ def test_simple_unchanged():
   },
   {
     id: "deep-merge-config",
-    schwierigkeit: "schwer",
-    dateien: {
+    difficulty: "hard",
+    files: {
       "conf/__init__.py": "from .load import load_config\n",
       "conf/merge.py": `def merge(base: dict, override: dict) -> dict:
     """Merge override into base and return the result."""
@@ -318,7 +318,7 @@ def test_top_level_override():
 1. \`load_config({"server": {"port": 9000}})\` returns a server section with only "port" — host and tls are gone. Nested dicts must be merged recursively.
 2. After that call, DEFAULTS itself is changed, so the next load_config({}) returns port 9000. Inputs must never be mutated.
 Lists are replaced, not concatenated. An explicit None in the user config overrides the default.`,
-    versteckt: {
+    hidden: {
       "tests/test_hidden.py": `import copy
 from conf import load_config
 from conf.load import DEFAULTS
@@ -354,8 +354,8 @@ def test_override_not_mutated():
   },
   {
     id: "retry-last-error",
-    schwierigkeit: "mittel",
-    dateien: {
+    difficulty: "medium",
+    files: {
       "retry.py": `import time
 
 
@@ -385,7 +385,7 @@ def test_success_first_try():
 
 When all attempts fail, the decorated function returns None and the caller never sees the error. It should re-raise the last exception (with its original type and message).
 Also: it sleeps after the final attempt for nothing, exceptions not listed in \`exceptions\` must propagate immediately without retry, and the wrapper hides the function's name and docstring.`,
-    versteckt: {
+    hidden: {
       "tests/test_hidden.py": `import pytest, time
 from retry import retry
 

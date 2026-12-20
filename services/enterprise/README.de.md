@@ -1,8 +1,14 @@
-# L.U.K.A.S. Enterprise — reale Evaluation
+# L.U.K.A.S. Enterprise
 
 [English](README.en.md) · [Prüfanleitung](../../docs/engineering/INDEPENDENT-REVIEW.md)
 
-Diese isolierte Instanz verwendet den vorhandenen L.U.K.A.S.-Modellclient, das Modellrouting, die Provider-Auswahl und die Verbrauchsmessung. Die private Erinnerung des persönlichen Lukas bleibt getrennt. Datenquellen werden lesend genutzt. ClickUp-Aufgaben benötigen eine ausdrückliche Freigabe. Der Dienst liegt in `main` (`services/enterprise`), baut auf `@workspace/lukas-core` auf und wird als eigener Railway-Dienst mit eigener Datenbank betrieben. Status: Evaluation, kein fertiges Produkt (eine Organisation pro Installation, optionales Kontolimit, Anmeldung per persönlichem Schlüssel oder über Microsoft Entra ID, 40 Aufträge pro Tag).
+Diese isolierte Instanz verwendet den vorhandenen L.U.K.A.S.-Modellclient, das Modellrouting, die Provider-Auswahl und die Verbrauchsmessung. Die private Erinnerung des persönlichen Lukas bleibt getrennt. Datenquellen werden lesend genutzt. ClickUp-Aufgaben benötigen eine ausdrückliche Freigabe. Der Dienst liegt in `main` (`services/enterprise`), baut auf `@workspace/lukas-core` auf und wird als eigener Railway-Dienst mit eigener Datenbank betrieben. Pro Organisation ist eine eigene Installation vorgesehen.
+
+**Pilotbetrieb mit befristetem Zugang.** Reguläre Konten einschließlich des Inhabers laufen 14 Tage nach Anlage ab. Dies gilt auch mit Microsoft Entra ID. Ein Neustart mit unveränderten Zugangsdaten verlängert die Frist nicht. Im Schlüsselbetrieb setzt ein Wechsel des Bootstrap-Schlüssels die Frist des Inhabers neu. Optionale Testschlüssel gelten 48 Stunden ab der ersten erfolgreichen Abfrage von `GET /api/state`. Diese Fristen betreffen nur Enterprise.
+
+## Private Entwicklung
+
+Die [Entwicklungsumgebung](../../docs/engineering/RAILWAY-DEVELOPMENT.md) verwendet ein gesondertes Railway-Projekt und ist standardmäßig deaktiviert. Der Inhaber und explizit zugelassene Nutzer können Prototypen mit synthetischen Daten erstellen, die Browsertests prüfen und die abgenommene Version herunterladen. Testkonten mit 48 Stunden Laufzeit sind ausgeschlossen. Die Modellregeln und Nutzerlimits bleiben wirksam. Auf dem Smartphone heißt der Bereich **Studio**.
 
 ## Kontolimit
 

@@ -120,10 +120,11 @@ LUKAS_DOMAIN=app.example.org \
 
 - **[Private development](docs/engineering/RAILWAY-DEVELOPMENT.md).** Test prototypes with synthetic data in optional Railway Sandboxes. Review browser evidence and download the accepted revision. Railway bills sandbox use separately.
 
-- **Work with a team.** [Enterprise](services/enterprise/README.en.md) is a
-  separate evaluation service with roles, document access and one installation per
-  customer. The default limits are 40 jobs per day, 10 per person and 3 concurrent
-  jobs. The optional account limit is separate.
+- **Work with a team.** [Enterprise](services/enterprise/README.en.md) runs separately for each
+  organization with roles and document permissions. **Enterprise pilot access**
+  lasts 14 days for regular accounts, including the owner, or 48 hours from
+  first use for trial keys. Personal has no such expiry. Defaults allow 40 jobs
+  per day, 10 per person and 3 concurrent jobs. The account cap is optional.
 
 [Feature and code map](docs/operations/README.md#capabilities) · [Architecture](docs/ARCHITECTURE.md) · [Security model](docs/SECURITY-MODEL.md) · [Documentation](docs/README.md)
 

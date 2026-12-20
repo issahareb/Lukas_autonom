@@ -2,10 +2,24 @@
 
 [Deutsch](README.de.md) · [Local test procedure](../../docs/engineering/INDEPENDENT-REVIEW.md) · [Shared core](../../lib/lukas-core/README.en.md)
 
-Enterprise is an evaluation build. Run one installation with its own PostgreSQL
+Enterprise supports time-limited team pilots. Regular accounts, including the
+owner, expire 14 days after creation. Optional trial keys allow 48 hours from
+first use. These limits apply to Enterprise only.
+
+Run one installation with its own PostgreSQL
 database per organization. It shares the model client and usage accounting with
 the personal agent. Keep the two installations' databases, keys and private
 knowledge separate. Start a demonstration with synthetic documents.
+
+## Private development
+
+[Development](../../docs/engineering/RAILWAY-DEVELOPMENT.md) uses a dedicated
+Railway project. It is off by default. An active owner or an explicitly
+allowlisted user can commission a prototype with synthetic data, review its
+browser evidence and download the accepted revision. Trial accounts cannot
+use it. Enterprise model policy and per-user limits still apply. The worker
+has no MCP, Company Brain, customer integrations or release actions.
+On a narrow screen, open **Studio**.
 
 ## Upgrade notes
 
@@ -68,7 +82,9 @@ For a short trial the owner can issue a 48-hour key from Team. An optional
 startup. Only the first successful authenticated `GET /api/state` starts the
 trial. Signing out, reactivating the account or restarting the server does
 not extend it. Expiration blocks access and leaves stored data in place.
-Regular evaluation access lasts 14 days.
+The 14-day term applies to both key and Entra accounts. Restarting with the
+same credentials does not extend it. Rotating the bootstrap key in key mode
+resets the owner's term. Plan for access expiry before starting a pilot.
 
 For Microsoft Entra ID register a web redirect to
 `https://<host>/oidc/callback`. Set `ENTERPRISE_ENTRA_TENANT`,

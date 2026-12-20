@@ -17,14 +17,14 @@
     "bench:integration": "bash bench/integration/run.sh",
     "models:check": "node --env-file-if-exists=../../.env scripts/check-model-access.mjs",
     "bench:tools": "node bench/tool-routing.mjs",
-    "bench:vertrieb": "node bench/sales-eval.mjs",
-    "bench:vertrieb:live": "node bench/sales-eval.mjs --live",
+    "bench:sales": "node bench/sales-eval.mjs",
+    "bench:sales:live": "node bench/sales-eval.mjs --live",
     "bench:tools:live": "node bench/tool-live.mjs",
     "bench:swe:build": "node bench/swe/build-coder.mjs",
     "bench:swe:smoke": "node bench/swe/build-coder.mjs && node bench/swe/smoke.mjs",
-    "bench:swe:pruefen": "node bench/swe/smoke/run.mjs --pruefen",
-    "bench:swe:eigene": "node bench/swe/build-coder.mjs && node bench/swe/smoke/run.mjs",
-    "abdeckung": "node scripts/coverage-server.mjs"
+    "bench:swe:verify": "node bench/swe/smoke/run.mjs --check",
+    "bench:swe:tasks": "node bench/swe/build-coder.mjs && node bench/swe/smoke/run.mjs --live",
+    "coverage": "node scripts/coverage-server.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",

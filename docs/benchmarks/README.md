@@ -117,7 +117,7 @@ these suites.
 | Scope | Observation and limit |
 |---|---|
 | Server | 74.05% line and 81.47% function coverage. Of 240 measured files, 45 had no coverage. [Coverage driver](../../artifacts/api-server/scripts/coverage-server.mjs) |
-| Dashboard | 267 tests in 41 files passed. 3,146 of 5,209 lines covered (60.39%). Run `npm run test:abdeckung -w @workspace/lukas-ui` after installing dependencies. |
+| Dashboard | 267 tests in 41 files passed. 3,146 of 5,209 lines covered (60.39%). Run `npm run test:coverage -w @workspace/lukas-ui` after installing dependencies. |
 | API routes | [Static comparison](../../artifacts/api-server/scripts/check-openapi.mjs) found documentation for all 141 detected method/path pairs. It does not check permissions or live payloads. |
 | Memory | [Small retrieval set](../../artifacts/api-server/bench/memory-eval-sql.mjs) with 20 current facts, 3 distractors and 4 superseded entries. Top-five hits for 18/18 queries, mean reciprocal rank 0.963. The earlier implementation also found the 10 held-out items. |
 | Simulated year | [PostgreSQL fixture](../../artifacts/api-server/bench/long-term-memory-sql.mjs) with 2,958 notes. Top-five hits for 11/12 older facts. All 6 versioned updates suppressed superseded facts. The newest unmarked fact ranked first in 5/6 tests. Multi-note questions retrieved 10/12 required notes. |

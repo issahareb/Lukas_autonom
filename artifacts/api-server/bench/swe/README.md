@@ -70,13 +70,13 @@ Behind an HTTPS proxy that uses the key itself (cloud environment): set `NODE_US
 
 ```bash
 npm run bench:swe:smoke      # Check the pipeline without a model
-npm run bench:swe:pruefen    # Check that the original fails and the reference solution passes
-npm run bench:swe:eigene     # Run the agent on the smoke tasks and write bench/swe/smoke/result.md
+npm run bench:swe:verify     # Check that the original fails and the reference solution passes
+npm run bench:swe:tasks      # Live model calls may incur charges. Writes bench/swe/smoke/result.md
 ```
 
 ### Comparison with other agents
 
-The small comparison set `verified_mini_50` includes 50 Python tasks. Use the same official list for all agents and the mode `CLAW_SINGLE_PASS=1` with `--reasoning_effort xhigh` from the [Anleitung](claw/README.md). Three separate, complete runs of 350 tasks each are required for comparison with the published means, and the historical adaptive run is to be treated separately.
+The small comparison set `verified_mini_50` includes 50 Python tasks. Use the same official list for all agents and the mode `CLAW_SINGLE_PASS=1` with `--reasoning_effort xhigh` from the [guide](claw/README.md). Three separate, complete runs of 350 tasks each are required for comparison with the published means, and the historical adaptive run is to be treated separately.
 
 Web: Lukas' working container runs with `--network none` (the model is called by the host), which is stricter than the ranking, whose agents were allowed to reach exactly openrouter.ai. The evaluation containers have Internet as with the official Harness; behind a TLS proxy, `network-ca.sh` supplements its certificate (counter-sample: the gold patches of the network-dependent Sphinx cases solve 3/3, without certificate 0/3).
 
