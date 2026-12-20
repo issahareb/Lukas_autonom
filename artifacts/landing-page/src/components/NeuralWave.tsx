@@ -3,9 +3,9 @@
 import { useEffect, useRef } from "react";
 
 /**
- * Das Signature-Visual des Heros: eine Punktwolke auf einer Kugel, die von
- * einem Rauschfeld verformt wird und langsam rotiert. Canvas statt Bild, damit
- * es in jeder Aufloesung scharf bleibt und nichts nachgeladen werden muss.
+ * The Hero's signature visual: a point cloud on a sphere that's deformed by a noise field and
+ * rotates slowly. canvas instead of image, so that it stays sharp in each resolution and nothing
+ * needs to be recharged.
  */
 
 const POINT_COUNT = 1500;
@@ -17,7 +17,7 @@ interface Point {
   z: number;
 }
 
-/** Fibonacci-Gitter — verteilt Punkte gleichmaessig auf der Kugel. */
+/** Fibonacci grid — spreads points equally on the ball. */
 function buildSphere(count: number): Array<Point> {
   const points: Array<Point> = [];
   const golden = Math.PI * (3 - Math.sqrt(5));
@@ -36,7 +36,7 @@ function buildSphere(count: number): Array<Point> {
   return points;
 }
 
-/** Billiges, glattes Pseudo-Rauschen aus ueberlagerten Sinuswellen. */
+/** Cheap, smooth pseudo-noise from superimposed sine waves. */
 function wobble(p: Point, t: number): number {
   return (
     Math.sin(p.x * 3.1 + t * 1.2) * 0.5 +
@@ -99,7 +99,7 @@ export function NeuralWave({ className }: { className?: string }) {
         const py = p.y * displacement;
         const pz = p.z * displacement;
 
-        // Rotation um Y, danach Kippen um X.
+        // Rotation around Y, then tilting around X.
         const rx = px * cosSpin - pz * sinSpin;
         const rzTemp = px * sinSpin + pz * cosSpin;
         const ry = py * cosTilt - rzTemp * sinTilt;
@@ -109,7 +109,7 @@ export function NeuralWave({ className }: { className?: string }) {
         const sx = cx + rx * scale * depth;
         const sy = cy + ry * scale * depth;
 
-        // Vorne = hell und gross, hinten = schwach und klein.
+        // Front = bright and large, back = weak and small.
         const near = (depth - 0.55) / 0.75;
         const alpha = Math.max(0, Math.min(1, near)) * 0.85;
         if (alpha <= 0.01) continue;

@@ -1,28 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Die Grenze zwischen dem stabilen und dem wechselnden Teil des
- * System-Prompts.
- *
- * WOFUER: Anthropic vergleicht Praefixe nur an gesetzten Cache-Marken. Steht
- * genau eine am Ende des ganzen System-Prompts, dann ist der gespeicherte
- * Block alles — einschliesslich Gefuehlszustand, Erinnerungen und Budget, die
- * sich zwischen zwei Nachrichten aendern. Der Treffer faellt damit bei jeder
- * neuen Nachricht aus, obwohl die ersten rund 11.600 Token byte-gleich sind.
- *
- * EIGENE DATEI OHNE ABHAENGIGKEITEN, und das ist kein Ordnungsfimmel: die
- * Marke wird in system-prompt.ts gesetzt und in model-client.ts gelesen.
- * Wuerde model-client die Konstante aus system-prompt importieren, zoege es
- * darueber die Datenbank in einen Pfad, der sie nicht braucht — und genau das
- * hat hier schon einmal zwei Pruefungen zerlegt, weil sie den Modellpfad
- * schlank buendeln.
- *
- * Der Wert ist bewusst eine Zeile, die in einem echten Prompt nicht vorkommt.
- * Bleibt sie versehentlich stehen, sieht man es sofort statt nie.
+ * The boundary between the stable and the changing part of the system prompt. WOFUER: Anthropic
+ * compares prefixes only on set cache brands. If there is exactly one at the end of the whole system
+ * prompt, then the stored block is everything — including the state of feeling, memories and budget
+ * that change between two messages. The hit thus fails with each new message, although the first are
+ * about 11,600 tokens byte-equal. OWN FACTS WITHOUT DEHAENGIENTS, and this is not a tidy fimmel: the
+ * brand is set in system-prompt.ts and read in model-client.ts. If the model client were to import
+ * the constant from system-prompt, it would put the database into a path that doesn’t need it — and
+ * that’s exactly what two tests have broken down here before, because they slim the model path. The
+ * value is deliberately a line that doesn't appear in a real prompt, and if it stops accidentally,
+ * you'll see it immediately instead of never.
  */
 export const CACHE_TRENNER = "<<<LUKAS_CACHE_TRENNER>>>";
 
-/** Entfernt die Marke — fuer jeden Weg, der den Prompt als EINEN Text braucht. */
+/** Removes the brand — for any way that needs the prompt as ONE text. */
 export function ohneTrenner(text: string): string {
   return text.includes(CACHE_TRENNER) ? text.split(CACHE_TRENNER).join("\n") : text;
 }
@@ -34,20 +26,13 @@ export type SystemBlock = {
 };
 
 /**
- * Den System-Prompt in die Bloecke zerlegen, die Anthropic bekommt.
- *
- * DIE EIGENSCHAFT, AUF DIE ES ANKOMMT: zwei Prompts, die sich nur hinter der
- * Marke unterscheiden, muessen einen BYTE-GLEICHEN ersten Block ergeben. Nur
- * dann findet Anthropic beim naechsten Mal den Praefix wieder. Alles andere
- * hier — die Zahl der Bloecke, die Reihenfolge — folgt daraus.
- *
- * Ohne Marke bleibt es bei EINEM Block mit einer Marke. Das ist das alte
- * Verhalten und fuer kurze Prompts (Untermitarbeiter, oeffentliches Widget)
- * auch das richtige: dort gibt es keinen stabilen Teil, den zu trennen sich
- * lohnte.
- *
- * Leere Bloecke entstehen nie — Anthropic lehnt sie ab, und ein Prompt, der
- * genau auf der Marke endet, ist ein voellig normaler Fall.
+ * Breaking the system prompt into the block that Anthropic gets. THE COMPATIBILITY THAT IT APPLIES:
+ * two prompts that differ only behind the brand must give a BYTE-LIKE first block. Only then
+ * Anthropic will find the prefix again next time. Everything else here — the number of blocks, the
+ * order — follows from this. This is the old behavior and for short prompts (sub-employees, public
+ * widget) also the right one: there is no stable part that was worth separating. Empty blocks never
+ * arise — Anthropic rejects them, and a prompt that ends right on the brand is a completely normal
+ * case.
  */
 export function systemBloecke(system: string): SystemBlock[] {
   const marke = { type: "ephemeral" } as const;

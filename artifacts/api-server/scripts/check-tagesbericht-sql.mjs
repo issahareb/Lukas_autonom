@@ -1,14 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Tagesbericht gegen ein echtes PostgreSQL (Migrationen wie im Deploy):
- *   - zählt nur Zeilen des deutschen Kalendertags (Grenze um Mitternacht Berlin)
- *   - zeigt Aktionen, unklare Ausgänge, Freigaben, Kundenkanäle, Funde der
- *     Faktenprüfung und Modellaufrufe
- *   - vor der Berichtsstunde nichts; danach genau ein Bericht je Tag, auch
- *     wenn zwei Instanzen gleichzeitig prüfen; als Meldung und optional Mail
- *   - Zähler und Funde aus dem Chat landen in den eigenen Tabellen
- * Braucht ADMIN_DATABASE_URL (wird in CI von einem Postgres-Dienst gestellt).
+ * Daily report against a real PostgreSQL (migrations as in the deploy): - counts only lines of the
+ * German calendar day (border at midnight Berlin) - shows actions, unclear exits, approvals,
+ * customer channels, finds of fact checking and model calls - nothing before the reporting hour;
+ * afterwards exactly one report per day, even if two instances check simultaneously; as a report and
+ * optionally Mail counters and finds from the chat end up in your own tables Needs
+ * ADMIN_DATABASE_URL (is provided in CI by a Postgres service).
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -45,10 +43,10 @@ try {
   m = await import(out);
   m.pool.on("error", () => {});
 
-  // 16.12.2026 in deutscher Zeit: 15.12. 23:00 UTC bis 16.12. 23:00 UTC.
+  // 16.12.2026 in German time: 15.12.23:00 UTC to 16.12.2300 UTC.
   const TAG = "2026-12-16";
   const drin = "2026-12-16 12:00:00+00", davor = "2026-12-15 22:30:00+00", danach = "2026-12-16 23:30:00+00";
-  // lukas_aktionen.created_at ist ohne Zeitzone und steht in UTC.
+  // lukas_aktion.created_at is without a time zone and is in UTC.
   await client.query(`INSERT INTO lukas_aktionen (werkzeug, fingerabdruck, status, ergebnis, created_at) VALUES
     ('email_send','a','erfolgreich','Mail an kunde@example.com gesendet','2026-12-16 08:00:00'),
     ('send_sms','b','unklar','Zeitüberschreitung nach dem Senden','2026-12-16 20:00:00'),
@@ -80,7 +78,7 @@ try {
   assert.match(text, /Telefon, bitte nachprüfen: „Das kostet 800 Euro\.“ \(ohne Quelle: 800\)/);
   assert.match(text, /MODELLAUFRUFE: 2 \(1\.500 Token rein, 300 raus\)/);
 
-  // Zustellung: vor 7 Uhr nichts, danach genau einmal, auch bei zwei Instanzen.
+  // Delivery: nothing before 7 o'clock, then exactly once, even at two instances.
   const frueh = new Date("2026-12-17T05:30:00Z"); // 06:30 in Berlin
   const spaet = new Date("2026-12-17T07:10:00Z"); // 08:10 in Berlin
   const mails = [];
@@ -96,7 +94,7 @@ try {
   assert.deepEqual(meld, [{ betreff: "Tagesbericht 16.12.2026", dringend: false }]);
   assert.equal((await client.query("SELECT count(*)::int n FROM lukas_tagesberichte")).rows[0].n, 1);
 
-  // Erfassen aus dem laufenden Betrieb.
+  // Recording from ongoing operations.
   m.zaehleAntwort("web"); m.zaehleAntwort("web");
   m.merkeFund("web", { satz: "Nur heute 20 % günstiger.", fehlend: ["20"] }, true);
   await new Promise((r) => setTimeout(r, 300));
@@ -104,7 +102,7 @@ try {
   assert.equal(heute.antworten, 2);
   assert.equal((await client.query("SELECT count(*)::int n FROM lukas_faktenpruefung WHERE satz LIKE 'Nur heute%' AND ersetzt")).rows[0].n, 1);
 
-  console.log("PASS Tagesbericht (PostgreSQL): Tagesgrenze Berlin, Aktionen/Freigaben/Kanäle/Funde/Verbrauch, Stunde, genau ein Bericht bei zwei Instanzen, Meldung und Mail, Erfassen");
+  console.log("PASS Daily Report (PostgreSQL): Daily Border Berlin, Actions/Approvals/Canals/Funds/Consumption, Hour, exactly one report at two instances, Message and Mail, Capture");
 } catch (e) {
   console.error("TESTFEHLER:", e?.message); console.error(String(e?.stack).split("\n").filter((l) => l.includes(" at ")).slice(0, 3).join("\n")); process.exitCode = 1;
 } finally {

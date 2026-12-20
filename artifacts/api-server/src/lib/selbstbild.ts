@@ -1,12 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Selbstbild: was Lukas technisch ueber sich selbst wissen kann.
- *
- * Fragt jemand "Auf welchem Modell laeufst du?", soll er es wissen statt zu
- * raten: welches Modell diese Antwort schreibt, welches je Aufgabe gilt und
- * woher die Wahl kommt, welche Anbieter verbunden sind, welche Version laeuft.
- * Keine Schluessel, keine Variablenwerte ausser Modellnamen.
+ * Self-image: what Lukas technically knows about himself. If someone asks "On which model are you
+ * running?", he should know instead of guessing: which model writes this answer, which applies to
+ * each task and where the choice comes from, which providers are connected, which version runs. No
+ * keys, no variable values except model names.
  */
 import { profilAngabe, stimmAngabe, type ModelProfile, type ModelRoute, type ModellQuelle } from "./ai/model-router";
 import { verbundeneAnbieter } from "./modell-katalog";
@@ -32,7 +30,7 @@ function laufzeit(): string {
   return min < 60 ? `${min} min` : min < 2880 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} Tagen`;
 }
 
-/** Kompakter Prompt-Baustein; `aktuell` ist die Route der laufenden Antwort. */
+/** Compact prompt building block; `current` is the route of the ongoing response. */
 export function selbstbild(aktuell?: Pick<ModelRoute, "provider" | "model" | "profile">): string {
   const zeilen: string[] = ["SELBSTBILD (live, technische Fakten über dich — nutze sie, wenn jemand danach fragt):"];
   if (aktuell) {

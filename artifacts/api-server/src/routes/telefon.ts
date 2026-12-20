@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Telefon: der Webhook fuer Anrufe und die Verwaltung der Nummern.
- *
- * Der Webhook liegt bewusst in einem eigenen Router. Er wird — wie der
- * WhatsApp-Webhook, aus demselben Grund — VOR lukasAuth gemountet: OpenAI ruft
- * ihn auf und kann keinen privaten Bearer-Token mitschicken. Abgesichert ist er
- * stattdessen durch die signierte Zustellung; ohne gueltige Signatur passiert
- * hier gar nichts.
+ * Phone: the webhook for calls and number management. The webhook is deliberately in its own router.
+ * It is mounted — like the WhatsApp webhook, for the same reason — BEFORE lukasAuth: OpenAI calls it
+ * and can not send a private bearer token. Instead, it is secured by the signed delivery; without a
+ * guild signature, nothing happens here.
  */
 import multer from "multer";
 import { toFile } from "openai";
@@ -48,7 +45,7 @@ telefonWebhookRouter.post("/telefon/telnyx/aufnahme", async (req, res) => {
     await telnyxAufnahmeEingang(req.body ?? {}, id);
     res.status(200).send("ok");
   } catch {
-    logger.warn({ route: "telnyx/aufnahme" }, "Aufnahmezustellung noch nicht verarbeitet");
+    logger.warn({ route: "telnyx/aufnahme" }, "Recording delivery not yet processed");
     res.status(503).send("Zustellung wiederholen");
   }
 });
@@ -62,10 +59,10 @@ telefonWebhookRouter.post("/telefon/telnyx/status", async (req, res) => {
   if (id && !/^[a-f0-9-]{36}$/.test(id)) return void res.status(400).send("ungültige Anruf-ID");
   try {
     const tracked = await telnyxStatusEingang(req.body ?? {}, id);
-    logger.info({ route: "telnyx/status", tracked }, "Telnyx-Anrufstatus verarbeitet");
+    logger.info({ route: "telnyx/status", tracked }, "Telnyx call status processed");
     res.status(200).send("ok");
   } catch (err) {
-    logger.warn({ err, route: "telnyx/status" }, "Telnyx-Anrufstatus noch nicht verarbeitet");
+    logger.warn({ err, route: "telnyx/status" }, "Telnyx call status not yet processed");
     res.status(503).send("Statuszustellung wiederholen");
   }
 });
@@ -73,7 +70,7 @@ telefonWebhookRouter.post("/telefon/telnyx/status", async (req, res) => {
 telefonWebhookRouter.post("/telefon/telnyx/texml", async (req, res) => {
   const raw = (req as typeof req & { rawBody?: Buffer }).rawBody;
   if (!telnyxSignatur(raw, req.get("telnyx-timestamp") ?? "", req.get("telnyx-signature-ed25519") ?? "")) {
-    logger.warn({ route: "telnyx/texml", outcome: "rejected", reason: "invalid_signature", httpStatus: 401 }, "Telnyx-TeXML-Eingang abgewiesen");
+    logger.warn({ route: "telnyx/texml", outcome: "rejected", reason: "invalid_signature", httpStatus: 401 }, "Telnyx-TeXML input rejected");
     return void res.status(401).send("ungültige Signatur");
   }
   // A valid signature from another application in this account is not enough.
@@ -83,16 +80,16 @@ telefonWebhookRouter.post("/telefon/telnyx/texml", async (req, res) => {
     destinationMatches: req.body?.To === process.env.TELNYX_NUMMER,
   };
   if (!checks.providerSelected || !checks.configured || !checks.connectionMatches || !checks.destinationMatches) {
-    logger.warn({ route: "telnyx/texml", outcome: "rejected", reason: "configuration_mismatch", httpStatus: 403, ...checks }, "Telnyx-TeXML-Eingang abgewiesen");
+    logger.warn({ route: "telnyx/texml", outcome: "rejected", reason: "configuration_mismatch", httpStatus: 403, ...checks }, "Telnyx-TeXML input rejected");
     return void res.status(403).type("text/xml").send('<Response><Reject/></Response>');
   }
   try {
     const from = typeof req.body.From === "string" && /^\+[1-9]\d{5,14}$/.test(req.body.From) ? req.body.From : "";
     res.setHeader("Cache-Control", "no-store");
     res.type("text/xml").send(telnyxXml(from, "eingehend"));
-    logger.info({ route: "telnyx/texml", outcome: "xml_returned", httpStatus: 200 }, "Telnyx-TeXML für SIP-Weiterleitung ausgeliefert");
+    logger.info({ route: "telnyx/texml", outcome: "xml_returned", httpStatus: 200 }, "Telnyx-TeXML for SIP forwarding");
   } catch {
-    logger.warn({ route: "telnyx/texml", outcome: "rejected", reason: "xml_generation_failed", httpStatus: 503 }, "Telnyx-TeXML konnte nicht erstellt werden");
+    logger.warn({ route: "telnyx/texml", outcome: "rejected", reason: "xml_generation_failed", httpStatus: 503 }, "Telnyx-TeXML could not be created");
     res.status(503).type("text/xml").send('<Response><Reject/></Response>');
   }
 });
@@ -112,17 +109,13 @@ const LiveIncoming = z.object({
 });
 
 /*
- * Eingehende SMS von ClickSend.
- *
- * Oeffentlich erreichbar wie die anderen Webhooks — und deshalb bewusst
- * WIRKUNGSLOS: die Nachricht wird abgelegt und Betreiber gemeldet, sie loest kein
- * Werkzeug aus und gibt nichts frei. Eine SMS ist nicht authentifiziert, die
- * Absendernummer behauptet das Netz. Wer hier etwas ausloesen koennte, haette
- * einen Weg, Lukas von aussen zu steuern.
- *
- * Wenn LUKAS_CLICKSEND_WEBHOOK_TOKEN gesetzt ist, muss es als ?token=… in der
- * Adresse stehen — ClickSend kann keine Kopfzeilen mitschicken. Das ist kein
- * Ersatz fuer eine Signatur, aber es haelt zufaellige Anfragen fern.
+ * Incoming SMS from ClickSend. Publicly available like the other webhooks — and therefore
+ * consciously LOSE: the message is dropped and operator reported, it does not release any tool and
+ * does not release anything. A text message is not authenticated, the sender number claims the
+ * network. If you could solve something here, you would have a way to control Lukas from the
+ * outside. If LUKAS_CLICKSEND_WEBHOOK_TOKEN is set, it must be in the address as ?token=... —
+ * ClickSend cannot send headers. This is not a substitute for a signature, but it keeps out requests
+ * that are incorrect.
  */
 telefonWebhookRouter.post("/sms/eingehend", async (req, res) => {
   const erwartet = process.env.LUKAS_CLICKSEND_WEBHOOK_TOKEN?.trim();
@@ -130,17 +123,16 @@ telefonWebhookRouter.post("/sms/eingehend", async (req, res) => {
     return void res.status(401).send("nein");
   }
 
-  // Immer 200: ein Fehler unsererseits soll ClickSend nicht zu endlosen
-  // Wiederholungen derselben Nachricht bringen.
+  // Always 200: an error on our part should not lead ClickSend to endless repetitions of the same
+  // message.
   res.status(200).send("ok");
 
   try {
     const eingang = await nimmSmsEntgegen((req.body ?? {}) as Record<string, unknown>);
     /*
-     * `angenommen`, nicht `gespeichert`: ob wir die Nachricht ablegen konnten,
-     * ist unser Problem. Angekommen ist sie so oder so, und Betreiber soll sie
-     * sehen — bei einer Datenbankstoerung erst recht, denn dann ist die
-     * Meldung die einzige Spur.
+     * 'Assume', not 'stored': whether we could drop the message is our problem. Arrived it one way
+     * or another, and operator should see it — especially in the case of a database scan, because
+     * then the message is the only trace.
      */
     if (eingang.angenommen && eingang.stufe !== "gesperrt") {
       await meldeDichBeimBetreiber({
@@ -158,7 +150,7 @@ telefonWebhookRouter.post("/telefon/eingehend", async (req, res) => {
   if (!rawBody) return void res.status(400).send("kein Body");
   let ereignis: unknown;
   try {
-    // unwrap ist asynchron: erst nach gültiger Signatur und Zeitstempel weiter.
+    // unwrap is asynchronous: only after valid signature and time stamp.
     ereignis = await openai.webhooks.unwrap(rawBody.toString("utf8"), req.headers as Record<string, string>);
   } catch (err) {
     recordDebugEvent("telefon/webhook", err);
@@ -166,8 +158,8 @@ telefonWebhookRouter.post("/telefon/eingehend", async (req, res) => {
   }
   if (!ereignis || typeof ereignis !== "object" ||
       (ereignis as { type?: unknown }).type !== "live.transport.incoming") {
-    // Derselbe SIP-Anruf kann zusätzlich ein Realtime-Ereignis erzeugen.
-    // Nur Live annehmen; der erste Accept entscheidet über das Protokoll.
+    // The same SIP call can also generate a real-time event, accept only live; the first accept
+    // decides on the protocol.
     return void res.status(200).send("ignoriert");
   }
   const parsed = LiveIncoming.safeParse(ereignis);
@@ -193,29 +185,28 @@ telefonWebhookRouter.post("/telefon/eingehend", async (req, res) => {
       const nummer = kontext?.nummer ?? nummerAusSip(from);
       try {
         const stufe = await nimmAn(sessionId, nummer, kontext ?? undefined);
-        logger.info({ sessionId, stufe }, "Live-Anruf angenommen");
+        logger.info({ sessionId, stufe }, "Live call accepted");
       } catch (err) {
         recordDebugEvent("telefon/annehmen", err);
         await protokolliere({
           richtung: kontext?.richtung ?? "eingehend", nummer, ergebnis: "fehlgeschlagen",
           detail: "Live-Annahme oder Verbindung zum Sprach-Backend fehlgeschlagen.",
         });
-        // Nach erfolgreichem Accept beendet der Manager bei Anschlussfehlern.
-        // Dieser bereits angenommene Anruf darf nicht erneut gestartet werden.
+        // After successful acceptance, the manager terminates in the event of connection errors.
         if (err instanceof LiveSessionError && err.accepted) {
           if (kontext?.richtung === "ausgehend") await aktualisiereAnruf(kontext.id, { sipStatus: "failed" });
           return;
         }
-        // Ein Timeout beweist nicht, dass OpenAI nicht angenommen hat.
-        // Deshalb keinen möglicherweise bereits laufenden Anruf abweisen.
+        // A timeout does not prove that OpenAI did not accept, so it does not reject a call that may
+        // have already been made.
         throw err;
       }
     })();
     laufendeAnrufe.set(sessionId, arbeit);
   }
   try {
-    // Erst die Annahme sichern, dann bestätigen. Gleichzeitige Wiederholungen
-    // warten auf dieselbe Arbeit und lösen keinen zweiten Accept aus.
+    // First to secure the assumption, then to confirm; simultaneous repetitions wait for the same
+    // work and do not trigger a second acceptance.
     await arbeit;
     bearbeiteteAnrufe.set(sessionId, Date.now());
     if (bearbeiteteAnrufe.size > 2000) {
@@ -223,14 +214,14 @@ telefonWebhookRouter.post("/telefon/eingehend", async (req, res) => {
     }
     res.status(200).send("ok");
   } catch (err) {
-    logger.error({ err, sessionId }, "Live-Annahme fehlgeschlagen");
+    logger.error({ err, sessionId }, "Live adoption failed");
     res.status(503).send("Annahme fehlgeschlagen; Zustellung wiederholen");
   } finally {
     if (laufendeAnrufe.get(sessionId) === arbeit) laufendeAnrufe.delete(sessionId);
   }
 });
 
-// ── Verwaltung (hinter LUKAS_API_TOKEN) ────────────────────────────────────
+// Management (behind LUKAS_API_TOKEN)
 
 const router = Router();
 
@@ -260,7 +251,7 @@ router.get("/lukas/telefon", async (_req, res) => {
     res.json({
       nummern: nummern.map(serialize),
       anrufe: anrufe.map((a) => ({ ...a, createdAt: a.createdAt.toISOString() })),
-      // Damit das Dashboard sagen kann, was noch fehlt, statt still nichts zu tun.
+      // So that the dashboard can say what is missing instead of silently doing nothing.
       anbieter: istTelnyx() ? "telnyx" : "twilio",
       bereit: {
         webhook: Boolean(process.env.OPENAI_WEBHOOK_SECRET),
@@ -268,7 +259,7 @@ router.get("/lukas/telefon", async (_req, res) => {
       },
     });
   } catch (err) {
-    logger.error({ err }, "Telefonnummern laden fehlgeschlagen");
+    logger.error({ err }, "Loading phone numbers failed");
     res.status(500).json({ error: "Failed to load phone numbers" });
   }
 });
@@ -317,18 +308,15 @@ router.get("/lukas/telefon/anrufe/:id/aufnahme", async (req, res) => {
     await pipeline(Readable.fromWeb(media.body! as import("node:stream/web").ReadableStream), res);
   } catch (err) {
     logger.warn({ anrufId: id, code: err instanceof TelefonAufnahmeFehler ? err.code : "stream_failed",
-      httpStatus: err instanceof TelefonAufnahmeFehler ? err.httpStatus : undefined }, "Telefonaufnahme laden fehlgeschlagen");
+      httpStatus: err instanceof TelefonAufnahmeFehler ? err.httpStatus : undefined }, "Phone recording failed");
     if (!res.headersSent) res.status(502).json({ error: "Aufnahme konnte nicht geladen werden. Bitte erneut versuchen." });
     else res.destroy();
   }
 });
 
 /*
- * Twilio-Einrichtung aus dem Dashboard.
- *
- * Dieselben drei Aufrufe wie im Skript, nur ohne Kommandozeile — und ohne dass
- * die Zugangsdaten irgendwo landen, wo sie nicht hingehoeren: der Server hat
- * sie als Umgebungsvariablen ohnehin.
+ * The same three calls as in the script, with no command line — and without the credentials ending
+ * up somewhere they don't belong: the server has them as environment variables anyway.
  */
 router.get("/lukas/telefon/telnyx", async (_req, res) => {
   try { res.json(await telnyxStand()); }
@@ -351,22 +339,18 @@ router.post("/lukas/telefon/einrichten", async (req, res) => {
   try {
     res.json({ schritte: await twilioEinrichten(nummer) });
   } catch (err) {
-    logger.error({ err }, "Twilio-Einrichtung fehlgeschlagen");
+    logger.error({ err }, "Twilio facility failed");
     res.status(400).json({ error: err instanceof Error ? err.message : "Fehler" });
   }
 });
 
 /*
- * Testanruf. Umgeht bewusst die Freigabe-Liste NICHT — wer hier anrufen will,
- * muss die Nummer vorher freigeschaltet haben. Sonst waere das Dashboard ein
- * Weg, die Sperre zu umgehen, die es selbst verwaltet.
+ * Test call. DO NOT deliberately bypass the approval list — you need to have the number unlocked
+ * beforehand, otherwise the dashboard would be a way to bypass the lock it manages itself.
  */
 /*
- * SMS.
- *
- * Bewusst hier und nicht in einer eigenen Datei: es ist dieselbe Sache wie das
- * Telefon — eine Nummer, ein Kontakt, dieselbe Sperrliste. Wer am Telefon
- * abgewiesen wird, bekommt auch keine SMS; das prueft lib/sms.ts.
+ * SMS. Deliberately, here, and not in your own file: it's the same thing as the phone — a number, a
+ * contact, the same block list.
  */
 router.get("/lukas/sms", async (_req, res) => {
   try {
@@ -376,7 +360,7 @@ router.get("/lukas/sms", async (_req, res) => {
       nachrichten: zeilen.map((z) => ({ ...z, createdAt: z.createdAt.toISOString() })),
     });
   } catch (err) {
-    logger.error({ err }, "SMS-Liste konnte nicht gelesen werden");
+    logger.error({ err }, "SMS list could not be read");
     res.status(500).json({ error: "SMS konnten nicht geladen werden" });
   }
 });
@@ -386,14 +370,14 @@ router.post("/lukas/sms", async (req, res) => {
     const ergebnis = await sendeSms({
       an: String(req.body?.an ?? ""),
       text: String(req.body?.text ?? ""),
-      // Aus dem Dashboard hat Betreiber selbst getippt — das ist seine eigene
-      // Nachricht, keine von Lukas formulierte.
+      // Operator typed himself from the dashboard — that’s his own message, not one formulated by
+      // Lukas.
       quelle: "dashboard",
     });
     res.status(ergebnis.ok ? 200 : 502).json(ergebnis);
   } catch (err) {
     const grund = err instanceof Error ? err.message : String(err);
-    logger.warn({ err }, "SMS aus dem Dashboard fehlgeschlagen");
+    logger.warn({ err }, "SMS from the dashboard failed");
     res.status(400).json({ error: grund });
   }
 });
@@ -404,7 +388,7 @@ router.post("/lukas/telefon/testanruf", async (req, res) => {
   try {
     res.json({ meldung: await starteAnruf(nummer, "Testanruf aus dem Dashboard") });
   } catch (err) {
-    logger.error({ err }, "Testanruf fehlgeschlagen");
+    logger.error({ err }, "Test call failed");
     res.status(400).json({ error: err instanceof Error ? err.message : "Fehler" });
   }
 });
@@ -445,7 +429,7 @@ router.post("/lukas/telefon", async (req, res) => {
   }
 
   try {
-    // Zweimal dieselbe Nummer mit verschiedenen Stufen waere ein Zufallsergebnis.
+    // Twice the same number with different levels would be a random result.
     const [vorhanden] = await db
       .select()
       .from(telefonNummern)
@@ -468,7 +452,7 @@ router.post("/lukas/telefon", async (req, res) => {
       .returning();
     res.status(201).json(serialize(row));
   } catch (err) {
-    logger.error({ err }, "Telefonnummer anlegen fehlgeschlagen");
+    logger.error({ err }, "Creating a phone number failed");
     res.status(500).json({ error: "Failed to create" });
   }
 });
@@ -500,7 +484,7 @@ router.patch("/lukas/telefon/:id", async (req, res) => {
     if (!row) return void res.status(404).json({ error: "Nicht gefunden" });
     res.json(serialize(row));
   } catch (err) {
-    logger.error({ err }, "Telefonnummer ändern fehlgeschlagen");
+    logger.error({ err }, "Change phone number failed");
     res.status(500).json({ error: "Failed to update" });
   }
 });
@@ -512,7 +496,7 @@ router.delete("/lukas/telefon/:id", async (req, res) => {
     await db.delete(telefonNummern).where(eq(telefonNummern.id, id));
     res.status(204).end();
   } catch (err) {
-    logger.error({ err }, "Telefonnummer löschen fehlgeschlagen");
+    logger.error({ err }, "Deleting a phone number failed");
     res.status(500).json({ error: "Failed to delete" });
   }
 });

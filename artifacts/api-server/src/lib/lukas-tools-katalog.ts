@@ -1,13 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Werkzeugkatalog: was Lukas aufrufen kann, mit Beschreibung und Schema.
- *
- * Reine Daten, ohne Ausfuehrung. Ausgelagert aus lukas-tools.ts, das sonst
- * auf ueber 1900 Zeilen Katalog und Ausfuehrung zugleich anwuchs. Die
- * Ausfuehrung (executeLukasTool) und die Auswahl pro Aufgabe bleiben dort.
- * Pruefungen, die Beschreibungen gegen Seele und Policy abgleichen, lesen
- * diese Datei (check-soul-tools, check-policy-wahrheit, tool-harness).
+ * Tool catalogue: what Lukas can call, with description and schema. Pure data, without execution.
+ * Outsourced from lukas-tools.ts, which otherwise grew to over 1900 lines of catalogue and execution
+ * at the same time. ExecuteLukasTool and selection per task remain there. Checks that match
+ * descriptions against soul and policy read this file (check-soul-tools, check-policy-truth,
+ * tool-harness).
  */
 import type OpenAI from "openai";
 
@@ -417,9 +415,8 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         properties: {
           agent: {
             type: "string",
-            // Bewusst KEIN enum: sonst koennte Lukas seine selbst eingestellten
-            // Mitarbeiter gar nicht rufen — das Modell darf nur nennen, was in
-            // der Liste steht, und die kennt die Datenbank nicht.
+            // Consciously NO enum: otherwise Lukas could not call his self-hired employees at all –
+            // the model may only name what is in the list, and the database does not know.
             description:
               "Kurzname aus deinem Team — eine Grundrolle oder einer, den du selbst eingestellt hast (list_subagents zeigt alle).",
           },

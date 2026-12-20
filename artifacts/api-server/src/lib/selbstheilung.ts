@@ -8,42 +8,31 @@ import { logger } from "./logger";
 import { mitSperre } from "./lauf-sperre";
 
 /*
- * Fehler finden, ohne dass jemand sie meldet.
- *
- * Die Reparaturkette war gut gebaut und hatte trotzdem eine Luecke: sie
- * repariert nur, was ihr jemand GIBT. Sie merkt selbst nichts. Und Lukas
- * konnte ihr auch nichts geben, denn sein Fehlerprotokoll las genau eine
- * Stelle — das Dashboard. Er war blind fuer seine eigenen Fehler.
- *
- * Das hier ist der Ausloeser davor: alle paar Stunden nachsehen, was sich
- * haeuft, den haeufigsten wiederkehrenden Fehler durch die Kette schicken und
- * das Ergebnis Lukas vorlegen. Er entscheidet, ob daraus ein Vorschlag fuer
- * Betreiber wird.
- *
- * Warum "wiederkehrend" und nicht "jeder": ein einzelner Fehler kann ein
- * Ausrutscher sein — ein Netzwerkhaenger, eine Seite, die gerade nicht da war.
- * Was sich WIEDERHOLT, ist ein Fehler im Code. Genau der lohnt die Arbeit von
- * drei Mitarbeitern.
+ * Finding errors without anyone reporting them, the repair chain was well built and still had a gap:
+ * it only fixes what someone gives it, it doesn't notice anything. And Lukas couldn't give her
+ * anything either, because his error log read exactly one spot — the dashboard. He was blind to his
+ * own mistakes. This is the solution in front of it: every few hours, check what happens, send the
+ * most common error through the chain and present the result to Lukas, who decides whether it
+ * becomes a proposal for operators. Why "recurring" and not "everyone": a single error can be a slip
+ * — a network hunter, a page that just wasn't there. What RETURNS is a bug in the code, which is
+ * worth the work of three employees.
  */
 
 const SCOPE = "selbstheilung";
 
-/** Ab wie vielen gleichen Fehlern es sich lohnt. */
+/** How many same mistakes are worth it. */
 const SCHWELLE = Number(process.env.LUKAS_HEILUNG_SCHWELLE ?? 3);
 
-/** Wie weit zurueckgeschaut wird. */
+/** How far back is looked. */
 const FENSTER_STUNDEN = Number(process.env.LUKAS_HEILUNG_FENSTER_H ?? 24);
 
 const ZYKLUS_MS = Number(process.env.LUKAS_HEILUNG_INTERVALL_MIN ?? 120) * 60 * 1000;
 
 /*
- * Woran schon gearbeitet wurde.
- *
- * Ohne das Gedaechtnis liefe alle zwei Stunden dieselbe Kette fuer denselben
- * Fehler — drei Modellaufrufe pro Runde, fuer ein Ergebnis, das Betreiber bereits
- * als Vorschlag vorliegt. Im Speicher und mit Ablauf: nach einem Neustart oder
- * einem Tag darf er es erneut versuchen, denn vielleicht wurde der Vorschlag
- * abgelehnt und der Fehler besteht weiter.
+ * What's been worked on: Without the date, the same chain would run every two hours for the same
+ * error — three model calls per round, for a result that operator already has as a proposal. In
+ * memory and with expiration: after a restart or a day, he may try again, because perhaps the
+ * proposal was rejected and the error persists.
  */
 const bearbeitet = new Map<string, number>();
 const SPERRE_MS = Number(process.env.LUKAS_HEILUNG_SPERRE_H ?? 24) * 3600 * 1000;
@@ -59,15 +48,14 @@ function schonBearbeitet(signatur: string): boolean {
 }
 
 /**
- * Den lohnendsten Fehler heraussuchen: haeufig genug, noch nicht bearbeitet,
- * und nicht aus der Selbstheilung selbst.
+ * To pick out the most rewarding mistake: often enough, not yet worked, and not from self-healing
+ * itself.
  */
 export async function naechsterFehler(): Promise<Fehlergruppe | null> {
   /*
-   * Die eigenen Fehler ausklammern, und das ist kein Detail: scheitert die
-   * Kette selbst, protokolliert sie das — und wuerde beim naechsten Lauf den
-   * Fehler untersuchen, der beim Untersuchen entstanden ist. Eine Schleife,
-   * die sich selbst fuettert.
+   * Excluding your own mistakes, and this is not a detail: the chain itself fails, it logs it — and
+   * the next run would examine the mistake that arose in the investigation. A loop that feeds
+   * itself.
    */
   const gruppen = await fehlerGruppen(FENSTER_STUNDEN, [SCOPE]);
   return (
@@ -81,19 +69,19 @@ export async function runSelbstheilung(): Promise<void> {
   try {
     gruppe = await naechsterFehler();
   } catch (err) {
-    logger.warn({ err }, "Selbstheilung: Fehlerprotokoll nicht lesbar");
+    logger.warn({ err }, "Self-Healing: Error log not readable");
     return;
   }
 
   if (!gruppe) {
-    logger.info("Selbstheilung: nichts, was sich häuft — gut so");
+    logger.info("Self-Healing: Nothing That Is Increasing — Good So");
     return;
   }
 
   bearbeitet.set(gruppe.signatur, Date.now());
   logger.info(
     { scope: gruppe.scope, anzahl: gruppe.anzahl },
-    "Selbstheilung: wiederkehrender Fehler gefunden, Kette läuft",
+    "Self-Healing: Recurrent Error Found, Chain Runs",
   );
 
   try {
@@ -105,8 +93,8 @@ export async function runSelbstheilung(): Promise<void> {
     );
 
     /*
-     * Und jetzt Lukas. Nicht die Kette entscheidet, was mit dem Ergebnis
-     * passiert, sondern er — genau wie bei einem Fehler, den Betreiber meldet.
+     * And now Lukas. It's not the chain that decides what happens to the result, but he — just like
+     * an error — reports the operator.
      */
     await runLukasTurn({
       userText: `Wiederkehrender Fehler: ${gruppe.beispiel.slice(0, 200)}`,
@@ -133,7 +121,7 @@ export async function runSelbstheilung(): Promise<void> {
       ],
     });
   } catch (err) {
-    logger.warn({ err, signatur: gruppe.signatur }, "Selbstheilung fehlgeschlagen");
+    logger.warn({ err, signatur: gruppe.signatur }, "Self-healing failed");
     recordDebugEvent(SCOPE, err);
   }
 }
@@ -143,29 +131,29 @@ let startupTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function startSelbstheilung(): void {
   if (pauseKonfiguriert()) {
-    logger.info("startSelbstheilung: pausiert (LUKAS_BACKGROUND_PAUSED=true)");
+    logger.info("StartSelf-Healing: paused (LUKAS_BACKGROUND_PAUSED=true)");
     return;
   }
   if (timer || startupTimer) return;
   if ((process.env.LUKAS_HEILUNG_ENABLED ?? "true").trim().toLowerCase() === "false") {
-    logger.info("Selbstheilung deaktiviert (LUKAS_HEILUNG_ENABLED=false)");
+    logger.info("Self-healing deactivated (LUKAS_HEALING_ENABLED=false)");
     return;
   }
   if (timer) return;
 
-  // Unter Sperre: die Selbstheilung legt Vorschlaege an. Zwei Laeufe zu
-  // demselben Fehler heissen zwei Vorschlaege fuer dieselbe Zeile.
+  // In lock, self-healing makes advances, two runs for the same error are called two advances for
+  // the very same line.
   const lauf = () => {
     mitSperre("selbstheilung", runSelbstheilung).catch((err) =>
-      logger.warn({ err }, "Selbstheilung abgestürzt"),
+      logger.warn({ err }, "Self-Healing Crashed"),
     );
   };
 
-  // Nicht sofort beim Start: erst soll etwas Betrieb stattgefunden haben, sonst
-  // untersucht er die Fehler des vorigen Deploys.
+  // Not immediately at the start: first some operation should have taken place, otherwise he
+  // examines the errors of the previous deploy.
   startupTimer = setTimeout(() => { startupTimer = null; lauf(); }, 10 * 60 * 1000);
   timer = setInterval(lauf, ZYKLUS_MS);
-  logger.info({ alleMinuten: ZYKLUS_MS / 60000, schwelle: SCHWELLE }, "Selbstheilung aktiv");
+  logger.info({ alleMinuten: ZYKLUS_MS / 60000, schwelle: SCHWELLE }, "Self-healing actively");
 }
 
 export function stopSelbstheilung(): void {

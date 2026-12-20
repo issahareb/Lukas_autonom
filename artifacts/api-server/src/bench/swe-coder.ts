@@ -45,16 +45,16 @@ export type CoderOptionen = {
   workdir?: string;
   timeoutSek?: number;
   maxRunden?: number;
-  /** Fuer Tests: Befehle ohne Docker ausfuehren. */
+  /** For tests: execute commands without Docker. */
   ausfuehren?: (befehl: string, eingabe?: string, timeoutMs?: number) => Promise<{ code: number; out: string }>;
-  /** Fuer Tests: Modell ersetzen. */
+  /** For tests: Replace model. */
   modell?: typeof callLukasModel;
-  /** Pause vor dem ersten Wiederholversuch nach einem Modellfehler (Tests: 0). */
+  /** Pause before the first repetition after a model error (tests: 0). */
   wiederholPauseMs?: number;
 };
 
 const AUSGABE_MAX = 12_000;
-// Aufruf eines Testlaeufers (Modultests), nicht bloss ein Skript.
+// Calling a test point (module tests), not just a script.
 const TESTLAEUFER = /\b(pytest|py\.test|runtests\.py|tox|nox|unittest|go\s+test|cargo\s+(test|nextest)|npm\s+(run\s+)?test|npx\s+(jest|vitest|mocha)|yarn\s+(run\s+)?test|pnpm\s+(run\s+)?test|jest|vitest|mocha|mvn\b|gradlew?\b|rspec|rake\s+test|bundle\s+exec|phpunit|composer\s+test|ctest|make\s+(test|check)|meson\s+test|dotnet\s+test|sbt\s+test)/;
 const TESTPFAD = /(^|\/)(tests?|testing|__tests__|spec)\/|(^|\/)test_[^/]*\.py$|_test\.(py|go|rs|rb|js|ts)$|\.(spec|test)\.[jt]sx?$|Test\.java$/;
 
@@ -103,7 +103,7 @@ export function istTestpfad(pfad: string, workdir: string): boolean {
 
 function dockerAusfuehren(container: string, workdir: string) {
   return (befehl: string, eingabe?: string, timeoutMs = 180_000) => new Promise<{ code: number; out: string }>((resolve) => {
-    // Conda-Umgebung der SWE-bench-Bilder, falls vorhanden; sonst harmlos.
+    // Conda environment of the SWE bench images, if any; otherwise harmless.
     const vorspann = "source /opt/miniconda3/bin/activate testbed >/dev/null 2>&1 || true; ";
     const p = spawn("docker", ["exec", "-i", "-w", workdir, container, "bash", "-c", vorspann + befehl], { stdio: ["pipe", "pipe", "pipe"] });
     const teile: Buffer[] = [];
@@ -207,7 +207,7 @@ async function loeseIsoliert(o: CoderOptionen) {
         if (letzteAenderung >= 0 && letztePruefung < letzteAenderung && finishVersuche < 2) {
           return { text: "Not accepted yet: you edited code after your last verification run. Run the reproduction and the closest tests once more, then finish.", ok: false };
         }
-        // Einmal: nach der letzten Aenderung keine bestehenden Tests gelaufen.
+        // Once: after the last change, no existing tests were run.
         if (letzteAenderung >= 0 && letzterTestlauf < letzteAenderung && !testTorGenutzt) {
           testTorGenutzt = true;
           return { text: "Not accepted yet: no existing tests were run after your last edit. Run the existing test file(s) of the module you changed with the project's test runner (e.g. pytest path/to/test_x.py, go test ./pkg/..., cargo test, npm test -- file) and fix any failure caused by your change. Also confirm your reproduction passes. Then finish.", ok: false };
@@ -229,31 +229,27 @@ async function loeseIsoliert(o: CoderOptionen) {
   let ende = "max_turns";
   let ohneWerkzeug = 0;
   /*
-   * Ausgabegrenze: Denkmodelle verbrauchen sie mitunter komplett mit
-   * Nachdenken und liefern dann weder Text noch Werkzeugaufruf. Das ist kein
-   * Aufgeben, sondern ein abgeschnittener Zug. Er zaehlt deshalb nicht als
-   * "ohne Werkzeug"; die Grenze wird verdoppelt (bis 65536) und das Modell
-   * aufgefordert, knapp zu denken und zu handeln.
+   * Output limit: Thinking models sometimes consume them completely with thinking and then deliver
+   * neither text nor tool call. It therefore does not count as "without a tool"; the limit is
+   * doubled (up to 65536) and the model is asked to think and act narrowly.
    */
   let ausgabeGrenze = Number(process.env.LUKAS_SWE_MAX_OUTPUT ?? 32768);
   let abgeschnitten = 0;
   let kostenUsd = 0;
-  // Abschaltbar fuer den Vergleich mit dem alten Verhalten (LUKAS_SWE_DENKWEG=0).
+  // Turn off for comparison with the old behavior (LUKAS_SWE_DENKWEG=0).
   const denkwegBehalten = process.env.LUKAS_SWE_DENKWEG !== "0";
-  // Feste Denktiefe fuer jede Runde statt der Anhebung nach Fehlrunden. Fuer
-  // Laeufe nach dem Protokoll der Rangliste, deren Agenten mit "xhigh" liefen.
+  // Fixed mindset for each round instead of raising after missed rounds, for runs according to the
+  // protocol of the rankings, whose agents ran with "xhigh".
   const festeDenktiefe = festeDenktiefeAusUmgebung(process.env.LUKAS_SWE_REASONING_EFFORT);
-  // Dynamisches Kontextfenster: waechst bei Anzeichen einer schweren Aufgabe,
-  // faengt bei der naechsten Aufgabe wieder klein an. LUKAS_SWE_KONTEXT=fest
-  // haelt es auf Stufe 0 (Vergleich mit dem alten Verhalten).
+  // Dynamic context window: rises at signs of a difficult task, starts small again at the next task.
+  // LUKAS_SWE_KONTEXT=holds it at level 0 (comparison with the old behavior).
   const kontext = new KontextRegler(process.env.LUKAS_SWE_KONTEXT === "fest");
   let fensterVoll = false;
   /*
-   * Zeitgefuehl: Ein Denkmodell braucht pro Zug oft eine halbe Minute und
-   * mehr. Ohne Hinweis erkundet es bis zum harten Abbruch und gibt nie einen
-   * Patch ab. Deshalb kennt es sein Budget von Anfang an, und an festen
-   * Marken (50 %, 75 %, 90 % der Zeit) kommt ein Hinweis. Die ersten beiden
-   * nur, solange noch keine Aenderung an der Codebasis anliegt.
+   * Time feeling: a thinking model often takes half a minute or more per move, and without a clue it
+   * explores to the point of hard breaking and never gives a patch, so it knows its budget from the
+   * start, and a clue comes to fixed brands (50%, 75%, 90% of the time). The first two only, as long
+   * as there is no change to the code base.
    */
   const budgetMs = Math.max(1, deadline - start);
   const zeitMarken = [
@@ -263,9 +259,9 @@ async function loeseIsoliert(o: CoderOptionen) {
   ];
   let naechsteMarke = 0;
   /*
-   * Kurswechsel: Ungeloeste Aufgaben liefen im Median 100+ Runden an einer
-   * falschen Annahme entlang. An festen Runden (Standard 40 und 80) einmal
-   * innehalten: Erwartung neu formulieren, Belege pruefen, Alternative nennen.
+   * Change of course: Ungeloeste tasks ran in the median 100+ laps along a false assumption. At
+   * fixed laps (standard 40 and 80) stop once: reformulate expectations, check documents, name
+   * alternative.
    */
   const reflexionsRunden = new Set((process.env.LUKAS_SWE_REFLEXION_RUNDEN ?? "40,80").split(",").map((x) => Number(x.trim())).filter((x) => x > 0));
   convo.push({ role: "user", content: `[system] Time budget: about ${Math.round(budgetMs / 60000)} minutes wall clock in total; each turn takes time. Aim to have a fix applied by the halfway point.` });
@@ -290,11 +286,9 @@ async function loeseIsoliert(o: CoderOptionen) {
     }
     const route = directRoute("code");
     /*
-     * Ein einzelner Fehler des Anbieters (Ueberlastung, Zeitueberschreitung,
-     * abgerissene Verbindung) darf nicht die ganze Aufgabe beenden: bis zu
-     * vier Versuche mit wachsender Pause, immer beim selben Modell (kein
-     * Wechsel auf einen nicht eingerichteten Ersatz). Jeder Fehler steht im
-     * Protokoll.
+     * A single provider error (overload, timeout, disconnected connection) must not end the entire
+     * task: up to four attempts with a growing break, always on the same model (no change to an
+     * unequipped replacement). Every mistake is in the Minutes.
      */
     const effort = denktiefeFuerRunde(festeDenktiefe, fehlrunden, abgeschnitten);
     let r;
@@ -328,7 +322,7 @@ async function loeseIsoliert(o: CoderOptionen) {
       convo.push({ role: "user", content: "[system] Your previous reply hit the output limit while still reasoning, so nothing was sent. Keep your reasoning short and make one concrete tool call now." });
       continue;
     }
-    // Denkweg zurueck in den Verlauf: das Modell denkt weiter statt neu.
+    // Thinking back into the course: the model thinks further instead of new.
     const fortsetzen = (m: Nachricht) => denkwegBehalten ? mitFortsetzung(m, r) : m;
     if (r.toolCalls.length === 0) {
       convo.push(fortsetzen({ role: "assistant", content: r.content || "" }));
@@ -380,11 +374,11 @@ function argument(name: string): string | undefined {
   return i > 0 ? process.argv[i + 1] : undefined;
 }
 
-// Direkt gestartet (gebuendelt als lukas-coder.mjs): CLI.
+// Directly started (built as lukas-coder.mjs): CLI.
 if (process.argv[1] && /lukas-coder\.mjs$/.test(process.argv[1])) {
-  // Ein Benchmark-Zug ist ein langer Zug: keine Chat-Grenzen.
+  // A benchmark train is a long train: no chat limits.
   process.env.LUKAS_CONTEXT_MAX_CHARS ??= "400000";
-  // Hoechste Kontextstufe: 4 x 400.000 Zeichen, im Rahmen eines 1-Mio.-Token-Modells.
+  // Highest context level: 4 x 400,000 characters, within the framework of a 1 million token model.
   process.env.LUKAS_CONTEXT_OBERGRENZE ??= "1600000";
   process.env.LUKAS_TURN_TOKEN_BUDGET ??= "0";
   process.env.LUKAS_TURN_MAX_MINUTEN ??= "0";

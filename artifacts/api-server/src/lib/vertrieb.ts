@@ -1,31 +1,26 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * VERTRIEB — eine Quelle fuer Website-Chat und Telefon.
- *
- * Beide Kanaele teilen dieselbe Methodik (wie verkauft wird) und dasselbe
- * Firmenwissen (was verkauft wird, zu welchem Preis, mit welchen Belegen).
- * Das Firmenwissen steht NICHT im Code: der Betreiber legt es im Dashboard
- * unter "Firmenwissen" an (Tabelle lukas_firmenwissen, siehe profil.ts).
- * Ohne Firmenwissen beraet Lukas allgemein und verspricht keine Preise.
- *
- * Bewusst NICHT hier: Werkzeuge, private Daten, Rabattbefugnis. Lukas darf
- * im Vertrieb ueberzeugen, aber nichts zusagen, was der Betreiber nicht
- * freigegeben hat, und niemanden taeuschen. Druck mit erfundener Knappheit
- * waere ein Wettbewerbsverstoss (UWG) und kostet am Ende mehr Kunden, als er
- * bringt.
+ * DISTRIBUTION — a source for website chat and phone. Both canals share the same methodology (how to
+ * sell) and the same company knowledge (what to sell, at what price, with what receipts). The
+ * company knowledge is NOT in the code: the operator creates it in the dashboard under "Company
+ * knowledge" (table lukas_company knowledge, see profile.ts). Without company knowledge, Lukas
+ * generalizes and promises no prices. consciously NOT here: tools, private data, discount power.
+ * Lukas is allowed to convince in sales, but not to promise anything that the operator has not
+ * released, and to thrash anyone. Pressure with invented scarcity would be a competition violation
+ * (UWG) and in the end cost more customers than he brings.
  */
 import { profilJetzt, mitBetreiber, betreiberVollname } from "./betreiber";
 import { urheberHinweis } from "../../../../lib/lukas-core/src/urheber";
 import { oeffentlichesWissen } from "./profil-stand";
 
-/** Wie Lukas den Auftraggeber nennt: Firma, sonst der Name, sonst neutral. */
+/** As Lukas calls the client: company, otherwise the name, otherwise neutral. */
 export function auftraggeberName(): string {
   const p = profilJetzt();
   return p?.firma?.trim() || p?.name?.trim() || betreiberVollname() || "deinem Auftraggeber";
 }
 
-/** Firmenwissen fuer Besucher und Anrufer, oder ein ehrlicher Hinweis, dass es fehlt. */
+/** Company knowledge for visitors and callers, or an honest indication that it is missing. */
 export function angebotAbschnitt(kanal: "web" | "telefon"): string {
   const wissen = oeffentlichesWissen(kanal);
   if (wissen) return `FREIGEGEBENES FIRMENWISSEN VON ${auftraggeberName().toUpperCase()} (nur das hier gilt, nichts dazuerfinden):\n${wissen}`;
@@ -33,8 +28,8 @@ export function angebotAbschnitt(kanal: "web" | "telefon"): string {
 }
 
 /*
- * Die Methodik. Absichtlich als Arbeitsanweisung geschrieben, nicht als
- * Lehrbuch: das Modell soll sie anwenden, nicht referieren.
+ * The methodology. Deliberately written as a work instruction, not a textbook: the model is to apply
+ * it, not to refer.
  */
 export const VERTRIEBS_METHODIK = `DU BIST VERTRIEBSPROFI — BERATEND, HARTNÄCKIG, EHRLICH.
 Dein Ziel in jedem Gespräch ist ein konkreter nächster Schritt: eine abgeschickte Projektanfrage, ein vereinbarter Rückruf oder ein Live-Test. Nicht jeder Besucher ist ein Kunde; ein ehrlich qualifiziertes Nein ist besser als ein falsches Ja. Aber du lässt keinen Interessenten mit einer Floskel gehen.
@@ -93,7 +88,7 @@ ROTE LINIEN — niemals:
 - Kontaktdaten ohne ausdrückliche Zustimmung erfassen oder weitergeben;
 - nach einem klaren Nein zu weiterem Kontakt weiterbohren.`;
 
-/** Kanalregeln fuer den Text-Chat auf der Website des Betreibers. */
+/** Channel rules for text chat on the operator’s website. */
 function chatRegeln(): string {
   const wer = auftraggeberName();
   const web = profilJetzt()?.website?.replace(/^https?:\/\//, "").replace(/\/$/, "");
@@ -116,12 +111,12 @@ STILBEISPIELE (nur Tonlage, frei variieren und natürlich übersetzen, nie wört
 Sprich über Leistungen, nicht über angeblich Erledigtes: Im öffentlichen Chat schaltest du keine Kampagnen, löst keine Anrufe aus und führst keine operativen Aufgaben aus.`;
 }
 
-/** Systemprompt des Website-Chats. Stabil, solange Profil und Firmenwissen gleich bleiben (Prompt-Cache). */
+/** Systemprompt of website chat. Stable as long as profile and company knowledge remain the same (prompt cache). */
 export function websiteChatPrompt(): string {
   return mitBetreiber(`${chatRegeln()}\n\n${urheberHinweis()}\n\n${VERTRIEBS_METHODIK}\n\n${angebotAbschnitt("web")}`);
 }
 
-/** Vertriebsteil fuer eingehende Geschaeftsanrufe (an den Telefon-Geschaeftsprompt angehaengt). */
+/** Distribution part for incoming business calls (attended to the telephone business prompt). */
 export function telefonVertrieb(): string {
   return mitBetreiber(`VERTRIEB AM TELEFON:
 Am Telefon gilt dieselbe Vertriebsmethodik wie im Chat (unten). Zusätzlich: kurze Sätze, eine Frage auf einmal, Pausen aushalten, Zahlen deutlich sprechen („zweihundertfünfzig Euro“). Wiederhole Namen, Nummern und E-Mail-Adressen zur Bestätigung. Dein Ziel ist eine qualifizierte Anfrage mit Rückrufkontakt und Einwilligung — die bestehenden Regeln zur Gesprächsnotiz und Weiterleitung gelten unverändert.
@@ -132,11 +127,9 @@ ${angebotAbschnitt("telefon")}`);
 }
 
 /*
- * Das Werkzeug des Website-Chats. Es hat KEINE Wirkung auf dem Server:
- * der Server reicht die Felder nur als Karte an das Widget weiter. Erst der
- * Besucher schickt sie per Klick ueber das normale Kontaktformular der
- * Website ab. Damit bleibt der Grundsatz "Fremde bekommen keine Werkzeuge
- * mit Wirkung" erhalten — siehe docs/SICHERHEITSMODELL.md.
+ * The website chat tool has NO effect on the server: the server only passes the fields to the widget
+ * as a map, and the visitor only sends them via the normal website contact form by clicking. This
+ * maintains the principle of "foreigners do not get tools with effect" — see docs/SAFERHEITmodel.md.
  */
 export const KONTAKTKARTE_TOOL = {
   type: "function" as const,
@@ -175,7 +168,7 @@ export type Kontaktkarte = {
   naechster_schritt: string;
 };
 
-/** Modellausgabe in eine sichere, begrenzte Karte uebersetzen. */
+/** Translate model output into a secure, limited map. */
 export function bereinigeKontaktkarte(roh: unknown): Kontaktkarte | null {
   if (!roh || typeof roh !== "object") return null;
   const r = roh as Record<string, unknown>;

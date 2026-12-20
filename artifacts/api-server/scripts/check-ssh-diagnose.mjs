@@ -1,25 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, dass ein SSH-Fehler als Diagnose ankommt und nicht als Raetsel.
- *
- * ANLASS: im Dashboard stand "Fehler: Timed out while waiting for handshake".
- * Das ist die Meldung der ssh2-Bibliothek, unveraendert durchgereicht. Sie
- * sagt weder Lukas noch Anna, was los ist — und vor allem sagt sie nicht, dass
- * es nichts mit dem Browser zu tun hatte, sondern damit, dass der Droplet
- * nicht antwortete.
- *
- * Drei Eigenschaften, und die zweite ist die, die Runden spart:
- *
- *  1. Jede Ursache bekommt ihren eigenen Satz. "Server aus", "Schluessel
- *     passt nicht" und "falscher Port" fuehren zu drei verschiedenen
- *     Handgriffen; eine gemeinsame Meldung fuer alle drei ist keine Hilfe.
- *  2. Es steht dabei, dass ALLE Droplet-Werkzeuge davon betroffen sind. Ohne
- *     das probiert Lukas die Geschwister durch und verbrennt drei Runden an
- *     derselben Ursache.
- *  3. Es steht dabei, dass er es nicht selbst reparieren kann. Ein Agent, der
- *     glaubt, ein weiterer Versuch schalte einen ausgeschalteten Server ein,
- *     versucht es bis zum Rundenlimit.
+ * Check that an SSH error arrives as a diagnosis and not as Raetsel. ANLASS: in the dashboard it
+ * said "Error: Timed out while waiting for handshake". She doesn't tell Lukas or Anna what's going
+ * on — and most importantly, she doesn't say it had nothing to do with the browser, but rather that
+ * the droplet didn't respond. Each cause gets its own sentence. "Server off," "Key doesn't fit" and
+ * "Wrong port" lead to three different handles; a common message for all three is no help. Without
+ * that, Lukas tries the siblings through and burns three laps at the same cause. 3 It says he can't
+ * fix it himself. An agent who thinks another attempt turns on a server that's off tries it up to
+ * the lap limit.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -53,7 +42,7 @@ await build({
   ],
   logLevel: "silent",
 }).catch((e) => {
-  console.error("Bundle fehlgeschlagen:", String(e.message).slice(0, 400));
+  console.error("Bundle failed:", String(e.message).slice(0, 400));
   process.exit(1);
 });
 
@@ -68,7 +57,7 @@ const pruefe = (was, bedingung) => {
 
 const mitCode = (msg, code) => Object.assign(new Error(msg), { code });
 
-// ── 1. Jede Ursache bekommt ihren eigenen Satz ────────────────────────────
+// Each cause gets its own sentence
 const faelle = [
   ["Timed out while waiting for handshake", undefined, /antwortet nicht auf SSH|Server ist aus/i],
   ["All configured authentication methods failed", undefined, /Schlüssel|VPS_SSH_KEY/i],
@@ -81,15 +70,15 @@ const saetze = new Set();
 for (const [msg, code, muster] of faelle) {
   const text = sshDiagnose(mitCode(msg, code));
   pruefe(`"${msg.slice(0, 34)}…" wird erkannt`, muster.test(text));
-  pruefe(`… und nennt den Host`, text.includes("203.0.113.7"));
+  pruefe("... and calls the host", text.includes("203.0.113.7"));
   saetze.add(text.split(" Betroffen")[0]);
 }
 pruefe(
-  "die fünf Ursachen ergeben fünf VERSCHIEDENE Diagnosen",
+  "The five causes result in five different diagnoses",
   saetze.size === faelle.length,
 );
 
-// ── 2. Der Umfang steht dabei ─────────────────────────────────────────────
+// Edelstein — — – – ++ Edelstein • •
 for (const [msg, code] of faelle) {
   const text = sshDiagnose(mitCode(msg, code));
   pruefe(
@@ -106,20 +95,19 @@ for (const [msg, code] of faelle) {
   );
 }
 
-// ── 3. Unbekanntes wird eingeordnet, nicht ersetzt ────────────────────────
+// Unknown is classified, not replaced ÷ Edelstein • — Strategie
 /*
- * Wenn wir die Ursache NICHT kennen, muss die Originalmeldung erhalten
- * bleiben — sonst hat man eine huebsche Diagnose und keine Spur mehr zum
- * eigentlichen Fehler.
+ * If we do NOT know the cause, the original message must be preserved – otherwise you have a
+ * huebsche diagnosis and no trace of the actual error.
  */
 {
   const text = sshDiagnose(new Error("Etwas völlig Unerwartetes ist passiert"));
-  pruefe("die Originalmeldung bleibt erhalten", text.includes("Etwas völlig Unerwartetes"));
-  pruefe("mit Einordnung davor", /SSH zum Droplet/.test(text));
-  pruefe("und dem Umfang dahinter", /Sandbox, Browser/.test(text));
+  pruefe("The original message shall be retained", text.includes("Etwas völlig Unerwartetes"));
+  pruefe("with prior arrangement", /SSH zum Droplet/.test(text));
+  pruefe("and the extent of the", /Sandbox, Browser/.test(text));
 }
 
-// ── 4. Die rohe Bibliotheksmeldung steht nie allein da ────────────────────
+// The raw library message is never alone ÷ — – - konzept
 {
   const text = sshDiagnose(new Error("Timed out while waiting for handshake"));
   pruefe(
@@ -128,26 +116,22 @@ for (const [msg, code] of faelle) {
   );
 }
 
-// ── 5. Und sie ist auch wirklich verdrahtet ──────────────────────────────
+// 5. And it's also really wired ÷
 /*
- * Die beste Diagnose nuetzt nichts, wenn sshExec den rohen Fehler weiterhin
- * durchreicht. Das laesst sich hier nur am Quelltext pruefen — eine echte
- * SSH-Verbindung hat dieser Lauf nicht, und eine Attrappe davon wuerde
- * genau die Verdrahtung wegtesten, um die es geht. Steht bewusst so da:
- * ohne diese Zeile lief die Gegenprobe "rohen Fehler durchreichen" gruen
- * durch.
+ * The best diagnosis doesn't suck if sshExec continues to pass the raw error, and that can only be
+ * checked by the source code — a real SSH connection doesn't have this run, and a dummy of it would
+ * test the very wiring that it's about. It says this consciously: without this line, the
+ * counter-test "pass through raw error" went through the green.
  */
 {
   const quelle = await import("node:fs").then((fs) =>
     fs.readFileSync("src/lib/code-sandbox.ts", "utf8"),
   );
   /*
-   * Auf die EIGENSCHAFT geprueft, nicht auf den Wortlaut: die Diagnose wird
-   * erzeugt und geworfen, der rohe Fehler nicht. Der erste Entwurf suchte
-   * woertlich nach `reject(new Error(sshDiagnose(err)))` — und schlug fehl,
-   * sobald die Zeile aus einem anderen Grund umgebaut wurde, obwohl die
-   * Eigenschaft weiter stimmte. Ein Test, der bei einer Umbenennung rot wird,
-   * erzieht dazu, ihn anzupassen statt ihn zu lesen.
+   * Checked on the property, not on the wording: the diagnosis is generated and thrown, the raw
+   * error is not. The first draft woertlich searched for `reject(new error(sshdiagnosis(err))`—and
+   * failed once the line was rebuilt for another reason, although the feature continued to be true.
+   * A test that turns red when renamed will teach you to adjust it instead of reading it.
    */
   pruefe(
     "die Diagnose wird im Fehlerpfad erzeugt",
@@ -159,9 +143,8 @@ for (const [msg, code] of faelle) {
       !/finish\(\(\) => reject\(err\)\)/.test(quelle),
   );
   /*
-   * Der Verbindungsaufbau bekam bisher immer ssh2s Voreinstellung von 20
-   * Sekunden — auch wenn der Aufrufer 180 mitgab. Genau daran ist der Aufruf
-   * im Dashboard nach 20,0 s gescheitert.
+   * The connection setup has always been given ssh2s default of 20 seconds — even if the caller had
+   * 180 — which is exactly why the call failed in the dashboard after 20.0 seconds.
    */
   pruefe(
     "das Zeitlimit des Aufrufers gilt auch für den Verbindungsaufbau",
@@ -171,10 +154,10 @@ for (const [msg, code] of faelle) {
 
 process.env.LUKAS_BROWSER_URL = "http://browser.internal:8080";
 const unabhängig = sshDiagnose(new Error("All configured authentication methods failed"));
-pruefe("VPS-Fehler erklärt den Railway-Browser nicht für ausgefallen", /bleiben verfügbar/.test(unabhängig) && !/Sandbox, Browser/.test(unabhängig));
+pruefe("VPS error does not declare the Railway browser to be failed", /bleiben verfügbar/.test(unabhängig) && !/Sandbox, Browser/.test(unabhängig));
 delete process.env.LUKAS_BROWSER_URL;
 
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — SSH-Diagnose: jede Ursache ihr eigener Satz, mit Umfang und Zuständigkeit statt einer nackten Bibliotheksmeldung.",
+  "OK — SSH diagnosis: each cause has its own sentence, with scope and jurisdiction instead of a nude library message.",
 );

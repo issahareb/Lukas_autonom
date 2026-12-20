@@ -1,12 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Not-Stopp und Startsperre, ohne Datenbankabhaengigkeit.
- *
- * Getrennt von lib/notstopp.ts, damit jede Stelle, die nur FRAGEN muss
- * (Werkzeug-Gate, Hintergrundarbeiter, Rueckrufe), ohne Datenbank laeuft und
- * in Tests isoliert gebaut werden kann. Geschrieben wird der Not-Stopp nur von
- * lib/notstopp.ts, das ihn aus der Datenbank laedt und dort festhaelt.
+ * Emergency stop and start-up lock, without database dependency. Separate from lib/notstopp.ts so
+ * that any location that only needs to QUESTION (tool gate, background workers, recalls) runs
+ * without database and can be built in isolation in tests. The emergency stop is only written by
+ * lib/notstopp.ts, which loads it from the database and holds it there.
  */
 let notstopp: { aktiv: boolean; grund: string } = { aktiv: false, grund: "" };
 let startsperre: string | null = null;
@@ -15,11 +13,11 @@ export function notstoppAktiv(): boolean { return notstopp.aktiv; }
 export function notstoppGrund(): string { return notstopp.grund; }
 export function setzeNotstoppZustand(aktiv: boolean, grund = ""): void { notstopp = { aktiv, grund: aktiv ? grund : "" }; }
 
-/** Eine Startpruefung ist gescheitert: selbst gestartete Arbeit bleibt aus, Chat und Telefon laufen weiter. */
+/** A start test has failed: self-started work is missing, chat and telephone continue to run. */
 export function sperreSelbststart(grund: string): void { startsperre = grund; }
 export function startsperreGrund(): string | null { return startsperre; }
 
-/** Darf Lukas gerade von sich aus etwas anfangen? */
+/** Can Luke start something on his own? */
 export function selbststartGesperrt(): boolean { return notstopp.aktiv || startsperre !== null; }
 
 export function notstoppMeldung(werkzeug: string): string {

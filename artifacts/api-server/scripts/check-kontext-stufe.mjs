@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Dynamisches Kontextfenster (lib/lukas-core/src/modell/kontext-stufe.ts).
- *
- * Teuer wird es, wenn das Fenster bei jeder Kleinigkeit gleich aufs Maximum
- * springt, wenn es innerhalb einer Aufgabe wieder schrumpft (Cache weg), wenn
- * "fest" doch waechst, wenn eine hoehere Stufe weniger zeigt als Stufe 0 oder
- * die Obergrenze des Modells reisst, und wenn Coder oder Chat die Stufe zwar
- * berechnen, aber nicht an den Modellaufruf geben.
+ * Dynamic context window (lib/lukas-core/src/model/context-level.ts). It becomes more expensive when
+ * the window jumps to the maximum with every little thing, when it shrinks back within a task (cache
+ * away), when "fixed" but wavers, when a higher level shows less than level 0 or the upper limit of
+ * the model tears, and when coders or chat calculate the level but do not give to the model call.
  */
 import { build } from "esbuild";
 import assert from "node:assert/strict";
@@ -66,7 +63,7 @@ export { passeKontextAn } from "${kern("context-window.ts")}";
   assert.deepEqual(sig({ runde: 40 }), ["lange_arbeit"]);
   assert.deepEqual(sig({ runde: 41 }), [], "lange Arbeit meldet sich einmal, nicht in jeder Runde");
 
-  // ── Verdichten je Stufe ──────────────────────────────────────────────
+  // condensations by level Strategie Strategie — —
   const convo = [{ role: "user", content: "Aufgabe" }];
   for (let i = 0; i < 8; i++) {
     convo.push({ role: "assistant", content: null, tool_calls: [{ id: "t" + i, type: "function", function: { name: "bash", arguments: "{}" } }] });
@@ -80,7 +77,7 @@ export { passeKontextAn } from "${kern("context-window.ts")}";
   assert.equal(gekuerzt(k.verdichteWerkzeugErgebnisse(convo, false, { geschont: 0, abZeichen: 0 })), 6, "eine Stufe kann nie weniger zeigen als die Grundeinstellung");
   assert.ok(!convo.some((m) => String(m.content).includes(k.VERDICHTET_MARKE)), "der Verlauf selbst bleibt vollstaendig (nach einer Anhebung kommt alles wieder)");
 
-  // ── Fenster je Stufe, Obergrenze ─────────────────────────────────────
+  // windows per step, upper boundary
   const verlauf = [{ role: "system", content: "S" }];
   for (let i = 0; i < 30; i++) verlauf.push({ role: "user", content: `F${i} ` + "z".repeat(5000) }, { role: "assistant", content: "A" });
   process.env.LUKAS_CONTEXT_MAX_CHARS = "30000";
@@ -113,7 +110,7 @@ export { passeKontextAn } from "${kern("context-window.ts")}";
   const client = lies("../../lib/lukas-core/src/modell/model-client.ts");
   assert.match(client, /verdichteWerkzeugErgebnisse\(input\.messages, canRetrieve, input\.kontext\), input\.kontext\?\.faktor\)/, "der Kern wendet die Stufe auf jeden Aufruf an");
 
-  console.log("check-kontext-stufe: OK");
+  console.log("Check-Context Level: OK");
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

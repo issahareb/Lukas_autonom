@@ -1,22 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, was auf der Startseite als "wartet auf dich" landet.
- *
- * Die eine Regel, auf die es ankommt: eine ABGELAUFENE Freigabe darf dort
- * nicht auftauchen. "pending" heisst nur, dass niemand entschieden hat —
- * nicht, dass man noch entscheiden KANN. Wer sie trotzdem anbietet, laesst
- * Anna auf "Erlauben" druecken, zeigt keinen Fehler, und der haelt fuer
- * erledigt, was weiter offen ist. Lukas wartet derweil auf etwas, das nie
- * kommt.
- *
- * Dazu zwei Dinge, die im Betrieb den Unterschied machen:
- *
- *  - Die Zahl "gesamt" zaehlt die WIRKLICH offenen, nicht die rohen Zeilen.
- *    Sonst steht auf der Startseite "9 Freigaben", von denen acht abgelaufen
- *    sind — und man sucht die restlichen acht, bis man aufgibt.
- *  - Dringendes zuerst, danach das Aelteste. Was am laengsten liegt,
- *    blockiert Lukas am laengsten.
+ * Check what lands on the front page as "waits for you." The one rule that matters is that a BACK-UP
+ * permit must not appear there. "pending" just means that no one has decided — not that you CAN
+ * still decide. Whoever offers it, lets Anna press "Allow", shows no mistake, and he thinks that
+ * what is still open is done. Lukas waits for something that never comes. Two things that make the
+ * difference in the company: - The number "total" counts the REALLY open, not the raw lines.
+ * Otherwise, the front page says "9 permits," eight of which have expired — and you look for the
+ * remaining eight until you give up. — Urgent first, then the oldest.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -108,7 +99,7 @@ const meldung = (id, dringend, alterMin, betreff = `Betreff ${id}`) => ({
   createdAt: new Date(JETZT - alterMin * 60_000),
 });
 
-// ── 1. Abgelaufene Freigaben tauchen NICHT auf ────────────────────────────
+// Expired permits do NOT appear • • — — —
 globalThis.__meldungen = [];
 globalThis.__freigaben = [
   freigabe(1, 30),        // gültig
@@ -119,25 +110,24 @@ globalThis.__freigaben = [
 {
   const w = await wartendes(JETZT);
   const ids = w.freigaben.map((f) => f.id).sort();
-  pruefe("nur die gültigen kommen durch", ids.join() === "1,4");
-  pruefe("die Gesamtzahl zählt auch nur die gültigen", w.gesamt.freigaben === 2);
-  pruefe("die Argumente sind dabei", /kunde1@example\.com/.test(w.freigaben[0].argumentsPreview));
-  pruefe("und die Stufe", w.freigaben[0].riskTier === "R3");
+  pruefe("Only the valid ones come through", ids.join() === "1,4");
+  pruefe("The total number also counts only the valid ones", w.gesamt.freigaben === 2);
+  pruefe("The arguments are there", /kunde1@example\.com/.test(w.freigaben[0].argumentsPreview));
+  pruefe("and the stage", w.freigaben[0].riskTier === "R3");
 }
 
-// ── 2. Genau am Ablaufzeitpunkt ist sie weg ───────────────────────────────
+// ÷ Strategie Edelstein Strategie
 /*
- * Die Grenze selbst, weil hier ein > gegen ein >= steht. Eine Freigabe, die
- * genau jetzt ablaeuft, ist abgelaufen — sie danach noch anzubieten, waere
- * ein Rennen gegen die Uhr, das Anna verliert.
+ * The limit itself, because here is a > against a >=. A permit that expires right now has expired —
+ * to offer it afterwards would be a race against the clock, which Anna loses.
  */
 globalThis.__freigaben = [{ ...freigabe(9, 0), expiresAt: new Date(JETZT) }];
 {
   const w = await wartendes(JETZT);
-  pruefe("genau abgelaufen zählt als abgelaufen", w.freigaben.length === 0);
+  pruefe("Exactly expired counts as expired", w.freigaben.length === 0);
 }
 
-// ── 3. Nur Offenes, nichts Entschiedenes ──────────────────────────────────
+// only open, nothing decided — Edelstein • Strategie ÷ ++ konzept struktur holz
 globalThis.__freigaben = [
   freigabe(1, 30),
   { ...freigabe(2, 30), status: "allowed" },
@@ -146,10 +136,10 @@ globalThis.__freigaben = [
 ];
 {
   const w = await wartendes(JETZT);
-  pruefe("Entschiedenes wartet nicht mehr", w.freigaben.map((f) => f.id).join() === "1");
+  pruefe("The decisive is no longer waiting", w.freigaben.map((f) => f.id).join() === "1");
 }
 
-// ── 4. Meldungen: Dringendes zuerst, dann das Älteste ─────────────────────
+// 4. messages: urgent first, then the oldest konzept Strategie struktur Edelstein • —
 globalThis.__freigaben = [];
 globalThis.__meldungen = [
   meldung(1, false, 10, "neu und normal"),
@@ -158,44 +148,44 @@ globalThis.__meldungen = [
 ];
 {
   const w = await wartendes(JETZT);
-  pruefe("Dringendes steht oben", w.meldungen[0].betreff === "frisch und dringend");
+  pruefe("Urgent is on top", w.meldungen[0].betreff === "frisch und dringend");
   pruefe(
     "danach das Älteste — es blockiert Lukas am längsten",
     w.meldungen[1].betreff === "alt und normal",
   );
-  pruefe("der Text kommt mit, nicht nur der Betreff", w.meldungen[0].text === "Text 3");
+  pruefe("The text comes along, not just the subject", w.meldungen[0].text === "Text 3");
 }
 
-// ── 5. Gekürzt wird, aber ehrlich ─────────────────────────────────────────
+// Strategie Edelstein — konzept ÷ –
 globalThis.__freigaben = Array.from({ length: 9 }, (_, i) => freigabe(i + 1, 30));
 {
   const w = await wartendes(JETZT);
-  pruefe("gezeigt werden höchstens fünf", w.freigaben.length === 5);
-  pruefe("die Gesamtzahl nennt alle neun", w.gesamt.freigaben === 9);
+  pruefe("shown at most five", w.freigaben.length === 5);
+  pruefe("The total number of them all nine", w.gesamt.freigaben === 9);
 }
 
 globalThis.__meldungen = Array.from({ length: 9 }, (_, i) => meldung(i + 1, false, i));
 {
   const w = await wartendes(JETZT);
-  pruefe("auch Meldungen werden ehrlich gezählt", w.meldungen.length === 5 && w.gesamt.meldungen === 9);
+  pruefe("Also reports are counted honestly", w.meldungen.length === 5 && w.gesamt.meldungen === 9);
 }
 globalThis.__meldungen = [meldung(1, true, 20_000), meldung(2, false, 5)];
 {
   const w = await wartendes(JETZT);
-  pruefe("aktuelle Meldung vor lange ungeprüfter", w.meldungen[0].id === 2);
-  pruefe("alte Meldung bleibt offen und als ungeprüft erkennbar", w.meldungen[1].veraltet === true && w.gesamt.meldungen === 2);
+  pruefe("Current message long ago unchecked", w.meldungen[0].id === 2);
+  pruefe("old message remains open and recognizable as unchecked", w.meldungen[1].veraltet === true && w.gesamt.meldungen === 2);
 }
 
-// ── 6. Nichts offen ist ein gültiges Ergebnis, kein Fehler ───────────────
+// Nothing open is a valid result, not an error konzept —
 globalThis.__freigaben = [];
 globalThis.__meldungen = [];
 {
   const w = await wartendes(JETZT);
-  pruefe("leer geht durch", w.meldungen.length === 0 && w.freigaben.length === 0);
-  pruefe("und die Zahlen stehen auf null", w.gesamt.meldungen === 0 && w.gesamt.freigaben === 0);
+  pruefe("empty is through", w.meldungen.length === 0 && w.freigaben.length === 0);
+  pruefe("And the numbers are zero.", w.gesamt.meldungen === 0 && w.gesamt.freigaben === 0);
 }
 
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — Startseite: nur wirklich entscheidbare Freigaben, Dringendes zuerst, gekürzt aber ehrlich gezählt.",
+  "OK — Home page: only really decisive approvals, urgent first, shortened but honestly counted.",
 );

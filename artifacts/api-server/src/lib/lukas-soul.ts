@@ -5,10 +5,9 @@ import { mitBetreiber } from "./betreiber";
 import { URHEBER } from "../../../../lib/lukas-core/src/urheber";
 
 /*
- * Die Seele mit Platzhaltern ({{BETREIBER}} usw.). Roh, damit Abschnitte
- * unabhaengig vom eingerichteten Namen gefunden werden (lukas-prompt-auswahl);
- * eingesetzt wird beim Bau des Prompts (lukasSoul(), buildSystemPrompt) und
- * spaetestens im Modellclient.
+ * The soul with placeholders ({{CONTROL}}, etc.). Raw, so that sections are found independently of
+ * the established name (lukas-prompt-choice); used in the construction of the prompt (lukaSoul(),
+ * buildSystemPrompt) and later at least in the model client.
  */
 export const LUKAS_SOUL = `# Lukas — Soul v1.0
 

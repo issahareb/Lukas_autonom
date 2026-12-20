@@ -1,16 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Der Block ganz oben auf der Startseite.
- *
- * Er hat einen einzigen Zweck: dass Anna etwas SIEHT, ohne es zu suchen, und
- * es an Ort und Stelle erledigen kann. Eine Übersicht, die nur zählt und zum
- * Weiterklicken auffordert, wird zum Zähler, der wochenlang auf 3 steht.
- *
- * Deshalb prüft der Test nicht nur, ob etwas dasteht, sondern ob die
- * Handgriffe von hier aus wirklich ankommen — mit der richtigen ID und dem
- * richtigen Verb. Eine Freigabe von der Startseite aus ist genauso bindend
- * wie eine aus dem Freigabe-Tab.
+ * The block at the top of the front page, and it has a single purpose: that Anna SEE something
+ * without looking for it, and can do it in place, and a single overview that only counts and prompts
+ * you to click on it becomes the counter that's on 3 for weeks. So the test checks not only whether
+ * something is there, but also whether the handles really arrive from here — with the right ID and
+ * the right verb. A permit from the start page is just as binding as one from the approval tab.
  */
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -53,15 +48,15 @@ function mitAntwort(daten: unknown): Ruf[] {
   return rufe;
 }
 
-describe("Wartet auf dich", () => {
-  it("gibt mcp_call nur für den angezeigten Aufruf frei", async () => {
+describe("Waiting for you", () => {
+  it("Shares mcp_call only for the displayed call", async () => {
     mitAntwort({ meldungen: [], freigaben: [{ ...freigabe, tool: "mcp_call" }], gesamt: { meldungen: 0, freigaben: 1 } });
     render(<WartetAufDich />);
     await screen.findByText("mcp_call");
     expect(screen.queryByRole("button", { name: /Für die Aufgabe/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Erlauben/ })).toBeInTheDocument();
   });
-  it("zeigt Meldung und Freigabe mit dem, worauf es ankommt", async () => {
+  it("Shows notification and approval with what matters", async () => {
     mitAntwort({
       meldungen: [meldung],
       freigaben: [freigabe],
@@ -71,14 +66,15 @@ describe("Wartet auf dich", () => {
 
     expect(await screen.findByText("Zugang zum Kundenpostfach fehlt")).toBeInTheDocument();
     expect(screen.getByText("email_send")).toBeInTheDocument();
-    // Das WORT, nicht der Code: in der Oberflaeche steht "heikel" statt "R2".
+    // The word, not the code: in the surface is "delicate" instead of "R2".
     expect(screen.getByText("heikel")).toBeInTheDocument();
-    /* Man gibt frei, was man sieht — der Werkzeugname allein ist eine
-       Unterschrift auf einem leeren Blatt. */
+    /*
+     * You release what you see — the toolname alone is a signature on a blank sheet.
+     */
     expect(screen.getByText(/kunde@example\.com/)).toBeInTheDocument();
   });
 
-  it("erlaubt direkt von der Startseite aus — richtige ID, richtiges Verb", async () => {
+  it("Allows directly from the homepage — correct ID, correct verb", async () => {
     const rufe = mitAntwort({ meldungen: [], freigaben: [freigabe], gesamt: { meldungen: 0, freigaben: 1 } });
     render(<WartetAufDich />);
     await screen.findByText("email_send");
@@ -91,7 +87,7 @@ describe("Wartet auf dich", () => {
     });
   });
 
-  it("lehnt mit deny ab, nicht mit allow", async () => {
+  it("Rejects with Deny, not with Allow", async () => {
     const rufe = mitAntwort({ meldungen: [], freigaben: [freigabe], gesamt: { meldungen: 0, freigaben: 1 } });
     render(<WartetAufDich />);
     await screen.findByText("email_send");
@@ -106,12 +102,11 @@ describe("Wartet auf dich", () => {
   });
 
   /*
-   * "Für die Aufgabe" ist die Entscheidung, die Anna meistens meint: er hat
-   * einen Auftrag erteilt, nicht einen einzelnen Aufruf erlaubt. Sie führt
-   * auf eine ANDERE Route — geht die verloren, klickt er weiter sechsmal, ohne
-   * dass irgendwo ein Fehler erschiene.
+   * "For the task" is the decision that Anna usually means: he has given a task, does not allow a
+   * single call. It leads to a OTHER route — if it is lost, he clicks on it six times more, without
+   * any error appearing anywhere.
    */
-  it("gibt für die ganze Aufgabe frei — eigene Route", async () => {
+  it("releases for the whole task – own route", async () => {
     const rufe = mitAntwort({ meldungen: [], freigaben: [freigabe], gesamt: { meldungen: 0, freigaben: 1 } });
     render(<WartetAufDich />);
     await screen.findByText("email_send");
@@ -125,11 +120,10 @@ describe("Wartet auf dich", () => {
   });
 
   /*
-   * Bei R3 darf es den Knopf NICHT geben. Geld, Zugangsdaten und
-   * Unumkehrbares bleiben Einzelentscheidungen — der Server lehnt es zwar
-   * ohnehin ab, aber ein Knopf, der nichts tut, ist eine Lüge.
+   * Money, credentials and irreversibles are all individual decisions — the server refuses anyway,
+   * but a button that does nothing is a lie.
    */
-  it("bietet bei R3 keine Freigabe für die ganze Aufgabe an", async () => {
+  it("does not offer a permit for the whole task at R3", async () => {
     mitAntwort({
       meldungen: [],
       freigaben: [{ ...freigabe, riskTier: "R3" }],
@@ -142,7 +136,7 @@ describe("Wartet auf dich", () => {
     expect(screen.getByRole("button", { name: /Erlauben/ })).toBeInTheDocument();
   });
 
-  it("beantwortet eine Meldung an Ort und Stelle", async () => {
+  it("Answers a message on site", async () => {
     const rufe = mitAntwort({ meldungen: [meldung], freigaben: [], gesamt: { meldungen: 1, freigaben: 0 } });
     render(<WartetAufDich />);
     await screen.findByText("Zugang zum Kundenpostfach fehlt");
@@ -161,7 +155,7 @@ describe("Wartet auf dich", () => {
     await waitFor(() => expect(feld).toHaveValue(""));
   });
 
-  it("schickt keine leere Antwort", async () => {
+  it("Don't send an empty answer", async () => {
     const rufe = mitAntwort({ meldungen: [meldung], freigaben: [], gesamt: { meldungen: 1, freigaben: 0 } });
     render(<WartetAufDich />);
     await screen.findByText("Zugang zum Kundenpostfach fehlt");
@@ -171,17 +165,16 @@ describe("Wartet auf dich", () => {
   });
 
   /*
-   * Nichts offen ist eine NACHRICHT. Ohne diesen Satz wirkt die Startseite
-   * kaputt, wenn gerade nichts ansteht — und dann glaubt man ihr auch nicht
-   * mehr, wenn doch etwas dasteht.
+   * Without that sentence, the home page will be broken when nothing is pending — and then you won't
+   * believe it when something is up.
    */
-  it("sagt es, wenn nichts offen ist", async () => {
+  it("Say it when nothing is open", async () => {
     mitAntwort(leer);
     render(<WartetAufDich />);
     expect(await screen.findByText(/Nichts offen/)).toBeInTheDocument();
   });
 
-  it("nennt ehrlich, wie viel nicht gezeigt wird", async () => {
+  it("Honestly tells how much is not shown", async () => {
     mitAntwort({
       meldungen: [meldung],
       freigaben: [freigabe],
@@ -194,7 +187,7 @@ describe("Wartet auf dich", () => {
     expect(screen.getByText(/und 3 weitere/)).toBeInTheDocument();
   });
 
-  it("macht Dringendes ohne Farbe erkennbar", async () => {
+  it("Makes urgent things visible without color", async () => {
     mitAntwort({
       meldungen: [{ ...meldung, dringend: true }],
       freigaben: [],
@@ -204,7 +197,7 @@ describe("Wartet auf dich", () => {
     expect(await screen.findByLabelText("dringend")).toBeInTheDocument();
   });
 
-  it("nimmt den Token mit", async () => {
+  it("Take the token with you", async () => {
     localStorage.setItem("lukas_token", "geheim-123");
     const rufe = mitAntwort(leer);
     render(<WartetAufDich />);

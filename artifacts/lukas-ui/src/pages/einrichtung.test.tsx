@@ -1,12 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Der Einrichtungsassistent beim ersten Start.
- *
- * Teuer wird es, wenn man ohne Namen durchkommt, wenn das Profil erst am
- * Ende gespeichert wird (Neuladen = alles weg), wenn Privatleute nach
- * Firmenwissen gefragt werden, oder wenn ein abgelehnter Abschluss trotzdem
- * die App freigibt.
+ * It becomes more expensive if you get through without a name, if the profile is only saved at the
+ * end (reload = everything away), if private individuals are asked for company knowledge, or if a
+ * rejected conclusion still releases the app.
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -28,7 +25,7 @@ const stand: EinrichtungsStand = {
 const weiter = () => userEvent.click(screen.getByRole("button", { name: /^Weiter/ }));
 
 describe("Einrichtung", () => {
-  it("führt Selbstständige durch alle Schritte und speichert das Profil unterwegs", async () => {
+  it("guides self-employed people through all steps and saves the profile on the go", async () => {
     const rufe = serverAttrappe((r) => {
       if (r.pfad === "/lukas/firmenwissen/import/vorschau") return { body: { vorschlaege: [{ titel: "Preise", inhalt: "990 €", bereich: "angebot" }] } };
       if (r.pfad === "/lukas/firmenwissen/import") return { body: { gespeichert: 1, fehler: [] } };
@@ -78,7 +75,7 @@ describe("Einrichtung", () => {
     expect(rufe.find((r) => r.pfad === "/lukas/einrichtung/abschliessen")).toMatchObject({ methode: "POST", body: { name: "Anna Berg" } });
   });
 
-  it("fragt Privatleute nicht nach Firmenwissen und gibt die App bei Ablehnung nicht frei", async () => {
+  it("does not ask private individuals for company knowledge and does not release the app if rejected", async () => {
     serverAttrappe((r) => (r.pfad === "/lukas/einrichtung/abschliessen" ? { status: 400, body: { error: "Name fehlt" } } : { body: {} }));
     const fertig = vi.fn();
     render(<Einrichtung stand={{ ...stand, profil: { name: "Ben", art: "privat", firma: null, branche: null, website: null, ort: null, kontaktEmail: null, telefonOeffentlich: null, ueber: null, eingerichtet: false } }} onFertig={fertig} />);
@@ -105,7 +102,7 @@ describe("Einrichtung", () => {
     expect(await screen.findByText("Womit soll ich denken?")).toBeInTheDocument();
   });
 
-  it("bleibt beim Schritt, wenn das Profil nicht gespeichert werden kann", async () => {
+  it("Stay with the step if the profile cannot be saved", async () => {
     serverAttrappe((r) => (r.methode === "PUT" ? { status: 500, body: { error: "Datenbank nicht erreichbar" } } : { body: {} }));
     render(<Einrichtung stand={stand} onFertig={() => {}} />);
     await userEvent.click(screen.getByRole("button", { name: /Los geht/ }));
@@ -119,7 +116,7 @@ describe("Einrichtung", () => {
     expect(await screen.findByText("Wie heißt du?")).toBeInTheDocument();
   });
 
-  it("macht aus Überspringen ein Weiter, sobald Erinnerungen eingefügt sind", async () => {
+  it("Makes skipping a next as soon as reminders are inserted", async () => {
     const rufe = serverAttrappe((r) => {
       if (r.pfad === "/lukas/erinnerungen/vorschau") return { body: { vorschlaege: [{ inhalt: "Heißt Ben", kategorie: "personal", wichtigkeit: 8 }] } };
       if (r.pfad === "/lukas/erinnerungen/import") return { body: { gespeichert: 1 } };

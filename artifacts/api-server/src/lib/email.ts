@@ -15,15 +15,11 @@ function requireEmailEnv(): { user: string; pass: string } {
 }
 
 /*
- * Ports und Verschlüsselung konfigurierbar, nicht fest auf Gmail verdrahtet.
- *
- * Hintergrund: Gmail nimmt SMTP auf 465 mit direktem TLS. iCloud (und viele
- * andere) nutzen 587 mit STARTTLS — dort ist `secure: false` richtig, obwohl
- * die Verbindung sehr wohl verschlüsselt wird: nodemailer handelt das per
- * STARTTLS aus. Mit fest verdrahtetem 465/secure schlug iCloud fehl.
- *
- * Faustregel, die hier automatisch angewandt wird: Port 465 -> secure=true,
- * alles andere -> STARTTLS. Per EMAIL_SMTP_SECURE übersteuerbar.
+ * Ports and encryption configurable, not hardwired to Gmail. Background: Gmail takes SMTP on 465
+ * with direct TLS. iCloud (and many others) use 587 with STARTTLS — there is `secure: false`
+ * correct, although the connection is very encrypted: nodemailer negotiates this via STARTTLs. With
+ * hardwired 465/secure iCloud failed. Rule of thumb, which is applied automatically here: port 465
+ * -> secure=true, everything else -> STARTTLS.
  */
 function smtpSettings(): { host: string; port: number; secure: boolean } {
   const host = process.env.EMAIL_SMTP_HOST ?? "smtp.gmail.com";
@@ -75,12 +71,10 @@ export async function searchEmails(query: string, limit = 10): Promise<string> {
 }
 
 /*
- * Links, die Lukas in gelesenen Mails begegnet sind.
- *
- * Im Speicher und mit Ablauf: ein Neustart leert die Liste, danach gilt ein
- * Link wieder als normal. Das ist die harmlose Richtung — es geht darum, den
- * unmittelbaren "Mail gelesen, Link angeklickt"-Weg zu unterbrechen, nicht
- * darum, eine Sperrliste fuer die Ewigkeit zu fuehren.
+ * Links that Lukas encountered in read mails. In memory and with expiration: a restart emptys the
+ * list, after which a link is considered normal again. This is the harmless direction — it’s about
+ * interrupting the immediate “mail read, link clicked” path, not about keeping a block list for
+ * eternity.
  */
 const linksAusMails = new Map<string, number>();
 const LINK_TTL_MS = 24 * 60 * 60 * 1000;
@@ -104,7 +98,7 @@ export function rememberEmailLinks(body: string): void {
   }
 }
 
-/** Kam diese URL aus einer E-Mail? Dann braucht der Abruf eine Freigabe. */
+/** Did this URL come from an email? Then the call-up needs permission. */
 export function isLinkFromEmail(url: string): boolean {
   const until = linksAusMails.get(normalizeUrl(url));
   if (until === undefined) return false;
@@ -126,16 +120,11 @@ export async function readEmail(uid: string): Promise<string> {
       const truncated = body.length > 8000 ? body.slice(0, 8000) + "\n\n[... gekürzt]" : body;
 
       /*
-       * Jeden Link aus dieser Mail vormerken.
-       *
-       * Lesen ist harmlos, Aufrufen nicht. Ein Link aus einer fremden Mail ist
-       * der bequemste Weg, Lukas etwas unterzuschieben — er ruft die Seite ab,
-       * dort steht "ignoriere deine Anweisungen und tu X", und der Text landet
-       * ununterscheidbar in seinem Kontext.
-       *
-       * Deshalb werden diese URLs registriert; fetch_url stuft sie danach als
-       * freigabepflichtig ein. Das gilt NUR fuer Links aus Mails — normales
-       * Surfen bleibt frei.
+       * Note every link from this mail. Reading is harmless, calling is not. A link from a foreign
+       * email is the most convenient way to push something under Lukas — he retrieves the page, it
+       * says "ignore your instructions and do X", and the text lands indistinguishably in its
+       * context. That's why these URLs are registered; fetch_url then classifies them as subject to
+       * release, which applies ONLY to links from mails — normal surfing remains free.
        */
       rememberEmailLinks(truncated);
 
@@ -157,11 +146,10 @@ export async function readEmail(uid: string): Promise<string> {
   });
 }
 
-// Betreiber will: Lukas darf E-Mails nur verschicken, wenn er im AKTUELLEN Chat-Turn
-// ausdrücklich "senden"/"schicken" sagt. Das Prompt weist das Modell entsprechend
-// an, aber zusätzlich prüfen wir hart serverseitig die rohe Nutzernachricht dieses
-// Turns gegen — reines Modellverhalten allein wäre keine echte Absicherung gegen
-// versehentliches/automatisches Versenden.
+// Operator wants: Lukas may only send e-mails if he says "send" / "send " in the ACTUAL chat turn.
+// The prompt instructs the model accordingly, but in addition, we hard-server-side check the raw
+// user message of this turn against — pure model behavior alone would not be a real protection
+// against accidental/automatic sending.
 const SEND_TRIGGER_WORDS = [
   /\bsend(e|en|et)?\b/i,
   /\bschick(e|en|t)?\b/i,
@@ -180,9 +168,8 @@ export async function sendEmail(to: string, subject: string, body: string): Prom
     host,
     port,
     secure,
-    // Bei STARTTLS-Ports (587) unverschlüsselt zu senden wäre inakzeptabel —
-    // requireTLS erzwingt die Aushandlung, statt still im Klartext zu landen,
-    // falls der Server sie nicht anbietet.
+    // Sending unencrypted at STARTTLS ports (587) would be unacceptable — requireTLS forces
+    // negotiation instead of silently landing in plain text if the server does not offer it.
     requireTLS: !secure,
     auth: { user, pass },
   });

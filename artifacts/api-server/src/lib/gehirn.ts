@@ -2,29 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { projektFuerAlias, projekteImText } from "./projekt-aliasse";
 /*
- * Lukas' Gehirn als Knoten und Kanten.
- *
- * Sein Gedaechtnis liegt in einem Dutzend Postgres-Tabellen, und jede Tabelle
- * ist fuer sich genommen eine Liste. Was man an einer Liste nicht sieht, ist
- * das Einzige, was ihn wirklich ausmacht: dass eine Erinnerung, ein Ziel, ein
- * Gefuehl und ein Agent, den er kennt, ueber dasselbe Thema zusammenhaengen.
- * Diese Zusammenhaenge stehen nirgends als Spalte — sie ergeben sich erst,
- * wenn man die Tabellen nebeneinanderlegt.
- *
- * Genau das passiert hier: aus allen Tabellen wird EIN Graph. Knoten sind die
- * Dinge, Kanten sind die Beziehungen. Daraus entstehen drei Sichten auf
- * dieselbe Sache:
- *
- *   - gehirn.json      — Knoten/Kanten roh, fuer die Ansicht im Dashboard
- *                        und fuer alles, was sonst noch damit rechnen will
- *   - der Vault        — eine Markdown-Datei pro Knoten, jede Kante ein
- *                        [[Wikilink]]. Obsidians Graph-Ansicht baut daraus
- *                        wieder denselben Graphen auf
- *   - Gehirn.canvas    — JSON Canvas, das offene Format von Obsidian: die
- *                        Uebersichtskarte, bereits gelegt statt errechnet
- *
- * Die Datenbank bleibt die Wahrheit. Der Snapshot ist eine Momentaufnahme und
- * hat keinen Rueckkanal — was jemand im Vault aendert, kommt nicht zurueck.
+ * Lukas' brain as knots and edges. His memory is in a dozen Postgres tables, and each table is a
+ * list in itself. What you don’t see on a list is the only thing that really matters to him: that a
+ * memory, a goal, a feeling and an agent he knows are related on the same topic. These relationships
+ * are nowhere columned — they don't come until you put the tables next to each other — that's what
+ * happens here: all the tables become ONE graph. Nodes are things, edges are relationships. This
+ * results in three views of the same thing: - gebrain.json - node/edges raw, for the view in the
+ * dashboard and for everything else that wants to count on it - the Vault - one markdown file per
+ * node, each edge one [[wikilink]]. Obsidian's graph view builds on this again the same graph -
+ * Brain.canvas - JSON Canvas, the open format of Obsidian: the overview map, already laid instead of
+ * calculated The database remains the truth. The snapshot is a snapshot and doesn’t have a back
+ * channel — what someone changes in the vault doesn’t come back.
  */
 import { db } from "@workspace/db";
 import {
@@ -64,11 +52,11 @@ export type Knoten = {
   id: string;
   art: Knotenart;
   titel: string;
-  /** 0..1 — wie schwer der Knoten wiegt. Bestimmt Groesse und Auswahl fuer die Karte. */
+  /** 0..1 — how heavy the knot weighs. Determines size and choice for the map. */
   gewicht: number;
   text: string;
   daten: Record<string, string | number | boolean>;
-  /** Dateiname im Vault, ohne Endung. Global eindeutig, damit [[Links]] treffen. */
+  /** Filename in the vault, without ending. Globally unique so that [[links]] meet. */
   datei: string;
   ordner: string;
 };
@@ -106,11 +94,9 @@ const ORDNER: Record<Knotenart, string> = {
 };
 
 /*
- * Aus einem Titel einen Dateinamen machen.
- *
- * Raus muessen die Zeichen, an denen Windows oder Obsidian sich stoeren, und
- * die Auslassungspunkte aus der Kuerzung — ein "Notiz ….md" sieht aus wie ein
- * Fehler. Abgeschnitten wird an der letzten Wortgrenze statt mitten im Wort.
+ * Turn a title into a filename, get the characters that Windows or Obsidian are bumping into and the
+ * omission points from the quirk — a "note..md" looks like an error, cut off at the last word line
+ * instead of the middle of the word.
  */
 const sicher = (s: string) => {
   const roh = s
@@ -132,13 +118,12 @@ const zwischen = (n: number, min = 0.05, max = 1) => Math.max(min, Math.min(max,
 const tag = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : "");
 
 /**
- * Ein Thema aus einem Tag: klein geschrieben, Leerzeichen zu Bindestrichen.
- * Ohne das haetten "Higgsfield", "higgsfield" und "higgs field" drei Knoten —
- * und damit waere die Verbindung, um die es ueberhaupt geht, wieder weg.
+ * A topic from a day: lowercase, spaces for hyphens. Without that, "Higgsfield," "higgsfield, and
+ * "higg's field," three knots — and that would remove the connection that we're talking about.
  */
 const themaSchluessel = (s: string) => s.toLowerCase().replace(/[\s_]+/g, "-").trim();
 
-/** Angezeigt wird das Thema lesbar: "claims_control" ist kein Wort. */
+/** The topic is displayed readable: "claims_control" is not a word. */
 const themaTitel = (s: string) => s.replace(/[_-]+/g, " ").trim();
 
 const agentSchluessel = (handle: string) => handle.toLowerCase().replace(/\s+/g, "_");
@@ -175,9 +160,8 @@ export async function baueGehirn(): Promise<Gehirn> {
     }
     const vorhanden = knoten.get(id);
     if (vorhanden) {
-      // Hub-Knoten (Themen, Kategorien) entstehen mehrfach — der schwerste
-      // Treffer gewinnt, damit ein Thema mit zwanzig Erinnerungen nicht so
-      // klein bleibt wie eines mit einer.
+      // Hub nodes (topics, categories) are created several times — the hardest hit wins so that a
+      // theme with twenty memories does not remain as small as one with one.
       vorhanden.gewicht = Math.max(vorhanden.gewicht, opts.gewicht ?? 0.2);
       return id;
     }
@@ -199,7 +183,7 @@ export async function baueGehirn(): Promise<Gehirn> {
     rohkanten.push({ von, nach, art, gewicht: zwischen(gewicht, 0.05, 1) });
   };
 
-  // ── Mitte: er selbst ───────────────────────────────────────────────────────
+  // Mitte: he himself — —
   const c = character[0];
   const ICH = setze("identitaet", "lukas", "Lukas", {
     gewicht: 1,
@@ -213,9 +197,8 @@ export async function baueGehirn(): Promise<Gehirn> {
     },
   });
 
-  // ── Gefühle: nicht 800 Einzelereignisse, sondern das Muster ───────────────
-  // Ein einzelnes Gefuehl von vorgestern sagt nichts. Interessant ist, welche
-  // Gefuehle bei ihm ueberhaupt vorkommen und wie oft.
+  // Feelings: not 800 individual events, but the pattern • — A single feeling from the day before
+  // yesterday says nothing. What is interesting is what feelings occur in it at all and how often.
   type Sammlung = { anzahl: number; valenz: number; staerke: number; gruende: string[] };
   const gefuehle = new Map<string, Sammlung>();
   for (const e of emotions) {
@@ -256,10 +239,8 @@ export async function baueGehirn(): Promise<Gehirn> {
     verbinde(ICH, id, g.status === "active" ? "verfolgt" : "hatte vor", g.status === "active" ? 0.9 : 0.4);
   }
 
-  // ── Erinnerungen, ihre Kategorien und ihre Themen ─────────────────────────
-  // Die Erinnerungen haengen NICHT direkt an ihm. 400 Kanten aus der Mitte
-  // waeren ein Igel, an dem man nichts erkennt. Sie haengen an ihrer Kategorie
-  // und an ihren Themen — und dort entsteht die eigentliche Struktur.
+  // Memories, their categories and their themes – — – –– – – – –— – – – They cling to their category
+  // and their subjects — and that’s where the actual structure comes into being.
   for (const m of memories) {
     const kat = setze("kategorie", `kategorie/${m.category}`, m.category, { gewicht: 0.55 });
     verbinde(kat, ICH, "gehört zu", 0.5);
@@ -287,7 +268,7 @@ export async function baueGehirn(): Promise<Gehirn> {
     }
   }
 
-  // ── Agenten, die er kennt ─────────────────────────────────────────────────
+  // agents he knows Strategie Edelstein — – - -12
   const agentKnoten = new Map<string, string>();
   for (const a of agents) {
     const id = setze("agent", `agent/${a.id}`, a.handle, {
@@ -309,10 +290,8 @@ export async function baueGehirn(): Promise<Gehirn> {
     }
   }
 
-  // ── Wissen: Subjekt → Aussage ─────────────────────────────────────────────
-  // Ist das Subjekt jemand, den er kennt, haengt die Aussage direkt an DIESEM
-  // Agenten statt an einem zweiten Knoten mit demselben Namen. Das ist die
-  // Stelle, an der semantisches und soziales Gedaechtnis zusammenwachsen.
+  // Knowledge: Subject → Statement – — - • – ÷ ≈ , the statement is directly hanging on THIS agent
+  // instead of on a second This is where semantic and social memory grow together.
   const statusWort: Record<string, string> = {
     verified: "verifiziert",
     corroborated: "mehrfach gestützt",
@@ -373,7 +352,7 @@ export async function baueGehirn(): Promise<Gehirn> {
     verbinde(ICH, id, s.active ? "nutzt" : "verworfen", s.active ? zwischen(s.successScore) : 0.2);
   }
 
-  // ── Sein Team ─────────────────────────────────────────────────────────────
+  // His team ++ Strategie Edelstein Modell Fähigkeiten ÷ • — – - -12
   for (const t of team) {
     const id = setze("mitarbeiter", `mitarbeiter/${t.slug}`, t.name, {
       gewicht: zwischen(0.35 + Math.min(t.einsaetze, 20) / 40),
@@ -399,7 +378,7 @@ export async function baueGehirn(): Promise<Gehirn> {
     if (gefuehle.has(d.mood)) verbinde(id, `gefuehl/${d.mood}`, "Stimmung", 0.4);
   }
 
-  // ── Meldungen: was zwischen ihm und Betreiber offen ist ────────────────────────
+  // Messages: what is open between it and the operator Strategie •
   for (const m of meldungenRows) {
     const id = setze("meldung", `meldung/${m.id}`, m.betreff, {
       gewicht: m.status === "offen" ? 0.7 : 0.25,
@@ -413,9 +392,8 @@ export async function baueGehirn(): Promise<Gehirn> {
     verbinde(ICH, id, m.status === "offen" ? "wartet auf Antwort" : "geklärt", m.status === "offen" ? 0.8 : 0.2);
   }
 
-  // ── Kanten aufräumen ──────────────────────────────────────────────────────
-  // Eine Kante ins Leere ist schlimmer als keine: der Graph laesst sich damit
-  // nicht zeichnen und Obsidian legt fuer den [[Link]] eine Geisterdatei an.
+  // Clean up edges ≤ Edelstein Strategie Fähigkeiten ÷ • • ≤ — — – – naught is worse than none: the
+  // graph cannot be drawn and Obsidian creates a ghost file for the link.
   const gesehen = new Set<string>();
   const kanten = rohkanten.filter((k) => {
     if (!knoten.has(k.von) || !knoten.has(k.nach)) return false;
@@ -425,9 +403,8 @@ export async function baueGehirn(): Promise<Gehirn> {
     return true;
   });
 
-  // ── Dateinamen vergeben ───────────────────────────────────────────────────
-  // Erst jetzt, wenn alle Knoten stehen: die Namen muessen im GANZEN Vault
-  // eindeutig sein, sonst zeigt ein [[Link]] auf die falsche Notiz.
+  // Assigned file names — — —–———-——— must be unique in the WHOLE Vault, otherwise a link will point
+  // to the wrong note.
   const vergeben = new Map<string, number>();
   for (const k of knoten.values()) {
     const basis = sicher(k.titel);
@@ -457,8 +434,7 @@ function notiz(k: Knoten, ausgehend: Kante[], eingehend: Kante[], nach: Map<stri
     ...Object.entries(k.daten).map(([f, v]) => `${yamlName(f)}: ${yamlWert(v)}`),
   ].join("\n");
 
-  // Ein Alias, der genau so heisst wie die Datei, ist nur Rauschen — dann
-  // reicht der schlichte [[Link]].
+  // Then the alias is called the file, and then the simple link is enough.
   const link = (id: string) => {
     const z = nach.get(id);
     if (!z) return id;
@@ -482,12 +458,9 @@ function notiz(k: Knoten, ausgehend: Kante[], eingehend: Kante[], nach: Map<stri
 }
 
 /**
- * JSON Canvas — Obsidians offenes Format fuer Karten.
- *
- * Der Vault plus Graph-Ansicht zeigt ALLES und rechnet sich die Anordnung
- * jedes Mal neu aus. Die Karte hier ist das Gegenteil: die schwersten Knoten,
- * nach Art gruppiert, an festen Plaetzen. Man oeffnet sie und sieht sofort,
- * woraus er besteht — ohne dass sich etwas bewegt.
+ * JSON Canvas — Obsidian's open format for maps. The Vault plus Graph view shows EVERYTHING and
+ * re-calculates the arrangement each time. The map here is the opposite: the heaviest nodes, grouped
+ * in kind, in fixed places. You open it and you see what it's made of — without any movement.
  */
 function canvas(g: Gehirn, grenze = 140): string {
   const wichtig = [...g.knoten].sort((a, b) => b.gewicht - a.gewicht).slice(0, grenze);
@@ -566,9 +539,8 @@ function canvas(g: Gehirn, grenze = 140): string {
 export type VaultDatei = { pfad: string; inhalt: string };
 
 /**
- * Der komplette Vault als Liste von Dateien — bereit zum Packen oder zum
- * Schreiben auf die Platte. Absichtlich ohne Dateisystem: dieselbe Funktion
- * bedient den Download und die Konsolidierung.
+ * The complete Vault as a list of files — ready to pack or write to disk — intentionally without a
+ * file system: the same function serves the download and consolidation.
  */
 export function gehirnVault(g: Gehirn): VaultDatei[] {
   const nach = new Map(g.knoten.map((k) => [k.id, k]));
@@ -640,8 +612,8 @@ Zusammen ${g.zahlen.knoten} Knoten und ${g.zahlen.kanten} Kanten.
   dateien.push({ pfad: "Gehirn.canvas", inhalt: canvas(g) });
   dateien.push({ pfad: "gehirn.json", inhalt: JSON.stringify(g, null, 2) });
 
-  // Obsidian oeffnet den Ordner sonst mit hellem Standard-Theme und
-  // eingeklappter Graph-Ansicht — hier kommt es direkt richtig hoch.
+  // Obsidian otherwise opens the folder with bright standard theme and folded graph view — here it
+  // comes right up.
   dateien.push({
     pfad: ".obsidian/app.json",
     inhalt: JSON.stringify({ attachmentFolderPath: "/", alwaysUpdateLinks: true }, null, 2),

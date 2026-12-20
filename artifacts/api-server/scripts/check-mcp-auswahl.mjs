@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, WELCHE MCP-Werkzeuge Lukas bekommt, wenn ein Server mehr liefert als
- * der Deckel erlaubt.
- *
- * Anlass: Higgsfield meldet 81 Werkzeuge, Lukas bekam davon die ERSTEN 12 — in
- * der Reihenfolge, in der der fremde Server sie zufaellig aufzaehlt. Ob
- * generate_video dabei war, war Glueckssache. Er konnte also nicht, was von
- * ihm verlangt wurde, weil das Werkzeug schlicht nicht in seinem Kasten lag.
+ * Check which MCP tool Lukas gets when a server delivers more than the cover allows. occasion:
+ * Higgsfield reports 81 tools, Lukas got the FIRST 12 of them — in the order in which the foreign
+ * server lists them. Whether generate_video was there was a lot of stuff, so he couldn't do what was
+ * asked of him because the tool wasn't in his box.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -47,8 +44,8 @@ const { ordneMcpWerkzeuge } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
 /*
- * Nachgestellt: die wichtigen Werkzeuge stehen absichtlich WEIT HINTEN, so wie
- * es bei einem Server mit 81 Eintraegen der Realitaet entspricht.
+ * Re-engineered: the important tools are intentionally WIDE behind, as it corresponds to reality
+ * with a server with 81 inputs.
  */
 const fuellstoff = Array.from({ length: 60 }, (_, i) => ({ name: `sonstiges_${i}` }));
 const wichtig = [
@@ -92,36 +89,33 @@ for (const name of muss) {
 }
 
 /*
- * Die ANLEITUNG steht vor dem Erzeugen.
- *
- * Nicht Kosmetik: Higgsfields eigene Regel ist, den Workflow VOR einer
- * mehrstufigen Produktion zu laden. Landet get_workflow_instructions hinter
- * generate_video, faellt es bei einem Server mit 81 Werkzeugen als Erstes
- * unter den Deckel — und Lukas baut sechs Clips, die zusammen kein Film sind,
- * ohne je zu erfahren, dass die Antwort fertig herumlag.
+ * Not cosmetics: Higgsfield's own rule is to load the workflow BEFORE a multi-stage production. When
+ * get_workflow_instructions ends up behind generate_video, it’s the first thing to go under the
+ * cover of a server with 81 tools — and Lukas builds six clips that together aren’t a movie without
+ * ever knowing that the answer was ready.
  */
 if (genommen.indexOf("get_workflow_instructions") > genommen.indexOf("generate_video")) {
-  console.error("FEHLER: get_workflow_instructions steht hinter generate_video");
+  console.error("MREL: get_workflow_instructions is behind generate_video");
   fehler++;
 }
 
-// Erzeugen muss vor Nebensaechlichem kommen.
+// Generation must come before secondary.
 if (genommen.indexOf("generate_video") > genommen.indexOf("balance")) {
-  console.error("FEHLER: generate_video steht hinter balance");
+  console.error("ERROR: generate_video stands behind balance");
   fehler++;
 }
 
-// Gegenprobe: die alte Logik (erste N) haette nichts davon erwischt.
+// Counter-test: the old logic (first N) had caught none of it.
 const alt = server.slice(0, 18).map((t) => t.name);
 if (muss.some((n) => alt.includes(n))) {
-  console.error("FEHLER: Der Testfall ist untauglich — die alte Logik haette schon gereicht");
+  console.error("ERROR: The test case is unsuitable — the old logic would have sufficed");
   fehler++;
 }
 
-// Ein Server unterhalb des Deckels darf nichts verlieren.
+// A server under the cover must not lose anything.
 const klein = [{ name: "a" }, { name: "generate_image" }, { name: "b" }];
 if (ordneMcpWerkzeuge(klein).length !== 3) {
-  console.error("FEHLER: Bei wenigen Werkzeugen geht etwas verloren");
+  console.error("ERROR: Something gets lost with a few tools");
   fehler++;
 }
 

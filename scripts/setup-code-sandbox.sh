@@ -2,17 +2,17 @@
 # SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# Richtet auf dem DigitalOcean-Droplet die Ausführungsumgebung für Lukas ein.
+# Set up the execution environment for Lukas on the DigitalOcean Droplet.
 #
-# Was hier passiert und warum:
-#   Lukas soll Code ausführen können. Direkt auf dem Droplet wäre das gefährlich —
-#   dort liegen die Trading-Credentials, die Wallet-Keys und die Postgres-DB, und
-#   Lukas liest E-Mails und Webseiten, in denen Fremde ihm Anweisungen
-#   unterschieben könnten. Deshalb bekommt er einen eigenen Benutzer, der NUR
-#   Container starten darf, und die Ausführung passiert in einem Container ohne
-#   Zugriff auf das Host-Dateisystem.
+# What is happening here and why:
+#   Lukas is supposed to be able to run code.
+#   there are the trading credentials, the wallet keys and the Postgres DB, and
+#   Lukas reads emails and websites where strangers give him instructions
+#   That's why he gets his own user who ONLY
+#   container is allowed to start, and execution happens in a container without
+#   Access to the host file system.
 #
-# Aufruf auf dem Droplet als root:
+# Call on the droplet as root:
 #   bash setup-code-sandbox.sh
 #
 set -euo pipefail
@@ -36,10 +36,10 @@ else
   echo "    angelegt"
 fi
 
-# Docker-Gruppe = faktisch root auf dem Host. Das ist hier bewusst akzeptiert,
+# Docker group = actually root on the host.
 # weil dieser Benutzer AUSSCHLIESSLICH für Lukas' Sandbox existiert und sich
-# per SSH nur mit dem dedizierten Lukas-Schlüssel anmelden kann. Wer das enger
-# haben will, nimmt stattdessen rootless Docker oder podman.
+# can only register via SSH with the dedicated Lukas key.
+# Wills, instead takes rootless Docker or podman.
 usermod -aG docker "${SANDBOX_USER}"
 
 echo "==> 3/5 SSH-Schlüssel einrichten"
@@ -64,9 +64,9 @@ docker pull "${IMAGE}"
 echo "==> 5/5 Aufräum-Job für verwaiste Container"
 cat > /etc/cron.hourly/lukas-sandbox-cleanup <<'CRON'
 #!/bin/sh
-# Container mit Lukas-Label, die älter als 2 Stunden sind, entfernen.
-# Der API-Server räumt selbst auf; das hier ist das Netz darunter, falls er
-# neu startet und die Container verwaist zurücklässt.
+# Remove Lukas label containers that are older than 2 hours.
+# The API server cleans itself up; this is the network underneath it, if it
+# restarts and leaves the containers orphaned.
 for id in $(docker ps -q --filter label=lukas-sandbox=1); do
   started=$(docker inspect -f '{{.State.StartedAt}}' "$id")
   age=$(( $(date +%s) - $(date -d "$started" +%s) ))

@@ -14,8 +14,8 @@ import { logger } from "./lib/logger";
 
 const app: Express = express();
 
-// "X-Powered-By: Express" in jeder Antwort ist eine kostenlose Auskunft an
-// jeden, der nach Zielen sucht. Sie nuetzt niemandem ausser ihm.
+// X-Powered-By: Express in every answer is free information for anyone looking for goals. It's
+// sucking at anyone but them.
 app.disable("x-powered-by");
 
 app.use(
@@ -38,31 +38,26 @@ app.use(
   }),
 );
 /*
- * Kopfzeilen und Herkunft, bevor irgendetwas anderes laeuft.
- *
- * Hier stand `app.use(cors())` — jede Webseite der Welt durfte im Browser
- * eines Angemeldeten diese API aufrufen und die Antwort lesen. Der Token hat
- * es aufgefangen; die Tuer stand trotzdem offen. Der oeffentliche Teil
- * (/api/public/*, Webhooks) bleibt bewusst offen, alles andere ist auf den
- * eigenen Host plus LUKAS_ALLOWED_ORIGINS beschraenkt — Details in
- * middlewares/schutz.ts.
+ * Headers and origins before anything else went on. Here it said app.use(cors()) — any web page in
+ * the world was allowed to access this API in a registered person's browser and read the answer. The
+ * token caught it; the token was still open. The public part (/api/public/*, webhooks) remains
+ * deliberately open, everything else is limited to your own host plus LUKAS_ALLOWED_ORIGINS —
+ * details in middlewares/schutz.ts.
  */
 app.use(sicherheitsKopfzeilen);
 app.use(cors(korsRegeln));
 app.use(apiDrossel);
-// Rohen Body mitschneiden: die WhatsApp-Webhook-Signatur (HMAC-SHA256) wird
-// ueber die exakten Bytes gebildet — nach dem JSON-Parsen laesst sie sich
-// nicht mehr zuverlaessig nachrechnen.
+// Raw body recording: the WhatsApp webhook signature (HMAC-SHA256) is formed via the exact bytes –
+// after JSON parsing it can no longer be reliably recalculated.
 const jsonParser = express.json({
   verify: (req, _res, buf) => {
     (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
   },
 });
 /*
- * Grosse Uploads (Lukas-Export, eingefuegte Erinnerungen, Firmenwissen-Dateien)
- * liest erst der Einrichtungs-Router — HINTER der Anmeldung. Wuerde der
- * globale Parser hier schon 30 MB annehmen, koennte jeder Unangemeldete den
- * Server damit beschaeftigen.
+ * Large uploads (Lukas export, pasted reminders, company knowledge files) are read by the setup
+ * router — HACK of registration. If the global parser were to accept 30 MB here, any unregistered
+ * person could employ the server with it.
  */
 const GROSSER_BODY = /^\/api\/lukas\/(?:sicherung\/import|erinnerungen\/|firmenwissen\/import)/;
 app.use((req, res, next) => (GROSSER_BODY.test(req.path) ? next() : jsonParser(req, res, next)));
@@ -70,51 +65,45 @@ app.use(express.urlencoded({ extended: false, verify: (req, _res, buf) => {
   (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
 } }));
 
-// widget.js ändert sich während aktiver Entwicklung häufig — Browser dürfen
-// es nie ungefragt aus dem Cache servieren, sonst testet man versehentlich
-// eine alte Version (genau das hat schon zu falschen Fehlerbildern geführt).
+// widget.js changes frequently during active development — browsers must never serve it unasked from
+// the cache, otherwise you will accidentally test an old version (which has already led to false
+// error pictures).
 app.use("/widget.js", (req, res, next) => {
   res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
   next();
 });
 
-// Statische Widget-Dateien (widget.js, embed-demo.html); __dirname kommt aus
-// dem esbuild-Banner und zeigt auf artifacts/api-server/dist.
+// Static widget files (widget.js, embed-demo.html); __dirname comes from the esbuild banner and
+// points to artifacts/api server/dist.
 app.use(express.static(path.join(__dirname, "..", "public")));
 
-// Meta muss den WhatsApp-Webhook OHNE unseren privaten Bearer-Token erreichen.
-// Deshalb wird ausschließlich der WhatsApp-Router VOR der Lukas-API-Auth
-// gemountet. Der POST bleibt durch Metas X-Hub-Signature-256 + App Secret
-// geschützt; die GET-Verifizierung durch WHATSAPP_VERIFY_TOKEN.
-// So kann /api/whatsapp/webhook nicht mehr versehentlich von lukasAuth mit
-// "Unauthorized" abgefangen werden.
+// Meta must reach the WhatsApp webhook WITHOUT our private Bearer token, so it only mounts the
+// WhatsApp router BEFORE the Lukas API Authentic. The POST remains protected by Metas X-Hub
+// signature-256 + App Secret; the GET verification by WHATSAPP_VERIFY_TOKEN, so
+// /api/whatsapp/webhook can no longer be intercepted by lukasAuth with "Unauthorized".
 app.use("/api", whatsappRouter);
 
-// Aus demselben Grund der Telefon-Webhook: OpenAI ruft ihn bei einem
-// eingehenden Anruf auf und kann keinen privaten Bearer-Token mitschicken.
-// Geschuetzt ist er stattdessen durch die signierte Zustellung — ohne gueltige
-// Signatur wird nicht einmal die call_id gelesen.
+// For the same reason, the phone webhook: OpenAI calls him when he receives a call and cannot send a
+// private bearer token, but instead, he is protected by the signed delivery — without a gullible
+// signature, not even the call_id is read.
 app.use("/api", telefonWebhookRouter);
 
-// Alle übrigen privaten API-Routen bleiben hinter LUKAS_API_TOKEN.
+// All other private API routes remain behind LUKAS_API_TOKEN.
 app.use("/api", lukasAuth, router);
 
-// Im Deployment (Railway etc.) liefert der API-Server auch das gebaute
-// Dashboard (lukas-ui) aus — ein Service für API + UI + Widget.
-// Im Dev-Betrieb läuft die UI weiter über den Vite-Dev-Server (npm run dev:ui).
+// In deployment (railway, etc.), the API server also delivers the built dashboard (lukas-ui) — a
+// service for API + UI + Widget. In dev operation, the UI continues to run via the Vite-Dev server
+// (npm run dev:ui).
 const uiDist = path.join(__dirname, "..", "..", "lukas-ui", "dist", "public");
 if (fs.existsSync(path.join(uiDist, "index.html"))) {
   /*
-   * index.html darf NIE aus dem Cache kommen.
-   *
-   * Vite hasht die gebauten JS/CSS-Dateien nach Inhalt (z.B. index-a1b2c3.js)
-   * — die duerfen also unbegrenzt gecacht werden, ein neuer Build hat sowieso
-   * einen neuen Dateinamen. index.html selbst traegt aber KEINEN Hash im
-   * Namen, und referenziert genau diese Dateinamen. Cacht ein Browser
-   * index.html, zeigt er dauerhaft auf die alten, ausgemusterten JS-Dateien —
-   * ein neuer Deploy aendert daran nichts, weil die Seite den neuen Build nie
-   * anfragt. Genau das fuehrte dazu, dass ein neuer Dashboard-Tab auf einem
-   * Mobilgeraet nicht auftauchte, obwohl der Deploy laengst durch war.
+   * index.html must NEVER come out of the cache. Vite hasht the built JS/CSS files by content (e.g.
+   * index-a1b2c3.js) — so they are allowed to be cached indefinitely, a new build has a new filename
+   * anyway. index.html itself does NOT carry a hash in the name, and references exactly these file
+   * names. If a browser caves index.html, it permanently points to the old, retired JS files — a new
+   * deploy doesn’t change that because the page never requests the new build. This is exactly what
+   * led to a new dashboard tab not showing up on a mobile device, even though the deploy was long
+   * through.
    */
   app.use(
     express.static(uiDist, {
@@ -127,14 +116,14 @@ if (fs.existsSync(path.join(uiDist, "index.html"))) {
       },
     }),
   );
-  // SPA-Fallback: Client-Routen (/chat, /goals, …) liefern index.html
+  // SPA fallback: Client routes (/chat, /goals, ...) provide index.html
   app.get(/^\/(?!api\/).*/, (req, res) => {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     res.sendFile(path.join(uiDist, "index.html"));
   });
-  logger.info({ uiDist }, "Dashboard-UI wird mit ausgeliefert");
+  logger.info({ uiDist }, "Dashboard UI is shipped");
 } else {
-  logger.info("Dashboard-UI nicht gebaut (npm run build:ui) — nur API + Widget");
+  logger.info("Dashboard UI not built (npm run build:ui) — API + Widget only");
 }
 
 export default app;

@@ -1,35 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Wie lange die Oberflaeche nachfragt, wenn die Leitung waehrend eines Zuges
- * abgerissen ist.
- *
- * Der Fall: Tab gewechselt, Bildschirm zu, Funkloch. Der Server arbeitet
- * weiter und speichert die Antwort — der Browser bekommt davon nur nichts mehr
- * mit. Er muss also nachfragen, bis die Antwort da ist.
- *
- * Frueher stand hier eine feste Frist von zwei Minuten. Das war die Ursache
- * dafuer, dass Lukas "oefter nicht antwortet": ein Zug, der ein Dutzend
- * Dateien liest, dauert laenger als zwei Minuten. Die Oberflaeche gab auf,
- * waehrend er noch arbeitete, und die Antwort landete unbemerkt in der
- * Datenbank.
- *
- * Jetzt entscheidet nicht die Uhr, sondern der Server: solange er meldet, dass
- * der Zug laeuft, wird die Frist immer wieder verlaengert. Erst wenn er
- * "fertig" meldet und trotzdem nichts ankommt, laeuft sie ab — dann ist
- * wirklich etwas kaputt und Aufgeben die richtige Antwort.
- *
- * Eigene Datei ohne React, damit genau diese Entscheidung fuer sich pruefbar
- * ist (siehe scripts/check-geduld.mjs).
+ * How long does the surface ask if the line is torn off during a train, the case: changed tab,
+ * closed screen, radio gap, the server continues to work and save the answer — the browser just
+ * doesn't get any more of it. So he has to ask until the answer is there. Earlier, there was a fixed
+ * deadline of two minutes, which was the reason why Lukas "oefter does not answer": a train that
+ * reads a dozen files takes longer than two minutes. The surface gave up while he was still working,
+ * and the answer went unnoticed in the database, and now it is not the clock that decides, but the
+ * server: as long as he reports that the train is running, the deadline is extended again and again.
+ * Only when it reports "finished" and still nothing arrives, it expires - then something is really
+ * broken and giving up the right answer. Own file without React, so that this decision is testable
+ * for itself (see scripts/check-geduld.mjs).
  */
 
-/** So lange wird nach der letzten gemeldeten Arbeit noch nachgefragt. */
+/** This is how long the last reported work is still in demand. */
 export const GEDULD_MS = 90_000;
 
 export type Warteschritt = {
-  /** Zeitpunkt, bis zu dem weiter nachgefragt wird. */
+  /** Date until which further requests are made. */
   frist: number;
-  /** Aufgeben und den Fehler anzeigen. */
+  /** Give up and show the error. */
   aufgeben: boolean;
 };
 
@@ -47,8 +37,8 @@ export function warteSchritt(
   frist: number,
   geduldMs: number = GEDULD_MS,
 ): Warteschritt {
-  // Ein Lebenszeichen setzt die Frist neu — deshalb kann sie nie ablaufen,
-  // solange er arbeitet, egal wie lange der Zug dauert.
+  // A sign of life resets the deadline — so it can never expire as long as he works, no matter how
+  // long the train takes.
   const neueFrist = laeuft ? jetzt + geduldMs : frist;
   return { frist: neueFrist, aufgeben: jetzt > neueFrist };
 }

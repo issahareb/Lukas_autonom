@@ -1,27 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft die Bremse fuer ausgefallene Bereiche.
- *
- * ANLASS: der Droplet war nicht erreichbar. Jeder Versuch lief zwanzig
- * Sekunden in die Zeitueberschreitung, und Lukas probierte weiter —
- * browse_page, browser_do, execute_command, in der naechsten autonomen Runde
- * von vorn. Alle drei laufen ueber denselben SSH-Weg.
- *
- * Der Preis steht nicht nur in der Zeit: jeder gescheiterte Aufruf kommt als
- * Werkzeugergebnis zurueck, geht in den naechsten Modellaufruf ein und wird
- * dort bezahlt. An dem Tag standen 406 Werkzeugaufrufe und 951.053 Tokens im
- * Dashboard, nach drei Fragen von Anna.
- *
- * Vier Eigenschaften, und die dritte ist die, an der eine solche Bremse
- * gefaehrlich wird:
- *
- *  1. EIN Fehlschlag macht noch nichts dicht — das kann ein Netzhaenger sein.
- *  2. Ab dem zweiten in Folge kommt die Diagnose sofort, ohne neuen Versuch.
- *  3. Nach der Abkuehlzeit wird WIEDER einer durchgelassen. Eine Bremse ohne
- *     Weg zurueck waere schlimmer als das Problem: der Droplet kaeme wieder,
- *     und Lukas wuesste es nie.
- *  4. Ein Erfolg raeumt sie sofort weg.
+ * Check the brakes for failed areas. ANLASS: the droplet was unreachable. Each attempt ran twenty
+ * seconds into time, and Lukas kept trying — browse_page, browser_do, execute_command, all over
+ * again in the next autonomous lap. All three run the same SSH path. The price is not only in time:
+ * every failed call comes back as a tool result, goes into the next model call and is paid there. On
+ * that day, 406 tool calls and 951,053 tokens were in the dashboard, according to three questions
+ * from Anna. Four characteristics, and the third is the one on which such a brake becomes dangerous:
+ * 1. A failure does not close anything yet — this can be a net-hunter. 2. From the second in a row,
+ * the diagnosis comes immediately, without a new attempt. 3 After the cool-down period, one is let
+ * through again. A brake without a way back would be worse than the problem: the droplet came back,
+ * and Lukas never knew. 4 Success immediately blows them away.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -57,24 +46,24 @@ const GRUND = "Der Droplet (1.2.3.4:22) antwortet nicht auf SSH.";
 const T0 = 1_000_000;
 const MIN = 60_000;
 
-// ── 1. Ein einzelner Fehlschlag macht nichts dicht ────────────────────────
+// A single failure does not densify anything ÷ - — –
 ausfaelleZuruecksetzen();
 {
   merkeAusfall("droplet-ssh", GRUND, T0);
-  pruefe("nach EINEM Fehlschlag wird weiter versucht", ausgefallen("droplet-ssh", T0 + 1) === null);
+  pruefe("After a failure, further attempts are made", ausgefallen("droplet-ssh", T0 + 1) === null);
 }
 
-// ── 2. Ab dem zweiten kommt die Diagnose sofort ───────────────────────────
+// From the second, the diagnosis comes immediately Strategie konzept ÷ ++
 {
   merkeAusfall("droplet-ssh", GRUND, T0 + 1000);
   const text = ausgefallen("droplet-ssh", T0 + 2000);
-  pruefe("nach zwei Fehlschlägen ist dicht", text !== null);
-  pruefe("und die gespeicherte Diagnose kommt zurück", text.includes("antwortet nicht auf SSH"));
-  pruefe("mit dem Hinweis, dass gar nicht verbunden wurde", /nicht erst wieder verbunden/.test(text));
-  pruefe("und wann es wieder versucht wird", /\d+ Sekunden/.test(text));
+  pruefe("After two failures is close", text !== null);
+  pruefe("and the stored diagnosis comes back", text.includes("antwortet nicht auf SSH"));
+  pruefe("with the indication that was not connected at all", /nicht erst wieder verbunden/.test(text));
+  pruefe("When to try again", /\d+ Sekunden/.test(text));
   /*
-   * Der Satz, der die Runden spart: auch ein anderes Werkzeug auf demselben
-   * Weg bringt nichts. Ohne ihn probiert Lukas die Geschwister durch.
+   * The sentence that saves the rounds: another tool on the same path does not help. Without it,
+   * Lukas tries the siblings through.
    */
   pruefe(
     "und dass ein anderes Werkzeug auf demselben Weg auch nichts bringt",
@@ -82,17 +71,17 @@ ausfaelleZuruecksetzen();
   );
 }
 
-// ── 3. Nach der Abkühlzeit wird wieder einer durchgelassen ────────────────
+// After the cooling time, one is allowed to pass through again — —
 /*
- * Eine Bremse ohne Weg zurück wäre schlimmer als das Problem: der Droplet
- * käme wieder, und Lukas wüsste es nie.
+ * A brake without a way back would be worse than the problem: the droplet would come back, and Lukas
+ * never knew.
  */
 {
-  pruefe("kurz vor Ablauf noch dicht", ausgefallen("droplet-ssh", T0 + 4 * MIN) !== null);
-  pruefe("nach fünf Minuten darf wieder einer", ausgefallen("droplet-ssh", T0 + 6 * MIN) === null);
+  pruefe("still tight shortly before discharge", ausgefallen("droplet-ssh", T0 + 4 * MIN) !== null);
+  pruefe("After five minutes, another", ausgefallen("droplet-ssh", T0 + 6 * MIN) === null);
 }
 
-// ── 4. Scheitert der auch, geht das Fenster weiter ────────────────────────
+// If it fails, the window continues.
 {
   merkeAusfall("droplet-ssh", GRUND, T0 + 6 * MIN);
   pruefe(
@@ -105,30 +94,30 @@ ausfaelleZuruecksetzen();
   );
 }
 
-// ── 5. Ein Erfolg räumt sofort auf ────────────────────────────────────────
+// Strategie — — Edelstein
 {
   merkeAusfall("droplet-ssh", GRUND, T0);
   merkeAusfall("droplet-ssh", GRUND, T0);
-  pruefe("erst dicht", ausgefallen("droplet-ssh", T0 + 1) !== null);
+  pruefe("only close", ausgefallen("droplet-ssh", T0 + 1) !== null);
   merkeErfolg("droplet-ssh");
-  pruefe("nach einem Erfolg sofort wieder offen", ausgefallen("droplet-ssh", T0 + 2) === null);
-  pruefe("und der Zähler ist weg", ausfallStand().length === 0);
+  pruefe("immediately open again after success", ausgefallen("droplet-ssh", T0 + 2) === null);
+  pruefe("And the counter is gone.", ausfallStand().length === 0);
 }
 
-// ── 6. Bereiche sind getrennt ─────────────────────────────────────────────
+// Strategie Fähigkeiten Edelstein Modell – — ++ • -12
 /*
- * Der Droplet kann tot sein, während GitHub einwandfrei antwortet. Wer beide
- * in einen Topf wirft, sperrt funktionierende Wege aus.
+ * The droplet may be dead, while GitHub answers flawlessly, and throwing them both in the same pot
+ * blocks out working paths.
  */
 ausfaelleZuruecksetzen();
 {
   merkeAusfall("droplet-ssh", GRUND, T0);
   merkeAusfall("droplet-ssh", GRUND, T0);
-  pruefe("der Droplet ist dicht", ausgefallen("droplet-ssh", T0 + 1) !== null);
-  pruefe("ein anderer Bereich nicht", ausgefallen("github", T0 + 1) === null);
+  pruefe("The droplet is tight", ausgefallen("droplet-ssh", T0 + 1) !== null);
+  pruefe("No other area", ausgefallen("github", T0 + 1) === null);
 }
 
-// ── 7. Und sie ist verdrahtet ─────────────────────────────────────────────
+// Strategie Fähigkeiten Edelstein Modell — – - -12
 {
   const quelle = await import("node:fs").then((fs) =>
     fs.readFileSync("src/lib/code-sandbox.ts", "utf8"),
@@ -149,5 +138,5 @@ ausfaelleZuruecksetzen();
 
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — Ausfallbremse: einer ist ein Hänger, zwei sind ein Ausfall, nach der Abkühlung wird wieder versucht, ein Erfolg räumt auf.",
+  "OK — failure brake: one is a trailer, two are a failure, after cooling is tried again, a success cleans up.",
 );

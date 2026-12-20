@@ -35,11 +35,9 @@ export type ToolStep = {
 };
 
 /*
- * Werkzeugnamen sind fuer Lukas gedacht, nicht fuer den Betreiber.
- *
- * "execute_command" sagt einem Menschen wenig; "Befehl ausgeführt" sagt alles.
- * Was nicht in der Liste steht, behaelt seinen technischen Namen — lieber
- * ehrlich technisch als eine erfundene, womoeglich falsche Beschreibung.
+ * Tool names are for Lukas, not the operator. "execute_command" says little to a human; "command
+ * executed" says everything. What is not in the list retains its technical name – rather honestly
+ * technical than an invented, possibly false description.
  */
 const NAMEN: Record<string, { label: string; icon: LucideIcon }> = {
   execute_command: { label: "Befehl ausgeführt", icon: Terminal },
@@ -79,12 +77,9 @@ export function dauer(ms: number): string {
 }
 
 /*
- * Die interessante Zeile aus den Argumenten.
- *
- * Bei einem Befehl ist das der Befehl, bei einer Frage an das Team die Frage.
- * Sie direkt auf dem Chip zu zeigen, spart in den meisten Faellen das
- * Aufklappen — man sieht auf einen Blick, WAS er getan hat, nicht nur DASS er
- * etwas getan hat.
+ * The interesting line of arguments. In a command, that's the command, in a question to the team,
+ * the question. Showing them directly on the chip saves the unfolding in most cases — you can see at
+ * a glance WHAT he did, not just THAT he did something.
  */
 export function kernAus(input: string): string | null {
   try {
@@ -111,11 +106,9 @@ function Block({ titel, text }: { titel: string; text: string }) {
 }
 
 /*
- * Argumente als Feld/Wert statt als rohes JSON.
- *
- * Geschweifte Klammern und Anfuehrungszeichen sind fuer eine Maschine
- * geschrieben. Was der Betreiber wissen will, ist "An: Ideenprüfer" und darunter die
- * Frage. Verschachteltes bleibt JSON — dort etwas zu erfinden waere geraten.
+ * Arguments as a field/value instead of raw JSON. Braces and references are written for a machine.
+ * What the operator wants to know is "An: Idea Checker" and underneath the question. What's nested
+ * is JSON — it's advised to invent something there.
  */
 function Argumente({ input }: { input: string }) {
   const t = useT();
@@ -128,11 +121,11 @@ function Argumente({ input }: { input: string }) {
   }
 
   const eintraege = Object.entries(werte ?? {});
-  if (!werte || eintraege.length === 0) return <Block titel={t("Womit")} text={input} />;
+  if (!werte || eintraege.length === 0) return <Block titel={t("Input #2")} text={input} />;
 
   return (
     <div className="space-y-2">
-      <div className="text-xs font-medium text-muted-foreground">{t("Womit")}</div>
+      <div className="text-xs font-medium text-muted-foreground">{t("Input #2")}</div>
       <div className="divide-y divide-border/60 overflow-hidden rounded-2xl bg-muted/60">
         {eintraege.map(([schluessel, wert]) => {
           const einfach = typeof wert !== "object" || wert === null;
@@ -153,7 +146,7 @@ function Argumente({ input }: { input: string }) {
 }
 
 /**
- * Die Schritte hinter einer Antwort — anklickbar, Details fahren von unten ein.
+ * The steps behind an answer — clickable, details enter from below.
  */
 export function ToolSteps({ steps }: { steps: ToolStep[] }) {
   const t = useT();
@@ -200,7 +193,7 @@ export function ToolSteps({ steps }: { steps: ToolStep[] }) {
   );
 }
 
-/** Details eines Schritts als Bottom Sheet (Argumente und Ergebnis). */
+/** Details of a step as a bottom sheet (arguments and result). */
 export function SchrittDetails({ schritt: offen, onClose }: { schritt: ToolStep | null; onClose: () => void }) {
   const t = useT();
   const info = offen ? beschrifte(offen.tool, t) : null;
@@ -236,14 +229,14 @@ export function SchrittDetails({ schritt: offen, onClose }: { schritt: ToolStep 
                   }`}
                 >
                   {offen.ok ? <Check className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
-                  {offen.ok ? t("erfolgreich") : t("fehlgeschlagen")}
+                  {offen.ok ? t("successful") : t("failed")}
                 </span>
               </SheetDescription>
             </SheetHeader>
 
             <div className="space-y-4 mt-5">
               <Argumente input={offen.input} />
-              <Block titel={t("Was zurückkam")} text={offen.result} />
+              <Block titel={t("Result")} text={offen.result} />
             </div>
           </>
         )}

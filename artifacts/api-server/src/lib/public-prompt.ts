@@ -10,16 +10,11 @@ import { oeffentlichesWissen } from "./profil-stand";
 import { urheberHinweis } from "../../../../lib/lukas-core/src/urheber";
 
 /*
- * Der oeffentliche Lukas.
- *
- * Liegt bewusst eigenstaendig, weil ihn mehrere Kanaele brauchen: das
- * Widget auf der Website des Betreibers, WhatsApp-Gespraeche mit fremden
- * Nummern und ausgehende Telefonate. Zwei Kopien desselben Prompts waeren gefaehrlich — man haerte immer
- * nur eine davon und wuerde die andere vergessen.
- *
- * Der entscheidende Unterschied zu buildSystemPrompt(): hier fliesst NICHTS
- * Privates ein. Keine Ziele, kein Tagebuch, keine Gespraechserinnerungen —
- * ausschliesslich Erinnerungen, die ausdruecklich als "public" markiert sind.
+ * The public Luke. It's deliberately peculiar because it needs several canals: the widget on the
+ * operator's website, WhatsApp conversations with other people's numbers, and outgoing phone calls.
+ * Two copies of the same prompt would be dangerous — you would only ever have one of them and forget
+ * the other. The key difference with buildSystemPrompt(): nothing private flows in here. No goals,
+ * no diary, no conversation memories — only memories that are marked expressly as "public".
  */
 export async function buildPublicSystemPrompt(channel: "web" | "whatsapp" | "telefon" = "web"): Promise<string> {
   // External phone calls need the task, not the portfolio or owner's biography.
@@ -55,7 +50,7 @@ Lache bei heiteren Momenten kurz und natürlich mit, ohne Regieanweisungen vorzu
 Du hast hier keine Werkzeuge und keine privaten Erinnerungen deines Auftraggebers.
 ${urheberHinweis()}`);
   }
-  // Besucher bekommen NUR kuratierte Fakten: Erinnerungen mit Kategorie "public".
+  // Visitors get ONLY curated facts: memories with category "public".
   const [publicMemories, status] = await Promise.all([
     db.select().from(memoriesTable)
       .where(eq(memoriesTable.category, "public"))

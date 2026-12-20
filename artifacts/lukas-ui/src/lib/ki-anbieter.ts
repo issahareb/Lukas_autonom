@@ -1,17 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Erinnerungen aus anderen KI-Apps mitbringen: pro Anbieter ein Hinweis, wo
- * man nachschaut, und ein Prompt zum Kopieren. Der Prompt ist bewusst streng
- * formuliert (eine Angabe pro Zeile, nichts erfinden), damit Lukas die
- * Antwort sauber in einzelne Erinnerungen zerlegen kann.
+ * Bringing memories from other AI apps: a hint where to look per provider, and a prompt to copy,
+ * which is deliberately worded strictly (one row, nothing invented) so Lukas can cleanly break down
+ * the answer into individual memories.
  */
 export type KiAnbieter = {
   id: string;
   name: string;
   farbe: string;
   kuerzel: string;
-  /** Schluessel in KI_LOGO_PFADE (components/ki-logo.tsx); ohne Logo: Symbol bzw. Kuerzel. */
+  /** Key in KI_LOGO_PFADE (components/ki-logo.tsx); without logo: symbol or killerzel. */
   logo?: string;
   hinweis: string;
   prompt: string;
@@ -28,7 +27,7 @@ Regeln:
 - Ohne Einleitung und ohne Schlusswort, nur die Liste.`;
 
 export function importPrompt(provider: KiAnbieter, t: (key: string, vars?: Record<string, string>) => string) {
-  if (provider.id === "claude") return t("{v1}\n- Wenn du frühere Chats durchsuchen kannst, nutze das, bevor du antwortest.", { v1: t(KERN) });
+  if (provider.id === "claude") return t("{v1}\n- If you can search previous chats, do so before answering.", { v1: t(KERN) });
   return t(provider.prompt);
 }
 

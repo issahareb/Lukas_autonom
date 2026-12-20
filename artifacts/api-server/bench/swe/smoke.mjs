@@ -36,16 +36,16 @@ const drehbuch = [
 ];
 const anfragen = [];
 let ueberlastet = false;
-// Ein Zug, der die Ausgabegrenze komplett mit Nachdenken verbraucht (leer, ohne Werkzeug).
+// A train that consumes the output limit completely with thinking (empty, without a tool).
 let abgeschnittenBei = null;
 let verzoegert = false;
 const server = createServer((req, res) => {
   let body = ""; req.on("data", (c) => (body += c));
   req.on("end", async () => {
     const j = JSON.parse(body);
-    // Der erste Zug dauert gut die Hälfte des Zeitbudgets: danach muss der Zeithinweis kommen.
+    // The first move takes half the time budget: after that the time indication must come.
     if (anfragen.length === 0 && !verzoegert) { verzoegert = true; await new Promise((ok) => setTimeout(ok, 10_500)); }
-    // Einmal Ueberlastung vor Runde 3: der Lauf muss das aushalten (Wiederholung).
+    // Once overloaded before lap 3: the run must endure this (repetition).
     if (anfragen.length === 2 && !ueberlastet) {
       ueberlastet = true;
       res.statusCode = 503; res.setHeader("content-type", "application/json");
@@ -82,7 +82,7 @@ git init -q && git -c user.email=t@t -c user.name=t add -A && git -c user.email=
   const prompt = join(tmp, "prompt.txt");
   writeFileSync(prompt, "mean([]) raises ZeroDivisionError; it should return 0.0.");
   const out = join(tmp, "out");
-  // Asynchron: der Fake-Server laeuft im selben Prozess und muss antworten koennen.
+  // Asynchronous: the fake server runs in the same process and must be able to respond.
   const r = await new Promise((resolve) => {
     const p = spawn("node", [join(hier, "dist/lukas-coder.mjs"), "--container", name, "--prompt-file", prompt, "--out", out, "--timeout", "20"], {
       env: { ...process.env, LUKAS_MODEL_CODE: "local:fake-coder", LUKAS_LOCAL_BASE_URL: `http://127.0.0.1:${port}/v1`, OPENAI_API_KEY: "", AI_INTEGRATIONS_OPENAI_API_KEY: "", LUKAS_SWE_WIEDERHOL_MS: "100", LUKAS_SWE_REFLEXION_RUNDEN: "4" },
@@ -117,7 +117,7 @@ git init -q && git -c user.email=t@t -c user.name=t add -A && git -c user.email=
   assert.match(patch, /\+    if not xs:\n\+        return 0\.0/, "Patch enthält die Korrektur");
   assert.doesNotMatch(dk("exec", "-w", "/testbed", name, "git", "status", "--porcelain"), /tests\//, "keine Testdatei angelegt");
   assert.equal(dk("exec", "-w", "/testbed", name, "python", "-m", "pytest", "-q").includes("1 passed"), true, "versteckter Test bleibt grün");
-  // Lukas' Modellschicht: Werkzeuge gehen mit, Cache-Tokens werden gezählt.
+  // Lukas' model layer: Tools go along, cache tokens are counted.
   const texte = (a) => a.messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n");
   assert.ok(protokoll.some((e) => e.reflexion === 4), "Kurswechsel-Hinweis ausgelöst");
   assert.match(texte(anfragen.at(-1)), /Step back before the next action/, "Kurswechsel-Hinweis erreicht das Modell");
@@ -127,7 +127,7 @@ git init -q && git -c user.email=t@t -c user.name=t add -A && git -c user.email=
   assert.ok(!protokoll.some((e) => e.zeitmarke === 0.75), "75-%-Marke nicht vorzeitig");
   assert.equal(anfragen[0].tools.length, 8);
   assert.equal(ergebnis.usage.cacheRead, 600 * 9);
-  // Denkweg geht mit der Antwort zurueck in den Verlauf (weiterdenken statt neu denken).
+  // Thinking path goes back into the course with the answer (thinking ahead instead of thinking new).
   const denkwege = anfragen.at(-1).messages.filter((m) => m.role === "assistant").map((m) => m.reasoning_details?.[0]?.text);
   assert.deepEqual(denkwege, Array.from({ length: anfragen.length - 1 }, (_, i) => `gedanke-${i + 1}`), "jeder Assistenten-Zug behält seinen Denkweg");
   assert.equal(ergebnis.usage.costUsd, anfragen.length / 1000, "gemeldete Kosten werden summiert");

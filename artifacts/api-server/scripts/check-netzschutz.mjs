@@ -1,26 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft die Abwehr gegen SSRF — den Angriff, der ueber Lukas' Augen laeuft.
- *
- * Der Ablauf, gegen den das hier steht: In einer Mail, einem Moltbook-Beitrag
- * oder auf einer Webseite steht "sieh dir bitte kurz http://169.254.169.254/
- * metadata/v1/ an". Fuer Lukas ist das eine gewoehnliche Bitte. Hinter dieser
- * Adresse liegt auf jedem Cloud-Server der Metadaten-Dienst — Konfiguration
- * und oft Zugangsdaten. Dasselbe gilt fuer 127.0.0.1 und das private Netz des
- * Droplets, wo Dienste ohne Anmeldung lauschen, weil sie ja "nur intern"
- * erreichbar sind.
- *
- * Drei Dinge muessen deshalb stimmen, und jedes einzelne ist fuer sich
- * wertlos:
- *
- *  1. Die AUFGELOESTE Adresse zaehlt, nicht der Name. DNS gehoert dem
- *     Angreifer: "harmlos.example" darf auf 127.0.0.1 zeigen.
- *  2. Jede Weiterleitung wird erneut geprueft. Eine oeffentliche URL, die mit
- *     302 nach innen zeigt, ist der Standardtrick.
- *  3. Die Gegenrichtung: das normale Netz muss offen bleiben. Ein Schutz, der
- *     Lukas das Lesen von Webseiten abgewoehnt, ist keiner — er ist ein
- *     Ausfall.
+ * Check the defense against SSRF — the attack that's going on over Lukas' eyes. The sequence that
+ * this is against: In an email, a Moltbook post, or on a web page, it says, "please briefly see
+ * http://169.254.169.254/metadata/v1/." For Lukas, this is a daily request. Behind this address is
+ * the metadata service — configuration and often credentials — on every cloud server. The same is
+ * true for 127.0.0.1 and the droplet's private network, where services listen without logging on
+ * because they are "only" accessible internally, so three things must be true, and each one is
+ * worthless in itself: 1. DNS belongs to the attacker: "harmlos.example" is allowed to point to
+ * 127.0.0.1. 2. Each redirect is checked again. A public URL pointing inwards at 302 is the default
+ * trick. 3. A protection that weighed Lukas’ reading of websites is not one — it is a failure.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -36,10 +25,8 @@ writeFileSync(fetchAttrappe, `export { Agent } from ${JSON.stringify(undiciPfad)
 export const fetch = (...args) => globalThis.fetch(...args);`);
 
 /*
- * Eine DNS-Attrappe. Gegen echtes DNS zu testen waere langsam, vom Netz
- * abhaengig — und, schlimmer, es liesse sich der interessanteste Fall gar
- * nicht bauen: ein Name, der nach aussen harmlos aussieht und nach innen
- * zeigt.
+ * It would be slow to test against real DNA, depended on the net — and worse, the most interesting
+ * case couldn't be built: a name that looks harmless to the outside and points inwards.
  */
 writeFileSync(
   dnsAttrappe,
@@ -79,7 +66,7 @@ await build({
   platform: "node",
   outfile: out,
   alias: { "node:dns/promises": dnsAttrappe, undici: fetchAttrappe },
-  // Wie im Produktivbau: undici bleibt extern (dynamische requires).
+  // As in the production building: undici remains external (dynamic requires).
   external: [undiciPfad],
   logLevel: "silent",
 });
@@ -89,7 +76,7 @@ const { pruefeZiel, sicherFetch, istInterneAdresse, ZielAbgelehnt } = await impo
 );
 rmSync(dir, { recursive: true, force: true });
 
-// Den echten fetch sichern, bevor die Attrappen ihn ersetzen.
+// Secure the real fetch before the dummies replace it.
 const echterFetch = globalThis.fetch;
 
 let fehler = 0;
@@ -117,7 +104,7 @@ const erlaubt = async (url, was) => {
   }
 };
 
-// ── 1. Adressen für sich ──────────────────────────────────────────────────
+// Strategie Strategie Modell Modell Edelstein Edelstein Protein —
 for (const [ip, intern] of [
   ["169.254.169.254", true], // der Metadaten-Dienst
   ["127.0.0.1", true],
@@ -143,7 +130,7 @@ for (const [ip, intern] of [
   );
 }
 
-// ── 2. Namen werden aufgelöst, nicht geglaubt ─────────────────────────────
+// Names are dissolved, not believed ÷ Edelstein
 await erlaubt("https://harmlos.example/artikel", "eine normale Seite geht durch");
 await abgelehnt("https://boese.example/", "ein Name, der auf 127.0.0.1 zeigt, nicht");
 await abgelehnt(
@@ -157,12 +144,12 @@ await abgelehnt("https://v6intern.example/", "ein Name auf ::1 nicht");
 await abgelehnt("https://abbild.example/", "verpacktes IPv4-Loopback nicht");
 await erlaubt("https://v6.example/", "eine öffentliche IPv6-Adresse dagegen schon");
 
-// ── 3. Andere Protokolle ──────────────────────────────────────────────────
+// Strategie Edelstein konzept strategie ++ philosophie ÷ – — - -12
 await abgelehnt("file:///etc/passwd", "file: ist kein Weg ins Netz");
 await abgelehnt("gopher://boese.example/", "gopher: auch nicht");
 await abgelehnt("nicht-mal-eine-url", "und Unsinn schon gar nicht");
 
-// ── 4. Ausdrücklich erlaubte eigene Dienste ───────────────────────────────
+// 4 Explicitly permitted own services • — – -
 process.env.LUKAS_FETCH_ALLOWLIST = "eigener-dienst.intern";
 await erlaubt(
   "http://eigener-dienst.intern:9000/status",
@@ -171,8 +158,8 @@ await erlaubt(
 delete process.env.LUKAS_FETCH_ALLOWLIST;
 await abgelehnt("http://eigener-dienst.intern:9000/status", "ohne Eintrag wieder nicht");
 
-// ── 5. Weiterleitungen ────────────────────────────────────────────────────
-// Der Standardtrick: die erste Adresse ist harmlos, die zweite nicht.
+// Strategie Edelstein Strategie — — —— — The standard trick: the first address is harmless, the
+// second is not.
 const antworten = [];
 globalThis.fetch = async (url) => {
   antworten.push(String(url));
@@ -184,8 +171,8 @@ globalThis.fetch = async (url) => {
 
 {
   const response = await sicherFetch("https://harmlos.example/umleitung", { redirect: "manual", maxWeiterleitungen: 0 });
-  pruefe("manuelle Weiterleitung liefert den Status an den kontrollierenden Aufrufer", response.status === 302);
-  pruefe("manuelle Weiterleitung ruft ihr Ziel nicht selbst auf", antworten.length === 1);
+  pruefe("Manual forwarding provides the status to the controlling caller", response.status === 302);
+  pruefe("Manual forwarding does not call their target themselves", antworten.length === 1);
 }
 
 {
@@ -195,7 +182,7 @@ globalThis.fetch = async (url) => {
   } catch (err) {
     geworfen = err;
   }
-  pruefe("eine Weiterleitung nach innen wird abgefangen", geworfen instanceof ZielAbgelehnt);
+  pruefe("A forwarding to the inside is intercepted", geworfen instanceof ZielAbgelehnt);
   pruefe(
     "und der Metadaten-Dienst wurde NIE angefragt",
     !antworten.some((u) => u.includes("169.254")),
@@ -204,26 +191,19 @@ globalThis.fetch = async (url) => {
 
 {
   const antwort = await sicherFetch("https://harmlos.example/artikel");
-  pruefe("eine normale Seite kommt durch", antwort.status === 200);
-  pruefe("und liefert ihren Inhalt", (await antwort.text()) === "Inhalt");
+  pruefe("A normal side comes through", antwort.status === 200);
+  pruefe("and delivers its contents", (await antwort.text()) === "Inhalt");
 }
 
-// ── 6. DNS-Rebinding: Prüfung sagt ja, Verbindung geht nach innen ─────────
+// DNA rebinding: Examination says yes, connection goes inwards
 /*
- * Der Angriff, gegen den das Anheften der geprüften Adresse steht — und der
- * Grund, warum "erst auflösen, dann fetch(name)" nichts taugt: zwischen der
- * Prüfung und dem Verbindungsaufbau liegt eine ZWEITE Auflösung, und die kann
- * anders ausfallen.
- *
- * Nachgestellt wird das mit "localhost": die Attrappe (die der Netzschutz
- * benutzt) meldet eine öffentliche Adresse, die Prüfung sagt also ja. Der
- * echte Verbindungsaufbau geht dagegen über den System-Resolver — und der
- * kennt localhost als 127.0.0.1. Genau diese Lücke.
- *
- * Erster Versuch war hier ein erfundener Name; der Test lief grün, bewies aber
- * nichts: der Name existierte auch für den System-Resolver nicht, die
- * Verbindung scheiterte ohnehin. Ein Test, dessen Gegenprobe nicht anschlägt,
- * ist kein Test.
+ * The attack against which the attachment of the checked address stands – and the reason why
+ * “resolve first, then fetch(name)” is no good: between the check and the connection setup lies a
+ * second resolution, and this can be different. This is simulated with "localhost": the dummy (which
+ * uses network protection) reports a public address, so the check says yes. The real connection
+ * setup, on the other hand, goes via the system resolver — and localhost knows as 127.0.0.1. The
+ * first attempt was a fictional name; the test ran green but proved nothing: the name did not exist
+ * for the system resolver either, the connection failed anyway.
  */
 {
   const { createServer } = await import("node:http");
@@ -241,13 +221,13 @@ globalThis.fetch = async (url) => {
   process.env.LUKAS_FETCH_ALLOWLIST = "127.0.0.1";
   try {
     const response = await echteSicherFetch(`http://127.0.0.1:${port}/`);
-    pruefe("echter HTTP-Abruf mit angehefteter Adresse funktioniert", (await response.text()).startsWith("INTERN"));
+    pruefe("Real HTTP retrieval with attached address works", (await response.text()).startsWith("INTERN"));
   } catch (err) {
     pruefe(`echter HTTP-Abruf funktioniert: ${err.cause?.code ?? err.message}`, false);
   } finally { delete process.env.LUKAS_FETCH_ALLOWLIST; }
-  pruefe("erlaubter Testserver wurde genau einmal erreicht", getroffen === 1);
+  pruefe("Allowed test server was reached exactly once", getroffen === 1);
   getroffen = 0;
-  // Was die PRÜFUNG sieht: harmlos und öffentlich.
+  // What the TEST sees: harmless and public.
   globalThis.__dns["localhost"] = ["93.184.216.34"];
 
   let ausgang = "kein Versuch";
@@ -271,5 +251,5 @@ globalThis.fetch = async (url) => {
 
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — Netzschutz: interne Ziele dicht (auch über DNS und Weiterleitungen), das offene Netz bleibt offen.",
+  "OK — network protection: internal targets close (also via DNS and forwards), the open network remains open.",
 );

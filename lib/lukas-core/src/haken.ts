@@ -1,12 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Anschlusspunkte des Kerns fuer das jeweilige Produkt.
- *
- * Der Kern weiss nicht, ob er im persoenlichen Lukas oder in Enterprise
- * laeuft. Was produktabhaengig ist (dauerhaftes Tagesbudget, eigene
- * Buchhaltung), haengt sich hier ein. Ohne Haken passiert schlicht nichts:
- * ein Produkt ohne Tagesbudget bucht keins.
+ * The core doesn't know whether it's in personal Lukas or Enterprise. What's product-dependent
+ * (permanent daily budget, own accounting) hangs in here. Without a hook, nothing happens: a product
+ * without a daily budget does not book one.
  */
 import type { VerbrauchsQuelle } from "./verbrauch/quelle";
 
@@ -22,7 +19,7 @@ export type TagesBuchung = {
 
 let tagesbudget: ((b: TagesBuchung) => Promise<unknown>) | undefined;
 
-/** Das Produkt meldet hier, wie ein Modellaufruf dauerhaft pro Tag gebucht wird. */
+/** The product reports here how a model call is permanently booked per day. */
 export function setzeTagesbudgetHaken(
   fn: ((b: TagesBuchung) => Promise<unknown>) | undefined,
   missing?: (provider: string) => void,

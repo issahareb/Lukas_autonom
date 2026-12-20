@@ -5,17 +5,12 @@ import { flushSync } from "react-dom";
 import { indexImBereich } from "./navigation";
 
 /*
- * SEITENWECHSEL ALS MORPH.
- *
- * Wouter bekommt hier seinen eigenen Orts-Hook. Jeder Seitenwechsel — Link,
- * navigate(), Zurück-Taste — läuft durch `mitUebergang`, das den DOM-Wechsel
- * in `document.startViewTransition` packt. Der Browser fotografiert den alten
- * Zustand, React rendert synchron den neuen, und alles mit demselben
- * `view-transition-name` (Seitensymbol, Titel, Leuchtpille der Navigation)
- * gleitet von der alten an die neue Stelle. Der Rest blendet über.
- *
- * Ohne Unterstützung (Firefox, ältere Safari, jsdom) oder bei reduzierter
- * Bewegung passiert genau dasselbe ohne Animation.
+ * Wouter gets its own location hook here. Each page change — link, navigate(), back button — goes
+ * through `with transition', which grabs the DOM change to `document.startViewTransition'. The
+ * browser photographs the old state, React synchronously renders the new one, and everything with
+ * the same `view-transition-name' (page icon, title, light pill of navigation) slides from the old
+ * to the new location. Without support (Firefox, older Safari, jsdom) or reduced movement, the exact
+ * same thing happens without animation.
  */
 
 type Richtung = "vor" | "zurueck" | "seitlich-vor" | "seitlich-zurueck";
@@ -42,8 +37,7 @@ const ruhig = () =>
 function richtungFuer(von: string, nach: string, zurueck: boolean): Richtung {
   const a = indexImBereich(von),
     b = indexImBereich(nach);
-  // Innerhalb eines Bereichs (z. B. Freigaben → Meldungen) gleitet der Inhalt
-  // seitlich, wie bei Tabs in einer App. Sonst steigt die neue Seite auf.
+  // Within an area (e.g. Permissions → Messages), the content slides sideways, as in tabs in an app.
   if (a && b && a.bereich === b.bereich) return b.index >= a.index ? "seitlich-vor" : "seitlich-zurueck";
   return zurueck ? "zurueck" : "vor";
 }
@@ -64,11 +58,10 @@ export function mitUebergang(aenderung: () => void, ziel = ort(), zurueck = fals
 }
 
 /*
- * Nachgeladene Seiten. Der Übergang fotografiert die neue Seite in dem
- * Moment, in dem sie steht — ist ihr Code noch unterwegs, stünde dort der
- * leere Platzhalter, und der Morph liefe ins Nichts. Deshalb wartet der
- * Wechsel kurz (höchstens 350 ms) auf das Modul. Ohne View Transitions gibt
- * es nichts zu fotografieren, dann geht es sofort.
+ * The transition photographs the new page the moment it stands — if its code is still on the way,
+ * the empty placeholder would be there, and the morph would go nowhere, so the change is waiting for
+ * the module for a short time (maximum 350 ms). Without View Transitions there is nothing to
+ * photograph, then it goes immediately.
  */
 const vorlader = new Map<string, () => Promise<unknown>>();
 const geladen = new Set<string>();
@@ -101,14 +94,14 @@ export function navigiere(nach: string, opts: { replace?: boolean; state?: unkno
   else wechseln();
 }
 
-/** Orts-Hook für <Router hook={…}>. */
+/** Location hook for <Router hook={...}>. */
 export function useUebergangsOrt(): [string, typeof navigiere] {
   return [useSyncExternalStore(abonnieren, () => stand, () => stand), navigiere];
 }
 
 /**
- * Ein Element vor dem Wechsel benennen, damit es in die neue Seite morpht —
- * z. B. die angeklickte Kachel der Übersicht in den Kopf der Zielseite.
+ * Name an item before switching so that it morphs into the new page — for example, the clicked tile
+ * of the overview in the head of the landing page.
  */
 export function morphQuelle(el: Element | null, name = "seiten-symbol") {
   if (!(el instanceof HTMLElement)) return;
@@ -121,7 +114,7 @@ export function morphQuelle(el: Element | null, name = "seiten-symbol") {
 }
 
 /**
- * Hell/Dunkel umschalten: der neue Look wächst als Kreis aus dem Schalter.
+ * Switching light/dark: the new look grows as a circle from the switch.
  */
 export function wechsleDesign(setzen: () => void, ausloeser?: { clientX: number; clientY: number } | null) {
   const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };

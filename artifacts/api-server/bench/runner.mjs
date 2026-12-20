@@ -2,12 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * LUKAS BENCH v1 — Läufer.
- *
- * Ein Lauf, ein Bericht, eine Zeile in der Historie. Reproduzierbar heisst
- * hier: dieselben Fixtures, derselbe Code, dieselben Zahlen — ohne Netz und
- * ohne Modellaufrufe. Was davon NICHT gemessen wird, steht im Bericht, statt
- * als Luecke unsichtbar zu bleiben.
+ * LUKAS BENCH v1 — Runner. One run, one report, one line in the history. Reproducible here means the
+ * same fixtures, the same code, the same numbers — without network and without model calls. What is
+ * NOT measured is in the report, instead of remaining invisible as a gap.
  */
 import { writeFileSync, appendFileSync, existsSync, readFileSync, mkdirSync } from "node:fs";
 import { execSync } from "node:child_process";
@@ -29,8 +26,8 @@ function commit() {
 }
 
 /*
- * Der Zustand der Technik ist selbst eine Messgroesse: eine gruene CI mit
- * bekannten Luecken in den Abhaengigkeiten ist nicht gruen.
+ * The state of the art is itself a measurement size: a green CI with known gaps in the dependencies
+ * is not green.
  */
 function technik() {
   const faelle = [];
@@ -77,7 +74,7 @@ async function main() {
   }
   kategorien["Technik / CI"] = technik();
 
-  // Nicht gemessen — ausdruecklich, nicht stillschweigend.
+  // Not measured — expressive, not tacit.
   for (const [name, grund] of [
     ["Aufgaben-Erfüllung", "braucht echte Modellläufe (Live-Modus)"],
     ["Werkzeug-Effizienz", "braucht echte Modellläufe (Live-Modus)"],

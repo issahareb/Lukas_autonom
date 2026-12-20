@@ -120,7 +120,7 @@ export function telnyxXml(nummer: string, richtung: TelefonKontext["richtung"], 
     streamUrl.searchParams.set("ticket", mithoerTicket(id!));
     stream = `<Start><Stream url="${xml(streamUrl.href)}" track="both_tracks" codec="PCMU" enableReconnect="true" /></Start>`;
   }
-  // TLS schützt die SIP-Signalisierung; GPT Live verlangt zusätzlich SRTP für Audio.
+  // TLS protects SIP signaling; GPT Live requires additional SRTP for audio.
   const target = `sip:${projekt}@${host};transport=tls;secure=srtp?X-Lukas-Context=${encodeURIComponent(token)}`;
   // Outbound TeXML runs after the person answers. Silence replaces Telnyx's
   // default ringback while the SIP leg connects; answerOnBridge cannot do that

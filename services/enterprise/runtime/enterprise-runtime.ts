@@ -14,12 +14,12 @@ import { CACHE_TRENNER } from "@workspace/lukas-core/modell/cache-marke";
 import { urheberHinweis } from "@workspace/lukas-core/urheber";
 import { mitVerbrauchsAuftrag, markiereAuftrag } from "@workspace/lukas-core/verbrauch/auftrag";
 import type OpenAI from "openai";
-// Schreibaktionen laufen ueber dasselbe Aktionsbuch wie bei Lukas.
+// Writing actions run through the same action book as with Lukas.
 export { mitAktionsbuch, aktionsFingerabdruck } from "@workspace/lukas-core/agent/aktionsbuch";
 
 /**
- * Ein Vorschlagswerkzeug fuehrt nichts aus: es legt eine Aktion zur Freigabe
- * an. Ausgefuehrt wird erst, wenn ein Mensch sie freigibt (server.mjs).
+ * A suggestion tool does not perform anything: it creates an action for approval, and it is only
+ * executed when a human releases it (server.mjs).
  */
 export type Vorschlag = {
   name: string;
@@ -204,7 +204,7 @@ export async function enterpriseTurn(input: {
       for (const [index, t] of result.toolCalls.entries()) {
         let content = "Zugriff verweigert oder Werkzeugbudget erreicht.";
         if (input.propose && t.name === input.propose.name) {
-          // Hoechstens ein Vorschlag pro Auftrag; er wird nie hier ausgefuehrt.
+          // One proposal per order at most; it is never carried out here.
           const p = toolArguments(t.arguments);
           if (proposals >= 1) content = "Nur ein Vorschlag pro Auftrag. Nichts angelegt.";
           else if (!p) content = "Ungültige Argumente. Nichts angelegt.";

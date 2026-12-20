@@ -7,18 +7,13 @@ import { z } from "zod";
 import { conversations } from "./conversations";
 
 /*
- * Datei-Anhaenge fuer den privaten Chat (Bilder, PDFs, Textdateien, Video).
- *
- * Die Datei liegt als Base64 direkt in Postgres statt in S3/auf der Platte:
- * Railway-Container haben kein persistentes Dateisystem (nach jedem Redeploy
- * waere alles weg) und ein Bucket haette zusaetzliche Zugangsdaten und
- * Einrichtung von Betreiber verlangt. Bei den hier geltenden Groessenlimits
- * (siehe MAX_UPLOAD_BYTES in routes/attachments.ts) ist das voellig
- * unproblematisch und kommt ohne neue Infrastruktur aus.
- *
- * messageId ist bewusst nullable: der Upload passiert, BEVOR die Nachricht
- * existiert (Betreiber waehlt Dateien aus und tippt dann). Beim Absenden werden die
- * Anhaenge der frisch angelegten Nachricht zugeordnet.
+ * File attachments for private chat (images, PDFs, text files, video). The file is located as Base64
+ * directly in Postgres instead of in S3/on the disk: Railway containers do not have a persistent
+ * file system (after each Redeploy everything would be gone) and a bucket would have required
+ * additional access data and setup of operator. With the applicable limits (see MAX_UPLOAD_BYTES in
+ * routes/attachments.ts) this is completely unproblematic and does not require new infrastructure.
+ * messageId is deliberately nullable: the upload happens BEFORE the message exists (operator selects
+ * files and then type). When sending, the attachments are assigned to the freshly created message.
  */
 export const attachments = pgTable("lukas_attachments", {
   id: serial("id").primaryKey(),

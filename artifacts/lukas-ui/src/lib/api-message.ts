@@ -79,7 +79,7 @@ export const apiErrorKeys = new Map<string, string>([
 ]);
 
 export function apiMessage(raw: string, t: (key: string) => string): string {
-  if (typeof raw !== "string") return t("Fehler");
+  if (typeof raw !== "string") return t("Error");
   const match = /^(HTTP \d{3} [^:\r\n]*: )([^\r\n]+)$/.exec(raw);
   const message = match?.[2] ?? raw;
   return (match?.[1] ?? "") + t(apiErrorKeys.get(message) ?? message);

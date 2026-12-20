@@ -7,14 +7,14 @@ import { startsperreGrund } from "../lib/notstopp-zustand";
 import { listeAktionen, klaereAktion } from "../lib/aktionsbuch";
 import { logger } from "../lib/logger";
 
-// Hinter lukasAuth gemountet. Nur Betreiber setzt oder hebt den Not-Stopp auf.
+// Only operator sets or lifts the emergency stop.
 const router = Router();
 
 router.get("/lukas/notstopp", async (_req, res) => {
   try {
     res.json({ ...(await ladeNotstopp()), startsperre: startsperreGrund() });
   } catch (err) {
-    logger.warn({ err }, "Not-Stopp nicht lesbar");
+    logger.warn({ err }, "Not readable emergency stop");
     res.status(503).json({ error: "Not-Stopp-Status nicht lesbar." });
   }
 });
@@ -25,7 +25,7 @@ router.post("/lukas/notstopp", async (req, res) => {
   try {
     res.json({ ...(await setzeNotstopp(body.data.aktiv, body.data.grund ?? "")), startsperre: startsperreGrund() });
   } catch (err) {
-    logger.error({ err }, "Not-Stopp konnte nicht gespeichert werden");
+    logger.error({ err }, "Not able to save emergency stop");
     res.status(503).json({ error: "Not-Stopp konnte nicht gespeichert werden." });
   }
 });

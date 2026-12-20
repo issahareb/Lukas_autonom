@@ -4,8 +4,8 @@ import type { LukasModelResult } from "../modell/model-client";
 import { mitFortsetzung } from "../modell/fortsetzung";
 import type { Arbeitsschleife } from "./arbeitsschleife";
 
-// Das Produkt liefert die Modellroute und führt nur seine eigenen freigegebenen
-// Werkzeuge aus. Zwischen zwei Runden bleibt der Generator angehalten.
+// The product provides the model route and only runs its own released tools, and between two rounds
+// the generator remains stopped.
 export async function* agentenRunden(
   schleife: Arbeitsschleife,
   aufruf: (runde: number) => Promise<LukasModelResult>,

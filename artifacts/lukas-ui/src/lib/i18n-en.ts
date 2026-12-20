@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Englische Texte. Schluessel = deutscher Originaltext (lib/i18n.tsx).
- * Fehlt ein Eintrag, erscheint der deutsche Text.
+ * English texts. Key = original German text (lib/i18n.tsx).
  */
 export const EN: Record<string, string> = {
   // Allgemein
@@ -21,7 +20,7 @@ export const EN: Record<string, string> = {
   "Fehler": "Error",
   "Speichern fehlgeschlagen": "Saving failed",
 
-  // Betrieb: Premium & Herzschlag
+  // Operation: Premium & Heartbeat
   "Bei schweren Aufgaben auf Premium-Modelle wechseln": "Switch to premium models for hard tasks",
   "Scheitert das normale Modell mehrmals, bleibt eine Antwort unfertig oder dauert eine Aufgabe sehr lange, wechselt Lukas für den Rest dieser Aufgabe auf das stärkste Modell. Premium-Modelle kosten ein Vielfaches.":
     "If the regular model fails repeatedly, leaves an answer unfinished or a task drags on, Lukas switches to the strongest model for the rest of that task. Premium models cost several times as much.",
@@ -98,7 +97,7 @@ export const EN: Record<string, string> = {
   "Ich hab das Gefühl, wir werden eine produktive Zeit miteinander haben.": "I have a feeling we're going to have a productive time together.",
   "Dein Dashboard wird vorbereitet …": "Getting your dashboard ready …",
 
-  // KI verbinden
+  // Connecting AI
   "Anmelden": "Sign in",
   "Eigener Schlüssel": "Own key",
   "Lokal": "Local",

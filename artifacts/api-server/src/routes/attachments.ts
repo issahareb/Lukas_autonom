@@ -10,9 +10,8 @@ import { recordDebugEvent } from "../lib/debug-log";
 
 const router = Router();
 
-// 20 MB pro Datei. Bewusst konservativ: die Datei landet Base64-kodiert in
-// Postgres (~33% Aufschlag) und Bilder gehen zusaetzlich als Data-URL in den
-// OpenAI-Request — groessere Uploads wuerden dort teuer bis abgelehnt.
+// Consciously conservative: the file lands base64-encoded in Postgres (~33% markup) and images go as
+// a data URL into the OpenAI request — larger uploads were expensive to rejected there.
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
 const upload = multer({
@@ -20,10 +19,10 @@ const upload = multer({
   limits: { fileSize: MAX_UPLOAD_BYTES, files: 5 },
 });
 
-// Endungs-Fallback: der MIME-Typ kommt vom Client und ist nicht verlaesslich —
-// je nach Betriebssystem/Browser landen auch klare Faelle als
-// "application/octet-stream" hier (im Test genau so bei einer .mp4 passiert).
-// Ohne diesen Fallback wuerde ein Video als "unbekanntes Format" behandelt.
+// Ending fallback: the MIME type comes from the client and is not reliable — depending on the
+// operating system/browser, clear cases end up as "application/octet-stream" here (in the test
+// exactly the same happens with a .mp4). Without this fallback, a video would be treated as an
+// "unknown format".
 const EXT_KIND: Record<string, "image" | "pdf" | "text" | "video"> = {
   png: "image", jpg: "image", jpeg: "image", gif: "image", webp: "image",
   heic: "image", heif: "image", avif: "image", bmp: "image", svg: "image",
@@ -32,7 +31,7 @@ const EXT_KIND: Record<string, "image" | "pdf" | "text" | "video"> = {
   mp4: "video", mov: "video", webm: "video", avi: "video", mkv: "video", m4v: "video",
 };
 
-/** Bilder kann das Modell wirklich sehen, PDFs lesen, Text sowieso. */
+/** Images can really see the model, read PDFs, text anyway. */
 export function attachmentKind(
   mimeType: string,
   filename?: string,
@@ -47,9 +46,7 @@ export function attachmentKind(
   return "other";
 }
 
-// ── UPLOAD ─────────────────────────────────────────────────────────────────
-// Laeuft VOR dem Absenden der Nachricht: Betreiber waehlt Dateien, sie werden
-// hochgeladen und bleiben ohne messageId liegen, bis die Nachricht existiert.
+// UPLOAD Strategie Strategie Edelstein Edelstein Strategie Strategie – – .
 router.post(
   "/attachments/:conversationId",
   upload.array("files", 5),
@@ -101,7 +98,7 @@ router.post(
   },
 );
 
-// ── DATEI AUSLIEFERN ───────────────────────────────────────────────────────
+// SOLVENCY FACTS Strategie Edelstein ++ ÷ — –
 router.get("/attachments/file/:id", async (req, res) => {
   try {
     const id = parseInt(req.params.id);
@@ -121,7 +118,7 @@ router.get("/attachments/file/:id", async (req, res) => {
   }
 });
 
-// ── ANHAENGE EINER KONVERSATION ────────────────────────────────────────────
+// APPROPRIATION OF A CONVERSATION Edelstein • • Edelstein Strategie Strategie Modell Modell ++
 router.get("/attachments/:conversationId", async (req, res) => {
   try {
     const conversationId = parseInt(String(req.params.conversationId));
@@ -147,12 +144,12 @@ router.get("/attachments/:conversationId", async (req, res) => {
   }
 });
 
-// ── LOESCHEN (vor dem Absenden wieder abwaehlen) ───────────────────────────
+// LOESCHEN (re-select before sending) Strategie Edelstein Strategie
 router.delete("/attachments/file/:id", async (req, res) => {
   try {
     const id = parseInt(req.params.id);
-    // Nur noch nicht abgeschickte Anhaenge duerfen weg — sonst wuerde eine
-    // bereits gesendete Nachricht nachtraeglich ihren Kontext verlieren.
+    // Only not yet sent attachments are allowed to go – otherwise an already sent message would lose
+    // its context afterwards.
     const deleted = await db
       .delete(attachments)
       .where(and(eq(attachments.id, id), isNull(attachments.messageId)))

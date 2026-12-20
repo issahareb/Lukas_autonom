@@ -1,16 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Gemeinsamer L.U.K.A.S.-Kern (lib/lukas-core): Grenzen und Enterprise-Pfade.
- *
- * 1. Der Kern kennt kein Produkt: kein Import aus artifacts/ oder services/,
- *    keine Produktmodule ueber relative Pfade nach draussen.
- * 2. Eigener Kundenschluessel (providerKey): genau dieser Anbieter, kein
- *    Ausweichen auf einen anderen, keine Weiterleitungen, der Schluessel
- *    landet nicht in der Messung.
- * 3. Verbrauch pro Aufruf ist als gemessen markiert, ein fehlender Beleg
- *    als nicht gemessen (nie eine gemessene Null).
- * 4. Das Tagesbudget haengt am Haken des Produkts, nicht im Kern.
+ * Common L.U.K.A.S. core (lib/lukas-core): boundaries and enterprise paths. 1. The core knows no
+ * product: no import from artifacts/ or services/, no product modules via relative paths outside. 2.
+ * Own customer lock (providerKey): exactly this provider, no evasion to another, no forwarding, the
+ * key does not land in the measurement. Consumption per call is marked as measured, a missing
+ * receipt as not measured (never a measured zero).
  */
 import { build } from "esbuild";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -22,7 +17,7 @@ const kern = resolve("../../lib/lukas-core/src");
 let pruefungen = 0;
 const ok = (was, bedingung) => { assert.ok(bedingung, was); pruefungen++; };
 
-// ── 1. Grenzen ────────────────────────────────────────────────────────────
+// Strategie Modell Edelstein Fähigkeiten strategie konzept ++ philosophie ÷ – — • Protein -
 const dateien = [];
 const sammle = (d) => { for (const n of readdirSync(d)) { const p = join(d, n); statSync(p).isDirectory() ? sammle(p) : /\.ts$/.test(n) && dateien.push(p); } };
 sammle(kern);
@@ -35,7 +30,7 @@ for (const datei of dateien) {
   }
 }
 
-// ── 2.–4. Modellclient mit Kundenschluessel ───────────────────────────────
+// 2.–4. Customer-facing model client — — – -
 const dir = mkdtempSync(join(tmpdir(), "kern-check-"));
 const out = join(dir, "kern.mjs");
 try {
@@ -63,20 +58,20 @@ try {
   for await (const runde of m.agentenRunden(budget, fakeRound, undefined, 2)) {
     calls.push(runde.assistant.tool_calls[0].id);
   }
-  ok("Produktgrenze und Verbrauch", calls.join() === "0,1" && budget.verbrauchteTokens === 6);
+  ok("Product limit and consumption", calls.join() === "0,1" && budget.verbrauchteTokens === 6);
   const cancel = new AbortController();
   const loop = m.agentenRunden(new m.Arbeitsschleife(), async i => {
     cancel.abort();
     return fakeRound(i);
   }, cancel.signal);
   await assert.rejects(loop.next(), { name: "AbortError" });
-  ok("kein Werkzeug nach Abbruch", (await loop.next()).done);
+  ok("No tool after termination", (await loop.next()).done);
   const allowed = await m.sucheFreigegeben(async () => ["Bäume", "Quartalsziele", "Budget"],
     text => m.lexicalRelevance("Quartalsziel", text), 5);
-  ok("Wissenssuche verwendet nur freigegebene Kandidaten", allowed.join() === "Quartalsziele");
+  ok("Knowledge search only uses released candidates", allowed.join() === "Quartalsziele");
   await assert.rejects(m.sucheFreigegeben(async () => { throw Error("denied"); }, () => 1, 1), /denied/);
 
-  // Kontrollkorpus mit genau einem Solltreffer pro Anfrage.
+  // Control body with exactly one target hit per request.
   const corpus = ["München", "Köln", "Zürich", "Düsseldorf", "Wien", "Berlin"];
   let top1 = 0;
   for (const target of corpus) {
@@ -85,8 +80,8 @@ try {
     if (hits[0] === target) top1++;
   }
   console.log("Memory NFC/NFD Top-1:", top1, "/", corpus.length);
-  ok("Unicode-Varianten finden denselben Ort", top1 === corpus.length);
-  ok("keine generische Preisübereinstimmung", m.lexicalRelevance("Was kostet Tokio?", "Berlin kostet mehr") === 0);
+  ok("Unicode variants find the same place", top1 === corpus.length);
+  ok("No generic price match", m.lexicalRelevance("Was kostet Tokio?", "Berlin kostet mehr") === 0);
   const anfragen = [];
   let antwort = () => new Response(JSON.stringify({ id: "msg_1", model: "claude-x", content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 12, output_tokens: 3 } }), { status: 200 });
   globalThis.fetch = async (url, init) => { anfragen.push({ url: String(url), init }); return antwort(); };
@@ -98,21 +93,21 @@ try {
 
   const route = { provider: "anthropic", model: "claude-x", profile: "general", reason: "test" };
   const r = await m.callLukasModel({ route, messages: [{ role: "user", content: "Hallo" }], providerKey: "kunden-schluessel" });
-  ok("Kundenschluessel geht an den Anbieter", anfragen[0].init.headers["x-api-key"] === "kunden-schluessel");
-  ok("keine Weiterleitungen (redirect: error)", anfragen[0].init.redirect === "error");
-  ok("Verbrauch pro Aufruf gemessen", r.usage?.measured === true && r.usage.rein === 12 && r.usage.raus === 3);
+  ok("Customer locks go to the provider", anfragen[0].init.headers["x-api-key"] === "kunden-schluessel");
+  ok("No redirects (redirect: error)", anfragen[0].init.redirect === "error");
+  ok("Consumption measured per call", r.usage?.measured === true && r.usage.rein === 12 && r.usage.raus === 3);
   await new Promise((s) => setTimeout(s, 0));
-  ok("Tagesbudget ueber den Haken des Produkts gebucht", gebucht.length === 1 && gebucht[0].rein === 12);
+  ok("Daily budget booked via the product’s hook", gebucht.length === 1 && gebucht[0].rein === 12);
 
   anfragen.length = 0;
   antwort = () => new Response("overloaded", { status: 529 });
   await assert.rejects(m.callLukasModel({ route, messages: [{ role: "user", content: "Hallo" }], providerKey: "kunden-schluessel" }));
-  ok("mit Kundenschluessel kein Ausweichen auf einen anderen Anbieter", anfragen.length === 1);
+  ok("with customer locket no evasion of another provider", anfragen.length === 1);
 
   anfragen.length = 0;
   antwort = () => new Response(JSON.stringify({ id: "msg_2", model: "claude-x", content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" }), { status: 200 });
   const ohne = await m.callLukasModel({ route, messages: [{ role: "user", content: "Hallo" }], providerKey: "kunden-schluessel" });
-  ok("fehlender Beleg ist nicht gemessen (keine gemessene Null)", ohne.usage?.measured === false);
+  ok("Missing document is not measured (no measured zero)", ohne.usage?.measured === false);
 
   assert.deepEqual(gaps, ["anthropic"]);
   assert.equal(gebucht.length, 1, "an unmeasured completion must not create a zero booking");
@@ -129,21 +124,21 @@ try {
   gebucht.length = 0;
   antwort = () => new Response(JSON.stringify({ id: "msg_3", model: "claude-x", content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 5, output_tokens: 1 } }), { status: 200 });
   await m.callLukasModel({ route, messages: [{ role: "user", content: "Hallo" }] });
-  ok("ohne Haken bucht der Kern kein Tagesbudget", gebucht.length === 0);
-  ok("ohne Kundenschluessel der Plattformschluessel", anfragen.at(-1).init.headers["x-api-key"] === "plattform-schluessel");
+  ok("without hooks, the core does not book a daily budget", gebucht.length === 0);
+  ok("without customer lock of the platform lock", anfragen.at(-1).init.headers["x-api-key"] === "plattform-schluessel");
 
-  // Nur der Transport zum selben Modell darf die Anbieterblöcke sehen.
+  // Only the transport to the same model may see the provider blocks.
   const local = { ...route, provider: "local", model: "test/a" };
   const details = [{ type: "reasoning.encrypted", data: "test-block" }];
   process.env.LUKAS_LOCAL_BASE_URL = "https://openrouter.ai/api/v1";
   antwort = () => Response.json({ choices: [{ message: { content: "", reasoning_details: details } }] });
   const start = await m.callLukasModel({ route: local, messages: [{ role: "user", content: "Test" }], allowFallback: false });
   const sent = () => JSON.parse(anfragen.at(-1).init.body);
-  ok("ohne Vorgabe keine Denktiefe", !sent().reasoning);
+  ok("No depth of thought without specifications", !sent().reasoning);
   const assistant = m.mitFortsetzung({ role: "assistant", content: "Antwort" }, start);
   const messages = [{ role: "user", content: "Test" }, assistant, { role: "user", content: "Weiter" }];
   const weiter = (ziel) => m.callLukasModel({ route: ziel, messages, effort: "high", allowFallback: false });
-  ok("keine Speicherung der Bloecke im Verlauf oder Ergebnis", !JSON.stringify([messages, start]).includes("test-block"));
+  ok("no storage of the blocks in the course or result", !JSON.stringify([messages, start]).includes("test-block"));
   m.setzePromptFilter(text => text.replaceAll("{{BETREIBER}}","Alex"));
   const blank = [{role:"assistant",content:null}, {role:"user",content:[{type:"text",text:"{{unknown}}"}]}];
   const noChange = m.filtereAufruf(blank);
@@ -159,12 +154,12 @@ try {
   ok("No private continuation after a content substitution", sent().messages[1].content === "Hallo Alex" &&
     !anfragen.at(-1).init.body.includes("test-block") && !JSON.stringify(changed).includes("test-block"));
   await weiter(local);
-  ok("Fortsetzung unveraendert", JSON.stringify(sent().messages[1].reasoning_details) === JSON.stringify(details));
-  ok("Denktiefe fuer OpenRouter", sent().reasoning?.effort === "high");
+  ok("Continuation unchanged", JSON.stringify(sent().messages[1].reasoning_details) === JSON.stringify(details));
+  ok("Thinking depth for OpenRouter", sent().reasoning?.effort === "high");
   await m.callLukasModel({ route: local, messages, effort: "xhigh", allowFallback: false });
-  ok("xhigh geht unveraendert an OpenRouter (Protokoll der Rangliste)", sent().reasoning?.effort === "xhigh");
+  ok("xhigh goes unchanged to OpenRouter (protocol of the ranking)", sent().reasoning?.effort === "xhigh");
 
-  // Dynamisches Kontextfenster: Stufe 0 schneidet und meldet es, Stufe 2 nicht.
+  // Dynamic context window: Level 0 cuts and reports it, Level 2 does not.
   {
     const vorher = process.env.LUKAS_CONTEXT_MAX_CHARS;
     process.env.LUKAS_CONTEXT_MAX_CHARS = "20000";
@@ -174,16 +169,16 @@ try {
     lang.push({ role: "user", content: "Letzte Frage" });
     const klein = await m.callLukasModel({ route: local, messages: lang, allowFallback: false });
     const n0 = sent().messages.length;
-    ok("Stufe 0: volles Fenster wird gemeldet (kontextVoll)", klein.kontextVoll === true);
+    ok("Level 0: full window is reported (contextful)", klein.kontextVoll === true);
     const gross = await m.callLukasModel({ route: local, messages: lang, allowFallback: false, kontext: { faktor: 4, geschont: 12, abZeichen: 32000 } });
-    ok("Stufe 2: viermal so viel Platz, nichts weggelassen", gross.kontextVoll !== true && sent().messages.length > n0);
+    ok("Level 2: Four times as much space, nothing left out", gross.kontextVoll !== true && sent().messages.length > n0);
     if (vorher === undefined) delete process.env.LUKAS_CONTEXT_MAX_CHARS; else process.env.LUKAS_CONTEXT_MAX_CHARS = vorher;
   }
   await weiter({ ...local, model: "test/b" });
-  ok("Modellwechsel ohne Bloecke", !anfragen.at(-1).init.body.includes("test-block"));
+  ok("Change of model without bloc", !anfragen.at(-1).init.body.includes("test-block"));
   process.env.LUKAS_LOCAL_BASE_URL = "https://openrouter.ai.example.org/v1";
   await weiter(local);
-  ok("anderer Endpunkt ohne Bloecke und Sonderfelder", !anfragen.at(-1).init.body.includes("test-block") && !sent().reasoning);
+  ok("Other endpoints without blocks and special fields", !anfragen.at(-1).init.body.includes("test-block") && !sent().reasoning);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

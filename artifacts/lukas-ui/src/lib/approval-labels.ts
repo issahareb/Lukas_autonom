@@ -8,20 +8,20 @@ type Translate = ReturnType<typeof useT>;
 export function riskLabel(tier: string, t: Translate): string {
   switch (tier) {
     case "R0":
-    case "R1": return t("harmlos");
-    case "R2": return t("heikel");
-    case "R3": return t("riskant");
+    case "R1": return t("low risk");
+    case "R2": return t("sensitive");
+    case "R3": return t("high risk");
     default: return tier;
   }
 }
 
 export function approvalLabel(status: string, t: Translate): string {
   switch (status) {
-    case "pending": return t("offen");
-    case "allowed": return t("erlaubt");
-    case "denied": return t("abgelehnt");
-    case "expired": return t("abgelaufen");
-    case "used": return t("benutzt");
+    case "pending": return t("pending");
+    case "allowed": return t("allowed");
+    case "denied": return t("denied");
+    case "expired": return t("expired");
+    case "used": return t("used");
     default: return status;
   }
 }
@@ -35,5 +35,5 @@ export function offersTaskApproval(item: { tool: string; riskTier: string; conve
 }
 
 export function approvalScope(t: Translate): string {
-  return t("Für dieses Werkzeug in derselben Unterhaltung, auch bei anderen Argumenten. Standardmäßig bis zu 30 Minuten und 25 Aufrufe.");
+  return t("For this tool in the same conversation, even with different arguments. Defaults are up to 30 minutes and 25 calls.");
 }

@@ -1,32 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Was heute schon verbraucht wurde — und ab wann Schluss ist.
- *
- * WARUM DAS FEHLTE. Es gibt ein Budget pro ZUG (arbeitsschleife.ts): Tokens
- * und Minuten, danach soll er zusammenfassen. Was es nicht gab, ist eine
- * Grenze pro TAG. Ein Zug kann diszipliniert sein und trotzdem achtundvierzig
- * Mal am Tag laufen; die Rechnung entsteht aus der Summe, nicht aus dem
- * einzelnen Lauf. Bemerkt haette man das erst auf der Abrechnung.
- *
- * WARUM TOKENS UND NICHT EURO. Preise pro Modell aendern sich, und sie hier
- * fest einzutragen hiesse, eine Zahl zu behaupten, die morgen falsch ist.
- * Tokens sind das, was tatsaechlich gemessen wird. Wer Euro sehen will,
- * braucht die jeweils gueltigen Providerpreise. Dieses Modul misst Tokens,
- * keine Eurobetraege.
- *
- * ZWEI SCHWELLEN, und die zweite ist absichtlich aus.
- *
- *   WARNUNG (Standard 2 Mio. Tokens): ab hier steht ein Hinweis im Protokoll
- *   und Lukas bekommt ihn im naechsten Zug zu lesen. Er arbeitet weiter.
- *
- *   STOPP (Standard: keiner): erst wenn Betreiber eine Zahl setzt. Ein Agent, der
- *   mittags aufhoert zu arbeiten, weil eine Voreinstellung griff, die niemand
- *   gewaehlt hat, waere schlimmer als eine hohe Rechnung — er wuerde
- *   stillschweigend nichts mehr tun.
- *
- * A local proxy may still call a paid service. LUKAS_LOCAL_BILLABLE=true
- * includes the local route in this product's UTC daily count.
+ * What was used today — and when it ended. WHY THAT MISSED. There's a budget per TRAIN (work
+ * loop.ts): tokens and minutes, then it's supposed to sum up. What didn't exist is a limit per DAY.
+ * A train can be disciplined and still run forty-eight times a day; the bill comes from the sum, not
+ * the single run. Prices per model change, and to put them firmly here would be to claim a number
+ * that is wrong tomorrow. Tokens are what is actually measured. If you want to see euros, you need
+ * the guild provider prices. This module measures tokens, not euro amounts. TWO THIRD BANDS, and the
+ * second one is intentionally off. WARNING (standard 2 million tokens): from here is a note in the
+ * protocol and Lukas gets to read it on the next turn. He continues working. STOP (no default): only
+ * when operator sets a number. An agent who stops working at noon because of a default that no one
+ * chose would be worse than a high bill — he would silently do nothing more.
+ * LUKAS_LOCAL_BILLABLE=true includes the local route in this product's UTC daily count.
  */
 import { db } from "@workspace/db";
 import { tageskostenTable } from "@workspace/db";
@@ -44,7 +29,7 @@ const STOPP = () => Number(process.env.LUKAS_TAGESBUDGET_STOPP ?? 0);
 // The independent provider budget remains necessary across process restarts.
 let lastMissingWrite = "";
 
-/** Der Tag in UTC — dieselbe Grenze wie in den Protokollen. */
+/** The tag in UTC — same limit as in the protocols. */
 export function heute(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -99,7 +84,7 @@ export async function verbucheTag(input: {
   } catch (err) {
     // Do not fail an already-completed action or retry a possibly committed write.
     if (tag > lastMissingWrite) lastMissingWrite = tag;
-    logger.warn({ err }, "Tagesverbrauch nicht gebucht");
+    logger.warn({ err }, "Daily consumption not booked");
   }
 }
 
@@ -134,7 +119,7 @@ export async function tagesstand(): Promise<Tagesstand> {
       .where(eq(tageskostenTable.tag, tag));
   } catch (err) {
     problem = "read";
-    logger.debug({ err }, "Tagesstand nicht lesbar");
+    logger.debug({ err }, "Day not readable");
   }
 
   const summe = (z: typeof zeilen[number]) => z.rein + z.raus + (z.ausCache ?? 0) + (z.inCache ?? 0);
@@ -171,12 +156,10 @@ export async function tagesstand(): Promise<Tagesstand> {
 }
 
 /**
- * Darf jetzt noch ein kostenpflichtiger Modellaufruf passieren?
- *
- * `istBetreiber` ist die Ausnahme, die es braucht: wenn Betreiber im Chat sitzt und
- * etwas fragt, ist ein "heute nicht mehr" die falsche Antwort — er entscheidet
- * dann selbst, ob es ihm das wert ist. Gebremst werden autonome Laeufe, also
- * genau das, was ohne Aufsicht Geld ausgibt.
+ * Can a paid model call happen now? `istOperator` is the exception that needs to be made: if
+ * operator sits in the chat and asks something, a "no longer today" is the wrong answer - he decides
+ * for himself whether it is worth it. Autonomous runs are braked, i.e. exactly what spends money
+ * without supervision.
  */
 export async function budgetTor(opts: { istBetreiber?: boolean } = {}): Promise<{ weiter: boolean; grund?: string; stand: Tagesstand }> {
   const stand = await tagesstand();
@@ -184,7 +167,7 @@ export async function budgetTor(opts: { istBetreiber?: boolean } = {}): Promise<
     const grund = stand.problem === "invalid-limit"
       ? "Die Tagesgrenze ist ungültig. Autonome Läufe pausieren, bis eine gültige Grenze festgelegt ist."
       : "Der heutige Tokenverbrauch ist unvollständig. Autonome Läufe pausieren, solange die Tagesgrenze nicht verlässlich geprüft werden kann.";
-    logger.warn({ problem: stand.problem }, "Tagesbudget nicht überprüfbar");
+    logger.warn({ problem: stand.problem }, "Daily budget not verifiable");
     return { weiter: false, grund, stand };
   }
   if (stand.ueberStopp && !opts.istBetreiber) {
@@ -192,13 +175,13 @@ export async function budgetTor(opts: { istBetreiber?: boolean } = {}): Promise<
       `Tagesbudget aufgebraucht: ${stand.tokens.toLocaleString("de-DE")} von ` +
       `${stand.stopp.toLocaleString("de-DE")} Tokens. Autonome Läufe pausieren bis morgen; ` +
       `{{BETREIBERS}} eigene Anfragen laufen weiter.`;
-    logger.warn({ tokens: stand.tokens, stopp: stand.stopp }, "Tagesbudget erreicht — autonome Läufe pausieren");
+    logger.warn({ tokens: stand.tokens, stopp: stand.stopp }, "Daily budget reached — pause autonomous runs");
     return { weiter: false, grund, stand };
   }
   return { weiter: true, stand };
 }
 
-/** Der Satz fuer den System-Prompt, wenn es eng wird. Sonst leer. */
+/** The set for the system prompt when it gets tight. */
 export async function budgetHinweis(): Promise<string> {
   const stand = await tagesstand();
   if (stand.problem) return "Der Tagesverbrauch oder die Tagesgrenze lässt sich gerade nicht zuverlässig prüfen. Keine Aussagen über verbleibendes Guthaben ableiten.";

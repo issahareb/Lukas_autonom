@@ -65,12 +65,12 @@ export default function Approvals() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const daten = await res.json();
       // A proxy can return an error object with status 200.
-      if (!Array.isArray(daten)) throw new Error(t("unerwartete Antwort vom Server"));
+      if (!Array.isArray(daten)) throw new Error(t("Unexpected response from the server"));
       if (request !== latest.current) return;
       setRows(daten);
       setError(null);
     } catch (err) {
-      if (request === latest.current) setError(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
+      if (request === latest.current) setError(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
     } finally {
       if (request === latest.current) setLoading(false);
     }
@@ -78,7 +78,7 @@ export default function Approvals() {
 
   useEffect(() => {
     load();
-    // Offene Freigaben sollen zeitnah auftauchen, während Lukas wartet.
+    // Open permits are expected to show up in a timely manner while Lukas waits.
     const timer = setInterval(load, 5000);
     return () => clearInterval(timer);
   }, [load]);
@@ -90,13 +90,13 @@ export default function Approvals() {
     try {
       const res = await fetch(`${BASE}/api/lukas/approvals/${id}/${action}`, { method: "POST", headers: authHeaders() });
       if (!res.ok) {
-        setDecisionError(t("Entscheidung nicht gespeichert (HTTP {status}). Bitte erneut prüfen.", { status: res.status }));
+        setDecisionError(t("Decision was not saved (HTTP {status}). Check the current status.", { status: res.status }));
         return;
       }
       await load();
       void aktualisiereWartet();
     } catch {
-      setDecisionError(t("Entscheidung nicht bestätigt. Bitte vor einem neuen Versuch den Stand prüfen."));
+      setDecisionError(t("Decision unconfirmed. Check the current status before trying again."));
     } finally {
       setBusy(null);
     }
@@ -113,36 +113,36 @@ export default function Approvals() {
     <Seite
       breit
       icon={ShieldCheck}
-      titel={t("Freigaben")}
-      unterzeile={t("Aktionen, die Lukas nur mit deiner ausdrücklichen Zustimmung ausführen darf.")}
+      titel={t("Approvals")}
+      unterzeile={t("Lukas needs your explicit permission for these actions.")}
       aktionen={
         <button
           type="button"
           onClick={load}
           className="flex items-center gap-2 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-muted/60"
         >
-          <RefreshCw className="h-4 w-4" /> {t("Aktualisieren")}
+          <RefreshCw className="h-4 w-4" /> {t("Refresh")}
         </button>
       }
     >
-      {rows.length > 0 && <div className="workspace-stats" aria-label={t("Freigaben im Überblick")}>
-        <div className="workspace-stat"><Clock /><div><strong>{(loading || error) && !rows.length ? "–" : pending.length}</strong><span>{t("Warten auf dich")}</span></div></div>
-        <div className="workspace-stat"><CheckCheck /><div><strong>{(loading || error) && !rows.length ? "–" : rows.filter(r => r.status === "allowed" || r.status === "used").length}</strong><span>{t("Freigegeben")}</span></div></div>
-        <div className="workspace-stat"><History /><div><strong>{(loading || error) && !rows.length ? "–" : rest.length}</strong><span>{t("Im Verlauf")}</span></div></div>
+      {rows.length > 0 && <div className="workspace-stats" aria-label={t("Approval summary")}>
+        <div className="workspace-stat"><Clock /><div><strong>{(loading || error) && !rows.length ? "–" : pending.length}</strong><span>{t("Awaiting your decision")}</span></div></div>
+        <div className="workspace-stat"><CheckCheck /><div><strong>{(loading || error) && !rows.length ? "–" : rows.filter(r => r.status === "allowed" || r.status === "used").length}</strong><span>{t("Approved")}</span></div></div>
+        <div className="workspace-stat"><History /><div><strong>{(loading || error) && !rows.length ? "–" : rest.length}</strong><span>{t("In history")}</span></div></div>
       </div>}
-      <div className="workspace-filters" aria-label={t("Freigaben filtern")}>
-        {([{ key: "offen", label: t("Offen"), count: pending.length }, { key: "verlauf", label: t("Verlauf"), count: rest.length }, { key: "alle", label: t("Alle"), count: rows.length }] as const).map(item => <button key={item.key} type="button" aria-pressed={filter === item.key} onClick={() => changeFilter(item.key)}>{item.label}<span>{item.count}</span></button>)}
-        <label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Freigaben suchen")} placeholder={t("Aktion oder Inhalt suchen")} value={suche} onChange={e => { setSuche(e.target.value); setLimit(20); }} /></label>
+      <div className="workspace-filters" aria-label={t("Filter approvals")}>
+        {([{ key: "offen", label: t("Pending"), count: pending.length }, { key: "verlauf", label: t("History"), count: rest.length }, { key: "alle", label: t("All"), count: rows.length }] as const).map(item => <button key={item.key} type="button" aria-pressed={filter === item.key} onClick={() => changeFilter(item.key)}>{item.label}<span>{item.count}</span></button>)}
+        <label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Search approvals")} placeholder={t("Search actions or details")} value={suche} onChange={e => { setSuche(e.target.value); setLimit(20); }} /></label>
       </div>
       {decisionError && <Fehler text={decisionError} />}
-      {loading && rows.length === 0 && <Laedt was={t("Freigaben werden geladen…")} />}
-      {error && <Fehler text={t("Die Freigaben liessen sich nicht laden. {fehler}", { fehler: error })} />}
+      {loading && rows.length === 0 && <Laedt was={t("Loading approvals…")} />}
+      {error && <Fehler text={t("Could not load approvals. {fehler}", { fehler: error })} />}
 
       {pending.length === 0 && filter === "offen" && !suche && !loading && !error && (
         <Leer
           icon={ShieldCheck}
-          titel={t("Nichts offen")}
-          hinweis={t("Lukas wartet gerade auf keine Freigabe. Sobald er etwas Heikles vorhat, steht es hier.")}
+          titel={t("Nothing pending")}
+          hinweis={t("No requests need your approval right now. Actions that need your permission will appear here.")}
         />
       )}
 
@@ -178,7 +178,7 @@ export default function Approvals() {
                   </div>
                   <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                     <Clock className="h-3 w-3" />
-                    {t("läuft ab um")}{" "}
+                    {t("Expires at")}{" "}
                     {new Date(r.expiresAt).toLocaleTimeString(locale, {
                       hour: "2-digit",
                       minute: "2-digit", timeZoneName: "short",
@@ -198,7 +198,7 @@ export default function Approvals() {
                   onClick={() => decide(r.id, "allow")}
                   className="flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03]"
                 >
-                  <Check className="h-4 w-4" /> {t("Erlauben")}
+                  <Check className="h-4 w-4" /> {t("Allow once")}
                 </button>
                 {/* Bei R3 bewusst nicht: Geld, Zugangsdaten und
                     Unumkehrbares bleiben Einzelentscheidungen. */}
@@ -210,7 +210,7 @@ export default function Approvals() {
                     title={approvalScope(t)}
                     className="flex items-center gap-1.5 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-[var(--hd-hover)]"
                   >
-                    <CheckCheck className="h-4 w-4" /> {t("Für die Aufgabe")}
+                    <CheckCheck className="h-4 w-4" /> {t("Allow for this task")}
                   </button>
                 )}
                 <button
@@ -219,18 +219,18 @@ export default function Approvals() {
                   onClick={() => decide(r.id, "deny")}
                   className="flex items-center gap-1.5 rounded-full bg-destructive/12 px-4 py-2 text-sm text-[color:var(--bad)] transition-colors hover:bg-destructive/20"
                 >
-                  <X className="h-4 w-4" /> {t("Ablehnen")}
+                  <X className="h-4 w-4" /> {t("Deny")}
                 </button>
               </div>
 
               {offersTaskApproval(r) && <p className="mt-2 text-xs text-muted-foreground">{approvalScope(t)}</p>}
-              <details className="approval-details"><summary>{t("Geltungsbereich der Freigabe")}</summary><p className="mt-2 leading-relaxed">
-                <strong className="font-medium text-foreground/80">{t("Erlauben")}</strong>{" "}
-                {t("gilt einmal für genau diese Argumente. Bei Änderungen ist eine neue Freigabe nötig.")}
+              <details className="approval-details"><summary>{t("What this approval covers")}</summary><p className="mt-2 leading-relaxed">
+                <strong className="font-medium text-foreground/80">{t("Allow once")}</strong>{" "}
+                {t("applies once to these exact arguments. Changes require a new approval.")}
                 {offersTaskApproval(r) && (
                   <>{" "}
-                    <strong className="font-medium text-foreground/80">{t("Für die Aufgabe")}</strong>{" "}
-                    {t("gilt für dieses Werkzeug in derselben Unterhaltung, auch mit anderen Argumenten. Standardmäßig endet die Freigabe nach 30 Minuten oder 25 Aufrufen, je nachdem, was zuerst eintritt.")}
+                    <strong className="font-medium text-foreground/80">{t("Allow for this task")}</strong>{" "}
+                    {t("applies to this tool in the same conversation, even with different arguments. By default, it ends after 30 minutes or 25 calls, whichever comes first.")}
                   </>
                 )}
               </p></details>
@@ -240,9 +240,9 @@ export default function Approvals() {
         </AnimatePresence>
       </div>
 
-      {!loading && !error && (suche || filter !== "offen") && shownPending.length + shownRest.length === 0 && <Leer icon={Search} titel={t("Keine passenden Freigaben")} hinweis={t("Ändere die Suche oder den ausgewählten Bereich.")} />}
+      {!loading && !error && (suche || filter !== "offen") && shownPending.length + shownRest.length === 0 && <Leer icon={Search} titel={t("No matching approvals")} hinweis={t("Change the search or select a different filter.")} />}
       {shownRest.length > 0 && <section>
-        <div className="workspace-subhead"><h2>{t("Entscheidungsverlauf")}</h2><p>{shownRest.length === 1 ? t("1 Eintrag") : t("{n} Einträge", { n: shownRest.length })}</p></div>
+        <div className="workspace-subhead"><h2>{t("Decision history")}</h2><p>{shownRest.length === 1 ? t("1 entry") : t("{n} entries", { n: shownRest.length })}</p></div>
         <div className="approval-history">{shownRest.slice(0, limit).map(r => {
           const stand = r.expired && r.status === "pending" ? "expired" : r.status;
           return <div key={r.id} className="approval-history-row">
@@ -250,7 +250,7 @@ export default function Approvals() {
             <div className="flex flex-wrap gap-2"><Chip ton={TIER_TON[r.riskTier as keyof typeof TIER_TON] ?? "neutral"}>{riskLabel(r.riskTier, t)}</Chip><Chip ton={STATUS_TON[stand]}>{approvalLabel(stand, t)}</Chip></div>
           </div>;
         })}</div>
-        {shownRest.length > limit && <button type="button" className="mt-4 min-h-11 w-full rounded-xl bg-muted/60 text-sm" onClick={() => setLimit(n => n + 20)}>{t("Weitere Entscheidungen anzeigen")}</button>}
+        {shownRest.length > limit && <button type="button" className="mt-4 min-h-11 w-full rounded-xl bg-muted/60 text-sm" onClick={() => setLimit(n => n + 20)}>{t("Show more decisions")}</button>}
       </section>}
 
     </Seite>

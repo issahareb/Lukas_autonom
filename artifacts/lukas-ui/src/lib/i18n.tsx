@@ -3,19 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { EN } from "./i18n-en";
 
-/*
- * Sprache der Oberflaeche: Deutsch oder Englisch.
- *
- * Erkannt wird die Systemsprache (navigator.languages — im Desktop-Programm
- * reicht Electron dort die Sprache des Betriebssystems durch). Deutsch fuer
- * Deutschland, Oesterreich und die Schweiz (de, de-DE, de-AT, de-CH — und die
- * uebrigen deutschsprachigen Varianten wie de-LU/de-LI), alles andere
- * Englisch. Wer will, legt die Sprache in den Einstellungen fest.
- *
- * Schluessel ist der deutsche Text selbst: t("Neuer Chat"). Fehlt eine
- * Uebersetzung, steht der deutsche Text da — nie ein leerer Knopf. Platzhalter
- * in geschweiften Klammern: t("Nächster Herzschlag um {zeit}", { zeit }).
- */
+// System locale is used until the user chooses a language explicitly.
 export type Sprache = "de" | "en";
 export type SprachWahl = Sprache | "auto";
 
@@ -50,12 +38,26 @@ export function currentLocale(): string {
   return aktiveSprache() === "de" ? "de-DE" : "en-US";
 }
 
+// English source labels map to the original German catalog. Some English
+// labels share a translation. Keep every German variant addressable.
+const labelSources = new Map<string, string>();
+for (const [original, english] of Object.entries(EN)) {
+  if (original === english) continue;
+  let key = english;
+  let variant = 1;
+  while (Object.hasOwn(EN, key) || labelSources.has(key)) {
+    key = english + " #" + ++variant;
+  }
+  labelSources.set(key, original);
+}
+
 export function uebersetze(sprache: Sprache, text: string, werte?: Record<string, string | number>): string {
+  text = labelSources.get(text) ?? text;
   const roh = sprache === "en" && Object.prototype.hasOwnProperty.call(EN, text) ? EN[text] : text;
   return werte ? roh.replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(werte, k) ? String(werte[k]) : m)) : roh;
 }
 
-/** Ausserhalb von React (z. B. Fehlermeldungen in lib/). */
+/** Outside of React (e.g. error messages in lib/). */
 export function t(text: string, werte?: Record<string, string | number>): string {
   return uebersetze(aktiveSprache(), text, werte);
 }
@@ -65,7 +67,7 @@ type Kontext = {
   wahl: SprachWahl;
   setzeWahl: (w: SprachWahl) => void;
   t: (text: string, werte?: Record<string, string | number>) => string;
-  /** Fuer Intl: "de-DE" bzw. "en-US". */
+  /** For Intl: "de-DE" or "en-US". */
   locale: string;
 };
 
@@ -93,10 +95,9 @@ export function SprachProvider({ children, start }: { children: ReactNode; start
 }
 
 /*
- * Ohne Provider (Tests einzelner Bausteine): Systemsprache, keine Umschaltung.
- * Der Kontext ist je Sprache EIN festes Objekt — sonst bekaeme `t` bei jedem
- * Render eine neue Identitaet und jedes useCallback/useEffect mit [t] liefe
- * in einer Schleife.
+ * Without a provider (testing of individual building blocks): system language, no switching. The
+ * context is ONE fixed object for each language — otherwise, `t` would have a new identity for each
+ * render and each useCallback/useEffect with [t] would run in a loop.
  */
 const OHNE_PROVIDER: Partial<Record<Sprache, Kontext>> = {};
 function kontextOhneProvider(sprache: Sprache): Kontext {

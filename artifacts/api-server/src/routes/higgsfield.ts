@@ -32,7 +32,7 @@ function getHiggsfieldAuth(): string | null {
   return process.env.HIGGSFIELD_API_KEY ?? null;
 }
 
-// ── GENERATE PROMPT ────────────────────────────────────────────────────────
+// GENERATE PROMPT Strategie Edelstein Modell Fähigkeiten — — — — – – —
 router.post("/higgsfield/generate-prompt", async (req, res) => {
   try {
     const { vision, mediaType, style, imageUrl, model } = req.body;
@@ -71,13 +71,11 @@ Antworte NUR mit dem JSON-Objekt.`;
     }
 
     /*
-     * Was das Modell vorschlaegt, wird hier auf etwas Gueltiges gezogen.
-     *
-     * Zwei Dinge, die Betreiber aufgefallen sind: erstens stand bei einem BILD eine
-     * Dauer — sinnlos, ein Bild hat keine. Sie kam schlicht daher, dass der
-     * Wert des Modells ungeprueft durchgereicht wurde. Zweitens muss der
-     * Modellname im MCP-Katalog existieren; ein frei erfundener Name faellt
-     * sonst erst beim Generieren auf.
+     * What the model suggests is pulled onto something worthwhile here. Two things that operators
+     * noticed: first, a picture had a duration — meaningless, a picture has none. It simply came
+     * from the fact that the value of the model was passed through unchecked. Secondly, the model
+     * name must exist in the MCP catalogue; otherwise a freely invented name will only occur when it
+     * is generated.
      */
     const typ = mediaType === "video" ? "video" : "image";
     res.json({
@@ -94,7 +92,7 @@ Antworte NUR mit dem JSON-Objekt.`;
   }
 });
 
-// ── GENERATE MEDIA ─────────────────────────────────────────────────────────
+// GENERATE MEDIA Strategie Edelstein Modell ++ — — — — — Edelstein —
 router.post("/higgsfield/generate", async (req, res) => {
   try {
     const { model, prompt, imageUrl, aspectRatio, duration, resolution, vision } = req.body;
@@ -102,9 +100,9 @@ router.post("/higgsfield/generate", async (req, res) => {
       return void res.status(400).json({ error: "model and prompt required" });
 
     /*
-     * "video" im Namen zu suchen hat funktioniert, solange die Modellnamen
-     * lange Pfade waren ("...image-to-video"). Die Katalog-IDs heissen
-     * seedance_2_5 oder soul_2 — da steht nichts von Video drin.
+     * Searching for "video" in the name worked as long as the model names were long paths
+     * ("...image-to-video"). The catalog IDs are called seedance_2_5 or soul_2 — there is nothing
+     * about video in it.
      */
     const mediaType = higgsfieldMediaType(model);
     const apiKey = getHiggsfieldAuth();
@@ -123,16 +121,11 @@ router.post("/higgsfield/generate", async (req, res) => {
       .returning();
 
     /*
-     * Zuerst MCP.
-     *
-     * Das Studio rief Higgsfield direkt per REST-API und eigenem Schluessel
-     * auf, obwohl daneben eine fertige MCP-Verbindung mit OAuth stand. Zwei
-     * Wege zum selben Anbieter, von denen nur einer gepflegt wird, laufen
-     * frueher oder spaeter auseinander — und der Schluessel-Weg braucht einen
-     * zusaetzlichen Zugang, den man separat erneuern muss.
-     *
-     * Ist kein MCP-Server verbunden, bleibt der alte Weg als Rueckfall. Wer
-     * bisher nur den Schluessel gesetzt hat, merkt von der Umstellung nichts.
+     * First MCP. The studio called Higgsfield directly via REST API and its own key, although next
+     * to it was a finished MCP connection with OAuth. Two routes to the same provider, one of which
+     * is maintained, are going to break up sooner or later — and the key route needs additional
+     * access, which you have to renew separately. Who has only set the key so far, does not notice
+     * the changeover.
      */
     const viaMcp = await findServerWithTool(
       mediaType === "video" ? "generate_video" : "generate_image",
@@ -141,14 +134,11 @@ router.post("/higgsfield/generate", async (req, res) => {
     if (viaMcp) {
       try {
         /*
-         * Die Argumente muessen dem MCP-Schema entsprechen, nicht dem alten
-         * REST-Body. Drei konkrete Unterschiede, an denen es gescheitert ist:
-         *
-         *  - "model" ist Pflicht und muss eine Katalog-ID sein.
-         *  - "image_url" und "resolution" gibt es dort nicht. Ein Referenzbild
-         *    geht ueber medias[] mit einer media_id, ausdruecklich NICHT als
-         *    https-Adresse — dafuer muss die URL vorher importiert werden.
-         *  - "duration" existiert nur beim Video.
+         * The arguments must be in line with the MCP scheme, not the old REST body. Three concrete
+         * differences that failed: - "model" is mandatory and must be a catalogue ID. - "image_url"
+         * and "resolution" do not exist there. A reference image goes over medias[] with a media_id,
+         * explicitly NOT as an https address — for this the URL must be imported beforehand. -
+         * "duration" exists only in the video.
          */
         const katalogModell = resolveHiggsfieldModel(mediaType, model);
         const args: Record<string, unknown> = { prompt, model: katalogModell };
@@ -160,28 +150,26 @@ router.post("/higgsfield/generate", async (req, res) => {
           if (mediaId) {
             args.medias = [{ value: mediaId, role: mediaType === "video" ? "start_image" : "image" }];
           } else {
-            // Lieber ohne Referenzbild generieren als mit einem Feld, das der
-            // Server verwirft — aber sichtbar, statt es zu verschlucken.
-            logger.warn({ imageUrl }, "Referenzbild nicht importierbar, generiere ohne");
+            // Rather, generate without a reference image than with a field that the server discards
+            // – but visible, instead of swallowing it.
+            logger.warn({ imageUrl }, "Reference image not importable, generate without");
           }
         }
 
         const text = await callMcpTool(viaMcp.server.id, viaMcp.tool, args);
 
         /*
-         * MCP-Antworten sind Text. Zwei Faelle:
-         *  - Die Antwort enthaelt schon die fertige Datei -> fertig.
-         *  - Sie enthaelt eine Auftragsnummer -> die MUSS mit in die requestId,
-         *    sonst kann spaeter niemand mehr nachfragen. Genau daran hing ein
-         *    Bild 20 Minuten auf "processing": ohne Nummer gab es nichts, womit
-         *    man haette nachfassen koennen.
+         * MCP responses are text. Two cases: - The answer already contains the finished file ->
+         * finished. - It contains an order number -> which MUST be included in the requestId,
+         * otherwise no one can ask later. Exactly on this was a picture 20 minutes on "processing":
+         * without number there was nothing with which you could have re-enacted.
          */
         const url = extractMediaUrl(text);
         const jobId = url ? null : extractJobId(text);
         const requestId = `mcp:${viaMcp.server.id}:${jobId ?? ""}`;
 
-        // Ohne URL und ohne Nummer kann nie etwas nachkommen — dann ist der
-        // Auftrag gescheitert und sagt das, statt ewig zu laufen.
+        // Without a URL and without a number, nothing can ever come up with it – then the job has
+        // failed and says so, instead of running forever.
         const status = url ? "completed" : jobId ? "processing" : "failed";
 
         await db
@@ -279,8 +267,8 @@ router.post("/higgsfield/generate", async (req, res) => {
         job.error = reason;
       }
     } else {
-      // Weder MCP-Verbindung noch Schluessel — ehrlich als failed markieren
-      // statt den Job für immer auf "processing" hängen zu lassen.
+      // Neither MCP connection nor keys — honestly mark as failed instead of leaving the job forever
+      // on "processing".
       const reason =
         "Kein Weg zu Higgsfield: unter „MCP“ ist kein Server mit generate_image/generate_video verbunden, und HIGGSFIELD_API_KEY ist auch nicht gesetzt.";
       recordDebugEvent("higgsfield/generate", reason);
@@ -305,11 +293,9 @@ router.post("/higgsfield/generate", async (req, res) => {
 
 // ── STATUS ─────────────────────────────────────────────────────────────────
 /*
- * Der Modellkatalog fuer das Studio.
- *
- * Das Dashboard soll die Auswahl anzeigen koennen, ohne die Liste ein zweites
- * Mal zu fuehren — zwei Listen laufen frueher oder spaeter auseinander, und
- * genau daran ist die alte Modellwahl gescheitert.
+ * The studio model catalog. The dashboard is designed to show the selection without running the list
+ * a second time — two lists break up sooner or later, and that's exactly why the old model choice
+ * failed.
  */
 router.get("/higgsfield/models", (_req, res) => {
   res.json(HIGGSFIELD_MODELS);
@@ -328,13 +314,10 @@ router.get("/higgsfield/status/:requestId", async (req, res) => {
     if (!job) return void res.status(404).json({ error: "Job not found" });
 
     /*
-     * Auftraege ueber MCP tragen "mcp:<serverId>:<auftragsnummer>". Die
-     * Nummer gehoert nicht der Higgsfield-REST-API — dort nachzufragen wuerde
-     * jedes Mal in einen 404 laufen.
-     *
-     * Stattdessen wird beim MCP-Server selbst nachgefragt. Das hatte ich beim
-     * ersten Wurf komplett vergessen: der Auftrag ging auf "processing" und
-     * blieb dort fuer immer, weil niemand mehr nachfasste.
+     * The number is not the Higgsfield REST API — asking for it would run into a 404 each time, but
+     * instead it would ask for it from the MCP server itself. I had completely forgotten that on the
+     * first throw: the order went to "processing" and stayed there forever, because no one was
+     * following up.
      */
     const ueberMcp = job.requestId?.startsWith("mcp:") ?? false;
 
@@ -353,9 +336,8 @@ router.get("/higgsfield/status/:requestId", async (req, res) => {
 
       if (!Number.isInteger(serverId) || !jobId) {
         /*
-         * Auftraege aus der ersten Fassung tragen nur "mcp:<slug>" — ohne
-         * Auftragsnummer gibt es nichts, wonach man fragen koennte. Genau
-         * so ein Auftrag drehte 20 Minuten lang.
+         * The first version of the orders is just mcp:<slug> — without the order number, there's
+         * nothing to ask for.
          */
         await abbrechen(
           "Dieser Auftrag stammt aus einer älteren Fassung ohne Auftragsnummer — es lässt sich nicht mehr nachfragen, ob er fertig wurde. Bitte neu starten.",
@@ -371,15 +353,14 @@ router.get("/higgsfield/status/:requestId", async (req, res) => {
             job.status = "completed";
             job.resultUrl = url;
           } else if (Date.now() - job.createdAt.getTime() > 20 * 60 * 1000) {
-            // Nach 20 Minuten ohne Ergebnis ist es kein "laeuft noch" mehr.
-            // Ein Auftrag, der nie einen Endzustand erreicht, ist schlimmer
-            // als einer, der ehrlich scheitert.
+            // After 20 minutes without a result, it is no longer "running"; a task that never
+            // reaches a final state is worse than one that fails honestly.
             await abbrechen(
               "Seit über 20 Minuten kein Ergebnis vom MCP-Server. Der Auftrag gilt als gescheitert — schau in der Diagnose nach Details.",
             );
           }
         } catch (err) {
-          logger.warn({ err, requestId: job.requestId }, "MCP-Statusabfrage fehlgeschlagen");
+          logger.warn({ err, requestId: job.requestId }, "MCP status query failed");
         }
       }
     }
@@ -402,8 +383,8 @@ router.get("/higgsfield/status/:requestId", async (req, res) => {
           else if (newStatus === "processing" || newStatus === "in-progress") mapped = "processing";
 
           if (mapped !== job.status || outputUrl) {
-            // Fertige Kreationen freuen Lukas, gescheiterte wurmen ihn
-            // (job.status ist hier immer "processing" — jeder Wechsel ist neu).
+            // Finished creations please Lukas, failed worm him (job.status is always "processing"
+            // here - every change is new).
             if (mapped === "completed") {
               recordEmotion({
                 emotion: "joy",
@@ -450,7 +431,7 @@ router.get("/higgsfield/status/:requestId", async (req, res) => {
   }
 });
 
-// ── ALL JOBS ───────────────────────────────────────────────────────────────
+// ALL JOBS Strategie Strategie Modell Modell Edelstein Edelstein — — – – ++ • • Protein
 router.get("/higgsfield/jobs", async (req, res) => {
   try {
     const jobs = await db

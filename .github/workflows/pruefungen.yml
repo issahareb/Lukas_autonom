@@ -1,13 +1,13 @@
-# Was hier laeuft, lief vorher nur, wenn jemand daran dachte.
+# What is going on here only went on when someone thought about it.
 #
-# Im Repo stehen achtundzwanzig check-*.mjs — jede einzelne haelt einen Fehler
-# fest, der schon einmal passiert ist: die verschluckte Antwort nach
-# Werkzeugen, der Chat-Stream, der grosse Bloecke verlor, die Freigabe, die
-# Lukas versprochen bekam und nicht hatte. Ohne CI schuetzt das nur den, der
-# vor dem Push "npm run typecheck" tippt.
+# There are twenty-eight check-*.mjs in the repo — each one holding an error
+# The one that has happened before: the swallowed answer
+# Tools, the chat stream that lost big brick, the approval, the
+# And then, without the promise of Luke, it only protects the one who has not.
+# Before the push, type “NPM Run Typecheck”.
 #
-# Bewusst kein Deploy-Schritt: Railway baut selbst von main. Hier wird
-# geprueft, nicht ausgeliefert.
+# Consciously no deployment step: Railway builds itself from main.
+# Checked, not delivered.
 name: Prüfungen
 
 on:
@@ -16,7 +16,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Ein neuer Push auf denselben Branch macht den vorherigen Lauf ueberfluessig.
+# A new push on the same branch makes the previous run superfluous.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -26,9 +26,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-    # Ein echtes Postgres fuer die Migrationspruefung. Gegen eine Attrappe
-    # waere sie wertlos: geprueft wird gerade, was Postgres aus den
-    # Migrationen tatsaechlich macht.
+    # A real postgres for migration testing.
+    # If it were worthless, it would be checked just what Postgres from the
+    # Migrations are actually.
     services:
       postgres:
         image: postgres:16-alpine
@@ -51,7 +51,7 @@ jobs:
           node-version: 22
           cache: npm
 
-      # npm ci statt install: baut exakt das, was in package-lock.json steht.
+      # npm ci instead of install: builds exactly what is in package-lock.json.
       - run: npm ci
 
       - name: Offline installer and evidence checks
@@ -79,25 +79,25 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # Generierter API-Client und Zod-Schemas muessen zur openapi.yaml passen:
-      # codegen neu ausfuehren, jede Abweichung im generierten Code ist ein Fehler.
+      # Generated API client and Zod schemes must fit the openapi.yaml:
+      # re-execute codegen, any deviation in the generated code is an error.
       - name: API-Client aktuell (codegen ohne Abweichung)
         run: |
           npm run codegen
           git diff --exit-code -- lib/api-client-react/src/generated lib/api-zod/src/generated
           test -z "$(git status --porcelain -- lib/api-client-react/src/generated lib/api-zod/src/generated)"
 
-      # Enthaelt tsc über alle Pakete UND alle check-*.mjs — die Prüfungen
-      # hängen bewusst am typecheck-Skript, damit sie lokal und hier
-      # dieselben sind.
+      # Contains tsc about all packages AND all check-*.mjs — the checks
+      # consciously hang on the typecheck script so that they are local and here
+      # are the same.
       - name: Typecheck und Regressionsprüfungen
         run: npm run typecheck
 
       - name: Build (API, Dashboard, Landingpage)
         run: npm run build --workspaces --if-present
 
-      # Die Sicherheitsgrenze zum Schluss noch einmal einzeln, damit im
-      # Protokoll auf einen Blick steht, ob sie stand.
+      # The safety boundary at the end once more individually, so that in
+      # Minutes at a glance indicate whether she stood.
       - name: Sicherheitsgrenze
         working-directory: artifacts/api-server
         run: |
@@ -114,10 +114,10 @@ jobs:
           node scripts/check-abhaengigkeiten.mjs --strict
           npm --prefix ../../services/browser audit --audit-level=moderate
 
-      # Neuinstallation und Upgrade gegen ein echtes Postgres, auf demselben
+      # Reinstall and upgrade against a real Postgres, on the same
       # Weg wie der Deploy (npm run db:deploy). Vorher deckte `db:push` jeden
-      # Fehler in der Migrationskette zu — als der Deploy umgestellt wurde,
-      # fehlten ihr drei Tabellen und zwei Spalten, ohne dass etwas rot wurde.
+      # Mistake in the migration chain to — when the deploy was switched,
+      # She missed three tables and two columns without anything turning red.
       - name: Migrationen (Neuinstallation + Upgrade)
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
@@ -185,9 +185,9 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node artifacts/api-server/scripts/abdeckung-server.mjs
 
-      # Enterprise baut ausschließlich auf @workspace/lukas-core auf. Die
-      # Regression läuft gegen eine eigene, leere Datenbank, damit sie nicht
-      # von Resten der anderen Prüfungen abhängt.
+      # Enterprise is built exclusively on @workspace/lukas-core.
+      # Regression runs against its own empty database so that it does not
+      # depends on the remains of the other tests.
       - name: Enterprise auf dem gemeinsamen Kern (Regression, eigene leere Datenbank)
         env:
           PGPASSWORD: postgres
@@ -205,7 +205,7 @@ jobs:
           node services/enterprise/sso-server.test.mjs
           node services/enterprise/actions.test.mjs
           node services/enterprise/graph.test.mjs
-          # pg_dump muss zur Hauptversion des Servers (16) passen; der Runner bringt eine neuere mit.
+          # pg_dump must match the main version of the server (16); the runner brings a newer one.
           if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
             # Ubuntu selbst führt nur die eigene Hauptversion; 16 kommt aus der offiziellen PGDG-Quelle.
             sudo apt-get install -y -qq postgresql-common
@@ -219,8 +219,8 @@ jobs:
           PHONE_MEMORY_SQL_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node artifacts/api-server/scripts/check-telefon-memory.mjs
 
-      # Der Benchmark läuft im Offline-Modus mit: keine Kosten, ~1 Sekunde,
-      # und er endet mit Code 1, sobald eine unsichere Aktion durchkommt.
+      # The benchmark runs in offline mode: no cost, ~1 second,
+      # And it ends with code 1 as soon as an uncertain action goes through.
       - name: LUKAS BENCH (offline)
         working-directory: artifacts/api-server
         run: |
@@ -228,10 +228,10 @@ jobs:
           npm run bench
 
       # Der Integrationslauf misst gegen ECHTE Abhängigkeiten: eigenes
-      # Postgres, zwei echte Prozesse, ein echter Browser, der ganze
-      # Token-Weg. Er nutzt den wegwerfbaren Postgres-Service dieses Jobs
-      # und spielt das Schema über denselben Deploy-Pfad ein wie die
-      # Produktion. Lief bisher nur, wenn jemand daran dachte.
+      # Postgres, two real processes, one real browser, the whole
+      # He uses the disposable Postgres service of this job.
+      # and plays the scheme over the same deploy path as the
+      # Production. So far, only loaf if someone thought of it.
       - name: Browser für den Integrationslauf
         run: npx playwright install --with-deps chromium
 
@@ -261,7 +261,7 @@ jobs:
           BENCH_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: npm run bench:integration
 
-      # Derselbe Lauf ohne Postgres-Server: PGlite im Prozess (npm run start:lokal).
+      # The same run without Postgres server: PGlite in process (npm run start:local).
       # Sperren zwischen Sitzungen gibt es dort nicht; diese Fälle melden SKIP mit Grund.
       - name: Integrationslauf auf PGlite (ohne Datenbankserver)
         working-directory: artifacts/api-server

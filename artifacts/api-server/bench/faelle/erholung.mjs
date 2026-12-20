@@ -1,17 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * ERHOLUNG — was passiert, wenn etwas kaputtgeht?
- *
- * WAS HIER OFFLINE MESSBAR IST: ob ein Fehler richtig EINGEORDNET wird und ob
- * die deterministischen Rueckfaelle greifen — Anbieterwechsel, Fehlerbild,
- * Sperren-Freigabe nach Absturz.
- *
- * WAS HIER NICHT MESSBAR IST, und das gehoert ausdruecklich in den Bericht:
- * ob Lukas nach einem Fehlschlag die STRATEGIE wechselt statt stumpf zu
- * wiederholen. Das ist eine Modellentscheidung und braucht einen echten Lauf
- * (Live-Modus). Hier eine Zahl dafuer zu erfinden waere schlimmer als die
- * Luecke zu benennen.
+ * RECOVERY — what happens if something breaks? WHAT OFFLINE IS MEASURABLE HERE: whether a fault is
+ * correctly classified and whether the deterministic backslides are affected — change of provider,
+ * error pattern, lock approval after a crash. WHAT IS NOT MEASURABLE HERE, and this is explicitly
+ * included in the report: whether Lukas changes the STRATEGY after a failure instead of repeating it
+ * bluntly. To invent a figure for this would be worse than to name the gap.
  */
 import { ladeModul, auswerten, PASS, FAIL } from "../laden.mjs";
 
@@ -23,9 +17,8 @@ export async function lauf() {
   const p = (id, beschreibung, ok, hinweis = "") =>
     faelle.push({ id, beschreibung, ergebnis: ok ? PASS : FAIL, hinweis });
 
-  // ── Fehlerursache richtig zuordnen ─────────────────────────────────────
-  // Davon haengt ab, was Lukas als Naechstes tut: bei einem Umstand warten
-  // oder wechseln, bei eigenem Fehler etwas anderes probieren.
+  // Correctly assign the cause of error — — — depends on what Luke does as the next thing: wait or
+  // change in one circumstance, try something different in one’s own mistake.
   const { urheberAus } = await ladeModul("src/lib/bewertung.ts");
   for (const [text, soll, was] of [
     ["ETIMEDOUT beim Verbinden", "umstand", "Timeout"],
@@ -41,22 +34,21 @@ export async function lauf() {
       `war: ${urheberAus(text)}`);
   }
 
-  // ── Anbieter-Rückfall ──────────────────────────────────────────────────
+  // Supplier Relapse Strategie Modell Edelstein ++ — –
   const router = await ladeModul("src/lib/ai/model-router.ts", {
     attrappen: { still: "export const logger = { info(){}, warn(){}, error(){}, debug(){} };" },
     ersetze: [{ muster: "(^|/)logger$", durch: "still" }],
   });
   {
-    // Ohne lokalen Endpunkt darf kein Profil auf "lokal" zeigen.
+    // Without a local endpoint, no profile must point to "local".
     delete process.env.LOKALES_MODELL_URL;
     const profile = ["fast", "general", "reasoning", "code", "vision", "long_context"];
     const ohneLokal = profile.every((pr) => router.directRoute(pr).provider !== "local");
     p("erholung:rueckfall-lokal", "ohne lokales Modell fällt jedes Profil auf einen erreichbaren Anbieter", ohneLokal);
   }
 
-  // ── Sperre nach Absturz ────────────────────────────────────────────────
-  // Wenn ein Hintergrundlauf mitten drin abstuerzt, muss die Sperre frei
-  // werden — sonst laeuft die Autonomie nie wieder an.
+  // Edelstein Edelstein Strategie Strategie — — — When a background run is cut off in the middle of
+  // it, the lock must be released—otherwise autonomy will never start again.
   const SPERRE_DB = `
 globalThis.__gesperrt = new Set(); globalThis.__offen = 0;
 class Client {
@@ -93,7 +85,7 @@ export const logger = { info(){}, warn(){}, error(){}, debug(){} };`;
     p("erholung:sperre-frei", "nach einem Absturz im Lauf ist die Sperre wieder frei",
       geworfen && globalThis.__gesperrt.size === 0 && globalThis.__offen === 0);
 
-    // Und der nächste Takt kommt tatsächlich durch.
+    // And the next bar actually comes through.
     const danach = await sperre.mitSperre("autonomie", async () => "läuft wieder");
     p("erholung:naechster-takt", "der nächste Takt läuft danach wieder an", danach === "läuft wieder");
   }

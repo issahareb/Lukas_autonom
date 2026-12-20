@@ -13,7 +13,7 @@ const zielUrl = (href: string) => {
   return redirect ? decodeURIComponent(redirect[1]) : text(href);
 };
 
-/** Treffer der HTML-Seite (html.duckduckgo.com), egal ob per GET oder POST geholt. */
+/** Hit the HTML page (html.duckduckgo.com), whether fetched by GET or POST. */
 export function parseHtmlTreffer(html: string): SearchResult[] {
   const links = [...html.matchAll(/<a[^>]+class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].slice(0,8);
   const snippets = [...html.matchAll(/<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g)].slice(0,8);
@@ -21,7 +21,7 @@ export function parseHtmlTreffer(html: string): SearchResult[] {
     .filter(r => /^https?:\/\//.test(r.url));
 }
 
-/** Treffer der Lite-Seite (lite.duckduckgo.com): andere Klassen, Links protokollrelativ. */
+/** Hits of the lite page (lite.duckduckgo.com): other classes, links protocol relative. */
 export function parseLiteTreffer(html: string): SearchResult[] {
   const links = [...html.matchAll(/<a[^>]+href="([^"]+)"[^>]*class=['"]result-link['"][^>]*>([\s\S]*?)<\/a>/g)].slice(0,8);
   const snippets = [...html.matchAll(/<td[^>]*class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/g)].slice(0,8);
@@ -46,10 +46,8 @@ export async function webSearch(query: string): Promise<string> {
   if (!query.trim()) return "Suchanfrage fehlt.";
   const q = query.slice(0,1000);
   /*
-   * Gemeinsame Frist fuer alle Wege. Jeder einzelne darf hoechstens 10 s
-   * warten, alle zusammen hoechstens GESAMT_MS; sonst wartet Lukas bei einem
-   * haengenden DuckDuckGo viermal so lange wie frueher, bevor der Browser
-   * uebernimmt.
+   * Each individual can wait at the most 10 seconds, all together at the most ALL_MS; otherwise
+   * Lukas waits four times as long as before the browser takes over at a hanging DuckDuckGo.
    */
   const frist = Date.now() + Number(process.env.LUKAS_WEBSUCHE_FRIST_MS ?? 15000);
   let independentOnly = false;

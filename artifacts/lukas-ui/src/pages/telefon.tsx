@@ -96,7 +96,7 @@ async function api(path: string, init?: RequestInit) {
   return res.status === 204 ? null : res.json();
 }
 
-/** +49 151 12345678 — nur zur Anzeige, gespeichert sind reine Ziffern. */
+/** +49 151 12345678 — only for display, stored are pure digits. */
 function zeigeNummer(ziffern: string): string {
   if (ziffern.length < 7) return "+" + ziffern;
   return `+${ziffern.slice(0, 2)} ${ziffern.slice(2, 5)} ${ziffern.slice(5)}`;
@@ -105,29 +105,29 @@ function zeigeNummer(ziffern: string): string {
 function AufnahmeZustimmung({ value, disabled, onChange }: { value: string; disabled?: boolean; onChange: (value: string) => void }) {
   const t = useT();
   return <label className="mt-3 flex flex-col gap-1 text-sm">
-    <span>{t("Zustimmung zur Gesprächsaufzeichnung")}</span>
+    <span>{t("Consent to call recording")}</span>
     <select value={value} disabled={disabled} onChange={e => onChange(e.target.value)}
       className="h-10 w-full min-w-0 rounded-xl bg-secondary px-3 text-sm">
-      <option value="">{t("Keine Zustimmung hinterlegt")}</option>
-      <option value="email">{t("Ja, per E-Mail")}</option>
-      <option value="homepage">{t("Ja, über die Homepage")}</option>
-      <option value="bestaetigt">{t("Ja, anderweitig bestätigt")}</option>
+      <option value="">{t("No consent recorded")}</option>
+      <option value="email">{t("Yes, by email")}</option>
+      <option value="homepage">{t("Yes, via website")}</option>
+      <option value="bestaetigt">{t("Yes, confirmed another way")}</option>
     </select>
-    <span className="text-xs text-muted-foreground">{t("Bei vorliegender Zustimmung werden ausgehende Telnyx-Gespräche ohne erneute Ansage aufgezeichnet.")}</span>
+    <span className="text-xs text-muted-foreground">{t("With prior consent, outgoing Telnyx calls are recorded without a further announcement.")}</span>
   </label>;
 }
 
 function MithoerenZustimmung({ value, disabled, onChange }: { value: string; disabled?: boolean; onChange: (value: string) => void }) {
   const t = useT();
   return <label className="mt-3 flex flex-col gap-1 text-sm">
-    <span>{t("Schriftliche Zustimmung zum Live-Mithören")}</span>
+    <span>{t("Written consent to live listening")}</span>
     <select value={value} disabled={disabled} onChange={e => onChange(e.target.value)} className="h-10 w-full min-w-0 rounded-xl bg-secondary px-3 text-sm">
-      <option value="">{t("Keine Zustimmung hinterlegt")}</option>
-      <option value="email">{t("Ja, schriftlich per E-Mail")}</option>
-      <option value="homepage">{t("Ja, schriftlich über die Homepage")}</option>
-      <option value="schriftlich">{t("Ja, anderweitig schriftlich")}</option>
+      <option value="">{t("No consent recorded")}</option>
+      <option value="email">{t("Yes, in writing by email")}</option>
+      <option value="homepage">{t("Yes, in writing via website")}</option>
+      <option value="schriftlich">{t("Yes, in writing by another method")}</option>
     </select>
-    <span className="text-xs text-muted-foreground">{t("Gilt für künftige ausgehende Telnyx-Anrufe. Beide Gesprächsseiten live hören, ohne Mikrofon. Unabhängig von der Aufzeichnung.")}</span>
+    <span className="text-xs text-muted-foreground">{t("Applies to future outgoing Telnyx calls. Listen to both sides live without using your microphone. This permission is separate from call recording.")}</span>
   </label>;
 }
 
@@ -147,20 +147,20 @@ function Aufnahme({ anruf }: { anruf: Anruf }) {
     setBusy(true); setFehler("");
     try {
       const res = await fetch(`${BASE}/api/lukas/telefon/anrufe/${anruf.id}/aufnahme`, { headers: authHeaders() });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || t("Aufnahme konnte nicht geladen werden."));
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || t("Could not load recording."));
       setBlob(await res.blob());
-    } catch (err) { setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Fehler")); }
+    } catch (err) { setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Error")); }
     finally { setBusy(false); }
   };
   if (!anruf.aufnahmeStatus || anruf.aufnahmeStatus === "aus") return null;
   if (anruf.aufnahmeStatus !== "completed") return <p className="text-xs text-muted-foreground">
-    {{ angefordert: t("Aufnahme angefordert – noch nicht bestätigt"), "in-progress": t("Aufzeichnung läuft"), absent: t("Keine Aufnahme verfügbar") }[anruf.aufnahmeStatus] ?? t("Aufnahmestatus unbekannt")}
+    {{ angefordert: t("Recording requested, awaiting confirmation"), "in-progress": t("Recording in progress"), absent: t("No recording available") }[anruf.aufnahmeStatus] ?? t("Recording status unknown")}
   </p>;
   return <div className="w-full space-y-2">
     {url ? <>
-      <audio controls src={url} className="h-10 w-full" aria-label={t("Gesprächsaufzeichnung")} />
-      <a href={url} download={`anruf-${anruf.id}.${blob?.type.includes("wav") ? "wav" : "mp3"}`} className="text-xs text-foreground underline">{t("Aufnahme herunterladen")}</a>
-    </> : <Button variant="secondary" size="sm" disabled={busy} onClick={laden}>{busy ? t("Aufnahme lädt …") : t("Aufnahme anhören")}{anruf.aufnahmeDauer != null ? ` · ${anruf.aufnahmeDauer}s` : ""}</Button>}
+      <audio controls src={url} className="h-10 w-full" aria-label={t("Call recording")} />
+      <a href={url} download={`anruf-${anruf.id}.${blob?.type.includes("wav") ? "wav" : "mp3"}`} className="text-xs text-foreground underline">{t("Download recording")}</a>
+    </> : <Button variant="secondary" size="sm" disabled={busy} onClick={laden}>{busy ? t("Loading recording …") : t("Listen to recording")}{anruf.aufnahmeDauer != null ? ` · ${anruf.aufnahmeDauer}s` : ""}</Button>}
     {fehler && <p role="alert" className="text-xs text-[color:var(--bad)]">{fehler}</p>}
   </div>;
 }
@@ -178,16 +178,15 @@ function NummerZeile({ eintrag, onChange }: { eintrag: Nummer; onChange: () => v
       await api(`/${eintrag.id}`, { method: "PATCH", body: JSON.stringify(werte) });
       onChange();
     } catch (err) {
-      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
     } finally {
       setBusy(false);
     }
   };
 
   /*
-   * Testanruf. Geht denselben Weg wie Lukas' ruf_an — inklusive der Pruefung,
-   * ob die Nummer freigegeben ist. Ein Knopf, der die Sperre umgeht, die
-   * dieselbe Seite verwaltet, waere keine Sperre.
+   * Goes the same way as Lukas' call — including checking if the number is shared — a button that
+   * bypasses the lock that manages the same page would not be a lock.
    */
   const testanruf = async () => {
     setBusy(true);
@@ -198,22 +197,22 @@ function NummerZeile({ eintrag, onChange }: { eintrag: Nummer; onChange: () => v
         method: "POST",
         body: JSON.stringify({ nummer: eintrag.nummer }),
       });
-      setMeldung(r.meldung ?? t("Anruf ausgelöst."));
+      setMeldung(r.meldung ?? t("Call initiated."));
     } catch (err) {
-      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
     } finally {
       setBusy(false);
     }
   };
 
   const loeschen = async () => {
-    if (!confirm(t("{v1} wirklich aus der Liste entfernen?", { v1: eintrag.name || zeigeNummer(eintrag.nummer) }))) return;
+    if (!confirm(t("Remove {v1} from the list?", { v1: eintrag.name || zeigeNummer(eintrag.nummer) }))) return;
     setBusy(true);
     try {
       await api(`/${eintrag.id}`, { method: "DELETE" });
       onChange();
     } catch (err) {
-      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
       setBusy(false);
     }
   };
@@ -222,18 +221,18 @@ function NummerZeile({ eintrag, onChange }: { eintrag: Nummer; onChange: () => v
     <div className="flex items-center gap-3">
       <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 font-medium text-foreground">{(eintrag.name || "?").slice(0, 1).toLocaleUpperCase("de")}</span>
       <div className="min-w-0 flex-1">
-        <h3 className="truncate font-medium">{eintrag.name || t("Ohne Namen")}</h3>
+        <h3 className="truncate font-medium">{eintrag.name || t("Unnamed")}</h3>
         <p className="mt-0.5 text-xs text-muted-foreground">{zeigeNummer(eintrag.nummer)}</p>
       </div>
-      {eintrag.darfAngerufenWerden && eintrag.stufe !== "gesperrt" && <Button size="sm" variant="secondary" disabled={busy} onClick={testanruf} className="h-11 shrink-0 gap-2" aria-label={t("Testanruf bei {v1}", { v1: eintrag.name || zeigeNummer(eintrag.nummer) })}><PhoneOutgoing className="size-4" /><span className="hidden sm:inline">{t("Testanruf")}</span></Button>}
+      {eintrag.darfAngerufenWerden && eintrag.stufe !== "gesperrt" && <Button size="sm" variant="secondary" disabled={busy} onClick={testanruf} className="h-11 shrink-0 gap-2" aria-label={t("Test call to {v1}", { v1: eintrag.name || zeigeNummer(eintrag.nummer) })}><PhoneOutgoing className="size-4" /><span className="hidden sm:inline">{t("Test call")}</span></Button>}
     </div>
     <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
-      <span className={`rounded-full px-2 py-1 ${STUFE[eintrag.stufe].cls}`}>{({ privat: t("Privat"), oeffentlich: t("Öffentlich"), gesperrt: t("Gesperrt") })[eintrag.stufe]}</span>
-      {eintrag.aufnahmeZustimmung && <span className="rounded-full bg-secondary/60 px-2 py-1">{t("Aufnahme erlaubt")}</span>}
-      {eintrag.mithoerenZustimmung && <span className="rounded-full bg-secondary/60 px-2 py-1">{t("Mithören erlaubt")}</span>}
+      <span className={`rounded-full px-2 py-1 ${STUFE[eintrag.stufe].cls}`}>{({ privat: t("Personal #2"), oeffentlich: t("Public"), gesperrt: t("Blocked") })[eintrag.stufe]}</span>
+      {eintrag.aufnahmeZustimmung && <span className="rounded-full bg-secondary/60 px-2 py-1">{t("Recording allowed")}</span>}
+      {eintrag.mithoerenZustimmung && <span className="rounded-full bg-secondary/60 px-2 py-1">{t("Live listening allowed")}</span>}
     </div>
     <details className="group mt-1">
-      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between text-xs text-muted-foreground [&::-webkit-details-marker]:hidden">{t("Kontakt bearbeiten")} <ChevronRight className="size-4 transition-transform group-open:rotate-90" /></summary>
+      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between text-xs text-muted-foreground [&::-webkit-details-marker]:hidden">{t("Edit contact")} <ChevronRight className="size-4 transition-transform group-open:rotate-90" /></summary>
       {eintrag.notiz && <p className="break-words text-sm text-muted-foreground">{eintrag.notiz}</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {(Object.keys(STUFE) as Stufe[]).map((s) => (
@@ -257,7 +256,7 @@ function NummerZeile({ eintrag, onChange }: { eintrag: Nummer; onChange: () => v
             disabled={busy}
             onChange={(e) => patch({ darfAngerufenWerden: e.target.checked })}
           />
-          {t("Lukas darf hier anrufen")}
+          {t("Lukas may call this number")}
         </label>
       </div>
 
@@ -267,11 +266,11 @@ function NummerZeile({ eintrag, onChange }: { eintrag: Nummer; onChange: () => v
       <AufnahmeZustimmung value={eintrag.aufnahmeZustimmung ? eintrag.aufnahmeQuelle || "bestaetigt" : ""} disabled={busy}
         onChange={quelle => patch({ aufnahmeZustimmung: Boolean(quelle), aufnahmeQuelle: quelle })} />
       {eintrag.aufnahmeZustimmung && eintrag.aufnahmeBestaetigtAm && <p className="mt-1 text-xs text-muted-foreground">
-        {t("Hinterlegt am")} {new Date(eintrag.aufnahmeBestaetigtAm).toLocaleDateString(locale)}
+        {t("Recorded on")} {new Date(eintrag.aufnahmeBestaetigtAm).toLocaleDateString(locale)}
       </p>}
 
 
-      <Button variant="ghost" size="sm" onClick={loeschen} disabled={busy} className="mt-3 gap-2 text-[color:var(--bad)]"><Trash2 className="size-4" /> {t("Kontakt entfernen")}</Button>
+      <Button variant="ghost" size="sm" onClick={loeschen} disabled={busy} className="mt-3 gap-2 text-[color:var(--bad)]"><Trash2 className="size-4" /> {t("Remove contact")}</Button>
     </details>
     {meldung && <p role="status" className="mt-2 text-xs text-[color:var(--ok)]">{meldung}</p>}
     {fehler && <p role="alert" className="mt-2 text-xs text-[color:var(--bad)]">{fehler}</p>}
@@ -279,11 +278,8 @@ function NummerZeile({ eintrag, onChange }: { eintrag: Nummer; onChange: () => v
 }
 
 /*
- * Twilio einrichten, ohne Kommandozeile.
- *
- * Die drei Schritte — Trunk, Origination, Nummer — macht der Server. Er hat
- * die Zugangsdaten als Umgebungsvariablen ohnehin; damit muessen sie weder in
- * ein Terminal noch in einen Chat.
+ * The server does the three steps — Trunk, Origination, Number — and it has the access data as an
+ * environment variable anyway, so they don't have to go to a terminal or a chat.
  */
 function Einrichtung({ onChange }: { onChange: () => void }) {
   const t = useT();
@@ -297,7 +293,7 @@ function Einrichtung({ onChange }: { onChange: () => void }) {
       setStand(await api("/twilio"));
       setFehler(null);
     } catch (err) {
-      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Twilio nicht erreichbar"));
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Twilio unavailable"));
     }
   }, []);
 
@@ -317,7 +313,7 @@ function Einrichtung({ onChange }: { onChange: () => void }) {
       await laden();
       onChange();
     } catch (err) {
-      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
     } finally {
       setBusy(false);
     }
@@ -338,23 +334,23 @@ function Einrichtung({ onChange }: { onChange: () => void }) {
   return (
     <div className="card-soft rounded-3xl p-5">
       <h2 className="flex items-center gap-2 font-medium">
-        <PhoneIncoming className="size-4" /> {t("Eingehende Anrufe")}
+        <PhoneIncoming className="size-4" /> {t("Incoming calls")}
       </h2>
 
       {fertig ? (
         <p className="mt-2 text-sm text-[color:var(--ok)]">
-          {t("Eingerichtet. Anrufe auf")} {stand.amTrunk.join(", ")} {t("landen bei Lukas.")}
+          {t("Configured. Calls to")} {stand.amTrunk.join(", ")} {t("reach Lukas.")}
         </p>
       ) : (
         <p className="mt-2 text-sm text-muted-foreground">
-          {t("Damit ein Anruf bei Lukas ankommt, muss die Nummer an einen Trunk hängen, der auf OpenAI zeigt. Ein Klick erledigt beides.")}
+          {t("For calls to reach Lukas, connect the number to a trunk pointing to OpenAI. One click sets up both.")}
         </p>
       )}
 
       <div className="mt-4 space-y-2">
         {stand.nummern.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            {t("Im Twilio-Konto ist noch keine Nummer. Ohne Nummer kann dich niemand anrufen — Lukas kann dich aber trotzdem anrufen, sobald TWILIO_NUMMER gesetzt ist.")}
+            {t("Your Twilio account has no number yet. You need one for incoming calls. Lukas can call you once TWILIO_NUMMER is set.")}
           </p>
         )}
         {stand.nummern.map((n) => {
@@ -362,7 +358,7 @@ function Einrichtung({ onChange }: { onChange: () => void }) {
           return (
             <div key={n.nummer} className="flex items-center gap-3 rounded-2xl bg-muted/60 px-3.5 py-2.5">
               <span className="font-mono text-sm">{n.nummer}</span>
-              {dran && <span className="rounded bg-[var(--ok-soft)] px-2 py-0.5 text-[0.65rem] text-[color:var(--ok)]">{t("AM TRUNK")}</span>}
+              {dran && <span className="rounded bg-[var(--ok-soft)] px-2 py-0.5 text-[0.65rem] text-[color:var(--ok)]">{t("ON TRUNK")}</span>}
               <Button
                 size="sm"
                 variant={dran ? "ghost" : "default"}
@@ -370,7 +366,7 @@ function Einrichtung({ onChange }: { onChange: () => void }) {
                 disabled={busy}
                 onClick={() => einrichten(n.nummer)}
               >
-                {dran ? t("Erneut prüfen") : t("Einrichten")}
+                {dran ? t("Check again") : t("Set up")}
               </Button>
             </div>
           );
@@ -386,7 +382,7 @@ function Einrichtung({ onChange }: { onChange: () => void }) {
       )}
       {fehler && <p className="mt-3 text-sm text-[color:var(--bad)]">{fehler}</p>}
       {stand.ziel && (
-        <p className="mt-3 font-mono text-xs break-all text-muted-foreground">{t("Ziel:")} {stand.ziel}</p>
+        <p className="mt-3 font-mono text-xs break-all text-muted-foreground">{t("Destination")} {stand.ziel}</p>
       )}
     </div>
   );
@@ -406,20 +402,20 @@ function TelnyxEinrichtung() {
   const laden = useCallback(async () => {
     setBusy(true);
     try { setStand(await api("/telnyx")); setFehler(null); }
-    catch (err) { setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Telnyx nicht erreichbar")); }
+    catch (err) { setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Telnyx unavailable")); }
     finally { setBusy(false); }
   }, []);
   useEffect(() => { void laden(); }, [laden]);
   return <div className="card-soft rounded-3xl p-5 space-y-3">
     <div className="flex items-center justify-between gap-3">
-      <h2 className="flex items-center gap-2 font-medium"><Phone className="size-4" /> {t("Telnyx · Ein- und ausgehende Anrufe")}</h2>
-      <Button size="sm" variant="outline" disabled={busy} onClick={laden}>{busy ? t("Prüft…") : t("Status prüfen")}</Button>
+      <h2 className="flex items-center gap-2 font-medium"><Phone className="size-4" /> {t("Telnyx · Incoming and outgoing calls")}</h2>
+      <Button size="sm" variant="outline" disabled={busy} onClick={laden}>{busy ? t("Checking… #2") : t("Check status")}</Button>
     </div>
     {stand && <>
       <p className="font-mono text-sm">{stand.nummer}</p>
       <p className={stand.bereit ? "text-sm text-[color:var(--ok)]" : "text-sm text-[color:var(--warn)]"}>{stand.hinweis}</p>
-      <p className="text-sm text-muted-foreground">{t("Technik:")} {stand.konfiguriert ? t("eingerichtet") : t("unvollständig")} {t("· Rufnummer:")} {stand.freigeschaltet ? t("aktiv") : t("Freischaltung ausstehend")}</p>
-      {!stand.freigeschaltet && <a className="inline-block text-sm underline" href="https://portal.telnyx.com/" target="_blank" rel="noreferrer">{t("Rufnummer in Telnyx freischalten")}</a>}
+      <p className="text-sm text-muted-foreground">{t("Configuration")} {stand.konfiguriert ? t("configured") : t("incomplete")} {t("· Number")} {stand.freigeschaltet ? t("active") : t("Activation pending")}</p>
+      {!stand.freigeschaltet && <a className="inline-block text-sm underline" href="https://portal.telnyx.com/" target="_blank" rel="noreferrer">{t("Activate number in Telnyx")}</a>}
     </>}
     {fehler && <p role="alert" className="text-sm text-[color:var(--bad)]">{fehler}</p>}
   </div>;
@@ -438,12 +434,9 @@ type SmsZeile = {
 };
 
 /*
- * SMS.
- *
- * Steht hier und nicht auf einer eigenen Seite: es ist dieselbe Sache wie das
- * Telefon — eine Nummer, ein Kontakt, dieselbe Sperrliste. Wer hier tippt, ist
- * der Betreiber selbst; was Lukas von sich aus schreibt, braucht eine Freigabe und
- * taucht danach in derselben Liste auf, erkennbar an der Quelle.
+ * Text. It's here, not on its own page: it's the same thing as the phone — a number, a contact, the
+ * same block list. Whoever typed here is the operator himself; what Lukas writes on his own needs an
+ * approval and then appears in the same list, recognizable by the source.
  */
 function SmsBereich({ nummern }: { nummern: Nummer[] }) {
   const { t, locale } = useSprache();
@@ -472,11 +465,8 @@ function SmsBereich({ nummern }: { nummern: Nummer[] }) {
   }, [laden]);
 
   /*
-   * Die Segmentzahl steht am Feld, nicht in einer Fußnote.
-   *
-   * 160 Zeichen sind eine SMS — aber ein einziges Emoji oder ein
-   * typografischer Gedankenstrich schaltet auf Unicode, und dann sind es 70.
-   * Wer das erst auf der Rechnung merkt, hat es zu spät gemerkt.
+   * The segment number is on the field, not in a footnote. 160 characters is an SMS — but a single
+   * emoji or typographical indent switches to Unicode, and then it's 70.
    */
   const GSM7 =
     "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?" +
@@ -498,12 +488,12 @@ function SmsBereich({ nummern }: { nummern: Nummer[] }) {
         body: JSON.stringify({ an, text }),
       });
       const daten = await antwort.json();
-      if (!antwort.ok) throw new Error(daten?.error ?? daten?.fehler ?? t("SMS ging nicht raus"));
-      setMeldung(t("Raus an {v1}{v2}", { v1: daten.nummer, v2: daten.preis ? ` · ${daten.preis}` : "" }));
+      if (!antwort.ok) throw new Error(daten?.error ?? daten?.fehler ?? t("SMS could not be sent"));
+      setMeldung(t("Sent to {v1}{v2}", { v1: daten.nummer, v2: daten.preis ? ` · ${daten.preis}` : "" }));
       setText("");
       await laden();
     } catch (err) {
-      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("SMS ging nicht raus"));
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("SMS could not be sent"));
     } finally {
       setBusy(false);
     }
@@ -513,15 +503,15 @@ function SmsBereich({ nummern }: { nummern: Nummer[] }) {
     <div className="card-soft p-4">
       <div className="mb-3 flex items-center gap-2">
         <MessageSquare className="size-4 text-foreground" />
-        <h2 className="font-medium">{t("SMS schreiben")}</h2>
+        <h2 className="font-medium">{t("Write SMS")}</h2>
       </div>
 
       {!bereit && (
         <div className="mb-3 rounded-2xl bg-[var(--warn-soft)] p-3.5 text-sm ring-1 ring-[color:var(--warn-line)]">
-          <p className="font-medium text-[color:var(--warn)]">{t("Noch keine Zugangsdaten")}</p>
+          <p className="font-medium text-[color:var(--warn)]">{t("No credentials yet")}</p>
           <p className="mt-1 text-muted-foreground">
-            {t("Setz")} <code>CLICKSEND_USERNAME</code> {t("und")} <code>CLICKSEND_API_KEY</code>{t(", optional")}{" "}
-            <code>CLICKSEND_ABSENDER</code> {t("als sichtbaren Absender.")}
+            {t("Set")} <code>CLICKSEND_USERNAME</code> {t("and")} <code>CLICKSEND_API_KEY</code>{t(", optionally")}{" "}
+            <code>CLICKSEND_ABSENDER</code> {t("as the visible sender.")}
           </p>
         </div>
       )}
@@ -547,20 +537,20 @@ function SmsBereich({ nummern }: { nummern: Nummer[] }) {
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={3}
-          placeholder={t("Kurz und direkt — eine SMS ist kein Brief.")}
+          placeholder={t("Keep your text message short and direct.")}
           className="w-full resize-none rounded-2xl bg-muted/60 px-4 py-2.5 text-sm outline-none transition-colors focus:bg-muted/60"
         />
 
         <div className="flex items-center gap-3">
           <span className="text-xs text-muted-foreground">
-            {text.length} {t("Zeichen")}
+            {text.length} {t("characters")}
             {teile > 0 && (
               <>
                 {" · "}
                 <span className={teile > 1 ? "text-[color:var(--warn)]" : ""}>
                   {teile} SMS
                 </span>
-                {unicode && <span className="text-[color:var(--warn)]"> {t("· Unicode, nur 70 je Teil")}</span>}
+                {unicode && <span className="text-[color:var(--warn)]"> {t("· Unicode, only 70 characters per segment")}</span>}
               </>
             )}
           </span>
@@ -571,7 +561,7 @@ function SmsBereich({ nummern }: { nummern: Nummer[] }) {
             onClick={senden}
           >
             <Send className="size-4" />
-            {t("Senden")}
+            {t("Send")}
           </Button>
         </div>
 
@@ -586,7 +576,7 @@ function SmsBereich({ nummern }: { nummern: Nummer[] }) {
               <span className="font-mono shrink-0">{zeigeNummer(z.nummer)}</span>
               <span className="truncate text-muted-foreground">{z.text}</span>
               <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                {z.quelle === "lukas" && <span className="text-foreground">{t("von Lukas")}</span>}
+                {z.quelle === "lukas" && <span className="text-foreground">{t("from Lukas")}</span>}
                 <span className={/success/i.test(z.status) ? "" : "text-[color:var(--warn)]"}>{z.status}</span>
                 {new Date(z.createdAt).toLocaleString(locale)}
               </span>
@@ -605,25 +595,25 @@ function RueckrufListe({ kontakte }: { kontakte: Nummer[] }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const load = useCallback(async () => {
-    try { const data = await api("/rueckrufe"); if (!Array.isArray(data)) throw new Error(t("Ungültige Rückrufliste")); setRows(data); setError(""); }
-    catch { setError(t("Rückrufstatus gerade nicht erreichbar.")); }
+    try { const data = await api("/rueckrufe"); if (!Array.isArray(data)) throw new Error(t("Invalid callback list")); setRows(data); setError(""); }
+    catch { setError(t("Callback status is currently unavailable.")); }
   }, []);
   useEffect(() => { void load(); const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 5000); return () => window.clearInterval(timer); }, [load]);
   const cancel = async (id: string) => {
     setBusy(id);
     try { await api("/rueckrufe/" + encodeURIComponent(id) + "/stornieren", { method: "POST", body: "{}" }); await load(); }
-    catch { setError(t("Nicht storniert. Der Auftrag könnte bereits gestartet sein; Status prüfen.")); }
+    catch { setError(t("Cancellation unconfirmed. The job may have started. Check the status.")); }
     finally { setBusy(null); }
   };
-  return <section aria-label={t("Rückrufaufträge")} className="space-y-3 rounded-2xl bg-secondary/30 p-4">
-    <h2 className="font-medium">{t("Rückrufaufträge")}</h2>
+  return <section aria-label={t("Scheduled callbacks")} className="space-y-3 rounded-2xl bg-secondary/30 p-4">
+    <h2 className="font-medium">{t("Scheduled callbacks")}</h2>
     {error && <p role="alert" className="text-sm text-[color:var(--warn)]">{error}</p>}
-    {!rows.length && !error && <p className="text-sm text-muted-foreground">{t("Hier erscheinen dauerhaft eingeplante Rückrufe.")}</p>}
+    {!rows.length && !error && <p className="text-sm text-muted-foreground">{t("Your saved callbacks appear here.")}</p>}
     {rows.slice(0, 10).map(r => <div key={r.id} className="space-y-1 border-t border-border pt-3 text-sm">
-      <p>{kontakte.find(k => k.id === r.kontakt_id)?.name || t("Kontakt")} · {new Date(r.faellig_am).toLocaleString(locale)} · {r.status}</p>
+      <p>{kontakte.find(k => k.id === r.kontakt_id)?.name || t("Contact")} · {new Date(r.faellig_am).toLocaleString(locale)} · {r.status}</p>
       {r.ergebnis && <p className="break-words text-muted-foreground">{r.ergebnis}</p>}
-      {r.anruf_status && <p>{t("Gesprächsstatus:")} {r.anruf_status}</p>}
-      {r.status === "geplant" && <Button variant="outline" disabled={busy !== null} onClick={() => void cancel(r.id)}>{t("Rückruf stornieren")}</Button>}
+      {r.anruf_status && <p>{t("Call status")} {r.anruf_status}</p>}
+      {r.status === "geplant" && <Button variant="outline" disabled={busy !== null} onClick={() => void cancel(r.id)}>{t("Cancel callback")}</Button>}
     </div>)}
   </section>;
 }
@@ -645,19 +635,18 @@ export default function Telefon() {
     try {
       const antwort = await api("");
       /*
-       * `daten.bereit.webhook` und `daten.anrufe.length` greifen zwei Ebenen
-       * tief. Fehlt eine davon — unerwartete Antwort, halbe Antwort, Proxy
-       * dazwischen —, wirft der Zugriff und React raeumt die GANZE Seite ab:
-       * schwarzer Bildschirm statt einer unvollstaendigen Liste. Beim
-       * Durchsehen ist genau das passiert.
+       * `daten.bereit.webhook` and `daten .anrufe.length` reach two levels deep. If one of them is
+       * missing — unexpected response, half response, proxy in between — the access and React spawns
+       * the whole page: black screen instead of an incomplete list. And that's what happened when
+       * you looked through it.
        */
       if (!antwort || typeof antwort !== "object" || !antwort.bereit) {
-        throw new Error(t("unerwartete Antwort vom Server"));
+        throw new Error(t("Unexpected response from the server"));
       }
       setDaten({ ...antwort, nummern: Array.isArray(antwort.nummern) ? antwort.nummern : [], anrufe: Array.isArray(antwort.anrufe) ? antwort.anrufe : [] });
       setFehler(null);
     } catch (err) {
-      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Laden fehlgeschlagen"));
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Could not load"));
     }
   }, []);
 
@@ -679,7 +668,7 @@ export default function Telefon() {
       setBereich("kontakte");
       await laden();
     } catch (err) {
-      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
+      setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
     } finally {
       setBusy(false);
     }
@@ -705,7 +694,7 @@ export default function Telefon() {
       </span>
       <div className="min-w-0 flex-1">
         <h3 className="truncate font-medium">{nameFuer(a)}</h3>
-        <p className="mt-1 text-xs text-muted-foreground">{({ gewaehlt: t("Gestartet"), klingelt: t("Klingelt"), angenommen: t("Angenommen"), verbunden: t("Mit Lukas verbunden"), beendet: t("Beendet"), besetzt: t("Besetzt"), keine_antwort: t("Keine Antwort"), fehlgeschlagen: t("Fehlgeschlagen"), abgebrochen: t("Abgebrochen"), verbindungsfehler: t("Verbindung fehlgeschlagen"), unbekannt: t("Aktueller Status nicht bestätigt") } as Record<string, string>)[a.ergebnis] ?? a.ergebnis}{a.dauer != null ? ` · ${a.dauer}s` : ""}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{({ gewaehlt: t("Started #2"), klingelt: t("Ringing"), angenommen: t("Answered"), verbunden: t("Connected to Lukas"), beendet: t("Ended"), besetzt: t("Busy"), keine_antwort: t("No answer"), fehlgeschlagen: t("Failed #2"), abgebrochen: t("Canceled"), verbindungsfehler: t("Connection failed"), unbekannt: t("Current status unconfirmed") } as Record<string, string>)[a.ergebnis] ?? a.ergebnis}{a.dauer != null ? ` · ${a.dauer}s` : ""}</p>
       </div>
       <time className="shrink-0 text-right text-[11px] text-muted-foreground" dateTime={a.createdAt}>{new Date(a.createdAt).toLocaleDateString(locale, { day: "2-digit", month: "2-digit" })}<br />{new Date(a.createdAt).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}</time>
     </div>
@@ -714,46 +703,46 @@ export default function Telefon() {
     {a.detail && /^(Mailbox erkannt|Nach Verabschiedung)/.test(a.detail) && <p className="text-xs text-muted-foreground">{a.detail}</p>}
     <Aufnahme anruf={a} />
   </article>;
-  const mehr = (gesamt: number) => gesamt > sichtbar && <Button variant="outline" className="h-11 w-full" onClick={() => setSichtbar(n => n + 8)}>{t("Weitere anzeigen ·")} {gesamt - sichtbar}</Button>;
+  const mehr = (gesamt: number) => gesamt > sichtbar && <Button variant="outline" className="h-11 w-full" onClick={() => setSichtbar(n => n + 8)}>{t("Show more ·")} {gesamt - sichtbar}</Button>;
   const leer = (text: string) => <p className="rounded-2xl bg-secondary/30 px-5 py-8 text-center text-sm text-muted-foreground">{text}</p>;
 
-  return <Seite breit icon={Phone} titel={t("Telefon")} unterzeile={t("Kontakte, Gespräche und Aufnahmen.")}
-    aktionen={<><Button variant="ghost" size="sm" aria-label="SMS" className="phone-header-action h-10 gap-2" onClick={() => setDialog("sms")}><MessageSquare className="size-4" /><span>SMS</span></Button><Button variant="ghost" size="sm" aria-label={t("Einrichtung")} className="phone-header-action h-10 gap-2" onClick={() => setDialog("einrichtung")}><Settings2 className="size-4" /><span>{t("Einrichtung")}</span></Button></>}>
-    <section className="phone-summary" aria-label={t("Telefonübersicht")}>
-      <div><strong>{!daten ? t("Telefonübersicht") : laufend.length ? `${laufend.length} ${laufend.length === 1 ? t("Gespräch läuft") : t("Gespräche laufen")}` : t("Dein direkter Draht")}</strong><p>{daten ? t("{v1} Kontakte · {v2} fertige Aufnahmen bei den letzten Anrufen", { v1: kontakte.length, v2: aufnahmen.length }) : fehler ? t("Stand gerade nicht erreichbar") : t("Kontakte und Gespräche werden geladen …")}</p></div>
+  return <Seite breit icon={Phone} titel={t("Phone")} unterzeile={t("Contacts, conversations and recordings.")}
+    aktionen={<><Button variant="ghost" size="sm" aria-label="SMS" className="phone-header-action h-10 gap-2" onClick={() => setDialog("sms")}><MessageSquare className="size-4" /><span>SMS</span></Button><Button variant="ghost" size="sm" aria-label={t("Setup")} className="phone-header-action h-10 gap-2" onClick={() => setDialog("einrichtung")}><Settings2 className="size-4" /><span>{t("Setup")}</span></Button></>}>
+    <section className="phone-summary" aria-label={t("Phone overview")}>
+      <div><strong>{!daten ? t("Phone overview") : laufend.length ? `${laufend.length} ${laufend.length === 1 ? t("active call") : t("active calls")}` : t("Your direct line")}</strong><p>{daten ? t("{v1} contacts · {v2} recordings ready from recent calls", { v1: kontakte.length, v2: aufnahmen.length }) : fehler ? t("Current status unavailable") : t("Loading contacts and conversations …")}</p></div>
       <span className="phone-summary-icon"><Phone size={22} aria-hidden="true" /></span>
     </section>
     <Tabs value={bereich} onValueChange={wechsel} className="space-y-4">
       <div ref={navigation} className="sticky top-0 z-10 space-y-3 bg-background/95 pb-3 pt-1 backdrop-blur-xl">
-        <TabsList aria-label={t("Telefonbereiche")} className="grid h-auto w-full grid-cols-4 rounded-2xl p-1">
-          <TabsTrigger value="kontakte" className="min-h-11 gap-1.5 rounded-xl px-1 text-xs sm:text-sm">{t("Kontakte")} <span className="text-[10px] opacity-60">{kontakte.length}</span></TabsTrigger>
-          <TabsTrigger value="anrufe" className="min-h-11 gap-1.5 rounded-xl px-1 text-xs sm:text-sm">{t("Anrufe")} {laufend.length > 0 && <span className="size-1.5 rounded-full bg-[var(--ok)]" />}</TabsTrigger>
-          <TabsTrigger value="aufnahmen" className="min-h-11 gap-1.5 rounded-xl px-1 text-xs sm:text-sm">{t("Aufnahmen")} <span className="text-[10px] opacity-60">{aufnahmen.length}</span></TabsTrigger>
-          <TabsTrigger value="rueckrufe" className="min-h-11 rounded-xl px-1 text-xs sm:text-sm">{t("Rückrufe")}</TabsTrigger>
+        <TabsList aria-label={t("Phone sections")} className="grid h-auto w-full grid-cols-4 rounded-2xl p-1">
+          <TabsTrigger value="kontakte" className="min-h-11 gap-1.5 rounded-xl px-1 text-xs sm:text-sm">{t("Contacts")} <span className="text-[10px] opacity-60">{kontakte.length}</span></TabsTrigger>
+          <TabsTrigger value="anrufe" className="min-h-11 gap-1.5 rounded-xl px-1 text-xs sm:text-sm">{t("Calls #2")} {laufend.length > 0 && <span className="size-1.5 rounded-full bg-[var(--ok)]" />}</TabsTrigger>
+          <TabsTrigger value="aufnahmen" className="min-h-11 gap-1.5 rounded-xl px-1 text-xs sm:text-sm">{t("Recordings")} <span className="text-[10px] opacity-60">{aufnahmen.length}</span></TabsTrigger>
+          <TabsTrigger value="rueckrufe" className="min-h-11 rounded-xl px-1 text-xs sm:text-sm">{t("Callbacks")}</TabsTrigger>
         </TabsList>
-        {laufend.length > 0 && bereich !== "anrufe" && <button onClick={() => wechsel("anrufe")} className="flex min-h-11 w-full items-center gap-2 rounded-xl bg-primary/10 px-3 text-left text-xs text-foreground"><span className="size-2 shrink-0 rounded-full bg-[var(--ok)]" /><span className="min-w-0 flex-1 truncate">{laufend.length === 1 ? t("{v1} · Anruf läuft", { v1: nameFuer(laufend[0]) }) : t("{v1} Anrufe laufen", { v1: laufend.length })}</span><span className="shrink-0">{t("Zum Gespräch →")}</span></button>}
+        {laufend.length > 0 && bereich !== "anrufe" && <button onClick={() => wechsel("anrufe")} className="flex min-h-11 w-full items-center gap-2 rounded-xl bg-primary/10 px-3 text-left text-xs text-foreground"><span className="size-2 shrink-0 rounded-full bg-[var(--ok)]" /><span className="min-w-0 flex-1 truncate">{laufend.length === 1 ? t("{v1} · Call in progress", { v1: nameFuer(laufend[0]) }) : t("{v1} calls in progress", { v1: laufend.length })}</span><span className="shrink-0">{t("Go to call →")}</span></button>}
         {bereich !== "rueckrufe" && <label className="flex h-11 items-center gap-2 rounded-xl bg-secondary/60 px-3 text-muted-foreground">
-          <Search className="size-4 shrink-0" /><input aria-label={t("Kontakte oder Anrufe suchen")} type="search" value={suche} onChange={e => { setSuche(e.target.value); setSichtbar(8); }} placeholder={bereich === "kontakte" ? t("Name oder Rufnummer suchen") : t("Nach Kontakt suchen")} className="w-full min-w-0 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground" />
+          <Search className="size-4 shrink-0" /><input aria-label={t("Search contacts or calls")} type="search" value={suche} onChange={e => { setSuche(e.target.value); setSichtbar(8); }} placeholder={bereich === "kontakte" ? t("Search by name or number") : t("Search for a contact")} className="w-full min-w-0 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground" />
         </label>}
       </div>
       {fehler && <p role="alert" className="text-sm text-[color:var(--bad)]">{fehler}</p>}
-      {!daten && !fehler && <p className="py-8 text-center text-sm text-muted-foreground">{t("Telefon wird geladen …")}</p>}
+      {!daten && !fehler && <p className="py-8 text-center text-sm text-muted-foreground">{t("Loading phone …")}</p>}
       {daten && !daten.bereit.webhook && !daten.bereit.anrufen && <TelefonAnleitung />}
-      {daten && (!daten.bereit.webhook || !daten.bereit.anrufen) && <button onClick={() => setDialog("einrichtung")} className="flex w-full items-center gap-2 rounded-xl bg-[var(--warn-soft)] p-3 text-left text-sm text-[color:var(--warn)]"><ShieldAlert className="size-4 shrink-0" /> {t("Telefonie noch nicht vollständig eingerichtet")} <ChevronRight className="ml-auto size-4 shrink-0" /></button>}
+      {daten && (!daten.bereit.webhook || !daten.bereit.anrufen) && <button onClick={() => setDialog("einrichtung")} className="flex w-full items-center gap-2 rounded-xl bg-[var(--warn-soft)] p-3 text-left text-sm text-[color:var(--warn)]"><ShieldAlert className="size-4 shrink-0" /> {t("Phone setup is incomplete")} <ChevronRight className="ml-auto size-4 shrink-0" /></button>}
       <TabsContent value="kontakte" forceMount hidden={bereich !== "kontakte"} className="space-y-3">
-        <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-medium">{t("Deine Kontakte")}</h2><Button size="sm" className="h-11 gap-1.5" onClick={() => setDialog("kontakt")}><Plus className="size-4" /> {t("Kontakt hinzufügen")}</Button></div>
+        <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-medium">{t("Your contacts")}</h2><Button size="sm" className="h-11 gap-1.5" onClick={() => setDialog("kontakt")}><Plus className="size-4" /> {t("Add contact")}</Button></div>
         <div className="phone-contact-grid">{kontaktListe.slice(0, sichtbar).map(n => <NummerZeile key={n.id} eintrag={n} onChange={laden} />)}</div>
-        {daten && !kontaktListe.length && leer(suche ? t("Kein Kontakt passt zu deiner Suche.") : t("Noch keine Kontakte. Füge deinen ersten Kontakt hinzu."))}
+        {daten && !kontaktListe.length && leer(suche ? t("No contacts match your search.") : t("No contacts yet. Add your first contact."))}
         {mehr(kontaktListe.length)}
       </TabsContent>
       <TabsContent value="anrufe" forceMount hidden={bereich !== "anrufe"} className="space-y-4">
-        {laufend.length > 0 && <section aria-label={t("Laufende Anrufe")} className="space-y-3"><h2 className="text-sm font-medium">{t("Jetzt im Gespräch")}</h2>{laufend.map(a => anrufKarte(a, true))}</section>}
-        <section aria-label={t("Letzte Anrufe")} className="space-y-3"><h2 className="text-sm font-medium">{t("Letzte Anrufe")}</h2>{vergangen.slice(0, sichtbar).map(a => anrufKarte(a))}{daten && !vergangen.length && leer(suche ? t("Kein Anruf passt zu deiner Suche.") : t("Hier erscheinen deine abgeschlossenen Anrufe."))}{mehr(vergangen.length)}</section>
+        {laufend.length > 0 && <section aria-label={t("Active calls")} className="space-y-3"><h2 className="text-sm font-medium">{t("On a call now")}</h2>{laufend.map(a => anrufKarte(a, true))}</section>}
+        <section aria-label={t("Recent calls")} className="space-y-3"><h2 className="text-sm font-medium">{t("Recent calls")}</h2>{vergangen.slice(0, sichtbar).map(a => anrufKarte(a))}{daten && !vergangen.length && leer(suche ? t("No calls match your search.") : t("Completed calls will appear here."))}{mehr(vergangen.length)}</section>
       </TabsContent>
       <TabsContent value="aufnahmen" forceMount hidden={bereich !== "aufnahmen"} className="space-y-3">
-        <h2 className="text-sm font-medium">{t("Gesprächsaufnahmen")}</h2>
+        <h2 className="text-sm font-medium">{t("Call recordings")}</h2>
         <div className="phone-contact-grid">{aufnahmeListe.slice(0, sichtbar).map(a => anrufKarte(a, false, true))}</div>
-        {daten && !aufnahmeListe.length && leer(suche ? t("Keine Aufnahme passt zu deiner Suche.") : t("Noch keine fertigen Aufnahmen bei den letzten Anrufen."))}
+        {daten && !aufnahmeListe.length && leer(suche ? t("No recordings match your search.") : t("No recordings ready from recent calls."))}
         {mehr(aufnahmeListe.length)}
       </TabsContent>
       <TabsContent value="rueckrufe" forceMount hidden={bereich !== "rueckrufe"}>
@@ -762,48 +751,48 @@ export default function Telefon() {
     </Tabs>
     <Dialog open={dialog !== null} onOpenChange={open => { if (!open) setDialog(null); }}>
       <DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-3xl p-5 sm:max-w-xl">
-        <DialogHeader className="pr-6 text-left"><DialogTitle>{dialog === "kontakt" ? t("Kontakt hinzufügen") : dialog === "sms" ? t("Nachrichten") : t("Telefon einrichten")}</DialogTitle><DialogDescription>{dialog === "kontakt" ? t("Name, Rufnummer und Freigaben für diesen Kontakt.") : dialog === "sms" ? t("SMS schreiben und letzte Nachrichten sehen.") : t("Verbindung und Rufnummer verwalten.")}</DialogDescription></DialogHeader>
+        <DialogHeader className="pr-6 text-left"><DialogTitle>{dialog === "kontakt" ? t("Add contact") : dialog === "sms" ? t("Messages") : t("Set up phone")}</DialogTitle><DialogDescription>{dialog === "kontakt" ? t("Name, phone number and permissions for this contact.") : dialog === "sms" ? t("Write text messages and view recent messages.") : t("Manage connection and phone number.")}</DialogDescription></DialogHeader>
         {dialog === "kontakt" && <div>
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
-                aria-label={t("Telefonnummer")}
+                aria-label={t("Phone number")}
                 value={neu.nummer}
                 onChange={(e) => setNeu({ ...neu, nummer: e.target.value })}
                 placeholder="+49 151 12345678"
                 className="h-11 min-w-0 w-full rounded-full bg-muted/60 px-4 text-base outline-none transition-colors focus:bg-muted/60 sm:w-auto sm:flex-1"
               />
               <input
-                aria-label={t("Kontaktname")}
+                aria-label={t("Contact name")}
                 value={neu.name}
                 onChange={(e) => setNeu({ ...neu, name: e.target.value })}
                 placeholder="Name"
                 className="h-11 rounded-full bg-muted/60 px-4 text-base outline-none transition-colors focus:bg-muted/60 sm:w-40"
               />
               <select
-                aria-label={t("Zugriff des neuen Kontakts")}
+                aria-label={t("New contact’s access")}
                 value={neu.stufe}
                 onChange={(e) => setNeu({ ...neu, stufe: e.target.value as Stufe })}
                 className="h-11 rounded-full bg-muted/60 px-4 text-base outline-none transition-colors focus:bg-muted/60"
               >
-                <option value="privat">{t("Privat")}</option>
-                <option value="oeffentlich">{t("Öffentlich")}</option>
-                <option value="gesperrt">{t("Gesperrt")}</option>
+                <option value="privat">{t("Personal #2")}</option>
+                <option value="oeffentlich">{t("Public")}</option>
+                <option value="gesperrt">{t("Blocked")}</option>
               </select>
             </div>
             <label className="mt-3 flex items-center gap-2 text-sm">
               <input type="checkbox" checked={neu.darfAngerufenWerden} disabled={busy}
                 onChange={e => setNeu({ ...neu, darfAngerufenWerden: e.target.checked })} />
-              {t("Lukas darf diesen Kontakt anrufen")}
+              {t("Lukas may call this contact")}
             </label>
             <MithoerenZustimmung value={neu.mithoerenQuelle} disabled={busy}
               onChange={quelle => setNeu({ ...neu, mithoerenZustimmung: Boolean(quelle), mithoerenQuelle: quelle })} />
             <AufnahmeZustimmung value={neu.aufnahmeQuelle} disabled={busy}
               onChange={quelle => setNeu({ ...neu, aufnahmeZustimmung: Boolean(quelle), aufnahmeQuelle: quelle })} />
             <Button className="mt-4" onClick={hinzufuegen} disabled={busy || !neu.nummer.trim()}>
-              {t("Hinzufügen")}
+              {t("Add")}
             </Button>
             <p className="mt-2 text-xs text-muted-foreground">
-              {t("Du kannst anschließend im Chat sagen: „Rufe")} {neu.name.trim() || t("Kontaktname")} {t("an.“")}
+              {t("Then ask in chat “Call")} {neu.name.trim() || t("Contact name")} {t("please.”")}
             </p>
           {fehler && <p role="alert" className="mt-3 text-sm text-[color:var(--bad)]">{fehler}</p>}
         </div>}
@@ -811,7 +800,7 @@ export default function Telefon() {
         {dialog === "einrichtung" && <div className="space-y-4">
           {daten && (!daten.bereit.webhook || !daten.bereit.anrufen) && <TelefonAnleitung kompakt />}
           {daten?.anbieter === "telnyx" ? <TelnyxEinrichtung /> : daten && <Einrichtung onChange={laden} />}
-          <details className="rounded-2xl bg-secondary/40 p-4 text-sm"><summary className="cursor-pointer">{t("Technische Hinweise")}</summary><p className="mt-3 break-words text-xs text-muted-foreground">{t("Für GPT Live muss der OpenAI-Webhook das Ereignis")} <code>live.transport.incoming</code> {t("an")} <code>/api/telefon/eingehend</code> {t("zustellen. Ein hinterlegter Signaturschlüssel bestätigt noch nicht, dass das Ereignis aktiviert ist.")}</p>{daten && !daten.bereit.webhook && <p className="mt-2 text-[color:var(--warn)]">{t("Der Signaturschlüssel für eingehende Anrufe fehlt.")}</p>}</details>
+          <details className="rounded-2xl bg-secondary/40 p-4 text-sm"><summary className="cursor-pointer">{t("Technical notes")}</summary><p className="mt-3 break-words text-xs text-muted-foreground">{t("For GPT Live, the OpenAI webhook must deliver")} <code>live.transport.incoming</code> {t("to #2")} <code>/api/telefon/eingehend</code> {t(". Having a signing key on file does not confirm that the event is enabled.")}</p>{daten && !daten.bereit.webhook && <p className="mt-2 text-[color:var(--warn)]">{t("The signing key for incoming calls is missing.")}</p>}</details>
         </div>}
       </DialogContent>
     </Dialog>

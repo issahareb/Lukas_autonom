@@ -1,17 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Der Meldungs-Tab.
- *
- * Er ist der einzige Rueckkanal von Anna zu Lukas, wenn der allein arbeitet:
- * Lukas fragt, bleibt stehen, und die Antwort hier ist der Grund, warum er
- * weitermacht. Geht sie an die falsche ID oder gar nicht raus, wartet er
- * weiter — ohne dass jemand merkt, worauf.
- *
- * Zwei Dinge, die dabei leicht kaputtgehen und beide teuer sind: eine leere
- * Antwort, die trotzdem abgeschickt wird (die Meldung gilt dann als erledigt,
- * ohne dass etwas beantwortet wurde), und ein Entwurf, der nach dem Senden
- * stehen bleibt (beim naechsten Klick geht er ein zweites Mal raus).
+ * It's the only back channel from Anna to Lukas when he's working alone: Lukas asks, stops, and the
+ * answer here is why he keeps going. If she gets the wrong ID or does not get out at all, he
+ * continues to wait – without anyone noticing what. Two things that break easily and are both
+ * expensive: an empty reply, which is sent anyway (the message is then considered to be completed
+ * without anything being answered), and a draft, which stops after sending (it goes out a second
+ * time at the next click).
  */
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -47,7 +42,7 @@ const offen = {
 };
 
 describe("Meldungen", () => {
-  it("behält alte Meldungen offen und verlangt eine ausdrückliche Aktualitätsbestätigung", async () => {
+  it("keeps old messages open and requires an explicit confirmation of timeliness", async () => {
     const rufe = mitMeldungen([{ ...offen, veraltet: true }]);
     render(<Meldungen />);
     await screen.findByText(/ältere Meldung/);
@@ -59,7 +54,7 @@ describe("Meldungen", () => {
     expect(rufe.find(r => r.init?.method === "POST")?.url).toBe("/api/lukas/meldungen/7/bestaetigen");
   });
 
-  it("behält den Antwortentwurf bei einem Serverfehler", async () => {
+  it("retains the response draft in the event of a server error", async () => {
     vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => init?.method === "POST" ? new Response("", {status:503}) : Response.json([offen]));
     render(<Meldungen />);
     await screen.findByText(offen.betreff);
@@ -69,7 +64,7 @@ describe("Meldungen", () => {
     expect(screen.getByRole("textbox")).toHaveValue("Mein Entwurf");
   });
 
-  it("zeigt Betreff und Text der offenen Meldung", async () => {
+  it("Shows the subject and text of the open message", async () => {
     mitMeldungen([offen]);
     render(<Meldungen />);
 
@@ -78,7 +73,7 @@ describe("Meldungen", () => {
     expect(screen.getByText("1 offen")).toBeInTheDocument();
   });
 
-  it("schickt die Antwort als JSON an die richtige Meldung", async () => {
+  it("sends the answer as JSON to the correct message", async () => {
     const rufe = mitMeldungen([offen]);
     render(<Meldungen />);
     await screen.findByText("Zugang zum Kundenpostfach fehlt");
@@ -96,13 +91,11 @@ describe("Meldungen", () => {
   });
 
   /*
-   * Ohne Text passiert NICHTS.
-   *
-   * Sonst haekelt ein Fehlklick die Meldung ab: sie gilt als erledigt, Lukas
-   * bekommt eine leere Antwort vorgelegt und macht damit weiter — die Frage
-   * ist weg, beantwortet ist sie nicht.
+   * Without text, NOTHING happens. Otherwise, a miss-click will choke off the message: it is
+   * considered finished, Lukas gets an empty answer and continues with it — the question is gone, it
+   * is not answered.
    */
-  it("schickt eine leere Antwort nicht ab", async () => {
+  it("Do not send an empty reply", async () => {
     const rufe = mitMeldungen([offen]);
     render(<Meldungen />);
     await screen.findByText("Zugang zum Kundenpostfach fehlt");
@@ -115,7 +108,7 @@ describe("Meldungen", () => {
     expect(rufe.some((r) => r.init?.method === "POST")).toBe(false);
   });
 
-  it("leert den Entwurf danach, damit er nicht ein zweites Mal rausgeht", async () => {
+  it("Then empty the draft so that it does not go out a second time.", async () => {
     mitMeldungen([offen]);
     render(<Meldungen />);
     await screen.findByText("Zugang zum Kundenpostfach fehlt");
@@ -127,7 +120,7 @@ describe("Meldungen", () => {
     await waitFor(() => expect(feld).toHaveValue(""));
   });
 
-  it("nimmt den Token mit", async () => {
+  it("Take the token with you", async () => {
     localStorage.setItem("lukas_token", "geheim-123");
     const rufe = mitMeldungen([offen]);
     render(<Meldungen />);
@@ -144,15 +137,17 @@ describe("Meldungen", () => {
     });
   });
 
-  /* Dringend ist nicht nur eine Farbe — sonst sieht es niemand, der Farben
-     anders wahrnimmt, und niemand auf einem Ausdruck. */
-  it("macht Dringendes ohne Farbe erkennbar", async () => {
+  /*
+   * Urgent is not just a color — otherwise no one else sees it who perceives colors differently, and
+   * no one on an expression.
+   */
+  it("Makes urgent things visible without color", async () => {
     mitMeldungen([{ ...offen, dringend: true }]);
     render(<Meldungen />);
     expect(await screen.findByLabelText("dringend")).toBeInTheDocument();
   });
 
-  it("zeigt bei einer erledigten Meldung Annas Antwort", async () => {
+  it("shows Anna's response to a completed message", async () => {
     mitMeldungen([
       {
         ...offen,
@@ -167,7 +162,7 @@ describe("Meldungen", () => {
     expect(screen.getByText("nichts offen")).toBeInTheDocument();
   });
 
-  it("sagt es, wenn Lukas sich noch nie gemeldet hat", async () => {
+  it("says it if Lukas has never spoken before", async () => {
     mitMeldungen([]);
     render(<Meldungen />);
     expect(await screen.findByText(/hat sich noch nicht gemeldet/)).toBeInTheDocument();

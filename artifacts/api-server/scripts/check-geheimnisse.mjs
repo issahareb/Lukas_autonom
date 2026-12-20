@@ -1,12 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Geheimnisse beim ersten Start.
- *
- *  - ohne LUKAS_DATEN_DIR wird nichts erzeugt (flüchtiger Container!)
- *  - mit Datenordner: fehlende Werte erzeugt, Datei mit 0600, Werte in env
- *  - zweiter Start liest dieselben Werte (sonst wären KI-Schlüssel verloren)
- *  - gesetzte Umgebungsvariablen gewinnen und landen nicht in der Datei
+ * Secrets on first launch. - without LUKAS_DATEN_DIR nothing is generated (volatile container!) -
+ * with data folder generated: missing values, file with 0600, values in env - second start reads the
+ * same values (otherwise AI keys would be lost) - set environment variables win and do not end up in
+ * the file
  */
 import assert from "node:assert/strict";
 import { build } from "esbuild";

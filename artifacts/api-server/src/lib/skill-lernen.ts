@@ -1,27 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Neue Skills lernen — aus eigener Arbeit und aus fremden Anleitungen.
- *
- * VORHER. Lukas konnte mit skill_entwerfen einen Entwurf anlegen, wenn ihm
- * selbst einfiel, dass sich etwas lohnt. Das passierte fast nie, und einen
- * Entwurf freigeben konnte Betreiber nur ueber die API. Gelernt wurde nichts.
- *
- * JETZT drei Wege, alle enden im ENTWURF (eingeschleuste Anleitungen duerfen
- * nie von selbst in jeden Zug wandern):
- *
- *  1. DESTILLATION (Roadmap LRN-03). Die Konsolidierung sieht taeglich die
- *     Chat-Laeufe der letzten 30 Tage durch. Wo mindestens drei vergleichbare
- *     Laeufe dieselben Werkzeuge gebraucht haben, macht ein Modellaufruf
- *     daraus eine Anleitung: wann, Eingaben, Voraussetzungen, Ablauf,
- *     Ergebnis, Fehlerfaelle. Nur Werkzeuge, die wirklich benutzt wurden.
- *  2. IMPORT. SKILL.md-Dateien (offenes Format von Claude, Hermes, OpenClaw:
- *     YAML-Kopf mit name/description, darunter die Anleitung) per Text oder
- *     URL. Lukas kann das selbst anstossen ("lerne den Skill unter …").
- *  3. Wie bisher: skill_entwerfen.
- *
- * Draft discovery may use tool traces. Trial decisions use the latest
- * owner feedback for the actual skill revision. Unrated runs stay neutral.
+ * Learning new skills — from his own work and from other instruction. BEFORE. Lukas could create a
+ * draft with skill_design if he thought something worthwhile. That almost never happened, and the
+ * operator could only share a draft via the API. Three paths have been learned NOW, all ending in
+ * the DRAFT (guidelines must never migrate into each train by themselves): 1st DESTILLATION (Roadmap
+ * LRN-03). Where at least three similar runs used the same tools, a model call makes it a guide to
+ * when, inputs, prerequisites, expiration, result, errors. SKILL.md files (open format by Claude,
+ * Hermes, OpenClaw: YAML head with name/description, including the instructions) by text or URL.
+ * Lukas can initiate this himself ("learn the skill under ..."). 3. Trial decisions use the latest
+ * owner feedback for the actual skill revision.
  */
 import { db, type ToolStep, skillsTable, pool } from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
@@ -71,7 +59,7 @@ export async function skillImportieren(input: { text?: unknown; url?: unknown })
     " Aktiv wird er erst nach {{BETREIBERS}} Freigabe (Probe oder direkt).";
 }
 
-/** Chat-Laeufe der letzten Tage: Antworten mit Werkzeugschritten + die Bitte davor. */
+/** Chat runs of the last days: answers with tool steps + the request before. */
 export async function ladeLaeufe(tage = 30, grenze = 1500): Promise<Lauf[]> {
   const seit = new Date(Date.now() - tage * 24 * 3600 * 1000);
   // Bind each answer to its own closest preceding user turn. Independent
@@ -136,13 +124,13 @@ async function destilliere(g: Gruppe): Promise<string | null> {
 
 export type PflegeErgebnis = { laeufe: number; neu: string[]; befoerdert: string[]; zurueck: string[]; schwach: string[] };
 
-/** Taeglich aus der Konsolidierung; auch per Knopf im Dashboard. */
+/** Taelich from the consolidation; also by button in the dashboard. */
 export async function skillPflege(opts: { hoechstensNeu?: number } = {}): Promise<PflegeErgebnis> {
   const laeufe = await ladeLaeufe();
   const erg: PflegeErgebnis = { laeufe: laeufe.length, neu: [], befoerdert: [], zurueck: [], schwach: [] };
   const alle = await db.select().from(skillsTable).limit(500);
 
-  // 1. Bilanz, Probe, Verfall
+  // Balance sheet, trial, forfeiture
   const excluded = new Map<string, ReadonlySet<string> | null>();
   for (const s of alle) {
     if (s.herkunft === "destilliert" && s.status === "probe") {
@@ -175,14 +163,14 @@ export async function skillPflege(opts: { hoechstensNeu?: number } = {}): Promis
     if (markiert) erg.schwach.push(s.name);
   }
 
-  // 2. Destillation, gedeckelt: hoechstens zwei neue Entwuerfe pro Tag
+  // Distillation, capped: at most two new products per day
   const bekannt = new Set(alle.map((s) => String((s.quelle as Record<string, unknown> | null)?.signatur ?? "")).filter(Boolean));
   for (const g of gruppen(laeufe, bekannt).slice(0, opts.hoechstensNeu ?? 2)) {
     try { const n = await destilliere(g); if (n) erg.neu.push(n); }
-    catch (err) { logger.warn({ err, signatur: g.signatur }, "Skill-Destillation fehlgeschlagen"); }
+    catch (err) { logger.warn({ err, signatur: g.signatur }, "Skill distillation failed"); }
   }
   const { skillCacheLeeren } = await import("./skills");
   skillCacheLeeren();
-  logger.info(erg, "Skill-Pflege abgeschlossen");
+  logger.info(erg, "Skill-care completed");
   return erg;
 }

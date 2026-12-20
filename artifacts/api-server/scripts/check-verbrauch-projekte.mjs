@@ -5,7 +5,7 @@ import { build } from "esbuild";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-// Fest setzen, nicht nur als Vorgabe: auf dem Server steht hier das echte Projekt des Betreibers.
+// Setting, not only as a default: on the server here is the real project of the operator.
 process.env.LUKAS_PROJEKTE = JSON.stringify([{ id: "marktbb", titel: "MarktBB Köln", domain: "marktbbkoeln.de", repository: "beispiel/Marktbbkoeln", aliases: ["marktbb", "markt bb", "marktbb köln", "markt bb köln", "marktbbkoeln", "marktbbkoeln.de", "www.marktbbkoeln.de", "beispiel/Marktbbkoeln", "github.com/beispiel/Marktbbkoeln"] }]);
 
 const dir = await mkdtemp(join(tmpdir(), "lukas-verbrauch-"));
@@ -121,5 +121,5 @@ export * from '@workspace/db';
   m.db.insert = () => ({ values: value => ({ onConflictDoUpdate: ({set}) => ({ returning: async () => { balance = {...value, ...set}; return [balance]; } }) }) });
   await m.bestaetigeGuthaben(17.25, "Test organisation");
   assert.equal(balance.usd, 17.25); assert.equal(balance.id, 1); assert.ok(balance.bestaetigtAt instanceof Date);
-  console.log("OK — Verbrauch exakt, Messlücken sichtbar, Projektaliase begrenzt, Meldungszusammenführung bleibt offen, Guthaben datiert.");
+  console.log("OK — Consumption exact, gaps visible, project aliases limited, message merger remains open, balances dated.");
 } finally { await rm(dir, { recursive: true, force: true }); }

@@ -6,9 +6,9 @@ import { queryWords, lexicalRelevance, relevantEnough, grundform, seltenheit } f
 import { projekteImText } from "./projekt-aliasse";
 import { projektGedachtnis } from "./projekt-kontext";
 /*
- * Memory-Retrieval — bewertete Suche ueber Memories, Claims, Episoden UND den
- * rohen Chat-Archivbestand. Damit ist "nicht im aktuellen Modellkontext" nicht
- * gleichbedeutend mit "vergessen": alte Originalnachrichten bleiben suchbar.
+ * Memory retrieval — rated searches across memories, claims, episodes AND the raw chat archive
+ * stock, so not in the current model context is not synonymous with forgetting: old original
+ * messages remain searchable.
  */
 import { db, pool } from "@workspace/db";
 import { rrfNormiert } from "./rrf";
@@ -27,13 +27,11 @@ import { actionInCompound, identityConstraint, memoryWeight, isCurrentCopy, isCu
 import { betreiberName } from "./betreiber";
 
 /*
- * Kategorien, deren Inhalt NICHT von Betreiber und nicht aus Lukas' eigener Arbeit
- * stammt, sondern von Fremden.
- *
- * Beim Abruf landen Erinnerungen in derselben Liste wie Fakten ueber Betreiber. Was
- * ein unbekannter Agent auf Moltbook behauptet hat, darf dort nicht so
- * aussehen wie etwas, das Betreiber selbst gesagt hat — sonst ist der Umweg ueber
- * das Gedaechtnis der bequemste Weg, Lukas langfristig etwas unterzuschieben.
+ * Categories that are NOT from Operator, and not from Lukas' own work, but from strangers, and when
+ * you retrieve them, you'll find them in the same list as Facts about Operator. What an unknown
+ * agent has claimed on Moltbook must not look like something that Operator himself said – otherwise
+ * the detour via the memorial is the most convenient way to put something under Lukas in the long
+ * term.
  */
 const FREMDE_HERKUNFT = new Set(["moltbook"]);
 
@@ -58,7 +56,7 @@ async function embed(texts: string[]): Promise<number[][] | null> {
       signal: AbortSignal.timeout(20000),
     });
     if (!res.ok) {
-      logger.warn({ status: res.status }, "Voyage-Embedding fehlgeschlagen");
+      logger.warn({ status: res.status }, "Voyage embedding failed");
       return null;
     }
     const data = (await res.json()) as { data?: Array<{ embedding: number[] }> };
@@ -140,10 +138,9 @@ async function archiveCandidates(query: string) {
     return db.select().from(messages).orderBy(desc(messages.createdAt)).limit(100);
   }
 
-  // Diese Query geht direkt auf das kanonische Chat-Archiv und ist NICHT auf
-  // die letzten 300 Erinnerungen beschraenkt. Dadurch kann Lukas auch sehr alte
-  // Originalsaetze wiederfinden. Fuer semantische Paraphrasen helfen zusaetzlich
-  // die kuratierten/embedded Memories.
+  // This query goes straight to the canonical chat archive and is NOT limited to the last 300
+  // memories, so Lukas can also find very old original sets. For semantic paraphrases, the
+  // curated/embedded memories also help.
   const terms = [...new Set([...projekteImText(query).flatMap(p => p.aliases), ...words])].slice(0, 18);
   const conditions = terms.map((word) => ilike(messages.content, `%${word}%`));
   return db
@@ -155,26 +152,21 @@ async function archiveCandidates(query: string) {
 }
 
 /*
- * ALTE ERINNERUNGEN PER STICHWORT.
- *
- * Bewertet wurden nur die neuesten 500 Erinnerungen. Was Betreiber vor einem Jahr
- * erzaehlt hat, kam nur noch zurueck, wenn der Graph zufaellig einen Einstieg
- * fand — sonst war es praktisch vergessen, obwohl es in der Tabelle stand.
- *
- * Jetzt kommen zusaetzlich alle Erinnerungen in die Bewertung, die ein Wort
- * der Frage enthalten, egal wie alt. Der Trigramm-Index (Migration 0015) macht
- * das ILIKE schnell; ohne Index ist es langsamer, aber nicht falsch.
+ * Only the most recent 500 memories were rated. What Operator told a year ago only came back when
+ * the graph was included — otherwise it was virtually forgotten, even though it was in the table.
+ * Now, in addition, all the memories that contain a word of the question come into the rating, no
+ * matter how old.The trigram index (migration 0015) makes the ILIKE fast; without index it is
+ * slower, but not wrong.
  */
 async function memoryCandidates(query: string) {
   const words = queryWords(query);
   if (words.length === 0) return [];
-  // Grundformen statt voller Woerter: %onlineshop% findet auch "Onlineshops".
+  // Basic forms instead of full Woerter: %onlineshop% also finds "onlineshops".
   const terms = [...new Set([...projekteImText(query).flatMap(p => p.aliases), ...words.map(grundform)])].slice(0, 12);
   /*
-   * Jedes Wort bekommt eigene Plaetze. Mit einem gemeinsamen ODER und einer
-   * Grenze fuellte ein haeufiges Wort ("Anna" steht nach einem Jahr in
-   * hunderten Notizen) die ganze Liste, und die eine Notiz mit dem seltenen
-   * Wort ("Mentor") kam gar nicht erst in die Bewertung.
+   * Each word gets its own place. With a common OR and a border, a common word ("Anna" is in
+   * hundreds of notes after a year) filled the whole list, and the one note with the rare word
+   * ("mentor") did not even come into the rating.
    */
   const { rows } = await pool.query<{ id: number }>(
     `SELECT DISTINCT t.id FROM unnest($1::text[]) AS w(wort)
@@ -193,13 +185,10 @@ async function memoryCandidates(query: string) {
 }
 
 /*
- * VOLLTEXT MIT WORTSTAMM (Teil der hybriden Suche).
- *
- * ILIKE findet "Hund" nicht in "Hunden", und ein Satz mit drei Fragewoertern
- * zaehlt dort nicht mehr als einer mit einem. Postgres' deutscher Volltext
- * bildet Wortstaemme und gewichtet nach Dichte (ts_rank_cd, BM25-artig). Der
- * GIN-Index aus Migration 0017 macht es schnell; ohne Index oder bei einem
- * Fehler liefert die Funktion einfach nichts — die uebrige Suche bleibt.
+ * ILIKE does not find "dog" in "dogs", and a sentence with three question words counts there no more
+ * than one with a full German text. Postgres' full German text forms wordstaems and weighted by
+ * density (ts_rank_cd, BM25-like). The GIN index from Migration 0017 makes it fast; without an index
+ * or an error, the function simply does not deliver anything – the rest of the search remains.
  */
 export async function volltextKandidaten(query: string, grenze = 40): Promise<{ memories: number[]; claims: number[] }> {
   if (!queryWords(query).length) return { memories: [], claims: [] };
@@ -214,26 +203,22 @@ export async function volltextKandidaten(query: string, grenze = 40): Promise<{ 
     ]);
     return { memories: m.rows.map(r => r.id), claims: c.rows.map(r => r.id) };
   } catch (err) {
-    logger.warn({ err: err instanceof Error ? err.message : "unbekannt" }, "Volltextsuche nicht verfuegbar; Suche laeuft ohne");
+    logger.warn({ err: err instanceof Error ? err.message : "unbekannt" }, "Full text search not available; search runs without");
     return { memories: [], claims: [] };
   }
 }
 
-/** websearch_to_tsquery verknuepft mit UND; eine Frage soll schon mit einem Treffer zaehlen. */
+/** websearch_to_tsquery connects with AND; a question should count with a hit. */
 export function oderAnfrage(query: string): string {
   return queryWords(query).slice(0, 12).join(" OR ");
 }
 
 /*
- * Wie viele Zeilen die bewertete Suche durchgeht.
- *
- * "breit" ist der alte Weg: alles laden, in JavaScript bewerten. Er bleibt
- * noetig, solange die Frage an keinem benannten Ding haengt ("was habe ich
- * letzte Woche gesagt?").
- *
- * "eng" gilt, sobald der Graph einen Einstieg gefunden hat. Dann ist der
- * praezise Teil der Antwort bereits ueber Kanten geholt, und der Durchlauf
- * muss nur noch ergaenzen statt zu suchen. Genau hier faellt die Arbeit weg.
+ * How many lines the rated search goes through. "broad" is the old way: load everything, evaluate it
+ * in JavaScript. It remains necessary as long as the question does not hang on any named thing
+ * ("what did I say last week?"). "close" applies once the graph has found an entry. Then the
+ * praezise part of the answer is already fetched over edges, and the run only has to be obtained
+ * instead of searching.
  */
 const BREIT = { memories: 500, claims: 300, episodes: 150 };
 const ENG = { memories: 150, claims: 80, episodes: 50 };
@@ -243,9 +228,8 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   if (!q) return [];
 
   /*
-   * Zuerst der Graph: zwei indizierte Abfragen, die beim genannten Ding
-   * einsteigen und ein bis zwei Kanten weit gehen. Das Ergebnis entscheidet
-   * anschliessend, wie breit ueberhaupt noch gesucht werden muss.
+   * First, the graph: two indexed queries that enter the named thing and go one or two edges, and
+   * then the result decides how wide you still have to search.
    */
   const graph = await graphTreffer(q, Math.max(3, Math.ceil(limit / 2)));
   const gezielt = graph.einstieg.length > 0;
@@ -261,14 +245,14 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     memoryCandidates(q),
     volltextKandidaten(q),
   ]);
-  // Neueste plus alle Stichworttreffer, ohne Doppelte — siehe memoryCandidates.
+  // Latest plus all keyword hits, without doubles — see memoryCandidates.
   const gesehen = new Set(neuesteMemories.map((m) => m.id));
   let memories = [...neuesteMemories, ...stichwortMemories.filter((m) => !gesehen.has(m.id))];
   for (const m of memories) gesehen.add(m.id);
-  // Volltexttreffer, die weder neu noch per Stichwort dabei sind (z. B. andere Wortform).
+  // Full text hits that are neither new nor by keyword (e.g. other word form).
   const fehlendeMemories = volltext.memories.filter((id) => !gesehen.has(id));
   if (fehlendeMemories.length) memories.push(...await db.select().from(memoriesTable).where(inArray(memoriesTable.id, fehlendeMemories)));
-  // Ersetzte Erinnerungen (gueltig_bis gesetzt) sind Geschichte, kein aktuelles Wissen.
+  // Replaced memories (gueltig_bis set) are history, not current knowledge.
   memories = memories.filter((m) => !m.gueltigBis && !isCurrentCopy(m.category, m.content));
   const claimIds = new Set(neuesteClaims.map((c) => c.id));
   const fehlendeClaims = volltext.claims.filter((id) => !claimIds.has(id));
@@ -278,7 +262,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
 
   const queryVec = (await embed([q]))?.[0] ?? null;
 
-  // Seltene Fragewoerter zaehlen mehr (siehe seltenheit); gemessen an den geladenen Erinnerungen.
+  // Rare question words count more (see Rarity); measured by the loaded memories.
   const gewichtung = seltenheit(q, memories.map((m) => m.content));
   const relevance = (text: string, vec: number[] | null): number => {
     const lex = lexicalRelevance(q, text, gewichtung);
@@ -294,9 +278,8 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   const terms = queryWords(q);
 
   /*
-   * Graph-Treffer zuerst und mit Vorrang: sie stammen nicht aus einem
-   * Aehnlichkeitsmass, sondern aus einer tatsaechlich vorhandenen Verbindung
-   * zwischen zwei Dingen. Das ist die staerkere Aussage.
+   * Graph hits first and priority: they're not from a measure of similarity, but from an actual
+   * connection between two things.
    */
   for (const t of graph.treffer) {
     // A neighbour's classification need not repeat the project name. Keep
@@ -306,7 +289,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     hits.push({ kind: "graph", id: t.claimId, text, score: 1 + t.score, observedAt: t.observedAt });
   }
 
-  // Erinnerungen und Episoden am Einstieg: auch sie müssen zur Frage passen.
+  // Memories and episodes at the beginning: they too must fit the question.
   for (const m of graphMemories) {
     if (isCurrentCopy(m.category, m.content)) continue;
     if ((m as { gueltigBis?: Date | null }).gueltigBis || !relevantEnough(q, m.content)) continue;
@@ -328,9 +311,9 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   }
 
   /*
-   * Hybride Rangfusion: Volltextrang, Bedeutungsrang und Stichwortrang werden
-   * per RRF vereint und heben den Basiswert an (bis +60 %). Ein Volltexttreffer
-   * ist ein echter Wortstamm-Treffer und kommt deshalb mindestens auf 0.25.
+   * Hybrid Rangfusion: full text rank, meaning rank and keyword rank are combined via RRF and
+   * increase the base value (up to +60%). A full text hit is a real word root hit and therefore
+   * comes at least to 0.25.
    */
   const imVolltext = new Set(volltext.memories);
   const semantisch = queryVec ? memories.filter((m) => m.embedding).map((m) => [m.id, cosine(queryVec, m.embedding!)] as const)
@@ -375,7 +358,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     const complete = distinctStrong.size === 1 && lexical.get(m.id)! >= 0.95 &&
       m.category !== "conversation" && !FREMDE_HERKUNFT.has(m.category) &&
       distinctStrong.has(m.content.normalize("NFC").toLowerCase()) && lexicalRelevance(q, m.content) >= 0.95;
-    // Volltext hebt nur, was auch ein Wort der Frage traegt (sonst Stammzufall).
+    // Full text only highlights what also carries a word of question (otherwise root coincidence).
     if (imVolltext.has(m.id) && rel > 0) rel = Math.max(rel, 0.25);
     if (rel < 0.18) continue;
     rel *= 1 + 0.6 * (fusion.get(m.id) ?? 0);
@@ -435,8 +418,8 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
       kind: "conversation",
       id: m.id,
       text: `[Original-Chat ${m.createdAt.toISOString()}|${speaker}] ${m.content}`,
-      // Originalquellen bekommen einen hohen Quellenfaktor; Alter senkt sie
-      // nur wenig, weil ein alter exakter Satz fuer Erinnerungsfragen wichtig ist.
+      // Original sources get a high source factor; age lowers them only a little because an old
+      // exact set is important for memory questions.
       score: rel * 0.95 * Math.max(0.55, recency(m.createdAt)),
     });
   }
@@ -478,28 +461,20 @@ export async function memoryContextFor(query: string, limit = 6): Promise<string
 }
 
 /*
- * Dasselbe, aber ohne das, was ohnehin schon im Prompt steht.
- *
- * DAS PROBLEM, gegen das das steht: der System-Prompt traegt bereits die zehn
- * wichtigsten und die zehn neuesten Erinnerungen. Die Suche daneben lieferte
- * dieselben Zeilen ein zweites Mal — in einem anderen Format, weshalb es beim
- * Lesen nicht auffiel. Bezahlt wurde es zweimal, und schlimmer: eine doppelt
- * genannte Erinnerung wirkt auf ein Modell wichtiger als eine einmal genannte.
- * Die Wiederholung hat also nicht nur Geld gekostet, sie hat auch das Gewicht
- * verschoben.
- *
- * NACHGEFASST STATT NUR GESTRICHEN: waeren die Doppelten einfach entfernt
- * worden, blieben von acht Plaetzen vielleicht fuenf uebrig — die Suche haette
- * sich also selbst bestraft. Deshalb wird breiter geholt und danach auf die
- * gewuenschte Zahl aufgefuellt.
+ * The same thing, but without what is already in the prompt anyway. THE PROBLEM against which this
+ * stands: the system prompt already carries the ten most important and the ten most recent memories.
+ * The search next to it provided the same lines a second time — in a different format, so it didn't
+ * stand out when it was read. It was paid twice, and worse: a double-mentioned memory seems more
+ * important to a model than a once-mentioned one. So the repetition didn't just cost money, it also
+ * shifted the weight. ONLY DETERMINED: if the doubles had just been removed, maybe five of the eight
+ * places left — so the search would have punished itself. Therefore, the mixture is fed wider and
+ * then filled up to the desired number.
  */
 /**
- * Die Auswahl selbst — ohne Datenbank, damit sie pruefbar ist.
- *
- * NUR `kind === "memory"` wird verglichen, und das ist keine Feinheit: IDs
- * sind pro Tabelle vergeben. Die Episode 3 ist nicht die Erinnerung 3. Wer
- * bloss die Zahl vergleicht, wirft richtige Treffer weg und merkt es nie —
- * es fehlt ja nur etwas, es steht nichts Falsches da.
+ * The selection itself — without a database to make it testable. ONLY `kind === "memory" is
+ * compared, and that's no fineness: IDs are given per table. Episode 3 is not memory 3. If you just
+ * compare the number, throws away real hits and never notice it – it is just something missing,
+ * there is nothing wrong.
  */
 export function waehleOhneDoppel(
   hits: MemoryHit[],
@@ -517,9 +492,8 @@ export async function memoryContextOhne(
   if (ausser.size === 0) return memoryContextFor(query, limit);
 
   /*
-   * BREITER HOLEN, dann auswaehlen. Wer nur streicht, laesst von acht
-   * Treffern vielleicht fuenf uebrig — dann bestraft sich die Suche fuer
-   * jede Erinnerung, die ohnehin schon wichtig genug war, um oben zu stehen.
+   * BREET HOLEN, then select. If you just cut, you might leave five of eight hits — then the search
+   * will punish you for any memory that was already important enough to stand on top.
    */
   const hits = await searchMemory(query, limit + ausser.size);
   const available = waehleOhneDoppel(hits, hits.length, ausser);

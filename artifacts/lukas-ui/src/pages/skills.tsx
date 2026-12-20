@@ -31,12 +31,9 @@ const ABSCHNITTE: { status: Status; titel: string; hinweis: string }[] = [
 ];
 
 /*
- * Was Lukas gelernt hat — und was er lernen darf.
- *
- * Neue Skills entstehen von selbst (aus wiederholten erfolgreichen Läufen),
- * per Import einer SKILL.md oder weil Lukas einen Ablauf notiert. Alle landen
- * hier als Entwurf: eine Anleitung, die in jeden Zug wandert, ist zu mächtig,
- * um sie ungesehen zu übernehmen. Warnungen markieren verdächtige Stellen.
+ * What Lukas has learned — and what he is allowed to learn. New skills arise by themselves (from
+ * repeated successful runs), by importing a SKILL.md or because Lukas notes a sequence. Everyone
+ * ends up here as a draft: a manual that goes on every train is too powerful to take it unseen.
  */
 export default function Skills() {
   const t = useT();
@@ -55,7 +52,7 @@ export default function Skills() {
 
   const status = async (id: number, s: Status) => {
     try { await setStatus.mutateAsync({ id, data: { status: s } }); await neu(); }
-    catch { setMeldung({ ok: false, text: t("Status konnte nicht geändert werden.") }); }
+    catch { setMeldung({ ok: false, text: t("Could not change status.") }); }
   };
 
   const importiere = async () => {
@@ -70,7 +67,7 @@ export default function Skills() {
       await neu();
     } catch (err) {
       const text = (err as { data?: { error?: string } })?.data?.error;
-      setMeldung({ ok: false, text: text ? apiMessage(text, t) : t("Import fehlgeschlagen.") });
+      setMeldung({ ok: false, text: text ? apiMessage(text, t) : t("Import failed.") });
     }
   };
 
@@ -79,45 +76,45 @@ export default function Skills() {
     try {
       const r = await lernen.mutateAsync();
       const teile = [
-        t("{v1} Läufe angesehen", { v1: r.laeufe }),
-        r.neu.length ? t("neu: {v1}", { v1: r.neu.join(", ") }) : t("kein neuer Ablauf mit 3 erfolgreichen Wiederholungen"),
-        r.befoerdert.length ? t("freigegeben nach Probe: {v1}", { v1: r.befoerdert.join(", ") }) : "",
-        r.zurueck.length ? t("zurück in Entwurf: {v1}", { v1: r.zurueck.join(", ") }) : "",
-        r.schwach.length ? t("schwache Quote: {v1}", { v1: r.schwach.join(", ") }) : "",
+        t("Reviewed {v1} runs", { v1: r.laeufe }),
+        r.neu.length ? t("new drafts ({v1})", { v1: r.neu.join(", ") }) : t("no new workflow with three successful repetitions"),
+        r.befoerdert.length ? t("approved after trial ({v1})", { v1: r.befoerdert.join(", ") }) : "",
+        r.zurueck.length ? t("returned to draft ({v1})", { v1: r.zurueck.join(", ") }) : "",
+        r.schwach.length ? t("low success rate ({v1})", { v1: r.schwach.join(", ") }) : "",
       ].filter(Boolean);
       setMeldung({ ok: true, text: teile.join(" · ") });
       await neu();
-    } catch { setMeldung({ ok: false, text: t("Lernen fehlgeschlagen.") }); }
+    } catch { setMeldung({ ok: false, text: t("Learning failed.") }); }
   };
 
   return (
     <Seite
       icon={GraduationCap}
       titel="Skills"
-      unterzeile={t("Was Lukas gelernt hat. Neues bleibt Entwurf, bis du es erprobst oder freigibst. „Aus Erledigtem lernen“ macht aus Abläufen, die er schon dreimal erfolgreich erledigt hat, einen Skill-Entwurf.")}
+      unterzeile={t("Review what Lukas has learned. New skills stay in draft until you start a trial or approve them. “Learn from past work” drafts skills from workflows completed successfully at least three times.")}
       aktionen={
         <button
           type="button"
           onClick={jetztLernen}
           disabled={lernen.isPending}
-          title={t("Lukas sieht sich seine Chats der letzten Zeit an. Hat er denselben Ablauf mindestens dreimal erfolgreich erledigt, legt er daraus einen Skill-Entwurf an. Erprobte Skills mit guter Quote werden freigegeben, schwache gehen zurück in den Entwurf.")}
+          title={t("Lukas reviews recent chats and drafts a skill for each workflow completed successfully at least three times. Skills that perform well in trials are approved. Others return to draft.")}
           className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03] disabled:opacity-40 disabled:hover:scale-100"
         >
-          <Sparkles className="h-4 w-4" /> {lernen.isPending ? t("Schaut sich die Arbeit an…") : t("Aus Erledigtem lernen")}
+          <Sparkles className="h-4 w-4" /> {lernen.isPending ? t("Reviewing past work…") : t("Learn from past work")}
         </button>
       }
     >
       <div className="space-y-6">
         <section className="card-soft space-y-3 rounded-3xl p-5">
-          <h2 className="font-medium">{t("Skill lernen")}</h2>
+          <h2 className="font-medium">{t("Learn a skill")}</h2>
           <p className="text-sm text-muted-foreground">
-            {t("Link zu einer SKILL.md (GitHub-Ordner geht auch) oder den Inhalt einfügen. Format: YAML-Kopf mit")}
-            <code className="mx-1 font-mono">name</code>{t("und")}<code className="mx-1 font-mono">description</code>{t(", darunter die Anleitung.")}
+            {t("Paste a SKILL.md link, a GitHub folder URL or the file contents. Use a YAML header with")}
+            <code className="mx-1 font-mono">name</code>{t("and")}<code className="mx-1 font-mono">description</code>{t(", followed by the instructions.")}
           </p>
           {quelle.includes("\n") ? (
             <Textarea aria-label="SKILL.md" value={quelle} onChange={(e) => setQuelle(e.target.value)} rows={8} className="font-mono text-xs" />
           ) : (
-            <Input aria-label={t("SKILL.md-Link oder Inhalt")} placeholder="https://github.com/…/SKILL.md" value={quelle} onChange={(e) => setQuelle(e.target.value)}
+            <Input aria-label={t("SKILL.md URL or contents")} placeholder="https://github.com/…/SKILL.md" value={quelle} onChange={(e) => setQuelle(e.target.value)}
               onPaste={(e) => { const t = e.clipboardData.getData("text"); if (t.includes("\n")) { e.preventDefault(); setQuelle(t); } }} />
           )}
           <div className="flex items-center justify-between gap-3">
@@ -130,7 +127,7 @@ export default function Skills() {
               disabled={!quelle.trim() || importieren.isPending}
               className="flex shrink-0 items-center gap-2 rounded-full bg-muted px-4 py-2 text-sm font-medium transition-transform hover:scale-[1.03] disabled:opacity-40 disabled:hover:scale-100"
             >
-              <Download className="h-4 w-4" /> {t("Importieren")}
+              <Download className="h-4 w-4" /> {t("Import #2")}
             </button>
           </div>
         </section>
@@ -138,13 +135,13 @@ export default function Skills() {
         {isLoading && <Laedt />}
         {isError && (
           <div className="space-y-2">
-            <Fehler text={t("Die Skills konnten nicht geladen werden.")} />
-            <button type="button" onClick={() => refetch()} className="text-sm text-primary">{t("Erneut laden")}</button>
+            <Fehler text={t("Could not load skills.")} />
+            <button type="button" onClick={() => refetch()} className="text-sm text-primary">{t("Reload")}</button>
           </div>
         )}
         {!isLoading && !isError && skills.length === 0 && (
-          <Leer icon={GraduationCap} titel={t("Noch keine Skills")}
-            hinweis={t("Sobald Lukas einen Ablauf dreimal erfolgreich erledigt hat, schlägt er hier einen Skill vor. Oder importiere eine SKILL.md.")} />
+          <Leer icon={GraduationCap} titel={t("No skills yet")}
+            hinweis={t("After completing a workflow successfully three times, Lukas suggests a skill here. You can also import a SKILL.md.")} />
         )}
 
         {ABSCHNITTE.map(({ status: s, titel, hinweis }) => {
@@ -157,7 +154,7 @@ export default function Skills() {
                 <h2 className="font-medium">{t(titel)} <span className="text-muted-foreground">· {liste.length}</span></h2>
                 {s === "archiviert" && (
                   <button type="button" onClick={() => setArchivSichtbar((v) => !v)} className="text-sm text-primary">
-                    {zu ? t("Zeigen") : t("Ausblenden")}
+                    {zu ? t("Show") : t("Hide")}
                   </button>
                 )}
               </div>
@@ -170,40 +167,40 @@ export default function Skills() {
                     {k.herkunft && <Chip ton={k.herkunft === "destilliert" ? "akzent" : k.herkunft === "import" ? "info" : "neutral"}>{t(HERKUNFT[k.herkunft])}</Chip>}
                     {(k.erfolge ?? 0) + (k.fehlschlaege ?? 0) > 0 && (
                       <Chip ton={(k.fehlschlaege ?? 0) > (k.erfolge ?? 0) ? "schlecht" : "gut"}>
-                        {k.erfolge} {t("von")} {(k.erfolge ?? 0) + (k.fehlschlaege ?? 0)} {t("gewerteten Läufen positiv")}
+                        {k.erfolge} {t("of")} {(k.erfolge ?? 0) + (k.fehlschlaege ?? 0)} {t("rated runs were positive")}
                       </Chip>
                     )}
-                    {k.nutzungen > 0 && <span className="text-xs text-muted-foreground">{k.nutzungen}{t("× gelesen")}</span>}
+                    {k.nutzungen > 0 && <span className="text-xs text-muted-foreground">{k.nutzungen}{t("× read")}</span>}
                   </div>
                   <p className="text-sm">{k.beschreibung}</p>
                   {(k.warnungen ?? []).length > 0 && (
-                    <div className="flex flex-wrap items-center gap-2" aria-label={t("Warnungen")}>
+                    <div className="flex flex-wrap items-center gap-2" aria-label={t("Warnings")}>
                       <AlertTriangle className="h-4 w-4 text-[color:var(--warn)]" />
                       {(k.warnungen ?? []).map((w) => <Chip key={w} ton="warnung">{w}</Chip>)}
                     </div>
                   )}
                   {typeof k.quelle?.url === "string" && (
-                    <p className="truncate text-xs text-muted-foreground">{t("Quelle:")} {k.quelle.url}</p>
+                    <p className="truncate text-xs text-muted-foreground">{t("Source #3")} {k.quelle.url}</p>
                   )}
                   <button type="button" onClick={() => setOffen(offen === k.id ? null : k.id)} aria-expanded={offen === k.id}
                     className="flex items-center gap-1 text-sm text-primary">
-                    <ChevronDown className={`h-4 w-4 transition-transform ${offen === k.id ? "rotate-180" : ""}`} /> {t("Anleitung")}
+                    <ChevronDown className={`h-4 w-4 transition-transform ${offen === k.id ? "rotate-180" : ""}`} /> {t("Instructions")}
                   </button>
                   {offen === k.id && (
                     <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-2xl bg-muted/60 p-4 text-xs leading-relaxed">{k.anleitung}</pre>
                   )}
                   <div className="flex flex-wrap gap-2">
                     {s === "entwurf" && <>
-                      <Aktion onClick={() => status(k.id, "probe")} icon={FlaskConical} haupt>{t("Erproben")}</Aktion>
-                      <Aktion onClick={() => status(k.id, "aktiv")} icon={Check}>{t("Direkt freigeben")}</Aktion>
-                      <Aktion onClick={() => status(k.id, "archiviert")} icon={Archive}>{t("Verwerfen")}</Aktion>
+                      <Aktion onClick={() => status(k.id, "probe")} icon={FlaskConical} haupt>{t("Start trial")}</Aktion>
+                      <Aktion onClick={() => status(k.id, "aktiv")} icon={Check}>{t("Approve directly")}</Aktion>
+                      <Aktion onClick={() => status(k.id, "archiviert")} icon={Archive}>{t("Discard")}</Aktion>
                     </>}
                     {s === "probe" && <>
-                      <Aktion onClick={() => status(k.id, "aktiv")} icon={Check} haupt>{t("Freigeben")}</Aktion>
-                      <Aktion onClick={() => status(k.id, "entwurf")} icon={Undo2}>{t("Zurück in Entwurf")}</Aktion>
+                      <Aktion onClick={() => status(k.id, "aktiv")} icon={Check} haupt>{t("Approve")}</Aktion>
+                      <Aktion onClick={() => status(k.id, "entwurf")} icon={Undo2}>{t("Return to draft")}</Aktion>
                     </>}
-                    {s === "aktiv" && <Aktion onClick={() => status(k.id, "archiviert")} icon={Archive}>{t("Archivieren")}</Aktion>}
-                    {s === "archiviert" && <Aktion onClick={() => status(k.id, "entwurf")} icon={Undo2}>{t("Als Entwurf zurückholen")}</Aktion>}
+                    {s === "aktiv" && <Aktion onClick={() => status(k.id, "archiviert")} icon={Archive}>{t("Archive")}</Aktion>}
+                    {s === "archiviert" && <Aktion onClick={() => status(k.id, "entwurf")} icon={Undo2}>{t("Restore as draft")}</Aktion>}
                   </div>
                 </Karte>
               ))}

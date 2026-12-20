@@ -1,13 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Skill-Lernen gegen ein echtes PostgreSQL (Migrationen wie im Deploy):
- *   - Import einer SKILL.md legt einen Entwurf mit Herkunft und Warnungen an
- *   - ein Entwurf steht nicht im Prompt; in Probe steht er dort, markiert
- *   - zwei erfolgreiche Chat-Laeufe mit skill_lesen -> Pflege macht ihn aktiv,
- *     die alte aktive Version wird archiviert
- *   - zwei gescheiterte Laeufe -> Probe faellt in den Entwurf zurueck
- * Braucht ADMIN_DATABASE_URL (wird in CI von einem Postgres-Dienst gestellt).
+ * Skill learning against a real PostgreSQL (migrations as in Deploy): - Import of a SKILL.md creates
+ * a draft with origin and warnings - a draft is not in the prompt; in trial it is there, marked -
+ * two successful chat runs with skill_read -> maintenance makes it active, the old active version is
+ * archived - two failed runs -> trial is in the Requires ADMIN_DATABASE_URL (is provided in CI by a
+ * Postgres service).
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -20,7 +18,7 @@ const adminUrl = process.env.ADMIN_DATABASE_URL;
 if (!adminUrl) throw new Error("ADMIN_DATABASE_URL for disposable PostgreSQL required");
 const name = "skill_lernen_" + process.pid;
 const admin = new pg.Client({ connectionString: adminUrl }); await admin.connect();
-// Im Repo, damit Node die externen Pakete (drizzle-orm, pg) findet.
+// In the repo, so that node finds the external packages (drizzle-orm, pg).
 const dir = await mkdtemp(join(process.cwd(), ".skill-sql-")); let client;
 try {
   await admin.query(`CREATE DATABASE "${name}"`);
@@ -40,7 +38,7 @@ try {
     } }],
   });
   const m = await import(out);
-  // DROP ... WITH (FORCE) beim Aufraeumen darf ruhende Verbindungen nicht zum Absturz machen.
+  // DROP ... WITH (FORCE) when excavating must not cause dormant connections to crash.
   m.pool.on("error", () => {});
 
   // Import
@@ -52,12 +50,12 @@ try {
   assert.ok(imp.warnungen.includes("schickt etwas an eine feste Adresse"));
   assert.equal(await m.skillPromptText(), "", "Entwurf steht nicht im Prompt");
 
-  // Probe -> im Prompt markiert
+  // Sample -> marked in a prompt
   assert.equal(await m.setzeSkillStatus(imp.id, "probe"), true);
   assert.match(await m.skillPromptText(), /seo-check \(Probe/);
   assert.match(await m.skillLesen("seo-check"), /PROBE/);
 
-  // Alte aktive Version, die bei Promotion archiviert werden muss
+  // Old active version that must be archived during promotion
   const alt = (await client.query("INSERT INTO lukas_skills(name,beschreibung,anleitung,status,version) VALUES ('seo-check','alt','alte Anleitung mit Text','aktiv',0) RETURNING id")).rows[0].id;
 
   const conv = (await client.query("INSERT INTO lukas_conversations(title) VALUES ('t') RETURNING id")).rows[0].id;
@@ -121,7 +119,7 @@ try {
   assert.deepEqual((await m.skillPflege({hoechstensNeu:0})).befoerdert,[]);
   assert.equal((await client.query("SELECT status FROM lukas_skills WHERE id=$1",[legacy])).rows[0].status,"probe");
   await m.pool.end();
-  console.log("PASS Skill-Lernen (PostgreSQL): Import mit Warnung, Probe im Prompt, Promotion nach 2 Erfolgen mit Archivierung, Rückstufung nach 2 Fehlschlägen");
+  console.log("PASS Skill Learning (PostgreSQL): Import with warning, trial in prompt, promotion after 2 successes with archiving, downgrading after 2 failures");
 } catch (e) {
   console.error("TESTFEHLER:", e?.message); console.error(String(e?.stack).split("\n").filter((l) => l.includes(" at ")).slice(0, 3).join("\n")); process.exitCode = 1;
 } finally {

@@ -1,16 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Eigene SWE-Aufgaben fuer Lukas: kleine, echte Repositories mit einem
- * Bug-Report im Stil eines GitHub-Issues und VERSTECKTEN Tests.
- *
- * Lukas sieht nur das Repository (inkl. der vorhandenen, gruenen Tests) und
- * das Issue. Bewertet wird danach mit Tests, die erst nach seinem Lauf in den
- * Container kommen — wie bei SWE-bench (FAIL_TO_PASS + PASS_TO_PASS).
- *
- * Bewusst gemischt: ein-Datei-Fehler, Fehler ueber mehrere Dateien, Faelle,
- * bei denen das Symptom woanders sitzt als die Ursache, und Faelle mit
- * Randbedingungen, die das Issue nur andeutet.
+ * Lukas' own SWE tasks: small, real repositories with a GitHub-issue-style bug report and CLEAR
+ * test. Lukas sees only the repository (including the existing green test) and the issue. The
+ * evaluation is then carried out with tests that are only introduced into the container after its
+ * run – as in the case of SWE-bench (FAIL_TO_PASS + PASS_TO_PASS). Consciously mixed: one-file
+ * error, errors across multiple files, cases where the symptom sits somewhere else than the cause,
+ * and cases with boundary conditions that the issue only hints at.
  */
 export const AUFGABEN = [
   {

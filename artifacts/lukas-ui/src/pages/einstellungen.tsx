@@ -20,12 +20,9 @@ import "./einrichtung.css";
 import { URHEBER, URHEBER_ZEILE } from "@/lib/urheber";
 
 /*
- * Einstellungen: Profil, Modelle, Erinnerungen mitbringen, Export, Zuruecksetzen.
- *
- * Zuruecksetzen loescht nur Persoenliches (Gespraeche, Erinnerungen, Ziele,
- * Tagebuch, Gelerntes, Skills). Telefonkontakte, Anfragen, Belege,
- * Einstellungen und Zugaenge bleiben. Es geht erst, nachdem der Export
- * heruntergeladen wurde — oder ausdruecklich ohne.
+ * Settings: Profile, models, bringing memories, export, resetting. Resetting only deletes personal
+ * (conversations, memories, goals, diary, learned, skills). It only works after the export has been
+ * downloaded – or expressly without.
  */
 const TABELLEN_NAMEN: Record<string, string> = {
   conversations: "Gespräche", messages: "Nachrichten", memories: "Erinnerungen", goals: "Ziele", diary: "Tagebuch",
@@ -60,14 +57,14 @@ export default function Einstellungen() {
   const speichern = async () => {
     setLaedt("profil"); setFehler(null);
     try { await api("/lukas/profil", { method: "PUT", body: profil }); setGespeichert(true); await neuLaden(); }
-    catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Speichern fehlgeschlagen")); }
+    catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Saving failed")); }
     finally { setLaedt(null); }
   };
 
   const exportieren = async () => {
     setLaedt("export"); setFehler(null);
     try { await ladeExportHerunter(); setExportiert(true); }
-    catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Export fehlgeschlagen")); }
+    catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Export failed")); }
     finally { setLaedt(null); }
   };
 
@@ -76,17 +73,17 @@ export default function Einstellungen() {
     try {
       const r = await api<{ geloescht: Record<string, number> }>("/lukas/sicherung/zuruecksetzen", { body: { bestaetigung: "ZURUECKSETZEN" } });
       const summe = Object.values(r.geloescht).reduce((a, b) => a + b, 0);
-      setResetErgebnis(t("{v1} Einträge gelöscht. Lukas startet frisch.", { v1: summe }));
+      setResetErgebnis(t("Deleted {v1} entries. Lukas is starting fresh.", { v1: summe }));
       setResetOffen(false); setWort("");
       setTimeout(() => { void neuLaden(); }, 1200);
-    } catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Zurücksetzen fehlgeschlagen")); }
+    } catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Reset failed")); }
     finally { setLaedt(null); }
   };
 
   const persoenlichSumme = zaehler ? Object.values(zaehler).reduce((a, b) => a + b, 0) : null;
 
   return (
-    <Seite icon={SlidersHorizontal} titel={t("Einstellungen")} unterzeile={t("Dein Profil, die KI-Modelle, Erinnerungen mitbringen, Sicherung und Neustart.")}>
+    <Seite icon={SlidersHorizontal} titel={t("Settings")} unterzeile={t("Manage your profile, AI models, memory imports, backups and reset options.")}>
       <div className="grid gap-5">
         {fehler && <Fehler text={fehler} />}
         <Karte><LanguageSelect /></Karte>
@@ -94,30 +91,30 @@ export default function Einstellungen() {
         <Karte>
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="font-semibold">{t("Profil")}</p>
-              <p className="text-sm text-muted-foreground">{t("So kennt dich Lukas. Firma, Website und Kontakt nutzt er auch im Website-Chat und am Telefon.")}</p>
+              <p className="font-semibold">{t("Profile")}</p>
+              <p className="text-sm text-muted-foreground">{t("This is what Lukas knows about you. Your company, website and contact details are also used in website chat and phone calls.")}</p>
             </div>
-            <Button variant="outline" onClick={oeffnen}><Wand2 size={16} /> {t("Assistent erneut")}</Button>
+            <Button variant="outline" onClick={oeffnen}><Wand2 size={16} /> {t("Restart setup")}</Button>
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <Input placeholder="Name" maxLength={80} {...feld("name")} aria-label="Name" />
-            <select className="h-10 rounded-xl border border-input bg-background px-3 text-sm" aria-label={t("Art")}
+            <select className="h-10 rounded-xl border border-input bg-background px-3 text-sm" aria-label={t("Type")}
               value={profil.art ?? ""} onChange={(e) => { setProfil((s) => ({ ...s, art: (e.target.value || null) as Profil["art"] })); setGespeichert(false); }}>
-              <option value="">{t("— bitte wählen —")}</option>
-              <option value="selbststaendig">{t("Selbstständig")}</option>
-              <option value="privat">{t("Privatperson")}</option>
+              <option value="">{t("— choose one —")}</option>
+              <option value="selbststaendig">{t("Self-employed")}</option>
+              <option value="privat">{t("Personal")}</option>
             </select>
-            <Input placeholder={t("Firma")} maxLength={120} {...feld("firma")} aria-label={t("Firma")} />
-            <Input placeholder={t("Branche")} maxLength={120} {...feld("branche")} aria-label={t("Branche")} />
+            <Input placeholder={t("Company")} maxLength={120} {...feld("firma")} aria-label={t("Company")} />
+            <Input placeholder={t("Industry")} maxLength={120} {...feld("branche")} aria-label={t("Industry")} />
             <Input placeholder="Website" maxLength={200} {...feld("website")} aria-label="Website" />
-            <Input placeholder={t("Ort")} maxLength={120} {...feld("ort")} aria-label={t("Ort")} />
-            <Input placeholder={t("Kontakt-E-Mail für Anfragen")} type="email" maxLength={200} {...feld("kontaktEmail")} aria-label={t("Kontakt-E-Mail")} />
-            <Input placeholder={t("Öffentliche Telefonnummer (für den Website-Chat)")} maxLength={40} {...feld("telefonOeffentlich")} aria-label={t("Öffentliche Telefonnummer")} />
-            <Textarea className="sm:col-span-2" rows={3} placeholder={t("Über dich (optional): was Lukas sonst wissen sollte")} maxLength={4000} {...feld("ueber")} aria-label={t("Über dich")} />
+            <Input placeholder={t("Location")} maxLength={120} {...feld("ort")} aria-label={t("Location")} />
+            <Input placeholder={t("Contact email for inquiries")} type="email" maxLength={200} {...feld("kontaktEmail")} aria-label={t("Contact email")} />
+            <Input placeholder={t("Public phone number (for website chat)")} maxLength={40} {...feld("telefonOeffentlich")} aria-label={t("Public phone number")} />
+            <Textarea className="sm:col-span-2" rows={3} placeholder={t("About you (optional). What else should Lukas know?")} maxLength={4000} {...feld("ueber")} aria-label={t("About you")} />
           </div>
           <div className="mt-3 flex items-center gap-3">
-            <Button onClick={speichern} disabled={laedt === "profil" || !(profil.name ?? "").trim()}>{laedt === "profil" ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />} {t("Speichern")}</Button>
-            <AnimatePresence>{gespeichert && <motion.span className="text-sm text-[color:var(--ok)]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>{t("Gespeichert")}</motion.span>}</AnimatePresence>
+            <Button onClick={speichern} disabled={laedt === "profil" || !(profil.name ?? "").trim()}>{laedt === "profil" ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />} {t("Save")}</Button>
+            <AnimatePresence>{gespeichert && <motion.span className="text-sm text-[color:var(--ok)]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>{t("Saved")}</motion.span>}</AnimatePresence>
           </div>
         </Karte>
 
@@ -133,32 +130,32 @@ export default function Einstellungen() {
         </Karte>
 
         <Karte>
-          <p className="font-semibold flex items-center gap-2"><Sparkles size={16} /> {t("Erinnerungen mitbringen")}</p>
-          <p className="mb-4 text-sm text-muted-foreground">{t("Aus ChatGPT, Claude, Gemini & Co. — oder aus einem früheren Lukas-Export.")}</p>
+          <p className="font-semibold flex items-center gap-2"><Sparkles size={16} /> {t("Import memories")}</p>
+          <p className="mb-4 text-sm text-muted-foreground">{t("From ChatGPT, Claude, Gemini and other apps or a previous Lukas export.")}</p>
           <ErinnerungsImport />
         </Karte>
 
         <Karte>
           <p className="font-semibold flex items-center gap-2"><Download size={16} /> Export</p>
-          <p className="mb-4 text-sm text-muted-foreground">{t("Alles, was Lukas über dich weiß, als JSON-Datei: Gespräche, Erinnerungen, Ziele, Tagebuch, Skills, Firmenwissen, Profil und mehr. Zugangsdaten und Token sind nicht enthalten.")}</p>
+          <p className="mb-4 text-sm text-muted-foreground">{t("Download everything Lukas knows about you as JSON, including conversations, memories, goals, journal, skills, company knowledge and your profile. Credentials and tokens are excluded.")}</p>
           <Button variant="outline" onClick={exportieren} disabled={laedt === "export"}>
-            {laedt === "export" ? <Loader2 className="animate-spin" size={16} /> : exportiert ? <Check size={16} /> : <Download size={16} />} {exportiert ? t("Heruntergeladen") : t("Export herunterladen")}
+            {laedt === "export" ? <Loader2 className="animate-spin" size={16} /> : exportiert ? <Check size={16} /> : <Download size={16} />} {exportiert ? t("Downloaded") : t("Download export")}
           </Button>
         </Karte>
 
         <Karte className="border-[color:var(--bad)]/30">
-          <p className="font-semibold flex items-center gap-2 text-[color:var(--bad)]"><RotateCcw size={16} /> {t("Neu anfangen")}</p>
-          <p className="text-sm text-muted-foreground">{t("Löscht Gespräche, Erinnerungen, Ziele, Tagebuch, Gelerntes und Skills, und der Einrichtungsassistent erscheint wieder.")} <b>{t("Bleibt erhalten:")}</b> {t("Telefonkontakte und -anfragen, Belege, Firmenwissen, Einstellungen, Zugänge und Verbindungen.")}</p>
+          <p className="font-semibold flex items-center gap-2 text-[color:var(--bad)]"><RotateCcw size={16} /> {t("Start over")}</p>
+          <p className="text-sm text-muted-foreground">{t("Deletes conversations, memories, goals, journal entries, learned information and skills. The setup wizard will open again.")} <b>{t("What stays")}</b> {t("Phone contacts and inquiries, receipts, company knowledge, settings, credentials and connections.")}</p>
           {resetErgebnis && <p role="status" className="ki-ok mt-3"><Check size={15} /> {resetErgebnis}</p>}
           {!resetOffen ? (
-            <Button variant="outline" className="mt-4" onClick={() => setResetOffen(true)}>{t("Zurücksetzen …")}</Button>
+            <Button variant="outline" className="mt-4" onClick={() => setResetOffen(true)}>{t("Reset …")}</Button>
           ) : (
             <motion.div className="mt-4 flex flex-col gap-3" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }}>
               <div className="rounded-2xl bg-[var(--warn-soft)] p-4 text-sm">
-                <p className="flex items-center gap-2 font-semibold text-[color:var(--warn)]"><TriangleAlert size={16} /> {t("Das lässt sich nicht rückgängig machen.")}</p>
+                <p className="flex items-center gap-2 font-semibold text-[color:var(--warn)]"><TriangleAlert size={16} /> {t("This cannot be undone.")}</p>
                 {zaehler && (
                   <p className="mt-2 text-muted-foreground">
-                    {t("Betroffen:")} {persoenlichSumme} {t("Einträge")}
+                    {t("Affected")} {persoenlichSumme} {t("entries")}
                     {" — "}{Object.entries(zaehler).filter(([, n]) => n > 0).slice(0, 8).map(([table, n]) => `${n} ${t(TABELLEN_NAMEN[table.replace(/^lukas_/, "")] ?? table.replace(/^lukas_/, ""))}`).join(", ")}
                   </p>
                 )}
@@ -166,37 +163,37 @@ export default function Einstellungen() {
               <div className="flex flex-wrap items-center gap-3">
                 <span className="text-sm font-semibold">1.</span>
                 <Button variant="outline" onClick={exportieren} disabled={laedt === "export"}>
-                  {laedt === "export" ? <Loader2 className="animate-spin" size={16} /> : exportiert ? <Check size={16} /> : <Download size={16} />} {exportiert ? t("Export gesichert") : t("Erst Export herunterladen")}
+                  {laedt === "export" ? <Loader2 className="animate-spin" size={16} /> : exportiert ? <Check size={16} /> : <Download size={16} />} {exportiert ? t("Export saved") : t("Download export first")}
                 </Button>
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <span className="text-sm font-semibold">2.</span>
-                <Input className="max-w-[260px]" placeholder={t("ZURUECKSETZEN eintippen")} value={wort} onChange={(e) => setWort(e.target.value)} aria-label={t("Bestätigungswort")} />
+                <Input className="max-w-[260px]" placeholder={t("Type ZURUECKSETZEN")} value={wort} onChange={(e) => setWort(e.target.value)} aria-label={t("Confirmation word")} />
                 <Button variant="destructive" onClick={zuruecksetzen} disabled={wort !== "ZURUECKSETZEN" || laedt === "reset"}>
-                  {laedt === "reset" ? <Loader2 className="animate-spin" size={16} /> : <RotateCcw size={16} />} {t("Endgültig zurücksetzen")}
+                  {laedt === "reset" ? <Loader2 className="animate-spin" size={16} /> : <RotateCcw size={16} />} {t("Reset permanently")}
                 </Button>
-                <Button variant="ghost" onClick={() => { setResetOffen(false); setWort(""); }}>{t("Abbrechen")}</Button>
+                <Button variant="ghost" onClick={() => { setResetOffen(false); setWort(""); }}>{t("Cancel")}</Button>
               </div>
-              {!exportiert && <p className="text-xs text-muted-foreground">{t("Ohne Export gehen die Daten verloren. Du kannst trotzdem fortfahren.")}</p>}
+              {!exportiert && <p className="text-xs text-muted-foreground">{t("Without an export, the data will be lost. You can still continue.")}</p>}
             </motion.div>
           )}
         </Karte>
 
         <p className="text-center text-xs text-muted-foreground">
-          <a href={URHEBER.portfolio} target="_blank" rel="noopener noreferrer" className="hover:underline">{URHEBER_ZEILE.replace("Entwickelt von", t("Entwickelt von"))}</a>
+          <a href={URHEBER.portfolio} target="_blank" rel="noopener noreferrer" className="hover:underline">{URHEBER_ZEILE.replace("Entwickelt von", t("Developed by"))}</a>
         </p>
       </div>
     </Seite>
   );
 }
 
-/** Anbieter verbinden/trennen — derselbe Baustein wie im Einrichtungsassistenten. */
+/** Connect/disconnect providers — same building block as in the facility assistant. */
 function KiVerbindungenKarte() {
   const { t } = useSprache();
   return (
     <Karte>
-      <p className="font-semibold flex items-center gap-2"><Wand2 size={16} /> {t("KI-Verbindungen")}</p>
-      <p className="mb-4 text-sm text-muted-foreground">{t("Per Anmeldung, mit eigenem Schlüssel oder lokal. Schlüssel werden geprüft und nur verschlüsselt gespeichert.")}</p>
+      <p className="font-semibold flex items-center gap-2"><Wand2 size={16} /> {t("AI connections")}</p>
+      <p className="mb-4 text-sm text-muted-foreground">{t("By signing in, with your own key or locally. Keys are verified and stored encrypted only.")}</p>
       <KiVerbinden kompakt />
     </Karte>
   );

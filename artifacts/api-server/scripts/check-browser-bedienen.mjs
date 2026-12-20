@@ -1,21 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, dass Lukas eine Seite bedienen kann — und dass das Passwort dabei
- * nirgends hinkommt, wo es nicht hingehoert.
- *
- * Der Punkt, um den es hier wirklich geht: Lukas liest fremde Seiten. Kennte
- * er das Passwort, koennte eine praeparierte Seite ihn dazu bringen, es
- * hinzuschreiben — in ein Formular, in eine Antwort, in eine Notiz. Deshalb
- * steht im Schrittplan nur {{PASSWORT}}, und der echte Wert wird erst IM
- * CONTAINER eingesetzt. Was er nicht kennt, kann ihm niemand entlocken.
- *
- * Geprueft wird deshalb dreierlei:
- *  1. Der Plan kommt vollstaendig im Container an, mit dem Platzhalter.
- *  2. Der echte Wert geht als Umgebungsvariable an docker exec — und taucht
- *     NICHT im Plan auf.
- *  3. Die Sitzung ist ein benanntes Profil: gleiche Sitzung = gleiche
- *     Anmeldung beim naechsten Mal.
+ * Check that Lukas can use a page — and that the password doesn't go anywhere that doesn't belong.
+ * The point that really matters here is that Lukas reads pages that are foreign. If he knew the
+ * password, a printed page could make him write it — in a form, in a reply, in a note — so the step
+ * plan only says {{PASSWORT}}, and the real value is only inserted IN THE CONTAINER. What he does
+ * not know, no one can elicit from him, so three things are tested: 1 the plan arrives completely in
+ * the container, with the placeholder; 2 the real value goes to docker exec as an environment
+ * variable — and does NOT appear in the plan. The session is a named profile: same session = same
+ * registration next time.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -30,9 +23,7 @@ const out = join(dir, "browser.mjs");
 const attrappe = join(dir, "attrappe.mjs");
 
 /*
- * Attrappe fuer die SSH-Verbindung zum Droplet. Sie merkt sich jeden Befehl
- * und jede Eingabe — genau daran laesst sich pruefen, was tatsaechlich
- * hinausgegangen waere.
+ * It remembers every command and every input — that's exactly what would have gone out of it.
  */
 writeFileSync(
   attrappe,
@@ -112,75 +103,73 @@ const ergebnis = await bedienePage(
   { BENUTZER: "anna@example.com", PASSWORT: GEHEIM },
 );
 
-// ── 1. Es kommt etwas Brauchbares zurück ─────────────────────────────────
-pruefe("die Schritte laufen durch", ergebnis.ok === true);
-pruefe("er weiß, wo er gelandet ist", ergebnis.url === "https://higgsfield.ai/dashboard");
-pruefe("und was er getan hat", ergebnis.schritte?.length === 3);
+// Edelstein
+pruefe("The steps are carried out through", ergebnis.ok === true);
+pruefe("He knows where he landed.", ergebnis.url === "https://higgsfield.ai/dashboard");
+pruefe("and what he did", ergebnis.schritte?.length === 3);
 pruefe(
-  "die bedienbaren Elemente kommen mit — damit er den nächsten Schritt planen kann",
+  "the operable elements come with him — so he can plan the next step",
   (ergebnis.felder ?? []).some((f) => f.includes("Neues Projekt")),
 );
 
 /*
- * Das Bildschirmfoto muss durchgereicht werden — sonst arbeitet er blind.
- * Der Text einer Seite verraet nicht, ob ein Banner ueber dem Knopf liegt.
+ * The screenshot must be passed through — otherwise it will work blindly. The text of a page will
+ * not reveal whether a banner is above the button.
  */
-pruefe("das Bildschirmfoto kommt mit", ergebnis.bild === "BILDSCHIRMFOTO-BASE64");
+pruefe("The screenshot comes with", ergebnis.bild === "BILDSCHIRMFOTO-BASE64");
 
-// ── 2. Der Plan geht vollständig hinüber ─────────────────────────────────
+// The plan goes completely over —
 const planEingabe = globalThis.__ssh.find((a) => a.befehl.includes("plan.json"))?.eingabe ?? "";
-pruefe("der Plan wird im Container abgelegt", planEingabe.length > 0);
+pruefe("The plan is placed in the container", planEingabe.length > 0);
 const plan = JSON.parse(planEingabe);
-pruefe("mit allen vier Schritten", plan.length === 4);
-pruefe("und mit dem Platzhalter statt des Werts", plan[2].text === "{{PASSWORT}}");
+pruefe("with all four steps", plan.length === 4);
+pruefe("and with the placeholder instead of the value", plan[2].text === "{{PASSWORT}}");
 
-// ── 3. Das Passwort — die eigentliche Prüfung ────────────────────────────
-pruefe("das Passwort steht NICHT im Schrittplan", !planEingabe.includes(GEHEIM));
+// The password — the actual check Edelstein •
+pruefe("The password is NOT in the step plan", !planEingabe.includes(GEHEIM));
 
 const aufruf = globalThis.__ssh.find((a) => a.befehl.includes("node bedienen.cjs"))?.befehl ?? "";
 pruefe(
-  "es geht als Umgebungsvariable an den Container",
+  "it is sent to the container as an environment variable",
   aufruf.includes("-e LUKAS_WEB_PASSWORT=") && aufruf.includes(GEHEIM),
 );
-pruefe("der Benutzername ebenso", aufruf.includes("-e LUKAS_WEB_BENUTZER="));
-// Doppelt gequotet, weil der Name durch zwei Schalen geht (docker exec → sh -lc).
+pruefe("The username as well", aufruf.includes("-e LUKAS_WEB_BENUTZER="));
+// Double quoted, because the name goes through two shells (docker exec → sh -lc).
 pruefe(
-  "und die Sitzung ist benannt — gleiche Sitzung, gleiche Anmeldung",
+  "and the session is designated — same session, same registration",
   /node bedienen\.cjs .*higgsfield/.test(aufruf),
 );
 
-// Ein Sitzungsname aus einer fremden Quelle darf keinen Befehl anhängen.
+// A session name from a foreign source may not attach a command.
 globalThis.__ssh = [];
 await bedienePage("boese; rm -rf /", [{ art: "oeffne", url: "https://example.com" }]);
 const boese = globalThis.__ssh.find((a) => a.befehl.includes("node bedienen.cjs"))?.befehl ?? "";
 pruefe(
-  "ein Sitzungsname mit Semikolon hängt keinen zweiten Befehl an",
-  // Der Name steht in Anführungszeichen; nach dem Skriptaufruf folgt nur noch
-  // die Plandatei, kein zweiter Befehl.
-  // Entscheidend: direkt nach dem Skriptnamen muss ein Anführungszeichen
-  // stehen. Ohne Quoting stünde dort "bedienen.cjs boese; rm -rf /" — und die
-  // Shell führte den zweiten Teil als eigenen Befehl aus.
+  "a session name with semicolon does not attach a second order",
+  // The name is in quotation marks; after the script call, only the plan file follows, no second
+  // command. Without quoting, it would say "operate.cjs boese; rm -rf /" — and the shell executed
+  // the second part as its own command.
   /node bedienen\.cjs '/.test(boese) && /rm -rf/.test(boese),
 );
 
-// Nur erlaubte Variablennamen gehen durch.
+// Only allowed variable names go through.
 globalThis.__ssh = [];
 await bedienePage("test", [{ art: "oeffne", url: "https://example.com" }], {
   "BOESE; export PATH": "x",
   RICHTIG: "y",
 });
 const gefiltert = globalThis.__ssh.find((a) => a.befehl.includes("node bedienen.cjs"))?.befehl ?? "";
-pruefe("ein krummer Variablenname fliegt raus", !gefiltert.includes("BOESE"));
-pruefe("ein sauberer bleibt", gefiltert.includes("LUKAS_WEB_RICHTIG"));
+pruefe("A crumbly variable name flies out", !gefiltert.includes("BOESE"));
+pruefe("Remaining clean", gefiltert.includes("LUKAS_WEB_RICHTIG"));
 
-// ── 4. Grenzen ───────────────────────────────────────────────────────────
-pruefe("ohne Schritte passiert nichts", (await bedienePage("x", [])).ok === false);
+// 4. bounds ++ ++ ++
+pruefe("Without steps nothing happens", (await bedienePage("x", [])).ok === false);
 pruefe(
-  "und ein Plan mit 50 Schritten wird abgelehnt statt halb ausgeführt",
+  "and a plan with 50 steps is rejected instead of half executed",
   (await bedienePage("x", Array.from({ length: 50 }, () => ({ art: "scrolle" })))).ok === false,
 );
 
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — Browser bedienen: Schritte kommen an, Sitzung bleibt benannt, das Passwort geht nie durch den Plan.",
+  "OK — Use browsers: Steps arrive, session remains named, the password never goes through the plan.",
 );

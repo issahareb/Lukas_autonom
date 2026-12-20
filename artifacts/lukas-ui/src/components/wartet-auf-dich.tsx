@@ -137,9 +137,9 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
 
   const alert = (failed || stale) && (
     <p role="alert" className="text-sm text-[color:var(--warn)]">
-      {failed === "reply" && t("Antwort nicht bestätigt. Dein Entwurf bleibt erhalten. Prüfe vor dem erneuten Senden den Verlauf.")}
-      {failed === "decision" && t("Entscheidung nicht bestätigt. Bitte vor einem neuen Versuch den Stand prüfen.")}
-      {stale && <>{" "}{t("Der aktuelle Stand konnte nicht geladen werden.")}</>}
+      {failed === "reply" && t("Reply unconfirmed. Your draft is still here. Check the history before sending it again.")}
+      {failed === "decision" && t("Decision unconfirmed. Check the current status before trying again.")}
+      {stale && <>{" "}{t("Could not load the current status.")}</>}
     </p>
   );
   if (!daten) return alert || null;
@@ -154,18 +154,18 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
   if (nichtsOffen) {
     return (
       <section className="card-soft rounded-3xl px-5 py-4 text-sm text-muted-foreground">
-        {t("Nichts offen — Lukas wartet gerade auf keine Antwort und auf keine Freigabe.")}
+        {t("Nothing pending. Lukas needs no replies or approvals right now.")}
       </section>
     );
   }
 
   const mehr = (gezeigt: number, gesamt: number) =>
-    gesamt > gezeigt ? ` · ${t("und {n} weitere", { n: gesamt - gezeigt })}` : "";
+    gesamt > gezeigt ? ` · ${t("and {n} more", { n: gesamt - gezeigt })}` : "";
 
   return (
     <section className="wartet-liste space-y-4">
       <h2 className="flex items-center gap-2 text-sm font-medium">
-        <Inbox className="h-4 w-4" /> {t("Wartet auf dich")}
+        <Inbox className="h-4 w-4" /> {t("Waiting for you")}
       </h2>
 
       {alert}
@@ -192,7 +192,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
                 </span>
               </div>
               <div className="mt-1 text-xs text-muted-foreground">
-                {t("läuft ab")}{" "}
+                {t("Expires at #2")}{" "}
                 {new Date(f.expiresAt).toLocaleTimeString(locale, {
                   hour: "2-digit",
                   minute: "2-digit", timeZoneName: "short",
@@ -206,7 +206,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
                 disabled={beschaeftigt !== null || stale}
                 onClick={() => entscheide(f.id, "allow")}
               >
-                <Check className="h-4 w-4" /> {t("Erlauben")}
+                <Check className="h-4 w-4" /> {t("Allow once")}
               </Button>
               {offersTaskApproval(f, true) && (
                 <Button
@@ -217,7 +217,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
                   onClick={() => entscheide(f.id, "allow-auftrag")}
                   title={approvalScope(t)}
                 >
-                  <CheckCheck className="h-4 w-4" /> {t("Für die Aufgabe")}
+                  <CheckCheck className="h-4 w-4" /> {t("Allow for this task")}
                 </Button>
               )}
               <Button
@@ -227,7 +227,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
                 disabled={beschaeftigt !== null || stale}
                 onClick={() => entscheide(f.id, "deny")}
               >
-                <X className="h-4 w-4" /> {t("Ablehnen")}
+                <X className="h-4 w-4" /> {t("Deny")}
               </Button>
             </div>
           </div>
@@ -254,7 +254,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
               {m.dringend && (
                 <AlertTriangle
                   className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--warn)]"
-                  aria-label={t("dringend")}
+                  aria-label={t("urgent")}
                 />
               )}
               <span className="text-pretty">{m.betreff}</span>
@@ -267,8 +267,8 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
             </span>
           </div>
 
-          {m.veraltet && <p className="text-xs text-[color:var(--warn)]">{t("Ältere Meldung · erneut prüfen, bevor sie als aktueller Blocker gilt.")}</p>}
-          {m.geprueftAt && <p className="text-xs text-muted-foreground">{t("Von dir bestätigt")} · {new Date(m.geprueftAt).toLocaleString(locale)}</p>}
+          {m.veraltet && <p className="text-xs text-[color:var(--warn)]">{t("Older message. Check whether it still blocks work.")}</p>}
+          {m.geprueftAt && <p className="text-xs text-muted-foreground">{t("Confirmed by you")} · {new Date(m.geprueftAt).toLocaleString(locale)}</p>}
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
             {m.text}
           </p>
@@ -278,9 +278,9 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
             onChange={(e) =>
               setEntwuerfe((v) => ({ ...v, [m.id]: e.target.value }))
             }
-            placeholder={t("Deine Antwort — ein Satz reicht meistens.")}
+            placeholder={t("Your reply. One sentence is usually enough.")}
             className="min-h-[70px] resize-none text-sm"
-            aria-label={t("Antwort auf {betreff}", { betreff: m.betreff })}
+            aria-label={t("Reply to {betreff}", { betreff: m.betreff })}
           />
           <div className="flex justify-end">
             <Button
@@ -291,7 +291,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
               }
               onClick={() => antworten(m.id)}
             >
-              <Send className="h-4 w-4" /> {t("Antworten")}
+              <Send className="h-4 w-4" /> {t("Reply")}
             </Button>
           </div>
         </motion.div>
@@ -299,9 +299,9 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
       </AnimatePresence>
 
       <div className="text-xs text-muted-foreground">
-        {approvalCount === 1 ? t("1 Freigabe") : t("{n} Freigaben", { n: approvalCount })}
+        {approvalCount === 1 ? t("1 approval") : t("{n} approvals", { n: approvalCount })}
         {mehr(freigaben.length, approvalCount)} ·{" "}
-        {messageCount === 1 ? t("1 Meldung") : t("{n} Meldungen", { n: messageCount })}
+        {messageCount === 1 ? t("1 message") : t("{n} messages", { n: messageCount })}
         {mehr(meldungen.length, messageCount)}
       </div>
     </section>

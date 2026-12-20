@@ -1,19 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Gedaechtnisqualitaet, gemessen (Roadmap EVA-02) — gegen ein echtes PostgreSQL
- * mit den Migrationen des Deploys und dem Abruf, den Lukas im Betrieb benutzt
- * (searchMemory: Graph, Stichwort, Volltext, Rangfolge, Versionierung).
- *
- * Gemessen wird ohne Embedding-Dienst, also die Untergrenze:
- *   - Trefferquote@5 und MRR fuer Fragen, die anders formuliert sind als die
- *     gespeicherte Erinnerung (andere Wortform, Synonyme, Teilfrage)
- *   - Leck veralteter Fakten: eine ersetzte Erinnerung darf nie auftauchen,
- *     die neue Version muss es
- *   - Enthaltung: auf Fragen ohne passendes Wissen kein Treffer
- *   - Stoerer: aehnliche, aber falsche Erinnerungen duerfen nicht vor der
- *     richtigen stehen
- * Schreibt bench/results/gedaechtnis-eval.json. Braucht ADMIN_DATABASE_URL.
+ * QUALITY, measured (Roadmap EVA-02) — against a real PostgreSQL with the deploy migrations and the
+ * retrieval Lukas uses in the operation (searchMemory: graph, keyword, full text, ranking,
+ * versioning). Measurement is carried out without an embedding service, i.e. the lower limit: - Hit
+ * rate@5 and MRR for questions that are formulated differently than the stored memory (different
+ * word form, synonyms, sub-question) - Leak of outdated facts: a replaced memory must never appear,
+ * the new version must - Abstention: on questions without suitable knowledge no hit - Stoerer:
+ * similar, but Wrong memories are not allowed to stand before the right one Writes
+ * bench/results/gedaechtnis-eval.json. Needs ADMIN_DATABASE_URL.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -30,7 +25,7 @@ const name = "gedaechtnis_eval_" + process.pid;
 const admin = new pg.Client({ connectionString: adminUrl }); await admin.connect();
 const dir = await mkdtemp(join(process.cwd(), ".gedaechtnis-eval-"));
 
-// [schluessel, inhalt, kategorie, wichtigkeit]
+// [Content, Category, Importance]
 const ERINNERUNGEN = [
   ["preis-landing", "Beispiel Studio: eine Landingpage kostet ab 890 Euro netto, Lieferung in 10 Werktagen.", "business", 8],
   ["preis-shop", "Beispiel Studio: ein Onlineshop mit bis zu 50 Produkten kostet ab 3.400 Euro netto.", "business", 8],
@@ -53,20 +48,20 @@ const ERINNERUNGEN = [
   ["seo", "Für lokale Kunden zählt vor allem das Google-Unternehmensprofil, nicht Backlinks.", "wissen", 5],
   ["foto", "Fotos für Kundenprojekte macht die Fotografin Jana Brandt, Tagessatz 600 Euro.", "kontakte", 5],
 ];
-// Ersetzt: [alter Inhalt, Schluessel der neuen Version]
+// Replaced: [old content, key of new version]
 const VERALTET = [
   ["Beispiel Studio: eine Landingpage kostet ab 690 Euro netto.", "preis-landing"],
   ["Das Wartungspaket kostet 39 Euro im Monat.", "preis-wartung"],
   ["MarktBB-Ansprechpartner ist Frau Demir.", "kunde-taxi"],
   ["Anna ist im Juli im Urlaub.", "urlaub"],
 ];
-// Stoerer: aehnlich, aber falsch fuer die Frage
+// Stoerer: similar, but wrong for the question
 const STOERER = [
   ["Pixelwerk verlangt für eine Landingpage etwa 2.000 Euro.", "business", 4],
   ["Eine Freundin von Anna hat eine Bäckerei in Hamburg.", "personal", 3],
   ["Railway hat im Mai die Preise für Datenbanken erhöht.", "wissen", 4],
 ];
-// [Frage, erwartete Schluessel]
+// [Question, expected key]
 const FRAGEN = [
   ["Was kostet bei uns eine Landingpage?", ["preis-landing"]],
   ["Wie teuer sind Onlineshops?", ["preis-shop"]],
@@ -87,8 +82,8 @@ const FRAGEN = [
   ["Mit welchem Programm schreiben wir Rechnungen?", ["rechnung"]],
   ["Wer fotografiert für unsere Projekte?", ["foto"]],
 ];
-// Zurueckgehalten: nach dem Abstimmen der Suche geschrieben und nie daran
-// angepasst. Zeigt, ob die Verbesserung verallgemeinert oder nur auswendig passt.
+// Retrieved: written after the search has been tuned and never adapted to it, shows whether the
+// improvement is generalized or memorized.
 const ZURUECKGEHALTEN = [
   ["Welche Agentur ist teurer als wir?", ["konkurrenz"]],
   ["Wer macht unsere Steuer?", ["steuer"]],
@@ -181,7 +176,7 @@ async function evaluateOriginal(client, m) {
     if (mem.length === 0) enthalten++;
     else if (debug) console.log("ENTHALTUNG VERLETZT:", frage, "→", mem.map((h) => h.text.slice(0, 80)));
   }
-  if (debug) for (const frage of fehlend) console.log("FEHLT:", frage, "→", (await m.searchMemory(frage, 8)).map((h) => `${h.score.toFixed(3)} ${h.text.slice(0, 70)}`));
+  if (debug) for (const frage of fehlend) console.log("VALUES:", frage, "→", (await m.searchMemory(frage, 8)).map((h) => `${h.score.toFixed(3)} ${h.text.slice(0, 70)}`));
 
   const ergebnis = {
     datum: new Date().toISOString().slice(0, 10),
@@ -200,7 +195,7 @@ async function evaluateOriginal(client, m) {
   await writeFile(join(hier, "results", "gedaechtnis-eval.json"), JSON.stringify(ergebnis, null, 2) + "\n");
   console.log(JSON.stringify(ergebnis, null, 2));
 
-  // Schwellen: Rueckschritte machen den Lauf rot.
+  // Thresholds: Back steps make the run red.
   assert.equal(leck, 0, "eine ersetzte Erinnerung ist aufgetaucht");
   assert.equal(neueVersion, VERALTET.length, "die neue Version fehlt");
   assert.ok(treffer / FRAGEN.length >= Number(process.env.GEDAECHTNIS_MIN_RECALL ?? 0.8), `Trefferquote@5 zu niedrig; nicht gefunden: ${fehlend.join(" | ")}`);

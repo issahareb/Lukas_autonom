@@ -1,21 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Deutsche Beschriftungen fuer die Werte, die in der Datenbank stehen.
- *
- * WARUM. In der Oberflaeche standen bisher die Datenbankwerte selbst:
- * "curious", "preference", "completed", "high" — und an mehreren Stellen
- * zusaetzlich in Grossbuchstaben ("ALL", "ACTIVE", "ABGELAUFEN"). Das ist
- * der Blick des Entwicklers in seine eigene Tabelle, nicht eine Oberflaeche
- * fuer den, der sie benutzt.
- *
- * Die Werte selbst werden NICHT umbenannt. Sie sind die Schnittstelle
- * zwischen Server, Datenbank und Lukas' Werkzeugen; sie hier zu uebersetzen
- * und dort zu lassen, ist genau die richtige Trennung.
- *
- * `?? wert` als Rueckfall ist Absicht: kommt ein neuer Wert dazu, den hier
- * niemand nachgetragen hat, steht er roh da — sichtbar und damit
- * nachtragbar. Ein leeres Feld waere schlimmer, ein "unbekannt" eine Luege.
+ * German labels for the values in the database. WHY. The surface used to contain the database values
+ * themselves: "curious", "preference", "completed", "high" — and in several places in capital
+ * letters ("ALL", "ACTIVE", "ABGELAUFEN"). This is the developer's look at his own table, not a
+ * surface for whoever uses it. They are the interface between server, database and Lukas' tools;
+ * translating them here and leaving them there is exactly the right separation. `?? worth` as a
+ * backstop is intention: if a new value is added, which no one has added here, it stands raw -
+ * visible and therefore renewable. An empty field would be worse, an "unknown" a lie.
  */
 
 const STIMMUNG: Record<string, string> = {

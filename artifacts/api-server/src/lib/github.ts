@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Schmaler GitHub-Zugang. Liegt bewusst eigenstaendig, damit sowohl Lukas'
- * Tools als auch die Vorschlags-Verwaltung ihn nutzen koennen, ohne sich
- * gegenseitig zu importieren.
+ * Narrow GitHub access. It's deliberately peculiar so that both Lukas' tools and suggestion
+ * management can use it without importing each other.
  */
 
 export async function githubRequest(
@@ -85,13 +84,10 @@ export async function resolveGithubOwner(
 const OWN_REPO = (process.env.LUKAS_OWN_REPO?.trim() || "Lukas_autonom").toLowerCase();
 
 /*
- * Branch, auf dem Lukas' eigener Code laeuft — der Branch, aus dem DIESER
- * Server gebaut wurde. Railway setzt RAILWAY_GIT_BRANCH selbst; ohne Railway
- * (lokal) faellt das auf null zurueck.
- *
- * Dieselbe Logik wie in lib/proposals.ts fuer "wohin ein angenommener
- * Vorschlag geschrieben wird" — beides beantwortet dieselbe Frage: welcher
- * Branch ist gerade der lebende Lukas.
+ * Branch running Lukas' own code — the branch that made THIS server. Railway sets RAILWAY_GIT_BRANCH
+ * itself; without Railway (local) it resets to zero. The same logic as in lib/proposals.ts for
+ * "where an accepted proposal is written" - both answer the same question: which branch is the
+ * living Luke.
  */
 export function selfBranch(): string | null {
   const explicit = process.env.LUKAS_SELF_PATCH_BRANCH?.trim();
@@ -101,19 +97,14 @@ export function selfBranch(): string | null {
 }
 
 /*
- * Liefert den Branch, auf dem gelesen werden muss, wenn `repo` Lukas' eigenes
- * Repo ist — sonst null (fremde Repos lesen ganz normal ihren Default-Branch,
- * das ist dort das erwartete Verhalten).
- *
- * Der Hintergrund, warum das ueberhaupt noetig ist: GitHubs Contents-API und
- * Code-Search-API lesen ohne "ref" IMMER den Default-Branch. Der
- * Default-Branch von Lukas_autonom ist ein alter Replit-Ausgangsstand ohne
- * README und docs/ — der gesamte tatsaechliche Code lebt auf einem
- * Feature-Branch. Ohne diese Funktion liest github_read_path also nicht
- * "Lukas' eigenen Code", sondern ein Fossil, das mit dem laufenden System
- * nichts mehr zu tun hat. Genau das ist am 10.08. passiert: eine Suche nach
- * "transcribe" fand nichts, obwohl die Transkription seit Wochen eingebaut
- * ist — sie lag nur auf dem falschen Branch.
+ * Deliver the branch on which to read when ‘repo’ is Lukas’s own repo — otherwise zero (foreign
+ * repos normally read their default branch, that is the expected behavior there). The background to
+ * why this is even necessary: GitHub’s Contents API and Code Search API ALWAYS read the default
+ * branch without “ref”. The default branch of Lukas_autonom is an old Replit output without README
+ * and docs/ — all actual code lives on a feature branch. Without this function, github_read_path
+ * does not read "Lukas' own code", but a fossil that has nothing to do with the running system.
+ * That's exactly what happened on 10 August: a search for "transcribe" found nothing, even though
+ * the transcription has been built in for weeks - it was just on the wrong branch.
  */
 export function ownRepoRef(repo: string): string | null {
   return repo.toLowerCase() === OWN_REPO ? selfBranch() : null;

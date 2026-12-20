@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Einrichtung, Profil, Firmenwissen, Erinnerungsimport, Export/Import und
- * Zuruecksetzen.
- *
- * Alles hier liegt hinter lukasAuth (privat). Grosse Bodies liest erst dieser
- * Router (siehe GROSSER_BODY in app.ts), also erst nach der Anmeldung.
+ * Set up, profile, company knowledge, import of reminders, export/import and reset. Everything is
+ * behind lukasAuth (private). Grosse Bodies reads this router first (see GROSSER_BODY in app.ts),
+ * i.e. only after registration.
  */
 import express, { Router, type Request, type Response } from "express";
 import { URHEBER, URHEBER_ZEILE } from "../../../../lib/lukas-core/src/urheber";
@@ -69,7 +67,7 @@ router.put("/lukas/modellwahl", async (req, res) => {
   } catch (err) { fehler(res, err); }
 });
 
-/* ---------- KI verbinden: Schluessel, Anmeldung, lokal ---------- */
+/* - - -- - Connecting AI: key, login, local - */
 
 router.get("/lukas/ki/zugaenge", (_req, res) => {
   res.set("Cache-Control", "no-store");
@@ -114,7 +112,7 @@ router.post("/lukas/ki/openrouter/code", async (req, res) => {
   }
 });
 
-/* ---------- Betrieb: Herzschlag, Ruhetakt, Premium-Eskalation ---------- */
+/* - - - - - - - Operation: heartbeat, resting beat, premium escalation - -- --- */
 
 router.get("/lukas/betrieb", async (_req, res) => {
   res.set("Cache-Control", "no-store");
@@ -139,7 +137,7 @@ router.put("/lukas/betrieb", async (req, res) => {
   } catch (err) { fehler(res, err); }
 });
 
-/* ---------- Einrichtung / Profil ---------- */
+/* - - - - - - - Facility / Profile - -- --- */
 
 router.get("/lukas/einrichtung", (_req, res) => {
   res.set("Cache-Control", "no-store");
@@ -164,8 +162,7 @@ router.put("/lukas/profil", async (req, res) => {
 
 router.post("/lukas/einrichtung/abschliessen", async (req, res) => {
   try {
-    // Erst pruefen, dann speichern: ein abgelehnter Abschluss darf die
-    // Einrichtung nicht trotzdem als erledigt markieren.
+    // First check, then save: a rejected conclusion must not mark the facility as completed.
     const eingabe = (req.body ?? {}) as ProfilEingabe;
     const name = typeof eingabe.name === "string" && eingabe.name.trim() ? eingabe.name : profilJetzt()?.name;
     if (!name?.trim()) return void res.status(400).json({ error: "Bitte gib einen Namen ein." });
@@ -174,7 +171,7 @@ router.post("/lukas/einrichtung/abschliessen", async (req, res) => {
   } catch (err) { fehler(res, err); }
 });
 
-/** Assistent erneut zeigen, ohne etwas zu loeschen. */
+/** Show your assistant again without deleting anything. */
 router.post("/lukas/einrichtung/erneut", async (_req, res) => {
   try { res.json({ profil: await speichereProfil({ eingerichtet: false }) }); }
   catch (err) { fehler(res, err); }
@@ -209,8 +206,8 @@ router.delete("/lukas/firmenwissen/:id", async (req, res) => {
 });
 
 /**
- * Vorschau: Text, Dateiinhalt oder URL → gegliederte Eintraege.
- * Body: { art: "text"|"datei"|"url", text?, dateiname?, url?, gliedern?: boolean }
+ * Preview: Text, file content or URL → structured entries. Body: { art: "text"|"file"|"url", text?,
+ * filename?, url?, structure?: boolean }
  */
 router.post("/lukas/firmenwissen/import/vorschau", gross, async (req, res) => {
   const b = (req.body ?? {}) as { art?: string; text?: string; dateiname?: string; url?: string; gliedern?: boolean };
@@ -233,7 +230,7 @@ router.post("/lukas/firmenwissen/import/vorschau", gross, async (req, res) => {
   } catch (err) { fehler(res, err); }
 });
 
-/** Speichern der bestaetigten Vorschau. Body: { eintraege: [...], quelle, quelleDetail } */
+/** Save the confirmed preview. Body: {introduction: [...], source, sourceDetail } */
 router.post("/lukas/firmenwissen/import", gross, async (req, res) => {
   const b = (req.body ?? {}) as { eintraege?: WissensEingabe[]; quelle?: string; quelleDetail?: string };
   const liste = Array.isArray(b.eintraege) ? b.eintraege.slice(0, 100) : [];
@@ -251,7 +248,7 @@ router.post("/lukas/firmenwissen/import", gross, async (req, res) => {
   res.json({ gespeichert, fehler: fehlerListe });
 });
 
-/* ---------- Erinnerungen aus anderen KI-Apps ---------- */
+/* - - -- - Reminders from other AI apps - */
 
 router.post("/lukas/erinnerungen/vorschau", gross, async (req, res) => {
   try { res.json(await zerlegeErinnerungen(req.body?.text, req.body?.anbieter)); }
@@ -263,7 +260,7 @@ router.post("/lukas/erinnerungen/import", gross, async (req, res) => {
   catch (err) { fehler(res, err, 500); }
 });
 
-/* ---------- Export, Import, Zuruecksetzen ---------- */
+/* - - -- - Export, import, reset - */
 
 router.get("/lukas/sicherung/uebersicht", async (_req, res) => {
   res.set("Cache-Control", "no-store");
@@ -285,12 +282,12 @@ router.get("/lukas/sicherung/export", async (req: Request, res: Response) => {
       if (abgebrochen) throw new Error("Download abgebrochen");
       if (!res.write(teil)) await new Promise<void>((ok) => res.once("drain", () => ok()));
     });
-    logger.info(stand, "Lukas-Export erstellt");
+    logger.info(stand, "Lukas export created");
     res.end();
   } catch (err) {
-    logger.error({ err }, "Lukas-Export fehlgeschlagen");
-    // Kopfzeilen sind schon raus: die Datei endet absichtlich als ungueltiges
-    // JSON, damit niemand einen halben Export fuer vollstaendig haelt.
+    logger.error({ err }, "Lukas export failed");
+    // Headers are already out: the file ends intentionally as an unguaranteed JSON, so that no one
+    // considers half an export to be complete.
     res.destroy(err instanceof Error ? err : undefined);
   }
 });
@@ -314,8 +311,8 @@ router.post("/lukas/sicherung/import", gross, async (req, res) => {
 });
 
 /**
- * Persoenliches zuruecksetzen. Telefonkontakte, Anfragen, Belege,
- * Einstellungen und Zugaenge bleiben. Verlangt das Bestaetigungswort.
+ * Reset personal. Remain telephone contacts, requests, receipts, settings and trains. Require the
+ * confirmation word.
  */
 router.post("/lukas/sicherung/zuruecksetzen", async (req, res) => {
   if (req.body?.bestaetigung !== "ZURUECKSETZEN") {

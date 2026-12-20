@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Nicht mittendrin aufhoeren: welche Endantworten einen zweiten Anlauf im
- * selben Zug ausloesen (lib/weiterarbeiten.ts) — und welche nicht.
+ * Don’t stop there: which final answers trigger a second attempt on the same train
+ * (lib/Weiterarbeit.ts) – and which ones don’t.
  */
 import assert from "node:assert/strict";
 import { build } from "esbuild";

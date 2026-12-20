@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Die Skills-Seite: hier entscheidet Anna, was Lukas lernen darf.
- *
- * Teuer wird es, wenn ein Knopf den falschen Status schickt (ein Entwurf mit
- * Warnung waere sofort aktiv statt erst in Probe), wenn Warnungen nicht zu
- * sehen sind, oder wenn ein Import still scheitert.
+ * The skills side: Anna decides what Lukas is allowed to learn. It becomes more expensive when a
+ * button sends the wrong status (a draft with warning would be active immediately instead of in
+ * trial), when warnings are not visible, or when an import silently fails.
  */
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -39,7 +37,7 @@ function mitServer(rows: unknown[], antworten: Record<string, { status?: number;
 const zeige = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Skills /></QueryClientProvider>);
 
 describe("Skills", () => {
-  it("zeigt Entwürfe mit Herkunft und Warnung und erprobt sie, statt sie sofort freizugeben", async () => {
+  it("Shows designs with origin and warning and tests them instead of releasing them immediately", async () => {
     const rufe = mitServer([entwurf, aktiv]);
     zeige();
     await screen.findByText("seo-check");
@@ -54,7 +52,7 @@ describe("Skills", () => {
     expect(JSON.parse(String(post.init?.body))).toEqual({ status: "probe" });
   });
 
-  it("zeigt die Anleitung erst auf Klick", async () => {
+  it("Shows the instructions only on click", async () => {
     mitServer([aktiv]);
     zeige();
     await screen.findByText("angebot-website");
@@ -63,7 +61,7 @@ describe("Skills", () => {
     expect(screen.getByText(/1\. Bedarf/)).toBeInTheDocument();
   });
 
-  it("importiert per Link und meldet einen Fehler sichtbar", async () => {
+  it("imported by link and reports an error visibly", async () => {
     const rufe = mitServer([], { "/lukas/skills/import": { status: 400, body: { error: "Die Adresse liefert eine Webseite, keine SKILL.md." } } });
     zeige();
     await screen.findByText("Noch keine Skills");
@@ -74,7 +72,7 @@ describe("Skills", () => {
     expect(JSON.parse(String(post.init?.body))).toEqual({ url: "https://github.com/a/b/blob/main/x/SKILL.md" });
   });
 
-  it("stößt das Lernen an und fasst das Ergebnis zusammen", async () => {
+  it("triggers learning and summarizes the result", async () => {
     mitServer([], { "/lukas/skills/lernen": { body: { laeufe: 12, neu: ["rechnung-pruefen"], befoerdert: [], zurueck: [], schwach: [] } } });
     zeige();
     await userEvent.click(await screen.findByRole("button", { name: /Aus Erledigtem lernen/ }));

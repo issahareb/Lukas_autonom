@@ -1,22 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Token-Stream der Anbieter.
- *
- * Der Chat soll die Antwort entstehen lassen statt sie am Stueck zu zeigen,
- * und den Denkweg sichtbar machen, wo der Anbieter ihn liefert (OpenAI:
- * Reasoning-Zusammenfassung, OpenRouter/DeepSeek: reasoning). Gestreamt wird
- * nur, wenn ein Aufrufer onDelta mitgibt; alle anderen Wege (Telefon,
- * Benchmarks, Hintergrundarbeit) bleiben beim bisherigen Einzelaufruf.
- *
- * Die Helfer hier setzen aus dem Stream dasselbe Ergebnis zusammen, das der
- * Einzelaufruf liefern wuerde: Text, Werkzeugaufrufe, Verbrauch.
+ * The chat is designed to create the answer instead of showing it on the piece and to make the
+ * thinking path visible where the provider delivers it (OpenAI: Reasoning summary,
+ * OpenRouter/DeepSeek: reasoning). Streaming is only done if a caller onDelta enters; all other ways
+ * (phone, benchmarks, background work) remain with the previous single call. The helpers here put
+ * together the same result from the stream that the single call would deliver: text, tool calls,
+ * consumption.
  */
 
 export type StromDelta = { art: "text" | "denken"; text: string } | { art: "neu" };
 export type OnDelta = (d: StromDelta) => void;
 
-/** Liest Server-Sent Events: liefert je Ereignis Name und Datenzeile(n). */
+/** Read Server-Sent Events: provides name and data line(s) for each event. */
 export async function* sseEreignisse(body: ReadableStream<Uint8Array> | null): AsyncGenerator<{ event?: string; data: string }> {
   if (!body) return;
   const reader = body.getReader();
@@ -46,7 +42,7 @@ export async function* sseEreignisse(body: ReadableStream<Uint8Array> | null): A
   yield* raus();
 }
 
-/** Sicher weiterreichen: ein Fehler in der Anzeige darf den Modellaufruf nie kosten. */
+/** Surely pass on: an error in the display must never cost the model call. */
 export function sicher(onDelta: OnDelta | undefined): OnDelta {
   return (d) => { try { onDelta?.(d); } catch { /* Anzeige egal */ } };
 }
@@ -62,8 +58,8 @@ export type ChatStromErgebnis = {
 };
 
 /**
- * OpenAI-kompatibles /chat/completions mit stream:true (OpenRouter, Ollama,
- * vLLM, Gemini-Kompatibilitaet). Werkzeugaufrufe kommen in Stuecken je Index.
+ * OpenAI-compatible /chat/completions with stream:true (OpenRouter, Ollama, vLLM, Gemini
+ * compatibility).
  */
 export async function leseChatStrom(body: ReadableStream<Uint8Array> | null, onDelta: OnDelta): Promise<ChatStromErgebnis> {
   const erg: ChatStromErgebnis = { content: "", toolCalls: [], finishReason: "stop" };
@@ -125,7 +121,7 @@ export async function leseChatStrom(body: ReadableStream<Uint8Array> | null, onD
   return erg;
 }
 
-/** Gestreamte reasoning_details (OpenRouter) zu ganzen Eintraegen zusammenfuegen. */
+/** Add streamed reasoning_details (OpenRouter) to complete entries. */
 function fuegeDenkwegAn(liste: any[], teil: any): void {
   if (!teil || typeof teil !== "object") return;
   const letzter = liste[liste.length - 1];
@@ -139,7 +135,7 @@ function fuegeDenkwegAn(liste: any[], teil: any): void {
 
 export type AnthropicStromErgebnis = { id?: string; model?: string; content: any[]; stop_reason?: string; usage: any };
 
-/** Anthropic /v1/messages mit stream:true zur gewohnten Antwortform zusammensetzen. */
+/** Combine Anthropic /v1/messages with stream:true to the usual response form. */
 export async function leseAnthropicStrom(body: ReadableStream<Uint8Array> | null, onDelta: OnDelta): Promise<AnthropicStromErgebnis> {
   const erg: AnthropicStromErgebnis = { content: [], usage: {} };
   const json: string[] = [];

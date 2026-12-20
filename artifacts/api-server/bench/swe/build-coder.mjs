@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Baut Lukas' Coding-Agenten als eine Datei: bench/swe/dist/lukas-coder.mjs.
- * Die Datenbank wird durch eine Attrappe ersetzt — im Benchmark gibt es keine,
- * und der Verbrauch wird pro Lauf in result.json ausgegeben statt gespeichert.
+ * Build Lukas' coding agents as a file: bench/swe/dist/lukas-coder.mjs. The database is replaced by
+ * a dummy — there is none in the benchmark, and the consumption per run is output in result.json
+ * instead of being stored.
  */
 import { build } from "esbuild";
 import { mkdirSync, writeFileSync } from "node:fs";

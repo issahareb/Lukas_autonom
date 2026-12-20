@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { LukasModelResult } from "./model-client";
 
-// Nur im laufenden Zug verfügbar. Weder JSON-Verläufe noch Logs oder ein
-// anderer Anbieter sollen diese undurchsichtigen Blöcke erhalten.
+// Neither JSON histories nor logs nor any other provider should receive these opaque blocks.
 const fortsetzungen = new WeakMap<object, { model: string; base: string; details: unknown[] }>();
 
 export function merkeFortsetzung(result: LukasModelResult, base: string): LukasModelResult {

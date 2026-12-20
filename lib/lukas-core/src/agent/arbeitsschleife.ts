@@ -8,26 +8,25 @@ import { attemptKey } from "./attempt-key";
  * failure from wording or tool counts. Time and tokens are accounted per turn.
  */
 
-/** Notbremse gegen echte Endlosschleifen. Kein Arbeitslimit. */
+/** Emergency brake against real endless loops. No work limit. */
 export const NOTBREMSE = Number(process.env.LUKAS_MAX_TOOL_ROUNDS ?? 200);
 
 /*
- * Budget je Zug. Tokens zaehlen Eingang und Ausgabe zusammen, ueber alle
- * Runden — das ist die Zahl, die auf der Rechnung landet. Beide Werte sind
- * grosszuegig: ein langer Arbeitszug soll sie nicht sehen, ein Amoklauf schon.
+ * Tokens add up input and output, all round — that's the number that goes on the bill. Both are
+ * generous: a long work train isn't supposed to see them, a mass shooting is.
  */
 const TOKEN_BUDGET = () => Number(process.env.LUKAS_TURN_TOKEN_BUDGET ?? 300_000);
 const MAX_MINUTEN = () => Number(process.env.LUKAS_TURN_MAX_MINUTEN ?? 25);
 
-/** Ab wie vielen identischen Aufrufen wird er darauf hingewiesen. */
+/** Like many identical calls, it is pointed out. */
 const WIEDERHOLUNGEN = 3;
 
-/** Alle wie viele Runden eine Standortbestimmung kommt. */
+/** Every number of rounds a location determination comes. */
 const STANDORT_ALLE = 25;
 
 export type Hinweis = { role: "system"; content: string };
 
-/** Argumente als Wortmenge — fuer den Vergleich "aehnlich genug". */
+/** Arguments as a set of words — for the comparison "similar enough". */
 function wortmenge(text: string): Set<string> {
   return new Set(
     text
@@ -41,30 +40,22 @@ function wortmenge(text: string): Set<string> {
 }
 
 /*
- * Ein Wort, das einen Aufruf wirklich unterscheidet: eine Zahl, eine ID, ein
- * langer Bezeichner.
- *
- * Genau daran haengt der Unterschied zwischen Arbeit und Im-Kreis-Laufen, und
- * ein erster Versuch ohne diese Unterscheidung ist prompt in die falsche
- * Richtung gekippt: 40 Aufrufe von .../seite/0 bis .../seite/39 teilen alle
- * dieselben Woerter (url, https, seite) und sahen damit aus wie eine
- * Wiederholung — dabei ist das die geradlinigste Arbeit ueberhaupt. Die
- * Seitenzahl war das Einzige, was sie unterschied, und die war weggefiltert.
- *
- * Umgekehrt ist search("foo") / search("foo latest") / search("neueste foo")
- * dreimal dieselbe Frage in anderen Worten — dort unterscheidet nichts
- * ausser Fuellwoertern.
+ * A word that really distinguishes an invocation: a number, an ID, a long identifier. This is
+ * exactly where the difference between work and in-circle running is, and a first attempt without
+ * this distinction is promptly tipped in the wrong direction: 40 views from .../page/0 to
+ * .../page-39 all share the same words (url, https, page) and looked like a repetition — yet this is
+ * the most straightforward work ever. The page number was the only thing that distinguished it, and
+ * it was filtered away. Conversely, search("foo") / search("fuo latest") / search ("latest foo") is
+ * three times the same question in other words — nothing distinguishes there but full words.
  */
 function unterscheidend(wort: string): boolean {
   return /\d/.test(wort) || wort.length > 12;
 }
 
 /**
- * Sind zwei Aufrufe "dieselbe Frage in anderen Worten"?
- *
- * Zwei Bedingungen, und die zweite ist die wichtigere: genug Ueberschneidung,
- * UND kein unterscheidendes Wort im Unterschied. Sobald sich zwei Aufrufe in
- * einer Zahl oder einer ID unterscheiden, sind es zwei verschiedene Dinge.
+ * Are two calls "the same question in other words"? Two conditions, and the second is the more
+ * important: enough overlap, AND no distinguishing word in difference. Once two views differ in a
+ * number or an ID, it’s two different things.
  */
 function aehnlich(a: Set<string>, b: Set<string>): boolean {
   if (a.size === 0 && b.size === 0) return true;
@@ -104,7 +95,7 @@ export class Arbeitsschleife {
   }
 
 
-  /** Was dieser Zug bisher verbraucht hat. Wird nach jedem Modellaufruf gefuettert. */
+  /** What this train has consumed so far. Fuettered after every model call. */
   verbucht(usage?: { rein: number; raus: number }): void {
     if (!usage) return;
     this.tokens += (usage.rein ?? 0) + (usage.raus ?? 0);
@@ -115,8 +106,8 @@ export class Arbeitsschleife {
   }
 
   /**
-   * Wie viel vom Budget verbraucht ist — der groessere der beiden Werte zaehlt.
-   * 1 heisst "aufgebraucht", darueber laeuft er ins Ende.
+   * How much of the budget is used up — the larger of the two values counts. 1 means "exhausted up,"
+   * over it runs into the end.
    */
   budgetAnteil(): number {
     const jeTokens = TOKEN_BUDGET() > 0 ? this.tokens / TOKEN_BUDGET() : 0;
@@ -125,12 +116,12 @@ export class Arbeitsschleife {
     return Math.max(jeTokens, jeZeit);
   }
 
-  /** Nur Notbremse und Budget — sonst laeuft er, solange er arbeitet. */
+  /** Only emergency brake and budget – otherwise he will run as long as he works. */
   darfWeiter(): boolean {
     return this.remainingMs() > 0 && this.runde < NOTBREMSE && this.budgetAnteil() < 1.5;
   }
 
-  /** Warum Schluss war, falls Schluss war. Fuer Protokoll und Antwort. */
+  /** Why was it over, if it was over. For protocol and answer. */
   abbruchGrund(): string | null {
     if (!this.remainingMs()) return "Aufgabenfrist erreicht";
     if (this.runde >= NOTBREMSE) return `Notbremse nach ${this.runde} Runden`;
@@ -150,8 +141,8 @@ export class Arbeitsschleife {
   }
 
   /**
-   * Hinweise fuer die naechste Runde: Wiederholung erkannt, Standortbestimmung
-   * faellig. Leer, solange alles seinen Gang geht.
+   * Hints for the next round: Repetition detected, location determination rotten. Empty, as long as
+   * everything goes its course.
    */
   hinweise(aufrufe: Array<{ name: string; arguments: string }>): Hinweis[] {
     const raus: Hinweis[] = [];
@@ -191,10 +182,9 @@ export class Arbeitsschleife {
     }
 
     /*
-     * Aehnliche Aufrufe. Drei Varianten derselben Suche sind formal drei
-     * verschiedene Aufrufe und bringen trotzdem dasselbe zurueck — genau so
-     * laeuft ein Modell im Kreis, ohne die Wiederholungssperre oben je
-     * auszuloesen.
+     * Similar calls. Three variants of the same search are formally three different calls and still
+     * bring back the same — that's exactly how a model runs in a circle without ever releasing the
+     * repetition lock at the top.
      */
     for (const a of novel) {
       const schluessel = "aehnlich:" + a.name;
@@ -218,8 +208,8 @@ export class Arbeitsschleife {
     }
 
     /*
-     * Budget. Ein Hinweis, kein Schnitt: er soll zusammenfassen, was er hat,
-     * statt mittendrin abgeschnitten zu werden.
+     * Budget. One hint, not a cut: it's supposed to sum up what it has, instead of being cut off in
+     * the middle.
      */
     const anteil = this.budgetAnteil();
     if (anteil >= 1 && !this.budgetGemeldet) {
@@ -252,7 +242,7 @@ export class Arbeitsschleife {
     return [...new Map(raus.map(item => [item.content, item])).values()];
   }
 
-  /** Für den Fall, dass die Notbremse wirklich gegriffen hat. */
+  /** In case the emergency brake has really gripped. */
   notbremseGriff(): boolean {
     return this.runde >= NOTBREMSE;
   }

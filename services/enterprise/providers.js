@@ -6,10 +6,10 @@ const guides = {
     url: "https://platform.openai.com/api-keys",
     price: "https://openai.com/api/pricing/",
     steps: [
-      uiText("Melde Dich auf der OpenAI-Plattform an. Wähle die richtige Organisation und ein eigenes Testprojekt."),
-      uiText("Prüfe im Bereich Billing das API-Guthaben und richte einen Kostenalarm ein. Die API wird getrennt vom ChatGPT-Abo abgerechnet."),
-      uiText("Öffne API keys und wähle „Create new secret key“. Vergib einen Namen. Der Schlüssel braucht Zugriff auf die Modellliste und die Responses API."),
-      uiText("Kopiere den angezeigten Schlüssel direkt. Er wird nur einmal vollständig angezeigt."),
+      uiText("Sign in to the OpenAI platform. Choose the correct organization and a separate test project."),
+      uiText("Check your API credit in Billing and set a spending alert. API usage is billed separately from your ChatGPT subscription."),
+      uiText("Open API keys and select “Create new secret key”. Give it a name. The key needs access to the model list and the Responses API."),
+      uiText("Copy the key now. The full value appears only once."),
     ],
   },
   anthropic: {
@@ -17,10 +17,10 @@ const guides = {
     url: "https://platform.claude.com/keys/api-keys",
     price: "https://www.anthropic.com/pricing",
     steps: [
-      uiText("Melde Dich in der Claude Console an und wähle für den Test einen eigenen Workspace."),
-      uiText("Prüfe unter Billing das API-Guthaben und die Ausgabenlimits des Workspace."),
-      uiText("Öffne API Keys und klicke auf „Create Key“. Wähle den Workspace, vergib einen Namen und setze nach Möglichkeit ein kurzes Ablaufdatum."),
-      uiText("Erstelle den Schlüssel und kopiere ihn aus dem Bestätigungsfenster."),
+      uiText("Sign in to the Claude Console and choose a dedicated test workspace."),
+      uiText("Check your API credit and the workspace spending limits in Billing."),
+      uiText("Open API Keys and click “Create Key”. Select the workspace, give the key a name and choose a short expiry if possible."),
+      uiText("Create the key and copy it from the confirmation dialog."),
     ],
   },
   google: {
@@ -28,10 +28,10 @@ const guides = {
     url: "https://aistudio.google.com/apikey",
     price: "https://ai.google.dev/gemini-api/docs/pricing",
     steps: [
-      uiText("Melde Dich mit Deinem Google-Konto bei Google AI Studio an."),
-      uiText("Öffne API Keys und wähle „Create API key“. Wähle ein Google-Cloud-Projekt oder erstelle ein eigenes Testprojekt."),
-      uiText("Prüfe Kontingent und Abrechnung. Begrenze die Verwendung des Schlüssels auf die Gemini API."),
-      uiText("Erstelle den Schlüssel und kopiere ihn aus AI Studio."),
+      uiText("Sign in to Google AI Studio with your Google account."),
+      uiText("Open API Keys and select “Create API key”. Choose a Google Cloud project or create a dedicated test project."),
+      uiText("Check quotas and billing. Restrict key usage to the Gemini API."),
+      uiText("Create the key and copy it from AI Studio."),
     ],
   },
 };
@@ -42,23 +42,23 @@ function renderProviders() {
   empty(root);
   const owner = state.user.role === "owner";
   $("openProviders").textContent = pending.length
-    ? uiText("Modellfreigaben (") + pending.length + ")"
-    : uiText("KI-Anbieter & Modelle");
+    ? uiText("Model approvals (") + pending.length + ")"
+    : uiText("AI providers & models");
   $("openProviders").onclick = () => {
     showTab("plugins");
     root.scrollIntoView({ block: "start" });
   };
-  add(root, "h3", uiText("KI-Anbieter & Modelle"));
+  add(root, "h3", uiText("AI providers & models"));
   add(
     root,
     "p",
-    uiText("Die Demo enthält bereits KI-Modelle. Du kannst im Chat für jeden Agenten ein Modell wählen oder die Automatik nutzen. Dafür brauchst Du keinen eigenen Schlüssel."),
+    uiText("This demo includes AI models. Choose a model per agent in the chat or use automatic selection. You can start without your own key."),
     "notice",
   );
   const own = add(root, "details");
-  add(own, "summary", uiText("Eigenen Anbieter verbinden · optional"));
+  add(own, "summary", uiText("Connect your own provider · optional"));
   own.open = accounts.some((a) => a.provider !== "included");
-  add(own, "label", uiText("Anbieter")).htmlFor = "providerChoice";
+  add(own, "label", uiText("Provider")).htmlFor = "providerChoice";
   const selector = add(own, "select");
   selector.id = "providerChoice";
   opts(
@@ -78,7 +78,7 @@ function renderProviders() {
   async function update(data) {
     await api("/api/providers", data);
     await load();
-    notify(uiText("Gespeichert. Prüfe im Chat die Modellwahl des jeweiligen Agenten."));
+    notify(uiText("Saved. Check each agent's model selection in the chat."));
   }
   function status(node, row) {
     if (!row) return;
@@ -86,16 +86,16 @@ function renderProviders() {
       node,
       "p",
       row.failed
-        ? uiText("Aktualisierung fehlgeschlagen. Letzte Modellliste bleibt erhalten.")
+        ? uiText("Refresh failed. The previous model list is still available.")
         : row.checked
-          ? uiText("Zuletzt geprüft am ") +
+          ? uiText("Last checked on ") +
             new Date(row.checked).toLocaleString(uiLocale)
-          : uiText("Erste Prüfung steht aus."),
+          : uiText("Awaiting the first check."),
       "small",
     );
     button(
       node,
-      uiText("Modellliste aktualisieren"),
+      uiText("Refresh model list"),
       () => update({ provider: row.provider, action: "refresh" }),
       true,
     );
@@ -109,20 +109,20 @@ function renderProviders() {
       add(
         panel,
         "p",
-        uiText("Verbunden · ") +
+        uiText("Connected · ") +
           row.approved.length +
-          uiText(" von ") +
+          uiText(" of ") +
           row.catalog.length +
-          uiText(" Modellen freigegeben."),
+          uiText(" models approved."),
       );
       status(panel, row);
       button(
         panel,
-        uiText("Verbindung löschen"),
+        uiText("Delete connection"),
         async () => {
           if (
             confirm(
-              uiText("Gespeicherten Schlüssel löschen und die betroffenen Agenten auf Automatik setzen? Widerrufe den Schlüssel zusätzlich beim Anbieter."),
+              uiText("Delete the saved key and switch affected agents to automatic selection? Also revoke the key with your provider."),
             )
           )
             await update({ provider, action: "disconnect" });
@@ -135,21 +135,21 @@ function renderProviders() {
     add(
       guide,
       "summary",
-      row ? uiText("Schlüssel ersetzen") : uiText("API-Schlüssel erstellen"),
+      row ? uiText("Replace key") : uiText("Create an API key"),
     );
     const list = add(guide, "ol");
     for (const step of g.steps) add(list, "li", step);
-    link(guide, uiText("Schlüssel bei ") + g.label + uiText(" erstellen ↗"), g.url);
+    link(guide, uiText("Create a key at ") + g.label + uiText(" ↗"), g.url);
     add(
       guide,
       "p",
-      uiText("Füge den Schlüssel nur hier ein. Er wird verschlüsselt gespeichert und für dieses Konto verwendet. Nach dem Test Verbindung löschen und den Schlüssel beim Anbieter widerrufen."),
+      uiText("Paste the key only here. It is encrypted and used for this account. After testing, delete the connection and revoke the key with the provider."),
       "small",
     );
     add(
       guide,
       "label",
-      uiText("API-Schlüssel für ") + g.label + uiText(" · erforderlich"),
+      uiText("API key for ") + g.label + uiText(" · required"),
     ).htmlFor = "providerSecret";
     const field = add(guide, "input");
     field.id = "providerSecret";
@@ -162,7 +162,7 @@ function renderProviders() {
       add(
         guide,
         "p",
-        uiText("Die sichere Schlüsselspeicherung muss zuerst von der Geschäftsführung eingerichtet werden."),
+        uiText("The owner must first set up secure key storage."),
         "notice",
       );
       return;
@@ -171,19 +171,19 @@ function renderProviders() {
     const check = add(consent, "input");
     check.type = "checkbox";
     consent.append(
-      uiText(" Ich akzeptiere die Abrechnung über mein API-Konto. Bei Auswahl des Modells gehen auch Verlauf, Gruppenbeiträge und abgerufene Inhalte an diesen Anbieter. "),
+      uiText(" I agree to charges on my API account. Selecting this model sends chat history, group contributions and retrieved content to this provider. "),
     );
-    link(consent, uiText("Preise prüfen ↗"), g.price);
-    button(guide, uiText("Prüfen & verbinden"), async () => {
+    link(consent, uiText("Check prices ↗"), g.price);
+    button(guide, uiText("Check & connect"), async () => {
       if (!field.value.trim())
-        throw Error(uiText("Für diesen Anbieter ist ein API-Schlüssel erforderlich."));
+        throw Error(uiText("This provider requires an API key."));
       if (!check.checked)
-        throw Error(uiText("Bitte Kosten und Datenübertragung bestätigen."));
+        throw Error(uiText("Confirm the costs and data sharing."));
       const secret = field.value.trim();
       field.value = "";
       await update({ action: "connect", provider, secret });
       notify(
-        uiText("Verbunden. Neue Modelle brauchen die Freigabe der Geschäftsführung. Wähle freigegebene Modelle im Chat."),
+        uiText("Connected. New models need owner approval. Choose approved models in chat."),
       );
     });
   }
@@ -192,28 +192,28 @@ function renderProviders() {
   if (!owner) return;
   const admin = add(root, "details");
   admin.open = !!pending.length;
-  add(admin, "summary", uiText("Modellupdates · ") + pending.length + uiText(" Vorschläge"));
+  add(admin, "summary", uiText("Model updates · ") + pending.length + uiText(" suggestions"));
   add(
     admin,
     "p",
-    uiText("Wir prüfen die verbundenen Modelllisten täglich. Neue Einträge können ältere Varianten enthalten. Vergleiche Preise und Eignung. Freigaben ändern keine laufende Auswahl. Eigene Schlüssel bleiben persönlich."),
+    uiText("We check connected model lists daily. New entries can include older variants. Compare price and suitability. Approvals preserve your current selections. Personal keys stay private."),
     "small",
   );
   status(
     admin,
     accounts.find((a) => a.provider === "included"),
   );
-  add(admin, "h3", uiText("Automatische Modellwahl"));
+  add(admin, "h3", uiText("Automatic model selection"));
   add(
     admin,
     "p",
-    uiText("Änderungen gelten für alle Agenten mit Automatik ab dem nächsten Auftrag. Manuelle Einstellungen bleiben erhalten."),
+    uiText("Changes apply to all agents using automatic selection from the next task. Manual selections stay as they are."),
     "small",
   );
   for (const [tier, label] of [
-    ["basic", uiText("Kurze Fragen")],
-    ["medium", uiText("Standardaufgaben")],
-    ["hard", uiText("Komplexe Aufgaben")],
+    ["basic", uiText("Quick questions")],
+    ["medium", uiText("Standard tasks")],
+    ["hard", uiText("Complex tasks")],
   ]) {
     const row = add(admin, "div", undefined, "row");
     add(row, "label", label).htmlFor = "tier-" + tier;
@@ -222,7 +222,7 @@ function renderProviders() {
     opts(
       select,
       [
-        ["", uiText("Systemstandard")],
+        ["", uiText("System default")],
         ...state.models
           .filter((m) => m.startsWith("openai:"))
           .map((m) => [m, m.slice(7)]),
@@ -231,9 +231,9 @@ function renderProviders() {
     );
     button(
       row,
-      uiText("Übernehmen"),
+      uiText("Apply"),
       async () => {
-        if (confirm(label + uiText(" für alle mit Automatik ändern?")))
+        if (confirm(label + uiText(" for everyone using automatic selection?")))
           await update({
             provider: "included",
             action: "tier",
@@ -246,12 +246,12 @@ function renderProviders() {
   }
   if (!pending.length) return;
   const picker = add(admin, "select");
-  picker.setAttribute("aria-label", uiText("Vorschlag"));
+  picker.setAttribute("aria-label", uiText("Suggestion"));
   opts(
     picker,
     pending.map(({ provider, model }, i) => [
       String(i),
-      (provider === "included" ? uiText("Inklusive · ") : uiText("Eigenes Konto · ")) + model,
+      (provider === "included" ? uiText("Included · ") : uiText("Personal account · ")) + model,
     ]),
     "0",
   );
@@ -261,19 +261,19 @@ function renderProviders() {
     empty(info);
     info.append(
       item.provider === "included"
-        ? uiText("Freigabe startet einen kurzen Modelltest auf Demo-Kosten. ")
-        : uiText("Freigabe erlaubt die Nutzung mit eigenem API-Konto. "),
+        ? uiText("Approval starts a short model test billed to the demo. ")
+        : uiText("Approval allows use with a personal API account. "),
     );
     link(
       info,
-      uiText("Preise beim Anbieter ↗"),
+      uiText("Provider pricing ↗"),
       guides[item.provider === "included" ? "openai" : item.provider].price,
     );
   };
   picker.onchange();
   for (const [action, label] of [
-    ["approve", uiText("Freigeben")],
-    ["dismiss", uiText("Ausblenden")],
+    ["approve", uiText("Approve")],
+    ["dismiss", uiText("Hide")],
   ])
     button(
       admin,
@@ -282,7 +282,7 @@ function renderProviders() {
         const item = pending[Number(picker.value)];
         if (
           confirm(
-            item.model + uiText(" für diesen Anbieter ") + label.toLowerCase() + "?",
+            item.model + uiText(" for this provider ") + label.toLowerCase() + "?",
           )
         )
           await update({ ...item, action });

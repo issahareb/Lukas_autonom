@@ -18,19 +18,13 @@ import type {
 import { logger } from "./logger";
 
 /*
- * Anbindung fremder MCP-Server.
- *
- * Ein MCP-Server bringt Lukas Werkzeuge bei, die wir nicht selbst gebaut
- * haben. Der Zugang laeuft ueber OAuth 2.1 mit PKCE, Discovery und Dynamic
- * Client Registration — all das kommt aus dem offiziellen SDK. Das ist
- * Absicht: einen OAuth-Client von Hand zu schreiben ist genau die Sorte
- * Aufgabe, bei der man sich stille Sicherheitsluecken einbaut (fehlende
- * state-Pruefung, PKCE falsch verdrahtet, Redirect nicht validiert).
- *
- * Unsere Aufgabe hier ist nur, dem SDK zu sagen, WO der Zustand liegt: in der
- * Datenbank, nicht im Prozessspeicher. Railway startet Container neu, wann es
- * will — laege der OAuth-Zustand im Speicher, muesste Betreiber sich nach jedem
- * Neustart neu anmelden.
+ * Connecting to external MCP servers. An MCP server teaches Lukas tools that we didn't build
+ * ourselves. Access is via OAuth 2.1 with PKCE, Discovery and Dynamic Client Registration — all of
+ * which comes from the official SDK. This is the intention: writing an OAuth client by hand is
+ * exactly the kind of task where you put in silent security gaps (missing state check, PKCE wired
+ * incorrectly, redirect not validated). Our job here is just to tell the SDK where the state is: in
+ * the database, not in the process memory. Railway restarts container when it wants — if the OAuth
+ * state is in the memory, operators would have to re-log in after each restart.
  */
 
 export const MCP_TOOL_PREFIX = "mcp__";
@@ -38,7 +32,7 @@ export const MCP_TOOL_PREFIX = "mcp__";
 function publicBaseUrl(): string {
   const explicit = process.env.LUKAS_PUBLIC_URL?.trim();
   if (explicit) return explicit.replace(/\/$/, "");
-  // Railway stellt die oeffentliche Domain selbst bereit.
+  // Railway provides the public domain itself.
   const railway = process.env.RAILWAY_PUBLIC_DOMAIN?.trim();
   if (railway) return `https://${railway}`;
   return `http://localhost:${process.env.PORT ?? 5000}`;
@@ -48,7 +42,7 @@ export function callbackUrl(): string {
   return `${publicBaseUrl()}/api/lukas/mcp/callback`;
 }
 
-/** Aus einem Namen einen stabilen, im Werkzeugnamen benutzbaren Slug machen. */
+/** Turning a name into a stable slug usable in the tool name. */
 export function slugify(name: string): string {
   const base = name
     .toLowerCase()
@@ -59,11 +53,9 @@ export function slugify(name: string): string {
 }
 
 /*
- * Der OAuth-Zustand einer Serverzeile, so wie das SDK ihn braucht.
- *
- * Jede Methode schreibt bzw. liest genau eine Spalte. Nichts davon liegt im
- * Speicher: zwischen "Anmeldung starten" und "Callback kommt zurueck" kann der
- * Container neu gestartet worden sein.
+ * The OAuth state of a server line, as the SDK needs it, each method writes or reads exactly one
+ * column, none of which is in memory: between "Start login" and "Callback comes back", the container
+ * may have been restarted.
  */
 class DbOAuthProvider implements OAuthClientProvider {
   constructor(
@@ -117,8 +109,7 @@ class DbOAuthProvider implements OAuthClientProvider {
       tokens: tokens as unknown as Record<string, unknown>,
       status: "connected",
       lastError: null,
-      // Verbraucht: weder Verifier noch state duerfen einen zweiten Durchlauf
-      // ueberleben.
+      // Consumed: neither Verifier nor state are allowed to survive a second run.
       codeVerifier: null,
       oauthState: null,
     });
@@ -140,10 +131,9 @@ class DbOAuthProvider implements OAuthClientProvider {
 
   async state(): Promise<string> {
     /*
-     * Der Callback kommt als Browser-Redirect zurueck und kann deshalb keinen
-     * Bearer-Token tragen. Dieser Zufallswert IST der Nachweis, dass die
-     * Rueckleitung zu einem Anmeldevorgang gehoert, den wir selbst gestartet
-     * haben — und er bindet sie an genau diese Serverzeile.
+     * The callback comes back as a browser redirect and therefore cannot carry a bearer token, and
+     * this random value IS proof that the backline belongs to a login process that we started
+     * ourselves — and it binds it to that very same server line.
      */
     const value = crypto.randomBytes(32).toString("base64url");
     await this.patch({ oauthState: value, status: "awaiting_auth" });
@@ -151,17 +141,16 @@ class DbOAuthProvider implements OAuthClientProvider {
   }
 
   /*
-   * Das SDK ruft das auf, wenn der Nutzer sich anmelden muss. Wir koennen hier
-   * nichts umleiten — wir sind der Server, nicht der Browser. Also merken wir
-   * uns die URL und werfen sie nach oben, damit die Route sie an das Dashboard
-   * geben kann.
+   * The SDK calls this when the user has to log in, and we can't redirect anything — we're the
+   * server, not the browser — so we'll remember the URL and throw it up so that the route can give
+   * it to the dashboard.
    */
   redirectToAuthorization(authorizationUrl: URL): void {
     throw new AuthorizationRequired(authorizationUrl.toString());
   }
 }
 
-/** Signalisiert: Betreiber muss sich anmelden, hier ist die URL dafuer. */
+/** Signaled: Operator must log in, here is the URL for it. */
 export class AuthorizationRequired extends Error {
   constructor(readonly authorizationUrl: string) {
     super("Anmeldung erforderlich");
@@ -176,12 +165,8 @@ async function getRow(id: number): Promise<McpServer> {
 }
 
 /*
- * Verbindung aufbauen.
- *
- * Zuerst Streamable HTTP (der aktuelle Transport), bei Fehlschlag SSE (der
- * aeltere). Welchen ein Server spricht, steht nirgends verlaesslich — also
- * ausprobieren, statt zu raten und den Nutzer mit einer nichtssagenden
- * Fehlermeldung stehen zu lassen.
+ * First, streamable HTTP (the current transport), if a failure SSE (the older one) is not reliable
+ * anywhere, so try instead of guessing and leave the user with a meaningless error message.
  */
 async function connect(row: McpServer, authorizationCode?: string): Promise<Client> {
   const provider = new DbOAuthProvider(row.id, row.name);
@@ -202,13 +187,13 @@ async function connect(row: McpServer, authorizationCode?: string): Promise<Clie
   try {
     return await attempt("http");
   } catch (err) {
-    // Anmeldung noetig: nicht als Transportproblem missdeuten, sondern
-    // unveraendert nach oben geben.
+    // Registration is necessary: do not misinterpret as a transport problem, but give it unchanged
+    // upwards.
     if (err instanceof AuthorizationRequired || err instanceof UnauthorizedError) throw err;
     // Only a transport mismatch warrants legacy SSE. Authentication, rate
     // limits and timeouts do not become valid requests on another transport.
     if (!/\b40[45]\b/.test(String(err))) throw err;
-    logger.info({ err, server: row.name }, "Streamable HTTP nicht unterstützt — versuche SSE");
+    logger.info({ err, server: row.name }, "Streamable HTTP not supported — try SSE");
     try { return await attempt("sse"); }
     catch (legacy) {
       if (legacy instanceof AuthorizationRequired || legacy instanceof UnauthorizedError) throw legacy;
@@ -218,8 +203,8 @@ async function connect(row: McpServer, authorizationCode?: string): Promise<Clie
 }
 
 /**
- * Verbindet und liest die Werkzeugliste. Ist eine Anmeldung noetig, fliegt
- * AuthorizationRequired mit der URL, auf die Betreiber geschickt werden muss.
+ * Connects and reads the tool list. If a login is required, AuthorizationRequired flies with the URL
+ * to which Operator must be sent.
  */
 export async function connectAndListTools(id: number, authorizationCode?: string): Promise<McpToolSpec[]> {
   const row = await getRow(id);
@@ -241,7 +226,7 @@ export async function connectAndListTools(id: number, authorizationCode?: string
         updatedAt: new Date(),
       })
       .where(eq(mcpServers.id, id));
-    logger.info({ server: row.name, count: tools.length }, "MCP-Werkzeuge gelesen");
+    logger.info({ server: row.name, count: tools.length }, "MCP tools read");
     return tools;
   } finally {
     await client.close().catch(() => {});
@@ -249,16 +234,12 @@ export async function connectAndListTools(id: number, authorizationCode?: string
 }
 
 /*
- * MCP-Server duerfen ihre Argumente beliebig strukturieren. Higgsfields
- * generate_image/generate_video erwartet die eigentlichen Generierungswerte
- * unter einem Objektfeld "params". Das Studio hatte sie bisher flach gesendet,
- * obwohl das gespeicherte inputSchema den Container beschreibt — dadurch kam
- * -32602 "Invalid input at params".
- *
- * Wir raten nicht anhand des Servernamens. Wenn das konkrete Tool-Schema an der
- * Wurzel ein Objektfeld "params" besitzt und die gelieferten Argumente nicht
- * bereits so verpackt sind, wird der Payload passend zum Schema verschachtelt.
- * Andere MCP-Server und Tools bleiben unveraendert.
+ * MCP servers can structure their arguments as they wish. Higgsfields generate_image/generate_video
+ * expects the actual generation values under an object field "params". The studio had previously
+ * sent them flat, although the stored inputschema describes the container — which resulted in -32602
+ * "Invalid input at params." If the specific tool schema has an object field "params" at the root
+ * and the delivered arguments are not already packaged in this way, the payload is nested to match
+ * the schema.
  */
 function adaptArgsToToolSchema(
   row: McpServer,
@@ -274,13 +255,11 @@ function adaptArgsToToolSchema(
     ? (schema.required as unknown[]).filter((x): x is string => typeof x === "string")
     : [];
 
-  // Ein optionales params neben anderen echten Root-Feldern ist kein Signal,
-  // alles blind einzupacken. Bei Higgsfield ist params Pflicht bzw. der einzige
-  // eigentliche Eingabecontainer.
+  // An optional params alongside other real root fields is not a signal to blindly pack everything.
   const rootKeys = Object.keys(properties).filter((key) => key !== "params");
   if (!required.includes("params") && rootKeys.length > 0) return args;
 
-  logger.info({ server: row.name, tool: toolName }, "MCP-Argumente unter params verschachtelt");
+  logger.info({ server: row.name, tool: toolName }, "MCP arguments nested under params");
   return { params: args };
 }
 
@@ -304,19 +283,16 @@ export async function callMcpTool(
   }
 }
 
-/** Alle Server, deren Werkzeuge Lukas gerade benutzen darf. */
+/** All servers whose tools Lukas is allowed to use right now. */
 export async function activeServers(): Promise<McpServer[]> {
   return db.select().from(mcpServers).where(eq(mcpServers.status, "connected"));
 }
 
 /*
- * Aus einer MCP-Textantwort die fertige Mediendatei ziehen.
- *
- * Genau das war die Luecke: generate_image liefert bei Higgsfield KEINE
- * fertige URL, sondern eine Auftragsnummer. Mein erster Wurf hat nur nach
- * einer URL gesucht, keine gefunden, den Auftrag auf "processing" gesetzt —
- * und weil MCP-Auftraege bewusst nicht mehr gegen die REST-API gepollt werden,
- * hat danach NIEMAND mehr nachgefasst. Der Auftrag haengt dann ewig.
+ * From an MCP text response, pull the finished media file. That was exactly the gap: generate_image
+ * does NOT provide a finished URL, but an order number at Higgsfield. My first toss was just looking
+ * for a URL, finding none, setting the job to processing — and because MCP contracts are
+ * deliberately no longer being bumped against the REST API, NOBODY has re-entered them.
  */
 export function extractMediaUrl(text: string): string | null {
   return (
@@ -326,9 +302,8 @@ export function extractMediaUrl(text: string): string | null {
 }
 
 /*
- * Eine Auftrags-/Generierungsnummer aus der Antwort holen, damit spaeter
- * nachgefragt werden kann. MCP-Server antworten in Prosa oder JSON, also
- * mehrere Muster probieren statt eines zu erraten.
+ * Get a job/generation number from the response so you can ask later. MCP servers respond in prose
+ * or JSON, so try multiple patterns instead of guessing one.
  */
 export function extractJobId(text: string): string | null {
   const uuid = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
@@ -339,24 +314,18 @@ export function extractJobId(text: string): string | null {
 }
 
 /*
- * Bei einem laufenden Auftrag nachfragen.
- *
- * Higgsfield bietet dafuer jobs_wait, show_generation_by_ids und job_display
- * an. Welche Werkzeuge ein Server wirklich hat, wissen wir erst zur Laufzeit —
- * deshalb der Reihe nach durchprobieren, statt eines fest zu verdrahten.
- *
- * WICHTIG sind hier die Argumentnamen. Mein erster Wurf hat sie geraten
- * (ids/job_id/job_ids) und lag bei allen dreien daneben: die echten Schemata
- * verlangen jobs:[{index,job_id}] bzw. id. Jede Nachfrage flog also in einen
- * Schema-Fehler, wurde nur als Warnung geloggt, und der Auftrag stand
- * weiterhin auf "processing" bis er nach 20 Minuten als gescheitert galt.
- * Genau so sind die beiden FAILED-Eintraege im Studio entstanden.
+ * Higgsfield offers jobs_wait, show_generation_by_ids and job_display. We only know which tools a
+ * server really has at runtime — so we try them out in turn instead of hardwiring one. IMPORTANT
+ * here are the argument names. My first throw guessed it (ids/job_id/job_IDs) and was wrong with all
+ * three: the real schemes require jobs:[{index,job_id}] or id. So every demand went into a schema
+ * error, logged just as a warning, and the job was still on "processing" until it was deemed to have
+ * failed after 20 minutes, and that's exactly how the two FAILED entries were made in the studio.
  */
 export async function pollMcpJob(serverId: number, jobId: string): Promise<string | null> {
   const row = await getRow(serverId);
   const jobs = [{ index: 0, job_id: jobId }];
   const kandidaten: Array<{ tool: string; args: Record<string, unknown> }> = [
-    // jobs_wait wartet kurz aktiv ab und liefert Ergebnis-URLs — der guenstigste Weg.
+    // jobs_wait actively waits for a short time and delivers result URLs – the cheapest way.
     { tool: "jobs_wait", args: { jobs, timeout_seconds: 10 } },
     { tool: "show_generation_by_ids", args: { jobs } },
     { tool: "job_display", args: { id: jobId } },
@@ -369,23 +338,18 @@ export async function pollMcpJob(serverId: number, jobId: string): Promise<strin
       const url = extractMediaUrl(text);
       if (url) return url;
     } catch (err) {
-      logger.warn({ err, tool: k.tool, jobId }, "MCP-Nachfrage fehlgeschlagen");
+      logger.warn({ err, tool: k.tool, jobId }, "MCP demand failed");
     }
   }
   return null;
 }
 
 /*
- * Ein Bild aus dem Netz in den MCP-Server holen.
- *
- * Higgsfield nimmt Referenzbilder NICHT als URL entgegen — im Schema steht
- * ausdruecklich, dass in medias[].value eine media_id gehoert und keine
- * https://-Adresse. Das Studio hat bisher die URL flach als image_url
- * mitgeschickt; das Feld gibt es dort gar nicht, es wurde stillschweigend
- * ignoriert. Ein Video "aus diesem Bild" war damit nie eins.
- *
- * Der richtige Weg ist zweistufig: media_import_url liefert eine media_id,
- * die dann als Referenz mitgegeben wird.
+ * Get an image from the network to the MCP server. Higgsfield does NOT take reference images as a
+ * URL — the scheme expressly states that in medias[.value, a media_id belongs and not an https://
+ * address. The studio has so far sent the URL flat as image_url; the field is not there, it was
+ * silently ignored. The right way is two-stage: media_import_url provides a media_id, which is then
+ * given as a reference.
  */
 export async function importMediaUrl(serverId: number, url: string): Promise<string | null> {
   const row = await getRow(serverId);
@@ -395,23 +359,18 @@ export async function importMediaUrl(serverId: number, url: string): Promise<str
     const uuid = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     return uuid ? uuid[0] : null;
   } catch (err) {
-    logger.warn({ err, url }, "Referenzbild konnte nicht importiert werden");
+    logger.warn({ err, url }, "Reference image could not be imported");
     return null;
   }
 }
 
 /*
- * Einen verbundenen Server suchen, der ein bestimmtes Werkzeug anbietet.
- *
- * Damit koennen auch Teile des Dashboards MCP nutzen, die nicht ueber Lukas'
- * Werkzeugkasten laufen — konkret das Studio. Das rief Higgsfield bisher
- * direkt per REST-API und eigenem Schluessel auf, obwohl daneben eine fertige
- * MCP-Verbindung mit OAuth stand. Zwei Wege zum selben Anbieter, von denen nur
- * einer gepflegt wird, ist genau die Sorte Doppelung, die spaeter auseinander
- * laeuft.
- *
- * Die erste Uebereinstimmung gewinnt; gibt es keine, liefert das null und der
- * Aufrufer entscheidet, ob er einen Ersatzweg hat.
+ * Find a connected server that offers a specific tool, so that parts of the dashboard can also use
+ * MCP that do not run through Lukas' toolbox — specifically, the studio. Higgsfield has been calling
+ * this directly via REST API and its own key, although it was next to it a finished MCP connection
+ * with OAuth. Two ways to the same provider, of which only one is maintained, is exactly the kind of
+ * duplication that later runs apart. The first match wins; if there is no, the zero is delivered and
+ * the caller decides whether he has a substitute path.
  */
 export async function findServerWithTool(
   ...toolNames: string[]

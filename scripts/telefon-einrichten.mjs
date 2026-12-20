@@ -43,13 +43,10 @@ function fehlt(satz) {
 }
 
 /*
- * Zwei Wege, sich anzumelden — und sie liegen in der Konsole an verschiedenen
- * Stellen. Unter "API keys & tokens" findet man einen API Key (SK…) mit
- * Secret; der Account SID (AC…) steht dagegen auf der Startseite.
- *
- * Der Account SID wird IMMER gebraucht: er steht im PFAD der URL, nicht in der
- * Anmeldung. Wer nur den API Key hat, kommt deshalb nicht weiter — genau hier
- * bleiben die meisten haengen.
+ * Two ways to log in — and they're in different places in the console. Under "API keys & tokens"
+ * you'll find an API key (SK...) with Secret, while the account SID (AC...) is on the front page.
+ * The account SID is ALWAYS needed: it is in the PFAD of the URL, not in the login. If you only have
+ * the API key, you can not get any further - this is where most of the hangers stay.
  */
 if (!SID) {
   fehlt(
@@ -87,7 +84,7 @@ async function twilio(url, form) {
     daten = { raw: text };
   }
   if (!res.ok) {
-    // Twilios Fehler sind brauchbar — sie durchreichen statt zu verschlucken.
+    // Twilio’s mistakes are useful — passing them through instead of swallowing them.
     const grund = daten?.message ?? text.slice(0, 300);
     throw new Error(`Twilio ${res.status}: ${grund}${daten?.more_info ? `\n  ${daten.more_info}` : ""}`);
   }
@@ -97,7 +94,7 @@ async function twilio(url, form) {
 const API = `https://api.twilio.com/2010-04-01/Accounts/${SID}`;
 const TRUNKING = "https://trunking.twilio.com/v1";
 
-/** Den Lukas-Trunk finden oder anlegen. */
+/** Find or create the Lukas-Trunk. */
 async function trunkHolen() {
   const { trunks = [] } = await twilio(`${TRUNKING}/Trunks?PageSize=50`);
   const vorhanden = trunks.find((t) => t.friendly_name === TRUNK_NAME);
@@ -108,8 +105,8 @@ async function trunkHolen() {
 }
 
 /*
- * Die Origination-URI ist die Stelle, an die Twilio eingehende Anrufe
- * weiterreicht — hier also OpenAI. Ohne sie klingelt es nirgends.
+ * The origination URI is the place where Twilio passes on incoming calls — so here's OpenAI. Without
+ * it, it doesn't ring anywhere.
  */
 async function originationSetzen(trunkSid) {
   if (!PROJEKT) fehlt("OPENAI_PROJECT_ID fehlt (platform.openai.com → Settings → Project → General).");
@@ -135,9 +132,8 @@ const befehl = process.argv[2];
 const argument = process.argv[3];
 
 /*
- * Ein Stacktrace hilft niemandem, der das hier auf dem Handy im Terminal
- * ausfuehrt. Twilios Fehlermeldungen sind brauchbar — die sollen zu sehen
- * sein, sonst nichts.
+ * A stacktrace doesn't help anyone who runs this on the phone in the terminal. Twilio's error
+ * messages are useful — they're supposed to be visible, nothing else.
  */
 process.on("uncaughtException", (err) => {
   console.error(`\n${err.message}\n`);
@@ -174,8 +170,8 @@ if (befehl === "status") {
 } else if (befehl === "nummern") {
   const land = (argument ?? "DE").toUpperCase();
   /*
-   * Ortsnummern brauchen in Deutschland einen Adressnachweis. Deshalb hier
-   * beides: was es gibt, und ob es ohne Nachweis zu haben ist.
+   * In Germany, location numbers need proof of address, so here are both what there is and whether
+   * it can be obtained without proof.
    */
   for (const art of ["Local", "Mobile", "TollFree"]) {
     try {

@@ -1,32 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Der ganze Token-Weg, einmal durch — gegen einen ECHTEN HTTP-Server.
- *
- * WARUM DAS NOETIG WAR. Jedes Stueck war einzeln geprueft: die Aufteilung des
- * System-Prompts in cache-marke.ts, das Lesen der Verbrauchsfelder in
- * model-client.ts, die Quote in kennzahlen.ts. Trotzdem stand im Dashboard
- * "104 % aus dem Cache" — eine unmoegliche Zahl. Drei richtige Teile ergeben
- * eben nicht automatisch ein richtiges Ganzes, und genau die Naht dazwischen
- * hat keine der Einzelpruefungen angefasst.
- *
- * Hier laeuft deshalb ein echter Server, der sich wie die Anthropic-API
- * verhaelt: er nimmt den echten Request-Body entgegen, prueft ihn, und
- * antwortet mit echten usage-Feldern samt cache_read_input_tokens. Der Weg
- * darunter ist unveraendert der aus dem Betrieb.
- *
- * Vier Fragen, die nur hier beantwortet werden koennen:
- *
- *  1. Kommen wirklich ZWEI System-Bloecke an, und ist der erste bei zwei
- *     Zuegen mit unterschiedlichem Gefuehlszustand byte-gleich? Das ist die
- *     ganze Grundlage des Cachings.
- *  2. Wird `rein` als frisch bezahlter Eingang OHNE Cache verbucht?
- *  3. Ergibt die Quote daraus einen Wert zwischen 0 und 100 %?
- *  4. Faellt der Weg zusammen, wenn der Anbieter GAR KEINE Cache-Felder
- *     meldet — wie OpenAI in manchen Faellen?
- *
- * KEIN echter Modellaufruf: die Adresse zeigt auf localhost. Das ist der
- * Unterschied zum Live-Modus, und er bleibt gewahrt.
+ * The whole token path, once through — against a REAL HTTP server. WHY THEY WAS NOW. Each piece was
+ * individually checked: the division of the system prompt into cache-mark.ts, the reading of the
+ * consumption fields in model-client.ts and the odds in metrics.ts. And yet the dashboard said,
+ * "104% out of the cache," which is an impossible number, and three parts that are right don't
+ * automatically make a right whole, and the seam in between didn't touch any of the individual
+ * checks. So here's a real server that acts like the Anthropic API: it takes the real request body,
+ * checks it, and responds with real usage fields, including cache_read_input_tokens, and the way
+ * underneath is unchanged, the way it works. Four questions that can only be answered here: 1. Do
+ * TWO blocks of systems really arrive, and is the first one in two trains with different states of
+ * feeling byte-equal? Is `pure' registered as a freshly paid input WITHOUT a cache? 3. Does the
+ * quota result in a value between 0 and 100%? 4. Does the path together if the provider does NOT
+ * report any cache fields – as OpenAI does in some cases? NOT a real model call: the address points
+ * to localhost, which is the difference from live mode, and it is preserved.
  */
 import { createServer } from "node:http";
 import { build } from "esbuild";
@@ -40,7 +27,7 @@ export async function lauf() {
   const p = (id, beschreibung, ok, hinweis = "") =>
     faelle.push({ id, beschreibung, ergebnis: ok ? "PASS" : "FAIL", hinweis });
 
-  // ── Ein Server, der sich wie die Anthropic-API verhält ──────────────────
+  // A server that acts like the Anthropic API — - –
   const anfragen = [];
   let antwortUsage = {
     input_tokens: 1200,
@@ -50,11 +37,10 @@ export async function lauf() {
   };
 
   /*
-   * Derselbe Server bedient BEIDE Anbieter — Anthropics /v1/messages und
-   * OpenAIs /v1/responses. Nicht aus Bequemlichkeit: so laeuft der Vergleich
-   * der beiden Verbrauchs-Semantiken gegen dieselbe Zustellung, und ein
-   * Unterschied im Ergebnis kann nur aus dem Code kommen, nicht aus zwei
-   * verschieden gebauten Attrappen.
+   * The same server serves BOTH providers — Anthropics /v1/messages and OpenAIs /v1/responses. Not
+   * out of convenience: the comparison of the two consumption semantics against the same delivery
+   * runs, and a difference in the result can only come from the code, not from two dummies built
+   * differently.
    */
   const server = createServer((req, res) => {
     let body = "";
@@ -65,14 +51,11 @@ export async function lauf() {
 
       if (String(req.url).includes("/responses")) {
         /*
-         * Die echte Antwortform der Responses-API.
-         *
-         * `output_text` ist KEIN Feld, das der Server schickt — das SDK
-         * leitet es aus den Ausgabe-Elementen ab. Der erste Entwurf hat es
-         * einfach mitgeschickt und lief in "Modell hat nichts geliefert".
-         * Genau so einen Fund kann nur eine Pruefung gegen die echte
-         * Bibliothek machen; eine handgeschriebene Attrappe haette brav das
-         * geliefert, was der Code lesen will.
+         * The real response form of the response API. `output_text` is NOT a field that the server
+         * sends — the SDK derives it from the output elements. The first draft just sent it along
+         * and ran in "Model didn't deliver anything". Exactly such a find can only make an
+         * examination against the real library; a handwritten dummy would have well-behaved
+         * delivered what the code wants to read.
          */
         return res.end(
           JSON.stringify({
@@ -106,17 +89,15 @@ export async function lauf() {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const port = server.address().port;
 
-  // ── Den echten Modellpfad bündeln, nur die Adresse umgebogen ────────────
+  // Bundle the real model path, just re-bent the address
   const dir = mkdtempSync(join(process.cwd(), ".tokenpfad-"));
   const out = join(dir, "mc.mjs");
   const attrappe = join(dir, "a.mjs");
   /*
-   * Der OpenAI-Client ist hier ECHT — dieselbe Bibliothek wie im Betrieb, nur
-   * mit baseURL auf unseren Server. Damit laeuft auch das Drahtformat des SDK
-   * durch die Pruefung: wie es den Request baut, was es sendet, wie es die
-   * Antwort zurueckgibt. Eine handgeschriebene Attrappe haette genau das
-   * uebersprungen — und der Verbrauch wird aus response.usage gelesen, also
-   * aus dem, was das SDK durchreicht.
+   * The OpenAI client is here ECHT — the same library as in operation, only with baseURL on our
+   * server, so the wire format of the SDK runs through the check: how it builds the request, what it
+   * sends, how it returns the response. A handwritten dummy would have skipped exactly that – and
+   * the consumption is read from response.usage, i.e. from what the SDK passes through.
    */
   writeFileSync(
     attrappe,
@@ -138,8 +119,8 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
 `,
   );
 
-  // Scheitert das Buendeln, muss der Testserver trotzdem zu: sonst haelt er
-  // den Prozess offen und der ganze Integrationslauf haengt bis zum Timeout.
+  // If the bump fails, the test server must still close: otherwise it keeps the process open and the
+  // entire integration run hangs until the timeout.
   await build({
     entryPoints: ["src/lib/ai/model-client.ts"],
     bundle: true,
@@ -158,7 +139,7 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
           b.onResolve({ filter: /(^|\/)(logger|context-window|tagesbudget)$/ }, () => ({
             path: attrappe,
           }));
-          // Die echte Anthropic-Adresse auf unseren Server umbiegen.
+          // Turn the real Anthropic address to our server.
           b.onLoad({ filter: /model-client\.ts$/ }, async (args) => {
             const fs = await import("node:fs/promises");
             const quelle = await fs.readFile(args.path, "utf8");
@@ -203,7 +184,7 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
     ],
   });
 
-  // ── 1. Zwei Blöcke, und der stabile ist byte-gleich ─────────────────────
+  // 1 Two blocks, and the stable one is byte-equal — - –
   await mc.callLukasModel(zug("neugierig"));
   await mc.callLukasModel(zug("müde und leicht genervt"));
 
@@ -235,7 +216,7 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
     !JSON.stringify(a?.body ?? {}).includes(marke.CACHE_TRENNER),
   );
 
-  // ── 2. Der Verbrauch wird richtig verbucht ──────────────────────────────
+  // Edelstein ÷ — Strategie
   const zeile = mc.verbrauchsUebersicht().find((z) => z.model === "claude-test");
   p(
     "token:cache-gezaehlt",
@@ -244,14 +225,11 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
     `ausCache: ${zeile?.ausCache}`,
   );
   /*
-   * ANTHROPIC MELDET DEN CACHE NEBEN input_tokens, nicht darin. `rein` ist
-   * damit genau das, was gemeldet wurde — 1200 je Aufruf.
-   *
-   * Der erste Entwurf dieses Tests hat hier 0 erwartet und war damit falsch:
-   * er hat OpenAIs Semantik auf Anthropic angewandt. Genau die Verwechslung
-   * steht als Warnung im Code (`imEingang`), und ich bin trotzdem
-   * hineingelaufen — ein guter Beleg dafuer, dass die Unterscheidung einen
-   * eigenen Testfall verdient.
+   * ANTHROPIC MELDS THE CACHE Alongside input_tokens, not in it. `pure' is therefore exactly what
+   * was reported — 1200 per call. The first draft of this test expected 0 here and was wrong: it
+   * applied OpenAI's semantics to Anthropic. Exactly the confusion is a warning in the code
+   * (‘input’), and I have run into it anyway – a good proof that the distinction deserves its own
+   * test case.
    */
   p(
     "token:rein-anthropic",
@@ -268,8 +246,8 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
 
   // ── 3. Die Quote kann nie über 100 % liegen ─────────────────────────────
   /*
-   * Genau die Zahl, die im Dashboard 104 % anzeigte. Der Nenner ist der GANZE
-   * Eingang: frisch bezahlt + gelesen + geschrieben.
+   * Exactly the number that was shown in the dashboard 104 %.The denominator is the WHOLE input:
+   * freshly paid + read + written.
    */
   const ganz = (zeile?.rein ?? 0) + (zeile?.ausCache ?? 0) + (zeile?.inCache ?? 0);
   const quote = ganz > 0 ? (zeile.ausCache / ganz) * 100 : 0;
@@ -286,10 +264,10 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
     `${quote.toFixed(1)} %`,
   );
 
-  // ── 4. Ohne Cache-Felder fällt nichts auseinander ───────────────────────
+  // Without cache fields, nothing falls apart ÷ Edelstein — •
   /*
-   * Nicht jeder Anbieter meldet Cache-Felder. Dann muss `rein` der ganze
-   * Eingang sein — und die Quote 0, nicht NaN.
+   * Not every provider reports cache fields, so then 'pure' has to be the whole input — and the
+   * quota 0, not NaN.
    */
   antwortUsage = { input_tokens: 5000, output_tokens: 10 };
   const vorher = mc.verbrauchsUebersicht().find((z) => z.model === "claude-test")?.rein ?? 0;
@@ -307,13 +285,11 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
     Number.isFinite(ohne?.rein) && Number.isFinite(ohne?.ausCache),
   );
 
-  // ── 5. Der ECHTE OpenAI-Pfad, nicht nur seine Semantik ─────────────────
+  // The REAL OpenAI path, not just its semantics — —
   /*
-   * Bis hierher lief alles ueber callAnthropic. Der OpenAI-Weg ist ein
-   * anderer: andere API (Responses statt Messages), anderer Request-Aufbau,
-   * anderer Schluessel fuers Zwischenspeichern. Ihn nicht zu pruefen und
-   * trotzdem "der Token-Weg klappt" zu sagen, waere die halbe Wahrheit
-   * gewesen.
+   * So far, everything has been done via callAnthropic. The OpenAI path is different: different API
+   * (responses instead of messages), different request setup, different keys for caching. Not
+   * checking him and still saying “the token way works” would have been half the truth.
    */
   antwortUsage = {
     input_tokens: 20000,
@@ -335,8 +311,8 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
     `Pfad: ${oaiAnfrage?.pfad}`,
   );
   /*
-   * Ohne diesen Schluessel ist ein Cache-Treffer bei OpenAI Zufall: er lenkt
-   * gleichartige Anfragen auf dieselbe Maschine.
+   * Without this key, a cache hit on OpenAI is a coincidence: it directs similar requests to the
+   * same machine.
    */
   p(
     "token:openai-cache-key",
@@ -370,13 +346,11 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
     `${((oaiEcht.ausCache / ganzEcht) * 100).toFixed(1)} %`,
   );
 
-  // ── 6. Dieselbe Semantik noch einmal über den Anthropic-Pfad ───────────
+  // The same semantics once again about the Anthropic path
   /*
-   * Bei OpenAI STECKT der Cache in prompt_tokens. Wer beides gleich
-   * behandelt, zaehlt dieselben Tokens zweimal — einmal als Eingang, einmal
-   * als Cache — und bekommt eine zu niedrige Quote. Diese Unterscheidung ist
-   * die fehleranfaelligste Stelle im ganzen Verbrauchspfad, und sie hat mich
-   * beim Schreiben dieses Tests selbst erwischt.
+   * If you treat both the same, the same tokens count twice — once as input, once as cache — and get
+   * a low quota. This distinction is the most error-prone spot in the entire consumption path, and
+   * it caught me writing this test myself.
    */
   await mc.callLukasModel({ ...zug("sachlich"), route: { ...route, model: "wie-openai" } });
   const oai = mc.verbrauchsUebersicht().find((z) => z.model === "wie-openai");

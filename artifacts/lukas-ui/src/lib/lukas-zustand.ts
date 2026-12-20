@@ -4,12 +4,9 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { LukasMood } from "@/components/lukas-avatar";
 
 /*
- * Was Lukas gerade tut — für sein Gesicht oben in der Seitenleiste.
- *
- * Mehrere Quellen melden sich hier an (der Chat, während eine Antwort
- * entsteht; die Sprachsitzung, während gesprochen wird). Jede Quelle hat
- * einen Schlüssel, damit eine endende Sitzung nicht den Zustand einer
- * anderen löscht.
+ * What Lukas is doing right now — for his face at the top of the sidebar. Several sources log in
+ * here (the chat while a response is being made; the language session while being spoken). Each
+ * source has a key so that one ending session does not erase the state of another.
  */
 const quellen = new Map<string, LukasMood>();
 const hoerer = new Set<() => void>();
@@ -33,7 +30,7 @@ export function useLukasZustand() {
   return useSyncExternalStore((h) => { hoerer.add(h); return () => hoerer.delete(h); }, () => stand, () => stand);
 }
 
-/** Meldet einen Zustand, solange die Komponente ihn hält, und räumt danach auf. */
+/** Reports a condition as long as the component holds it, and cleans up afterwards. */
 export function useMeldeLukasZustand(quelle: string, zustand: LukasMood) {
   useEffect(() => {
     setzeLukasZustand(quelle, zustand);

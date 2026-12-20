@@ -2,43 +2,32 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { projektSchluessel, projekteImText, aliasSchluessel } from "./projekt-aliasse";
 /*
- * Gezielter Zugriff aufs Gedaechtnis ueber den Graphen — statt alles zu lesen.
- *
- * Bisher lief jede Erinnerungsfrage so: 500 Erinnerungen, 300 Claims, 150
- * Episoden und bis zu 300 Chat-Zeilen aus der Datenbank holen, in JavaScript
- * bewerten, die besten acht behalten. Das ist ein voller Tabellendurchlauf pro
- * Nachricht — und er wird teurer, je mehr Lukas sich merkt. Also genau
- * andersherum als es sein sollte.
- *
- * Die Struktur fuer den gezielten Weg liegt laengst da: `claims` bilden
- * Subjekt -> Praedikat -> Wert, und `upsertClaim` normalisiert das Subjekt
- * ("Beispiel Studio" -> "beispiel_studio"). Das ist ein stabiler Entitaetsschluessel.
- * gehirn.ts baut daraus bereits einen Knoten-Kanten-Graphen — aber nur als
- * Momentaufnahme zum Ansehen, nicht als etwas, das man abfragen kann.
- *
- * Hier wird derselbe Graph abfragbar: Einstiegsknoten aus der Frage bestimmen,
- * von dort ein bis zwei Schritte weit gehen, fertig. Zwei indizierte Abfragen
- * statt eines Tabellendurchlaufs.
- *
- * Wichtig fuer die Richtung: eine Kante kann auf beiden Seiten stehen.
- * "beispiel_studio gegruendet_von anna" und "anna gruendete beispiel_studio" sind
- * derselbe Zusammenhang. Deshalb wird nicht nur ueber `subject` gesucht,
- * sondern auch ueber `value` — sonst findet Lukas die halbe Nachbarschaft nicht.
+ * Targeted access to memory through the graph — instead of reading everything. So far, each memory
+ * question went like this: get 500 memories, 300 claims, 150 episodes, and up to 300 chat lines from
+ * the database, evaluate them in JavaScript, keep the top eight. That's a full table run per message
+ * — and it gets more expensive the more Luke remembers. So it's the other way around than it should
+ * be. The structure for the targeted path is long there: `claims` form subject -> Praedikat ->
+ * Value, and `upsertClaim` normalizes the subject ("example Studio" -> "example_studio"). This is a
+ * stable Entitaetslockessel. gebran.ts already builds a knot-edge graph from it — but only as a
+ * snapshot to look at, not as something to query. Here, the same graph becomes queried: determine
+ * entry nodes from the question, go one to two steps, complete. Important for the direction: an edge
+ * can stand on both sides. "example_studio gruendet_von anna" and "anna gruendete example_studio"
+ * are the same connection. Therefore, not only is searched about `subject`, but also about `value` -
+ * otherwise Lukas will not find half the neighborhood.
  */
 import { db } from "@workspace/db";
 import { claimsTable, memoriesTable, episodesTable, type Claim } from "@workspace/db";
 import { desc, inArray, or, sql } from "drizzle-orm";
 import { logger } from "./logger";
 
-/** Dieselbe Normalisierung wie in memory-writer.ts — Schluessel muessen passen. */
+/** The same normalization as in memory-writer.ts — keys must fit. */
 export function normEntitaet(s: string): string {
   return projektSchluessel(s);
 }
 
 /*
- * Woerter, die als Einstiegsknoten nichts taugen. Ohne diese Liste wird bei
- * "mein Unternehmen Beispiel Studio" auch "mein" und "unternehmen" zum
- * Einstieg — und dann haengt an einem Allerweltswort die halbe Datenbank.
+ * Without this list, "my company example studio" also becomes "my" and "company" as the entry point
+ * — and then, on a universal word, half of the database hangs.
  */
 const STOPP = new Set([
   "und", "oder", "aber", "der", "die", "das", "den", "dem", "des", "ein", "eine",
@@ -51,11 +40,9 @@ const STOPP = new Set([
 ]);
 
 /**
- * Kandidaten fuer Einstiegsknoten aus einer Frage.
- *
- * Es werden Wortfolgen bis Laenge 3 gebildet, laengste zuerst: "Beispiel Studio"
- * soll VOR "beispiel" treffen, sonst landet man auf einem allgemeineren Knoten
- * als noetig und schleppt dessen ganze Nachbarschaft mit.
+ * Candidates for entry nodes from a question. Word strings up to length 3 are formed, lengthened
+ * first: "Example Studio" should meet "example" BEFORE, otherwise you end up on a more general node
+ * than necessary and drag its entire neighborhood with you.
  */
 export function entitaetskandidaten(frage: string, maximal = 12): string[] {
   const woerter = frage
@@ -68,9 +55,9 @@ export function entitaetskandidaten(frage: string, maximal = 12): string[] {
   for (const laenge of [3, 2, 1]) {
     for (let i = 0; i + laenge <= woerter.length; i++) {
       const teil = woerter.slice(i, i + laenge);
-      // Eine Wortfolge, die nur aus Allerweltswoertern besteht, bringt nichts.
+      // A word sequence consisting only of universal words is of no use.
       if (teil.every((w) => STOPP.has(w) || w.length <= 2)) continue;
-      // Einzelwoerter muessen fuer sich tragen; in Folgen darf ein kurzes Wort stehen.
+      // Individual words must carry for themselves; in successions a short word may stand.
       if (laenge === 1 && (STOPP.has(teil[0]) || teil[0].length <= 3)) continue;
       const key = normEntitaet(teil.join(" "));
       if (key && !kandidaten.includes(key)) kandidaten.push(key);
@@ -84,23 +71,21 @@ export type GraphKante = {
   praedikat: string;
   nach: string;
   claim: Claim;
-  /** Schritt 1 = direkt am Einstieg, 2 = ein Knoten weiter. */
+  /** Step 1 = directly at the entrance, 2 = one knot further. */
   schritt: number;
 };
 
 export type Nachbarschaft = {
   einstieg: string[];
   kanten: GraphKante[];
-  /** Alle beruehrten Entitaeten, Einstieg eingeschlossen. */
+  /** All the notorious Entities, Entry included. */
   knoten: string[];
   episodenIds: number[];
 };
 
 /**
- * Von den Einstiegsknoten aus durch die Claims laufen.
- *
- * Reine Funktion ueber bereits geladene Zeilen: dadurch laesst sich das
- * Laufverhalten ohne Datenbank pruefen (siehe scripts/check-memory-graph.mjs).
+ * Pure function over already loaded lines: this allows the running behavior to be checked without a
+ * database (see scripts/check-memory-graph.mjs).
  */
 export function laufeGraph(
   einstieg: string[],
@@ -124,18 +109,18 @@ export function laufeGraph(
       const subjekt = normEntitaet(c.subject);
       const wert = normEntitaet(c.value);
 
-      // Kante zaehlt, wenn EINE der beiden Seiten an der aktuellen Front liegt.
+      // Edge counts if ONE of the two sides is on the current front.
       const trifftSubjekt = aktuell.has(subjekt);
       const trifftWert = aktuell.has(wert);
       if (!trifftSubjekt && !trifftWert) continue;
 
-      // Dieselbe Aussage nicht zweimal aufnehmen, wenn beide Seiten passen.
+      // Do not record the same statement twice if both sides fit.
       if (kanten.some((k) => k.claim.id === c.id)) continue;
 
       kanten.push({ von: subjekt, praedikat: c.predicate, nach: wert, claim: c, schritt });
       if (c.episodeId) episodenIds.add(c.episodeId);
 
-      // Die jeweils andere Seite ist der naechste Knoten.
+      // The other side is the next node.
       const gegenueber = trifftSubjekt ? wert : subjekt;
       if (gegenueber && !besucht.has(gegenueber)) {
         besucht.add(gegenueber);
@@ -155,13 +140,12 @@ export function laufeGraph(
 }
 
 /*
- * Dieselbe Normalisierung wie normEntitaet(), aber in SQL — damit die
- * Wert-Seite einer Kante direkt in der Datenbank verglichen werden kann und
- * nicht erst alle Claims nach Node wandern muessen.
+ * Same normalization as normEntitaet(), but in SQL — so that the value side of an edge can be
+ * compared directly in the database and not all claims have to migrate to node.
  */
 const wertSchluessel = sql<string>`lower(regexp_replace(btrim(${claimsTable.value}), '\\s+', '_', 'g'))`;
 
-/** Claims, die mit einer der gesuchten Entitaeten zu tun haben — auf beiden Seiten. */
+/** Claims related to one of the wanted entities – on both sides. */
 async function claimsUm(schluessel: string[], grenze: number): Promise<Claim[]> {
   if (schluessel.length === 0) return [];
   schluessel = aliasSchluessel(schluessel);
@@ -174,23 +158,19 @@ async function claimsUm(schluessel: string[], grenze: number): Promise<Claim[]> 
 }
 
 /**
- * Welche der Kandidaten sind ueberhaupt Knoten im Graphen?
- *
- * Bewusst nur exakte Treffer auf dem normalisierten Schluessel. Ein ILIKE
- * "%bei%" wuerde auch "beispiel" und "beim" fangen und den Einstieg verwaessern —
- * und der ganze Sinn der Uebung ist, GENAU zu treffen.
+ * Which of the candidates are actually nodes in the graph? Consciously, just exact hits on the
+ * normalized key. A "%by%" ILIKE would also be "example" and "when" catching and orphaning the entry
+ * — and the whole point of the exercise is to hit EXACTLY.
  */
 export async function einstiegsknoten(frage: string): Promise<string[]> {
   const kandidaten = entitaetskandidaten(frage);
   if (kandidaten.length === 0) return [];
 
   /*
-   * EINE Abfrage, die beide Seiten einer Aussage zurueckgibt.
-   *
-   * Naheliegend waere, erst ueber die Subjekte zu suchen und die Wertseite
-   * danach je Kandidat nachzuschlagen. Das waeren bei zwoelf Kandidaten zwoelf
-   * Roundtrips nacheinander — und damit waere der Vorteil des gezielten
-   * Einstiegs wieder aufgebraucht, bevor der erste Schritt im Graphen getan ist.
+   * A query that returns both sides of a statement, and it would be obvious to search first about
+   * the subjects and then look up the value page for each candidate. These would be two round trips
+   * in a row for two candidates — and thus the advantage of the targeted entry would be used up
+   * again before the first step in the graph is done.
    */
   const treffer = await db
     .selectDistinct({ subjekt: claimsTable.subject, wert: wertSchluessel })
@@ -203,7 +183,7 @@ export async function einstiegsknoten(frage: string): Promise<string[]> {
     if (t.wert) vorhanden.add(normEntitaet(String(t.wert)));
   }
 
-  // Reihenfolge der Kandidaten beibehalten: laengste Wortfolge zuerst.
+  // Maintain order of candidates: longest word sequence first.
   return kandidaten.filter((k) => vorhanden.has(k)).slice(0, 4);
 }
 
@@ -244,10 +224,8 @@ export function graphKontext(kante: GraphKante, nachbarschaft: Nachbarschaft): s
 }
 
 /**
- * Nachbarschaft einer Frage als fertige Treffer.
- *
- * Zwei Runden statt eines Tabellendurchlaufs: erst die Claims am Einstieg,
- * dann die der dabei gefundenen Nachbarn. Beides ueber indizierte Spalten.
+ * Neighborhood of a question as a finished hit. Two rounds instead of a table run: first the claims
+ * at the beginning, then the neighbors found, both via indexed columns.
  */
 export async function graphTreffer(
   frage: string,
@@ -257,12 +235,12 @@ export async function graphTreffer(
     const einstieg = await einstiegsknoten(frage);
     if (einstieg.length === 0) return { treffer: [], einstieg: [], knoten: [], episodenIds: [] };
 
-    // Runde 1: direkte Nachbarschaft.
+    // Round 1: Direct neighborhood.
     const initial = await claimsUm(einstieg, 60);
     const runde1 = initial.filter(c => c.status !== "retracted");
     const nah = laufeGraph(einstieg, runde1, 1, 40);
 
-    // Runde 2: die dabei entdeckten Knoten, ohne die Einstiege erneut zu laden.
+    // Round 2: the detected nodes without reloading the entry points.
     const neueKnoten = nah.knoten.filter((k) => !einstieg.includes(k)).slice(0, 8);
     const adjacent = neueKnoten.length > 0 ? await claimsUm(neueKnoten, 40) : [];
     const runde2 = adjacent.filter(c => c.status !== "retracted");
@@ -292,7 +270,7 @@ export async function graphTreffer(
           `[Graph${richtung}] ${c.subject.replace(/_/g, " ")} → ` +
           `${c.predicate.replace(/_/g, " ")}: "${c.value}" ` +
           `(${status}, Vertrauen ${(c.confidence * 100).toFixed(0)}%)`,
-        // Schritt 1 zaehlt voll, Schritt 2 nur noch halb — Naehe schlaegt Ferne.
+        // Step 1 counts full, step 2 only half — Nearly sleeps distance.
         score: c.confidence * (k.schritt === 1 ? 1 : 0.5) * (c.status === "retracted" ? 0.2 : 1),
       };
     });
@@ -309,17 +287,17 @@ export async function graphTreffer(
       episodenIds: nachbarschaft.episodenIds,
     };
   } catch (err) {
-    // Faellt der Graph aus, bleibt die bewertete Suche als Weg uebrig.
-    logger.warn({ err }, "Graph-Retrieval fehlgeschlagen — nutze nur die bewertete Suche");
+    // If the graph fails, the rated search remains as a way.
+    logger.warn({ err }, "Graph retrieval failed — use only the rated search");
     return { treffer: [], einstieg: [], knoten: [], episodenIds: [] };
   }
 }
 
-/** Erinnerungen, die an einer der gefundenen Entitaeten haengen. */
+/** Memories that hail from one of the found Entities. */
 export async function erinnerungenZuKnoten(knoten: string[], grenze = 5) {
   if (knoten.length === 0) return [];
   try {
-    // Zwei Wege zur selben Entitaet: als Tag gesetzt oder im Text genannt.
+    // Two ways to the same entity: set as a tag or named in the text.
     const bedingungen = aliasSchluessel(knoten).flatMap((k) => {
       const klartext = k.replace(/_/g, " ");
       return [
@@ -335,12 +313,12 @@ export async function erinnerungenZuKnoten(knoten: string[], grenze = 5) {
       .orderBy(desc(memoriesTable.importance), desc(memoriesTable.createdAt))
       .limit(grenze);
   } catch (err) {
-    logger.warn({ err }, "Erinnerungen zu Graph-Knoten fehlgeschlagen");
+    logger.warn({ err }, "Memories of Graph Node Failed");
     return [];
   }
 }
 
-/** Episoden, aus denen die gefundenen Aussagen stammen. */
+/** Episodes from which the found statements originate. */
 export async function episodenZuIds(ids: number[], grenze = 3) {
   if (ids.length === 0) return [];
   try {
@@ -351,7 +329,7 @@ export async function episodenZuIds(ids: number[], grenze = 3) {
       .orderBy(desc(episodesTable.startedAt))
       .limit(grenze);
   } catch (err) {
-    logger.warn({ err }, "Episoden zu Graph-Knoten fehlgeschlagen");
+    logger.warn({ err }, "Episodes of Graph Node Failed");
     return [];
   }
 }

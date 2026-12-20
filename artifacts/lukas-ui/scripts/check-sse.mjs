@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft das Lesen des Chat-Streams gegen den Fall, an dem er wirklich
- * gescheitert ist: eine lange Antwort, die auf mehrere Netzwerk-Happen
- * verteilt ankommt. Vorher ging genau die verloren.
+ * Check the reading of the chat stream against the case where it really failed: a long response that
+ * arrives spread over several network bits.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -24,7 +23,7 @@ await build({
 const { takeCompleteLines, parseSseData } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-/** Liest einen Stream so, wie der Chat es tut. */
+/** Read a stream just like the chat does. */
 function lesen(happen) {
   let puffer = "";
   const texte = [];
@@ -55,7 +54,7 @@ const rahmen =
   `data: ${JSON.stringify({ content: lang })}\n\n` +
   `data: ${JSON.stringify({ done: true })}\n\n`;
 
-/** Den fertigen Stream in Stuecke schneiden, wie das Netz es tut. */
+/** Cut the finished stream into pieces as the net does. */
 function zerlegen(text, groesse) {
   const teile = [];
   for (let i = 0; i < text.length; i += groesse) teile.push(text.slice(i, i + groesse));
@@ -70,7 +69,7 @@ const pruefe = (name, bedingung) => {
   }
 };
 
-// Der eigentliche Fall: die lange Antwort kommt in vielen kleinen Stuecken.
+// The real case: the long answer comes in many small pieces.
 for (const groesse of [1, 7, 64, 512, 4096, rahmen.length]) {
   const r = lesen(zerlegen(rahmen, groesse));
   pruefe(`Happen à ${groesse}: Text vollstaendig`, r.text === lang);
@@ -79,17 +78,17 @@ for (const groesse of [1, 7, 64, 512, 4096, rahmen.length]) {
   pruefe(`Happen à ${groesse}: nichts haengt im Puffer`, r.offen === "");
 }
 
-// Lebenszeichen duerfen nichts ausloesen.
+// Signs of life are not allowed to solve anything.
 const nurPing = lesen([": ping\n\n", ": ping\n\n"]);
-pruefe("Lebenszeichen erzeugen keinen Text", nurPing.text === "" && !nurPing.fertig);
+pruefe("Signs of Life do not produce text", nurPing.text === "" && !nurPing.fertig);
 
-// Ein Fehler muss ankommen statt verschluckt zu werden.
+// A mistake must arrive instead of being swallowed.
 const mitFehler = lesen(zerlegen(`data: ${JSON.stringify({ error: "Modell weg" })}\n\n`, 5));
-pruefe("Fehler kommt an", mitFehler.fehler === "Modell weg");
+pruefe("Mistakes arrive", mitFehler.fehler === "Modell weg");
 
-// Eine kaputte Zeile darf den Rest nicht mitreissen.
+// A broken line must not pull the rest along.
 const kaputt = lesen([`data: {kaputt\n\ndata: ${JSON.stringify({ content: "ok" })}\n\n`]);
-pruefe("Kaputte Zeile stoppt den Stream nicht", kaputt.text === "ok");
+pruefe("Broken line does not stop the stream", kaputt.text === "ok");
 
 if (fehler > 0) process.exit(1);
-console.log("OK — Chat-Stream: alle Fälle korrekt, auch bei zerstückelten Paketen.");
+console.log("OK — Chat stream: all cases correct, even for dismembered packages.");

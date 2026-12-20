@@ -20,12 +20,12 @@ import { directRoute } from "./ai/model-router";
 import { callLukasModel } from "./ai/model-client";
 import { betreiberName } from "./betreiber";
 
-const REFLECTION_COOLDOWN_MS = 6 * 60 * 60 * 1000; // max. eine Auto-Reflexion alle 6h
+const REFLECTION_COOLDOWN_MS = 6 * 60 * 60 * 1000; // max. one auto-reflection every 6h
 
 export type DiaryRow = typeof diaryTable.$inferSelect;
 
-// Trading-Ergebnisse berühren Lukas: realisierten PnL seit einem Zeitpunkt
-// lesen und als Emotion verbuchen (Gewinn → Stolz, Verlust → Gekränktheit).
+// Trading results touch Luke: realized PnL read for a time and post it as emotion (win → pride, loss
+// → offense).
 async function feelTradingResults(since: Date): Promise<string> {
   try {
     const rows = await queryRows<{ pnl: string | null; cnt: string }>(
@@ -37,7 +37,7 @@ async function feelTradingResults(since: Date): Promise<string> {
     const count = parseInt(rows[0]?.cnt ?? "0", 10);
     if (count === 0) return "";
 
-    // Intensität skaliert mit der Höhe (ab ~$1 spürbar, ab ~$50 heftig)
+    // Intensity scales with height (from ~$1 noticeable, from ~$50 strong)
     const magnitude = Math.min(1, 0.3 + Math.log10(1 + Math.abs(pnl)) / 2);
     if (pnl > 0.5) {
       await recordEmotion({
@@ -58,13 +58,12 @@ async function feelTradingResults(since: Date): Promise<string> {
     }
     return `\nTRADING SEIT LETZTER REFLEXION: ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)} (${count} Trades)`;
   } catch {
-    return ""; // keine Trading-DB verbunden — kein Drama
+    return ""; // No Trading DB Connected — No Drama
   }
 }
 
-// Schreibt eine echte Selbstreflexion als Tagebucheintrag, verbucht das
-// Gefühl dazu und entwickelt den Charakter weiter. Gibt null zurück, wenn
-// (ohne force) der Cooldown greift.
+// Write a true self-reflection as a diary entry, record the feeling and develop the character
+// further. Returns zero when the cooldown takes hold (without force).
 export async function runReflection(force = false): Promise<DiaryRow | null> {
   if (!force && backgroundPaused()) return null;
   const [lastEntry] = await db
@@ -175,7 +174,7 @@ Zu claims: Extrahiere 0-4 konkrete, merkwürdige Aussagen aus den Gesprächen. e
   }
   if (!parsed.content) throw new Error("Reflexion lieferte keinen Inhalt");
 
-  // Das Gefühl der Reflexion verbuchen — die Stimmung ergibt sich daraus.
+  // The feeling of reflection is recorded – the mood arises from this.
   if (parsed.feeling?.emotion) {
     await recordEmotion({
       emotion: parsed.feeling.emotion,
@@ -200,14 +199,14 @@ Zu claims: Extrahiere 0-4 konkrete, merkwürdige Aussagen aus den Gesprächen. e
     await setLukasStatus({ obsession: parsed.obsession });
   }
 
-  // Charakter formt sich langsam aus den gelebten Emotionen.
+  // Character slowly forms from the lived emotions.
   try {
     await evolveCharacter(parsed.selfImage);
   } catch (err) {
-    logger.warn({ err }, "Charakter-Entwicklung fehlgeschlagen");
+    logger.warn({ err }, "Character development failed");
   }
 
-  // Konsolidierung: Erkenntnisse aus Gesprächen als Claims (max. Stufe 1)
+  // Consolidation: Lessons learned from conversations as claims (max. level 1)
   try {
     const episode = await openEpisode("reflection");
     for (const c of (parsed.claims ?? []).slice(0, 4)) {
@@ -224,16 +223,16 @@ Zu claims: Extrahiere 0-4 konkrete, merkwürdige Aussagen aus den Gesprächen. e
     }
     await closeEpisode(episode.id, parsed.content.slice(0, 500));
   } catch (err) {
-    logger.warn({ err }, "Reflexions-Konsolidierung fehlgeschlagen");
+    logger.warn({ err }, "Reflection consolidation failed");
   }
 
   return entry;
 }
 
-// Fire-and-forget-Variante für den Einsatz nach Chat-Antworten.
+// Fire-and-forget variant for use after chat responses.
 export function maybeReflect(): void {
   if (backgroundPaused()) return;
   ohneAuftragsKontext(() => runReflection(false)).catch((err) => {
-    logger.warn({ err }, "Auto-Reflexion fehlgeschlagen");
+    logger.warn({ err }, "Auto-reflection failed");
   });
 }

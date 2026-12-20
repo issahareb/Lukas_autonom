@@ -3,16 +3,11 @@
 import { boolean, date, index, integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
 
 /*
- * Faktenpruefung fuer Kundengespraeche (Website-Chat, Telefon).
- *
- * Eine Zeile je Satz, der eine Zahl mit Preis-, Prozent- oder Fristbezug
- * enthielt, die weder im freigegebenen Wissen noch in den Worten des
- * Gegenuebers stand. Gespeichert wird nur Lukas' eigener Satz, nie die
- * Nachricht des Besuchers oder Anrufers.
- *
- * ersetzt=true: der Satz ging so nicht hinaus (Chat).
- * ersetzt=false: er war schon gesprochen (Telefon) und steht zur Nachkontrolle
- * im Tagesbericht.
+ * Fact check for customer conversations (website chat, telephone), one line per sentence containing
+ * a price, percentage or deadline reference figure that was neither in the shared knowledge nor in
+ * the words of the other party. Only Lukas' own sentence is stored, never the message of the visitor
+ * or caller. replaces=true: the sentence did not go out (chat). replaces=false: he was already
+ * spoken (phone) and is for follow-up in the daily report.
  */
 export const faktenpruefung = pgTable("lukas_faktenpruefung", {
   id: serial("id").primaryKey(),
@@ -23,7 +18,7 @@ export const faktenpruefung = pgTable("lukas_faktenpruefung", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [index("lukas_faktenpruefung_datum_idx").on(t.createdAt)]);
 
-/** Wie viele Antworten je Kanal und Tag ohne Freigabe hinausgingen. Nur Zaehler, kein Inhalt. */
+/** How many responses per channel per day went out without permission. */
 export const kanalAntworten = pgTable("lukas_kanal_antworten", {
   tag: date("tag").notNull(),
   kanal: text("kanal").notNull(),
@@ -31,9 +26,8 @@ export const kanalAntworten = pgTable("lukas_kanal_antworten", {
 }, (t) => [primaryKey({ columns: [t.tag, t.kanal] })]);
 
 /*
- * Der Tagesbericht, einmal je Tag erzeugt und dann unveraendert.
- * Der Primaerschluessel ist zugleich die Sperre gegen Doppelberichte, wenn
- * mehrere Instanzen laufen.
+ * The daily report, generated once per day and then unchanged, is also the primary lock against
+ * double reports if several instances are running.
  */
 export const tagesberichte = pgTable("lukas_tagesberichte", {
   tag: date("tag").primaryKey(),

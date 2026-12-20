@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Betreibername in den Prompts:
- *   - im Code steht kein Name, nur {{BETREIBER}}, {{BETREIBERS}}, {{BETREIBER_GROSS}}
- *   - ohne Profil und ohne LUKAS_OWNER_NAME: neutral "Betreiber"
- *   - mit Namen: Vorname, Genitiv korrekt, Werkzeugnamen bleiben, Profil schlaegt env
- *   - ungueltige Namen fallen auf neutral zurueck
+ * Operator name in the prompts: - in the code is no name, only {{BETREIBER}},
+ * {{BEPROVERS}},{{BETRAIBER_GROSS}} - without profile and without LUKAS_OWNER_NAME: neutral
+ * "Operator" - with name: first name, genitive correct, tool names remain, profile disables env -
+ * unguilty names fall back to neutral
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -59,7 +58,7 @@ try {
   process.env.LUKAS_OWNER_NAME = "<script>";
   const boese = await import(`file://${out}?boese`);
   assert.equal(boese.betreiberName(), "Betreiber", "ungueltiger Name faellt auf neutral zurueck");
-  console.log("OK — Betreibername: neutral ohne Angabe, Profil vor env, Vorname und Genitiv, Werkzeugnamen und Urheber-Erkennung intakt.");
+  console.log("OK — operator name: neutral without indication, profile before env, first name and genitive, tool name and creator recognition intact.");
 } finally {
   delete process.env.LUKAS_OWNER_NAME;
   rmSync(dir, { recursive: true, force: true });

@@ -1,18 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Zwei echte Prozesse, eine echte Sperre, eine echte Datenbank.
- *
- * Das ist der Fall, um den es bei lauf-sperre.ts wirklich geht — und der
- * einzige, den keine Attrappe nachstellen kann. Bei einem Railway-Deployment
- * laufen kurzzeitig ZWEI Instanzen: die alte raeumt noch auf, die neue
- * startet schon. Beide haetten ihr eigenes `let laeuft = false`, beide
- * wuerden den autonomen Lauf starten, beide wuerden an denselben Zielen
- * arbeiten.
- *
- * Hier werden deshalb zwei getrennte node-Prozesse gestartet, die gleichzeitig
- * mitSperre("autonomie", ...) aufrufen — mit dem echten gebauten Modul gegen
- * das echte Postgres. Genau EINER darf durchkommen.
+ * Two real processes, one real lock, one real database. This is the case that run-lock.ts is really
+ * about — and the only one that no dummy can recreate. In a railway deployment, TWO instances run
+ * for a short time: the old one is still running, the new one is already starting. Both would have
+ * their own `let run = false`, both would start the autonomous run, both would work on the same
+ * goals. So here, two separate node processes are started, which call simultaneously with
+ * lock("autonomy", ...) — with the real built module against the real Postgres. Exactly ONE is
+ * allowed to get through.
  */
 import { spawn } from "node:child_process";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -43,7 +38,7 @@ export async function lauf() {
   const faelle = [];
   const p = (id, beschreibung, ok, hinweis = "") =>
     faelle.push({ id, beschreibung, ergebnis: ok ? "PASS" : "FAIL", hinweis });
-  // Zwei Prozesse, eine Sperre: auf PGlite gibt es diese Grenze nicht (siehe pglite.mjs).
+  // Two processes, one lock: on PGlite, this limit does not exist (see pglite.mjs).
   const pglite = await istPglite(URL_);
   const prozessSperre = (id, beschreibung, ok, hinweis = "") =>
     pglite ? faelle.push({ id, beschreibung, ergebnis: "SKIP", hinweis: PGLITE_GRUND }) : p(id, beschreibung, ok, hinweis);
@@ -75,7 +70,7 @@ process.exit(0);
   prozessSperre("neben:genau-einer", "von zwei gleichzeitigen Prozessen arbeitet genau EINER", gearbeitet === 1, `A="${a}" B="${b}"`);
   prozessSperre("neben:anderer-laesst-aus", "der andere lässt den Takt aus, statt zu scheitern", ausgelassen === 1);
 
-  // Und danach ist wieder frei — sonst liefe die Autonomie nie wieder an.
+  // And after that, it is free again – otherwise autonomy would never start again.
   const dir2 = mkdtempSync(join(tmpdir(), "nebenlauf2-"));
   const skript2 = join(dir2, "lauf.mjs");
   writeFileSync(

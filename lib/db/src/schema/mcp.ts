@@ -5,15 +5,12 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
 /*
- * MCP-Server, die Betreiber im Dashboard eintraegt.
- *
- * Ein MCP-Server bringt Lukas fremde Werkzeuge bei — Kalender, Notion, was
- * auch immer. Der Zugang laeuft ueber OAuth: Betreiber meldet sich beim jeweiligen
- * Anbieter an, und der Anbieter gibt uns ein Token fuer genau seinen Account.
- *
- * Warum das hier in der Datenbank liegt und nicht im Speicher: Railway startet
- * Container neu, wann es will. Laege der OAuth-Zustand im Prozess, waere nach
- * jedem Neustart jede Verbindung weg und Betreiber muesste sich neu anmelden.
+ * MCP server, which introduces operators to the dashboard. An MCP server teaches Lukas foreign tools
+ * — calendar, notion, whatever. The access is via OAuth: Operator logs in to the respective
+ * provider, and the provider gives us a token for exactly his account. Why this is in the database
+ * and not in the memory: Railway restarts container when it wants. If the OAuth state was in the
+ * process, every connection would be gone after each restart and Operator would have to log in
+ * again.
  */
 export type McpToolSpec = {
   name: string;
@@ -23,7 +20,7 @@ export type McpToolSpec = {
 
 export const mcpServers = pgTable("lukas_mcp_servers", {
   id: serial("id").primaryKey(),
-  // Kurzname, taucht auch im Werkzeugnamen auf: mcp__<slug>__<tool>
+  // Short name, also appears in the tool name: mcp__<slug>__<tool>
   slug: text("slug").notNull(),
   name: text("name").notNull(),
   url: text("url").notNull(),
@@ -33,44 +30,34 @@ export const mcpServers = pgTable("lukas_mcp_servers", {
   lastError: text("last_error"),
 
   /*
-   * OAuth-Zustand. Das SDK erwartet genau diese Bausteine:
-   *   clientInfo    Ergebnis der Dynamic Client Registration (client_id/secret)
-   *   tokens        access_token, refresh_token, expires_in …
-   *   codeVerifier  PKCE — muss den Redirect ueberleben, sonst schlaegt der
-   *                 Tausch von Code gegen Token fehl
-   *   oauthState    einmaliger Zufallswert; der Callback traegt keinen
-   *                 Bearer-Token, deshalb ist DAS der Nachweis, dass die
-   *                 Rueckleitung zu einem Anmeldevorgang gehoert, den wir
-   *                 selbst gestartet haben
+   * OAuth state. The SDK expects exactly these building blocks: clientInfo result of the Dynamic
+   * Client Registration (client_id/secret) tokens access_token, refresh_tokens, expires_in ...
+   * codeVerifier PKCE — must survive the redirect, otherwise the exchange of code for tokens fails
+   * oauthState one-time random value; the callback does not carry a bearer token, therefore DAS is
+   * the proof that the Rueckleitung belonged to a login process that we started ourselves
    */
   clientInfo: jsonb("client_info").$type<Record<string, unknown>>(),
   tokens: jsonb("tokens").$type<Record<string, unknown>>(),
   codeVerifier: text("code_verifier"),
   oauthState: text("oauth_state"),
 
-  // Zuletzt vom Server gemeldete Werkzeuge — damit Lukas' Werkzeugliste ohne
-  // Netzwerkaufruf aufgebaut werden kann.
+  // Recent tools reported by the server — so that Lukas’ tool list can be set up without a network
+  // call.
   tools: jsonb("tools").$type<McpToolSpec[]>().notNull().default([]),
   toolsUpdatedAt: timestamp("tools_updated_at", { withTimezone: true }),
 
   /*
-   * Welche Werkzeuge dieses Servers Lukas tatsaechlich bekommt. Leer = die
-   * ersten paar automatisch.
-   *
-   * Der Grund ist handfest: Higgsfield meldet 81 Werkzeuge. Alle davon werden
-   * bei JEDEM Modellaufruf mitgeschickt — rund 20.000 Token, bevor auch nur
-   * ein Wort Gespraech dazukommt. Bei einem Minutenlimit von 30.000 Token ist
-   * damit jede Anfrage tot. Deshalb waehlt Betreiber aus, was er wirklich braucht.
+   * What tools on this server Lukas actually gets. Empty = the first few automatically. The reason
+   * is tangible: Higgsfield reports 81 tools. All of them are sent on EVERY model call — around
+   * 20,000 tokens before even a word of conversation comes along. With a minute limit of 30,000
+   * tokens, every request is dead, so Operator chooses what he really needs.
    */
   selectedTools: jsonb("selected_tools").$type<string[]>().notNull().default([]),
 
   /*
-   * Risikostufe fuer ALLE Werkzeuge dieses Servers.
-   *
-   * Standard R2, also Freigabe vor jedem Aufruf. Das ist bewusst streng: was
-   * ein fremder Server unter "create_event" oder "send_message" tatsaechlich
-   * tut, wissen wir nicht, und die Beschreibung kommt vom Server selbst.
-   * Betreiber kann einen Server, dem er vertraut, im Dashboard auf R1 stellen.
+   * Standard R2, which means approval before every call, is deliberately strict: what a third-party
+   * server actually does under "create_event" or "send_message" we do not know, and the description
+   * comes from the server itself. Operator can set a server they trust to R1 in the dashboard.
    */
   riskTier: text("risk_tier").notNull().default("R2"),
   enabled: boolean("enabled").notNull().default(true),

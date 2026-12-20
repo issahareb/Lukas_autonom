@@ -1,27 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, dass Lukas die Seite SIEHT — nicht nur ihren Text bekommt.
- *
- * Der Unterschied ist nicht kosmetisch. browser_do liefert Text und eine Liste
- * der Bedienelemente; was dabei nicht ankommt, ist alles Raeumliche: ein
- * Cookie-Banner quer ueber dem Knopf, ein Overlay, eine rote Fehlermeldung
- * neben dem Feld, ein Knopf, der zwar im DOM steht aber ausgegraut ist. Genau
- * daran scheitert die Bedienung fremder Seiten, und genau da hilft ein Bild.
- *
- * Drei Dinge muessen dafuer zusammenkommen, und keins davon ist selbstredend:
- *
- *  1. Das Bild muss als BILD in den Verlauf, nicht als Base64-Text in ein
- *     Werkzeugergebnis. Ein String mit 40.000 Zeichen Base64 ist fuer das
- *     Modell kein Bild, sondern Muell — und kostet dabei mehr als das Bild.
- *  2. Der Router muss danach ein Modell mit Augen waehlen. Ein Bild an ein
- *     reines Textmodell zu schicken ist im besten Fall verschwendet.
- *  3. Alte Bilder muessen wieder raus. Zehn Klicks waeren sonst zehn Bilder im
- *     Kontext — neun davon zeigen einen Zustand, den es nicht mehr gibt.
- *
- * Geprueft wird der ECHTE Durchlauf aus lukas-brain: Modell-Client und
- * Werkzeugschicht sind Attrappen, der Router und die Bildablage sind echt.
- * Sonst wuerde die Pruefung nur ihre eigenen Attrappen bestaetigen.
+ * Check that Luke SEEs the page — not just gets her text. The difference is not cosmetic. browser_do
+ * provides text and a list of controls; what is not a good idea is everything rare: a cookie banner
+ * across the button, an overlay, a red error message next to the field, a button that is in the DOM
+ * but is grayed out. That's exactly why the operation of other pages fails, and that's where an
+ * image helps. Three things have to come together for it, and none of them goes without saying: 1. A
+ * 40,000-character Base64 string is not a picture for the model, but Muell — and costs more than the
+ * picture. 2 The router must then choose a model with eyes. Old images have to come out again. Ten
+ * clicks would otherwise be ten images in context — nine of them showing a state that no longer
+ * exists. The REAL run of lukas-brain is tested: model client and tool layer are dummies, the router
+ * and the image storage are real.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -33,9 +22,8 @@ const attrappen = join(dir, "attrappen.mjs");
 const ablage = resolve("src/lib/bildablage.ts");
 
 /*
- * Die Attrappen. Wichtig: executeLukasTool ruft das ECHTE merkeBild auf —
- * genau wie browser_do es tut. Waere auch das nachgebaut, pruefte der Test
- * nichts als seine eigene Erfindung.
+ * Important: executeLukasTool calls the REAL merkeBild — just like browser_do does. If it was
+ * rebuilt, the test tested nothing but its own invention.
  */
 writeFileSync(
   attrappen,
@@ -102,7 +90,7 @@ await build({
     {
       name: "attrappen",
       setup(b) {
-        // Router und Bildablage bleiben ECHT — sie sind der Gegenstand der Prüfung.
+        // Router and image storage remain ECHT – they are the subject of the examination.
         b.onResolve(
           { filter: /(^|\/)(lukas-tools|system-prompt|emotion-engine|logger|debug-log|model-client|voice-renderer|lernen|work-progress|verbrauch-auftrag)$/ },
           () => ({ path: attrappen }),
@@ -132,10 +120,10 @@ const antwort = await runLukasTurn({
 rmSync(dir, { recursive: true, force: true });
 
 const aufrufe = globalThis.__aufrufe;
-pruefe("der Durchlauf kommt zu einer Antwort", typeof antwort === "string" && antwort.length > 0);
-pruefe("und braucht dafür drei Modellrunden", aufrufe.length === 3);
+pruefe("Then the answer comes to a response.", typeof antwort === "string" && antwort.length > 0);
+pruefe("and needs three rounds of models for this", aufrufe.length === 3);
 
-// ── 1. Das Bild landet als Bild im Verlauf ───────────────────────────────
+// The image lands as an image in the process • Strategie ÷ — -
 const bildTeile = (nachrichten) =>
   nachrichten
     .filter((m) => Array.isArray(m.content))
@@ -144,51 +132,51 @@ const bildTeile = (nachrichten) =>
 
 const zweite = aufrufe[1].messages;
 pruefe(
-  "nach dem Klick sieht Lukas ein Bild",
+  "After the click, Lukas sees a picture",
   bildTeile(zweite).length === 1,
 );
 pruefe(
-  "und es ist ein JPEG als Daten-URL, kein Base64-Text in einem Werkzeugergebnis",
+  "and it is a JPEG as a data URL, not base64 text in a tool result",
   bildTeile(zweite)[0]?.image_url?.url?.startsWith("data:image/jpeg;base64,"),
 );
 pruefe(
-  "die Base64-Daten stehen NICHT im Text — dort wären sie nur teurer Müll",
+  "The Base64 data is NOT in the text – it would only be more expensive garbage",
   !JSON.stringify(zweite.filter((m) => m.role === "tool")).includes("BILDDATEN"),
 );
 pruefe(
-  "die Bildnachricht steht NACH dem Werkzeugergebnis (sonst weist die API den Aufruf zurück)",
+  "the image message is AFTER the tool result (otherwise the API rejects the call)",
   zweite.findIndex((m) => Array.isArray(m.content) && m.content.some((t) => t?.type === "image_url")) >
     zweite.findIndex((m) => m.role === "tool"),
 );
 
-// ── 2. Der Router schaltet auf ein Modell mit Augen ──────────────────────
+// The router switches to a model with eyes
 pruefe(
-  "die erste Runde braucht noch kein Bildmodell",
+  "The first round does not need a picture model",
   aufrufe[0].route.profile !== "vision",
 );
 pruefe(
-  "ab dem ersten Bild aber schon",
+  "from the first picture, but already",
   aufrufe[1].route.profile === "vision" && aufrufe[2].route.profile === "vision",
 );
 
-// ── 3. Das alte Bild fliegt wieder raus ──────────────────────────────────
+// ++ Edelstein Strategie ÷ Strategie
 const dritte = aufrufe[2].messages;
 pruefe(
-  "beim zweiten Klick steht nur noch EIN Bild im Kontext, nicht zwei",
+  "The second click is just one picture in context, not two.",
   bildTeile(dritte).length === 1,
 );
-// Das Bild aus der ZWEITEN Werkzeugrunde trägt die Kennung BILDDATEN2 (die
-// Attrappe zählt die Modellaufrufe mit); das aus der ersten BILDDATEN1.
+// The image from the second round of tools bears the identifier BILDDATEN2 (the dummy counts the
+// model calls); the image from the first BILDDAten1.
 pruefe(
-  "und zwar das neue, nicht das überholte",
+  "The new, not the overtaken",
   bildTeile(dritte)[0]?.image_url?.url?.endsWith("BILDDATEN2"),
 );
 pruefe(
-  "vom alten bleibt die Zeile stehen, damit sichtbar bleibt, dass er hingesehen hat",
+  "The old man's line remains so that it remains visible that he has looked",
   JSON.stringify(dritte).includes("Bild entfernt"),
 );
 
-// ── 4. Die Ablage selbst ─────────────────────────────────────────────────
+// The filing itself is Strategie Strategie Edelstein Edelstein • •
 const { merkeBild, nimmBilder, entwerteAlteBilder, BILD_MARKE, bildschirmfotoErlaubt } = await import(
   `file://${await (async () => {
     const d2 = mkdtempSync(join(process.cwd(), ".augen-check2-"));
@@ -198,27 +186,27 @@ const { merkeBild, nimmBilder, entwerteAlteBilder, BILD_MARKE, bildschirmfotoErl
   })()}`
 );
 
-// Höchstens zwei Bilder pro Runde — jedes kostet rund 2.500 Tokens.
+// At most two images per round — each costing around 2,500 tokens.
 for (let i = 0; i < 5; i++) merkeBild(1, "q" + i, "D" + i);
 const geholt = nimmBilder(1);
-pruefe("höchstens zwei Bilder pro Runde", geholt.length === 2);
-pruefe("und behalten wird das Jüngste", geholt[1].datenUrl.endsWith("D4"));
-pruefe("zweimal abholen gibt nichts mehr — sonst stünde es doppelt im Kontext", nimmBilder(1).length === 0);
-pruefe("ohne Conversation-ID wird nichts gemerkt", (merkeBild(undefined, "q", "D"), nimmBilder(undefined).length === 0));
-pruefe("ein leeres Bild auch nicht", (merkeBild(2, "q", ""), nimmBilder(2).length === 0));
+pruefe("Not more than two images per round", geholt.length === 2);
+pruefe("And then the youngest", geholt[1].datenUrl.endsWith("D4"));
+pruefe("There is nothing more to pick up twice – otherwise it would be twice in context", nimmBilder(1).length === 0);
+pruefe("Without Conversation ID, nothing is noticed", (merkeBild(undefined, "q", "D"), nimmBilder(undefined).length === 0));
+pruefe("Not even an empty picture", (merkeBild(2, "q", ""), nimmBilder(2).length === 0));
 
-// Annas eigene Anhänge sind KEINE Werkzeugbilder und dürfen nicht wegfliegen.
+// Anna’s own attachments are NOT tool images and are not allowed to fly away.
 const verlauf = [
   { role: "user", content: [{ type: "text", text: "Was steht auf dem Foto?" }, { type: "image_url", image_url: { url: "data:image/jpeg;base64,ANNA" } }] },
   { role: "user", content: [{ type: "text", text: `Bildschirmfoto${BILD_MARKE}` }, { type: "image_url", image_url: { url: "data:image/jpeg;base64,WERKZEUG" } }] },
 ];
 entwerteAlteBilder(verlauf);
 pruefe(
-  "Annas eigenes Bild bleibt im Verlauf",
+  "Anna's own picture remains in the course",
   verlauf[0].content.some((t) => t.type === "image_url"),
 );
 pruefe(
-  "das Werkzeugbild dagegen nicht",
+  "The tool image, however, does not",
   !verlauf[1].content.some((t) => t.type === "image_url"),
 );
 
@@ -238,26 +226,26 @@ for (const invalid of [undefined, "{", "null", "[]"]) {
     tools: [{ type: "function", function: { name: "browser_do" } }],
     scopedExecutor: async () => { executed++; return "ok"; },
   });
-  pruefe("nur gültige Aufrufe", executed === (invalid ? 0 : 2));
-  pruefe("keine Lernspur", !globalThis.__learned);
-  pruefe("feste Modellroute", globalThis.__aufrufe.length === 3 &&
+  pruefe("Only valid calls", executed === (invalid ? 0 : 2));
+  pruefe("No learning track", !globalThis.__learned);
+  pruefe("Fixed model route", globalThis.__aufrufe.length === 3 &&
     globalThis.__aufrufe.every(a => a.allowFallback === false && a.route.model === "fixture"));
 }
 
-// Datenschutz: abschaltbar, ganz oder je Domain (Unterdomains eingeschlossen).
+// Data protection: disabled, in full or per domain (subdomains included).
 delete process.env.LUKAS_BROWSER_BILDER; delete process.env.LUKAS_BROWSER_BILDER_SPERRE;
-pruefe("ohne Einstellung darf das Bild mit", bildschirmfotoErlaubt("https://shop.example/warenkorb"));
+pruefe("without adjustment, the image may be", bildschirmfotoErlaubt("https://shop.example/warenkorb"));
 process.env.LUKAS_BROWSER_BILDER_SPERRE = "bank.example, *.intern.example";
-pruefe("gesperrte Domain bekommt kein Bild", !bildschirmfotoErlaubt("https://bank.example/konto"));
-pruefe("Unterdomain auch nicht", !bildschirmfotoErlaubt("https://online.bank.example/login"));
-pruefe("Wildcard-Schreibweise greift", !bildschirmfotoErlaubt("https://wiki.intern.example/"));
-pruefe("aehnlicher Name ist nicht gesperrt", bildschirmfotoErlaubt("https://notbank.example/"));
-pruefe("unlesbare Adresse im Zweifel ohne Bild", !bildschirmfotoErlaubt("kaputt"));
+pruefe("blocked domain does not get a picture", !bildschirmfotoErlaubt("https://bank.example/konto"));
+pruefe("No subdomain either", !bildschirmfotoErlaubt("https://online.bank.example/login"));
+pruefe("Wildcard Writing Appears", !bildschirmfotoErlaubt("https://wiki.intern.example/"));
+pruefe("Similar name is not blocked", bildschirmfotoErlaubt("https://notbank.example/"));
+pruefe("unreadable address in case of doubt without picture", !bildschirmfotoErlaubt("kaputt"));
 process.env.LUKAS_BROWSER_BILDER = "aus";
-pruefe("ganz abgeschaltet heisst nie", !bildschirmfotoErlaubt("https://shop.example/"));
+pruefe("Never completely shut down", !bildschirmfotoErlaubt("https://shop.example/"));
 delete process.env.LUKAS_BROWSER_BILDER; delete process.env.LUKAS_BROWSER_BILDER_SPERRE;
 
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — Augen: das Bildschirmfoto kommt als Bild an, der Router schaltet auf ein Modell mit Augen, alte Bilder fliegen raus, Bildschirmfotos sind ganz oder je Domain abschaltbar.",
+  "OK — Eyes: the screen photo arrives as a picture, the router switches to a model with eyes, old pictures fly out, screen photos can be switched off completely or per domain.",
 );

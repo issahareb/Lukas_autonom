@@ -1,16 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Einrichtung, Firmenwissen, Erinnerungsimport, Sicherung und Zielbilanz gegen
- * ein echtes PostgreSQL — ueber die echten HTTP-Routen.
- *
- * Das Zuruecksetzen loescht echte Daten. Deshalb wird hier nicht nur geprueft,
- * dass es loescht, sondern vor allem, was es NICHT anfassen darf: Telefon-
- * anfragen, Profilname, Firmenwissen, Verbrauchsbelege. Und dass ein Export
- * davor alles enthaelt, was danach wieder eingelesen werden kann — ohne
- * Geheimnisse (MCP-Tokens).
- *
- * Braucht ADMIN_DATABASE_URL.
+ * Setting up, company knowledge, memory import, backup and targeting against a real PostgreSQL — via
+ * the real HTTP routes. Therefore, it is not only checked that it is deleted, but above all what it
+ * must NOT touch: telephone requests, profile name, company knowledge, consumption documents. And
+ * that an export before that contains everything that can be read in again afterwards — without
+ * secrets (MCP tokens).
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -33,7 +28,7 @@ try {
   process.env.LUKAS_OWNER_NAME = "";
   delete process.env.TWILIO_ACCOUNT_SID; delete process.env.TELNYX_API_KEY;
 
-  // Modell und Webabruf sind Attrappen; gesteuert ueber globalThis.__modell.
+  // Model and web retrieval are dummies; controlled via globalThis.__modell.
   const out = join(dir, "e.mjs");
   await build({
     stdin: {
@@ -60,9 +55,8 @@ try {
     } }],
   });
   m = await import(out);
-  // Wie abschied.ts im echten Server: Ein Fehler auf einer ruhenden Verbindung
-  // (hier: DROP DATABASE ... WITH (FORCE) beim Aufraeumen) darf den Prozess
-  // nicht beenden. Ohne Handler schlug die Pruefung gelegentlich nach "OK" fehl.
+  // As with the depart.ts in the real server: an error on a dormant connection (here: DROP DATABASE
+  // ... WITH (FORCE) when cleaning up) must not end the process.
   m.pool.on("error", () => {});
   const app = m.express();
   app.use(m.express.json());
@@ -78,7 +72,7 @@ try {
   db = new pg.Client({ connectionString: process.env.DATABASE_URL }); db.on("error", () => {}); await db.connect();
   const anzahl = async (t) => (await db.query(`SELECT count(*)::int n FROM ${t}`)).rows[0].n;
 
-  // 1. Frische Installation: nicht eingerichtet, Urheber fest, kein Telefon.
+  // Fresh installation: not set up, author fixed, no telephone.
   let r = await rufe("GET", "/lukas/einrichtung");
   assert.equal(r.status, 200);
   assert.equal(r.json.eingerichtet, false);
@@ -86,7 +80,7 @@ try {
   assert.equal(r.json.telefon.eingerichtet, false, "ohne eigene Zugangsdaten kein Telefon");
   assert.equal(r.kopf.get("cache-control"), "no-store");
 
-  // 2. Abschliessen braucht einen Namen; eingerichtet kommt nicht ueber PUT.
+  // Completion needs a name; set up does not come via PUT.
   assert.equal((await rufe("POST", "/lukas/einrichtung/abschliessen", {})).status, 400);
   r = await rufe("PUT", "/lukas/profil", { name: "  Anna\u0007 Beispiel ", art: "hacker", eingerichtet: true, firma: "Beispiel Studio" });
   assert.equal(r.status, 200);
@@ -102,7 +96,7 @@ try {
   assert.equal(r.json.profil.name, "Anna Beispiel", "erneut zeigen loescht nichts");
   await rufe("POST", "/lukas/einrichtung/abschliessen", {});
 
-  // 3. Firmenwissen anlegen, aendern, loeschen, Fehler.
+  // Create company knowledge, change, delete, mistake.
   r = await rufe("POST", "/lukas/firmenwissen", { titel: "Leistungen", inhalt: "Websites und Shops", bereich: "angebot" });
   assert.equal(r.status, 201);
   const wid = r.json.eintrag.id;
@@ -118,7 +112,7 @@ try {
   assert.equal((await rufe("DELETE", `/lukas/firmenwissen/${weg}`)).status, 404);
   assert.equal((await rufe("DELETE", "/lukas/firmenwissen/abc")).status, 400);
 
-  // 4. Import-Vorschau: roh, Modell, Abschnitte, URL, Fehler.
+  // Import preview: raw, model, sections, URL, error.
   r = await rufe("POST", "/lukas/firmenwissen/import/vorschau", { art: "datei", dateiname: "preise.md", text: "Paket S 990 €", gliedern: false });
   assert.equal(r.json.methode, "roh"); assert.equal(r.json.vorschlaege[0].titel, "preise");
   globalThis.__modell = () => 'Hier: {"eintraege":[{"titel":"Pakete","inhalt":"S 990 €","bereich":"angebot"},{"titel":"","inhalt":"leer"}]}';
@@ -140,7 +134,7 @@ try {
   r = await rufe("GET", "/lukas/firmenwissen");
   assert.equal(r.json.eintraege.length, 2);
 
-  // 5. Erinnerungen aus einer anderen KI.
+  // 5 Memories from another AI.
   globalThis.__modell = () => '{"erinnerungen":[{"inhalt":"Mag kurze Antworten","kategorie":"vorlieben","wichtigkeit":7}]}';
   r = await rufe("POST", "/lukas/erinnerungen/vorschau", { text: "- Mag kurze Antworten\n- Wohnt in Köln", anbieter: "chatgpt" });
   assert.equal(r.status, 200); assert.equal(r.json.anbieter, "chatgpt");
@@ -152,16 +146,16 @@ try {
   assert.ok(r.json.gespeichert >= 2);
   const erinnerungen = await anzahl("lukas_memories");
 
-  // 6. Betriebsdaten, die das Zuruecksetzen ueberleben muessen, und Persoenliches.
+  // Operational data that must survive the resetting, and personal data.
   await db.query("INSERT INTO lukas_telefon_anfragen (session_id, zusammenfassung) VALUES ('s1','Kunde will Website')");
   await db.query("INSERT INTO lukas_mcp_servers (slug,name,url,tokens,code_verifier) VALUES ('x','X','https://mcp.example','{\"access_token\":\"GEHEIM-123\"}','GEHEIM-VERIFIER')");
   await db.query("INSERT INTO lukas_skills (name,beschreibung,anleitung,status) VALUES ('Angebot schreiben','','1. Bedarf 2. Preis','aktiv')");
   const ziel = (await db.query("INSERT INTO lukas_goals (title,description) VALUES ('Shop-Kampagne','drei Kunden') RETURNING id")).rows[0].id;
   await db.query("INSERT INTO lukas_diary (content) VALUES ('Guter Tag')");
 
-  // 7. Zielbilanz: Arbeitsgaenge zuordnen und Aufwand summieren.
+  // Target balance: assigning work time and summing effort.
   await m.mitVerbrauchsAuftrag("autonomie", undefined, async () => { await m.merkeZielArbeit(ziel); await m.merkeZielArbeit(ziel); });
-  await m.merkeZielArbeit(ziel); // ohne Auftrag: nichts
+  await m.merkeZielArbeit(ziel); // Without a mandate: nothing
   await m.merkeZielArbeit(-1);
   const roots = (await db.query("SELECT root_id FROM lukas_ziel_arbeit WHERE goal_id=$1", [ziel])).rows;
   assert.equal(roots.length, 1, "ein Arbeitsgang, doppelt gemeldet, zaehlt einmal");
@@ -178,7 +172,7 @@ try {
   const viele = await m.zielBilanzen([ziel, 987654]);
   assert.equal(viele.get(ziel).aufrufe, 2); assert.equal(viele.get(987654).arbeitsgaenge, 0);
 
-  // 8. Export: vollstaendig, gueltiges JSON, ohne Geheimnisse.
+  // Export: Complete, guile JSON, without secrets.
   r = await rufe("GET", "/lukas/sicherung/export");
   assert.equal(r.status, 200);
   assert.match(r.kopf.get("content-disposition"), /attachment; filename="lukas-export-\d{4}-\d{2}-\d{2}\.json"/);
@@ -190,7 +184,7 @@ try {
   assert.doesNotMatch(JSON.stringify(exp), /GEHEIM-/, "MCP-Tokens und Verifier stehen nie im Export");
   assert.equal(exp.tabellen.lukas_mcp_servers[0].url, "https://mcp.example");
 
-  // 9. Zuruecksetzen: nur mit Bestaetigungswort, nur Persoenliches.
+  // 9: only with affirmation word, only personal.
   r = await rufe("GET", "/lukas/sicherung/uebersicht");
   assert.equal(r.json.persoenlich.lukas_goals, 1);
   assert.equal((await rufe("POST", "/lukas/sicherung/zuruecksetzen", { bestaetigung: "ja" })).status, 400);
@@ -207,7 +201,7 @@ try {
   assert.equal(r.json.eingerichtet, false, "nach dem Zuruecksetzen erscheint der Assistent wieder");
   assert.equal(r.json.profil.name, "Anna Beispiel", "der Name bleibt vorbelegt");
 
-  // 10. Den Export wieder einlesen — nur, was ausgewaehlt ist.
+  // Read the export again – only what is selected.
   assert.equal((await rufe("POST", "/lukas/sicherung/import/vorschau", { daten: { format: "anders" } })).status, 400);
   assert.equal((await rufe("POST", "/lukas/sicherung/import/vorschau", { daten: { ...exp, version: 99 } })).status, 400);
   r = await rufe("POST", "/lukas/sicherung/import/vorschau", { daten: exp });
@@ -222,7 +216,7 @@ try {
   assert.equal(r.json.eingelesen.firmenwissen, 2);
   assert.equal(await anzahl("lukas_firmenwissen"), 4);
 
-  console.log("OK — Einrichtung, Firmenwissen, Erinnerungsimport, Zielbilanz, Export ohne Geheimnisse, Zuruecksetzen nur des Persoenlichen und Wiedereinlesen gegen echtes PostgreSQL.");
+  console.log("OK — setup, company knowledge, memory import, target balance, export without secrets, resetting only the personal and re-reading against real PostgreSQL.");
 } finally {
   await db?.end().catch(() => {});
   if (server) await new Promise((ok) => server.close(ok));

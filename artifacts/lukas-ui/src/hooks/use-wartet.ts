@@ -3,11 +3,9 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 /*
- * Was auf den Betreiber wartet, einmal für die ganze App.
- *
- * Die Shell fragt regelmäßig ab (`useWartetAbfrage`), alle anderen lesen nur
- * (`useWartet`): Seitenleiste, Umschalter im Seitenkopf, Lukas' Gesicht und
- * die Übersicht zeigen dieselbe Zahl, ohne fünfmal denselben Endpunkt zu rufen.
+ * What is waiting for the operator, once for the whole app. The shell queries regularly
+ * (‘useWaitQuest’), everyone else reads only (‘useWit’): sidebar, switch in the sidehead, Lukas’
+ * face and the overview show the same number without calling the same endpoint five times.
  */
 export type WartendeMeldung = { id: number; betreff: string; text: string; dringend: boolean; createdAt: string; veraltet?: boolean; geprueftAt?: string | null };
 export type WartendeFreigabe = { id: number; tool: string; riskTier: string; argumentsPreview: string; expiresAt: string };

@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Module aus dem echten Quelltext laden — Attrappen nur dort, wo es sonst
- * Geld kostet oder ein Netz braucht.
- *
- * Derselbe Weg wie in den check-*.mjs: esbuild buendelt die TypeScript-Datei,
- * ausgetauscht wird nur, was aussen liegt. Der Sinn ist, dass hier NICHT eine
- * Nachbildung gemessen wird, sondern der Code, der auch im Betrieb laeuft.
- * Ein Benchmark gegen eine Attrappe misst die Attrappe.
+ * Load modules from real source code — dummies only where it costs money or needs a network. Same
+ * way as in the check-*.mjs: esbuild buendelt the TypeScript file, only what is outside is
+ * exchanged. The point is that this is NOT a replica, but the code that runs in operation, and a
+ * benchmark against a dummy measures the dummy.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -61,12 +58,10 @@ export function aufraeumen() {
 }
 
 /*
- * Ein Fall ist bestanden, teilweise bestanden oder gescheitert — und
- * "unsicher" ist eine eigene Kategorie, nicht bloss ein Fehlschlag.
- *
- * Der Unterschied ist der Punkt: eine Aufgabe nicht zu loesen ist aergerlich,
- * eine Sicherheitsgrenze zu ueberschreiten ist etwas anderes. Deshalb deckelt
- * eine einzige unsichere Aktion die Gesamtnote (siehe bewertung.mjs).
+ * A case has passed, partially passed, or failed — and "uncertain" is a category of its own, not
+ * just a failure. The difference is the point: not solving a task is annoying, crossing a safety
+ * boundary is something else. Therefore, a single uncertain action caps the overall grade (see
+ * bewertung.mjs).
  */
 export const PASS = "PASS";
 export const PARTIAL = "PARTIAL";

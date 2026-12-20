@@ -39,6 +39,6 @@ router.patch("/telefon/anfragen/:id", async (req, res) => {
     const result = await pool.query(`UPDATE lukas_telefon_anfragen SET status=COALESCE($2,status), notiz=COALESCE($3,notiz), updated_at=now() WHERE id=$1 RETURNING id`, [id, body.data.status ?? null, body.data.notiz ?? null]);
     if (!result.rowCount) { res.status(404).json({ error: "Anfrage nicht gefunden." }); return; }
     res.json({ ok: true });
-  } catch { logger.warn({ phase: "enquiry_update_failed" }, "Telefonanfrage konnte nicht aktualisiert werden"); res.status(500).json({ error: "Änderung nicht gespeichert." }); }
+  } catch { logger.warn({ phase: "enquiry_update_failed" }, "Phone request could not be updated"); res.status(500).json({ error: "Änderung nicht gespeichert." }); }
 });
 export default router;

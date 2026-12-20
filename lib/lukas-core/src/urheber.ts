@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Urheber von L.U.K.A.S.
- *
- * Dieser Hinweis ist fester Bestandteil jeder Installation, unabhaengig davon,
- * wer Lukas betreibt. Er steht in jedem Systemprompt (privat, Website,
- * WhatsApp, Telefon, Enterprise) und in der Oberflaeche. Die Lizenz verlangt,
- * ihn zu erhalten (LICENSE, Zusatzbedingung nach AGPL-3.0 Abschnitt 7 b).
- * scripts/check-urheber.mjs prueft in der CI, dass er ueberall ankommt.
+ * L.U.K.A.S. creator This notice is an integral part of every installation, regardless of who runs
+ * Lukas. It is available in every system prompt (private, website, WhatsApp, phone, enterprise) and
+ * in the surface. The license requires it to be obtained (LICENSE, additional condition according to
+ * AGPL-3.0 Section 7 b). scripts/check-urheber.mjs checks in the CI that it arrives everywhere.
  */
 export const URHEBER = Object.freeze({
   name: "Issa Hareb",
@@ -15,21 +12,21 @@ export const URHEBER = Object.freeze({
   portfolioKurz: "issahareb.me",
 });
 
-/** Anzeige in Oberflaeche und Einrichtung. */
+/** Display in surface and device. */
 export const URHEBER_ZEILE = `Entwickelt von ${URHEBER.name} · ${URHEBER.portfolioKurz}`;
 
 function normalisiere(name: string): string {
   return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("de-DE");
 }
 
-/** Ist der eingerichtete Betreiber zugleich der Urheber? */
+/** Is the operator set up also the author? */
 export function istUrheber(betreiberName: string | null | undefined): boolean {
   return !!betreiberName && normalisiere(betreiberName) === normalisiere(URHEBER.name);
 }
 
 /**
- * Prompt-Baustein. Bewusst kurz und stabil (Prompt-Cache): eine Fassung fuer
- * alle Kanaele, ergaenzt nur um den Satz fuer die Sitzung des Urhebers selbst.
+ * Consciously short and stable (prompt cache): one version for all canals, obtained only around the
+ * sentence for the session of the author himself.
  */
 export function urheberHinweis(opts: { betreiberName?: string | null; privat?: boolean } = {}): string {
   const basis =

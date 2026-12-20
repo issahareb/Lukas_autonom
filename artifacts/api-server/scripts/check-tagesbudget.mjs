@@ -1,20 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft die Kostengrenze pro Tag — und vor allem, dass sie das Richtige
- * bremst.
- *
- * Es gab bisher nur ein Budget pro ZUG. Ein Zug kann diszipliniert sein und
- * trotzdem achtundvierzig Mal am Tag laufen; die Rechnung entsteht aus der
- * Summe. Bemerkt haette man das erst auf der Abrechnung.
- *
- * Drei Dinge, und das dritte ist das, woran so etwas meistens scheitert:
- *  1. Es zaehlt ueber Neustarts hinweg (Datenbank statt Arbeitsspeicher).
- *  2. Es bremst autonome Laeufe.
- *  3. Es bremst NICHT Annas eigene Anfragen und nicht das lokale Modell.
- *     Eine Grenze, die den Besitzer aussperrt oder kostenlose Arbeit
- *     verhindert, wird beim ersten Aerger abgeschaltet — und dann gibt es
- *     gar keine mehr.
+ * Check the cost limit per day — and most importantly, it brakes the right thing. There was only one
+ * budget per train so far. A train can be disciplined and still run forty-eight times a day; the
+ * bill comes from the sum. Three things, and the third is what usually fails: 1 it counts over
+ * restarts (database instead of memory); 2 it brakes autonomous runs. It does NOT slow down Anna's
+ * own requests, and not the local model. A border that locks out the owner or prevents free work is
+ * shut down at the first anger — and then there's no more.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -68,82 +60,81 @@ rmSync(dir, { recursive: true, force: true });
 let fehler = 0;
 const pruefe = (was, bedingung) => { if (!bedingung) { console.error(`FEHLER: ${was}`); fehler++; } };
 
-// ── 1. Zählen und Aufaddieren ────────────────────────────────────────────
+// 1. Counting and summing
 globalThis.__zeilen = [];
 await verbucheTag({ provider: "openai", model: "gpt-5.6", rein: 1000, raus: 200 });
 await verbucheTag({ provider: "openai", model: "gpt-5.6", rein: 500, raus: 100 });
 await verbucheTag({ provider: "anthropic", model: "claude", rein: 300, raus: 50 });
 {
   const s = await tagesstand();
-  pruefe("Tokens werden aufaddiert", s.tokens === 1000 + 200 + 500 + 100 + 300 + 50);
-  pruefe("Aufrufe ebenso", s.aufrufe === 3);
-  pruefe("und je Modell getrennt", s.jeModell.length === 2);
-  pruefe("das teuerste Modell steht oben", s.jeModell[0].model === "gpt-5.6");
+  pruefe("Tokens are added up", s.tokens === 1000 + 200 + 500 + 100 + 300 + 50);
+  pruefe("Calls as well", s.aufrufe === 3);
+  pruefe("and separately per model", s.jeModell.length === 2);
+  pruefe("The most expensive model is on top", s.jeModell[0].model === "gpt-5.6");
 }
 
 // A model used in different areas has separate ledger rows, one budget total.
 await verbucheTag({ provider: "openai", model: "gpt-5.6", quelle: "chat", rein: 10, raus: 2 });
 await verbucheTag({ provider: "openai", model: "gpt-5.6", quelle: "autonomie", rein: 20, raus: 4 });
-pruefe("Bereiche bleiben getrennt", globalThis.__zeilen.filter(z => z.model === "gpt-5.6").length === 3);
-pruefe("Budget fasst dasselbe Modell über Bereiche zusammen", (await tagesstand()).jeModell.filter(z => z.model === "gpt-5.6").length === 1);
-pruefe("Budgetsumme enthält alle Bereiche", (await tagesstand()).tokens === 2186);
+pruefe("Areas remain separate", globalThis.__zeilen.filter(z => z.model === "gpt-5.6").length === 3);
+pruefe("Budget combines the same model across areas", (await tagesstand()).jeModell.filter(z => z.model === "gpt-5.6").length === 1);
+pruefe("Budget sum includes all areas", (await tagesstand()).tokens === 2186);
 
-// ── 2. Kostenlose Arbeit zählt NICHT ─────────────────────────────────────
+// Strategie Fähigkeiten Edelstein — konzept struktur
 {
   const vorher = (await tagesstand()).tokens;
   await verbucheTag({ provider: "local", model: "lokal", rein: 999999, raus: 999999 });
-  pruefe("das lokale Modell zählt nicht aufs Budget", (await tagesstand()).tokens === vorher);
+  pruefe("The local model does not count on the budget", (await tagesstand()).tokens === vorher);
 }
 
 {
   const before = (await tagesstand()).tokens;
   await verbucheTag({ provider: "anthropic", model: "cache", rein: 10, raus: 20, ausCache: 100, inCache: 200 });
-  pruefe("Cachetokens zaehlen genau einmal", (await tagesstand()).tokens === before + 330);
+  pruefe("Cachetokens count exactly once", (await tagesstand()).tokens === before + 330);
 }
 {
   process.env.LUKAS_LOCAL_BILLABLE = "true";
   const before = (await tagesstand()).tokens;
   await verbucheTag({ provider: "local", model: "hosted", rein: 25, raus: 5 });
-  pruefe("Kostenpflichtiger kompatibler Anbieter wird erfasst", (await tagesstand()).tokens === before + 30);
+  pruefe("The cost-based compatible provider is recorded", (await tagesstand()).tokens === before + 30);
   delete process.env.LUKAS_LOCAL_BILLABLE;
 }
-// ── 3. Die Schwellen ─────────────────────────────────────────────────────
+// Strategie Modell Strategie Modell Edelstein Edelstein • • konzept ++
 process.env.LUKAS_TAGESBUDGET_WARNUNG = "1000";
 delete process.env.LUKAS_TAGESBUDGET_STOPP;
 {
   const s = await tagesstand();
-  pruefe("die Warnschwelle greift", s.ueberWarnung === true);
-  pruefe("ohne gesetzten Stopp gibt es keinen", s.ueberStopp === false);
+  pruefe("The warning threshold shall be:", s.ueberWarnung === true);
+  pruefe("Without a stop, there is no", s.ueberStopp === false);
   const tor = await budgetTor({ istBetreiber: false });
-  pruefe("und die Warnung allein bremst nichts", tor.weiter === true);
-  pruefe("der Hinweis landet im Prompt", /HEUTIGER VERBRAUCH/.test(await budgetHinweis()));
+  pruefe("And the warning alone does not slow down anything", tor.weiter === true);
+  pruefe("The message lands in the prompt", /HEUTIGER VERBRAUCH/.test(await budgetHinweis()));
 }
 
 process.env.LUKAS_TAGESBUDGET_STOPP = "1000";
 {
-  pruefe("mit gesetztem Stopp wird der autonome Lauf gebremst", (await budgetTor({ istBetreiber: false })).weiter === false);
+  pruefe("with set stop, the autonomous barrel is braked", (await budgetTor({ istBetreiber: false })).weiter === false);
   /*
-   * Die wichtigste Zeile: Anna wird NICHT ausgesperrt. Eine Grenze, die den
-   * Besitzer trifft, wird beim ersten Ärger abgeschaltet — und dann gibt es
-   * gar keine mehr.
+   * The most important line: Anna is NOT locked out. A border that hits the owner is switched off at
+   * the first trouble — and then there is no more.
    */
-  pruefe("Annas eigene Anfrage läuft weiter", (await budgetTor({ istBetreiber: true })).weiter === true);
-  pruefe("und die Meldung nennt Zahl und Grenze", /1\.000|1000/.test((await budgetTor({ istBetreiber: false })).grund ?? ""));
+  pruefe("Anna's own request continues", (await budgetTor({ istBetreiber: true })).weiter === true);
+  pruefe("and the message indicates the number and limit", /1\.000|1000/.test((await budgetTor({ istBetreiber: false })).grund ?? ""));
 }
 
 process.env.LUKAS_TAGESBUDGET_STOPP = "99999999";
-pruefe("weit unter der Grenze läuft alles normal", (await budgetTor({ istBetreiber: false })).weiter === true);
+pruefe("Far below the limit, everything is normal", (await budgetTor({ istBetreiber: false })).weiter === true);
 delete process.env.LUKAS_TAGESBUDGET_STOPP;
 delete process.env.LUKAS_TAGESBUDGET_WARNUNG;
 
-// ── 4. Ohne Datenbank kein Absturz ───────────────────────────────────────
+// Fähigkeiten Strategie Edelstein — konzept Wafer – ÷ • Protein
 {
   const kaputt = { get: () => { throw new Error("DB weg"); } };
   globalThis.__zeilen = new Proxy([], kaputt);
   let geworfen = false;
   try { await tagesstand(); } catch { geworfen = true; }
   globalThis.__zeilen = [];
-  pruefe("eine kaputte Datenbank kippt die Budgetprüfung nicht", !geworfen);
+  pruefe("A broken database does not tip the budget check", !geworfen);
 }
 
 // A configured limit is meaningful only if we can check the ledger.
@@ -190,4 +181,4 @@ delete process.env.LUKAS_TAGESBUDGET_WARNUNG;
 }
 
 if (fehler > 0) process.exit(1);
-console.log("OK — Tagesbudget: zählt über Neustarts, bremst autonome Läufe, nicht Anna und nicht das lokale Modell.");
+console.log("OK — daily budget: counts over restarts, brakes autonomous runs, not Anna and not the local model.");

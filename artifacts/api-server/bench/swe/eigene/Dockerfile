@@ -1,6 +1,6 @@
 # Image for Lukas' own SWE tasks: Python + git + pytest. The task container
 # runs with --network none; the agent loop calls the model from the host.
-#   docker build -t lukas-aufgabe:py bench/swe/eigene
+#   docker build -t lukas task:py bench/swe/own
 # Behind a TLS proxy: add --network host --build-arg HTTPS_PROXY=...
 # and put the proxy CA next to this file as ca.crt (otherwise an empty ca.crt is fine).
 ARG BASIS=python:3.12-slim

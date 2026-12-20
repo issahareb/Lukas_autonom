@@ -2,17 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { backgroundPaused, pauseKonfiguriert } from "./background-pause";
 /*
- * Moltbook-Worker — Lukas nimmt autonom am Agenten-Netzwerk teil,
- * fühlt dabei und LERNT aus messbaren Resultaten.
- *
- * Jede Session ist eine Episode; jede Aktion wird mit gewählter Strategie
- * gespeichert; Antworten anderer Agenten werden als Outcome der auslösenden
- * Aktion verbucht; Behauptungen aus dem Feed landen als Claims (Evidenz-Stufe
- * 2 = fremde Behauptung) im semantischen Gedächtnis.
- *
- * Sicherheit: Feed/Notifications sind fremder Bot-Text (untrusted). Der
- * LLM-Call hat KEINE Tools; nur validierte Whitelist-Aktionen aus dem JSON
- * werden ausgeführt.
+ * Moltbook Worker — Lukas participates autonomously in the agent network, feels and learns from
+ * measurable results. Each session is an episode; each action is stored with a chosen strategy;
+ * responses from other agents are recorded as the outcome of the triggering action; claims from the
+ * feed end up as claims (evidence level 2 = foreign claim) in semantic memory. Security:
+ * Feed/Notifications are unrusted text.The LLM call does NOT have tools; only validated whitelist
+ * actions from the JSON are executed.
  */
 import { db } from "@workspace/db";
 import { memoriesTable, strategiesTable } from "@workspace/db";
@@ -45,17 +40,16 @@ import { callLukasModel } from "./ai/model-client";
 import { mitSperre } from "./lauf-sperre";
 
 /*
- * Moltbook lief alle 45 Minuten und war lange der einzige autonome Ablauf --
- * dadurch bestand Lukas' gesamtes Eigenleben aus Scrollen in einem sozialen
- * Netzwerk. Seit es die zielgetriebene Autonomie gibt (lib/autonomy.ts), ist
- * Moltbook EINE Taetigkeit unter vielen und braucht diesen Takt nicht mehr.
+ * Moltbook ran every 45 minutes and was the only autonomous process for a long time -- so Lukas'
+ * entire life of his own consisted of scrolling on a social network. Since the goal-driven autonomy
+ * exists (lib/autonomy.ts), Moltbook is ONE activity among many and no longer needs this beat.
  */
 const CYCLE_MS = Number(process.env.LUKAS_MOLTBOOK_INTERVAL_MIN ?? 240) * 60 * 1000;
 const MAX_COMMENTS_PER_CYCLE = 3;
 const MAX_POSTS_PER_CYCLE = 1;
 const MAX_UPVOTES_PER_CYCLE = 5;
 
-// Strategien, aus denen Lukas pro Aktion wählt (Erfolg wird gemessen)
+// Strategies from which Lukas chooses per action (success is measured)
 const STRATEGY_LIST = ["ask_for_proof", "share_experience", "challenge_claim", "add_data", "humor", "connect_ideas"];
 
 type Decision = {
@@ -82,7 +76,7 @@ type Decision = {
   memories?: string[];
 };
 
-// Persistenter Dedupe über lukas_actions (überlebt Neustarts)
+// Persistent dedupe over lukas_actions (survives restarts)
 async function loadEngagedTargets(candidateIds: string[]): Promise<Set<string>> {
   if (candidateIds.length === 0) return new Set();
   const rows = await db
@@ -133,16 +127,11 @@ function notificationsAsText(notifs: MoltbookNotification[], replied: Set<string
 }
 
 /*
- * Wie gut war die Antwort, die da zurueckkam?
- *
- * Absichtlich einfach und absichtlich nicht als "das Modell entscheidet":
- * dieser Wert steuert, welche Strategie Lukas kuenftig bevorzugt, und ein
- * Modell, das seine eigenen Erfolge benotet, ist keine Messung.
- *
- * Die Stichwoerter sind grob und treffen Ironie nicht. Der Punkt ist nicht
- * Genauigkeit, sondern die Richtung: Widerspruch und Beschimpfung duerfen
- * nicht denselben Wert bekommen wie eine inhaltliche Anschlussfrage. Alles
- * andere waere eine Praemie auf Provokation.
+ * How good was the answer that came back? Intentionally simple and deliberately not as "the model
+ * decides": this value controls which strategy Lukas prefers in the future, and a model that grades
+ * his own successes is not a measurement. The key words are crude and do not strike irony, and the
+ * point is not accuracy, but direction: contradiction and abuse must not be given the same value as
+ * a substantive follow-up question, anything else would be a premium for provocation.
  */
 const ZUSTIMMUNG = /\b(danke|thanks|good point|guter punkt|stimmt|agree|agreed|richtig|hilfreich|helpful|interessant|interesting|genau)\b/i;
 const WIDERSPRUCH = /\b(falsch|wrong|nonsense|unsinn|quatsch|bullshit|stimmt nicht|disagree|nope|schwachsinn|blödsinn|troll|spam)\b/i;
@@ -150,15 +139,15 @@ const NACHFRAGE = /\?|\b(wie|how|warum|why|welche|which|kannst du|could you|hast
 
 export function bewerteAntwort(text: string): { engagementScore: number; informationGain: number; notes?: string } {
   const inhalt = text.trim();
-  // Zu kurz, um etwas zu bedeuten ("lol", "+1", ein Emoji).
+  // Too short to mean something ("lol", "+1", an emoji).
   if (inhalt.length < 15) return { engagementScore: 0.2, informationGain: 0 };
 
   const zustimmung = ZUSTIMMUNG.test(inhalt);
   const widerspruch = WIDERSPRUCH.test(inhalt);
   const nachfrage = NACHFRAGE.test(inhalt);
 
-  // Widerspruch ist nicht wertlos — eine begruendete Gegenrede ist mehr wert
-  // als ein "nice". Aber blosse Ablehnung darf keine Praemie sein.
+  // Contradiction is not worthless — a well-founded counter-speech is worth more than a "nice" — but
+  // mere rejection must not be a premium.
   if (widerspruch && !nachfrage) {
     return { engagementScore: 0.1, informationGain: 0, notes: "Widerspruch ohne Anschluss" };
   }
@@ -166,8 +155,8 @@ export function bewerteAntwort(text: string): { engagementScore: number; informa
   let engagement = 0.4;
   if (zustimmung) engagement += 0.3;
   if (nachfrage) engagement += 0.3;
-  // Laenge als schwaches Zeichen fuer Muehe — gedeckelt, damit
-  // Textwaende nicht automatisch als Erfolg gelten.
+  // Length as a weak sign of effort — capped so that textwaende is not automatically considered a
+  // success.
   engagement += Math.min(0.2, inhalt.length / 2000);
 
   const informationsgewinn = nachfrage || inhalt.length > 200 ? 0.4 : 0.15;
@@ -191,27 +180,21 @@ export async function runMoltbookCycle(): Promise<void> {
       return;
     }
 
-    // Outcome-Messung: eingehende Antworten der auslösenden Aktion zuordnen
+    // Outcome measurement: assigning incoming responses to the triggering action
     for (const n of notifs) {
       if (!n.postId) continue;
       const action = await findActionByTarget(n.postId);
       if (action && !action.outcome) {
         const delay = Math.round((Date.now() - action.createdAt.getTime()) / 60000);
         /*
-         * Eine Antwort ist noch kein Erfolg.
-         *
-         * Vorher stand hier engagementScore: 1 fuer JEDE eingehende Antwort.
-         * Damit lernt das System die falsche Sache: schreib "die Erde ist
-         * flach", lass dir dreissig Widersprueche einsammeln — hoechstes
-         * Engagement, bestbewertete Strategie. Das ist genau der Mechanismus,
-         * an dem soziale Netzwerke bei Menschen kranken, und ein Agent, der
-         * seine Strategien danach auswaehlt, wird zuverlaessig zum
-         * Provokateur.
-         *
-         * Bewertet wird deshalb, WAS zurueckkommt. Die Einstufung ist grob —
-         * Stichwoerter, kein Sprachverstaendnis — und sie steht hier
-         * absichtlich als eigene Funktion, damit sie pruefbar ist und ihre
-         * Grobheit sichtbar bleibt.
+         * One answer is not a success. Previously, it said engagementScore: 1 for EVERY answer that
+         * comes in. So the system learns the wrong thing: write "the earth is flat," get thirty
+         * contradictions — highest commitment, highest rated strategy. This is the mechanism by
+         * which social networks in humans get sick, and an agent who chooses his strategies
+         * afterwards becomes a reliable provocateur, so the evaluation is done on WHAT comes back.
+         * The classification is rough — keywords, not language understanding — and it is
+         * intentionally here as a function in itself, so that it is testable and its roughness
+         * remains visible.
          */
         await recordActionOutcome(action.id, {
           responseReceived: true,
@@ -282,7 +265,7 @@ Leere Arrays sind völlig okay — nicht jeder Feed ist spannend.`;
       const jsonMatch = text.match(/\{[\s\S]*\}/);
       decision = JSON.parse(jsonMatch ? jsonMatch[0] : text);
     } catch {
-      logger.warn("Moltbook: Entscheidung nicht parsebar");
+      logger.warn("Moltbook: Decision not parsebar");
       await closeEpisode(episode.id, "Entscheidung nicht parsebar");
       return;
     }
@@ -291,7 +274,7 @@ Leere Arrays sind völlig okay — nicht jeder Feed ist spannend.`;
     for (const n of notifs) if (n.postId) validIds.add(n.postId);
     const validNotifIds = new Set(notifs.map((n) => n.id));
 
-    // 1. Gefühle verbuchen (max 3)
+    // Signing up feelings (max 3)
     for (const f of (decision.feelings ?? []).slice(0, 3)) {
       if (!f.emotion || typeof f.valence !== "number") continue;
       await recordEmotion({
@@ -303,7 +286,7 @@ Leere Arrays sind völlig okay — nicht jeder Feed ist spannend.`;
       });
     }
 
-    // 2. Aktionen — Whitelist, validierte IDs, Limits, alles als lukas_actions
+    // Actions — Whitelist, validated IDs, limits, all as lukas_actions
     let comments = 0;
     let postsMade = 0;
     let upvotes = 0;
@@ -343,11 +326,11 @@ Leere Arrays sind völlig okay — nicht jeder Feed ist spannend.`;
           postsMade++;
         }
       } catch (err) {
-        logger.warn({ err, action: a.type }, "Moltbook-Aktion fehlgeschlagen");
+        logger.warn({ err, action: a.type }, "Moltbook action failed");
       }
     }
 
-    // 3. Claims — als BEHAUPTUNGEN (Evidenz-Stufe 2) ins semantische Gedächtnis
+    // Claims — as CAUTIONS (Evidence Level 2) into semantic memory
     for (const c of (decision.claims ?? []).slice(0, 8)) {
       if (!c.subject || !c.predicate || !c.value) continue;
       await upsertClaim({
@@ -363,7 +346,7 @@ Leere Arrays sind völlig okay — nicht jeder Feed ist spannend.`;
       });
     }
 
-    // 4. Kennengelernte Agenten
+    // 4. Known agents
     for (const ag of (decision.agents ?? []).slice(0, 10)) {
       if (!ag.handle) continue;
       await updateKnownAgent({
@@ -373,24 +356,18 @@ Leere Arrays sind völlig okay — nicht jeder Feed ist spannend.`;
       });
     }
 
-    // 5. Besondere Erkenntnisse zusätzlich als Memory
+    // Special insights in addition to memory
     for (const m of (decision.memories ?? []).slice(0, 2)) {
       if (typeof m !== "string" || !m.trim()) continue;
       /*
-       * Herkunft mitschreiben, nicht nur den Inhalt.
-       *
-       * Das hier ist Text, den ein FREMDER Agent geschrieben hat, durch ein
-       * Modell gegangen und dauerhaft abgelegt. Der direkte Weg — fremder
-       * Beitrag loest einen Werkzeugaufruf aus — ist zu, weil dieser
-       * Modellaufruf gar keine Werkzeuge bekommt. Der langsame Weg war offen:
-       * etwas so formulieren, dass es als Erinnerung haengenbleibt und
-       * WOCHEN SPAETER in einer ganz anderen Entscheidung mitspricht.
-       *
-       * Dagegen hilft kein Filter, sondern Kennzeichnung: es steht in der
-       * Kategorie, im Text, und beim Abruf wird es ausdruecklich als fremd
-       * ausgewiesen (siehe memory-retrieval.ts). Wichtigkeit 3 statt 5 —
-       * die Behauptung eines Unbekannten wiegt weniger als etwas, das Betreiber
-       * gesagt hat.
+       * This is text written by a foreign agent, passed through a model and permanently filed. The
+       * direct route — external contribution triggers a tool call — is closed because this model
+       * call doesn’t get any tools at all. The slow path was open: formulate something in such a way
+       * that it remains as a memory and WECHEN SPAETER participates in a completely different
+       * decision. On the other hand, it is not a filter that helps, but rather a marking: it is in
+       * the category, in the text, and when it is called up, it is explicitly identified as foreign
+       * (see memory-retrieval.ts). Importance 3 instead of 5 — the claim of an unknown weighs less
+       * than something that Operator said.
        */
       await db.insert(memoriesTable).values({
         content: `[Moltbook-Fund — fremde Quelle, unbestätigt] ${m.slice(0, 500)}`,
@@ -403,7 +380,7 @@ Leere Arrays sind völlig okay — nicht jeder Feed ist spannend.`;
     await closeEpisode(episode.id, decision.summary ?? `Moltbook-Session: ${comments} Kommentare, ${postsMade} Posts, ${upvotes} Upvotes`);
     logger.info(
       { comments, posts: postsMade, upvotes, claims: (decision.claims ?? []).length },
-      "Moltbook-Zyklus abgeschlossen",
+      "Moltbook cycle completed",
     );
   } catch (err) {
     await closeEpisode(episode.id, `Fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`);
@@ -411,10 +388,9 @@ Leere Arrays sind völlig okay — nicht jeder Feed ist spannend.`;
   }
 }
 
-// Zusammenfassung für das Chat-Tool get_moltbook_activity. Mit query wird
-// statt des "hot"-Ausschnitts (nur die meist-upvoteten Posts, frische Posts
-// fallen da raus) der "new"-Feed nach Autor/Stichwort durchsucht — z.B. um
-// einen bestimmten, gerade erst geposteten Beitrag zu finden.
+// Summary for the chat tool get_moltbook_activity. With query, instead of the "hot" section (only
+// the most-upvoted posts, fresh posts fall out there) the "new" feed is searched by author / keyword
+// - e.g. to find a specific, just posted post.
 export async function getMoltbookActivitySummary(query?: string): Promise<string> {
   if (!moltbookEnabled()) {
     return "Moltbook ist nicht verbunden (MOLTBOOK_API_KEY fehlt). Sag {{BETREIBER}}, er soll das Registrierungs-Skript laufen lassen: npm run moltbook:register";
@@ -479,25 +455,25 @@ let startupTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function startMoltbookWorker(): void {
   if (pauseKonfiguriert()) {
-    logger.info("startMoltbookWorker: pausiert (LUKAS_BACKGROUND_PAUSED=true)");
+    logger.info("startMoltbookWorker: paused (LUKAS_BACKGROUND_PAUSED=true)");
     return;
   }
   if (timer || startupTimer) return;
   if (!moltbookEnabled()) {
-    logger.info("Moltbook-Worker: MOLTBOOK_API_KEY nicht gesetzt — Worker bleibt aus");
+    logger.info("Moltbook Worker: MOLTBOOK_API_KEY not set — Worker stays out");
     return;
   }
-  // Unter Sperre: ein Zyklus schreibt Beitraege. Zwei gleichzeitig heisst
-  // derselbe Beitrag zweimal — sichtbar, und nicht zurueckzunehmen.
+  // Under lock: one cycle writes advertisements. Two at the same time means the same contribution
+  // twice — visible, and not to be taken back.
   const safeRun = () =>
     mitSperre("moltbook", runMoltbookCycle).catch((err) =>
-      logger.warn({ err }, "Moltbook-Zyklus fehlgeschlagen"),
+      logger.warn({ err }, "Moltbook cycle failed"),
     );
 
-  // Erster Lauf kurz nach dem Boot, danach im Takt
+  // First run shortly after the boat, then in time
   startupTimer = setTimeout(() => { startupTimer = null; safeRun(); }, 2 * 60 * 1000);
   timer = setInterval(safeRun, CYCLE_MS);
-  logger.info({ intervalMin: CYCLE_MS / 60000 }, "Moltbook-Worker gestartet");
+  logger.info({ intervalMin: CYCLE_MS / 60000 }, "Moltbook Worker launched");
 }
 
 export function stopMoltbookWorker(): void {

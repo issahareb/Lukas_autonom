@@ -1,40 +1,27 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Betriebseinstellungen aus dem Dashboard: Herzschlag und Premium-Eskalation.
- *
- * HERZSCHLAG — wie oft Lukas von sich aus nachsieht, ob es etwas zu tun gibt.
- * Daneben wacht er automatisch frueher auf, wenn sich etwas bewegt (neue
- * Antwort, Ziel- oder Freigabeaenderung, mehrere neue Fehler —
- * autonomie-anlass.ts), und zu den Zeiten seiner Dauerauftraege (zeitplan.ts).
- *
- * RUHETAKT — wie lange er ohne jeden Anlass hoechstens wartet, bis er
- * trotzdem weiterarbeitet. Nie kuerzer als der Herzschlag (sonst wirkungslos,
- * siehe autonomie-anlass.ts). "Nur bei Anlass" = 0.
- *
- * PREMIUM — darf Lukas bei schweren Aufgaben auf teure Modelle wechseln?
- * Standard aus (lib/lukas-core/src/modell/eskalation.ts).
- *
- * ANBIETERWECHSEL — darf diese Eskalation zu einem ANDEREN verbundenen
- * Anbieter gehen, wenn der eigene kein staerkeres Modell hat? Standard aus:
- * Daten bleiben beim gewaehlten Anbieter.
- *
- * Vorrang wie bei der Modellwahl: eine gesetzte Umgebungsvariable beim Hoster
- * (LUKAS_AUTONOMY_INTERVAL_MIN, LUKAS_AUTONOMY_MIN_PAUSE_MIN) gewinnt; das
- * Dashboard zeigt das an.
- *
- * Ohne Datenbankzugriff (rein, fuer die Pruefskripte); gespeichert wird in
- * profil.ts (speichereBetrieb).
+ * Operational settings from the dashboard: heartbeat and premium escalation. HEART-BLAG — how often
+ * Lukas looks on his own to see if there is something to do. In addition, it automatically wakes up
+ * earlier when something moves (new response, target or approval change, several new errors —
+ * autonomie-anlagen.ts), and at the times of its continuous submissions (schedule.ts). RUHETAKT —
+ * how long he waits without any reason at all, until he still works. Never more kuerzer than the
+ * heartbeat (otherwise ineffective, see autonomie-anschluss.ts). "Only on occasion" = 0. PREMIUM —
+ * is Lukas allowed to switch to expensive models for heavy tasks? Standard off
+ * (lib/lukas-core/src/modell/eskalation.ts).Supplier change — may this escalation go to another
+ * connected provider if your own has no stronger model? Priority as in the model selection: a set
+ * environment variable wins at the hoster (LUKAS_AUTONOMY_INTERVAL_MIN,
+ * LUKAS_AutONOMY-MIN_PAUSE_MIN); the dashboard shows this.
  */
 import { setzeEskalationErlaubt, setzeAnbieterWechselErlaubt, premiumKandidatenJetzt, modellWechselProtokoll } from "../../../../lib/lukas-core/src/modell/eskalation";
 
 export type Betrieb = {
-  /** Minuten zwischen zwei Herzschlaegen; 0 = Herzschlag aus. */
+  /** Minutes between two heartbeats; 0 = heartbeat off. */
   herzschlagMin: number;
-  /** Hoechstens so viele Minuten ohne Anlass; 0 = nur bei Anlass. */
+  /** At most, as many minutes without an occasion; 0 = only on occasion. */
   ruhetaktMin: number;
   premiumErlaubt: boolean;
-  /** Eskalation darf den Anbieter wechseln (Standard: nein). */
+  /** Escalation may change providers (standard: no). */
   anbieterWechselErlaubt: boolean;
 };
 
@@ -50,7 +37,7 @@ function ganz(wert: unknown): number | undefined {
   return typeof n === "number" && Number.isFinite(n) ? Math.round(n) : undefined;
 }
 
-/** Unbekanntes faellt weg, Zahlen werden in den erlaubten Bereich gelegt. */
+/** Unknown things fade away, numbers are placed in the allowed range. */
 export function bereinigeBetrieb(roh: unknown, basis: Betrieb = STANDARD): Betrieb {
   const r = roh && typeof roh === "object" && !Array.isArray(roh) ? (roh as Record<string, unknown>) : {};
   let herz = ganz(r.herzschlagMin) ?? basis.herzschlagMin;
@@ -77,7 +64,7 @@ export function setzeBetrieb(roh: unknown): void {
 export function betriebJetzt(): Betrieb {
   return aktuell;
 }
-/** Wird aufgerufen, wenn sich Herzschlag oder Ruhetakt aendern (autonomy.ts plant neu). */
+/** Called when heartbeat or rest time changes (autonomy.ts reschedules). */
 export function beiTaktAenderung(f: () => void): () => void {
   beobachter.add(f);
   return () => beobachter.delete(f);
@@ -90,24 +77,22 @@ function envMin(name: string): number | undefined {
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
-/** Herzschlag in Minuten, der gerade gilt, und woher er kommt. 0 = aus. */
+/** Heartbeat in minutes, which is just valid, and where it comes from. 0 = from. */
 export function herzschlag(): { minuten: number; quelle: "variable" | "dashboard" } {
   const env = envMin("LUKAS_AUTONOMY_INTERVAL_MIN");
   return env !== undefined ? { minuten: env, quelle: "variable" } : { minuten: aktuell.herzschlagMin, quelle: "dashboard" };
 }
-/** Ruhetakt in Minuten, der gerade gilt. 0 = nur bei Anlass. */
+/** Rest in minutes, which is just valid. 0 = only on occasion. */
 export function ruhetakt(): { minuten: number; quelle: "variable" | "dashboard" } {
   const env = envMin("LUKAS_AUTONOMY_MIN_PAUSE_MIN");
-  // Wie bisher: 0 oder Unsinn in der Variable zaehlt als "nicht gesetzt".
+  // As before: 0 or nonsense in the variable counts as "not set".
   return env !== undefined && env > 0 ? { minuten: env, quelle: "variable" } : { minuten: aktuell.ruhetaktMin, quelle: "dashboard" };
 }
 
-/** Fuer das Dashboard: Einstellung, was gilt, und welches Premium-Modell es waere. */
+/** For the dashboard: Setting what applies and what premium model it would be. */
 /*
- * Wann schlaegt das Herz als naechstes? Das weiss nur autonomy.ts — die Route
- * soll es aber nicht importieren (das zoege Gehirn, Werkzeuge und Telefon in
- * jedes Buendel der Einrichtungs-API). Deshalb meldet autonomy.ts hier eine
- * Abfragefunktion an.
+ * When does the heart sleep next? Only autonomy.ts knows that — but it shouldn't import the route
+ * (the brain, tools and phone into every building API building block).
  */
 type HerzschlagStand = { naechster: string | null; letzter: string | null };
 let standQuelle: () => HerzschlagStand = () => ({ naechster: null, letzter: null });

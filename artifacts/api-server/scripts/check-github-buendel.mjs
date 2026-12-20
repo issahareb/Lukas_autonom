@@ -1,18 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, dass github_read_path mehrere Dateien in EINEM Aufruf liest.
- *
- * Anlass: Das Werkzeug las genau eine Datei pro Aufruf. Ein Repo zu verstehen
- * heisst aber, ein Dutzend Dateien anzusehen — und jede einzelne kostete eine
- * volle Runde durch das Modell, also den kompletten Prompt noch einmal.
- * Zwoelf Dateien waren damit zwoelf Prompts, nicht zwoelf Dateiabrufe.
- *
- * Drei Dinge muessen stimmen, und jedes davon faellt sonst still aus:
- *   1. Ein einzelner Pfad muss weiter funktionieren (alte Aufrufform).
- *   2. Mehrere Pfade teilen sich EIN Textbudget — sonst verschiebt das
- *      Buendeln die Kosten nur vom Prompt in das Ergebnis.
- *   3. Ein kaputter Pfad darf die anderen nicht mitreissen.
+ * Checks that github_read_path reads multiple files in ONE call. But understanding a repo means
+ * looking at a dozen files — and each one cost a full round through the model, so the complete
+ * prompt again. Three things must be right, and each of them is silent: 1 a single path must
+ * continue to function (old call form); 2 several paths share ONE text budget; otherwise, bumping
+ * shifts the cost only from prompt to result. A broken path must not drag the others along.
  */
 import assert from "node:assert/strict";
 import { build } from "esbuild";
@@ -111,9 +104,9 @@ await build({
     {
       name: "attrappen",
       setup(b) {
-        // Alles Lokale ausser der Einstiegsdatei durch die Attrappe ersetzen.
+        // Replace everything local except the entry file with the dummy.
         b.onResolve({ filter: /^\.\// }, (args) =>
-          // Werkzeugauswahl und Katalog (reine Daten) bleiben echt.
+          // Tool selection and catalogue (pure data) remain real.
           args.importer.endsWith("lukas-tools.ts") && !["./werkzeug-auswahl", "./lukas-tools-katalog", "./lese-cache"].includes(args.path) ? { path: attrappe } : undefined,
         );
       },
@@ -135,7 +128,7 @@ const pruefe = (bedingung, text) => {
   }
 };
 
-// GitHub-Attrappe: jede Datei liefert 40.000 Zeichen, damit das Budget greift.
+// GitHub dummy: each file delivers 40,000 characters to make the budget work.
 const datei = (name) => ({ type: "file", encoding: "utf-8", content: `${name}:` + "x".repeat(40000) });
 let abrufe = [];
 globalThis.__gh = async (pfad) => {
@@ -166,14 +159,14 @@ await withResultStore(async () => {
 });
 console.log("PASS one shared read, four distinct authorization checks, denial honored");
 
-// ── 1. Einzelner Pfad, alte Aufrufform ─────────────────────────────────────
+// 1st single path, old call form
 abrufe = [];
 const einzeln = await executeLukasTool("github_read_path", { repo: "lukas", path: "src/a.ts" });
 pruefe(abrufe.length === 1, `Ein Pfad = ein Abruf, waren: ${abrufe.length}`);
 pruefe(einzeln.includes("[... gekürzt]"), "Eine grosse Datei muss weiterhin gekuerzt werden");
 const einzelLaenge = einzeln.length;
 
-// ── 2. Mehrere Pfade in einem Aufruf ───────────────────────────────────────
+// Strategie Edelstein konzept — Wafer
 abrufe = [];
 const viele = await executeLukasTool("github_read_path", {
   repo: "lukas",
@@ -188,7 +181,7 @@ pruefe(
   `Drei Dateien duerfen nicht dreimal so viel Text liefern — sonst wandert die Last nur vom Prompt ins Ergebnis (${viele.length} vs. ${einzelLaenge})`,
 );
 
-// ── 3. Ein kaputter Pfad reisst die anderen nicht mit ──────────────────────
+// A broken path does not tear the others with • — - – ÷ Strategie
 const gemischt = await executeLukasTool("github_read_path", {
   repo: "lukas",
   paths: ["src/a.ts", "src/kaputt.ts", "src/c.ts"],
@@ -197,7 +190,7 @@ pruefe(gemischt.includes("src/a.ts"), "Die heile Datei muss trotz Fehler geliefe
 pruefe(gemischt.includes("src/c.ts"), "Auch die Datei NACH dem Fehler muss geliefert werden");
 pruefe(gemischt.includes("404"), "Der Fehler muss sichtbar bleiben statt still zu verschwinden");
 
-// ── 4. Deckel gegen zu viele Pfade ─────────────────────────────────────────
+// 4. Cover against too many paths
 abrufe = [];
 await executeLukasTool("github_read_path", {
   repo: "lukas",
@@ -231,4 +224,4 @@ if (fehler > 0) {
   console.error(`\n${fehler} Fehler beim GitHub-Bündeln.`);
   process.exit(1);
 }
-console.log("OK — GitHub-Bündel: mehrere Dateien pro Aufruf, ein gemeinsames Budget, Fehler bleiben lokal.");
+console.log("OK — GitHub bundles: multiple files per call, a common budget, errors remain local.");

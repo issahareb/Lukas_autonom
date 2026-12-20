@@ -1,16 +1,12 @@
 #!/usr/bin/env node
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-// Wrapper um `npm run db:push` für den Deploy-Start.
-//
-// Hintergrund: Auf einer GETEILTEN Postgres (z.B. die DB einer bestehenden
-// Webseite) versucht drizzle-kit, fremde Sequenzen zu droppen (z.B.
-// users_id_seq oder conversations_id_seq der Webseite). Postgres blockiert
-// das über die Abhängigkeit (SQLSTATE 2BP01) — unsere lukas_*-Tabellen
-// entstehen trotzdem und es gehen keine Daten verloren. Der 40-zeilige
-// Stacktrace im Deploy-Log ist also reines Rauschen; dieses Skript fasst
-// genau diesen bekannten Fall zu einer Warnzeile zusammen. Jeder ANDERE
-// Fehler wird unverändert und vollständig ausgegeben.
+// Wrapper around `npm run db:push` for the deploy start. background: On a SHARE Postgres (e.g. the
+// DB of an existing website), drizzle-kit tries to drop foreign sequences (e. g. users_id_seq or
+// conversations_id_Seq of the website). Postgres blocks this via dependency (SQLSTATE 2BP01) — our
+// lukas_* tables are still created and no data is lost. So the 40-line stacktrace in the deploy log
+// is pure noise; this script summarizes this well-known case into a warning line, and every OTHER
+// error is output unchanged and completely.
 
 import { spawnSync } from "node:child_process";
 
@@ -32,7 +28,7 @@ if (result.status === 0 && !isKnownSharedDbNoise) {
 }
 
 if (isKnownSharedDbNoise) {
-  // Nützliche Zeilen (angelegte Tabellen etc.) behalten, Stacktrace weglassen.
+  // Keep useful lines (created tables, etc.), omit Stacktrace.
   const kept = (result.stdout ?? "")
     // eslint-disable-next-line no-control-regex
     .replace(/\[[0-9;]*[A-Za-z]/g, "")
@@ -46,22 +42,17 @@ if (isKnownSharedDbNoise) {
     "WARNUNG (bekannt & harmlos): drizzle-kit wollte fremde Sequenzen der geteilten DB droppen — " +
       "Postgres hat das blockiert (2BP01). Die lukas_*-Tabellen sind angelegt/aktuell, es gingen keine Daten verloren.",
   );
-  // Bekanntes Rauschen zählt nicht als Fehler — Start läuft normal weiter.
+  // Known noise does not count as error — start continues normally.
   process.exit(0);
 }
 
 /*
- * Unbekannter Fehler: alles zeigen und den Exit-Code durchreichen.
- *
- * Der Kommentar hier sagte bis eben, der Server starte trotzdem. Das stimmt
- * nicht mehr: start:deploy haengt den Start jetzt mit && an diesen Schritt.
- * Ein Server, der gegen ein Schema laeuft, das nicht zum Code passt, ist
- * schlimmer als einer, der gar nicht erst hochkommt — im ersten Fall
- * verteilen sich die Fehler ueber den Betrieb, im zweiten stehen sie am
- * Deployment.
- *
- * Das bekannte Rauschen der geteilten Datenbank (2BP01) faellt NICHT
- * hierher — es endet oben mit exit 0.
+ * Unknown error: show everything and pass the exit code. The comment here said until just now that
+ * the server is starting anyway. That's not true anymore: start:deploy now has the start with && at
+ * this step. A server that runs against a schema that doesn’t fit the code is worse than one that
+ * doesn’ t come up — in the first case, the errors are distributed over the operation, in the second
+ * they are deployed. The known noise of the shared database (2BP01) does NOT come here — it ends at
+ * the top with exit 0.
  */
 process.stdout.write(result.stdout ?? "");
 process.stderr.write(result.stderr ?? "");

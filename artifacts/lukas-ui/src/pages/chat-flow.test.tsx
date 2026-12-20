@@ -34,8 +34,8 @@ beforeEach(()=>{
   }));
   HTMLElement.prototype.scrollTo=vi.fn();
 });
-describe('Echte Chatseite: Navigation und Eingaben',()=>{
-  it('öffnet aus der Hero-Eingabe einen neuen Chat und sendet genau einmal, auch unter StrictMode',async()=>{
+describe("Real chat site: navigation and input",()=>{
+  it("opens a new chat from the hero input and sends exactly once, also under StrictMode",async()=>{
     queueChat('Meine unveränderte Hero-Anfrage','send');
     render(<StrictMode><Chat/></StrictMode>);
     await waitFor(()=>expect(sent).toHaveLength(1));
@@ -44,7 +44,7 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     await waitFor(()=>expect(readHandoff()).toBeNull());
     expect(screen.getByRole('textbox',{name:'Nachricht an Lukas'})).toBeVisible();
   });
-  it('erhält die Hero-Eingabe bei gescheiterter Gesprächserstellung',async()=>{
+  it("receives the hero input in the event of a failed call creation",async()=>{
     queueChat('Diesen Text nicht verlieren','send');state.create.mockRejectedValue(new Error('offline'));
     render(<Chat/>);await screen.findByRole('alert');
     expect(readHandoff()?.content).toBe('Diesen Text nicht verlieren');expect(sent).toHaveLength(0);
@@ -52,12 +52,12 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     await waitFor(()=>expect(readHandoff()).toBeNull());
     expect(sessionStorage.getItem('lukas_home_draft')).toBe('Diesen Text nicht verlieren');
   });
-  it('öffnet den Anhang-Einstieg als neuen Chatentwurf ohne ungefragtes Senden',async()=>{
+  it("opens the attachment entry as a new chat design without unsolicited sending",async()=>{
     queueChat('Text zur Datei','draft');render(<Chat/>);
     expect(await screen.findByRole('textbox',{name:'Nachricht an Lukas'})).toHaveValue('Text zur Datei');
     expect(sent).toHaveLength(0);
   });
-  it('schickt Annas Daumen runter samt Notiz an genau diese Antwort',async()=>{
+  it("send Anna's thumb down and note to this exact answer",async()=>{
     state.messages=[{id:7,role:'user',content:'Was kostet ein Shop?',createdAt:new Date().toISOString()},{id:8,role:'assistant',content:'Ab 990 Euro.',createdAt:new Date().toISOString()}];
     const posts:{url:string;body:string}[]=[];
     vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{if(String(url).endsWith('/feedback')){posts.push({url:String(url),body:String(init?.body)});return new Response(null,{status:204});}return Response.json([]);}));
@@ -71,7 +71,7 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     expect(JSON.parse(posts[0].body)).toEqual({gut:false,notiz:'Shop kostet 1490'});
     expect(screen.getByRole('button',{name:'Gute Antwort'})).toBeDisabled();
   });
-  it('erhält getrennte Entwürfe beim Gesprächswechsel',async()=>{
+  it("receive separate drafts at the exchange of conversations",async()=>{
     const user=userEvent.setup();render(<Chat/>);
     await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));
     await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Entwurf eins');
@@ -83,7 +83,7 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));
     expect(screen.getByRole('textbox',{name:'Nachricht an Lukas'})).toHaveValue('Entwurf eins');
   });
-  it('stellt einen abgewiesenen Text wieder her und sendet nach erneutem Mounten nicht automatisch doppelt',async()=>{
+  it("restores a rejected text and does not automatically double send after re-mounting",async()=>{
     queueChat('Gesicherte Anfrage','send');vi.stubGlobal('fetch',vi.fn(async(url:string)=>String(url).endsWith('/messages')?Response.json({error:'Testfehler'},{status:503}):Response.json([])));
     const view=render(<Chat/>);
     await waitFor(()=>expect(screen.getByRole('textbox',{name:'Nachricht an Lukas'})).toHaveValue('Gesicherte Anfrage'));
@@ -92,7 +92,7 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     view.unmount();render(<Chat/>);await screen.findByRole('alert');
     expect(vi.mocked(fetch).mock.calls.filter(([url])=>String(url).endsWith('/messages'))).toHaveLength(count);
   });
-  it('sendet die strukturierte Rückfrage an das richtige Gespräch',async()=>{
+  it("sends the structured query to the right conversation",async()=>{
     sessionStorage.setItem('lukas_active_chat','51');
     const result={surface:'lukas-rueckfrage',id:'frage-a',conversationId:51,fragen:[{frage:'Welche Variante möchtest du?',optionen:['Kurz','Ausführlich']}]};
     state.messages=[{id:1,role:'assistant',content:'Welche Variante?',createdAt:new Date().toISOString(),steps:[{tool:'frage_betreiber',input:'{}',ok:true,result:JSON.stringify(result),ms:1}]}];
@@ -102,7 +102,7 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     await waitFor(()=>expect(sent).toHaveLength(1));
     expect(sent[0].url).toContain('/51/messages');expect(sent[0].content).toContain('Antwort: Kurz');
   });
-  it('bewahrt auch einen normalen Entwurf nach HTTP-200 bis zur Speicherbestätigung',async()=>{
+  it("also preserves a normal draft after HTTP-200 until memory confirmation",async()=>{
     sessionStorage.setItem('lukas_active_chat','51');
     vi.stubGlobal('fetch',vi.fn((url:string,init?:RequestInit)=>String(url).endsWith('/messages')?Promise.resolve(new Response(new ReadableStream({start(controller){init?.signal?.addEventListener('abort',()=>controller.error(new DOMException('Aborted','AbortError')));}}),{headers:{'Content-Type':'text/event-stream'}})):Promise.resolve(Response.json([]))));
     const user=userEvent.setup(),view=render(<Chat/>);
@@ -112,7 +112,7 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     expect(sessionStorage.getItem('lukas_draft_51')).toBe('Noch nicht bestätigt');
     view.unmount();expect(sessionStorage.getItem('lukas_draft_51')).toBe('Noch nicht bestätigt');
   });
-  it('überschreibt bei einer abgewiesenen Rückfrage keinen bestehenden Chatentwurf',async()=>{
+  it("overwrites an existing chat draft in the case of a rejected question",async()=>{
     sessionStorage.setItem('lukas_active_chat','51');sessionStorage.setItem('lukas_draft_51','Mein anderer Entwurf');
     const result={surface:'lukas-rueckfrage',id:'frage-fehler',conversationId:51,fragen:[{frage:'Welche Variante möchtest du?',optionen:['Kurz','Ausführlich']}]};
     state.messages=[{id:1,role:'assistant',content:'Bitte wählen',createdAt:new Date().toISOString(),steps:[{tool:'frage_betreiber',input:'{}',ok:true,result:JSON.stringify(result),ms:1}]}];
@@ -124,7 +124,7 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     expect(document.querySelector('[aria-label="Nachricht an Lukas"]')).toHaveValue('Mein anderer Entwurf');
   });
 
-  it('erhält die Eingabe bei Speicherfehlern nach bereits geöffnetem HTTP-200-Stream',async()=>{
+  it("receives the input in the event of memory errors after the already open HTTP-200 stream",async()=>{
     sessionStorage.setItem('lukas_active_chat','51');
     vi.stubGlobal('fetch',vi.fn(async(url:string)=>String(url).endsWith('/messages')?new Response('data: {"error":"Speichern fehlgeschlagen"}\n\n',{headers:{'Content-Type':'text/event-stream'}}):Response.json([])));
     const user=userEvent.setup();render(<Chat/>);
@@ -134,7 +134,7 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     expect(sessionStorage.getItem('lukas_draft_51')).toBe('Nicht verlieren');
   });
 
-  it('entfernt eine alte Hero-Übergabe nach bewusst korrigiertem und bestätigtem Senden',async()=>{
+  it("Removes an old Hero handover after consciously corrected and confirmed sending",async()=>{
     queueChat('Ursprüngliche Anfrage','send');
     vi.stubGlobal('fetch',vi.fn(async(url:string)=>String(url).endsWith('/messages')?Response.json({error:'Testfehler'},{status:503}):Response.json([])));
     const user=userEvent.setup();render(<Chat/>);await screen.findByText('Testfehler');
@@ -144,7 +144,7 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     await user.click(screen.getByRole('button',{name:'Senden'}));await waitFor(()=>expect(readHandoff()).toBeNull());
   });
 
-  it('zeigt die Antwort live und den Arbeitsverlauf als eine aufklappbare Zeile',async()=>{
+  it("shows the answer live and the work history as a foldable line",async()=>{
     sessionStorage.setItem('lukas_active_chat','51');
     let schreibe:(t:string)=>void=()=>{};let schliesse=()=>{};
     vi.stubGlobal('fetch',vi.fn((url:string)=>String(url).endsWith('/messages')?Promise.resolve(new Response(new ReadableStream({start(c){const enc=new TextEncoder();schreibe=(t)=>c.enqueue(enc.encode(t));schliesse=()=>c.close();}}),{headers:{'Content-Type':'text/event-stream'}})):Promise.resolve(Response.json([]))));
@@ -180,7 +180,7 @@ describe('Echte Chatseite: Navigation und Eingaben',()=>{
     expect(screen.queryByRole('button',{name:'Antwort stoppen'})).not.toBeInTheDocument();
     expect(screen.getByRole('textbox',{name:'Nachricht an Lukas'})).toBeEnabled();
   });
-  it('zeigt gespeicherte Arbeit eingeklappt: Dauer, Schrittzahl, Zeitleiste in Reihenfolge',async()=>{
+  it("shows stored work folded in: duration, step number, timeline in order",async()=>{
     sessionStorage.setItem('lukas_active_chat','51');
     state.messages=[{id:1,role:'user',content:'Frage',createdAt:'2026-12-17T01:00:00Z'},{id:2,role:'assistant',content:'Antwort',createdAt:'2026-12-17T01:01:05Z',steps:[
       {tool:'gedanke',input:'',result:'Erst die Datei lesen.',ok:true,ms:0},

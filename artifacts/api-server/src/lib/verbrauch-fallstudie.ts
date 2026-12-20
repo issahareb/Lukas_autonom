@@ -58,12 +58,11 @@ export async function nehmeAuftragAb(rootId: string, input: unknown) {
   return row;
 }
 /*
- * Daumen hoch/runter im Chat ist Betreibers Urteil ueber genau einen Auftrag. Bis
- * hierher landete es nur im Lernspeicher; die Abnahmen-Tabelle blieb leer
- * (0 von 30 Auftraegen abgenommen), und "erfolgreich erledigt" liess sich nie
- * zaehlen. Jetzt wird die Bewertung zusaetzlich als Abnahme des Auftrags
- * gebucht, aus dem die Antwort stammt: der juengste abgeschlossene Chat-Auftrag
- * dieser Unterhaltung, der vor der Antwort begann. Eine Abnahme je Auftrag.
+ * Thumbs up/down in the chat is Operator's judgment of exactly one job. Up to now it only landed in
+ * the learning memory; the acceptance table remained empty (0 of 30 applications taken off), and
+ * "successfully completed" could never be counted. Now the rating is also posted as acceptance of
+ * the order from which the response came: the most recent chat order of that conversation that
+ * started before the response.
  */
 export async function abnahmeAusChatBewertung(conversationId: number, messageId: number, messageAt: Date, gut: boolean, notiz: string) {
   const [a] = await db.select({ id: verbrauchAuftraege.id }).from(verbrauchAuftraege)

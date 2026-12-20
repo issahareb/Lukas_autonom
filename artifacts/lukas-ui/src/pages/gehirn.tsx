@@ -48,7 +48,7 @@ function authHeaders(): Record<string, string> {
 function zeit(iso: string) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
-    ? translate("Unbekannt")
+    ? translate("Unknown")
     : new Intl.DateTimeFormat(currentLocale(), {
         dateStyle: "short",
         timeStyle: "short",
@@ -132,7 +132,7 @@ export default function GehirnSeite() {
       .then((r) => {
         if (!r.ok)
           throw new Error(
-            t("Gedächtnis konnte nicht geladen werden (HTTP {v1}).", { v1: r.status }),
+            t("Could not load memory (HTTP {v1}).", { v1: r.status }),
           );
         return r.json();
       })
@@ -145,7 +145,7 @@ export default function GehirnSeite() {
       .catch((e) => {
         if (!abort.signal.aborted)
           setFehler(
-            e instanceof Error ? apiMessage(e.message, t) : t("Gedächtnis nicht erreichbar."),
+            e instanceof Error ? apiMessage(e.message, t) : t("Memory unavailable."),
           );
       })
       .finally(() => {
@@ -175,21 +175,21 @@ export default function GehirnSeite() {
         if (e.data.raum) setLayout({ daten, raum: e.data.raum });
         else
           setRaumFehler(
-            e.data.fehler ? t(e.data.fehler) : t("Die Raumansicht ist nicht verfügbar."),
+            e.data.fehler ? t(e.data.fehler) : t("Spatial view unavailable."),
           );
         worker?.terminate();
       };
       worker.onerror = () => {
         if (sequence === workerSequence.current)
           setRaumFehler(
-            t("Die Raumansicht ist nicht verfügbar. Alle Einträge findest du in der Liste."),
+            t("Spatial view unavailable. You can find all entries in the list."),
           );
         worker?.terminate();
       };
       worker.postMessage(daten);
     } catch {
       setRaumFehler(
-        t("Dieses Gerät kann die Raumansicht nicht öffnen. Alle Einträge findest du in der Liste."),
+        t("This device cannot open the spatial view. You can find all entries in the list."),
       );
     }
     return () => {
@@ -320,7 +320,7 @@ export default function GehirnSeite() {
       szene.current = instance;
     } catch {
       setRaumFehler(
-        t("3D ist auf diesem Gerät gerade nicht verfügbar. Du kannst alle Einträge in der Liste öffnen."),
+        t("3D is currently unavailable on this device. Open any entry from the list."),
       );
     }
     return () => {
@@ -383,7 +383,7 @@ export default function GehirnSeite() {
         headers: authHeaders(),
       });
       if (!res.ok)
-        throw new Error(t("Export fehlgeschlagen (HTTP {v1}).", { v1: res.status }));
+        throw new Error(t("Export failed (HTTP {v1}).", { v1: res.status }));
       const url = URL.createObjectURL(await res.blob()),
         a = document.createElement("a");
       a.href = url;
@@ -394,7 +394,7 @@ export default function GehirnSeite() {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setExportiert(true);
     } catch (e) {
-      setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Export fehlgeschlagen."));
+      setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Export failed."));
     } finally {
       setExportLaedt(false);
     }
@@ -406,14 +406,14 @@ export default function GehirnSeite() {
       { headers: authHeaders() },
     );
     if (!res.ok)
-      throw new Error(t("PDF-Export fehlgeschlagen (HTTP {v1}).", { v1: res.status }));
+      throw new Error(t("PDF export failed (HTTP {v1}).", { v1: res.status }));
     const contentType = res.headers?.get?.("content-type") ?? "";
     if (contentType && !contentType.includes("application/pdf"))
-      throw new Error(t("Der Server hat keine PDF-Datei zurückgegeben."));
+      throw new Error(t("The server did not return a PDF file."));
 
     const blob = await res.blob();
     if (!blob.size)
-      throw new Error(t("Die erzeugte PDF-Datei ist leer."));
+      throw new Error(t("The generated PDF is empty."));
 
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -446,7 +446,7 @@ export default function GehirnSeite() {
         <span className="gehirn-entry-text">
           <span>{k.titel}</span>
           <small>
-            {Object.hasOwn(ARTEN, k.art) ? t(ARTEN[k.art]) : k.art} · {grad.get(k.id) ?? 0} {t("Verbindungen")}
+            {Object.hasOwn(ARTEN, k.art) ? t(ARTEN[k.art]) : k.art} · {grad.get(k.id) ?? 0} {t("Connections")}
           </small>
         </span>
         <ArrowUpRight size={15} aria-hidden="true" />
@@ -491,7 +491,7 @@ export default function GehirnSeite() {
 
   return (
     <div className="gehirn-page" data-view={ansicht}>
-      <PageHeader icon={Network} title={t("Gehirn")} subtitle={t("Erinnerungen, Beziehungen und Zusammenhänge erkunden.")} actions={
+      <PageHeader icon={Network} title={t("Brain")} subtitle={t("Explore memories, relationships and connections.")} actions={
         <div className="gehirn-heading-actions">
           <button
             type="button"
@@ -504,7 +504,7 @@ export default function GehirnSeite() {
               className={laedt ? "animate-spin" : ""}
               aria-hidden="true"
             />
-            <span>{t("Aktualisieren")}</span>
+            <span>{t("Refresh")}</span>
           </button>
           <button
             type="button"
@@ -519,7 +519,7 @@ export default function GehirnSeite() {
             ) : (
               <ArrowDownToLine size={15} />
             )}
-            <span>{t("Obsidian-Vault")}</span>
+            <span>{t("Obsidian vault")}</span>
           </button>
         </div>
       } />
@@ -529,7 +529,7 @@ export default function GehirnSeite() {
         </div>
       )}
       <div className="gehirn-workspace">
-        <section className="gehirn-main" aria-label={t("Gedächtniskarte")}>
+        <section className="gehirn-main" aria-label={t("Memory map")}>
           <div className="gehirn-steuerung">
           <div className="gehirn-toolbar">
             <label className="gehirn-search">
@@ -541,27 +541,27 @@ export default function GehirnSeite() {
                   setSuche(e.target.value);
                   setNavigation({ id: null, verlauf: [] });
                 }}
-                placeholder={t("Eine Erinnerung, ein Thema …")}
-                aria-label={t("Im Gehirn suchen")}
+                placeholder={t("A memory, a topic …")}
+                aria-label={t("Search the brain")}
               />
               {suche && (
                 <button
                   type="button"
                   onClick={() => setSuche("")}
-                  aria-label={t("Suche löschen")}
+                  aria-label={t("Clear search")}
                 >
                   <X size={15} />
                 </button>
               )}
             </label>
-            <div className="gehirn-view-switch" aria-label={t("Darstellung")}>
+            <div className="gehirn-view-switch" aria-label={t("View")}>
               <button
                 type="button"
                 onClick={() => setAnsicht("raum")}
                 aria-pressed={ansicht === "raum"}
               >
                 <Layers3 size={15} aria-hidden="true" />
-                {t("Raum")}
+                {t("Space")}
               </button>
               <button
                 type="button"
@@ -569,23 +569,23 @@ export default function GehirnSeite() {
                 aria-pressed={ansicht === "liste"}
               >
                 <List size={15} aria-hidden="true" />
-                {t("Liste")}
+                {t("List")}
               </button>
             </div>
           </div>
-          <div className="gehirn-regions" aria-label={t("Wissensbereiche")}>
+          <div className="gehirn-regions" aria-label={t("Knowledge areas")}>
             <button
               type="button"
               aria-pressed={region === null}
               onClick={() => wechseln(null)}
             >
-              {t("Alles")}
+              {t("All #2")}
             </button>
             {BEREICHE.map((b, i) => (
               <button
                 type="button"
                 key={b.name}
-                aria-label={t("{v1}, {v2} Einträge", { v1: t(b.name), v2: counts[i] })}
+                aria-label={t("{v1}, {v2} entries", { v1: t(b.name), v2: counts[i] })}
                 aria-pressed={region === i}
                 onClick={() => wechseln(region === i ? null : i)}
                 disabled={!counts[i]}
@@ -608,9 +608,9 @@ export default function GehirnSeite() {
               <div className="gehirn-stage-top">
                 <span className="gehirn-stage-caption">
                   {gewaehlt
-                    ? t("VERBINDUNGEN IM FOKUS")
+                    ? t("CONNECTIONS IN FOCUS")
                     : region === null
-                      ? t("DAS GANZE IM BLICK")
+                      ? t("FULL OVERVIEW")
                       : t(BEREICHE[region].name).toUpperCase()}
                 </span>
                 <button
@@ -618,7 +618,7 @@ export default function GehirnSeite() {
                   className="gehirn-expand"
                   onClick={() => setGross((v) => !v)}
                   aria-label={
-                    gross ? t("Ansicht verkleinern") : t("Ansicht vergrößern")
+                    gross ? t("Shrink view") : t("Expand view")
                   }
                   aria-pressed={gross}
                 >
@@ -631,8 +631,8 @@ export default function GehirnSeite() {
                   <Loader2 size={24} className="animate-spin" />
                   <span>
                     {laedt
-                      ? t("Gedächtnis wird geladen …")
-                      : t("Verbindungen nehmen Form an …")}
+                      ? t("Loading memory … #2")
+                      : t("Connections are taking shape …")}
                   </span>
                 </div>
               )}
@@ -646,14 +646,14 @@ export default function GehirnSeite() {
                       className="gehirn-button"
                       onClick={() => setAnsicht("liste")}
                     >
-                      {t("Einträge anzeigen")}
+                      {t("Show entries")}
                     </button>
                     <button
                       type="button"
                       className="gehirn-button"
                       onClick={() => setSzeneRevision((v) => v + 1)}
                     >
-                      {t("3D erneut laden")}
+                      {t("Reload 3D")}
                     </button>
                   </div>
                 </div>
@@ -661,8 +661,8 @@ export default function GehirnSeite() {
               {!laedt && daten && !daten.knoten.length && (
                 <div className="gehirn-stage-message">
                   <Network size={28} />
-                  <span>{t("Hier entsteht Lukas’ Gedächtniskarte.")}</span>
-                  <small>{t("Noch keine Einträge vorhanden.")}</small>
+                  <span>{t("Lukas’s memory map will appear here.")}</span>
+                  <small>{t("No entries yet.")}</small>
                 </div>
               )}
               {gewaehlt && raum && !raumFehler && (
@@ -671,7 +671,7 @@ export default function GehirnSeite() {
                   type="button"
                   onClick={() => szene.current?.eintauchen(gewaehlt.id)}
                 >
-                  <ArrowUpRight size={18} /> {t("Hineinfliegen:")} {gewaehlt.titel}
+                  <ArrowUpRight size={18} /> {t("Fly to")} {gewaehlt.titel}
                 </button>
               )}
               {raum && !raumFehler && (
@@ -682,20 +682,20 @@ export default function GehirnSeite() {
                     onClick={reset}
                   >
                     <ArrowLeft size={15} aria-hidden="true" />
-                    {t("Überblick")}
+                    {t("Overview")}
                   </button>
                   <div className="gehirn-stage-tools">
                     <button
                       type="button"
                       onClick={() => szene.current?.zoom(1.2)}
-                      aria-label={t("Herauszoomen")}
+                      aria-label={t("Zoom out")}
                     >
                       <Minus size={17} />
                     </button>
                     <button
                       type="button"
                       onClick={() => szene.current?.zoom(0.8)}
-                      aria-label={t("Hineinzoomen")}
+                      aria-label={t("Zoom in")}
                     >
                       <Plus size={17} />
                     </button>
@@ -703,7 +703,7 @@ export default function GehirnSeite() {
                       type="button"
                       onClick={() => setBewegung((v) => !v)}
                       aria-label={
-                        bewegung ? t("Bewegung pausieren") : t("Bewegung starten")
+                        bewegung ? t("Pause motion") : t("Start motion")
                       }
                       aria-pressed={bewegung}
                     >
@@ -712,7 +712,7 @@ export default function GehirnSeite() {
                     <button
                       type="button"
                       onClick={() => setHilfe((v) => !v)}
-                      aria-label={t("Darstellung erklären")}
+                      aria-label={t("Explain this view")}
                       aria-expanded={hilfe}
                     >
                       <CircleHelp size={17} />
@@ -725,24 +725,24 @@ export default function GehirnSeite() {
                   <button
                     type="button"
                     onClick={() => setHilfe(false)}
-                    aria-label={t("Hilfe schließen")}
+                    aria-label={t("Close help")}
                   >
                     <X size={15} />
                   </button>
-                  <strong>{t("Eine Karte seines Gedächtnisses")}</strong>
+                  <strong>{t("A map of Lukas’s memory")}</strong>
                   <label className="gehirn-direction">
                     <input
                       type="checkbox"
                       checked={invertiert}
                       onChange={(e) => setInvertiert(e.target.checked)}
                     />
-                    {t("Drehrichtung umkehren")}
+                    {t("Reverse rotation")}
                   </label>
                   <p>
-                    {t("Mit einem Finger das Modell drehen. Zwei Finger auseinander zoomt hinein, zusammen zoomt heraus. Mit zwei Fingern gemeinsam verschieben. Tippen wählt einen Eintrag. „Hineinfliegen“ bringt dich an dieses Neuron und dreht anschließend um dieses Neuron. „Überblick“ führt zurück zum gesamten Netzwerk.")}
+                    {t("Drag with one finger to rotate the model. Spread two fingers to zoom in or pinch to zoom out. Drag with two fingers to pan. Tap an entry to select it. “Fly to” moves to the neuron and rotates around it. “Overview” returns to the entire network.")}
                   </p>
                   <p>
-                    {t("Die Impulse zeichnen ausgewählte Beziehungen nach. Sie zeigen keine Live-Aktivität. Feine Verästelungen gehören zur Gestaltung der Knoten.")}
+                    {t("Pulses trace selected relationships. They do not represent live activity. Fine branches are part of the node design.")}
                   </p>
                 </div>
               )}
@@ -750,7 +750,7 @@ export default function GehirnSeite() {
           ) : (
             <div
               className="gehirn-list-view"
-              aria-label={t("Alle sichtbaren Einträge")}
+              aria-label={t("All visible entries")}
             >
               {ergebnisse.slice(0, limit).map(knotenZeile)}
               {ergebnisse.length > limit && (
@@ -759,58 +759,58 @@ export default function GehirnSeite() {
                   className="gehirn-button"
                   onClick={() => setLimit((v) => v + 60)}
                 >
-                  {t("Weitere Einträge (")}{ergebnisse.length - limit})
+                  {t("More entries (")}{ergebnisse.length - limit})
                 </button>
               )}
               {!ergebnisse.length && (
                 <p className="gehirn-empty">
                   {laedt
-                    ? t("Gedächtnis wird geladen …")
-                    : t("Keine passenden Einträge.")}
+                    ? t("Loading memory … #2")
+                    : t("No matching entries.")}
                 </p>
               )}
             </div>
           )}
           <footer className="gehirn-status">
             <span>
-              <strong>{sichtbar.size.toLocaleString("de")}</strong> {t("Knoten")}
+              <strong>{sichtbar.size.toLocaleString("de")}</strong> {t("nodes")}
               <span className="gehirn-status-dot">·</span>
               <strong>{sichtbareKanten.toLocaleString("de")}</strong>{" "}
-              {t("Verbindungen")}
+              {t("Connections")}
             </span>
             <span>
               {daten
-                ? t("Stand {v1}", { v1: zeit(daten.stand) })
-                : t("Momentaufnahme wird geladen")}
+                ? t("As of {v1}", { v1: zeit(daten.stand) })
+                : t("Loading snapshot")}
             </span>
           </footer>
         </section>
         <aside
           className={`gehirn-inspector ${gewaehlt ? "has-selection" : ""}`}
           hidden={mobil && !!gewaehlt}
-          aria-label={gewaehlt ? t("Ausgewählter Eintrag") : t("Gedächtnis erkunden")}
+          aria-label={gewaehlt ? t("Selected entry") : t("Explore memory")}
         >
           {gewaehlt ? (
             !mobil && eintrag
           ) : (
             <>
               <p className="gehirn-eyebrow">
-                {treffer ? t("SUCHE") : t("ENTDECKEN")}
+                {treffer ? t("SEARCH") : t("EXPLORE")}
               </p>
               <h2>
                 {treffer
-                  ? t("Gefunden im Gedächtnis")
-                  : t("Wo möchtest du anfangen?")}
+                  ? t("Found in memory")
+                  : t("Where do you want to start?")}
               </h2>
               <p className="gehirn-inspector-intro">
                 {treffer
-                  ? t("{v1} passende Einträge im gewählten Bereich.", { v1: ergebnisse.length })
-                  : t("Öffne einen Knoten und folge seinen Verbindungen.")}
+                  ? t("{v1} matching entries in the selected area.", { v1: ergebnisse.length })
+                  : t("Open a node and follow its connections.")}
               </p>
               {!treffer && (
                 <div
                   className="gehirn-distribution"
-                  aria-label={t("Anteile der Wissensbereiche")}
+                  aria-label={t("Breakdown by knowledge area")}
                 >
                   {BEREICHE.map((b, i) =>
                     counts[i] ? (
@@ -832,7 +832,7 @@ export default function GehirnSeite() {
                   className="gehirn-button"
                   onClick={() => setLimit((v) => v + 40)}
                 >
-                  {t("Weitere Treffer")}
+                  {t("More results")}
                 </button>
               )}
               {!treffer && ergebnisse.length > 8 && (
@@ -841,13 +841,13 @@ export default function GehirnSeite() {
                   className="gehirn-all"
                   onClick={() => setAnsicht("liste")}
                 >
-                  {t("Alle")} {ergebnisse.length} {t("Einträge ansehen")}
+                  {t("All")} {ergebnisse.length} {t("View entries")}
                   <ArrowUpRight size={16} aria-hidden="true" />
                 </button>
               )}
               {!ergebnisse.length && !laedt && (
                 <p className="gehirn-note">
-                  {t("Keine Einträge gefunden. Passe die Suche oder den Bereich an.")}
+                  {t("No entries found. Adjust your search or the selected area.")}
                 </p>
               )}
             </>
@@ -868,8 +868,8 @@ export default function GehirnSeite() {
               aria-describedby={undefined}
               onCloseAutoFocus={(e) => {
                 e.preventDefault();
-                // Die Entdecken-Liste wird während der Auswahl ersetzt.
-                // Nach dem Schließen ihren neu gerenderten Auslöser finden.
+                // The Discover list is replaced during selection and, after closing, find its newly
+                // rendered trigger.
                 const ziel = ausloeser.current?.isConnected
                   ? ausloeser.current
                   : (Array.from(
@@ -895,9 +895,9 @@ export default function GehirnSeite() {
       )}
       <div className="gehirn-sr" role="status" aria-live="polite">
         {gewaehlt
-          ? t("{v1} ausgewählt. {v2} direkte Verbindungen.", { v1: gewaehlt.titel, v2: verbindungen.length })
+          ? t("Selected {v1}. {v2} direct connections.", { v1: gewaehlt.titel, v2: verbindungen.length })
           : treffer
-            ? t("{v1} Suchtreffer.", { v1: ergebnisse.length })
+            ? t("{v1} search results.", { v1: ergebnisse.length })
             : ""}
       </div>
     </div>

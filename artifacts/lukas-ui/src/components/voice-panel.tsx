@@ -14,8 +14,8 @@ export function VoicePanel({ autoStart = false }: { autoStart?: boolean }) {
   const verbindet = status === "verbindet";
   const laeuft = aktiv || verbindet;
   const statusLabel: Record<SprachStatus, string> = {
-    aus: t("Sprachchat aus"), verbindet: t("Verbinde…"), bereit: t("Verbunden — sprich einfach"),
-    spricht: t("Lukas spricht…"), hoert: t("Lukas hört zu…"), fehler: t("Fehler"),
+    aus: t("Voice chat off"), verbindet: t("Connecting…"), bereit: t("Connected. Start speaking."),
+    spricht: t("Lukas is speaking…"), hoert: t("Lukas is listening…"), fehler: t("Error"),
   };
   return (
     <div className="voice-panel border-b border-border/60" data-testid="panel-voice">
@@ -24,7 +24,7 @@ export function VoicePanel({ autoStart = false }: { autoStart?: boolean }) {
           onClick={laeuft ? beenden : starten} className="gap-2 shrink-0"
           data-testid={laeuft ? "button-voice-stop" : "button-voice-start"}>
           {verbindet ? <Loader2 className="w-4 h-4 animate-spin" /> : aktiv ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-          {verbindet ? t("Abbrechen") : aktiv ? t("Beenden") : t("Sprechen")}
+          {verbindet ? t("Cancel") : aktiv ? t("End") : t("Speak")}
         </Button>
         <div className="flex items-center gap-2 text-xs text-muted-foreground min-w-0" role="status">
           {status === "spricht" && <Volume2 className="w-3.5 h-3.5 shrink-0 text-foreground animate-pulse" />}
@@ -37,7 +37,7 @@ export function VoicePanel({ autoStart = false }: { autoStart?: boolean }) {
           <div className="space-y-1.5 text-xs">
             {zeilen.map((line, i) => (
               <div key={i} className={line.role === "user" ? "text-foreground" : "text-muted-foreground"}>
-                <span className="opacity-60">{line.role === "user" ? t("DU: ") : "LUKAS: "}</span>{line.text}
+                <span className="opacity-60">{line.role === "user" ? t("YOU: ") : "LUKAS: "}</span>{line.text}
               </div>
             ))}
           </div>

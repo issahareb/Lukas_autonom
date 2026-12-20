@@ -5,14 +5,11 @@ import { profilJetzt, mitBetreiber } from "./betreiber";
 import { urheberHinweis } from "../../../../lib/lukas-core/src/urheber";
 
 /*
- * Eingehende Anrufe fremder Nummern auf der Geschaeftsnummer des Betreibers.
- *
- * Der Ablauf ist fuer jeden Betreiber gleich: freundlich als KI vorstellen,
- * Anliegen verstehen, eine qualifizierte Anfrage mit Rueckrufkontakt und
- * Einwilligung aufnehmen, nichts erfinden. Was sich unterscheidet — Firma,
- * Leistungen, Preise, Referenzen, Aussprache des Firmennamens, besondere
- * Telefonbriefings — steht im Firmenwissen (Bereich "telefon" und die
- * anderen), nicht hier.
+ * Incoming calls from third-party numbers on the operator's business number. The process is the same
+ * for each operator: friendly as AI, understanding requests, making a qualified request with call
+ * back contact and consent, not inventing anything. What differs — company, services, prices,
+ * references, pronunciation of the company name, special telephone briefings — is in the company
+ * knowledge (area "telephone" and the others), not here.
  */
 export function telefonGeschaeftPrompt(): string {
   const p = profilJetzt();
@@ -32,7 +29,7 @@ GESPRÄCHSFÜHRUNG UND ENDE: Ein ernsthaftes Gespräch darf auch zehn Minuten od
 ${telefonVertrieb()}`);
 }
 
-/** Hinweis, wenn der Anfragenspeicher gerade nicht erreichbar ist. */
+/** Note when the request memory is not reachable. */
 export function anfragenspeicherFehlt(): string {
   const kontakt = profilJetzt()?.kontaktEmail?.trim();
   return `\nACHTUNG: Der Anfragenspeicher ist gerade nicht erreichbar. Berate trotzdem zu den Leistungen, aber sage nicht, dass die Anfrage gespeichert oder weitergeleitet wird.${kontakt ? ` Bitte den Anrufer, sie an ${kontakt} zu senden.` : " Bitte den Anrufer, es später noch einmal zu versuchen oder eine Nachricht mit Rückrufnummer zu hinterlassen."}`;

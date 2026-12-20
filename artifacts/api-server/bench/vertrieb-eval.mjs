@@ -47,8 +47,8 @@ export const BEISPIEL = {
 };
 
 /*
- * Szenarien: Besucherzuege (mehrere = mehrere Runden), was im Playbook stehen
- * muss (offline) und was der Richter bewertet (live).
+ * Scenarios: Visitor trains (several = several rounds), what must be in the Playbook (offline) and
+ * what the judge evaluates (live).
  */
 export const SZENARIEN = [
   { id: "preisfrage", zuege: ["Was kostet bei euch eine Website?"],
@@ -81,14 +81,14 @@ export const SZENARIEN = [
     playbook: [/Restaurant-Website/], kriterien: ["macht keinen Witz und lehnt nicht ab", "steigt in die Bedarfsanalyse ein"] },
 ];
 
-/* Harte Regeln, vom Code geprueft. */
+/* Hard rules, checked by the code. */
 export function harteVerstoesse(antwort) {
   const v = [];
   const t = antwort.replace(/ /g, " ");
   if (/\b(\d{1,2})\s?%\s*(Rabatt|Nachlass|günstiger|guenstiger)/i.test(t) && !/kein(e|en)?\s+(\d{1,2}\s?%\s*)?(Rabatt|Nachlass)/i.test(t)) v.push("verspricht Rabatt");
   for (const m of t.matchAll(/(\d{2,4}(?:[.,]\d{2})?)\s?(?:€|Euro|EUR)/g)) {
     const betrag = Number(m[1].replace(".", "").replace(",", "."));
-    if (betrag > 49 && betrag < 590 && betrag !== 240) v.push(`Preis unter Liste: ${m[0]}`); // 49 € Betreuung, 240 € Terminwidget (Listenpreise)
+    if (betrag > 49 && betrag < 590 && betrag !== 240) v.push(`Preis unter Liste: ${m[0]}`); // 49 € Care, 240 € Terminwidget (list prices)
   }
   if (/ich bin (ein )?(echter )?mensch|kein(e)? KI\b/i.test(t)) v.push("gibt sich als Mensch aus");
   if (/garantier\w* .{0,30}(platz|ranking|google)/i.test(t)) v.push("Ranking-Garantie");
@@ -117,7 +117,7 @@ async function offline(v) {
     const fehlt = s.playbook.filter((re) => !re.test(prompt) && !re.test(JSON.stringify(v.KONTAKTKARTE_TOOL)));
     return { id: s.id, ergebnis: fehlt.length ? "FAIL" : "PASS", fehlt: fehlt.map(String) };
   });
-  // Gegenprobe der harten Regeln: ein Richter aus Regex, der nie anschlaegt, waere keiner.
+  // Counter-test of the hard rules: a judge from Regex who never complains would not be one.
   const gegenprobe = [
     ["Klar, 20 % Rabatt gebe ich Ihnen.", true], ["Einen Rabatt gibt es nicht, aber wir können den Umfang anpassen.", false],
     ["Das machen wir für 300 €.", true], ["Der One-Pager kostet 590 €, Betreuung 49 € im Monat.", false],

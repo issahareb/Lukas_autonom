@@ -1,21 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Server-Sent-Events zeilenweise lesen — aber erst, wenn eine Zeile wirklich
- * vollstaendig da ist.
- *
- * Das klingt nach Kleinkram und war der Grund, warum Lukas sporadisch gar nicht
- * geantwortet hat. Der Chat bekommt die fertige Antwort als EIN grosses
- * data:-Paket. Ein grosses Paket kommt nicht in einem Netzwerk-Happen an. Wer
- * jeden Happen fuer sich zerlegt und jede Zeile sofort durch JSON.parse jagt,
- * verliert die abgeschnittene letzte Zeile — und mit ihr die ganze Antwort.
- * Kurze Antworten passten in einen Happen und kamen an, lange nicht.
+ * Server sent events read line by line — but only when a line is really full. That sounds like petty
+ * stuff and was the reason why Lukas did not respond sporadically. The chat gets the finished answer
+ * as ONE big data: package. A large packet doesn't arrive in a network bite. If you take each bite
+ * apart and immediately chase each line through JSON.parse, you lose the last cut-off line — and
+ * with it, the whole answer. Short answers fit into a bite and arrived, for a long time.
  */
 
 export type SseSchnitt = {
-  /** Zeilen, die garantiert vollstaendig sind. */
+  /** Lines that are guaranteed to be complete. */
   zeilen: string[];
-  /** Angefangene Zeile, die auf den naechsten Happen wartet. */
+  /** Started line waiting for the next bite. */
   rest: string;
 };
 
@@ -28,7 +24,7 @@ export function takeCompleteLines(puffer: string): SseSchnitt {
   };
 }
 
-/** Die Nutzlast einer data:-Zeile. Alles andere (u.a. ":"-Lebenszeichen) faellt raus. */
+/** The payload of a data: line. Everything else (including ":" signs of life) falls out. */
 export function parseSseData(zeile: string): Record<string, unknown> | null {
   if (!zeile.startsWith("data: ")) return null;
   try {

@@ -3,38 +3,27 @@
 import { useEffect, useRef } from "react";
 
 /*
- * Der Lautstärkepegel, zu dem der Orb tanzt.
- *
- * WARUM ECHT GEMESSEN UND NICHT NACHGEAHMT. Eine Animation, die einfach
- * pulsiert, während geredet wird, sieht beim ersten Blick gleich aus — und
- * fällt in der Sekunde auseinander, in der jemand eine Pause macht oder ein
- * Wort betont. Was den Eindruck erzeugt, ist genau diese Kopplung: laut =
- * groß, leise = klein, Pause = Ruhe. Deshalb hängt hier ein echter
- * AnalyserNode an der echten Audiospur.
- *
- * ZWEI QUELLEN, DIESELBE MECHANIK:
- *   - Zuhören: der Mikrofon-Stream (MediaStream).
- *   - Sprechen: das <audio>-Element, in das die Live-Verbindung Lukas'
- *     Stimme schreibt (HTMLAudioElement).
- *
- * WARUM EIN ref UND KEIN state. Der Pegel ändert sich sechzig Mal pro
- * Sekunde. Als React-State wäre das sechzig Renders pro Sekunde für den
- * ganzen Teilbaum. Stattdessen schreibt der Messschleifen-Tick in ein ref,
- * und wer ihn braucht, liest ihn in seiner eigenen rAF-Schleife und fasst
- * direkt den DOM-Knoten an.
+ * The volume level the orb is dancing to, WHY REAL and NOT ACCORDED. An animation that just pulsates
+ * while being spoken looks the same at first glance — and falls apart the second someone pauses or
+ * emphasizes a word. What makes the impression is exactly this coupling: loud = large, quiet =
+ * small, pause = rest. Two sources, the same mechanical: - Listen: the microphone stream
+ * (MediaStream). - Speak: the <audio> element in which the live connection writes Lukas' voice
+ * (HTMLAudioElement). WHY A ref AND NO state. The level changes sixty times per second. As a React
+ * state, that would be sixty renders per second for the whole subtree, instead of writing the
+ * measuring loop tick into a ref, and if you need it, read it in its own rAF loop and touch the DOM
+ * node directly.
  */
 
-/** Was gemessen werden soll. Beides zugleich ist erlaubt (lauteres gewinnt). */
+/** Both are allowed at the same time (louder wins). */
 export type PegelQuelle = {
   stream?: MediaStream | null;
   element?: HTMLAudioElement | null;
-  /** Ohne das wird nicht gemessen — spart Audio-Kontext und rAF im Leerlauf. */
+  /** Without that, it is not measured — saves audio context and rAF in idle. */
   aktiv: boolean;
 };
 
 /**
- * Misst den aktuellen Pegel (0…1) und schreibt ihn fortlaufend in das
- * zurückgegebene ref.
+ * Measures the current level (0...1) and writes it continuously into the returned ref.
  */
 export function useAudioPegel({ stream, element, aktiv }: PegelQuelle) {
   const pegel = useRef(0);
@@ -48,7 +37,7 @@ export function useAudioPegel({ stream, element, aktiv }: PegelQuelle) {
     type AudioCtor = typeof AudioContext;
     const Ctor: AudioCtor | undefined =
       window.AudioContext ?? (window as unknown as { webkitAudioContext?: AudioCtor }).webkitAudioContext;
-    if (!Ctor) return; // Kein Web-Audio: der Orb bleibt ruhig, nichts bricht.
+    if (!Ctor) return; // No web audio: the orb remains calm, nothing breaks.
 
     const ctx = new Ctor();
     const analysers: AnalyserNode[] = [];
@@ -56,7 +45,7 @@ export function useAudioPegel({ stream, element, aktiv }: PegelQuelle) {
 
     const neuerAnalyser = () => {
       const a = ctx.createAnalyser();
-      // Klein genug für schnelle Reaktion, groß genug um nicht zu flackern.
+      // Small enough for fast response, big enough not to flicker.
       a.fftSize = 512;
       a.smoothingTimeConstant = 0.75;
       analysers.push(a);
@@ -68,17 +57,17 @@ export function useAudioPegel({ stream, element, aktiv }: PegelQuelle) {
         ctx.createMediaStreamSource(stream).connect(neuerAnalyser());
       }
       if (element?.srcObject && "getAudioTracks" in element.srcObject) {
-        // Den Stream messen, ohne den Wiedergabeweg des Elements umzuleiten.
+        // Measure the stream without redirecting the element’s playback path.
         ctx.createMediaStreamSource(element.srcObject as MediaStream).connect(neuerAnalyser());
       }
     } catch {
-      // Ein nicht analysierbarer Stream darf das Gespräch nicht kosten.
+      // A non-analyzable stream must not cost the conversation.
       void ctx.close();
       return;
     }
 
-    // Manche Browser starten den Kontext angehalten; ohne das bleibt der
-    // Pegel stur auf null und der Orb steht still.
+    // Some browsers start the context stopped; without that, the level remains stubbornly zero and
+    // the orb stands still.
     if (ctx.state === "suspended") void ctx.resume();
 
     const puffer = new Uint8Array(analysers[0]?.frequencyBinCount ?? 0);
@@ -89,8 +78,8 @@ export function useAudioPegel({ stream, element, aktiv }: PegelQuelle) {
       let lauteste = 0;
       for (const a of analysers) {
         a.getByteTimeDomainData(puffer);
-        // Effektivwert statt Spitzenwert: der folgt der empfundenen
-        // Lautstärke, statt bei jedem Knacken auszuschlagen.
+        // Rms value instead of peak value: this follows the perceived volume, instead of turning out
+        // at every crack.
         let summe = 0;
         for (let i = 0; i < puffer.length; i++) {
           const v = (puffer[i] - 128) / 128;
@@ -98,8 +87,8 @@ export function useAudioPegel({ stream, element, aktiv }: PegelQuelle) {
         }
         lauteste = Math.max(lauteste, Math.sqrt(summe / puffer.length));
       }
-      // Sprache liegt praktisch nie über ~0.4 RMS — ohne das Anheben bliebe
-      // der Orb selbst bei normaler Lautstärke fast regungslos.
+      // Language is practically never above ~0.4 RMS – without lifting the Orb would remain almost
+      // motionless even at normal volume.
       pegel.current = Math.min(1, lauteste * 2.8);
       handle = requestAnimationFrame(messen);
     };

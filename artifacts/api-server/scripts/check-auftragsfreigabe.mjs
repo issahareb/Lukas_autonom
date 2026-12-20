@@ -1,25 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft die Auftragsfreigabe — und vor allem ihre Grenzen.
- *
- * DER ANLASS: Anna beauftragt einen Film aus sechs Clips. Jeder einzelne
- * Werkzeugaufruf legte eine eigene Anfrage im Dashboard an. Sechs Klicks fuer
- * eine Entscheidung, die er einmal getroffen hat — und nach dem dritten klickt
- * niemand mehr sorgfaeltig, sondern nur noch schnell. Eine Freigabe, die man
- * wegdrueckt, ist keine Pruefung mehr.
- *
- * DAS IST EINE AUSWEITUNG, und deshalb sind hier die GRENZEN das Eigentliche.
- * Jede einzelne wuerde, faellt sie weg, aus einer Erleichterung einen
- * Freibrief machen:
- *
- *  1. NIE R3. Geld, Zugangsdaten, Unumkehrbares bleiben einzeln.
- *  2. NUR mit Unterhaltung. Eine Freigabe aus dem Chat darf nicht nachts um
- *     drei einen autonomen Lauf decken — dort gibt es keine conversationId.
- *  3. NUR dasselbe Werkzeug. "Ja, generier die Clips" ist keine Erlaubnis,
- *     Mails zu verschicken.
- *  4. NUR dieselbe Unterhaltung.
- *  5. Gezaehlt und befristet.
+ * Check the order release — and most importantly, its limits. DER ANLASS: Anna commissions a film of
+ * six clips. Each tool call created its own request in the dashboard. Six clicks for a decision he
+ * made once — and then after the third, no one clicks carefully, just quickly. A permit you put away
+ * is no longer an audit. THIS IS AN EXTENSION, and therefore the BORDERS are the real thing here.
+ * Every one, if removed, would make a carte blanche out of a relief: 1 NEVER R3. Money, access data,
+ * irreversible remain individual. 2 ONLY with entertainment. A chat permit may not cover an
+ * autonomous run at three o'clock at night — there is no conversationId. 3. ONLY the same tool.
+ * "Yes, generate the clips" is not permission to send mail. 4. ONLY same conversation. 5. Counted
+ * and limited.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -30,9 +20,9 @@ const out = join(dir, "p.mjs");
 const attrappe = join(dir, "a.mjs");
 
 /*
- * Die Attrappe bildet die Zeilen der Freigabetabelle nach — samt der
- * Bedingungen, auf denen die ganze Sache beruht. Ein `update ... where` ohne
- * echte Filter waere hier wertlos: die Grenzen SIND die Filter.
+ * The dummy is the rows of the approval table — and the conditions on which the whole thing is
+ * based. An update ... where without real filters would be worthless here: the limits ARE the
+ * filters.
  */
 writeFileSync(
   attrappe,
@@ -98,7 +88,7 @@ await build({
   ],
   logLevel: "silent",
 }).catch((e) => {
-  console.error("Bundle fehlgeschlagen:", String(e.message).slice(0, 400));
+  console.error("Bundle failed:", String(e.message).slice(0, 400));
   process.exit(1);
 });
 
@@ -110,7 +100,7 @@ const pruefe = (was, bedingung) => {
   if (!bedingung) { console.error(`FEHLER: ${was}`); fehler++; }
 };
 
-// Higgsfield als MCP-Server, auf R2 — der Normalfall.
+// Higgsfield as MCP server, on R2 — the normal case.
 setMcpRiskTiers([{ slug: "higgsfield", riskTier: "R2" }]);
 const WZ = "mcp__higgsfield__generate_video";
 const spaeter = () => new Date(Date.now() + 30 * 60 * 1000);
@@ -131,45 +121,45 @@ const auftrag = (opts = {}) => ({
   ...opts,
 });
 
-// ── 1. Eine Auftragsfreigabe deckt weitere Aufrufe ────────────────────────
+// 1 A contract release covers further calls • ÷ konzept struktur -
 globalThis.__zeilen = [auftrag()];
 {
   const a = await checkPolicy(WZ, { prompt: "Clip 1" }, 7);
   const b = await checkPolicy(WZ, { prompt: "Clip 2 — ganz andere Argumente" }, 7);
   const c = await checkPolicy(WZ, { prompt: "Clip 3" }, 7);
-  pruefe("der erste Clip läuft", a.allow === true);
-  pruefe("der zweite auch — OHNE neue Frage", b.allow === true);
-  pruefe("und der dritte ebenso", c.allow === true);
-  pruefe("es wurde keine neue Anfrage angelegt", globalThis.__zeilen.length === 1);
-  pruefe("und jeder Aufruf wird gezählt", globalThis.__zeilen[0].verbleibend === 22);
+  pruefe("The first clip is running", a.allow === true);
+  pruefe("The second also — WITHOUT a new question", b.allow === true);
+  pruefe("And the third as well", c.allow === true);
+  pruefe("No new request has been made", globalThis.__zeilen.length === 1);
+  pruefe("And every call is counted.", globalThis.__zeilen[0].verbleibend === 22);
 }
 
-// ── 2. R3 ist ausgeschlossen ──────────────────────────────────────────────
+// 2. R3 is excluded Strategie Edelstein • — – ÷
 /*
- * Die wichtigste Grenze. Geld, Zugangsdaten und Unumkehrbares bleiben
- * Einzelentscheidungen — auch wenn eine Auftragsfreigabe danebenliegt.
+ * Money, access data and the irreversible remain individual decisions – even if an order release is
+ * not complete.
  */
 globalThis.__zeilen = [auftrag({ tool: "execute_on_host", riskTier: "R3" })];
 process.env.LUKAS_HOST_APPROVAL = "true";
 {
   const e = await checkPolicy("execute_on_host", { command: "rm -rf /" }, 7);
-  pruefe("R3 wird NICHT von einer Auftragsfreigabe gedeckt", e.allow === false);
+  pruefe("R3 is NOT covered by an order release", e.allow === false);
 }
 delete process.env.LUKAS_HOST_APPROVAL;
 
-// ── 3. Ohne Unterhaltung greift sie nie ───────────────────────────────────
+// Without entertainment, it never takes hold.
 /*
- * Der autonome Lauf hat keine conversationId. Eine Freigabe, die Anna im Chat
- * erteilt hat, darf dort nichts decken — sonst arbeitet nachts um drei etwas
- * mit einer Erlaubnis, die für ein Gespräch am Nachmittag gedacht war.
+ * The autonomous run has no conversationId. A permit that Anna has given in the chat must not cover
+ * anything there - otherwise works at three o'clock something with a permit that was intended for a
+ * conversation in the afternoon.
  */
 globalThis.__zeilen = [auftrag({ conversationId: null })];
 {
   const e = await checkPolicy(WZ, { prompt: "Clip" }, undefined);
-  pruefe("ohne Unterhaltung greift die Auftragsfreigabe nicht", e.allow === false);
+  pruefe("without maintenance, the order release does not apply", e.allow === false);
 }
 
-// ── 4. Nur dasselbe Werkzeug, nur dieselbe Unterhaltung ──────────────────
+// Just the same tool, just the same entertainment
 globalThis.__zeilen = [auftrag()];
 {
   const anderesWerkzeug = await checkPolicy("email_send", { an: "x@y.de" }, 7);
@@ -187,25 +177,24 @@ globalThis.__zeilen = [auftrag()];
   );
 }
 
-// ── 5. Aufgebraucht ist aufgebraucht ──────────────────────────────────────
+// Depleted is depleted Strategie Strategie • •
 globalThis.__zeilen = [auftrag({ verbleibend: 0 })];
 {
   const e = await checkPolicy(WZ, { prompt: "Clip" }, 7);
-  pruefe("bei 0 verbleibenden Aufrufen wird wieder gefragt", e.allow === false);
+  pruefe("If there are 0 remaining calls, then ask again", e.allow === false);
 }
 
-// ── 6. Abgelaufen ist abgelaufen ──────────────────────────────────────────
+// Strategie Fähigkeiten Edelstein Modell — konzept –
 globalThis.__zeilen = [auftrag({ expiresAt: new Date(Date.now() - 1000) })];
 {
   const e = await checkPolicy(WZ, { prompt: "Clip" }, 7);
-  pruefe("eine abgelaufene Auftragsfreigabe greift nicht mehr", e.allow === false);
+  pruefe("an expired order release no longer applies", e.allow === false);
 }
 
-// ── 7. Eine Einmalfreigabe wird NICHT zur Auftragsfreigabe ───────────────
+// A one-time release will NOT become a release order —
 /*
- * Wer "Erlauben" drückt, hat genau diesen einen Aufruf erlaubt. Würde daraus
- * still eine Auftragsfreigabe, wäre der Unterschied zwischen den beiden
- * Knöpfen bedeutungslos.
+ * If you pressed "Allow," you allowed that one call, and if you quietly released the order, the
+ * difference between the two buttons would be meaningless.
  */
 globalThis.__zeilen = [auftrag({ geltung: "einmal", argumentsHash: "passt-nicht" })];
 {
@@ -216,53 +205,50 @@ globalThis.__zeilen = [auftrag({ geltung: "einmal", argumentsHash: "passt-nicht"
   );
 }
 
-// ── 8. Zustimmung im Chat gilt für MCP — und für den Auftrag ─────────────
+// Consent in chat applies to MCP — and to the order —
 /*
- * Vorher war email_send das einzige Werkzeug, bei dem "ja, mach" im Chat die
- * Dashboard-Freigabe ersetzt. Für einen Auftrag wie "generier sechs Clips"
- * ist genau das die passende Form: Annas eigener, unveränderter Text.
+ * Before, email_send was the only tool where "yes, do" in chat replaces dashboard approval. For a
+ * job like "generier six clips" is exactly the right form: Anna's own unchanged text.
  */
 globalThis.__zeilen = [
   auftrag({ status: "pending", geltung: "einmal", verbleibend: 0, argumentsHash: null }),
 ];
 {
-  // Der Hash muss zu den Argumenten passen — deshalb erst anfragen lassen.
+  // The hash must fit the arguments – therefore, first request.
   globalThis.__zeilen = [];
   const erst = await checkPolicy(WZ, { prompt: "Clip 1" }, 7);
-  pruefe("beim ersten Mal wird gefragt", erst.allow === false && erst.approvalId);
+  pruefe("The first time, they are asked", erst.allow === false && erst.approvalId);
 
   const dann = await checkPolicy(WZ, { prompt: "Clip 1" }, 7, "Ja, mach");
-  pruefe("Annas 'Ja, mach' im Chat gibt frei", dann.allow === true);
+  pruefe("Anna's 'Yes, do' in chat is free", dann.allow === true);
 
   const zeile = globalThis.__zeilen[0];
-  pruefe("und daraus wird eine AUFTRAGSfreigabe", zeile.geltung === "auftrag");
-  pruefe("die sofort einmal verbraucht ist", zeile.verbleibend === 24);
+  pruefe("and from this becomes a CONTRACT release", zeile.geltung === "auftrag");
+  pruefe("which is immediately consumed", zeile.verbleibend === 24);
 
   const weiter = await checkPolicy(WZ, { prompt: "Clip 2 — anderer Text" }, 7);
-  pruefe("der nächste Clip läuft ohne neue Frage", weiter.allow === true);
+  pruefe("Next Clip is Without a New Question", weiter.allow === true);
 }
 
-// ── 9. Ein "nein" im Chat gibt nichts frei ────────────────────────────────
+// A "no" in the chat does not release anything ÷ Strategie Strategie
 globalThis.__zeilen = [];
 {
   await checkPolicy(WZ, { prompt: "Clip X" }, 7);
   const nein = await checkPolicy(WZ, { prompt: "Clip X" }, 7, "Nein, lieber noch nicht");
-  pruefe("ein 'nein' gibt nicht frei", nein.allow === false);
-  pruefe("und macht daraus keine Auftragsfreigabe", globalThis.__zeilen[0].geltung === "einmal");
+  pruefe("A 'no' does not release", nein.allow === false);
+  pruefe("and does not make it a release of orders", globalThis.__zeilen[0].geltung === "einmal");
 }
 
 // ── 10. Bei E-Mail bleibt "ja, schick ab" eine EINZELfreigabe ───────────
 /*
- * Der Unterschied, den check-consent.mjs beim ersten Anlauf gefangen hat:
- * "Ja, schick ab" meint DEN Entwurf, den Anna gerade gelesen hat — nicht jede
- * Mail der nächsten halben Stunde. Eine Mail ist weg, sobald sie weg ist, und
- * sie landet bei einem Dritten; ein Clip kostet Credits und liegt danach in
- * seinem eigenen Konto.
+ * The difference that check-consent.mjs caught on the first attempt: "Yes, send off" means THE draft
+ * that Anna just read - not every mail of the next half hour. A mail is gone once it is gone, and it
+ * ends up with a third party; a clip costs credits and is then in his own account.
  */
 globalThis.__zeilen = [];
 {
   const erst = await checkPolicy("email_send", { an: "kunde@x.de", text: "Angebot" }, 7);
-  pruefe("die Mail wird erst angefragt", erst.allow === false);
+  pruefe("The mail is first requested", erst.allow === false);
 
   const dann = await checkPolicy(
     "email_send",
@@ -270,15 +256,15 @@ globalThis.__zeilen = [];
     7,
     "Ja, schick ab",
   );
-  pruefe("Annas 'Ja, schick ab' gibt sie frei", dann.allow === true);
+  pruefe("Anna's 'Yes, send it off' releases her", dann.allow === true);
   pruefe(
     "aber daraus wird KEINE Auftragsfreigabe",
     globalThis.__zeilen[0].geltung === "einmal",
   );
-  pruefe("sie ist verbraucht", globalThis.__zeilen[0].status === "used");
+  pruefe("it is consumed", globalThis.__zeilen[0].status === "used");
 
   const zweite = await checkPolicy("email_send", { an: "anderer@x.de", text: "Noch was" }, 7);
-  pruefe("die nächste Mail wird wieder angefragt", zweite.allow === false);
+  pruefe("The next mail is requested again", zweite.allow === false);
 }
 
 // A dispatcher is not a named tool. Its next call could involve an entirely
@@ -300,5 +286,5 @@ globalThis.__zeilen = [];
 
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — Auftragsfreigabe: deckt den Auftrag, nie R3, nie ohne Unterhaltung, nie ein anderes Werkzeug, gezählt und befristet.",
+  "OK — Order Release: covers the order, never R3, never without entertainment, never any other tool, counted and limited.",
 );

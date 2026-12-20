@@ -11,8 +11,8 @@ import { navigation, navigationGroups } from "@/lib/navigation";
 import { queueChat } from "@/lib/chat-draft";
 
 /*
- * ⌘K. Springen, suchen, handeln — ohne die Hand von der Tastatur zu nehmen.
- * Was nicht zu einer Seite passt, wird zur Frage an Lukas.
+ * Jump, search, act — without taking your hand off your keyboard. What doesn't fit a page becomes a
+ * question for Lukas.
  */
 export function Befehlspalette({ offen, setOffen, abmelden }: { offen: boolean; setOffen: (v: boolean) => void; abmelden: () => void }) {
   const t = useT();
@@ -45,18 +45,18 @@ export function Befehlspalette({ offen, setOffen, abmelden }: { offen: boolean; 
     <Dialog.Portal>
       <Dialog.Overlay className="palette-schleier" />
       <Dialog.Content className="palette" aria-describedby={undefined}>
-        <Dialog.Title className="sr-only">{t("Befehle und Bereiche")}</Dialog.Title>
-        <Command label={t("Befehle und Bereiche")} loop>
+        <Dialog.Title className="sr-only">{t("Commands and sections")}</Dialog.Title>
+        <Command label={t("Commands and sections")} loop>
           <div className="palette-eingabe">
             <Search size={18} aria-hidden="true" />
-            <Command.Input value={suche} onValueChange={setSuche} placeholder={t("Wohin – oder frag Lukas …")} aria-label={t("Befehle durchsuchen")} />
+            <Command.Input value={suche} onValueChange={setSuche} placeholder={t("Go to a page or ask Lukas …")} aria-label={t("Search commands")} />
             <kbd>esc</kbd>
           </div>
           <Command.List className="palette-liste">
-            <Command.Empty className="palette-leer">{t("Nichts gefunden. Mit ↵ fragst du Lukas.")}</Command.Empty>
+            <Command.Empty className="palette-leer">{t("No results. Press ↵ to ask Lukas.")}</Command.Empty>
             {suche.trim().length > 1 && <Command.Group heading="Lukas">
               <Command.Item value={`frage ${suche}`} onSelect={fragen} forceMount>
-                <Sparkles size={17} aria-hidden="true" /><span>{t("Lukas fragen: „{question}“", { question: suche.trim() })}</span><CornerDownLeft size={14} className="palette-hinweis" aria-hidden="true" />
+                <Sparkles size={17} aria-hidden="true" /><span>{t("Ask Lukas “{question}”", { question: suche.trim() })}</span><CornerDownLeft size={14} className="palette-hinweis" aria-hidden="true" />
               </Command.Item>
             </Command.Group>}
             {navigationGroups.map(gruppe => <Command.Group key={gruppe} heading={t(gruppe)}>
@@ -64,17 +64,17 @@ export function Befehlspalette({ offen, setOffen, abmelden }: { offen: boolean; 
                 <n.icon size={17} aria-hidden="true" /><span>{t(n.label)}</span>
               </Command.Item>)}
             </Command.Group>)}
-            <Command.Group heading={t("Aktionen")}>
+            <Command.Group heading={t("Actions")}>
               <Command.Item value="neues gespräch new conversation chat" onSelect={() => { queueChat("", "draft"); geh("/chat"); }}>
-                <MessageSquarePlus size={17} aria-hidden="true" /><span>{t("Neues Gespräch")}</span>
+                <MessageSquarePlus size={17} aria-hidden="true" /><span>{t("New conversation")}</span>
               </Command.Item>
               <Command.Item value="design hell dunkel system theme light dark" onSelect={() => setTheme(theme === "dark" ? "light" : theme === "light" ? "system" : "dark")}>
                 {theme === "dark" ? <Moon size={17} /> : theme === "light" ? <Sun size={17} /> : <SunMoon size={17} />}
-                <span>{t("Design:")} {theme === "dark" ? t("Dunkel") : theme === "light" ? t("Hell") : t("wie das System")}</span>
-                <span className="palette-hinweis">{t("wechseln")}</span>
+                <span>{t("Theme")} {theme === "dark" ? t("Dark") : theme === "light" ? t("Light") : t("system")}</span>
+                <span className="palette-hinweis">{t("switch")}</span>
               </Command.Item>
               <Command.Item value="abmelden logout sign out" onSelect={abmelden}>
-                <LogOut size={17} aria-hidden="true" /><span>{t("Abmelden")}</span>
+                <LogOut size={17} aria-hidden="true" /><span>{t("Sign out")}</span>
               </Command.Item>
             </Command.Group>
           </Command.List>

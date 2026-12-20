@@ -10,7 +10,7 @@ const Pagination = ({ className, ...props }: React.ComponentProps<"nav">) => {
   return (
     <nav
       role="navigation"
-      aria-label={t("Seitennavigation")}
+      aria-label={t("pagination")}
       className={cn("mx-auto flex w-full justify-center", className)}
       {...props}
     />
@@ -70,13 +70,13 @@ const PaginationPrevious = ({
   const t = useT()
   return (
     <PaginationLink
-      aria-label={t("Zur vorherigen Seite")}
+      aria-label={t("Go to previous page")}
       size="default"
       className={cn("gap-1 pl-2.5", className)}
       {...props}
     >
       <ChevronLeft className="h-4 w-4" />
-      <span>{t("Vorherige")}</span>
+      <span>{t("Previous")}</span>
     </PaginationLink>
   )
 }
@@ -89,12 +89,12 @@ const PaginationNext = ({
   const t = useT()
   return (
     <PaginationLink
-      aria-label={t("Zur nächsten Seite")}
+      aria-label={t("Go to next page")}
       size="default"
       className={cn("gap-1 pr-2.5", className)}
       {...props}
     >
-      <span>{t("Nächste")}</span>
+      <span>{t("Next")}</span>
       <ChevronRight className="h-4 w-4" />
     </PaginationLink>
   )
@@ -113,7 +113,7 @@ const PaginationEllipsis = ({
       {...props}
     >
       <MoreHorizontal className="h-4 w-4" />
-      <span className="sr-only">{t("Weitere Seiten")}</span>
+      <span className="sr-only">{t("More pages")}</span>
     </span>
   )
 }

@@ -1,29 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * KI verbinden — ohne Hoster-Variablen, direkt im Assistenten oder Dashboard.
- *
- * Vorbild ist der Einrichtungsweg von Hermes Agent (NousResearch, MIT): ein
- * einziger Katalog aller Anbieter, getrennt nach WIE man sich verbindet —
- * Anmelden (OAuth), eigener Schluessel, lokal. Was Lukas besser macht:
- *  - Jeder Schluessel wird VOR dem Speichern gegen den Anbieter geprueft
- *    (Modellliste abrufen). Kein "gespeichert", das beim ersten Chat mit 401
- *    scheitert.
- *  - Platzhalter ("sk-xxxx", "your_api_key_here") und vertauschte Schluessel
- *    (Anthropic-Schluessel im OpenAI-Feld) werden sofort erkannt.
- *  - Lokale Server (Ollama, LM Studio, llama.cpp, vLLM, Jan) werden gesucht
- *    statt abgefragt; gefundene Modelle stehen gleich zur Wahl.
- *  - Die Anmeldung laeuft im Browser bzw. Programmfenster selbst (OpenRouter,
- *    PKCE) — kein Terminal, kein Kopieren.
- *
- * Schluessel liegen nur verschluesselt in der Datenbank (tresor.ts) und
- * verlassen den Server nie; das Dashboard sieht die letzten vier Zeichen.
- * Eine beim Hoster gesetzte Variable gewinnt immer.
- *
- * Bewusst NICHT angeboten: "Mit ChatGPT-/Claude-Abo anmelden". Diese
- * Anmeldungen sind fuer die Apps der Anbieter selbst gedacht; sie in einem
- * fremden Programm zu nutzen, verstoesst gegen deren Bedingungen und kann
- * das Konto kosten.
+ * Connect AI — without hoster variables, right in the assistant or dashboard. The model is the setup
+ * path of Hermes Agent (NousResearch, MIT): a single catalog of all providers, separately by HOW you
+ * connect — login (OAuth), your own key, locally. What makes Lukas better: - Each key is checked
+ * against the provider BEFORE saving (retrieve model list). No "stored" that fails in the first chat
+ * with 401. - Placeholders ("sk-xxxx", "your_api_key_here") and exchanged keys (anthropic key in the
+ * OpenAI field) are immediately recognized. - Local servers (Ollama, LM Studio, llama.cpp, vLLM,
+ * Jan) are searched instead of queried; found models are available for selection. - The login runs
+ * in the browser or in the open AI field. The program window itself (OpenRouter, PKCE) — no
+ * terminal, no copying. Keys are just locked up in the database (tresor.ts) and never leave the
+ * server; the dashboard sees the last four characters. Deliberately NOT offered: "Login with
+ * ChatGPT-/Claude-Subscription".These registrations are intended for the apps of the providers
+ * themselves; to use them in a third-party program violates their terms and conditions and may cost
+ * the account.
  */
 import { db, kiZugaengeTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
@@ -36,13 +26,13 @@ export type KiArt = "schluessel" | "anmeldung" | "lokal";
 type Definition = {
   id: KiZugangId;
   name: string;
-  /** Variable, in die der Schluessel gehoert (wie beim Hoster). */
+  /** Variable in which the key belongs (as in the hoster). */
   env: string;
-  /** Weitere Variablen, die beim Hoster als "verbunden" zaehlen. */
+  /** Other variables that count as "connected" on the hoster. */
   envAuch?: string[];
-  /** Woran man einen echten Schluessel erkennt (nur Hinweis bei offensichtlichem Fehler). */
+  /** How to recognize a real key (only indication of obvious error). */
   muster?: RegExp;
-  /** Wo man einen Schluessel bekommt. */
+  /** Where you get a key. */
   schluesselUrl: string;
 };
 
@@ -54,7 +44,7 @@ export const KI_DEFINITIONEN: Definition[] = [
   { id: "endpunkt", name: "Eigener Endpunkt", env: "LUKAS_LOCAL_API_KEY", schluesselUrl: "" },
 ];
 
-/** OpenAI-kompatible Anbieter und lokale Server als Vorlagen fuer "Eigener Endpunkt". */
+/** OpenAI-compatible providers and local servers as templates for "own endpoint". */
 export const ENDPUNKT_VORLAGEN: Array<{ id: string; name: string; basisUrl: string; schluessel: boolean; lokal?: boolean; schluesselUrl?: string }> = [
   { id: "ollama", name: "Ollama", basisUrl: "http://127.0.0.1:11434/v1", schluessel: false, lokal: true },
   { id: "lmstudio", name: "LM Studio", basisUrl: "http://127.0.0.1:1234/v1", schluessel: false, lokal: true },
@@ -73,7 +63,7 @@ export const ENDPUNKT_VORLAGEN: Array<{ id: string; name: string; basisUrl: stri
 
 const PLATZHALTER = new Set(["*", "**", "***", "changeme", "your_api_key", "your_api_key_here", "your-api-key", "placeholder", "example", "dummy", "null", "none", "test"]);
 
-/** Leer, Platzhalter oder offensichtlich abgeschnitten? Dann gar nicht erst pruefen. */
+/** Empty, placeholder or obviously cut off? Not checking at all. */
 export function istPlatzhalter(wert: string): boolean {
   const w = wert.trim().toLowerCase();
   if (w.length < 8 || PLATZHALTER.has(w)) return true;
@@ -84,7 +74,7 @@ export function istPlatzhalter(wert: string): boolean {
   return /^[x*•.\-_ ]+$/.test(w);
 }
 
-/** Erkennt einen Schluessel, der offensichtlich zu einem anderen Anbieter gehoert. */
+/** Recognizes a key that obviously belongs to another provider. */
 export function falscherAnbieter(id: KiZugangId, wert: string): KiZugangId | null {
   const w = wert.trim();
   if (id === "endpunkt") return null;
@@ -95,13 +85,13 @@ export function falscherAnbieter(id: KiZugangId, wert: string): KiZugangId | nul
   return null;
 }
 
-/** Nur die letzten vier Zeichen — genug zum Wiedererkennen, zu wenig zum Missbrauch. */
+/** Only the last four signs — enough to recognize, too little to abuse. */
 export function maskiere(wert: string): string {
   const w = wert.trim();
   return w.length <= 8 ? "••••" : `••••${w.slice(-4)}`;
 }
 
-/* ---------- Pruefen gegen den Anbieter ---------- */
+/* - - -- - Checking against the provider - */
 
 const PRUEF_TIMEOUT = 10_000;
 
@@ -118,7 +108,7 @@ function basis(url: string): string {
   return url.trim().replace(/\/+$/, "");
 }
 
-/** Prueft einen Zugang, ohne ihn zu speichern. Liefert die Zahl der Modelle. */
+/** Check an access without storing it. Provides the number of models. */
 export async function pruefeZugang(id: KiZugangId, schluessel: string | undefined, basisUrl?: string): Promise<number> {
   const key = schluessel?.trim() ?? "";
   try {
@@ -126,7 +116,7 @@ export async function pruefeZugang(id: KiZugangId, schluessel: string | undefine
     if (id === "anthropic") return await modelleAbrufen("https://api.anthropic.com/v1/models?limit=1000", { "x-api-key": key, "anthropic-version": "2023-06-01" });
     if (id === "google") return await modelleAbrufen("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", { "x-goog-api-key": key });
     if (id === "openrouter") {
-      // /models ist bei OpenRouter oeffentlich — der Schluessel wird an /key geprueft.
+      // /models is public on OpenRouter — the key is checked on /key.
       const res = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${key}` }, redirect: "error", signal: AbortSignal.timeout(PRUEF_TIMEOUT) });
       if (res.status === 401 || res.status === 403) throw new Error("OpenRouter lehnt den Schlüssel ab.");
       if (!res.ok) throw new Error(`OpenRouter antwortet mit HTTP ${res.status}.`);
@@ -141,12 +131,12 @@ export async function pruefeZugang(id: KiZugangId, schluessel: string | undefine
   }
 }
 
-/* ---------- Anwenden auf die Laufzeit ---------- */
+/* - - -- - Applying to the term - */
 
 /*
- * Was beim Start schon in der Umgebung stand, hat der Hoster gesetzt — das
- * bleibt unangetastet. Alles, was diese Datei selbst setzt, merkt sie sich,
- * damit "Trennen" genau das wieder entfernt und nichts anderes.
+ * What was already in the environment at launch, the hoster set — that remains untouched. Everything
+ * that this file sets itself, it remembers, so that "Disappear" removes exactly that and nothing
+ * else.
  */
 const VARIABLEN = ["AI_INTEGRATIONS_OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY", "LUKAS_LOCAL_BASE_URL", "LUKAS_LOCAL_API_KEY"];
 const vomHoster = new Set(VARIABLEN.filter((n) => process.env[n]?.trim()));
@@ -166,7 +156,7 @@ function wende(z: Zeile[]): void {
   const klar = (r?: Zeile) => {
     if (!r?.geheim) return null;
     try { return entschluessele(r.geheim); }
-    catch (err) { logger.warn({ anbieter: r.id, err: err instanceof Error ? err.message : "?" }, "KI-Zugang nicht entschlüsselbar"); return null; }
+    catch (err) { logger.warn({ anbieter: r.id, err: err instanceof Error ? err.message : "?" }, "AI access not decryptable"); return null; }
   };
   setze("AI_INTEGRATIONS_OPENAI_API_KEY", klar(nach.get("openai")));
   setze("ANTHROPIC_API_KEY", klar(nach.get("anthropic")));
@@ -182,7 +172,7 @@ export async function ladeKiZugaenge(): Promise<void> {
     zeilen = await db.select().from(kiZugaengeTable);
     wende(zeilen);
   } catch (err) {
-    logger.warn({ err: err instanceof Error ? err.message : "?" }, "KI-Zugänge nicht lesbar");
+    logger.warn({ err: err instanceof Error ? err.message : "?" }, "AI access not readable");
   }
 }
 
@@ -190,7 +180,7 @@ export type ZugangStand = {
   id: KiZugangId;
   name: string;
   verbunden: boolean;
-  /** hoster = Variable beim Hoster, dashboard = hier verbunden */
+  /** hoster = variable at the hoster, dashboard = connected here */
   quelle: "hoster" | "dashboard" | null;
   art?: KiArt;
   hinweis?: string;
@@ -220,8 +210,8 @@ export function kiZugaengeUebersicht(): { zugaenge: ZugangStand[]; vorlagen: typ
 export class ZugangsFehler extends Error {}
 
 /**
- * Pruefen, verschluesseln, speichern, anwenden. Wirft ZugangsFehler mit einer
- * Meldung, die man dem Betreiber zeigen kann (nie mit dem Schluessel darin).
+ * Check, lock, store, apply. throws access errors with a message that you can show to the operator
+ * (never with the key in it).
  */
 export async function verbindeKi(input: { id: string; schluessel?: unknown; basisUrl?: unknown; bezeichnung?: unknown; art?: KiArt }): Promise<{ modelle: number }> {
   const def = KI_DEFINITIONEN.find((d) => d.id === input.id);
@@ -261,7 +251,7 @@ export async function verbindeKi(input: { id: string; schluessel?: unknown; basi
   };
   await db.insert(kiZugaengeTable).values({ id: def.id, ...werte })
     .onConflictDoUpdate({ target: kiZugaengeTable.id, set: werte });
-  logger.info({ anbieter: def.id, art: werte.art, modelle }, "KI-Zugang verbunden");
+  logger.info({ anbieter: def.id, art: werte.art, modelle }, "AI access linked");
   await ladeKiZugaenge();
   return { modelle };
 }
@@ -273,9 +263,9 @@ export async function trenneKi(id: string): Promise<boolean> {
   return geloescht.length > 0;
 }
 
-/* ---------- Lokale Server suchen ---------- */
+/* - - -- - --- Search for local servers - */
 
-/** Fragt die ueblichen lokalen Adressen ab (fest, keine Eingabe von aussen). */
+/** Asks for the usual local addresses (fixed, no external input). */
 export async function sucheLokal(): Promise<Array<{ id: string; name: string; basisUrl: string; modelle: string[] }>> {
   const kandidaten = ENDPUNKT_VORLAGEN.filter((v) => v.lokal);
   const ergebnisse = await Promise.all(kandidaten.map(async (v) => {
@@ -289,13 +279,12 @@ export async function sucheLokal(): Promise<Array<{ id: string; name: string; ba
   return ergebnisse.filter((e): e is NonNullable<typeof e> => !!e);
 }
 
-/* ---------- Anmeldung bei OpenRouter (OAuth PKCE) ---------- */
+/* - - - Sign up with OpenRouter (OAuth PKCE) - -- - */
 
 /*
- * Ablauf (https://openrouter.ai/docs/guides/overview/auth/oauth): Die
- * Oberflaeche erzeugt Verifier und Challenge, oeffnet openrouter.ai/auth und
- * bekommt einen Code zurueck. Hier wird er gegen einen Schluessel getauscht,
- * der dem Betreiber gehoert und in seinem OpenRouter-Konto widerrufbar ist.
+ * Execution (https://openrouter.ai/docs/guides/overview/auth/oauth): The surface creates the
+ * Verifier and Challenge, opens openrouter.ais/auth and gets a code back. Here, it is exchanged for
+ * a key belonging to the operator and revocable in his OpenRouter account.
  */
 export async function openrouterAnmeldung(code: unknown, verifier: unknown): Promise<{ modelle: number }> {
   if (typeof code !== "string" || !/^[\w-]{8,512}$/.test(code)) throw new ZugangsFehler("Ungültiger Anmeldecode.");

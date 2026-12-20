@@ -1,25 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Automatische Modellwahl aus dem Live-Katalog.
- *
- * Fest eingetragene Modellnamen im Code veralten mit jeder neuen
- * Modellgeneration. Stattdessen fragt Lukas den verbundenen Anbieter, welche
- * Modelle es gibt, und waehlt je Aufgabe nach Regeln:
- *
- *   fast                       -> neuestes kleines Modell (mini, nano, haiku, flash, luna …)
- *   general, vision            -> neuestes mittleres Modell (sonnet, terra, Standardmodell …)
- *   reasoning, code, long_ctx  -> neuestes Spitzenmodell (opus, pro, sol …)
- *
- * Premium-Stufen (astra, fable, ultra, deep-think …) waehlt die Automatik nie,
- * weil sie ein Vielfaches kosten; wer sie will, waehlt sie im Dashboard.
- * Vorschau- und Experimentalmodelle kommen nur zum Zug, wenn es in der Stufe
- * nichts Stabiles gibt; datierte Schnappschuesse verlieren gegen gleich neue
- * Aliase.
- *
- * Das Ergebnis liegt im Arbeitsspeicher und gilt nur, wenn weder Variable noch
- * Dashboard etwas festlegen (Vorrang siehe modellwahl.ts). Faellt der Katalog
- * aus, bleibt die letzte Wahl bzw. der Standard im Code.
+ * Automatic model selection from the live catalogue. Fixed model names in the code become obsolete
+ * with each new model generation. Instead, Lukas asks the connected provider which models are
+ * available and decides by task according to rules: almost -> latest small model (mini, nano, haiku,
+ * flash, luna ...) general, vision -> latest medium model (sonnet, terra, standard model ...)
+ * reasoning, code, long_ctx -> latest top model (opus, pro, sol ...) Premium levels (astra, fable,
+ * ultra, deep-think ...) If you want it, you can choose it in the dashboard. Preview and
+ * experimental models only come to the train if there is nothing stable in the stage; dated snap-in
+ * jaws lose to new aliases. The result is in memory and only applies if neither variable nor
+ * dashboard set anything (priority see model choice.ts).If the catalog fails, the last choice or the
+ * default remains in the code.
  */
 import type { ModelProfile } from "./model-router";
 
@@ -29,7 +20,7 @@ export type AutoWahl = Partial<Record<ModelProfile, string>>;
 
 type Stufe = "klein" | "mittel" | "gross" | "premium";
 
-// Reihenfolge, in der ein verbundener Anbieter zum Zug kommt.
+// Order in which a connected provider comes to train.
 const REIHENFOLGE: AutoAnbieter[] = ["openai", "anthropic", "google", "local"];
 
 const NICHT_CHAT =
@@ -53,7 +44,7 @@ export function stufe(id: string): Stufe {
   return "mittel";
 }
 
-/** Versionsnummer aus dem Namen: "gpt-6.3-luna" -> [6,3], "claude-opus-4-6" -> [4,6]. */
+/** Version number from the name: "gpt-6.3-luna" -> [6,3], "claude-opus-4-6" ->[4,6]. */
 export function version(id: string): number[] {
   const ohneDatum = kurzname(id).replace(/\d{4}-?\d{2}-?\d{2}/g, "");
   const m = /\d+(?:[.-]\d{1,2}(?!\d))*/.exec(ohneDatum);
@@ -69,18 +60,18 @@ function vergleicheVersion(a: number[], b: number[]): number {
   return 0;
 }
 
-/** Positiv, wenn a besser (neuer, stabiler) ist als b. */
+/** Positive if a is better (newer, more stable) than b. */
 function besser(a: string, b: string): number {
   const v = vergleicheVersion(version(a), version(b));
   if (v) return v;
   const stabil = (id: string) => (UNSTABIL.test(kurzname(id)) ? 0 : 2) + (DATIERT.test(kurzname(id)) ? 0 : 1);
   const s = stabil(a) - stabil(b);
   if (s) return s;
-  return b.length - a.length; // kuerzerer Alias vor langer Variante
+  return b.length - a.length; // Kuerzer alias before long variant
 }
 
 function neuestes(ids: string[]): string | undefined {
-  // Vorschau-/Experimentalmodelle nur, wenn es in der Stufe nichts Stabiles gibt.
+  // Preview/experimental models only if there is nothing stable in the stage.
   const stabil = ids.filter((id) => !UNSTABIL.test(kurzname(id)));
   return [...(stabil.length ? stabil : ids)].sort((a, b) => besser(b, a))[0];
 }
@@ -94,7 +85,7 @@ const ZIEL: Record<ModelProfile, Stufe[]> = {
   long_context: ["gross", "mittel", "klein"],
 };
 
-/** Waehlt je Aufgabe ein Modell des ersten verbundenen Anbieters mit Modellliste. */
+/** If one model of the first connected provider with model list is selected for each task. */
 export function automatischeWahl(katalog: AutoKatalog, bevorzugt?: AutoAnbieter): AutoWahl {
   const reihenfolge = bevorzugt ? [bevorzugt, ...REIHENFOLGE.filter((a) => a !== bevorzugt)] : REIHENFOLGE;
   for (const id of reihenfolge) {

@@ -1,17 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Schreibaktionen mit Freigabe.
- *
- * Ein Agent führt nie selbst etwas aus. Er legt einen Vorschlag an
- * (status 'vorgeschlagen'). Ausgeführt wird erst, wenn die Person, deren
- * Zugang benutzt wird, ihn freigibt. Die Ausführung läuft über das
- * Aktionsbuch aus dem gemeinsamen Kern: vorher reservieren, nachher
- * abschließen; ein Ausgang ohne Gewissheit ('unklar') sperrt dieselbe
- * Aktion, bis die Geschäftsführung sie als geklärt markiert.
- *
- * Erste Aktion: eine ClickUp-Aufgabe in einer der freigegebenen Listen
- * anlegen. Weitere Aktionen kommen in KINDS dazu.
+ * Write actions with permission. An agent never does anything itself. He makes a suggestion (status
+ * 'proposed') and is executed only when the person whose access is used releases it. The execution
+ * runs through the action book from the common core: reserve before, then complete; an exit without
+ * certainty ('unclear') blocks the same action until the management marks it as clarified. First
+ * action: create a click-up task in one of the shared lists.
  */
 import { randomUUID } from "node:crypto";
 
@@ -40,7 +34,7 @@ CREATE INDEX IF NOT EXISTS enterprise_actions_fp ON enterprise_actions(kind, fin
 
 const text = (v, max) => (typeof v === "string" ? v.trim() : "").slice(0, max);
 
-/** Vorschlagswerkzeuge je Agent. */
+/** Suggestion tools per agent. */
 export const KINDS = {
   clickup_task: {
     agent: "project",
@@ -60,7 +54,7 @@ export const KINDS = {
         additionalProperties: false,
       },
     },
-    /** Prüft und normalisiert; wirft bei allem, was nicht passt. */
+    /** Check and normalize; throw at anything that doesn’t fit. */
     validate(args, config) {
       const lists = String(config.ENTERPRISE_CLICKUP_LIST_IDS || "")
         .split(",").map((x) => x.trim()).filter(Boolean);
@@ -95,7 +89,7 @@ export const KINDS = {
           ...(p.due_date ? { due_date: Date.parse(p.due_date + "T12:00:00Z"), due_date_time: false } : {}),
         }),
       });
-      // Eine 5xx-Antwort kann nach dem Anlegen kommen: dann ist der Ausgang unklar.
+      // A 5xx response can come after creation: then the outcome is unclear.
       if (r.status >= 500) return JSON.stringify({ status: "unklar", detail: "ClickUp antwortete mit " + r.status });
       if (!r.ok) return JSON.stringify({ status: "fehlgeschlagen", detail: "ClickUp lehnte ab (" + r.status + ")" });
       const data = await r.json().catch(() => ({}));
@@ -127,7 +121,7 @@ export function createActions({ q, connect, core, fetcher }) {
     return { id: Number(row.id), summary: k.summary(payload) };
   }
 
-  /** Buch über enterprise_actions: reserviert genau den freigegebenen Vorschlag. */
+  /** Book about enterprise_actions: reserves exactly the released proposal. */
   const buch = (actionId) => ({
     async offeneUnklare(kind, fp) {
       return (await q(
@@ -164,7 +158,7 @@ export function createActions({ q, connect, core, fetcher }) {
     },
   });
 
-  /** Freigeben (approve=true) oder ablehnen. Nur der Vorschlagende gibt frei; ablehnen darf auch die Geschäftsführung. */
+  /** Only the proposer gives release; the management may also refuse. */
   async function decide(user, id, approve, access) {
     const row = (await q("SELECT * FROM enterprise_actions WHERE id=$1", [id])).rows[0];
     if (!row) return { status: 404, error: "Unbekannte Aktion" };
@@ -181,7 +175,7 @@ export function createActions({ q, connect, core, fetcher }) {
     const k = KINDS[row.kind];
     if (!k || !access.allowed(row.agent)) return { status: 403, error: "Kein Zugriff mehr auf diesen Agenten" };
     const config = await access.config(row.agent);
-    // Erneut prüfen: Rechte und Listen können sich seit dem Vorschlag geändert haben.
+    // Re-examine: rights and lists may have changed since the proposal.
     let payload;
     try {
       payload = k.validate(row.payload, config);
@@ -198,7 +192,7 @@ export function createActions({ q, connect, core, fetcher }) {
         { klaerer: "der Geschäftsführung", ort: "unter Freigaben" },
       );
     } catch (e) {
-      // Das Buch hat den Ausgang schon festgehalten (unklar oder fehlgeschlagen).
+      // The book has already recorded the outcome (unclear or failed).
       out = "Fehler bei der Ausführung: " + String(e?.name ?? "Fehler");
     }
     const now = (await q("SELECT status, result FROM enterprise_actions WHERE id=$1", [id])).rows[0];
@@ -221,7 +215,7 @@ export function createActions({ q, connect, core, fetcher }) {
     )).rows.map((r) => ({ ...r, id: Number(r.id), summary: KINDS[r.kind]?.summary(r.payload) ?? r.kind }));
   }
 
-  /** Beim Start: Reservierungen früherer Prozesse sind unklar. */
+  /** At start: Reservations of previous processes are unclear. */
   async function orphaned() {
     return (await q(
       "UPDATE enterprise_actions SET status='unklar', result='Prozess wurde während der Aktion beendet. Stand in ClickUp prüfen.', updated_at=now() WHERE status='reserviert' AND process<>$1",

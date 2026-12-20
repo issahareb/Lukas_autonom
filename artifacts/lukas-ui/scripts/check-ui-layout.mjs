@@ -143,7 +143,7 @@ try {
     const orb = await page.locator(".home-character .lukas-avatar").boundingBox();
     assert.ok(orb.width >= 48, "The robot must remain visible on narrow phones");
     assert.ok(shortcuts.y >= hero.y + hero.height, "Tools belong after the conversation hero");
-    // Die Kacheln stehen direkt unter dem Kopf; kein eigener Sprung zum Arbeitsraum mehr.
+    // The tiles are directly under the head; no more jumping to the workspace.
     if (name === "desktop" || name === "mobil") await screenshot(page, "arbeitsraum-" + name);
     const question = page.getByRole("textbox", { name: "Frage an Lukas" });
     await question.fill("Ein Gedanke vom Dashboard");

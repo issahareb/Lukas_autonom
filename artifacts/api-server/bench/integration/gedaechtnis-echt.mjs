@@ -1,22 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Gedächtnis-Retrieval gegen ein ECHTES Postgres.
- *
- * Der Offline-Lauf misst nur die halbe Wahrheit: die Datenbank ist eine
- * Attrappe, die Arrays zurueckgibt, und der Graph ist stillgelegt, weil er
- * indizierte Abfragen ueber Kanten braucht. Damit fehlt genau der Teil, der
- * laut Quelltext VORRANG hat — Graph-Treffer bekommen score 1 + x, alles
- * andere bleibt darunter.
- *
- * Hier laufen dieselben Fragen gegen echte Tabellen, echtes SQL, echte
- * ORDER BY/LIMIT und echte Graph-Abfragen. Der Unterschied zwischen beiden
- * Zahlen ist die Antwort auf die Frage, wie viel der Graph tatsaechlich
- * beitraegt — bisher war das eine Vermutung.
- *
- * Einbettungen bleiben auch hier aus (kein VOYAGE_API_KEY): sie kosten Geld
- * pro Lauf, und ein Benchmark, der bei jedem Aufruf zahlt, wird nicht
- * ausgefuehrt.
+ * The offline run measures only half the truth: the database is a dummy that returns arrays, and the
+ * graph is shut down because it needs indexed queries across edges. This is exactly the part that,
+ * according to the source code, has VORRANG — graph hits get score 1 + x, everything else stays
+ * underneath it. Here are the same questions against real tables, real SQL, real ORDER BY/LIMIT and
+ * real graph queries. The difference between the two numbers is the answer to the question of how
+ * much the graph actually contributes — so far that was a guess. Embeddings also stay out here (no
+ * VOYAGE_API_KEY): they cost money per run, and a benchmark that pays on each call is not executed.
  */
 import pg from "pg";
 import { readFileSync } from "node:fs";

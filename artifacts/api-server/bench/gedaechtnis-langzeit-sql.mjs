@@ -1,32 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * LANGZEITGEDAECHTNIS, hart gemessen — ein simuliertes Betriebsjahr.
- *
- * Der kleine Gedaechtnis-Eval (gedaechtnis-eval-sql.mjs) prueft 23 frische
- * Erinnerungen. Im Betrieb sieht das anders aus: nach einem Jahr liegen
- * tausende Notizen in der Tabelle, viele mit denselben Woertern ("Kunde",
- * "Euro", "Angebot"), und die gesuchte steht vielleicht seit elf Monaten
- * unberuehrt darin. Genau dort versagen Gedaechtnisse in der Praxis.
- *
- * Aufbau (deterministisch, ohne Modell, ohne Embeddings = Untergrenze):
- *   ~3.000 Erinnerungen ueber 365 Tage verteilt: Kernfakten plus realistisches
- *   Rauschen aus 60 erfundenen Kunden und wiederkehrenden Themen.
- *
- * Gemessen wird, angelehnt an die Kategorien von LongMemEval:
- *   A  Extraktion alt     Fakt vor 10-12 Monaten notiert, Frage anders formuliert
- *   B  Update versioniert drei Versionen, nur die neueste darf auftauchen
- *   C  Update vergessen   Lukas hat "ersetzt" nicht gesetzt; die neuere Version
- *                         muss VOR der aelteren stehen
- *   D  Aggregation        Antwort braucht drei Notizen aus verschiedenen Monaten
- *   E  Zeitbezug          "was war im Maerz", Monat steht im Text bzw. nur im Datum
- *   F  Enthaltung         Fragen nach Dingen, die es nicht gibt, aber aehnlich klingen
- *   G  Latenz             Dauer einer Suche bei voller Tabelle
- *
- * Harte Regel (Lauf wird rot): keine ersetzte Version taucht auf.
- * Alles andere ist Messung mit Untergrenzen auf dem gemessenen Stand, damit
- * Rueckschritte auffallen, ohne Schwaechen zu verstecken. Ergebnis:
- * bench/results/gedaechtnis-langzeit.json. Braucht ADMIN_DATABASE_URL.
+ * Long-term data, hard measured — a simulated year of operation. The small daechtnis-eval
+ * (daechtnis–eval-sql.mjs) checks 23 fresh memories. In the company, it looks different: after a
+ * year, thousands of notes are in the spreadsheet, many with the same words ("customer", "euro",
+ * "offer"), and the one that is searched for has been in it for perhaps eleven months, and that is
+ * where real-life achievements fail. Structure (deterministic, without model, without embeddings =
+ * lower limit): ~3,000 memories spread over 365 days: core facts plus realistic noise from 60
+ * invented customers and recurring themes. It is measured, based on the categories of LongMemEval: A
+ * extraction alt fact noted 10-12 months ago, question in other words B update versions three
+ * versions, only the latest may appear C update forget Lukas has not set "replaced"; the newer
+ * version must stand BEFORE the older D aggregation answer needs three notes from different months E
+ * Time reference "what was in the month", month is in the text or only in the date F abstention
+ * questions about things that do not exist, but sound similar G latency duration of a search at full
+ * table Hard rule (run turns red): no replaced version appears. Everything else is measurement with
+ * lower limits on the measured level, so that back steps stand out without hiding swishes. result:
+ * bench/results/know-long-term.json. Needs ADMIN_DATABASE_URL.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -42,14 +31,14 @@ if (!adminUrl) throw new Error("ADMIN_DATABASE_URL for disposable PostgreSQL req
 const RAUSCHEN = Number(process.env.LANGZEIT_RAUSCHEN ?? 2900);
 assert.ok(Number.isSafeInteger(RAUSCHEN) && RAUSCHEN >= 0, "Invalid noise count");
 
-/* ── Deterministischer Zufall ─────────────────────────────────────────── */
+/* Deterministic randomness ++ Strategie Edelstein Modell Fähigkeiten — */
 let saat = 20261217;
 const zufall = () => { saat = (saat * 1103515245 + 12345) % 2147483648; return saat / 2147483648; };
 const wahl = (a) => a[Math.floor(zufall() * a.length)];
 const zahl = (lo, hi) => lo + Math.floor(zufall() * (hi - lo + 1));
 
 /* ── Kernfakten ───────────────────────────────────────────────────────── */
-// Jeder Fakt: [schluessel, inhalt, kategorie, wichtigkeit, alterTage]
+// Every fact: [lock, content, category, importance, age days]
 const A = [
   ["a-hund", "Der Hund von Frau Okonkwo heißt Bruno und hat Angst vor Gewittern.", "personal", 6, 340],
   ["a-allergie", "Anna verträgt keine Nüsse; bei Kundenessen immer nachfragen.", "personal", 8, 355],
@@ -79,7 +68,7 @@ const A_FRAGEN = [
   ["In welchem Podcast war Anna zu Gast?", "a-podcast"],
 ];
 
-// B: drei Versionen, alt -> neu, ordentlich versioniert.
+// B: three versions, old -> new, neatly versioned.
 const B = [
   ["b-miete", ["Die Büromiete beträgt 1.150 Euro warm.", "Die Büromiete beträgt nach der Erhöhung 1.240 Euro warm.", "Die Büromiete beträgt seit der Indexanpassung 1.310 Euro warm."], "business", "Wie hoch ist die Büromiete?"],
   ["b-steuerberater", ["Unser Steuerberater ist Herr Pfeiffer.", "Unser Steuerberater ist jetzt Frau Grünwald.", "Unser Steuerberater ist seit Oktober die Kanzlei Weidmann & Ost."], "business", "Wer ist unser Steuerberater?"],
@@ -90,7 +79,7 @@ const B = [
 ];
 const B_ALTER = [300, 150, 20];
 
-// C: zwei Versionen, beide gueltig (Lukas hat die alte nicht als ersetzt markiert).
+// C: two versions, both valid (Luke did not mark the old as replaced).
 const C = [
   ["c-ansprechpartner", "Bei der Autowerkstatt Brenner ist Herr Lutz der Ansprechpartner.", "Bei der Autowerkstatt Brenner ist seit Sommer Frau Sommerfeld die Ansprechpartnerin.", "kunden", "Wer ist Ansprechpartner bei der Autowerkstatt Brenner?"],
   ["c-telefon", "Die Hotline der Druckerei Lindenblatt ist vormittags besetzt.", "Die Hotline der Druckerei Lindenblatt ist nur noch nachmittags besetzt.", "kontakte", "Wann ist die Hotline der Druckerei Lindenblatt besetzt?"],
@@ -101,7 +90,7 @@ const C = [
 ];
 const C_ALTER = [200, 30];
 
-// D: Antwort braucht drei Notizen aus verschiedenen Monaten.
+// D: Answer needs three notes from different months.
 const D = [
   ["Welche Kunden wollen einen Onlineshop?", [
     ["d-shop-1", "Die Metzgerei Hofbauer will Grillpakete in einem Onlineshop verkaufen.", "kunden", 6, 250],
@@ -125,7 +114,7 @@ const D = [
   ]],
 ];
 
-// E: Zeitbezug. Bei den ersten beiden steht der Monat im Text, bei den letzten nur im Datum.
+// E: Time reference. The first two are in the text, the last ones are in the date.
 const E = [
   ["e-maerz", "Im März vereinbart: Bäckerei Krause bekommt zwei Monate kostenlose Wartung.", "kunden", 6, 270, "Was haben wir im März mit der Bäckerei Krause vereinbart?"],
   ["e-august", "Im August hat die Agentur Pixelwerk unseren Kunden Optik Rahn abgeworben.", "business", 6, 120, "Was ist im August mit Optik Rahn passiert?"],
@@ -133,7 +122,7 @@ const E = [
   ["e-nur-datum-2", "Anna hat beschlossen, freitags nur noch bis 14 Uhr zu arbeiten.", "personal", 7, 8, "Was hat Anna letzte Woche beschlossen?"],
 ];
 
-// F: klingt nach vorhandenem Wissen, ist aber nicht da.
+// Q: Sounds like existing knowledge, but is not there.
 const F = [
   "Wer ist Ansprechpartner bei der Zahnarztpraxis Morgenstern?",
   "Was kostet bei uns eine App-Entwicklung für iOS?",
@@ -143,7 +132,7 @@ const F = [
   "Was hat die Metzgerei Hofbauer für ihr Logo bezahlt?",
 ];
 
-/* ── Rauschen: ein Jahr Alltag ────────────────────────────────────────── */
+/* Noise: one year of everyday life Edelstein • — */
 const FIRMEN = Array.from({ length: 60 }, (_, i) => wahl(["Malerbetrieb", "Elektro", "Café", "Friseursalon", "Kanzlei", "Physiopraxis", "Tischlerei", "Bioladen", "Fahrschule", "Hofladen", "Sanitär", "Optik", "Tanzschule", "Pension", "Kfz-Service"]) + " " +
   wahl(["Becker", "Wagner", "Schulz", "Hoffmann", "Koch", "Richter", "Klein", "Wolf", "Neumann", "Schwarz", "Zimmermann", "Braun", "Krüger", "Hartmann", "Lange", "Werner", "Krause2", "Meier", "Lehmann", "Schmitt"]) + (i % 3 ? "" : " & Söhne"));
 const VORLAGEN = [
@@ -200,7 +189,7 @@ try {
      VALUES ($1,$2,$3,now() - ($4 || ' days')::interval,$5,$6) RETURNING id`,
     [inhalt, kat, w, String(alter), extra.gueltigBis ?? null, extra.ersetztDurch ?? null])).rows[0].id;
 
-  // Rauschen zuerst, damit die Ids der Kernfakten nicht am Anfang liegen.
+  // Noise first so that the IDs of the core facts are not at the beginning.
   const start = Date.now();
   const werte = [];
   for (let i = 0; i < RAUSCHEN; i++) {
@@ -317,20 +306,19 @@ try {
     nichtGeschafft: fehl,
   };
   if (debug) for (const frage of [...A_FRAGEN.map(([f]) => f).filter((f) => fehl.A?.includes(f)), ...D.map(([f]) => f).filter((f) => fehl.D?.some((x) => x.startsWith(f))), ...(fehl.C ?? [])])
-    console.log("FEHLT:", frage, "→", (await m.searchMemory(frage, 8)).map((h) => `${h.score.toFixed(3)} ${h.text.slice(0, 60)}`));
+    console.log("VALUES:", frage, "→", (await m.searchMemory(frage, 8)).map((h) => `${h.score.toFixed(3)} ${h.text.slice(0, 60)}`));
   const output = process.env.LANGZEIT_OUTPUT_DIR || join(hier, "results");
   await mkdir(output, { recursive: true });
   await writeFile(join(output, RAUSCHEN === 2900 ? "gedaechtnis-langzeit.json" : `gedaechtnis-langzeit-${gesamt}.json`), JSON.stringify(ergebnis, null, 2) + "\n");
   console.log(JSON.stringify(ergebnis, null, 2));
 
-  // Harte Regel.
+  // Hard rule.
   assert.equal(fEmpty + fNoiseFirst + fCoreFirst, F.length);
   assert.equal(fSauber, fEmpty + fNoiseFirst);
   assert.equal(leck, 0, "eine ersetzte Erinnerung ist aufgetaucht");
-  // Untergrenzen = gemessener Stand. Daten und Zufall sind fest, das Ergebnis
-  // ist also reproduzierbar; jede Verschlechterung der Suche faellt hier auf.
-  // F (Enthaltung) ist nur Auskunft: ob Lukas sich enthaelt, entscheidet das
-  // Modell, nicht die Suche. Eine Notiz zum selben Kunden oben ist kein Fehler.
+  // Data and chance are fixed, so the result is reproducible; any deterioration of the search is
+  // here. F (abstention) is only information: whether Luke abstains, decides the model, not the
+  // search. A note on the same customer above is not a mistake.
   const min = (name, ist, soll) => assert.ok(ist >= soll, `${name}: ${ist} unter der Untergrenze ${soll}`);
   min("A Extraktion", aTreffer, Number(process.env.LANGZEIT_MIN_A ?? 11));
   min("B Update", bTreffer, Number(process.env.LANGZEIT_MIN_B ?? 6));

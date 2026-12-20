@@ -1,10 +1,10 @@
-# Lukas — ein Container für API, Dashboard und Widget.
+# Lukas — a container for API, dashboard and widget.
 #
-#   docker compose up -d        (mit Postgres, siehe docker-compose.yml)
+#   docker compose up -d (with Postgres, see docker-compose.yml)
 #   curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh | bash
 #
 # Geheimnisse: Fehlen LUKAS_API_TOKEN / LUKAS_TRESOR_SCHLUESSEL, erzeugt Lukas
-# sie beim ersten Start in /daten/geheimnisse.json (Volume!). Nötig ist nur
+# it on the first start in /data/geheimnisse.json (volume!).
 # DATABASE_URL — KI-Anbieter und Modelle wählt man danach im Dashboard.
 
 FROM node:22-bookworm-slim AS bau

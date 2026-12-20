@@ -1,13 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft die Stelle, an der Lukas' Antworten verschwunden sind, und dass die
- * reine Ausgabeschicht den privaten Vollkontext nicht ein zweites Mal sendet.
- *
- * Zwei Invarianten werden hier festgehalten:
- *  1. In einen werkzeuglosen Aufruf gelangt kein einziges Werkzeug-Element.
- *  2. Soul, Memories, Ziele und Tagebuch werden nicht erneut uebertragen.
- *  3. Scheitert die Politur trotzdem, geht der fertige Entwurf raus.
+ * Check where Lukas' answers have disappeared and that the pure output layer does not send the full
+ * private context a second time. Two invariants are recorded here: 1. Soul, Memories, Goals and
+ * Diary are not retransmitted. 3.If the polish fails anyway, the finished draft goes out.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -89,7 +85,7 @@ const privaterVollkontext = [
 globalThis.__gesendet = [];
 globalThis.__sollScheitern = false;
 
-// Diese Regression prueft den explizit aktivierten Politurpfad.
+// This regression checks the explicitly activated polish path.
 process.env.LUKAS_VOICE_POLISH = "true";
 const antwort = await renderLukasVoice({
   systemPrompt: privaterVollkontext,
@@ -97,28 +93,28 @@ const antwort = await renderLukasVoice({
   draft: "Die Seite zeigt drei Clips. Quelle B ist noch unsicher.",
 });
 
-pruefe("es wurde genau ein Aufruf gemacht", globalThis.__gesendet.length === 1);
+pruefe("Exactly one call was made", globalThis.__gesendet.length === 1);
 
 const req = globalThis.__gesendet[0] ?? {};
 const serialisiert = JSON.stringify(req);
 const eingabe = JSON.stringify(req.input ?? []);
 
-pruefe("der Aufruf hat keine Werkzeuge", !req.tools || req.tools.length === 0);
-pruefe("und deshalb auch KEIN function_call", !eingabe.includes("function_call"));
-pruefe("und kein function_call_output", !eingabe.includes("function_call_output"));
-pruefe("der Entwurf ist trotzdem drin", eingabe.includes("Die Seite zeigt drei Clips"));
-pruefe("die Unsicherheit des Entwurfs ist drin", eingabe.includes("Quelle B ist noch unsicher"));
-pruefe("und der Dialog auch", eingabe.includes("Schau dir die Seite an"));
-pruefe("die sichtbare Identitaet Lukas bleibt fest", eingabe.includes("sichtbare Identitaet ist Lukas"));
-pruefe("die Ausgabeschicht darf nichts erfinden", eingabe.includes("Erfinde nichts"));
-pruefe("der Entwurf wird nur als Inhalt behandelt", eingabe.includes("zu formulierenden Inhalt"));
-pruefe("Soul wird nicht ein zweites Mal gesendet", !serialisiert.includes("SOUL_SECRET_MARKER"));
-pruefe("Memories werden nicht ein zweites Mal gesendet", !serialisiert.includes("MEMORY_MARKER"));
-pruefe("Tagebuch wird nicht ein zweites Mal gesendet", !serialisiert.includes("DIARY_MARKER"));
-pruefe("Ziele werden nicht ein zweites Mal gesendet", !serialisiert.includes("GOAL_MARKER"));
-pruefe("die polierte Antwort kommt zurueck", antwort === "Poliert.");
+pruefe("The call has no tools", !req.tools || req.tools.length === 0);
+pruefe("and therefore also NOT a function_call", !eingabe.includes("function_call"));
+pruefe("and no function_call_output", !eingabe.includes("function_call_output"));
+pruefe("The draft is still in it", eingabe.includes("Die Seite zeigt drei Clips"));
+pruefe("The uncertainty of the draft is in it", eingabe.includes("Quelle B ist noch unsicher"));
+pruefe("and dialogue also", eingabe.includes("Schau dir die Seite an"));
+pruefe("The visible identity of Lukas remains firm", eingabe.includes("sichtbare Identitaet ist Lukas"));
+pruefe("The output layer must not invent", eingabe.includes("Erfinde nichts"));
+pruefe("the draft is treated as content only", eingabe.includes("zu formulierenden Inhalt"));
+pruefe("Soul is not sent a second time", !serialisiert.includes("SOUL_SECRET_MARKER"));
+pruefe("Memories are not sent a second time", !serialisiert.includes("MEMORY_MARKER"));
+pruefe("Diary is not sent a second time", !serialisiert.includes("DIARY_MARKER"));
+pruefe("Targets are not sent a second time", !serialisiert.includes("GOAL_MARKER"));
+pruefe("The polished answer comes back", antwort === "Poliert.");
 
-// Scheitert der Aufruf, darf die Antwort NICHT verloren gehen.
+// If the call fails, the answer must NOT be lost.
 globalThis.__gesendet = [];
 globalThis.__sollScheitern = true;
 
@@ -127,9 +123,9 @@ const trotzdem = await renderLukasVoice({
   conversation: verlaufMitWerkzeug,
   draft: "Die Seite zeigt drei Clips.",
 });
-pruefe("bei einem Fehler geht der Entwurf raus", trotzdem === "Die Seite zeigt drei Clips.");
+pruefe("If there is a mistake, the draft goes out", trotzdem === "Die Seite zeigt drei Clips.");
 
-// Ohne Entwurf gibt es nichts zu formulieren — und keinen Aufruf.
+// Without a draft, there is nothing to formulate — and no appeal.
 globalThis.__gesendet = [];
 globalThis.__sollScheitern = false;
 const leer = await renderLukasVoice({
@@ -137,8 +133,8 @@ const leer = await renderLukasVoice({
   conversation: verlaufMitWerkzeug,
   draft: "   ",
 });
-pruefe("ohne Entwurf keine Antwort", leer === "");
-pruefe("und kein unnoetiger Aufruf", globalThis.__gesendet.length === 0);
+pruefe("without draft no response", leer === "");
+pruefe("And not an unneeded appeal.", globalThis.__gesendet.length === 0);
 
 if (fehler > 0) process.exit(1);
-console.log("OK — Ausgabeschicht: keine Werkzeug-Elemente und kein privater Vollkontext im zweiten Aufruf; Antwort geht nie verloren.");
+console.log("OK — output layer: no tool elements and no private full context in the second call; response is never lost.");

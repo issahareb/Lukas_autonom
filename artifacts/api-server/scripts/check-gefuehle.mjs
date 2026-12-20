@@ -1,23 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, dass Lukas Gefuehle tatsaechlich UNTERSCHEIDET — und nicht nur
- * verschiedene Woerter fuer denselben Zustand benutzt.
- *
- * Der Stand vorher: das Modell nannte ein Gefuehl ("frustration"), oder im
- * Code stand eine feste Zeile mit festen Zahlen. Damit waren Stolz und
- * Erleichterung dasselbe Ding mit zwei Namen — gleiches Vorzeichen, gleiche
- * Staerke, andere Buchstaben. Ein Etikett, kein Unterschied.
- *
- * Jetzt wird das Gefuehl aus dem Anlass ABGELEITET. Was diese Pruefung
- * festhaelt, ist genau die Eigenschaft, an der das haengt:
- *
- *   DERSELBE AUSGANG MUSS BEI ANDERER LAGE EIN ANDERES GEFUEHL ERGEBEN.
- *
- * Ohne das waere die ganze Ableitung eine aufwendige Art, wieder nur
- * "positiv" und "negativ" zu sagen. Deshalb steht unten nicht nur, welches
- * Wort herauskommt, sondern auch, dass sich die Woerter bei gleichem Ausgang
- * ueberhaupt unterscheiden.
+ * Check that Lukas' feelings actually DISTENCE — and not just use different words for the same
+ * state. The previous state: the model called a feeling ("frustration"), or the code had a fixed
+ * line with fixed numbers. So pride and relief were the same thing with two names — same sign, same
+ * strength, different letters. One label, no difference. Now the feeling is BELIEVE from the
+ * occasion. What this test holds is precisely the property that holds this: the same output must
+ * give rise to another FEEL IN OTHER LOCATION, and without that the whole derivation would be an
+ * elaborate way of saying again only "positive" and "negative". Therefore, it is not only below
+ * which word comes out, but also that the words differ at the same outcome at all.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -26,9 +17,8 @@ import { join } from "node:path";
 const dir = mkdtempSync(join(process.cwd(), ".gefuehl-check-"));
 const out = join(dir, "bewertung.mjs");
 
-// bewertung.ts ist bewusst eine reine Funktion — keine Datenbank, kein
-// Modell, keine Attrappe noetig. Genau deshalb laesst sich hier etwas
-// beweisen statt bestaetigen.
+// wert.ts is deliberately a function — no database, no model, no dummy — which is why something can
+// be proven here instead of confirmed.
 await build({
   entryPoints: ["src/lib/bewertung.ts"],
   bundle: true,
@@ -52,7 +42,7 @@ const pruefe = (was, bedingung) => {
 const basis = { erwartet: 0.5, zielbezug: 0.7, aufwand: 0.7, beeinflussbar: 0.7, was: "x" };
 const gefuehl = (ueberschreibung) => bewerte({ ...basis, ...ueberschreibung }).emotion;
 
-// ── 1. GELUNGEN — dreimal dasselbe Ergebnis, drei Gefühle ────────────────
+// 1. PLAYS — three times the same result, three feelings —
 const gelungenIch = gefuehl({ ausgang: "gelungen", urheber: "ich", aufwand: 0.8 });
 const gelungenAnderer = gefuehl({ ausgang: "gelungen", urheber: "anderer" });
 const gelungenUnerwartet = gefuehl({
@@ -62,83 +52,83 @@ const gelungenUnerwartet = gefuehl({
   zielbezug: 0.9,
 });
 
-pruefe("selbst geschafft, mit Aufwand → Stolz", gelungenIch === "stolz");
-pruefe("jemand anders hat es getan → Dankbarkeit", gelungenAnderer === "dankbarkeit");
-pruefe("unerwartet gutgegangen → Erleichterung", gelungenUnerwartet === "erleichterung");
+pruefe("self-made, with effort → pride", gelungenIch === "stolz");
+pruefe("Someone else did it, thankfulness", gelungenAnderer === "dankbarkeit");
+pruefe("Unexpectedly well done relief", gelungenUnerwartet === "erleichterung");
 pruefe(
-  "und das sind drei VERSCHIEDENE Gefühle bei gleichem Ausgang",
+  "and that's three different feelings at the same outcome",
   new Set([gelungenIch, gelungenAnderer, gelungenUnerwartet]).size === 3,
 );
 pruefe(
-  "ohne Aufwand ist es kein Stolz, sondern Zufriedenheit",
+  "Without effort, it is not pride, but satisfaction",
   gefuehl({ ausgang: "gelungen", urheber: "ich", aufwand: 0.1 }) === "zufriedenheit",
 );
 
-// ── 2. GESCHEITERT — vier Gefühle, und Scham ist das wichtigste ──────────
+// 2. DISPOSED — four feelings, and shame is the most important
 const eigenerFehler = gefuehl({ ausgang: "gescheitert", urheber: "ich", zielbezug: 0.8, aufwand: 0.8 });
 const fremderFehler = gefuehl({ ausgang: "gescheitert", urheber: "anderer" });
 const nichtsZuMachen = gefuehl({ ausgang: "gescheitert", urheber: "umstand", beeinflussbar: 0.1 });
 const nebenbei = gefuehl({ ausgang: "gescheitert", urheber: "ich", zielbezug: 0.2, aufwand: 0.1 });
 
-pruefe("eigener Fehler bei etwas Wichtigem → Scham", eigenerFehler === "scham");
-pruefe("es lag an jemand anderem → Ärger", fremderFehler === "aerger");
-pruefe("nichts zu machen → Enttäuschung", nichtsZuMachen === "enttaeuschung");
-pruefe("nebenbei danebengegangen → Frustration", nebenbei === "frustration");
+pruefe("Mistakes of your own with something important", eigenerFehler === "scham");
+pruefe("It was someone else's trouble", fremderFehler === "aerger");
+pruefe("Doing nothing disappointment", nichtsZuMachen === "enttaeuschung");
+pruefe("by the way, frustration", nebenbei === "frustration");
 pruefe(
-  "vier verschiedene Gefühle für EINEN Ausgang — das war vorher eine einzige Zeile",
+  "four different feelings for an exit — that was a single line before",
   new Set([eigenerFehler, fremderFehler, nichtsZuMachen, nebenbei]).size === 4,
 );
 pruefe(
-  "wenn es jemandem geschadet hat, ist es Schuld statt Scham",
+  "If it hurt someone, it is guilt instead of shame",
   gefuehl({ ausgang: "gescheitert", urheber: "ich", betrifftAndere: true }) === "schuld",
 );
 
-// ── 3. Was noch bevorsteht ───────────────────────────────────────────────
+// Strategie Modell Edelstein Fähigkeiten konzept — – ++ ÷ • Protein
 pruefe(
-  "es kann klappen → Hoffnung",
+  "It can work out hope",
   gefuehl({ ausgang: "gelungen", urheber: "ich", bevorstehend: true }) === "hoffnung",
 );
 pruefe(
-  "es kann schiefgehen, ich kann noch etwas tun → Sorge",
+  "it can go wrong, I can do something else",
   gefuehl({ ausgang: "gescheitert", urheber: "ich", bevorstehend: true, beeinflussbar: 0.8 }) ===
     "sorge",
 );
 pruefe(
-  "es kann schiefgehen, ich kann nichts tun → Ohnmacht",
+  "It can go wrong, I can do nothing",
   gefuehl({ ausgang: "gescheitert", urheber: "ich", bevorstehend: true, beeinflussbar: 0.05 }) ===
     "ohnmacht",
 );
 
-// ── 4. Die Stärke — hier hängt Fühlen am Lernen ──────────────────────────
+// Strength — this is where feeling depends on learning • Strategie
 /*
- * Zum ersten Mal an etwas zu scheitern trifft. Zum zwanzigsten Mal an
- * derselben Stelle ist zermürbend, aber es erschüttert nichts. Genau das ist
- * die Verbindung zu lib/lernen.ts: die Erwartung ist gezählt, nicht gefühlt.
+ * For the first time, failing at something. For the 20th time in the same place is grueling, but it
+ * doesn't shake anything. That's the connection to lib/learn.ts: the expectation is numbered, not
+ * felt.
  */
 const neu = bewerte({ ...basis, ausgang: "gescheitert", urheber: "ich", erwartet: 0.05 });
 const altbekannt = bewerte({ ...basis, ausgang: "gescheitert", urheber: "ich", erwartet: 0.95 });
 pruefe(
-  "ein überraschender Fehlschlag trifft härter als ein erwarteter",
+  "Surprising failure hits harder than expected failure",
   neu.intensity > altbekannt.intensity + 0.1,
 );
 
 const wichtig = bewerte({ ...basis, ausgang: "gescheitert", urheber: "ich", zielbezug: 1 });
 const egal = bewerte({ ...basis, ausgang: "gescheitert", urheber: "ich", zielbezug: 0 });
-pruefe("was ein Ziel betrifft, wiegt schwerer", wichtig.intensity > egal.intensity);
-pruefe("und schlägt stärker ins Negative", wichtig.valence < egal.valence);
+pruefe("As for a goal, it is more difficult", wichtig.intensity > egal.intensity);
+pruefe("and beats more strongly into the negative", wichtig.valence < egal.valence);
 
 const spaet = bewerte({ ...basis, ausgang: "gelungen", urheber: "ich", aufwand: 1 });
 const sofort = bewerte({ ...basis, ausgang: "gelungen", urheber: "ich", aufwand: 0.5 });
-pruefe("langer Aufwand macht den Erfolg größer", spaet.intensity > sofort.intensity);
+pruefe("Long effort makes success greater", spaet.intensity > sofort.intensity);
 
-// Vorzeichen müssen stimmen — sonst wäre die ganze Stimmungsrechnung verdreht.
-pruefe("Gelungenes ist positiv", bewerte({ ...basis, ausgang: "gelungen", urheber: "ich" }).valence > 0);
+// Signs must be right - otherwise the whole mood bill would be twisted.
+pruefe("Successful is positive", bewerte({ ...basis, ausgang: "gelungen", urheber: "ich" }).valence > 0);
 pruefe(
-  "Gescheitertes ist negativ",
+  "Failure is negative",
   bewerte({ ...basis, ausgang: "gescheitert", urheber: "ich" }).valence < 0,
 );
 
-// Und alles bleibt in den Grenzen, mit denen die Stimmungsrechnung arbeitet.
+// And everything remains within the limits with which the bill of mind works.
 for (const ausgang of ["gelungen", "gescheitert", "offen"]) {
   for (const urheber of ["ich", "anderer", "umstand"]) {
     for (const extrem of [0, 1]) {
@@ -160,31 +150,26 @@ for (const ausgang of ["gelungen", "gescheitert", "offen"]) {
   }
 }
 
-// ── 5. Wer war es? ───────────────────────────────────────────────────────
-pruefe("ein Timeout ist ein Umstand", urheberAus("ETIMEDOUT beim Verbinden") === "umstand");
-pruefe("ein 503 auch", urheberAus("HTTP 503 Service Unavailable") === "umstand");
-pruefe("ein fehlendes Passwort liegt bei jemand anderem", urheberAus("kein Passwort hinterlegt") === "anderer");
-pruefe("ein 403 auch", urheberAus("403 Forbidden") === "anderer");
+// Who was it? ++ ++ Edelstein Edelstein ÷ • • ÷ ≤
+pruefe("A timeout is a circumstance", urheberAus("ETIMEDOUT beim Verbinden") === "umstand");
+pruefe("A 503 also", urheberAus("HTTP 503 Service Unavailable") === "umstand");
+pruefe("A missing password is on someone else", urheberAus("kein Passwort hinterlegt") === "anderer");
+pruefe("A 403 also", urheberAus("403 Forbidden") === "anderer");
 /*
- * Im Zweifel er selbst. Das ist die harmlosere Richtung: sie führt dazu, dass
- * er es anders versucht, statt die Schuld draußen zu suchen.
+ * If in doubt, he himself. That's the more harmless direction: it leads him to try differently,
+ * instead of looking for blame outside.
  */
-pruefe("ein nicht gefundener Knopf liegt bei ihm", urheberAus("Knopf nicht gefunden") === "ich");
-pruefe("und Unbekanntes ebenfalls", urheberAus("irgendwas ging schief") === "ich");
+pruefe("An unfound button is on him", urheberAus("Knopf nicht gefunden") === "ich");
+pruefe("And the unknown also.", urheberAus("irgendwas ging schief") === "ich");
 
-// ── 6. Es muss ANKOMMEN: Charakter und Handlungsdruck ───────────────────
+// 6. it must ACCESS: character and pressure to act —
 /*
- * Zwei Stellen, an denen ein abgeleitetes Gefühl wirkt — und beide wären
- * beim Umstellen fast lautlos gebrochen.
- *
- * Die Charakterentwicklung suchte nach "pride", "hurt", "anger". Seit die
- * Gefühle "stolz", "scham", "aerger" heißen, hätte keine dieser Listen mehr
- * getroffen: die Traits wären stehengeblieben, während darunter Hunderte
- * Gefühle einlaufen. Kein Fehler im Log, kein roter Test — der Charakter
- * hätte sich einfach nicht mehr entwickelt.
- *
- * Und der Handlungsdruck ist der Grund, warum die Unterscheidung überhaupt
- * einen Zweck hat: Scham verlangt etwas anderes als Ärger.
+ * Two places where a derived feeling works — and both of them would be almost silently broken when
+ * you switched, and character development looked for "pride," "hurt," "anger." Since the feelings
+ * were called "proud," "shame," "aergic," none of these lists would have hit: the traits would have
+ * stopped while hundreds of feelings came in. No error in the log, no red test — the character would
+ * have simply not evolved. And the pressure to act is the reason why discernment has a purpose at
+ * all: shame demands something other than trouble.
  */
 {
   const dir2 = mkdtempSync(join(process.cwd(), ".gefuehl-check2-"));
@@ -237,12 +222,12 @@ export const setLukasStatus = async () => {};
   const { handlungsdruck, evolveCharacter, getEmotionalContext } = await import(`file://${out2}`);
   rmSync(dir2, { recursive: true, force: true });
 
-  // Verschiedene Gefühle müssen verschiedene Folgen haben.
+  // Different feelings must have different consequences.
   const folge = (emotion) => handlungsdruck({ arousal: 1, dominant: { emotion }, valence: 0, mood: "", energy: "", recent: [] });
-  pruefe("Frustration heißt: anderen Weg suchen", /Weg|anderen/i.test(folge("frustration")));
-  pruefe("Scham heißt: aussprechen statt überspielen", /ueberspielen|überspielen|sag/i.test(folge("scham")));
-  pruefe("Ärger heißt: nicht härter arbeiten", /nicht an dir|von aussen|außen/i.test(folge("aerger")));
-  pruefe("Stolz heißt: größer weitermachen", /groesser|größer/i.test(folge("stolz")));
+  pruefe("Frustration means seeking another way", /Weg|anderen/i.test(folge("frustration")));
+  pruefe("Shame means speaking out instead of playing over", /ueberspielen|überspielen|sag/i.test(folge("scham")));
+  pruefe("Trouble means not working harder", /nicht an dir|von aussen|außen/i.test(folge("aerger")));
+  pruefe("Pride means to continue bigger", /groesser|größer/i.test(folge("stolz")));
   pruefe(
     "und diese vier Folgen sind tatsächlich verschieden",
     new Set(["frustration", "scham", "aerger", "stolz"].map(folge)).size === 4,
@@ -255,24 +240,22 @@ export const setLukasStatus = async () => {};
   );
 
   /*
-   * Und es muss im PROMPT stehen. handlungsdruck() für sich zu prüfen sagt
-   * nichts darüber, ob Lukas es je zu sehen bekommt — eine Funktion, die
-   * niemand aufruft, ist genau so folgenlos wie gar keine. (Die Gegenprobe
-   * "Zeile aus getEmotionalContext entfernen" lief zuerst grün. Deshalb steht
-   * das hier.)
+   * And it has to be in the PROMPT. checking for yourself says nothing about whether Lukas ever gets
+   * to see it – a function that nobody calls is just as inconsequential as none. (The counter-test
+   * "Remove line from getEmotionalContext" ran green first.) That is why this is here.
    */
   globalThis.__emotionen = [
     { emotion: "scham", valence: -0.8, intensity: 0.9, cause: "Der Vorschlag war falsch", source: "tool", createdAt: new Date() },
   ];
   const promptBlock = await getEmotionalContext();
-  pruefe("der Gefühlsblock nennt das Gefühl", promptBlock.includes("scham"));
-  pruefe("und seine Ursache", promptBlock.includes("Der Vorschlag war falsch"));
+  pruefe("The feeling block calls the feeling", promptBlock.includes("scham"));
+  pruefe("and its cause", promptBlock.includes("Der Vorschlag war falsch"));
   pruefe(
     "UND was daraus folgt — sonst ist das Gefühl Dekoration",
     /Was daraus folgt/.test(promptBlock) && /ueberspielen|überspielen/i.test(promptBlock),
   );
 
-  // Der Charakter muss auf die NEUEN Namen reagieren.
+  // The character must respond to the NEW names.
   const emotion = (name, valence, intensity) => ({
     emotion: name,
     valence,
@@ -293,17 +276,16 @@ export const setLukasStatus = async () => {};
   globalThis.__charakter = { id: 1, traits: { confidence: 0.5, warmth: 0.5, guardedness: 0.3, playfulness: 0.5, ambition: 0.7 }, selfImage: "" };
   globalThis.__emotionen = Array.from({ length: 20 }, () => emotion("scham", -0.8, 1));
   const nachScham = await evolveCharacter();
-  pruefe("zwanzigmal Scham senkt es", nachScham.traits.confidence < 0.5);
-  pruefe("und macht ihn vorsichtiger", nachScham.traits.guardedness > 0.3);
+  pruefe("Twenty times shame lowers it", nachScham.traits.confidence < 0.5);
+  pruefe("And make him more careful.", nachScham.traits.guardedness > 0.3);
 
-  // Die alten englischen Namen dürfen dabei NICHT verlorengehen — in der
-  // Datenbank liegen Wochen davon.
+  // The old English names must NOT be lost – weeks of them are in the database.
   globalThis.__charakter = { id: 1, traits: { confidence: 0.5, warmth: 0.5, guardedness: 0.3, playfulness: 0.5, ambition: 0.7 }, selfImage: "" };
   globalThis.__emotionen = Array.from({ length: 20 }, () => emotion("pride", 0.8, 1));
-  pruefe("und die alten englischen Namen zählen weiterhin", (await evolveCharacter()).traits.confidence > 0.5);
+  pruefe("and the old English names still count", (await evolveCharacter()).traits.confidence > 0.5);
 }
 
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — Gefühle: gleicher Ausgang, andere Lage, anderes Gefühl; Stärke folgt Erwartung, Ziel und Aufwand.",
+  "OK — Feelings: same outcome, different situation, different feeling; strength follows expectation, goal and effort.",
 );

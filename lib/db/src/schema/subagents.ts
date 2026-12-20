@@ -5,28 +5,23 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
 /*
- * Lukas' eigene Mitarbeiter.
- *
- * Die sechs Rollen im Code sind die Grundausstattung. Was hier steht, hat Lukas
- * selbst angelegt — und das ist der Punkt: ein Team, das er sich nur fuer einen
- * Zug ausdenkt und danach vergisst, ist kein Team. Merkt er, dass er staendig
- * dieselbe Art Auftrag hat, soll er dafuer einen Mitarbeiter einstellen und ihn
- * beim naechsten Mal wieder rufen koennen.
- *
- * `tools` sind die Namen der Werkzeuge, die dieser Mitarbeiter benutzen darf.
- * Was nicht drinsteht, hat er nicht — das ist der ganze Unterschied zwischen
- * einer Rolle und einem zweiten Lukas.
+ * Lukas' own staff. The six roles in the code are the basic equipment. What's in here is Lukas
+ * himself — and that's the point: a team he thinks up for just one move and forgets afterwards is
+ * not a team. If he notices that he has the same kind of assignment constantly, he should hire an
+ * employee and be able to call him again next time. `tools` are the names of the tools that this
+ * employee is allowed to use. What is not in it, he does not have — that is the whole difference
+ * between a role and a second Luke.
  */
 export const subagentsTable = pgTable("lukas_subagents", {
   id: serial("id").primaryKey(),
-  /** Kurzname zum Rufen, klein und ohne Leerzeichen. */
+  /** Short name for calling, small and without spaces. */
   slug: text("slug").notNull().unique(),
-  /** Wie er im Gutachten genannt wird. */
+  /** As mentioned in the report. */
   name: text("name").notNull(),
-  /** Sein Auftrag — was er tut und wie er antwortet. */
+  /** His mission—what he does and how he responds. */
   prompt: text("prompt").notNull(),
   tools: jsonb("tools").$type<string[]>().notNull().default([]),
-  /** Wozu Lukas ihn eingestellt hat. Fuer die Liste, die er sich ansieht. */
+  /** What Lukas hired him for. For the list he's looking at. */
   zweck: text("zweck"),
   einsaetze: integer("einsaetze").notNull().default(0),
   zuletztGenutzt: timestamp("zuletzt_genutzt", { withTimezone: true }),

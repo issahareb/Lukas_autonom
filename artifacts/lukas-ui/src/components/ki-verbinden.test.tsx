@@ -20,8 +20,8 @@ const vorlagen = [
   { id: "deepseek", name: "DeepSeek", basisUrl: "https://api.deepseek.com/v1", schluessel: true, schluesselUrl: "https://platform.deepseek.com" },
 ];
 
-describe("KI verbinden", () => {
-  it("zeigt verbundene Zugänge, prüft einen Schlüssel und meldet die Modellzahl", async () => {
+describe("Connecting AI", () => {
+  it("Shows connected accesses, checks a key and reports the model number", async () => {
     let zugaenge = leer();
     const rufe = serverAttrappe((r) => {
       if (r.pfad === "/lukas/ki/zugaenge" ) return { body: { zugaenge, vorlagen, tresor: true } };
@@ -50,7 +50,7 @@ describe("KI verbinden", () => {
     await waitFor(() => expect(verbunden).toHaveBeenLastCalledWith(2));
   });
 
-  it("findet lokale Modelle und verbindet sie ohne Schlüssel", async () => {
+  it("finds local models and connects them without a key", async () => {
     let zugaenge = leer();
     const rufe = serverAttrappe((r) => {
       if (r.pfad === "/lukas/ki/zugaenge") return { body: { zugaenge, vorlagen, tresor: false } };
@@ -64,7 +64,7 @@ describe("KI verbinden", () => {
     render(<KiVerbinden />);
     await userEvent.click(await screen.findByRole("tab", { name: /Lokal/ }));
     expect(await screen.findByText("qwen3:14b · llama4:8b")).toBeInTheDocument();
-    // Der erste "Verbinden" gehoert zum Fund; der zweite (Formular, noch leer) ist gesperrt.
+    // The first "connect" belongs to the find; the second (form, still empty) is blocked.
     const [fund, formular] = screen.getAllByRole("button", { name: /^Verbinden$/ });
     expect(formular).toBeDisabled();
     await userEvent.click(fund);
@@ -72,7 +72,7 @@ describe("KI verbinden", () => {
     expect(rufe.find((r) => r.pfad === "/lukas/ki/zugaenge/endpunkt")?.body).toEqual({ basisUrl: "http://127.0.0.1:11434/v1", bezeichnung: "Ollama" });
   });
 
-  it("öffnet die OpenRouter-Anmeldung mit PKCE und löst den Code beim Server ein", async () => {
+  it("opens the OpenRouter login with PKCE and redeems the code at the server", async () => {
     const rufe = serverAttrappe((r) => {
       if (r.pfad === "/lukas/ki/zugaenge") return { body: { zugaenge: leer(), vorlagen, tresor: true } };
       if (r.pfad === "/lukas/ki/openrouter/code") return { body: { zugaenge: leer(), vorlagen, tresor: true, modelle: 300 } };
@@ -94,7 +94,7 @@ describe("KI verbinden", () => {
     expect(einloesen.verifier).toMatch(/^[\w.~-]{64}$/);
   });
 
-  it("ignoriert Nachrichten fremder Herkunft", async () => {
+  it("ignores messages of foreign origin", async () => {
     const rufe = serverAttrappe((r) => (r.pfad === "/lukas/ki/zugaenge" ? { body: { zugaenge: leer(), vorlagen, tresor: true } } : undefined));
     vi.spyOn(window, "open").mockReturnValue({ closed: false } as Window);
     render(<KiVerbinden />);
@@ -106,20 +106,20 @@ describe("KI verbinden", () => {
   });
 });
 
-describe("Übergabe nach der Einrichtung", () => {
-  it("spricht den Satz mit Namen und gibt danach den Blick frei", async () => {
+describe("Transfer after establishment", () => {
+  it("speaks the sentence by name and then gives the view", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const ende = vi.fn();
     render(<Uebergabe vorname="Anna" onEnde={ende} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
     expect(screen.getByRole("dialog").textContent).toMatch(/produktive Zeit miteinander haben, Anna\./);
-    // in Schritten, damit React zwischen den Phasen rendert und neue Uhren stellt
+    // in steps so that React renders between the phases and introduces new clocks
     for (let i = 0; i < 9; i++) await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(ende).toHaveBeenCalled();
     vi.useRealTimers();
   });
 
-  it("lässt sich mit Esc überspringen und spricht Englisch, wenn die Sprache Englisch ist", async () => {
+  it("skips with Esc and speaks English if the language is English", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const ende = vi.fn();
     render(<SprachProvider start="en"><Uebergabe vorname="Ben" onEnde={ende} /></SprachProvider>);

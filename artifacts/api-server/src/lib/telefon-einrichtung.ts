@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Telefonie-Einrichtung fuer neue Betreiber.
- *
- * Jede Installation bringt ihren eigenen Anbieter, ihre eigene Nummer und
- * ihre eigenen Schluessel mit — alles als Servervariablen, nichts im Code.
- * Dieses Werkzeug sagt Lukas, was schon gesetzt ist und was fehlt (nur
- * Namen, nie Werte), und liefert die Schritte, damit er den Betreiber sauber
- * durch die Einrichtung fuehren kann.
+ * Each installation brings its own provider, its own number, and its own keys — all as server
+ * variables, nothing in the code. This tool tells Lukas what is already set and what is missing
+ * (names only, never values), and provides the steps so that he can cleanly guide the operator
+ * through the setup.
  */
 type Stand = { name: string; gesetzt: boolean; wozu: string };
 

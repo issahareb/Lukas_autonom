@@ -1,14 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Huelle um esbuild, eingesetzt von abdeckung-preload.mjs. Die Pruefungen
- * buendeln den Servercode mit esbuild in Wegwerfdateien und loeschen sie am
- * Ende. Fuer die Abdeckung braucht es beides: eine Sourcemap, die auf
- * src/... zeigt, und die Datei selbst, wenn c8 spaeter auswertet.
- *
- * Deshalb wird esbuild.build umwickelt: Sourcemap inline erzwingen, das
- * Ergebnis sofort kopieren und die Quellpfade darin absolut machen (relativ
- * zum Wegwerfordner waeren sie nach dem Kopieren falsch).
+ * Hulls around esbuild, used by Cover-preload.mjs. The checks bubble the server code into disposable
+ * files with esbuild and delete them at the end. Coverage requires both: a sourcemap pointing to
+ * src/... and the file itself when c8 evaluates later. This is why esbuild.build is wrapped: force
+ * sourcemap inline, copy the result immediately and make the source paths absolutely in it (relative
+ * to the disposabler they would be wrong after copying).
  */
 import * as echt from "esbuild";
 import { appendFileSync, copyFileSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
@@ -23,7 +20,7 @@ if (ablage) mkdirSync(ablage, { recursive: true });
 export async function build(opts) {
   if (!ablage) return echt.build(opts);
   const ergebnis = await echt.build({ ...opts, sourcemap: "inline", sourcesContent: false, metafile: true });
-  // outfile und outdir gleichermassen: das Metafile nennt jede geschriebene Datei.
+  // outfile and outdir alike: the metafile names every written file.
   const basis = opts.absWorkingDir ?? process.cwd();
   for (const ausgabe of Object.keys(ergebnis.metafile?.outputs ?? {})) {
     const datei = resolve(basis, ausgabe);

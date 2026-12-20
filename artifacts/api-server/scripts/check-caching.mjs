@@ -1,31 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, dass der wiederholte Teil des Prompts gecacht wird.
- *
- * Anlass: knapp 20 Euro in kurzer Zeit. Der Grund war nicht ein teurer Aufruf,
- * sondern derselbe Aufruf sehr oft: Seele und Werkzeugliste sind rund 11.600
- * Token, die bei JEDER Runde eines Zuges byte-gleich wieder rausgehen. Ein Zug
- * mit zehn Werkzeugrunden hat sie zehnmal voll bezahlt.
- *
- * Drei Dinge muessen dafuer stimmen, und alle fallen sonst still aus — man
- * merkt nichts ausser einer hoeheren Rechnung:
- *
- *   1. Anthropic braucht cache_control AUSDRUECKLICH.
- *
- *   2. Die Marke darf NICHT nur am Ende des ganzen System-Prompts stehen.
- *      Genau das war der Fehler: der Prompt endet auf Gefuehlszustand,
- *      Erinnerungen und Budget — auf alles, was sich zwischen zwei
- *      Nachrichten aendert. Anthropic vergleicht Praefixe nur an gesetzten
- *      Marken, also traf der Cache innerhalb EINES Zuges (der Prompt wird
- *      einmal gebaut) und zwischen zwei Nachrichten NIE. Bezahlt wurden
- *      dabei jedes Mal auch die stabilen 11.600 Token.
- *      Die Eigenschaft, die das prueft: zwei Prompts, die sich NUR hinter der
- *      Marke unterscheiden, muessen einen byte-gleichen ersten Block ergeben.
- *
- *   3. Die Cache-Treffer muessen gezaehlt werden. Beide Anbieter melden sie
- *      unter verschiedenen Namen; wer keinen davon liest, kann nicht sagen,
- *      ob ueberhaupt etwas greift.
+ * Check that the repeated part of the prompt is cached. occasion: almost 20 euros in a short time.
+ * The reason was not an expensive call, but the same call very often: Soul and Toollist are around
+ * 11,600 tokens that go out byte-equal on EVERY round of a turn. Three things must vote for it, and
+ * all of them fall silently — you don’t notice anything except a higher bill: 1. Anthropic needs
+ * cache_control EXCLUSIVEly. 2. That’s exactly what the mistake was: the prompt ends on feeling,
+ * memories, and budget — on anything that changes between two messages. Anthropic compares prefixes
+ * only on set brands, so the cache hit within ONE turn (the prompt is built once) and between two
+ * messages NEVER. The property that checks this: two prompts that differ ONLY behind the mark must
+ * result in a byte-equal first block. Both providers report them under different names; who reads
+ * none of them, can not say whether something is at all.
  */
 import { build } from "esbuild";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -41,11 +26,10 @@ const pruefe = (bedingung, text) => {
   }
 };
 
-// ── 1. Anthropic: die Bloecke werden WIRKLICH so gebaut ───────────────────
+// 1.Anthropic: the Bloecke are REALLY built like this — —
 /*
- * Ausgefuehrt statt im Quelltext gesucht. Ein Muster im Text sagt nur, dass
- * irgendwo "cache_control" steht — nicht, dass der stabile Teil auch wirklich
- * stabil bleibt. Genau daran ist es vorher vorbeigelaufen.
+ * And then you'll find a pattern in the text just says that it says "cache_control" somewhere, not
+ * that the stable part really stays stable, which is exactly what it was before.
  */
 {
   const dir2 = mkdtempSync(join(process.cwd(), ".cache-marke-"));
@@ -75,9 +59,8 @@ const pruefe = (bedingung, text) => {
   );
 
   /*
-   * DAS ist die eigentliche Zusage: der stabile Teil bleibt gleich, auch wenn
-   * sich Gefühle und Erinnerungen ändern. Ohne diese Eigenschaft ist der
-   * Cache eine Behauptung.
+   * THAT's the real promise: the stable part remains the same even when feelings and memories
+   * change.
    */
   pruefe(
     a[0].text === b[0].text,
@@ -85,7 +68,7 @@ const pruefe = (bedingung, text) => {
   );
   pruefe(a[1].text !== b[1].text, "Der wechselnde Teil muss sich dagegen unterscheiden dürfen");
 
-  // Die Marke selbst darf nirgends beim Modell ankommen.
+  // The brand itself must not arrive anywhere at the model.
   pruefe(
     a.every((bl) => !bl.text.includes(CACHE_TRENNER)),
     "Die Trennmarke darf in keinem Block stehen — sonst liest das Modell eine sinnlose Zeile",
@@ -95,12 +78,12 @@ const pruefe = (bedingung, text) => {
     "ohneTrenner muss die Marke restlos entfernen — für alle Anbieter außer Anthropic",
   );
 
-  // Ohne Marke: genau ein Block, altes Verhalten.
+  // Without a brand: exactly one block, old behavior.
   const kurz = systemBloecke("Ein kurzer Prompt ohne Marke.");
   pruefe(kurz.length === 1, "Ohne Trennmarke bleibt es bei EINEM Block");
   pruefe(kurz[0].cache_control?.type === "ephemeral", "Auch der eine Block trägt die Marke");
 
-  // Endet der Prompt auf der Marke, entsteht kein leerer Block — Anthropic lehnt den ab.
+  // If the prompt ends on the brand, no empty block will result – Anthropic rejects it.
   pruefe(
     systemBloecke(`${seele}${CACHE_TRENNER}`).length === 1,
     "Ein Prompt, der auf der Marke endet, darf keinen leeren Block erzeugen",
@@ -111,7 +94,7 @@ const pruefe = (bedingung, text) => {
   );
 }
 
-// Und die Marke muss im System-Prompt überhaupt gesetzt werden.
+// And the mark must be set in the system prompt at all.
 pruefe(
   readFileSync("src/lib/system-prompt.ts", "utf8").includes("${CACHE_TRENNER}"),
   "Ohne Marke im System-Prompt nützt die beste Aufteilung nichts",
@@ -121,13 +104,13 @@ pruefe(
   "Der System-Prompt darf nicht als nackter String gehen, sonst gibt es keine Stelle für die Marke",
 );
 
-// ── 2. OpenAI: Schluessel, damit gleichartige Anfragen sich treffen ───────
+// OpenAI: Keys for similar requests to meet
 pruefe(
   /request\.prompt_cache_key\s*=/.test(quelle),
   "Ohne prompt_cache_key ist ein Cache-Treffer bei OpenAI Zufall",
 );
 
-// ── 3. Beide Namen fuer Cache-Treffer werden gelesen ──────────────────────
+// Both names for cache hits are read
 const dir = mkdtempSync(join(process.cwd(), ".cache-check-"));
 const out = join(dir, "usage.mjs");
 let normalize;
@@ -157,11 +140,11 @@ pruefe(
   "Ein fehlendes Unterobjekt darf nicht zu NaN führen",
 );
 
-// ── 4. Werkzeugsatz bleibt pro Unterhaltung stabil ─────────────────────────
+// 4th set of tools remains stable per entertainment ÷ •
 /*
- * Werkzeuge stehen VOR dem Systemprompt. Wechselt der Satz zwischen zwei
- * Nachrichten, trifft der Cache auch den stabilen Prompt nicht mehr. Der Satz
- * darf deshalb nur hinten wachsen; alte Namen behalten ihre Position.
+ * Tools are in front of the system prompt, and if the set changes between two messages, the cache no
+ * longer meets the stable prompt, so the sentence can only grow behind; old names keep their
+ * position.
  */
 {
   const dir4 = mkdtempSync(join(process.cwd(), ".cache-werkzeuge-"));
@@ -180,7 +163,7 @@ pruefe(
   pruefe(stabilerWerkzeugsatz("chat-1", []).length === 0, "Werkzeugfreie Nachricht bleibt werkzeugfrei");
 }
 
-// ── 5. Telefonnotiz: eigener Schluessel, wachsendes Transkript am Ende ───────
+// 5th telephone note: own key, growing transcript at the end
 {
   const telefon = readFileSync("src/lib/telefon-anfragen.ts", "utf8");
   pruefe(/cacheKey: `lukas-telefon-notiz-\$\{sessionId\}`/.test(telefon), "Telefonnotiz braucht einen Schluessel pro Anruf");
@@ -193,4 +176,4 @@ if (fehler > 0) {
   console.error(`\n${fehler} Fehler beim Caching.`);
   process.exit(1);
 }
-console.log("OK — Caching: Marke sitzt richtig, Schlüssel gesetzt, Treffer beider Anbieter werden gezählt.");
+console.log("OK — Caching: brand fits correctly, keys set, hits of both providers are counted.");

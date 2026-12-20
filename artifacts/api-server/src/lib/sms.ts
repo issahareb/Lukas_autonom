@@ -7,33 +7,22 @@ import { and, desc, eq, gte } from "drizzle-orm";
 import { logger } from "./logger";
 
 /*
- * SMS über ClickSend.
- *
- * Warum nicht über Twilio, wo doch das Telefon dort haengt: Betreiber hat sich fuer
- * ClickSend entschieden. Fuer den Code ist es ohnehin nur ein anderer
- * Endpunkt — die Regeln drumherum sind dieselben und stehen hier, nicht beim
- * Anbieter.
- *
- * Drei Regeln, und alle drei aus einem Grund: eine SMS ist weg, sobald sie weg
- * ist. Es gibt kein Zurueckholen und keinen Papierkorb.
- *
- *  1. Nur echte Nummern in internationaler Schreibweise. "0171 1234" ist keine
- *     Adresse, sondern eine Vermutung.
- *  2. Wer in der Telefonliste als GESPERRT steht, bekommt auch keine SMS. Es
- *     waere absurd, eine Nummer am Telefon abzuweisen und ihr dann zu
- *     schreiben.
- *  3. Jede Nachricht wird protokolliert — mit dem Unterschied, ob Betreiber sie
- *     getippt oder Lukas sie formuliert hat.
+ * SMS via ClickSend. Why not via Twilio, when the phone is hanging there: Operator has chosen
+ * ClickSent. For the code it is just another endpoint anyway — the rules around it are the same and
+ * are here, not with the provider. Three rules, and all three for one reason: a text message is gone
+ * once it's gone. There's no picking it up and no waste bin. 1. Just real numbers in international
+ * spelling. "0171 1234" is not an address, but a guess. 2. Anyone who is on the phone list as GREEND
+ * will not get a text message either. It would be absurd to reject a number on the phone and then
+ * text her. 3.Every message is logged, regardless of whether the operator typed it or Lukas phrased
+ * it.
  */
 
 const BASIS = "https://rest.clicksend.com/v3";
 
 /*
- * Wie lange dieselbe Nachricht als Wiederholungsversuch gilt.
- *
- * Fuenf Minuten: lang genug fuer jeden Retry, den ein Zug erzeugt (Timeout,
- * Netzabbruch, ein zweiter Anlauf des Modells), kurz genug, dass "Bin gleich
- * da" spaeter am Tag wieder durchgeht.
+ * How long the same message is considered a repeat attempt. Five minutes: long enough for each retry
+ * a train generates (timeout, net break, a second attempt on the model), short enough that "I'm
+ * right there" goes through later in the day.
  */
 const IDEMPOTENZ_FENSTER_MS = 5 * 60 * 1000;
 
@@ -44,7 +33,7 @@ export type SmsErgebnis = {
   segmente: number;
   preis?: string;
   fehler?: string;
-  /** Wurde nicht erneut gesendet, weil dieselbe Nachricht gerade schon rausging. */
+  /** Wasn’t sent again because the same message was just coming out. */
   wiederholung?: boolean;
 };
 
@@ -52,18 +41,15 @@ export function zugangVorhanden(): boolean {
   return Boolean(process.env.CLICKSEND_USERNAME?.trim() && process.env.CLICKSEND_API_KEY?.trim());
 }
 
-/** Der Absender, den der Empfänger sieht. Leer = die Nummer des Kontos. */
+/** The sender that the recipient sees. Empty = the account number. */
 function absender(): string | undefined {
   return process.env.CLICKSEND_ABSENDER?.trim() || undefined;
 }
 
 /**
- * Nummer in internationale Schreibweise bringen — oder ehrlich ablehnen.
- *
- * Deutsche Nummern schreibt man im Alltag mit fuehrender Null. Die kann man
- * umrechnen, WENN man weiss, dass es eine deutsche ist; deshalb geht das nur
- * mit ausdruecklicher Vorwahl aus der Umgebung. Raten waere hier der falsche
- * Dienst am Kunden: die SMS ginge an irgendwen.
+ * You can write German numbers in everyday life with leading zero, which you can convert if you know
+ * it's a German one, so it can only be done with expressive prefixes from the surrounding area.
+ * Guesses would be the wrong service to the customer here: the SMS would go to someone.
  */
 export function normalisiereNummer(roh: string): string | null {
   const knapp = String(roh ?? "").replace(/[\s/\-().]/g, "");
@@ -77,13 +63,9 @@ export function normalisiereNummer(roh: string): string | null {
 }
 
 /*
- * Das Alphabet, das eine SMS "billig" macht.
- *
- * Passt der Text hier hinein, gehen 160 Zeichen in eine Nachricht. Ein
- * einziges Zeichen ausserhalb — ein Emoji, ein typografischer Gedankenstrich,
- * ein Anfuehrungszeichen aus Word — schaltet die ganze Nachricht auf Unicode,
- * und dann sind es 70. Deshalb steht die Zahl in der Oberflaeche: sonst wundert
- * man sich hinterher ueber die Rechnung.
+ * The alphabet that makes a text "cheap" -- if the text fits in here, 160 characters go into a
+ * message. A single character outside — an emoji, a typographical indent, a Word indent — will turn
+ * the whole message to Unicode, and then it's 70.
  */
 const GSM7 =
   "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?" +
@@ -123,21 +105,12 @@ export async function sendeSms(opts: {
   }
 
   /*
-   * Dieselbe Nachricht nicht zweimal.
-   *
-   * Der Ablauf, gegen den das steht: die SMS geht raus, danach bricht die
-   * Verbindung weg, der Aufruf sieht aus wie gescheitert, der Agent versucht
-   * es erneut. Der Empfaenger bekommt sie doppelt, bezahlt ist sie zweimal —
-   * und zurueckholen laesst sich nichts davon.
-   *
-   * Der Fingerabdruck ist bewusst inhaltlich (Nummer + Text + Quelle) und
-   * nicht ein vom Aufrufer mitgegebener Schluessel: der Wiederholungsversuch
-   * kommt aus dem Modell, und das kann keinen stabilen Schluessel fuehren.
-   *
-   * Das Fenster ist die eigentliche Entscheidung. Zu kurz und der Schutz
-   * greift nicht; zu lang und "Bin da" laesst sich am selben Tag nicht
-   * zweimal schicken. Fuenf Minuten decken jeden Wiederholungsversuch ab,
-   * den ein Zug erzeugt.
+   * The same message is not sent twice. The process that this is against: the text goes out, then
+   * the connection breaks off, the call looks like it has failed, the agent tries again. The
+   * recipient gets it double, she is paid twice — and none of it can be brought back. The
+   * fingerprint is deliberately content (number + text + source) and not a key given by the caller:
+   * the re-try comes from the model, and that cannot lead to a stable key. Too short and the
+   * protection does not work; too long and "Am there" can not be sent twice on the same day.
    */
   const fingerabdruck = createHash("sha256")
     .update(`${nummer}\u0000${text}\u0000${quelle}`)
@@ -158,7 +131,7 @@ export async function sendeSms(opts: {
   if (schonRaus) {
     logger.info(
       { nummer, fingerabdruck, id: schonRaus.id },
-      "Dieselbe SMS ging vor Kurzem schon raus — nicht erneut gesendet",
+      "The same text message recently came out — not resent",
     );
     return {
       ok: true,
@@ -170,7 +143,7 @@ export async function sendeSms(opts: {
     };
   }
 
-  // Wer am Telefon abgewiesen wird, bekommt auch keine SMS.
+  // Anyone who is rejected on the phone will not receive a text message.
   const [eintrag] = await db
     .select()
     .from(telefonNummern)
@@ -241,14 +214,14 @@ export async function sendeSms(opts: {
         status,
         anbieterId: meldung?.message_id ? String(meldung.message_id) : null,
         preis: meldung?.message_price != null ? String(meldung.message_price) : null,
-        // Bewusst nur der Anfang: eine Fehlerantwort kann lang sein, und in der
-        // Zeile soll etwas Lesbares stehen.
+        // Consciously, only the beginning: an error response can be long, and something readable
+        // should appear in the line.
         fehler: ok ? null : roh.slice(0, 500),
       })
       .where(eq(smsNachrichten.id, zeile.id));
 
-    // Absichtlich ohne Text und ohne Zugangsdaten im Protokoll.
-    logger.info({ nummer, status, quelle, segmente: segmente(text) }, "SMS verschickt");
+    // Intentionally without text and without access data in the protocol.
+    logger.info({ nummer, status, quelle, segmente: segmente(text) }, "SMS sent");
 
     return {
       ok,
@@ -264,7 +237,7 @@ export async function sendeSms(opts: {
       .update(smsNachrichten)
       .set({ status: "fehlgeschlagen", fehler: grund.slice(0, 500) })
       .where(eq(smsNachrichten.id, zeile.id));
-    logger.warn({ nummer, err }, "SMS fehlgeschlagen");
+    logger.warn({ nummer, err }, "SMS failed");
     throw new Error(`SMS an ${nummer} ging nicht raus: ${grund}`);
   }
 }
@@ -274,29 +247,21 @@ export async function letzteSms(grenze = 50) {
 }
 
 /*
- * Eingehende SMS.
- *
- * Bisher gab es das nicht: antwortete jemand auf eine SMS, kam sie nirgends
- * an. Fuer einen Agenten, der Nachrichten verschickt, ist das eine halbe
- * Leitung — er redet, hoert aber nicht.
- *
- * ClickSend liefert eingehende Nachrichten per Webhook. Das Format ist je
- * nach Einstellung unterschiedlich benannt (from/originalsenderid,
- * body/message), deshalb wird tolerant gelesen statt auf ein Feld bestanden.
- *
- * WER SCHREIBT, ENTSCHEIDET NICHTS. Die Nachricht wird abgelegt und Betreiber
- * gemeldet — sie loest keine Werkzeuge aus und gibt nichts frei. Eine SMS ist
- * nicht authentifiziert; die Absendernummer behauptet das Netz. Alles andere
- * waere ein Weg, Lukas von aussen zu steuern.
+ * Incoming text messages. There hasn't been any before: someone responded to a text message, didn't
+ * get it anywhere. For an agent who sends messages, that's half a line — he talks but doesn't
+ * listen. ClickSend delivers incoming messages via webhook. The format is named differently
+ * depending on the setting (from/originalenderid, body/message), so it is read tolerantly instead of
+ * insisting on a field. WHO WRITS DECIDES NOTHING. The message is dropped and the operator is
+ * reported — it doesn't release tools and releases anything, and the text message isn't
+ * authenticated, the sender number claims the network, and anything else would be a way to control
+ * Lukas from the outside.
  */
 export type SmsEingang = {
   /**
-   * Die Nachricht war lesbar — Nummer und Text sind da.
-   *
-   * Bewusst getrennt von `gespeichert`: ob wir sie ablegen konnten, ist eine
-   * Frage an unsere Datenbank, nicht an den Absender. Wer beides in ein Feld
-   * legt, meldet Betreiber bei einer Stoerung nichts mehr — und die Nachricht ist
-   * dann spurlos weg, obwohl sie angekommen war.
+   * The message was readable — the number and text are there. Consciously separate from `stored':
+   * whether we could file it is a question to our database, not to the sender. If you put both in a
+   * field, the operator will not report anything more in the event of a disruption – and the message
+   * is then without a trace, even though it had arrived.
    */
   angenommen: boolean;
   gespeichert: boolean;
@@ -320,14 +285,13 @@ export async function nimmSmsEntgegen(roh: Record<string, unknown>): Promise<Sms
   const nummer = normalisiereNummer(rohNummer) ?? rohNummer;
 
   if (!text || !nummer) {
-    logger.warn({ felder: Object.keys(roh) }, "Eingehende SMS ohne Nummer oder Text — verworfen");
+    logger.warn({ felder: Object.keys(roh) }, "Incoming SMS without number or text — discarded");
     return { angenommen: false, gespeichert: false, nummer, text, stufe: "unbekannt" };
   }
 
   /*
-   * Dieselbe Sperrliste wie beim Telefon. Wer dort abgewiesen wird, soll
-   * Lukas auch per SMS nicht erreichen — sonst waere die Sperre nur die halbe
-   * Tuer.
+   * The same block list as on the phone. If you are rejected, Lukas should not reach by SMS -
+   * otherwise the block would only be half the door.
    */
   let stufe = "oeffentlich";
   try {
@@ -338,20 +302,18 @@ export async function nimmSmsEntgegen(roh: Record<string, unknown>): Promise<Sms
       .limit(1);
     if (eintrag) stufe = eintrag.stufe;
   } catch (err) {
-    logger.debug({ err }, "Stufe der eingehenden Nummer nicht ermittelbar");
+    logger.debug({ err }, "Stage of incoming number not determinable");
   }
 
   if (stufe === "gesperrt") {
-    logger.info({ nummer }, "SMS von gesperrter Nummer — abgelegt, aber nicht gemeldet");
+    logger.info({ nummer }, "SMS from blocked number — filed but not reported");
   }
 
   /*
-   * Faellt das Ablegen aus, ist die Nachricht trotzdem angekommen.
-   *
-   * Deshalb wird der Fehler hier nur festgehalten und nicht geworfen: Betreiber
-   * soll sie sehen, gerade dann. Eine Stoerung in unserer Datenbank darf nicht
-   * dazu fuehren, dass die Nachricht eines Kunden lautlos verschwindet — das
-   * waere der teuerste aller stillen Fehler.
+   * If the dropout fails, the message has arrived anyway, so the error is only recorded here and not
+   * thrown: operator should see it, right then. A disruption in our database must not cause a
+   * customer’s message to disappear silently – that would be the most expensive of all silent
+   * errors.
    */
   let gespeichert = true;
   try {
@@ -360,9 +322,9 @@ export async function nimmSmsEntgegen(roh: Record<string, unknown>): Promise<Sms
       .values({ richtung: "rein", nummer, text, quelle: "antwort", status: "empfangen" });
   } catch (err) {
     gespeichert = false;
-    logger.warn({ err, nummer }, "Eingehende SMS nicht gespeichert — wird trotzdem gemeldet");
+    logger.warn({ err, nummer }, "Incoming SMS not stored — still reported");
   }
 
-  logger.info({ nummer, stufe, laenge: text.length, gespeichert }, "SMS empfangen");
+  logger.info({ nummer, stufe, laenge: text.length, gespeichert }, "SMS received");
   return { angenommen: true, gespeichert, nummer, text, stufe };
 }

@@ -1,25 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Sagt Lukas die Wahrheit ueber seine eigenen Grenzen?
- *
- * Anlass war ein echter Fund: in der Beschreibung von execute_on_host stand
- * "Jeder einzelne Befehl braucht Annas Freigabe" — waehrend policy.ts daneben
- * R1 sagte, also gar keine. Dieselbe Behauptung stand in einem Kommentar und
- * in der Architekturdoku. Drei Texte, eine Wirklichkeit, und die stimmte mit
- * keinem davon ueberein.
- *
- * Das ist gefaehrlicher als eine veraltete Doku: eine veraltete Doku liest ein
- * Mensch. Eine veraltete Tool-Beschreibung liest das MODELL — und rechnet dann
- * mit einem Netz, das nicht gespannt ist.
- *
- * Deshalb zwei Invarianten, beide maschinell:
- *
- *  1. Keine Tool-Beschreibung darf von Hand eine Freigabe versprechen. Der Satz
- *     wird aus der Einstufung erzeugt (policyHinweis) und kann damit nicht mehr
- *     veralten.
- *  2. Was erzeugt wird, muss zur Einstufung passen — auch wenn ein Schalter
- *     die Stufe zur Laufzeit aendert (LUKAS_HOST_APPROVAL).
+ * Is Lukas telling the truth about his own limits? The reason was a real find: the description of
+ * execute_on_host said "every single order needs Anna's approval" — while policy.ts next to it said
+ * R1, so none at all. The same claim was made in a commentary and in the architectural documentary,
+ * three texts, one reality, and it didn't match any of them, and that's more dangerous than an
+ * obsolete documentary: an obsolescent documentary is read by a human being. An outdated tool
+ * description reads the MODELL — and then counts on a network that is not spanned, so two
+ * invariants, both machine-like: 1. The set is generated from the rating (policynote) and thus can
+ * no longer become obsolete. 2. What is generated must fit the rating — even if a switch changes the
+ * stage at runtime (LUKAS_HOST_APPROVAL).
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
@@ -76,7 +66,7 @@ const pruefe = (was, bedingung) => {
   }
 };
 
-// ── Die Beschreibungen aus dem Quelltext ──────────────────────────────────
+// The descriptions from the source — — — — —— – – –— – – — —
 const quelle = readFileSync(join(process.cwd(), "src/lib/lukas-tools-katalog.ts"), "utf-8");
 const werkzeuge = [];
 for (const m of quelle.matchAll(/name:\s*"([a-z0-9_]+)",\s*\n\s*description:\s*\n?\s*("(?:[^"\\]|\\.)*")/g)) {
@@ -84,7 +74,7 @@ for (const m of quelle.matchAll(/name:\s*"([a-z0-9_]+)",\s*\n\s*description:\s*\
 }
 pruefe(`die Werkzeuge werden gefunden (gefunden: ${werkzeuge.length})`, werkzeuge.length >= 25);
 
-// ── 1. Keine handgeschriebene Zusage ──────────────────────────────────────
+// Edelstein konzept — Wafer
 const zusage = /freigabe|freigeben|genehmig|erlaubnis|zustimmung|braucht (?:\{\{betreibers\}\}|\p{L}+s) ok/iu;
 for (const w of werkzeuge) {
   pruefe(
@@ -93,7 +83,7 @@ for (const w of werkzeuge) {
   );
 }
 
-// ── 2. Der erzeugte Satz passt zur Stufe ──────────────────────────────────
+// The set produced matches the level — — - -
 for (const w of werkzeuge) {
   const stufe = riskFor(w.name);
   const hinweis = policyHinweis(w.name);
@@ -104,57 +94,53 @@ for (const w of werkzeuge) {
   }
 }
 
-// ── 3. Der Schalter wirkt in beide Richtungen ─────────────────────────────
+// The switch acts in both directions
 /*
- * OHNE Konfiguration ist der Host R1 — Annas Entscheidung: der Droplet ist
- * leer, gehoert ihm, und Lukas hat dort ohnehin root. Diese Zeile stand fuer
- * die Dauer eines Commits andersherum, weil eine externe Bewertung es so
- * empfahl. Das war falsch und ist zurueckgedreht; sie steht hier als
- * Festhalter, damit es nicht noch einmal still passiert.
+ * Without configuration, the host is R1 — Anna’s decision: the droplet is empty, belongs to him, and
+ * Lukas has root there anyway. This line stood the other way around for the duration of a commit,
+ * because an external evaluation recommended it. That was wrong and turned back; she is standing
+ * here as a pen so that it does not happen again in silence.
  */
 delete process.env.LUKAS_HOST_APPROVAL;
-pruefe("ohne Schalter ist der Host R1 — Annas Entscheidung", riskFor("execute_on_host") === "R1");
-pruefe("und Lukas wird keine Freigabe versprochen", policyHinweis("execute_on_host") === "");
+pruefe("Without a switch, the host is R1 — Anna's decision", riskFor("execute_on_host") === "R1");
+pruefe("and Luke is not promised any approval", policyHinweis("execute_on_host") === "");
 
 process.env.LUKAS_HOST_APPROVAL = "true";
-pruefe("mit Schalter ist der Host R3", riskFor("execute_on_host") === "R3");
-pruefe("und Lukas erfährt es im selben Moment", zusage.test(policyHinweis("execute_on_host")));
+pruefe("The switch is the host R3.", riskFor("execute_on_host") === "R3");
+pruefe("And Luke finds out at the same moment", zusage.test(policyHinweis("execute_on_host")));
 delete process.env.LUKAS_HOST_APPROVAL;
 
-// ── 4. Isolation aus heisst Host — auch fuer execute_command ──────────────
+// Isolation from Host — also called execute_command —
 globalThis.__isoliert = true;
-pruefe("im Container ist execute_command R1", riskFor("execute_command") === "R1");
+pruefe("In the container is execute_command R1", riskFor("execute_command") === "R1");
 globalThis.__isoliert = false;
 /*
- * Mit dem Schalter AN geprueft, und das ist kein Detail: steht er aus, sind
- * Host und Container beide R1 — dann sieht ein Vergleich der beiden richtig
- * aus, auch wenn die Abzweigung gar nicht mehr greift. Genau das ist mir bei
- * der Gegenprobe passiert.
+ * Now, the AN switch is checked, and that's not a detail: if it's out, the host and the container
+ * are both R1, then a comparison of the two looks right, even if the fork isn't working.
  */
 process.env.LUKAS_HOST_APPROVAL = "true";
 pruefe(
-  "ohne Container ist execute_command dasselbe wie ein Host-Befehl",
+  "without a container, execute_command is the same as a host command",
   riskFor("execute_command") === "R3",
 );
 delete process.env.LUKAS_HOST_APPROVAL;
 pruefe(
-  "und folgt dem Schalter auch nach unten",
+  "And follow the switch down.",
   riskFor("execute_command") === riskFor("execute_on_host"),
 );
 globalThis.__isoliert = true;
 
-// ── 5. Unbekanntes bleibt fail closed ─────────────────────────────────────
-pruefe("ein unbekanntes Werkzeug ist R2", riskFor("irgendwas_neues") === "R2");
-pruefe("und wird als freigabepflichtig angesagt", zusage.test(policyHinweis("irgendwas_neues")));
+// Unknown remains fail closed Strategie — — Edelstein Edelstein
+pruefe("An unknown tool is R2", riskFor("irgendwas_neues") === "R2");
+pruefe("and is declared as a release subject", zusage.test(policyHinweis("irgendwas_neues")));
 
-// ── 6. Kein zweiter Wahrheitsanspruch in der Doku ─────────────────────────
-// Die Architekturdoku darf die Stufe nennen, aber nicht behaupten, jeder
-// einzelne Host-Befehl brauche eine Freigabe, solange die Policy das nicht
-// hergibt.
+// No second truth claim in the documentary — — — The architectural documentary may name the stage,
+// but may not claim that every single host command needs approval as long as the policy does not
+// provide it.
 const doku = readFileSync(join(process.cwd(), "..", "..", "docs", "architektur-entscheidungen.md"), "utf-8");
 const hostZusage = /`execute_on_host`[^\n]*\n?[^\n]*Jeder einzelne Befehl braucht (?:\{\{BETREIBERS\}\}|\p{L}+s) Freigabe/u;
 pruefe(
-  "die Architekturdoku behauptet keine Freigabepflicht, die es nicht gibt",
+  "the architecture documentary does not claim any approval obligation, which does not exist",
   needsApproval(riskFor("execute_on_host")) || !hostZusage.test(doku),
 );
 

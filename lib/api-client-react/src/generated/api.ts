@@ -595,7 +595,7 @@ export const getGetLukasWebsitesUrl = () => {
 }
 
 /**
- * @summary Eingerichtete Websites aus LUKAS_WEBSITES und LUKAS_WEBSITES_EXTERN (nur Domains, keine Token)
+ * @summary Set up websites from LUKAS_WEBSITES and LUKAS-WEBSItes_EXTERN (domains only, no tokens)
  */
 export const getLukasWebsites = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -642,7 +642,7 @@ export type GetLukasWebsitesQueryError = ErrorType<void>
 
 
 /**
- * @summary Eingerichtete Websites aus LUKAS_WEBSITES und LUKAS_WEBSITES_EXTERN (nur Domains, keine Token)
+ * @summary Set up websites from LUKAS_WEBSITES and LUKAS-WEBSItes_EXTERN (domains only, no tokens)
  */
 
 export function useGetLukasWebsites<TData = Awaited<ReturnType<typeof getLukasWebsites>>, TError = ErrorType<void>>(
@@ -679,7 +679,7 @@ export const getGetExterneWebsiteAnalyticsUrl = (params: GetExterneWebsiteAnalyt
 }
 
 /**
- * @summary Aggregierte Auswertung einer extern eingerichteten Website (Token bleibt auf dem Server)
+ * @summary Aggregated evaluation of an externally set up website (token remains on the server)
  */
 export const getExterneWebsiteAnalytics = async (params: GetExterneWebsiteAnalyticsParams, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -726,7 +726,7 @@ export type GetExterneWebsiteAnalyticsQueryError = ErrorType<void>
 
 
 /**
- * @summary Aggregierte Auswertung einer extern eingerichteten Website (Token bleibt auf dem Server)
+ * @summary Aggregated evaluation of an externally set up website (token remains on the server)
  */
 
 export function useGetExterneWebsiteAnalytics<TData = Awaited<ReturnType<typeof getExterneWebsiteAnalytics>>, TError = ErrorType<void>>(
@@ -756,7 +756,7 @@ export const getGetLukasEinrichtungUrl = () => {
 }
 
 /**
- * @summary Einrichtungsstand, Profil, Urheber, Anbieter-Liste und Telefonstatus (nur gesetzt/fehlt)
+ * @summary Setup Stand, Profile, Author, Provider List and Phone Status (only set/missing)
  */
 export const getLukasEinrichtung = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -803,7 +803,7 @@ export type GetLukasEinrichtungQueryError = ErrorType<void>
 
 
 /**
- * @summary Einrichtungsstand, Profil, Urheber, Anbieter-Liste und Telefonstatus (nur gesetzt/fehlt)
+ * @summary Setup Stand, Profile, Author, Provider List and Phone Status (only set/missing)
  */
 
 export function useGetLukasEinrichtung<TData = Awaited<ReturnType<typeof getLukasEinrichtung>>, TError = ErrorType<void>>(
@@ -833,7 +833,7 @@ export const getFinishLukasEinrichtungUrl = () => {
 }
 
 /**
- * @summary Einrichtung abschliessen (verlangt einen Namen im Profil)
+ * @summary Set up (requires a name in profile)
  */
 export const finishLukasEinrichtung = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -885,8 +885,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
- * @summary Einrichtung abschliessen (verlangt einen Namen im Profil)
- */
+     * @summary Set up (requires a name in profile)
+     */
 export const useFinishLukasEinrichtung = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finishLukasEinrichtung>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -907,7 +907,7 @@ export const getRestartLukasEinrichtungUrl = () => {
 }
 
 /**
- * @summary Einrichtungsassistent erneut zeigen
+ * @summary show assistant again
  */
 export const restartLukasEinrichtung = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -959,8 +959,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
- * @summary Einrichtungsassistent erneut zeigen
- */
+     * @summary show assistant again
+     */
 export const useRestartLukasEinrichtung = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restartLukasEinrichtung>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -981,7 +981,7 @@ export const getUpdateLukasProfilUrl = () => {
 }
 
 /**
- * @summary Profil des Betreibers speichern (Name, Art, Firma, Kontakt)
+ * Save the operator's profile (name, type, company, contact)
  */
 export const updateLukasProfil = async (updateLukasProfilBody: UpdateLukasProfilBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -1047,8 +1047,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateLukasProfilMutationVariables = {data: BodyType<UpdateLukasProfilBody>}
 
     /**
- * @summary Profil des Betreibers speichern (Name, Art, Firma, Kontakt)
- */
+     * Save the operator's profile (name, type, company, contact)
+     */
 export const useUpdateLukasProfil = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateLukasProfil>>, TError,UpdateLukasProfilMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -1076,7 +1076,8 @@ export const getGetLukasModelleUrl = (params?: GetLukasModelleParams,) => {
 }
 
 /**
- * @summary Verbundene KI-Anbieter, ihre Modelle (live abgefragt) und die aktuelle Modellwahl je Aufgabe
+ * @summary Connected AI providers, their models (requested live) and the current model choice per
+ * task
  */
 export const getLukasModelle = async (params?: GetLukasModelleParams, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -1123,7 +1124,8 @@ export type GetLukasModelleQueryError = ErrorType<void>
 
 
 /**
- * @summary Verbundene KI-Anbieter, ihre Modelle (live abgefragt) und die aktuelle Modellwahl je Aufgabe
+ * @summary Connected AI providers, their models (requested live) and the current model choice per
+ * task
  */
 
 export function useGetLukasModelle<TData = Awaited<ReturnType<typeof getLukasModelle>>, TError = ErrorType<void>>(
@@ -1153,7 +1155,7 @@ export const getUpdateLukasModellwahlUrl = () => {
 }
 
 /**
- * @summary Modellwahl speichern (anbieter:modell je Aufgabe; leer = Standard)
+ * save the @summary model choice (provider:model per task; blank = default)
  */
 export const updateLukasModellwahl = async (updateLukasModellwahlBody: UpdateLukasModellwahlBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -1219,8 +1221,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateLukasModellwahlMutationVariables = {data: BodyType<UpdateLukasModellwahlBody>}
 
     /**
- * @summary Modellwahl speichern (anbieter:modell je Aufgabe; leer = Standard)
- */
+     * save the @summary model choice (provider:model per task; blank = default)
+     */
 export const useUpdateLukasModellwahl = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateLukasModellwahl>>, TError,UpdateLukasModellwahlMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -1241,7 +1243,8 @@ export const getGetLukasKiZugaengeUrl = () => {
 }
 
 /**
- * @summary KI-Zugänge (verbunden, Quelle Hoster/Dashboard, maskierter Schlüssel), Endpunkt-Vorlagen, Tresor bereit
+ * @summary AI access (connected, source hoster/dashboard, masked key), endpoint templates, safe
+ * ready
  */
 export const getLukasKiZugaenge = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -1288,7 +1291,8 @@ export type GetLukasKiZugaengeQueryError = ErrorType<void>
 
 
 /**
- * @summary KI-Zugänge (verbunden, Quelle Hoster/Dashboard, maskierter Schlüssel), Endpunkt-Vorlagen, Tresor bereit
+ * @summary AI access (connected, source hoster/dashboard, masked key), endpoint templates, safe
+ * ready
  */
 
 export function useGetLukasKiZugaenge<TData = Awaited<ReturnType<typeof getLukasKiZugaenge>>, TError = ErrorType<void>>(
@@ -1318,7 +1322,8 @@ export const getConnectLukasKiZugangUrl = (id: 'openai' | 'anthropic' | 'google'
 }
 
 /**
- * @summary KI verbinden — Schlüssel bzw. Endpunkt wird vor dem Speichern beim Anbieter geprüft und nur verschlüsselt abgelegt
+ * @summary KI connect — key or endpoint is checked before being stored at the provider and stored
+ * only encrypted
  */
 export const connectLukasKiZugang = async (id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt',
     connectLukasKiZugangBody: ConnectLukasKiZugangBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
@@ -1385,8 +1390,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ConnectLukasKiZugangMutationVariables = {id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt';data: BodyType<ConnectLukasKiZugangBody>}
 
     /**
- * @summary KI verbinden — Schlüssel bzw. Endpunkt wird vor dem Speichern beim Anbieter geprüft und nur verschlüsselt abgelegt
- */
+     * @summary KI connect — key or endpoint is checked before being stored at the provider and
+     * stored only encrypted
+     */
 export const useConnectLukasKiZugang = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof connectLukasKiZugang>>, TError,ConnectLukasKiZugangMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -1407,7 +1413,7 @@ export const getDisconnectLukasKiZugangUrl = (id: string,) => {
 }
 
 /**
- * @summary Im Dashboard verbundenen KI-Zugang trennen (Hoster-Variablen bleiben)
+ * @summary Disconnecting connected AI access in the dashboard (remain hoster variables)
  */
 export const disconnectLukasKiZugang = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -1459,8 +1465,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DisconnectLukasKiZugangMutationVariables = {id: string}
 
     /**
- * @summary Im Dashboard verbundenen KI-Zugang trennen (Hoster-Variablen bleiben)
- */
+     * @summary Disconnecting connected AI access in the dashboard (remain hoster variables)
+     */
 export const useDisconnectLukasKiZugang = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectLukasKiZugang>>, TError,DisconnectLukasKiZugangMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -1481,7 +1487,7 @@ export const getFindLukasLokaleModelleUrl = () => {
 }
 
 /**
- * @summary Sucht lokale KI-Server (Ollama, LM Studio, llama.cpp, vLLM, Jan) an den üblichen Adressen
+ * @summary Seeks local AI servers (Ollama, LM Studio, llama.cpp, vLLM, Jan) at the usual addresses
  */
 export const findLukasLokaleModelle = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -1528,7 +1534,7 @@ export type FindLukasLokaleModelleQueryError = ErrorType<void>
 
 
 /**
- * @summary Sucht lokale KI-Server (Ollama, LM Studio, llama.cpp, vLLM, Jan) an den üblichen Adressen
+ * @summary Seeks local AI servers (Ollama, LM Studio, llama.cpp, vLLM, Jan) at the usual addresses
  */
 
 export function useFindLukasLokaleModelle<TData = Awaited<ReturnType<typeof findLukasLokaleModelle>>, TError = ErrorType<void>>(
@@ -1558,7 +1564,7 @@ export const getLoginLukasOpenrouterUrl = () => {
 }
 
 /**
- * @summary OpenRouter-Anmeldung abschließen (OAuth PKCE) — Code gegen Schlüssel tauschen und verschlüsselt speichern
+ * Complete @summary OpenRouter Sign-up (OAuth PKCE) — Exchange code for keys and store encrypted
  */
 export const loginLukasOpenrouter = async (loginLukasOpenrouterBody: LoginLukasOpenrouterBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -1624,8 +1630,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type LoginLukasOpenrouterMutationVariables = {data: BodyType<LoginLukasOpenrouterBody>}
 
     /**
- * @summary OpenRouter-Anmeldung abschließen (OAuth PKCE) — Code gegen Schlüssel tauschen und verschlüsselt speichern
- */
+     * Complete @summary OpenRouter Sign-up (OAuth PKCE) — Exchange code for keys and store encrypted
+     */
 export const useLoginLukasOpenrouter = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof loginLukasOpenrouter>>, TError,LoginLukasOpenrouterMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -1646,7 +1652,8 @@ export const getGetLukasBetriebUrl = () => {
 }
 
 /**
- * @summary Herzschlag, Ruhetakt und Premium-Eskalation (Einstellung, was gilt, nächster Herzschlag, Premium-Kandidaten)
+ * @summary heartbeat, resting beat and premium escalation (setting what applies, next heartbeat;
+ * premium candidates)
  */
 export const getLukasBetrieb = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -1693,7 +1700,8 @@ export type GetLukasBetriebQueryError = ErrorType<void>
 
 
 /**
- * @summary Herzschlag, Ruhetakt und Premium-Eskalation (Einstellung, was gilt, nächster Herzschlag, Premium-Kandidaten)
+ * @summary heartbeat, resting beat and premium escalation (setting what applies, next heartbeat;
+ * premium candidates)
  */
 
 export function useGetLukasBetrieb<TData = Awaited<ReturnType<typeof getLukasBetrieb>>, TError = ErrorType<void>>(
@@ -1723,7 +1731,8 @@ export const getUpdateLukasBetriebUrl = () => {
 }
 
 /**
- * @summary Betriebseinstellungen speichern (herzschlagMin 0 = aus, 10–1440; ruhetaktMin 0 = nur bei Anlass; premiumErlaubt; anbieterWechselErlaubt)
+ * @summary save operating settings (heartbeatMin 0 = off, 10–1440; restingMin 0 = only on occasion;
+ * premiumAllowed; provider changeAllowed)
  */
 export const updateLukasBetrieb = async (updateLukasBetriebBody: UpdateLukasBetriebBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -1789,8 +1798,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateLukasBetriebMutationVariables = {data: BodyType<UpdateLukasBetriebBody>}
 
     /**
- * @summary Betriebseinstellungen speichern (herzschlagMin 0 = aus, 10–1440; ruhetaktMin 0 = nur bei Anlass; premiumErlaubt; anbieterWechselErlaubt)
- */
+     * @summary save operating settings (heartbeatMin 0 = off, 10–1440; restingMin 0 = only on
+     * occasion; premiumAllowed; provider changeAllowed)
+     */
 export const useUpdateLukasBetrieb = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateLukasBetrieb>>, TError,UpdateLukasBetriebMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -1818,7 +1828,7 @@ export const getListFirmenwissenUrl = (params?: ListFirmenwissenParams,) => {
 }
 
 /**
- * @summary Firmenwissen-Einträge, optional nach Bereich gefiltert
+ * @summary Company Knowledge entries, optionally filtered by area
  */
 export const listFirmenwissen = async (params?: ListFirmenwissenParams, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -1865,7 +1875,7 @@ export type ListFirmenwissenQueryError = ErrorType<void>
 
 
 /**
- * @summary Firmenwissen-Einträge, optional nach Bereich gefiltert
+ * @summary Company Knowledge entries, optionally filtered by area
  */
 
 export function useListFirmenwissen<TData = Awaited<ReturnType<typeof listFirmenwissen>>, TError = ErrorType<void>>(
@@ -1895,7 +1905,7 @@ export const getCreateFirmenwissenUrl = () => {
 }
 
 /**
- * @summary Firmenwissen-Eintrag anlegen
+ * @summary Company Knowledge Entry
  */
 export const createFirmenwissen = async (createFirmenwissenBody: CreateFirmenwissenBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -1961,8 +1971,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateFirmenwissenMutationVariables = {data: BodyType<CreateFirmenwissenBody>}
 
     /**
- * @summary Firmenwissen-Eintrag anlegen
- */
+     * @summary Company Knowledge Entry
+     */
 export const useCreateFirmenwissen = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createFirmenwissen>>, TError,CreateFirmenwissenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -1983,7 +1993,7 @@ export const getUpdateFirmenwissenUrl = (id: number,) => {
 }
 
 /**
- * @summary Firmenwissen-Eintrag ändern
+ * @summary Change company knowledge entry
  */
 export const updateFirmenwissen = async (id: number,
     updateFirmenwissenBody: UpdateFirmenwissenBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
@@ -2050,8 +2060,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateFirmenwissenMutationVariables = {id: number;data: BodyType<UpdateFirmenwissenBody>}
 
     /**
- * @summary Firmenwissen-Eintrag ändern
- */
+     * @summary Change company knowledge entry
+     */
 export const useUpdateFirmenwissen = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateFirmenwissen>>, TError,UpdateFirmenwissenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -2072,7 +2082,7 @@ export const getDeleteFirmenwissenUrl = (id: number,) => {
 }
 
 /**
- * @summary Firmenwissen-Eintrag löschen
+ * @summary Delete company knowledge entry
  */
 export const deleteFirmenwissen = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -2124,8 +2134,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteFirmenwissenMutationVariables = {id: number}
 
     /**
- * @summary Firmenwissen-Eintrag löschen
- */
+     * @summary Delete company knowledge entry
+     */
 export const useDeleteFirmenwissen = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteFirmenwissen>>, TError,DeleteFirmenwissenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -2146,7 +2156,7 @@ export const getPreviewFirmenwissenImportUrl = () => {
 }
 
 /**
- * @summary Webseite, Datei oder Text in Firmenwissen-Vorschläge gliedern (speichert nichts)
+ * @summary website, file or text in company knowledge suggestions (does not save anything)
  */
 export const previewFirmenwissenImport = async (previewFirmenwissenImportBody: PreviewFirmenwissenImportBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -2212,8 +2222,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PreviewFirmenwissenImportMutationVariables = {data: BodyType<PreviewFirmenwissenImportBody>}
 
     /**
- * @summary Webseite, Datei oder Text in Firmenwissen-Vorschläge gliedern (speichert nichts)
- */
+     * @summary website, file or text in company knowledge suggestions (does not save anything)
+     */
 export const usePreviewFirmenwissenImport = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewFirmenwissenImport>>, TError,PreviewFirmenwissenImportMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -2234,7 +2244,7 @@ export const getImportFirmenwissenUrl = () => {
 }
 
 /**
- * @summary Ausgewählte Firmenwissen-Vorschläge speichern
+ * @summary Save selected company knowledge proposals
  */
 export const importFirmenwissen = async (importFirmenwissenBody: ImportFirmenwissenBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -2300,8 +2310,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportFirmenwissenMutationVariables = {data: BodyType<ImportFirmenwissenBody>}
 
     /**
- * @summary Ausgewählte Firmenwissen-Vorschläge speichern
- */
+     * @summary Save selected company knowledge proposals
+     */
 export const useImportFirmenwissen = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importFirmenwissen>>, TError,ImportFirmenwissenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -2322,7 +2332,7 @@ export const getPreviewErinnerungsImportUrl = () => {
 }
 
 /**
- * @summary Export einer anderen KI in Erinnerungs-Vorschläge zerlegen (speichert nichts)
+ * @summary Export another AI into reminder proposals (does not save anything)
  */
 export const previewErinnerungsImport = async (previewErinnerungsImportBody: PreviewErinnerungsImportBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -2388,8 +2398,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PreviewErinnerungsImportMutationVariables = {data: BodyType<PreviewErinnerungsImportBody>}
 
     /**
- * @summary Export einer anderen KI in Erinnerungs-Vorschläge zerlegen (speichert nichts)
- */
+     * @summary Export another AI into reminder proposals (does not save anything)
+     */
 export const usePreviewErinnerungsImport = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewErinnerungsImport>>, TError,PreviewErinnerungsImportMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -2410,7 +2420,7 @@ export const getImportErinnerungenUrl = () => {
 }
 
 /**
- * @summary Ausgewählte Erinnerungen ins Gedächtnis übernehmen
+ * @summary Take selected memories into memory
  */
 export const importErinnerungen = async (importErinnerungenBody: ImportErinnerungenBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -2476,8 +2486,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportErinnerungenMutationVariables = {data: BodyType<ImportErinnerungenBody>}
 
     /**
- * @summary Ausgewählte Erinnerungen ins Gedächtnis übernehmen
- */
+     * @summary Take selected memories into memory
+     */
 export const useImportErinnerungen = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importErinnerungen>>, TError,ImportErinnerungenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -2498,7 +2508,7 @@ export const getGetSicherungUebersichtUrl = () => {
 }
 
 /**
- * @summary Anzahl der Einträge je Bereich (für Export und Zurücksetzen)
+ * @summary Number of entries per area (for export and reset)
  */
 export const getSicherungUebersicht = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -2545,7 +2555,7 @@ export type GetSicherungUebersichtQueryError = ErrorType<void>
 
 
 /**
- * @summary Anzahl der Einträge je Bereich (für Export und Zurücksetzen)
+ * @summary Number of entries per area (for export and reset)
  */
 
 export function useGetSicherungUebersicht<TData = Awaited<ReturnType<typeof getSicherungUebersicht>>, TError = ErrorType<void>>(
@@ -2575,7 +2585,7 @@ export const getExportSicherungUrl = () => {
 }
 
 /**
- * @summary Vollständiger Export des persönlichen Lukas als JSON-Download (ohne Zugangsdaten)
+ * @summary Full export of personal Lukas as JSON download (without access data)
  */
 export const exportSicherung = async ( options?: Parameters<typeof customFetch>[1]): Promise<ExportSicherung200> => {
 
@@ -2622,7 +2632,7 @@ export type ExportSicherungQueryError = ErrorType<void>
 
 
 /**
- * @summary Vollständiger Export des persönlichen Lukas als JSON-Download (ohne Zugangsdaten)
+ * @summary Full export of personal Lukas as JSON download (without access data)
  */
 
 export function useExportSicherung<TData = Awaited<ReturnType<typeof exportSicherung>>, TError = ErrorType<void>>(
@@ -2652,7 +2662,7 @@ export const getPreviewSicherungImportUrl = () => {
 }
 
 /**
- * @summary Lukas-Export prüfen und Teile zur Auswahl zählen (speichert nichts)
+ * @summary Lukas-Export check and count parts to choose from (does not save anything)
  */
 export const previewSicherungImport = async (previewSicherungImportBody: PreviewSicherungImportBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -2718,8 +2728,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PreviewSicherungImportMutationVariables = {data: BodyType<PreviewSicherungImportBody>}
 
     /**
- * @summary Lukas-Export prüfen und Teile zur Auswahl zählen (speichert nichts)
- */
+     * @summary Lukas-Export check and count parts to choose from (does not save anything)
+     */
 export const usePreviewSicherungImport = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewSicherungImport>>, TError,PreviewSicherungImportMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -2740,7 +2750,7 @@ export const getImportSicherungUrl = () => {
 }
 
 /**
- * @summary Ausgewählte Teile eines Lukas-Exports übernehmen
+ * @summary Take selected parts of a Lukas export
  */
 export const importSicherung = async (importSicherungBody: ImportSicherungBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -2806,8 +2816,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportSicherungMutationVariables = {data: BodyType<ImportSicherungBody>}
 
     /**
- * @summary Ausgewählte Teile eines Lukas-Exports übernehmen
- */
+     * @summary Take selected parts of a Lukas export
+     */
 export const useImportSicherung = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSicherung>>, TError,ImportSicherungMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -2828,7 +2838,8 @@ export const getResetLukasPersoenlichUrl = () => {
 }
 
 /**
- * @summary Persönliches löschen (Erinnerungen, Gespräche, Ziele, Tagebuch, Gelerntes, Skills); Kontakte, Belege, Einstellungen und Zugänge bleiben
+ * @summary Delete personal information (reminders, conversations, goals, diary, learned, skills);
+ * contacts, receipts, attitudes and access remain
  */
 export const resetLukasPersoenlich = async (resetLukasPersoenlichBody: ResetLukasPersoenlichBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -2894,8 +2905,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ResetLukasPersoenlichMutationVariables = {data: BodyType<ResetLukasPersoenlichBody>}
 
     /**
- * @summary Persönliches löschen (Erinnerungen, Gespräche, Ziele, Tagebuch, Gelerntes, Skills); Kontakte, Belege, Einstellungen und Zugänge bleiben
- */
+     * @summary Delete personal information (reminders, conversations, goals, diary, learned,
+     * skills); contacts, receipts, attitudes and access remain
+     */
 export const useResetLukasPersoenlich = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetLukasPersoenlich>>, TError,ResetLukasPersoenlichMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -2923,7 +2935,7 @@ export const getGetTelefonAnfragenUrl = (params?: GetTelefonAnfragenParams,) => 
 }
 
 /**
- * @summary Private Telefonanfragen, neueste zuerst, maximal 50 pro Seite
+ * @summary Private phone requests, latest first, maximum 50 per page
  */
 export const getTelefonAnfragen = async (params?: GetTelefonAnfragenParams, options?: Parameters<typeof customFetch>[1]): Promise<GetTelefonAnfragen200> => {
 
@@ -2970,7 +2982,7 @@ export type GetTelefonAnfragenQueryError = ErrorType<void>
 
 
 /**
- * @summary Private Telefonanfragen, neueste zuerst, maximal 50 pro Seite
+ * @summary Private phone requests, latest first, maximum 50 per page
  */
 
 export function useGetTelefonAnfragen<TData = Awaited<ReturnType<typeof getTelefonAnfragen>>, TError = ErrorType<void>>(
@@ -3000,7 +3012,7 @@ export const getUpdateTelefonAnfrageUrl = (id: number,) => {
 }
 
 /**
- * @summary Bearbeitungsstatus oder interne Notiz ändern
+ * @summary edit status or change internal note
  */
 export const updateTelefonAnfrage = async (id: number,
     updateTelefonAnfrageBody: UpdateTelefonAnfrageBody, options?: Parameters<typeof customFetch>[1]): Promise<UpdateTelefonAnfrage200> => {
@@ -3067,8 +3079,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateTelefonAnfrageMutationVariables = {id: number;data: BodyType<UpdateTelefonAnfrageBody>}
 
     /**
- * @summary Bearbeitungsstatus oder interne Notiz ändern
- */
+     * @summary edit status or change internal note
+     */
 export const useUpdateTelefonAnfrage = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateTelefonAnfrage>>, TError,UpdateTelefonAnfrageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -3096,8 +3108,11 @@ export const getGetVerbrauchUrl = (params?: GetVerbrauchParams,) => {
 }
 
 /**
- * Eingabe enthält frische Tokens. Cache-Lesen, Cache-Schreiben und Ausgabe werden jeweils einmal addiert. Fehlende Messungen belegen keinen Nullverbrauch. Quellen vor Einführung der Zuordnung heißen unzugeordnet. Live-Sekunden sind kumulative Providerwerte pro Sitzung am UTC-Starttag, separat von Modell-Tokens. Das Guthaben ist ein manuell bestätigter USD-Stand, keine Live-Abfrage.
- * @summary Erfasster Modellverbrauch mit optionalen UTC-Datumsgrenzen
+ * Input contains fresh tokens. Cache reading, cache writing and output are added once each time.
+ * Missing measurements do not prove zero consumption. Sources before the introduction of the
+ * assignment are called unassigned. Live seconds are cumulative provider values per session on the
+ * UTC launch day, separate from model tokens. The balance is a manually confirmed USD score, not a
+ * live query. @summary Captured model consumption with optional UTC date limits
  */
 export const getVerbrauch = async (params?: GetVerbrauchParams, options?: Parameters<typeof customFetch>[1]): Promise<GetVerbrauch200> => {
 
@@ -3144,7 +3159,7 @@ export type GetVerbrauchQueryError = ErrorType<void>
 
 
 /**
- * @summary Erfasster Modellverbrauch mit optionalen UTC-Datumsgrenzen
+ * @summary Captured model consumption with optional UTC date limits
  */
 
 export function useGetVerbrauch<TData = Awaited<ReturnType<typeof getVerbrauch>>, TError = ErrorType<void>>(
@@ -3174,7 +3189,7 @@ export const getGetNotstoppUrl = () => {
 }
 
 /**
- * @summary Stand des globalen Not-Stopps und einer eventuellen Startsperre
+ * @summary stand of the global emergency stop and a possible start-up lock
  */
 export const getNotstopp = async ( options?: Parameters<typeof customFetch>[1]): Promise<NotstoppStand> => {
 
@@ -3221,7 +3236,7 @@ export type GetNotstoppQueryError = ErrorType<void>
 
 
 /**
- * @summary Stand des globalen Not-Stopps und einer eventuellen Startsperre
+ * @summary stand of the global emergency stop and a possible start-up lock
  */
 
 export function useGetNotstopp<TData = Awaited<ReturnType<typeof getNotstopp>>, TError = ErrorType<void>>(
@@ -3251,8 +3266,8 @@ export const getSetNotstoppUrl = () => {
 }
 
 /**
- * Aktiv hält alle Werkzeuge mit Wirkung (alles außer R0) und jede selbst gestartete Arbeit an, auch über Neustarts hinweg. Lesen bleibt möglich.
- * @summary Not-Stopp setzen oder aufheben
+ * Active stops all tools with effect (everything except R0) and any self-started work, even over
+ * restarts. Reading remains possible. @summary Not-Stop or uncheck
  */
 export const setNotstopp = async (setNotstoppBody: SetNotstoppBody, options?: Parameters<typeof customFetch>[1]): Promise<NotstoppStand> => {
 
@@ -3318,8 +3333,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SetNotstoppMutationVariables = {data: BodyType<SetNotstoppBody>}
 
     /**
- * @summary Not-Stopp setzen oder aufheben
- */
+     * @summary Not-Stop or cancel
+     */
 export const useSetNotstopp = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setNotstopp>>, TError,SetNotstoppMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -3340,7 +3355,7 @@ export const getListDauerauftraegeUrl = () => {
 }
 
 /**
- * @summary Wiederkehrende Aufträge, die Lukas zur geplanten Zeit selbst erledigt
+ * @summary Recurring assignments that Lukas does himself at the planned time
  */
 export const listDauerauftraege = async ( options?: Parameters<typeof customFetch>[1]): Promise<Dauerauftrag[]> => {
 
@@ -3387,7 +3402,7 @@ export type ListDauerauftraegeQueryError = ErrorType<void>
 
 
 /**
- * @summary Wiederkehrende Aufträge, die Lukas zur geplanten Zeit selbst erledigt
+ * @summary Recurring assignments that Lukas does himself at the planned time
  */
 
 export function useListDauerauftraege<TData = Awaited<ReturnType<typeof listDauerauftraege>>, TError = ErrorType<void>>(
@@ -3417,7 +3432,7 @@ export const getCreateDauerauftragUrl = () => {
 }
 
 /**
- * @summary Dauerauftrag anlegen (täglich, werktags, wöchentlich oder Intervall ab 15 Minuten)
+ * @summary Create standing order (daily, weekly, weekday or interval from 15 minutes)
  */
 export const createDauerauftrag = async (createDauerauftragBody: CreateDauerauftragBody, options?: Parameters<typeof customFetch>[1]): Promise<Dauerauftrag> => {
 
@@ -3483,8 +3498,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateDauerauftragMutationVariables = {data: BodyType<CreateDauerauftragBody>}
 
     /**
- * @summary Dauerauftrag anlegen (täglich, werktags, wöchentlich oder Intervall ab 15 Minuten)
- */
+     * @summary Create standing order (daily, weekly, weekday or interval from 15 minutes)
+     */
 export const useCreateDauerauftrag = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDauerauftrag>>, TError,CreateDauerauftragMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -3505,7 +3520,7 @@ export const getSetDauerauftragAktivUrl = (id: number,) => {
 }
 
 /**
- * @summary Dauerauftrag pausieren oder fortsetzen
+ * @summary standing order pause or continue
  */
 export const setDauerauftragAktiv = async (id: number,
     setDauerauftragAktivBody: SetDauerauftragAktivBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
@@ -3572,8 +3587,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SetDauerauftragAktivMutationVariables = {id: number;data: BodyType<SetDauerauftragAktivBody>}
 
     /**
- * @summary Dauerauftrag pausieren oder fortsetzen
- */
+     * @summary standing order pause or continue
+     */
 export const useSetDauerauftragAktiv = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setDauerauftragAktiv>>, TError,SetDauerauftragAktivMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -3594,7 +3609,7 @@ export const getListSkillsUrl = () => {
 }
 
 /**
- * @summary Wiederverwendbare Arbeitsabläufe (Entwürfe, in Probe, aktive und archivierte Versionen)
+ * @summary Reusable workflows (drafts, in sample, active and archived versions)
  */
 export const listSkills = async ( options?: Parameters<typeof customFetch>[1]): Promise<ListSkills200Item[]> => {
 
@@ -3641,7 +3656,7 @@ export type ListSkillsQueryError = ErrorType<void>
 
 
 /**
- * @summary Wiederverwendbare Arbeitsabläufe (Entwürfe, in Probe, aktive und archivierte Versionen)
+ * @summary Reusable workflows (drafts, in sample, active and archived versions)
  */
 
 export function useListSkills<TData = Awaited<ReturnType<typeof listSkills>>, TError = ErrorType<void>>(
@@ -3671,8 +3686,8 @@ export const getImportSkillUrl = () => {
 }
 
 /**
- * SKILL.md als Text oder https-URL (GitHub-Links werden zu Rohlinks). Verdächtige Stellen werden als Warnung vermerkt.
- * @summary Skill aus einer SKILL.md lernen (Entwurf)
+ * SKILL.md as text or https URL (GitHub links become raw links) Suspects are noted as a warning.
+ * @summary Skill learn from a SKILL (draft)
  */
 export const importSkill = async (importSkillBody: ImportSkillBody, options?: Parameters<typeof customFetch>[1]): Promise<ImportSkill200> => {
 
@@ -3738,8 +3753,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportSkillMutationVariables = {data: BodyType<ImportSkillBody>}
 
     /**
- * @summary Skill aus einer SKILL.md lernen (Entwurf)
- */
+     * @summary Skill from a SKILL.md learning (Draft)
+     */
 export const useImportSkill = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSkill>>, TError,ImportSkillMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -3760,8 +3775,8 @@ export const getLearnSkillsUrl = () => {
 }
 
 /**
- * Destilliert neue Entwürfe aus wiederholten erfolgreichen Läufen, wertet Proben aus und markiert schwache Skills. Läuft sonst täglich.
- * @summary Skill-Pflege jetzt ausführen
+ * Distills new designs from repeated successful runs, evaluates samples and highlights weak skills.
+ * otherwise runs daily. @summary skill maintenance now
  */
 export const learnSkills = async ( options?: Parameters<typeof customFetch>[1]): Promise<LearnSkills200> => {
 
@@ -3813,8 +3828,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
- * @summary Skill-Pflege jetzt ausführen
- */
+     * @summary skill-care now
+     */
 export const useLearnSkills = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof learnSkills>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -3835,8 +3850,9 @@ export const getSetSkillStatusUrl = (id: number,) => {
 }
 
 /**
- * probe: Lukas nutzt ihn markiert, nach 2 erfolgreichen Läufen wird er aktiv, nach 2 gescheiterten wieder Entwurf. Eine Freigabe (aktiv) archiviert die bisher aktive Version desselben Namens.
- * @summary Skill erproben, freigeben, archivieren oder zurück in den Entwurf
+ * probe: Lukas uses it marked, after 2 successful runs it becomes active, after 2 failed draft
+ * again. A permit (active) archives the previously active version of the same name. @summary Skill
+ * test, release, archive or back to the draft
  */
 export const setSkillStatus = async (id: number,
     setSkillStatusBody: SetSkillStatusBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
@@ -3903,8 +3919,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SetSkillStatusMutationVariables = {id: number;data: BodyType<SetSkillStatusBody>}
 
     /**
- * @summary Skill erproben, freigeben, archivieren oder zurück in den Entwurf
- */
+     * @summary Skill test, share, archive or return to draft
+     */
 export const useSetSkillStatus = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setSkillStatus>>, TError,SetSkillStatusMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -3932,7 +3948,7 @@ export const getListAktionenUrl = (params?: ListAktionenParams,) => {
 }
 
 /**
- * @summary Aktionsbuch der Werkzeuge mit Außenwirkung
+ * @summary action book of tools with external impact
  */
 export const listAktionen = async (params?: ListAktionenParams, options?: Parameters<typeof customFetch>[1]): Promise<ListAktionen200Item[]> => {
 
@@ -3979,7 +3995,7 @@ export type ListAktionenQueryError = ErrorType<void>
 
 
 /**
- * @summary Aktionsbuch der Werkzeuge mit Außenwirkung
+ * @summary action book of tools with external impact
  */
 
 export function useListAktionen<TData = Awaited<ReturnType<typeof listAktionen>>, TError = ErrorType<void>>(
@@ -4009,8 +4025,8 @@ export const getKlaereAktionUrl = (id: number,) => {
 }
 
 /**
- * Erst danach darf dieselbe Aktion wieder ausgeführt werden.
- * @summary Unklare Aktion nach Prüfung als geklärt markieren
+ * Only after this can the same action be executed again. @summary Unclear action after check mark as
+ * clarified
  */
 export const klaereAktion = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -4062,8 +4078,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type KlaereAktionMutationVariables = {id: number}
 
     /**
- * @summary Unklare Aktion nach Prüfung als geklärt markieren
- */
+     * @summary Unclear action after checking mark as cleared
+     */
 export const useKlaereAktion = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof klaereAktion>>, TError,KlaereAktionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -4091,8 +4107,9 @@ export const getGetVerbrauchFallstudieUrl = (params?: GetVerbrauchFallstudiePara
 }
 
 /**
- * Standard sind die letzten sieben abgeschlossenen UTC-Tage gegen die sieben davor. Keine Effizienzbehauptung ohne identische abgenommene Fälle. Maximal 20000 Belege, sonst Fehler statt stiller Kürzung.
- * @summary Aufgabenbezogene Verbrauchsbelege und Vergleich gleich langer UTC-Fenster
+ * The standard is the last seven completed UTC days versus the seven before. Maximum 20000 receipts,
+ * otherwise error instead of silent reduction. @summary Task-related consumption receipts and
+ * comparison of the same length UTC window
  */
 export const getVerbrauchFallstudie = async (params?: GetVerbrauchFallstudieParams, options?: Parameters<typeof customFetch>[1]): Promise<GetVerbrauchFallstudie200> => {
 
@@ -4139,7 +4156,7 @@ export type GetVerbrauchFallstudieQueryError = ErrorType<void>
 
 
 /**
- * @summary Aufgabenbezogene Verbrauchsbelege und Vergleich gleich langer UTC-Fenster
+ * @summary Task-related consumption documents and comparison of the same-length UTC window
  */
 
 export function useGetVerbrauchFallstudie<TData = Awaited<ReturnType<typeof getVerbrauchFallstudie>>, TError = ErrorType<void>>(
@@ -4169,7 +4186,7 @@ export const getGetVerbrauchArchivUrl = (id: string,) => {
 }
 
 /**
- * @summary Gespeicherten unveränderlichen Tagesbericht lesen
+ * @summary Reading stored immutable daily report
  */
 export const getVerbrauchArchiv = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<GetVerbrauchArchiv200> => {
 
@@ -4216,7 +4233,7 @@ export type GetVerbrauchArchivQueryError = ErrorType<void>
 
 
 /**
- * @summary Gespeicherten unveränderlichen Tagesbericht lesen
+ * @summary Reading stored immutable daily report
  */
 
 export function useGetVerbrauchArchiv<TData = Awaited<ReturnType<typeof getVerbrauchArchiv>>, TError = ErrorType<void>>(
@@ -4246,8 +4263,9 @@ export const getCreateVerbrauchAbnahmeUrl = (id: string,) => {
 }
 
 /**
- * Append-only. Eine erzeugte Antwort bestätigt keine fachliche Erledigung. Nur Owner-Zugang; der optionale Bericht-Lesetoken erlaubt keine Abnahme.
- * @summary Unabhängige Ergebnisabnahme für einen abgeschlossenen Root-Auftrag ergänzen
+ * Append-only. A generated response does not confirm professional completion. Owner access only; the
+ * optional report Lesetoken does not allow acceptance. @summary Complement independent acceptance of
+ * results for a completed root job
  */
 export const createVerbrauchAbnahme = async (id: string,
     createVerbrauchAbnahmeBody: CreateVerbrauchAbnahmeBody, options?: Parameters<typeof customFetch>[1]): Promise<CreateVerbrauchAbnahme201> => {
@@ -4314,8 +4332,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateVerbrauchAbnahmeMutationVariables = {id: string;data: BodyType<CreateVerbrauchAbnahmeBody>}
 
     /**
- * @summary Unabhängige Ergebnisabnahme für einen abgeschlossenen Root-Auftrag ergänzen
- */
+     * @summary Complement independent acceptance of results for a completed root job
+     */
 export const useCreateVerbrauchAbnahme = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createVerbrauchAbnahme>>, TError,CreateVerbrauchAbnahmeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -4336,8 +4354,8 @@ export const getConfirmOpenaiGuthabenUrl = () => {
 }
 
 /**
- * Keine automatische Verrechnung von Nutzung, Aufladungen oder abgelaufenen Credits.
- * @summary Manuell abgelesenen OpenAI-Guthabenstand bestätigen
+ * No automatic billing of use, top-ups or expired credits. @summary Manually read OpenAI balance
+ * confirm
  */
 export const confirmOpenaiGuthaben = async (confirmOpenaiGuthabenBody: ConfirmOpenaiGuthabenBody, options?: Parameters<typeof customFetch>[1]): Promise<OpenaiGuthaben> => {
 
@@ -4403,8 +4421,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ConfirmOpenaiGuthabenMutationVariables = {data: BodyType<ConfirmOpenaiGuthabenBody>}
 
     /**
- * @summary Manuell abgelesenen OpenAI-Guthabenstand bestätigen
- */
+     * @summary Manually confirmed OpenAI balance
+     */
 export const useConfirmOpenaiGuthaben = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmOpenaiGuthaben>>, TError,ConfirmOpenaiGuthabenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -4425,7 +4443,7 @@ export const getConfirmMeldungAktuellUrl = (id: number,) => {
 }
 
 /**
- * @summary Offene Meldung als weiterhin aktuell bestätigen
+ * @summary Confirm Open message as still current
  */
 export const confirmMeldungAktuell = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -4477,8 +4495,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ConfirmMeldungAktuellMutationVariables = {id: number}
 
     /**
- * @summary Offene Meldung als weiterhin aktuell bestätigen
- */
+     * @summary Confirm Open message as still current
+     */
 export const useConfirmMeldungAktuell = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmMeldungAktuell>>, TError,ConfirmMeldungAktuellMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -4499,8 +4517,8 @@ export const getMergeMeldungenUrl = (id: number,) => {
 }
 
 /**
- * Texte bleiben erhalten. Das Ziel bleibt offen; die Quelle erhält einen Verweis und wird nicht als neue Besitzerantwort zugestellt.
- * @summary Zwei ausgewählte offene Meldungen zusammenführen
+ * Texts are preserved. Target remains open; source receives a reference and is not delivered as a
+ * new owner response. @summary Merge two selected open messages
  */
 export const mergeMeldungen = async (id: number,
     mergeMeldungenBody: MergeMeldungenBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
@@ -4567,8 +4585,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type MergeMeldungenMutationVariables = {id: number;data: BodyType<MergeMeldungenBody>}
 
     /**
- * @summary Zwei ausgewählte offene Meldungen zusammenführen
- */
+     * @summary Bring together two selected open messages
+     */
 export const useMergeMeldungen = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof mergeMeldungen>>, TError,MergeMeldungenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -4589,7 +4607,7 @@ export const getCreatePrivateLiveSessionUrl = () => {
 }
 
 /**
- * @summary GPT-Live-Sprachkanal über WebRTC einrichten
+ * @summary GPT live voice channel via WebRTC
  */
 export const createPrivateLiveSession = async (createPrivateLiveSessionBody: CreatePrivateLiveSessionBody, options?: Parameters<typeof customFetch>[1]): Promise<CreatePrivateLiveSession200> => {
 
@@ -4655,8 +4673,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreatePrivateLiveSessionMutationVariables = {data: BodyType<CreatePrivateLiveSessionBody>}
 
     /**
- * @summary GPT-Live-Sprachkanal über WebRTC einrichten
- */
+     * @summary GPT live voice channel via WebRTC
+     */
 export const useCreatePrivateLiveSession = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPrivateLiveSession>>, TError,CreatePrivateLiveSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -4766,7 +4784,7 @@ export const getCreatePublicLiveSessionUrl = () => {
 }
 
 /**
- * @summary GPT-Live-Sprachkanal über WebRTC einrichten
+ * @summary GPT live voice channel via WebRTC
  */
 export const createPublicLiveSession = async (createPublicLiveSessionBody: CreatePublicLiveSessionBody, options?: Parameters<typeof customFetch>[1]): Promise<CreatePublicLiveSession200> => {
 
@@ -4832,8 +4850,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreatePublicLiveSessionMutationVariables = {data: BodyType<CreatePublicLiveSessionBody>}
 
     /**
- * @summary GPT-Live-Sprachkanal über WebRTC einrichten
- */
+     * @summary GPT live voice channel via WebRTC
+     */
 export const useCreatePublicLiveSession = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPublicLiveSession>>, TError,CreatePublicLiveSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -4943,8 +4961,9 @@ export const getCreateTelefonLiveTicketUrl = (id: number,) => {
 }
 
 /**
- * Gültig für 30 Sekunden und genau eine Verbindung zu /api/telefon/live-player?ticket=…; Format und Audio als JSON-Ereignisse, nur Empfang. Zustimmung wird beim Ausstellen, beim Verbinden und fortlaufend geprüft.
- * @summary Einmalzugang zum Live-Audio-WebSocket
+ * Valid for 30 seconds and exactly one connection to /api/phone/live-player?ticket=...; format and
+ * audio as JSON events, only reception. Consent is checked when issuing, connecting and
+ * continuously. @summary One-time access to live audio WebSocket
  */
 export const createTelefonLiveTicket = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<CreateTelefonLiveTicket200> => {
 
@@ -4996,8 +5015,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateTelefonLiveTicketMutationVariables = {id: number}
 
     /**
- * @summary Einmalzugang zum Live-Audio-WebSocket
- */
+     * @summary One-time access to live audio WebSocket
+     */
 export const useCreateTelefonLiveTicket = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTelefonLiveTicket>>, TError,CreateTelefonLiveTicketMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -5018,7 +5037,7 @@ export const getSendTelefonHinweisUrl = (id: number,) => {
 }
 
 /**
- * @summary Vertraulichen Hinweis an Lukas im laufenden Telefonat senden
+ * @summary Confidential notice to Lukas in ongoing phone call
  */
 export const sendTelefonHinweis = async (id: number,
     sendTelefonHinweisBody: SendTelefonHinweisBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
@@ -5085,8 +5104,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SendTelefonHinweisMutationVariables = {id: number;data: BodyType<SendTelefonHinweisBody>}
 
     /**
- * @summary Vertraulichen Hinweis an Lukas im laufenden Telefonat senden
- */
+     * @summary Confidential notice to Lukas in ongoing phone call
+     */
 export const useSendTelefonHinweis = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTelefonHinweis>>, TError,SendTelefonHinweisMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -5107,7 +5126,7 @@ export const getSendTelefonSprachhinweisUrl = (id: number,) => {
 }
 
 /**
- * @summary Kurzen Sprachhinweis transkribieren und ausschließlich an Lukas übermitteln
+ * @summary Transcribe short language notes and transmit them exclusively to Lukas
  */
 export const sendTelefonSprachhinweis = async (id: number,
     sendTelefonSprachhinweisBody: SendTelefonSprachhinweisBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
@@ -5162,8 +5181,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SendTelefonSprachhinweisMutationVariables = {id: number;data: BodyType<SendTelefonSprachhinweisBody>}
 
     /**
- * @summary Kurzen Sprachhinweis transkribieren und ausschließlich an Lukas übermitteln
- */
+     * @summary Transcribe short language notes and transmit them exclusively to Lukas
+     */
 export const useSendTelefonSprachhinweis = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTelefonSprachhinweis>>, TError,SendTelefonSprachhinweisMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -5184,8 +5203,9 @@ export const getGetTelefonLiveAudioUrl = (id: number,) => {
 }
 
 /**
- * Empfangsmodus als SSE. Benötigt vor dem Anruf gespeicherte und weiterhin gültige schriftliche Zustimmung zum Mithören. Keine Mikrofonübertragung, kein Audioarchiv. Für den Betrieb mit einer API-Instanz.
- * @summary Beide Seiten eines laufenden Telefonats live hören
+ * Requires written consent to listen before the call, which is stored and still valid. No microphone
+ * transmission, no audio archive. To operate with an API instance. @summary Listen live to both
+ * sides of a current phone call
  */
 export const getTelefonLiveAudio = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<string> => {
 
@@ -5232,7 +5252,7 @@ export type GetTelefonLiveAudioQueryError = ErrorType<void>
 
 
 /**
- * @summary Beide Seiten eines laufenden Telefonats live hören
+ * @summary Listen to both sides of a live phone call
  */
 
 export function useGetTelefonLiveAudio<TData = Awaited<ReturnType<typeof getTelefonLiveAudio>>, TError = ErrorType<void>>(
@@ -5262,8 +5282,9 @@ export const getGetTelefonAufnahmeUrl = (id: number,) => {
 }
 
 /**
- * Benötigt den privaten Dashboard-Bearer-Token. Erneuert den Telnyx-Medienlink und liefert die Audiodaten ohne öffentliche Anbieter-URL. Nur für Anrufe mit zuvor hinterlegter Aufnahmezustimmung.
- * @summary Eine bestätigte Gesprächsaufzeichnung abrufen
+ * Requires the private dashboard bearer token. Renews the Telnyx media link and delivers the audio
+ * data without a public provider URL. Only for calls with pre-deposited recording consent. @summary
+ * Get a confirmed call recording
  */
 export const getTelefonAufnahme = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
 
@@ -5310,7 +5331,7 @@ export type GetTelefonAufnahmeQueryError = ErrorType<void>
 
 
 /**
- * @summary Eine bestätigte Gesprächsaufzeichnung abrufen
+ * @summary Get a confirmed call recording
  */
 
 export function useGetTelefonAufnahme<TData = Awaited<ReturnType<typeof getTelefonAufnahme>>, TError = ErrorType<void>>(
@@ -5340,7 +5361,7 @@ export const getGetTelnyxStatusUrl = () => {
 }
 
 /**
- * @summary Telnyx-Konfiguration und Rufnummerfreigabe prüfen
+ * @summary Telnyx configuration and number sharing check
  */
 export const getTelnyxStatus = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetTelnyxStatus200> => {
 
@@ -5387,7 +5408,7 @@ export type GetTelnyxStatusQueryError = ErrorType<void | GetTelnyxStatus502>
 
 
 /**
- * @summary Telnyx-Konfiguration und Rufnummerfreigabe prüfen
+ * @summary Telnyx configuration and number sharing check
  */
 
 export function useGetTelnyxStatus<TData = Awaited<ReturnType<typeof getTelnyxStatus>>, TError = ErrorType<void | GetTelnyxStatus502>>(
@@ -6713,8 +6734,9 @@ export const getReadinessCheckUrl = () => {
 }
 
 /**
- * Anders als /healthz sagt das hier nicht nur "der Prozess lebt", sondern "die Datenbank antwortet auch". Beim Herunterfahren antwortet es 503, damit der Lastverteiler keine neuen Anfragen mehr schickt.
- * @summary Bereit, Anfragen anzunehmen?
+ * Unlike /healthz, this says not only "the process is alive" but "the database is responding." When
+ * shutting down, it answers 503 so that the load distributor stops sending new requests. @summary
+ * Ready to accept requests?
  */
 export const readinessCheck = async ( options?: Parameters<typeof customFetch>[1]): Promise<Bereitschaft> => {
 
@@ -6761,7 +6783,7 @@ export type ReadinessCheckQueryError = ErrorType<Bereitschaft>
 
 
 /**
- * @summary Bereit, Anfragen anzunehmen?
+ * @summary Ready to accept requests?
  */
 
 export function useReadinessCheck<TData = Awaited<ReturnType<typeof readinessCheck>>, TError = ErrorType<Bereitschaft>>(
@@ -6791,7 +6813,7 @@ export const getGetApprovalsUrl = () => {
 }
 
 /**
- * @summary Offene und zuletzt entschiedene Freigaben
+ * @summary Open and last decided approvals
  */
 export const getApprovals = async ( options?: Parameters<typeof customFetch>[1]): Promise<Approval[]> => {
 
@@ -6838,7 +6860,7 @@ export type GetApprovalsQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Offene und zuletzt entschiedene Freigaben
+ * @summary Open and last decided approvals
  */
 
 export function useGetApprovals<TData = Awaited<ReturnType<typeof getApprovals>>, TError = ErrorType<unknown>>(
@@ -6868,8 +6890,8 @@ export const getAllowApprovalUrl = (id: number,) => {
 }
 
 /**
- * Gilt nur fuer genau diese Argumente und nur einmal. Aendert Lukas ein Zeichen, passt die Freigabe nicht mehr.
- * @summary Diesen einen Aufruf erlauben
+ * Applies only to those arguments and only once. If Lukas changes a sign, the approval does not fit
+ * anymore. @summary Allow them to make an appeal
  */
 export const allowApproval = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<Approval> => {
 
@@ -6921,8 +6943,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type AllowApprovalMutationVariables = {id: number}
 
     /**
- * @summary Diesen einen Aufruf erlauben
- */
+     * @summary Allowing this one call
+     */
 export const useAllowApproval = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof allowApproval>>, TError,AllowApprovalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -6943,8 +6965,8 @@ export const getAllowApprovalForTaskUrl = (id: number,) => {
 }
 
 /**
- * Gilt fuer dieses Werkzeug in DIESER Unterhaltung, befristet und gezaehlt. Nie fuer R3 — Geld, Zugangsdaten und Unumkehrbares bleiben Einzelentscheidungen.
- * @summary Dieses Werkzeug fuer die laufende Aufgabe erlauben
+ * Applies to this tool in THIS entertainment, limited and counted. Never for R3 — money, credentials
+ * and irreversibles remain individual decisions. @summary Allow this tool for the ongoing task
  */
 export const allowApprovalForTask = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<Approval> => {
 
@@ -6996,8 +7018,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type AllowApprovalForTaskMutationVariables = {id: number}
 
     /**
- * @summary Dieses Werkzeug fuer die laufende Aufgabe erlauben
- */
+     * @summary Allow this tool for the ongoing task
+     */
 export const useAllowApprovalForTask = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof allowApprovalForTask>>, TError,AllowApprovalForTaskMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -7092,7 +7114,7 @@ export const getGetMeldungenUrl = () => {
 }
 
 /**
- * @summary Was Lukas vom Betreiber braucht
+ * @summary What Lukas needs from the operator
  */
 export const getMeldungen = async ( options?: Parameters<typeof customFetch>[1]): Promise<Meldung[]> => {
 
@@ -7139,7 +7161,7 @@ export type GetMeldungenQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Was Lukas vom Betreiber braucht
+ * @summary What Lukas needs from the operator
  */
 
 export function useGetMeldungen<TData = Awaited<ReturnType<typeof getMeldungen>>, TError = ErrorType<unknown>>(
@@ -7169,8 +7191,8 @@ export const getAnswerMeldungUrl = (id: number,) => {
 }
 
 /**
- * Die Antwort ist kein Abhaken: sie wird Lukas beim naechsten autonomen Lauf vorgelegt und ist der Grund, warum er weiterarbeiten kann.
- * @summary Auf eine Meldung antworten
+ * The answer is not a check-off: it will be presented to Lukas at the next autonomous run and is the
+ * reason why he can continue working. @summary Reply to a message
  */
 export const answerMeldung = async (id: number,
     meldungAntwort: MeldungAntwort, options?: Parameters<typeof customFetch>[1]): Promise<Meldung> => {
@@ -7237,8 +7259,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type AnswerMeldungMutationVariables = {id: number;data: BodyType<MeldungAntwort>}
 
     /**
- * @summary Auf eine Meldung antworten
- */
+     * @summary Respond to a message
+     */
 export const useAnswerMeldung = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof answerMeldung>>, TError,AnswerMeldungMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -7259,7 +7281,7 @@ export const getGetWartendesUrl = () => {
 }
 
 /**
- * @summary Alles, was gerade auf eine Entscheidung des Betreibers wartet
+ * @summary Anything that is waiting for a decision from the operator
  */
 export const getWartendes = async ( options?: Parameters<typeof customFetch>[1]): Promise<Wartendes> => {
 
@@ -7306,7 +7328,7 @@ export type GetWartendesQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Alles, was gerade auf eine Entscheidung des Betreibers wartet
+ * @summary Anything that is waiting for a decision from the operator
  */
 
 export function useGetWartendes<TData = Awaited<ReturnType<typeof getWartendes>>, TError = ErrorType<unknown>>(
@@ -7336,7 +7358,7 @@ export const getGetProposalsUrl = () => {
 }
 
 /**
- * @summary Aenderungen, die Lukas an seinem eigenen Code vorschlaegt
+ * @summary changes that Lukas proposes to his own code
  */
 export const getProposals = async ( options?: Parameters<typeof customFetch>[1]): Promise<CodeProposal[]> => {
 
@@ -7383,7 +7405,7 @@ export type GetProposalsQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Aenderungen, die Lukas an seinem eigenen Code vorschlaegt
+ * @summary changes that Lukas proposes to his own code
  */
 
 export function useGetProposals<TData = Awaited<ReturnType<typeof getProposals>>, TError = ErrorType<unknown>>(
@@ -7413,7 +7435,7 @@ export const getGetZugaengeUrl = () => {
 }
 
 /**
- * @summary Welche Anmeldedaten hinterlegt sind (ohne die Werte)
+ * @summary What login data is stored (without the values)
  */
 export const getZugaenge = async ( options?: Parameters<typeof customFetch>[1]): Promise<ZugangsListe> => {
 
@@ -7460,7 +7482,7 @@ export type GetZugaengeQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Welche Anmeldedaten hinterlegt sind (ohne die Werte)
+ * @summary What login data is stored (without the values)
  */
 
 export function useGetZugaenge<TData = Awaited<ReturnType<typeof getZugaenge>>, TError = ErrorType<unknown>>(
@@ -7490,7 +7512,7 @@ export const getSetZugangUrl = () => {
 }
 
 /**
- * @summary Einen Zugang hinterlegen oder ersetzen
+ * @summary Deposit or Replace an Access
  */
 export const setZugang = async (zugangEingabe: ZugangEingabe, options?: Parameters<typeof customFetch>[1]): Promise<Zugang> => {
 
@@ -7556,8 +7578,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SetZugangMutationVariables = {data: BodyType<ZugangEingabe>}
 
     /**
- * @summary Einen Zugang hinterlegen oder ersetzen
- */
+     * @summary Deposit or Replace an Access
+     */
 export const useSetZugang = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setZugang>>, TError,SetZugangMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -7579,7 +7601,7 @@ export const getDeleteZugangUrl = (sitzung: string,
 }
 
 /**
- * @summary Einen Zugang loeschen
+ * @summary Delete an access
  */
 export const deleteZugang = async (sitzung: string,
     feld: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
@@ -7632,8 +7654,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteZugangMutationVariables = {sitzung: string;feld: string}
 
     /**
- * @summary Einen Zugang loeschen
- */
+     * @summary Delete an access
+     */
 export const useDeleteZugang = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteZugang>>, TError,DeleteZugangMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -7654,7 +7676,7 @@ export const getGetDebugLogUrl = () => {
 }
 
 /**
- * @summary Was zuletzt schiefgegangen ist
+ * @summary What went wrong last
  */
 export const getDebugLog = async ( options?: Parameters<typeof customFetch>[1]): Promise<DebugLogEintrag[]> => {
 
@@ -7701,7 +7723,7 @@ export type GetDebugLogQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Was zuletzt schiefgegangen ist
+ * @summary What went wrong last
  */
 
 export function useGetDebugLog<TData = Awaited<ReturnType<typeof getDebugLog>>, TError = ErrorType<unknown>>(
@@ -8889,7 +8911,7 @@ export const getStopConversationUrl = (id: number,) => {
 }
 
 /**
- * @summary Laufenden Arbeitszug eines Gesprächs stoppen (auf allen Instanzen)
+ * @summary stop the ongoing work of a conversation (on all instances)
  */
 export const stopConversation = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<OkAntwort> => {
 
@@ -8941,8 +8963,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StopConversationMutationVariables = {id: number}
 
     /**
- * @summary Laufenden Arbeitszug eines Gesprächs stoppen (auf allen Instanzen)
- */
+     * @summary stop the ongoing work of a conversation (on all instances)
+     */
 export const useStopConversation = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stopConversation>>, TError,StopConversationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -8963,7 +8985,7 @@ export const getListAttachmentsUrl = (conversationId: number,) => {
 }
 
 /**
- * @summary Anhänge eines Gesprächs
+ * @summary attachments of a conversation
  */
 export const listAttachments = async (conversationId: number, options?: Parameters<typeof customFetch>[1]): Promise<Anhang[]> => {
 
@@ -9010,7 +9032,7 @@ export type ListAttachmentsQueryError = ErrorType<void>
 
 
 /**
- * @summary Anhänge eines Gesprächs
+ * @summary attachments of a conversation
  */
 
 export function useListAttachments<TData = Awaited<ReturnType<typeof listAttachments>>, TError = ErrorType<void>>(
@@ -9040,7 +9062,7 @@ export const getUploadAttachmentsUrl = (conversationId: number,) => {
 }
 
 /**
- * @summary Bis zu fünf Dateien vor dem Absenden hochladen
+ * @summary Upload up to five files before submitting
  */
 export const uploadAttachments = async (conversationId: number,
     uploadAttachmentsBody: UploadAttachmentsBody, options?: Parameters<typeof customFetch>[1]): Promise<Anhang[]> => {
@@ -9095,8 +9117,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UploadAttachmentsMutationVariables = {conversationId: number;data: BodyType<UploadAttachmentsBody>}
 
     /**
- * @summary Bis zu fünf Dateien vor dem Absenden hochladen
- */
+     * @summary Upload up to five files before submitting
+     */
 export const useUploadAttachments = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadAttachments>>, TError,UploadAttachmentsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -9117,7 +9139,7 @@ export const getGetAttachmentFileUrl = (id: number,) => {
 }
 
 /**
- * @summary Datei eines Anhangs ausliefern (inline, unveränderlich gecacht)
+ * @summary Deliver an attachment file (inline, unchangeably cached)
  */
 export const getAttachmentFile = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
 
@@ -9164,7 +9186,7 @@ export type GetAttachmentFileQueryError = ErrorType<void>
 
 
 /**
- * @summary Datei eines Anhangs ausliefern (inline, unveränderlich gecacht)
+ * @summary Deliver an attachment file (inline, unchangeably cached)
  */
 
 export function useGetAttachmentFile<TData = Awaited<ReturnType<typeof getAttachmentFile>>, TError = ErrorType<void>>(
@@ -9194,7 +9216,7 @@ export const getDeleteAttachmentUrl = (id: number,) => {
 }
 
 /**
- * @summary Noch nicht abgeschickten Anhang entfernen
+ * @summary Remove attachments that have not yet been sent
  */
 export const deleteAttachment = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -9246,8 +9268,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteAttachmentMutationVariables = {id: number}
 
     /**
- * @summary Noch nicht abgeschickten Anhang entfernen
- */
+     * @summary Remove attachments that have not yet been sent
+     */
 export const useDeleteAttachment = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteAttachment>>, TError,DeleteAttachmentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -9268,7 +9290,7 @@ export const getGetHiggsfieldModelsUrl = () => {
 }
 
 /**
- * @summary Modellkatalog für das Studio (eine Quelle für Prompt und Oberfläche)
+ * @summary model catalogue for the studio (a source for prompt and interface)
  */
 export const getHiggsfieldModels = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetHiggsfieldModels200> => {
 
@@ -9315,7 +9337,7 @@ export type GetHiggsfieldModelsQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Modellkatalog für das Studio (eine Quelle für Prompt und Oberfläche)
+ * @summary model catalogue for the studio (a source for prompt and interface)
  */
 
 export function useGetHiggsfieldModels<TData = Awaited<ReturnType<typeof getHiggsfieldModels>>, TError = ErrorType<unknown>>(
@@ -9345,7 +9367,7 @@ export const getGetBrainUrl = () => {
 }
 
 /**
- * @summary Gehirn-Momentaufnahme als Graph (Knoten, Kanten, Zahlen)
+ * @summary brain moment recording as a graph (nodes, edges, numbers)
  */
 export const getBrain = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetBrain200> => {
 
@@ -9392,7 +9414,7 @@ export type GetBrainQueryError = ErrorType<void>
 
 
 /**
- * @summary Gehirn-Momentaufnahme als Graph (Knoten, Kanten, Zahlen)
+ * @summary brain moment recording as a graph (nodes, edges, numbers)
  */
 
 export function useGetBrain<TData = Awaited<ReturnType<typeof getBrain>>, TError = ErrorType<void>>(
@@ -9422,7 +9444,7 @@ export const getGetBrainVaultZipUrl = () => {
 }
 
 /**
- * @summary Gehirn als Obsidian-Vault zum Herunterladen
+ * @summary brain as obsidian vault to download
  */
 export const getBrainVaultZip = async ( options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
 
@@ -9469,7 +9491,7 @@ export type GetBrainVaultZipQueryError = ErrorType<void>
 
 
 /**
- * @summary Gehirn als Obsidian-Vault zum Herunterladen
+ * @summary brain as obsidian vault to download
  */
 
 export function useGetBrainVaultZip<TData = Awaited<ReturnType<typeof getBrainVaultZip>>, TError = ErrorType<void>>(
@@ -9499,7 +9521,7 @@ export const getGetKennzahlenUrl = () => {
 }
 
 /**
- * @summary Kennzahlen der letzten 14 Tage mit Auffälligkeiten
+ * @summary Key figures of the last 14 days with abnormalities
  */
 export const getKennzahlen = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetKennzahlen200> => {
 
@@ -9546,7 +9568,7 @@ export type GetKennzahlenQueryError = ErrorType<void>
 
 
 /**
- * @summary Kennzahlen der letzten 14 Tage mit Auffälligkeiten
+ * @summary Key figures of the last 14 days with abnormalities
  */
 
 export function useGetKennzahlen<TData = Awaited<ReturnType<typeof getKennzahlen>>, TError = ErrorType<void>>(
@@ -9652,7 +9674,7 @@ export const getListMcpServersUrl = () => {
 }
 
 /**
- * @summary Verbundene MCP-Server mit Status und Werkzeugen (nie Tokens)
+ * @summary Connected MCP servers with status and tools (never tokens)
  */
 export const listMcpServers = async ( options?: Parameters<typeof customFetch>[1]): Promise<ListMcpServers200> => {
 
@@ -9699,7 +9721,7 @@ export type ListMcpServersQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Verbundene MCP-Server mit Status und Werkzeugen (nie Tokens)
+ * @summary Connected MCP servers with status and tools (never tokens)
  */
 
 export function useListMcpServers<TData = Awaited<ReturnType<typeof listMcpServers>>, TError = ErrorType<unknown>>(
@@ -9729,7 +9751,7 @@ export const getCreateMcpServerUrl = () => {
 }
 
 /**
- * @summary MCP-Server anlegen (nur https, außer localhost)
+ * Create @summary MCP server (https only, except localhost)
  */
 export const createMcpServer = async (createMcpServerBody: CreateMcpServerBody, options?: Parameters<typeof customFetch>[1]): Promise<McpServer> => {
 
@@ -9795,8 +9817,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateMcpServerMutationVariables = {data: BodyType<CreateMcpServerBody>}
 
     /**
- * @summary MCP-Server anlegen (nur https, außer localhost)
- */
+     * Create @summary MCP server (https only, except localhost)
+     */
 export const useCreateMcpServer = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createMcpServer>>, TError,CreateMcpServerMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -9817,7 +9839,7 @@ export const getUpdateMcpServerUrl = (id: number,) => {
 }
 
 /**
- * @summary Risikostufe, Aktivierung oder Werkzeugauswahl ändern
+ * @summary Risk Level, Activation or Tool Selection Change
  */
 export const updateMcpServer = async (id: number,
     updateMcpServerBody: UpdateMcpServerBody, options?: Parameters<typeof customFetch>[1]): Promise<McpServer> => {
@@ -9884,8 +9906,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateMcpServerMutationVariables = {id: number;data: BodyType<UpdateMcpServerBody>}
 
     /**
- * @summary Risikostufe, Aktivierung oder Werkzeugauswahl ändern
- */
+     * @summary Risk Level, Activation or Tool Selection Change
+     */
 export const useUpdateMcpServer = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateMcpServer>>, TError,UpdateMcpServerMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -9980,7 +10002,7 @@ export const getConnectMcpServerUrl = (id: number,) => {
 }
 
 /**
- * @summary Verbinden und Werkzeuge lesen, oder Anmelde-URL zurückgeben
+ * @summary Connect and read tools, or return login URL
  */
 export const connectMcpServer = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<ConnectMcpServer200> => {
 
@@ -10032,8 +10054,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ConnectMcpServerMutationVariables = {id: number}
 
     /**
- * @summary Verbinden und Werkzeuge lesen, oder Anmelde-URL zurückgeben
- */
+     * @summary Connect and read tools, or return login URL
+     */
 export const useConnectMcpServer = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof connectMcpServer>>, TError,ConnectMcpServerMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -10054,7 +10076,7 @@ export const getGetTelefonOverviewUrl = () => {
 }
 
 /**
- * @summary Telefonbuch, letzte Anrufe, Anbieter und Bereitschaft
+ * @summary phonebook, last calls, provider and readiness
  */
 export const getTelefonOverview = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetTelefonOverview200> => {
 
@@ -10101,7 +10123,7 @@ export type GetTelefonOverviewQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Telefonbuch, letzte Anrufe, Anbieter und Bereitschaft
+ * @summary phonebook, last calls, provider and readiness
  */
 
 export function useGetTelefonOverview<TData = Awaited<ReturnType<typeof getTelefonOverview>>, TError = ErrorType<unknown>>(
@@ -10131,7 +10153,7 @@ export const getCreateTelefonNummerUrl = () => {
 }
 
 /**
- * @summary Nummer ins Telefonbuch aufnehmen
+ * Add @summary number to the phonebook
  */
 export const createTelefonNummer = async (telefonNummerEingabe: TelefonNummerEingabe, options?: Parameters<typeof customFetch>[1]): Promise<TelefonNummer> => {
 
@@ -10197,8 +10219,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateTelefonNummerMutationVariables = {data: BodyType<TelefonNummerEingabe>}
 
     /**
- * @summary Nummer ins Telefonbuch aufnehmen
- */
+     * Add @summary number to the phonebook
+     */
 export const useCreateTelefonNummer = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createTelefonNummer>>, TError,CreateTelefonNummerMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -10219,7 +10241,7 @@ export const getUpdateTelefonNummerUrl = (id: number,) => {
 }
 
 /**
- * @summary Eintrag ändern; eine neue Nummer setzt Zustimmungen zurück
+ * @summary change entry; a new number resets consents
  */
 export const updateTelefonNummer = async (id: number,
     telefonNummerEingabe: TelefonNummerEingabe, options?: Parameters<typeof customFetch>[1]): Promise<TelefonNummer> => {
@@ -10286,8 +10308,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateTelefonNummerMutationVariables = {id: number;data: BodyType<TelefonNummerEingabe>}
 
     /**
- * @summary Eintrag ändern; eine neue Nummer setzt Zustimmungen zurück
- */
+     * @summary change entry; a new number resets consents
+     */
 export const useUpdateTelefonNummer = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateTelefonNummer>>, TError,UpdateTelefonNummerMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -10308,7 +10330,7 @@ export const getDeleteTelefonNummerUrl = (id: number,) => {
 }
 
 /**
- * @summary Eintrag löschen
+ * Delete @summary entry
  */
 export const deleteTelefonNummer = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -10360,8 +10382,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteTelefonNummerMutationVariables = {id: number}
 
     /**
- * @summary Eintrag löschen
- */
+     * Delete @summary entry
+     */
 export const useDeleteTelefonNummer = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteTelefonNummer>>, TError,DeleteTelefonNummerMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -10382,7 +10404,7 @@ export const getGetTwilioStatusUrl = () => {
 }
 
 /**
- * @summary Twilio-Konfiguration prüfen
+ * Check the @summary Twilio configuration
  */
 export const getTwilioStatus = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetTwilioStatus200> => {
 
@@ -10429,7 +10451,7 @@ export type GetTwilioStatusQueryError = ErrorType<void>
 
 
 /**
- * @summary Twilio-Konfiguration prüfen
+ * Check the @summary Twilio configuration
  */
 
 export function useGetTwilioStatus<TData = Awaited<ReturnType<typeof getTwilioStatus>>, TError = ErrorType<void>>(
@@ -10459,7 +10481,7 @@ export const getSetupTwilioUrl = () => {
 }
 
 /**
- * @summary Twilio-Nummer mit Lukas verbinden
+ * @summary Twilio number with Lukas
  */
 export const setupTwilio = async (setupTwilioBody: SetupTwilioBody, options?: Parameters<typeof customFetch>[1]): Promise<SetupTwilio200> => {
 
@@ -10525,8 +10547,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SetupTwilioMutationVariables = {data: BodyType<SetupTwilioBody>}
 
     /**
- * @summary Twilio-Nummer mit Lukas verbinden
- */
+     * @summary Twilio number with Lukas
+     */
 export const useSetupTwilio = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setupTwilio>>, TError,SetupTwilioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -10547,7 +10569,7 @@ export const getStartTestCallUrl = () => {
 }
 
 /**
- * @summary Testanruf aus dem Dashboard starten
+ * @summary test call from the dashboard
  */
 export const startTestCall = async (startTestCallBody: StartTestCallBody, options?: Parameters<typeof customFetch>[1]): Promise<StartTestCall200> => {
 
@@ -10613,8 +10635,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StartTestCallMutationVariables = {data: BodyType<StartTestCallBody>}
 
     /**
- * @summary Testanruf aus dem Dashboard starten
- */
+     * @summary test call from the dashboard
+     */
 export const useStartTestCall = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startTestCall>>, TError,StartTestCallMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -10635,7 +10657,7 @@ export const getListSmsUrl = () => {
 }
 
 /**
- * @summary Letzte 50 SMS (ein- und ausgehend)
+ * @summary Last 50 SMS (in and out)
  */
 export const listSms = async ( options?: Parameters<typeof customFetch>[1]): Promise<ListSms200> => {
 
@@ -10682,7 +10704,7 @@ export type ListSmsQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Letzte 50 SMS (ein- und ausgehend)
+ * @summary Last 50 SMS (in and out)
  */
 
 export function useListSms<TData = Awaited<ReturnType<typeof listSms>>, TError = ErrorType<unknown>>(
@@ -10712,7 +10734,7 @@ export const getSendSmsUrl = () => {
 }
 
 /**
- * @summary SMS aus dem Dashboard senden (gleiche Sperren wie Lukas' Werkzeug)
+ * Send @summary SMS from the dashboard (same locks as Lukas' tool)
  */
 export const sendSms = async (sendSmsBody: SendSmsBody, options?: Parameters<typeof customFetch>[1]): Promise<SendSms200> => {
 
@@ -10778,8 +10800,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SendSmsMutationVariables = {data: BodyType<SendSmsBody>}
 
     /**
- * @summary SMS aus dem Dashboard senden (gleiche Sperren wie Lukas' Werkzeug)
- */
+     * Send @summary SMS from the dashboard (same locks as Lukas' tool)
+     */
 export const useSendSms = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendSms>>, TError,SendSmsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -10800,7 +10822,7 @@ export const getPublicChatUrl = () => {
 }
 
 /**
- * @summary Öffentlicher Website-Chat als Server-Sent Events (zustandslos)
+ * @summary Public website chat as server-sent events (stateless)
  */
 export const publicChat = async (publicChatBody: PublicChatBody, options?: Parameters<typeof customFetch>[1]): Promise<string> => {
 
@@ -10866,8 +10888,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PublicChatMutationVariables = {data: BodyType<PublicChatBody>}
 
     /**
- * @summary Öffentlicher Website-Chat als Server-Sent Events (zustandslos)
- */
+     * @summary Public website chat as server-sent events (stateless)
+     */
 export const usePublicChat = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publicChat>>, TError,PublicChatMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -10888,7 +10910,7 @@ export const getPublicTtsUrl = () => {
 }
 
 /**
- * @summary Text vorlesen (Audio-Stream, höchstens 1000 Zeichen)
+ * @summary text read out (audio stream, maximum 1000 characters)
  */
 export const publicTts = async (publicTtsBody: PublicTtsBody, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
 
@@ -10954,8 +10976,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PublicTtsMutationVariables = {data: BodyType<PublicTtsBody>}
 
     /**
- * @summary Text vorlesen (Audio-Stream, höchstens 1000 Zeichen)
- */
+     * @summary text read out (audio stream, maximum 1000 characters)
+     */
 export const usePublicTts = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publicTts>>, TError,PublicTtsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -10983,7 +11005,7 @@ export const getPublicTtsGetUrl = (params: PublicTtsGetParams,) => {
 }
 
 /**
- * @summary Text vorlesen per Query (für das audio-Element)
+ * @summary text read aloud via query (for the audio element)
  */
 export const publicTtsGet = async (params: PublicTtsGetParams, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
 
@@ -11030,7 +11052,7 @@ export type PublicTtsGetQueryError = ErrorType<void>
 
 
 /**
- * @summary Text vorlesen per Query (für das audio-Element)
+ * @summary text read aloud via query (for the audio element)
  */
 
 export function usePublicTtsGet<TData = Awaited<ReturnType<typeof publicTtsGet>>, TError = ErrorType<void>>(
@@ -11222,7 +11244,7 @@ export const getCheckPublicTokensUrl = () => {
 }
 
 /**
- * @summary Fingerabdruck der Tokens zur Fehlersuche (nie der Wert)
+ * @summary fingerprint of the tokens for troubleshooting (never the value)
  */
 export const checkPublicTokens = async ( options?: Parameters<typeof customFetch>[1]): Promise<CheckPublicTokens200> => {
 
@@ -11269,7 +11291,7 @@ export type CheckPublicTokensQueryError = ErrorType<unknown>
 
 
 /**
- * @summary Fingerabdruck der Tokens zur Fehlersuche (nie der Wert)
+ * @summary fingerprint of the tokens for troubleshooting (never the value)
  */
 
 export function useCheckPublicTokens<TData = Awaited<ReturnType<typeof checkPublicTokens>>, TError = ErrorType<unknown>>(
@@ -11299,7 +11321,7 @@ export const getCreatePublicAnfrageUrl = () => {
 }
 
 /**
- * @summary Kontaktformular der Website als offene Meldung speichern (Server-zu-Server)
+ * @summary Save the website contact form as an open message (server-to-server)
  */
 export const createPublicAnfrage = async (createPublicAnfrageBody: CreatePublicAnfrageBody, options?: Parameters<typeof customFetch>[1]): Promise<CreatePublicAnfrage201> => {
 
@@ -11365,8 +11387,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreatePublicAnfrageMutationVariables = {data: BodyType<CreatePublicAnfrageBody>}
 
     /**
- * @summary Kontaktformular der Website als offene Meldung speichern (Server-zu-Server)
- */
+     * @summary Save the website contact form as an open message (server-to-server)
+     */
 export const useCreatePublicAnfrage = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPublicAnfrage>>, TError,CreatePublicAnfrageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
@@ -11387,7 +11409,7 @@ export const getPublicLlmChatCompletionsUrl = () => {
 }
 
 /**
- * @summary OpenAI-kompatibler Endpunkt als Gehirn eines ElevenLabs-Sprachagenten
+ * @summary OpenAI compatible endpoint as the brain of an ElevenLabs voice agent
  */
 export const publicLlmChatCompletions = async (publicLlmChatCompletionsBody: PublicLlmChatCompletionsBody, options?: Parameters<typeof customFetch>[1]): Promise<PublicLlmChatCompletions200One | string> => {
 
@@ -11453,8 +11475,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PublicLlmChatCompletionsMutationVariables = {data: BodyType<PublicLlmChatCompletionsBody>}
 
     /**
- * @summary OpenAI-kompatibler Endpunkt als Gehirn eines ElevenLabs-Sprachagenten
- */
+     * @summary OpenAI compatible endpoint as the brain of an ElevenLabs voice agent
+     */
 export const usePublicLlmChatCompletions = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publicLlmChatCompletions>>, TError,PublicLlmChatCompletionsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<

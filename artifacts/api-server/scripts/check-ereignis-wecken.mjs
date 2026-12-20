@@ -1,16 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Ereignis-Wecken ohne Aufsicht.
- *
- * Neues Ziel, erteilte Freigabe, beantwortete Rueckfrage → DB-Trigger → NOTIFY.
- * Frueher hoerte nur der Aufsichtsmodus (LUKAS_SUPERVISION) darauf; ohne ihn
- * wartete Lukas bis zum naechsten Herzschlag (Standard 4,5 h). Geprueft wird:
- *  - mit nurWecken laeuft der Lauf auch ohne Aufsicht, aber KEINE Pruefung
- *  - ohne nurWecken und ohne Aufsicht bleibt alles still (altes Verhalten)
- *  - eine Pause oder ein Not-Stopp haelt auch das Wecken an
- *  - scheitert der Lauf / ist die Sperre belegt, bleibt das Wecken offen
- *  - der Wecker selbst ist gedrosselt (5 Minuten) und ohne Token
+ * Event wakes without supervision. New target, approved, answered back question → DB trigger →
+ * NOTIFY. Earlier, only the supervision mode (LUKAS_SUPERVISION) stopped; without it Lukas waited
+ * until the next heartbeat (standard 4.5 h). Checking: - with only alarms the run runs also without
+ * supervision, but NO check - without only alarms and without supervision everything remains silent
+ * (old behavior) - a break or an emergency stop also stops the alarm - if the run fails / if the
+ * lock is occupied, the alarm remains open - the alarm itself is throttled (5 minutes) and without
+ * tokens
  */
 import assert from "node:assert/strict";
 import { build } from "esbuild";
@@ -58,14 +55,14 @@ try {
 
   delete process.env.LUKAS_SUPERVISION; delete process.env.LUKAS_BACKGROUND_PAUSED; delete process.env.LUKAS_GOAL_EVENTS_ONLY;
 
-  // 1. ohne Aufsicht, ohne nurWecken: still
+  // 1. without supervision, without just waking up: silent
   let laeufe = 0;
   let stop = m.startReviews(async () => { laeufe++; return true; });
   await warte();
   ok(laeufe === 0 && !w.sql.some((s) => s.startsWith("UPDATE lukas_wake")), "Ohne Aufsicht und ohne nurWecken: kein Lauf, kein Weckabruf (altes Verhalten)");
   stop();
 
-  // 2. ohne Aufsicht, mit nurWecken: Lauf, aber keine Pruefung
+  // 2. without supervision, with only wakes: Run, but no examination
   w.sql.length = 0; w.wachPending = true; laeufe = 0;
   stop = m.startReviews(async () => { laeufe++; return true; }, { nurWecken: true });
   await warte();
@@ -73,13 +70,13 @@ try {
   ok(!w.sql.some((s) => /lukas_review_queue/.test(s)) && !w.sql.some((s) => s.startsWith("WITH")), "Ohne Aufsicht wird keine Pruefwarteschlange angefasst");
   ok(w.sql.some((s) => s.startsWith("LISTEN lukas_autonomy")), "Hoert auf NOTIFY lukas_autonomy");
 
-  // 3. NOTIFY weckt erneut (nach kurzer Buendelung)
+  // NOTIFY wakes up again (after a short break)
   w.wachPending = true;
   w.notify?.();
   await new Promise((r) => setTimeout(r, 5800));
   ok(laeufe === 2, "Ein neues Ereignis (NOTIFY) weckt nach wenigen Sekunden erneut");
 
-  // 4. Sperre belegt → Wecken bleibt offen
+  // Lock occupies → Wacks remains open
   stop();
   w.wachPending = true; laeufe = 0;
   stop = m.startReviews(async () => { laeufe++; return false; }, { nurWecken: true });
@@ -87,7 +84,7 @@ try {
   ok(laeufe === 1 && w.wachPending === true, "Ist die Sperre belegt (Lauf gab false), bleibt das Ereignis fuer den naechsten Abruf offen");
   stop();
 
-  // 5. Pause und Not-Stopp halten auch das Wecken an
+  // Break and emergency stop also stop the wake-up
   for (const [art, an, aus] of [
     ["Pause", () => { process.env.LUKAS_BACKGROUND_PAUSED = "true"; }, () => { delete process.env.LUKAS_BACKGROUND_PAUSED; }],
     ["Not-Stopp", () => { w.gesperrt = true; }, () => { w.gesperrt = false; }],
@@ -99,7 +96,7 @@ try {
     stop(); aus();
   }
 
-  // 6. Drosselung und Trigger stehen im Schema
+  // Throttle and trigger are in the scheme
   const quelle = readFileSync("src/lib/autonomy-review.ts", "utf8");
   ok(/next_at=now\(\)\+interval '5 minutes'/.test(quelle), "Hoechstens ein Weckstart alle 5 Minuten");
   ok(/lukas_goal_wake[\s\S]*lukas_approval_wake[\s\S]*lukas_reply_wake/.test(quelle), "Trigger fuer Ziele, Freigaben und Antworten sind angelegt");

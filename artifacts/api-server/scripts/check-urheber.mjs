@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Die Urhebernennung ist fester Bestandteil jeder Installation (NOTICE,
- * AGPL-3.0 Abschnitt 7 b). Diese Pruefung schlaegt fehl, sobald sie aus einem
- * Kanal verschwindet oder ein Betreiberprofil sie verdraengen kann.
+ * The designation of the originator is an integral part of every installation (NOTICE, AGPL-3.0,
+ * Section 7b).This check fails as soon as it disappears from a channel or an operator profile can
+ * pull it.
  */
 import { build } from "esbuild";
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 const root = resolve(process.cwd(), "../..");
 const lies = (p) => readFileSync(join(root, p), "utf8");
 
-// 1. Die Quelle selbst.
+// 1 The Source itself.
 const dir = mkdtempSync(join(process.cwd(), ".urheber-check-"));
 try {
   const out = join(dir, "u.mjs");
@@ -35,7 +35,7 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 
-// 2. Jeder Kanal liest daraus (statisch: Import und Aufruf im Quelltext).
+// Each channel reads from it (static: import and call in the source text).
 const kanaele = {
   "privater Prompt": "artifacts/api-server/src/lib/system-prompt.ts",
   "Seele": "artifacts/api-server/src/lib/lukas-soul.ts",
@@ -54,9 +54,9 @@ for (const seite of ["artifacts/lukas-ui/src/pages/einrichtung.tsx", "artifacts/
   assert.match(lies(seite), /URHEBER_ZEILE/, `${seite} zeigt die Urheberzeile nicht`);
 }
 
-// 3. Lizenzhinweis.
+// 3. Licence notice.
 const notice = lies("NOTICE");
 assert.match(notice, /Issa Hareb/); assert.match(notice, /7\(b\)/);
 assert.match(lies("README.md"), /Issa Hareb/); assert.match(lies("README.de.md"), /Issa Hareb/);
 
-console.log("OK — Urheber: fest und unveraenderlich, in allen Kanaelen, Betreiber wird nie zum Urheber, NOTICE nach AGPL 7(b).");
+console.log("OK — Author: fixed and invariable, in all canals, Operator never becomes the author, NOTICE according to AGPL 7(b).");

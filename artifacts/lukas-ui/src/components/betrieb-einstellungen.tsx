@@ -10,19 +10,17 @@ import { api } from "@/lib/lukas-api";
 import { useSprache, useT } from "@/lib/i18n";
 
 /*
- * Betrieb: Herzschlag, Ruhetakt und die optionale Premium-Eskalation.
- *
- * Herzschlag = wie oft Lukas von sich aus nachsieht. Daneben wacht er
- * automatisch frueher auf, wenn etwas passiert, und zu den Zeiten seiner
- * Dauerauftraege. Ruhetakt = wie lange er ohne jeden Anlass hoechstens
- * wartet, bis er trotzdem weiterarbeitet.
+ * Operation: heartbeat, resting rate and optional premium escalation. Heartbeat = how often Lukas
+ * looks on his own. He also automatically wakes up early when something happens and at the times of
+ * his continuous performance. Rest time = how long he waits without any reason, until he continues
+ * to work anyway.
  */
 export type BetriebAntwort = {
   betrieb: { herzschlagMin: number; ruhetaktMin: number; premiumErlaubt: boolean; anbieterWechselErlaubt?: boolean };
   herzschlag: { minuten: number; quelle: "variable" | "dashboard" };
   ruhetakt: { minuten: number; quelle: "variable" | "dashboard" };
   premiumKandidaten: Record<string, string>;
-  /** Letzte Modellwechsel durch die Eskalation, neueste zuerst. */
+  /** Last model change due to the escalation, latest first. */
   modellWechsel?: Array<{ zeit: string; von: string; nach: string; grund: string; anbieterGewechselt: boolean }>;
   naechsterHerzschlag?: string | null;
   letzterLauf?: string | null;
@@ -43,7 +41,7 @@ function useBetrieb() {
   const [speichert, setSpeichert] = useState<string | null>(null);
   const [gespeichert, setGespeichert] = useState<string | null>(null);
   useEffect(() => {
-    api<BetriebAntwort>("/lukas/betrieb").then(setDaten).catch((e) => setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Fehler")));
+    api<BetriebAntwort>("/lukas/betrieb").then(setDaten).catch((e) => setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Error")));
   }, []);
   const setze = async (feld: string, werte: Partial<BetriebAntwort["betrieb"]>) => {
     setSpeichert(feld); setFehler(null); setGespeichert(null);
@@ -51,13 +49,13 @@ function useBetrieb() {
       setDaten(await api<BetriebAntwort>("/lukas/betrieb", { method: "PUT", body: werte }));
       setGespeichert(feld);
       setTimeout(() => setGespeichert((g) => (g === feld ? null : g)), 1800);
-    } catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Speichern fehlgeschlagen")); }
+    } catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Saving failed")); }
     finally { setSpeichert(null); }
   };
   return { daten, fehler, speichert, gespeichert, setze };
 }
 
-/** Kleine, gleitende Auswahl — der aktive Hintergrund wandert mit (layoutId). */
+/** Small, moving selection — the active background moves with (layoutId). */
 function Segmente<T extends string | number>({ name, optionen, wert, onWahl, gesperrt }: {
   name: string; optionen: Array<{ wert: T; label: string }>; wert: T; onWahl: (w: T) => void; gesperrt?: boolean;
 }) {
@@ -86,14 +84,14 @@ function Gespeichert({ sichtbar }: { sichtbar: boolean }) {
       {sichtbar && (
         <motion.span className="inline-flex items-center gap-1 text-xs text-[color:var(--ok)]"
           initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-          <Check size={13} /> {t("Gespeichert")}
+          <Check size={13} /> {t("Saved")}
         </motion.span>
       )}
     </AnimatePresence>
   );
 }
 
-/** Schalter unter der Modellwahl: bei schweren Aufgaben auf teure Modelle wechseln. */
+/** Switch under the model selection: switch to expensive models for heavy tasks. */
 export function PremiumSchalter() {
   const { t } = useSprache();
   const { daten, fehler, speichert, gespeichert, setze } = useBetrieb();
@@ -106,25 +104,25 @@ export function PremiumSchalter() {
       <div className="flex items-start gap-3">
         <Rocket size={18} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <label htmlFor="premium-schalter" className="font-medium">{t("Bei schweren Aufgaben auf Premium-Modelle wechseln")}</label>
+          <label htmlFor="premium-schalter" className="font-medium">{t("Switch to premium models for hard tasks")}</label>
           <p className="text-sm text-muted-foreground">
-            {t("Scheitert das normale Modell mehrmals, bleibt eine Antwort unfertig oder dauert eine Aufgabe sehr lange, wechselt Lukas für den Rest dieser Aufgabe auf das stärkste Modell. Premium-Modelle kosten ein Vielfaches.")}
+            {t("If the regular model fails repeatedly, leaves an answer unfinished or a task drags on, Lukas switches to the strongest model for the rest of that task. Premium models cost several times as much.")}
           </p>
           <AnimatePresence initial={false}>
             {an && (
               <motion.p className="mt-2 text-sm" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }}>
                 {kandidaten.length
-                  ? t("Würde wechseln auf: {modelle}", { modelle: kandidaten.join(", ") })
-                  : t("Noch kein Premium-Modell gefunden — die Modellliste wird beim nächsten Abruf geprüft.")}
+                  ? t("Would switch to: {modelle}", { modelle: kandidaten.join(", ") })
+                  : t("No premium model found yet — the model list is checked on the next refresh.")}
               </motion.p>
             )}
           </AnimatePresence>
           {an && (
             <div className="mt-3 flex items-start gap-3">
               <div className="min-w-0 flex-1">
-                <label htmlFor="anbieter-schalter" className="text-sm font-medium">{t("Auch zu einem anderen Anbieter wechseln")}</label>
+                <label htmlFor="anbieter-schalter" className="text-sm font-medium">{t("Also switch to another provider")}</label>
                 <p className="text-sm text-muted-foreground">
-                  {t("Aus: Lukas bleibt beim Anbieter des normalen Modells, deine Daten gehen an niemand Neues. Hat dieser Anbieter kein stärkeres Modell, wird nicht gewechselt.")}
+                  {t("Off: Lukas stays with the provider of the regular model, so your data goes to no one new. If that provider has no stronger model, nothing is switched.")}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -137,12 +135,12 @@ export function PremiumSchalter() {
           )}
           {wechsel.length > 0 && (
             <details className="mt-3 text-sm">
-              <summary className="cursor-pointer text-muted-foreground">{t("Letzte Modellwechsel ({anzahl})", { anzahl: String(wechsel.length) })}</summary>
+              <summary className="cursor-pointer text-muted-foreground">{t("Recent model switches ({anzahl})", { anzahl: String(wechsel.length) })}</summary>
               <ul className="mt-2 space-y-1">
                 {wechsel.map((w) => (
                   <li key={w.zeit + w.nach} className="tabular-nums">
                     <span className="text-muted-foreground">{new Date(w.zeit).toLocaleString()}</span>{" "}
-                    {w.von} → {w.nach}{w.anbieterGewechselt ? ` (${t("anderer Anbieter")})` : ""} · {w.grund}
+                    {w.von} → {w.nach}{w.anbieterGewechselt ? ` (${t("other provider")})` : ""} · {w.grund}
                   </li>
                 ))}
               </ul>
@@ -168,11 +166,11 @@ function zeitText(iso: string | null | undefined, locale: string): string | null
   return d.toLocaleString(locale, heute ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" });
 }
 
-/** Herzschlag-Karte in den Einstellungen. */
+/** Heartbeat card in the settings. */
 export function HerzschlagEinstellung() {
   const { t, locale } = useSprache();
   const { daten, fehler, speichert, gespeichert, setze } = useBetrieb();
-  if (!daten && !fehler) return <p className="text-sm text-muted-foreground"><Loader2 size={14} className="mr-2 inline animate-spin" />{t("Lädt …")}</p>;
+  if (!daten && !fehler) return <p className="text-sm text-muted-foreground"><Loader2 size={14} className="mr-2 inline animate-spin" />{t("Loading …")}</p>;
   const herz = daten?.herzschlag?.minuten ?? 270;
   const herzVariable = daten?.herzschlag?.quelle === "variable";
   const ruheVariable = daten?.ruhetakt?.quelle === "variable";
@@ -187,45 +185,45 @@ export function HerzschlagEinstellung() {
         <motion.span animate={herz ? { scale: [1, 1.18, 1] } : {}} transition={{ duration: 0.9, repeat: Infinity, repeatDelay: 1.6, ease: "easeInOut" }} className="inline-flex">
           <HeartPulse size={16} />
         </motion.span>
-        {t("Herzschlag")}
+        {t("Heartbeat")}
       </p>
       <p className="mb-4 text-sm text-muted-foreground">
-        {t("Wie oft Lukas von sich aus nachsieht, ob es etwas zu tun gibt.")}
+        {t("How often Lukas checks on his own whether there is something to do.")}
       </p>
 
       <div className="flex flex-wrap items-center gap-3">
-        <Segmente name={t("Herzschlag")} wert={herz} gesperrt={herzVariable || speichert === "herz"}
+        <Segmente name={t("Heartbeat")} wert={herz} gesperrt={herzVariable || speichert === "herz"}
           optionen={herzOptionen.map((h) => ({ wert: h.min, label: t(h.de) }))}
           onWahl={(min) => void setze("herz", { herzschlagMin: min })} />
         <Gespeichert sichtbar={gespeichert === "herz"} />
       </div>
-      {herzVariable && <p className="mt-2 text-xs text-muted-foreground">{t("Festgelegt beim Hoster (LUKAS_AUTONOMY_INTERVAL_MIN). Entferne die Variable, um hier zu wählen.")}</p>}
+      {herzVariable && <p className="mt-2 text-xs text-muted-foreground">{t("Set by your host (LUKAS_AUTONOMY_INTERVAL_MIN). Remove the variable to choose here.")}</p>}
       <p className="mt-2 text-sm" aria-live="polite">
-        {herz === 0 ? t("Herzschlag aus — Lukas arbeitet nur noch bei Daueraufträgen und wenn du schreibst.")
-          : naechster ? t("Nächster Herzschlag: {zeit}", { zeit: naechster }) : null}
+        {herz === 0 ? t("Heartbeat off — Lukas only works on scheduled tasks and when you write to him.")
+          : naechster ? t("Next heartbeat: {zeit}", { zeit: naechster }) : null}
       </p>
 
       <div className="mt-5">
-        <p className="text-sm font-medium">{t("Auch ohne Anlass weiterarbeiten")}</p>
-        <p className="mb-2 text-sm text-muted-foreground">{t("Hat sich nichts bewegt, wartet Lukas höchstens so lange, bevor er trotzdem an seinen Zielen weiterarbeitet.")}</p>
+        <p className="text-sm font-medium">{t("Keep working even when nothing happens")}</p>
+        <p className="mb-2 text-sm text-muted-foreground">{t("If nothing has changed, Lukas waits at most this long before working on his goals anyway.")}</p>
         <div className="flex flex-wrap items-center gap-3">
-          <Segmente name={t("Ruhetakt")} wert={ruheWert} gesperrt={ruheVariable || herz === 0 || speichert === "ruhe"}
+          <Segmente name={t("Idle cadence")} wert={ruheWert} gesperrt={ruheVariable || herz === 0 || speichert === "ruhe"}
             optionen={RUHE.map((r) => ({ wert: r.min, label: t(r.de) }))}
             onWahl={(w) => void setze("ruhe", { ruhetaktMin: w === "herz" ? herz : w })} />
           <Gespeichert sichtbar={gespeichert === "ruhe"} />
         </div>
-        {ruheVariable && <p className="mt-2 text-xs text-muted-foreground">{t("Festgelegt beim Hoster (LUKAS_AUTONOMY_MIN_PAUSE_MIN).")}</p>}
+        {ruheVariable && <p className="mt-2 text-xs text-muted-foreground">{t("Set by your host (LUKAS_AUTONOMY_MIN_PAUSE_MIN).")}</p>}
       </div>
 
       <div className="betrieb-automatisch mt-5">
-        <p className="flex items-center gap-2 text-sm font-medium"><Zap size={14} /> {t("Automatische Aufwachpunkte")}</p>
-        <p className="text-sm text-muted-foreground">{t("Unabhängig vom Herzschlag wird Lukas früher aktiv, wenn:")}</p>
+        <p className="flex items-center gap-2 text-sm font-medium"><Zap size={14} /> {t("Automatic wake-ups")}</p>
+        <p className="text-sm text-muted-foreground">{t("Regardless of the heartbeat, Lukas wakes up earlier when:")}</p>
         <ul className="mt-1 list-disc pl-5 text-sm text-muted-foreground">
-          <li>{t("ein Ziel neu ist oder sich ändert — innerhalb von Sekunden")}</li>
-          <li>{t("du eine Rückfrage beantwortest oder eine Freigabe erteilst — innerhalb von Sekunden")}</li>
-          <li>{t("ein Dauerauftrag fällig ist (z. B. „werktags um 8:30 Posteingang sichten“)")}</li>
+          <li>{t("a goal is created or changes — within seconds")}</li>
+          <li>{t("you answer a question or grant an approval — within seconds")}</li>
+          <li>{t("a scheduled task is due (e.g. “check the inbox on weekdays at 8:30”)")}</li>
         </ul>
-        <p className="mt-2 text-xs text-muted-foreground">{t("Zwischen zwei solchen Starts liegen mindestens 5 Minuten. Häufen sich verschiedene Fehler, arbeitet er beim nächsten Herzschlag auch dann, wenn der Ruhetakt noch nicht um ist.")}</p>
+        <p className="mt-2 text-xs text-muted-foreground">{t("There are at least 5 minutes between two such starts. If different errors pile up, he works at the next heartbeat even if the rest interval isn't over yet.")}</p>
       </div>
       {fehler && <Fehler text={fehler} />}
     </div>

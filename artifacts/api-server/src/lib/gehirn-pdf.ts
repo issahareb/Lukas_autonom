@@ -143,10 +143,9 @@ function sammle(g: Gehirn, startId: string): ExportKnoten[] {
   const root = index.get(startId);
   if (!root) throw new Error("Eintrag nicht gefunden.");
 
-  // Ein Themenexport ist bewusst KEIN Graph-Crawl. Ein allgemeines Wort wie
-  // "workflow", "video" oder "project" verbindet sonst nach wenigen Sprüngen
-  // fast das ganze Gedächtnis. Für "alles zu diesem Thema" ist die stabile
-  // Grenze: der gewählte Knoten plus ALLE direkt daran gespeicherten Knoten.
+  // A theme export is deliberately NOT a graph crawl, but a common word like "workflow", "video" or
+  // "project" connects almost all of the memory after a few jumps. For "everything on this subject"
+  // the stable limit is: the selected node plus ALL the nodes stored directly on it.
   const direkt = new Set<string>();
   for (const e of g.kanten) {
     if (e.von === startId && e.nach !== "lukas") direkt.add(e.nach);

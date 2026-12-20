@@ -70,7 +70,7 @@ export const sicherFetch = async (url, options) => { globalThis.mediaRequests.pu
   } finally {
     if (savedKey === undefined) delete process.env.TELNYX_API_KEY; else process.env.TELNYX_API_KEY = savedKey;
   }
-  console.log("OK — Aufnahmen: Zustimmung, Zuordnung, authentifizierter Telnyx-Abruf, sichere Redirects, Diagnose ohne Datenverlust.");
+  console.log("OK — Recordings: Consent, assignment, authenticated telnyx retrieval, secure redirects, diagnosis without data loss.");
 } finally {
   for (const key of ["recordingPaths", "mediaRequests", "recordingRow", "recordingMeta", "mediaReply"]) delete globalThis[key];
   rmSync(dir, { recursive: true, force: true });

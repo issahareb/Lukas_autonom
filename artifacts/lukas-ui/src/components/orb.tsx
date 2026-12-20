@@ -5,23 +5,14 @@ import { useEffect, useRef, type MutableRefObject } from "react";
 import orbGif from "@/assets/orb.gif";
 
 /*
- * Lukas' Gesicht.
- *
- * Vier Zustände, und jeder sagt etwas anderes:
- *   ruhe      — da, aber nichts los. Langsames Atmen.
- *   denkt     — er arbeitet an einer Antwort. Gleichmäßiges Kreisen.
- *   hoert     — das Mikro ist offen. Der Orb folgt DEINER Stimme.
- *   spricht   — er antwortet. Der Orb folgt SEINER Stimme.
- *
- * WARUM DER PEGEL NICHT DURCH REACT LÄUFT. Er ändert sich sechzig Mal pro
- * Sekunde. Als State wäre das sechzig Renders — hier wird stattdessen in
- * einer eigenen rAF-Schleife direkt am DOM-Knoten geschraubt. React
- * entscheidet, WELCHER Zustand gilt; die Schleife entscheidet, wie stark.
- *
- * WARUM CSS-Variablen UND NICHT style.transform. Größe, Leuchten und
- * Sättigung hängen am selben Wert, werden aber von verschiedenen Regeln
- * benutzt. Eine Variable am Wurzelknoten setzen ist ein Schreibvorgang statt
- * vier — und die Übergänge bleiben in der CSS-Datei, wo sie hingehören.
+ * Lukas' face. Four states, and everyone says something different: rest — there, but nothing goes.
+ * Slow breathing. think — he's working on an answer. Even circling. Listen — the microphone is open.
+ * The orb follows YOUR voice. speaks — he answers. The Orb follows HIS voice. WHY THE BEGG DOES NOT
+ * RUN through REACT. It changes sixty times a second. As a state, that would be sixty renders —
+ * instead, it screws into its own rAF loop right on the DOM node. React decides which state applies;
+ * the loop decides how strong.WHY CSS variables AND NOT style.transform. Size, lights and saturation
+ * depend on the same value but are used by different rules. Putting a variable at the root node is a
+ * write instead of four — and the transitions remain in the CSS file where they belong.
  */
 
 export type OrbZustand = "ruhe" | "denkt" | "hoert" | "spricht";
@@ -32,7 +23,7 @@ export function Orb({
   groesse = "mittel",
 }: {
   zustand: OrbZustand;
-  /** Fortlaufend gemessener Lautstärkepegel 0…1, siehe use-audio-pegel. */
+  /** Continuously measured volume level 0 . . , see use-audio level. */
   pegel?: MutableRefObject<number>;
   groesse?: "klein" | "mittel" | "gross";
 }) {
@@ -43,8 +34,8 @@ export function Orb({
     const el = wurzel.current;
     if (!el) return;
 
-    // Im Ruhezustand und beim Denken gibt es keine Stimme, der es zu folgen
-    // gälte — dann übernimmt eine ruhige Eigenbewegung.
+    // In the state of rest and in thinking there is no voice to follow - then a calm movement of its
+    // own takes place.
     const folgtStimme = zustand === "hoert" || zustand === "spricht";
     let handle = 0;
     let geglättet = 0;
@@ -52,10 +43,8 @@ export function Orb({
     const tick = () => {
       const roh = folgtStimme ? (pegel?.current ?? 0) : 0;
       /*
-       * Nachlaufen statt springen. Der Rohpegel ist zappelig; ohne diese
-       * Glättung wirkt der Orb nervös statt lebendig. Schnell hoch (0.35) und
-       * langsam runter (0.12) — so wie ein Ausschlag sich anfühlt: sofort da,
-       * klingt nach.
+       * The raw level is fidgety; without this smoothing, the orb seems nervous instead of alive.
+       * Fast up (0.35) and slow down (0.12) — what a rash feels like: instantly there, sounds.
        */
       const faktor = roh > geglättet ? 0.35 : 0.12;
       geglättet += (roh - geglättet) * faktor;
@@ -74,10 +63,10 @@ export function Orb({
       role="img"
       aria-label={
         {
-          ruhe: t("Lukas wartet"),
-          denkt: t("Lukas denkt nach"),
-          hoert: t("Lukas hört zu"),
-          spricht: t("Lukas spricht"),
+          ruhe: t("Lukas is waiting"),
+          denkt: t("Lukas is thinking"),
+          hoert: t("Lukas is listening"),
+          spricht: t("Lukas is speaking"),
         }[zustand]
       }
     >

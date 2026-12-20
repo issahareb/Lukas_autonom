@@ -4,28 +4,18 @@ import type { LukasProvider, ModelRoute } from "./model-router";
 import { stufe, version, type AutoKatalog } from "./auto-wahl";
 
 /*
- * Eskalation auf Premium-Modelle — nur, wenn der Betreiber es erlaubt.
- *
- * Die automatische Wahl nimmt nie ein Premium-Modell (Astra, Fable, Ultra,
- * Deep Think …): die kosten ein Vielfaches. Manche Aufgaben schafft das
- * normale Modell aber nicht — es scheitert Runde um Runde an denselben
- * Werkzeugen, bricht unfertig ab oder dreht sich lange im Kreis. Wer das
- * moechte, schaltet im Dashboard frei, dass Lukas dann von selbst auf das
- * staerkste Modell eines verbundenen Anbieters wechselt. Standard: aus.
- *
- * Gewechselt wird nur fuer den Rest DIESES Zuges; der naechste beginnt wieder
- * beim normalen Modell. Der Wechsel ist im Arbeitsverlauf sichtbar.
- *
- * ANBIETER BLEIBT: Standardmaessig bleibt die Eskalation beim Anbieter des
- * normalen Modells. Daten gehen damit nie an einen Anbieter, den der Betreiber
- * fuer diese Aufgabe nicht gewaehlt hat (Datenschutz, Auftragsverarbeitung).
- * Hat dieser Anbieter kein staerkeres Modell, wird nicht gewechselt. Den
- * Wechsel zu einem anderen verbundenen Anbieter muss der Betreiber eigens
- * erlauben.
- *
- * PROTOKOLL: Jeder Wechsel wird mit Zeit, Grund, altem und neuem Modell
- * festgehalten (letzte 100, im Dashboard sichtbar). Dieselbe Eskalation in
- * aufeinanderfolgenden Runden zaehlt einmal.
+ * Escalation to premium models — only if the operator allows it. The automatic choice never takes a
+ * premium model (Astra, Fable, Ultra, Deep Think ...): which cost many times over. However, the
+ * normal model does not manage some tasks – it fails round after round on the same tools, breaks off
+ * unfinished or rotates in circles for a long time. If you want to, the dashboard unlocks then Lukas
+ * switches to the strongest model of a connected provider by itself. Standard: off. Changed only for
+ * the rest of this move; the next one starts again with the normal model. The change is visible in
+ * the workflow. PROVIDER RESISTS: By default, the escalation remains with the provider of the normal
+ * model. Data is thus never sent to a provider that the operator has not chosen for this task (data
+ * protection, order processing). If this provider does not have a stronger model, it will not
+ * change. The operator must allow the change to another connected provider. PROTOCOL: Each change is
+ * recorded with time, reason, old and new model (last 100, visible in the dashboard). The same
+ * escalation in successive rounds counts once.
  */
 
 let erlaubt = false;
@@ -51,11 +41,11 @@ const GLEICH_FENSTER_MS = 10 * 60_000;
 let protokoll: ModellWechsel[] = [];
 let beobachter: ((w: ModellWechsel) => void) | null = null;
 
-/** Letzte Modellwechsel, neueste zuerst. */
+/** Last model change, latest first. */
 export function modellWechselProtokoll(): readonly ModellWechsel[] {
   return [...protokoll].reverse();
 }
-/** Zusaetzlich nach aussen melden (z. B. ins Server-Log). */
+/** Additional report to the outside (e.g. to the server log). */
 export function beiModellWechsel(f: ((w: ModellWechsel) => void) | null): void {
   beobachter = f;
 }
@@ -89,7 +79,7 @@ function neuestes(ids: string[]): string | undefined {
   return (stabil.length ? stabil : ids).sort(vergleich)[0];
 }
 
-/** Staerkstes Modell je verbundenem Anbieter: Premium, sonst das neueste grosse. */
+/** The strongest model per connected provider: Premium, otherwise the latest big one. */
 export function premiumKandidaten(katalog: AutoKatalog): Partial<Record<LukasProvider, string>> {
   const out: Partial<Record<LukasProvider, string>> = {};
   for (const a of katalog) {
@@ -111,18 +101,18 @@ export function premiumKandidatenJetzt(): Partial<Record<LukasProvider, string>>
 }
 
 export type Schwierigkeit = {
-  /** Runden in Folge, in denen Werkzeuge scheiterten. */
+  /** Rounds in a row in which tools failed. */
   fehlrunden?: number;
-  /** Wie oft der Server schon "arbeite weiter" nachschieben musste. */
+  /** How often the server had to "work on" */
   weiterHinweise?: number;
-  /** Aktuelle Runde dieses Zuges. */
+  /** Current round of this move. */
   runde?: number;
 };
 
 export const ESKALATION_AB_FEHLRUNDEN = 2;
 export const ESKALATION_AB_RUNDE = 25;
 
-/** Warum eskaliert wird — oder null, wenn die Aufgabe (noch) nicht schwer wirkt. */
+/** Why escalate – or zero, if the task is not (yet) difficult. */
 export function eskalationsGrund(s: Schwierigkeit): string | null {
   if ((s.fehlrunden ?? 0) >= ESKALATION_AB_FEHLRUNDEN) return `${s.fehlrunden} Runden in Folge gescheitert`;
   if ((s.weiterHinweise ?? 0) >= 1) return "Antwort blieb unfertig";
@@ -131,10 +121,9 @@ export function eskalationsGrund(s: Schwierigkeit): string | null {
 }
 
 /**
- * Premium-Route fuer eine schwer wirkende Aufgabe. Gleicher Anbieter (gleiches
- * Werkzeugformat, gleicher Cache, kein neuer Datenempfaenger); ein anderer
- * verbundener nur, wenn der Betreiber den Anbieterwechsel erlaubt hat.
- * null: nicht erlaubt, kein Grund, kein Kandidat oder schon Premium.
+ * Premium route for a hard-looking task. Same provider (same tool format, same cache, no new data
+ * recommender); another connected only if the operator has allowed the change of provider. null: not
+ * allowed, no reason, no candidate or already premium.
  */
 export function eskalierteRoute(route: ModelRoute, s: Schwierigkeit): ModelRoute | null {
   if (!erlaubt) return null;

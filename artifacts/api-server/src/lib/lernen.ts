@@ -1,39 +1,24 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Lernen aus dem, was tatsaechlich passiert ist.
- *
- * WAS ES VORHER GAB. Eine geschlossene Schleife — aber nur fuer Moltbook:
- * recordAction schreibt eine Aktion mit Strategie, recordActionOutcome traegt
- * nach, ob eine Antwort kam, evaluateStrategies rechnet daraus Erfolgsraten,
- * und der Moltbook-Worker liest sie beim naechsten Mal zurueck. Das ist
- * richtiges Lernen: Handeln, Ergebnis messen, Verhalten aendern.
- *
- * WAS GEFEHLT HAT. Alles andere. Es gibt genau vier Aktionsarten (comment,
- * post, reply, upvote), und der Erfolgsbegriff besteht aus Antwortquote und
- * Engagement. Lukas klickt sich durch Seiten, fuehrt Befehle aus, sucht,
- * liest Repositories, schlaegt Code vor — und erfaehrt nie, ob das gerade
- * funktioniert hat. Beim naechsten Mal probiert er dasselbe wieder.
- *
- * WAS HIER STEHT. Dieselbe Schleife, nur allgemein. Drei Regeln, die sie von
- * einem Notizzettel unterscheiden:
- *
- *  1. SIE KOSTET NICHTS. Kein Modellaufruf. Der Ausgang eines Werkzeugs faellt
- *     ohnehin an; er wird nur nicht mehr weggeworfen. Eine Lehre, fuer die
- *     erst ein Modell nachdenken muss, wird beim Sparen als Erstes gestrichen
- *     — und dann lernt er wieder nichts.
- *  2. SIE KANN SICH NICHTS AUSDENKEN. Gespeichert wird, was passiert ist:
- *     Werkzeug, Kontext, gelungen ja/nein, erste Zeile des Fehlers. Keine
- *     Deutung, die spaeter als Tatsache gelesen wird.
- *  3. SIE MUSS ETWAS AENDERN. Eine Erfahrung, die nur in einer Tabelle liegt,
- *     ist kein Lernen. Deshalb geht das Ergebnis in den System-Prompt zurueck
- *     — und zwar nur dort, wo es etwas aendert (siehe lehrenText()).
- *
- * WAS DER KONTEXT IST. "browser_do ist dreimal gescheitert" hilft niemandem.
- * "browser_do auf higgsfield.ai ist dreimal gescheitert, immer an
- * 'Knopf nicht gefunden'" ist eine Erfahrung, aus der etwas folgt. Der
- * Kontext kommt deshalb aus den Argumenten: Domain, Repository, das erste
- * Wort eines Befehls.
+ * Learn from what actually happened. What was there before. A closed loop — but only for Moltbook:
+ * recordAction writes an action with strategy, recordActionOutcome checks if a response came,
+ * evaluateStrategies calculates success rates, and the Moltbook worker reads it back next time. This
+ * is real learning: action, measurement of outcome, change of behavior. WHAT HAS HAPPENED.
+ * Everything else. There are exactly four types of action (comment, post, reply, upvote), and the
+ * concept of success is response rate and engagement. Lukas clicks through pages, executes commands,
+ * searches, reads repositories, read code — and never see if it worked, and the next time he tries
+ * the same thing again, which is here, the same loop, just in general. Three rules that distinguish
+ * them from a notebook: 1.She KOSTS NOTHING. No model call. The output of a tool starts to fall
+ * anyway; it just doesn't get thrown away. A lesson that a model has to think about is first deleted
+ * when saving — and then it learns nothing again. 2 THEY CAN DO NOT THINK ANYTHING. What's happened
+ * is stored: Tool, context, successful yes/no, first line of error. No interpretation that will be
+ * read later as fact. 3.SHE MUST AMEND something. An experience that is only in a table is not
+ * learning. Therefore, the result goes back to the system prompt — and only where it changes (see
+ * teachtext()). WHAT THE CONTEXT IS. "browser_do failed three times" does not help anyone.
+ * "blowser_Do on higgsfield.ai failed three times, always on 'button not found'" is an experience
+ * from which something follows. The context therefore comes from the arguments: domain, repository,
+ * the first word of a command.
  */
 import { db } from "@workspace/db";
 import { erfahrungenTable, type Erfahrung } from "@workspace/db";
@@ -41,12 +26,10 @@ import { and, desc, eq, gte, ne } from "drizzle-orm";
 import { logger } from "./logger";
 
 /*
- * Woran wurde gearbeitet?
- *
- * Absichtlich grob. Eine URL mit Pfad und Parametern waere fuer jede Seite ein
- * eigener Schluessel — dann gibt es nie zwei Erfahrungen zum selben Ding und
- * damit nie eine Lehre. Die Domain ist die Ebene, auf der sich etwas
- * wiederholt: dieselbe Seite verhaelt sich morgen wie heute.
+ * What was being worked on? Deliberately rough. A URL with path and parameters would be a separate
+ * key for each page — then there are never two experiences on the same thing and thus never a
+ * teaching. The domain is the level at which something repeats itself: the same page behaves
+ * tomorrow as today.
  */
 export function kontextAus(werkzeug: string, eingabe: Record<string, unknown>): string {
   const domain = (wert: unknown): string => {
@@ -62,8 +45,7 @@ export function kontextAus(werkzeug: string, eingabe: Record<string, unknown>): 
   if (werkzeug === "browse_page" || werkzeug === "fetch_url") return domain(eingabe.url);
   if (werkzeug.startsWith("github_")) return String(eingabe.repo ?? eingabe.owner ?? "").slice(0, 60);
   if (werkzeug === "execute_command" || werkzeug === "execute_on_host") {
-    // Nur das Programm, nicht die Argumente: "npm" wiederholt sich, "npm run
-    // build --workspace=x" nicht.
+    // Only the program, not the arguments: "npm" is repeated, "npM run build --workspace=x" is not.
     return String(eingabe.command ?? "").trim().split(/\s+/)[0]?.slice(0, 40) ?? "";
   }
   if (werkzeug === "send_sms" || werkzeug === "ruf_an") return "";
@@ -77,29 +59,23 @@ export function kontextAus(werkzeug: string, eingabe: Record<string, unknown>): 
 }
 
 /*
- * Ist dieses Werkzeugergebnis ein Misserfolg?
- *
- * Heikel, weil ein Werkzeug beides kann: werfen (dann ist es klar) ODER einen
- * Text zurueckgeben, in dem der Fehlschlag steht. "Die Seite liess sich nicht
- * bedienen: …" ist eine ganz normale Rueckgabe — und trotzdem ein
- * Misserfolg. Ohne diesen zweiten Fall waere die Erfolgsrate durchgehend bei
- * 100 %, und gelernt wuerde nichts.
- *
- * Bewusst konservativ: im Zweifel gilt es als gelungen. Ein falsches
- * "gescheitert" waere schlimmer als ein verpasstes — es wuerde Lukas von etwas
- * abbringen, das funktioniert.
+ * Is this tool result a failure? Tense, because a tool can do both: throw (then it's clear) OR
+ * return a text that says the failure. "The page couldn't be used: ..." is a normal backup — and yet
+ * a failure. Without this second case, the success rate would be consistently at 100%, and nothing
+ * would be learned. Consciously conservative: in doubt, it is considered successful. A false
+ * "failed" would be worse than a missed one — it would dissuade Lukas from something that works.
  */
 import { istMisserfolg } from "./werkzeug-ergebnis";
 export { istMisserfolg } from "./werkzeug-ergebnis";
 
-/** Die erste Zeile des Grundes — mehr passt in keine Lehre. */
+/** The first line of reason — more fits into no teaching. */
 function grundAus(ergebnis: string): string {
   return ergebnis.trim().split("\n")[0]?.slice(0, 200) ?? "";
 }
 
 /**
- * Eine Erfahrung ablegen. Wird nach JEDEM Werkzeugaufruf gerufen und darf
- * deshalb niemals werfen: ein Fehler beim Lernen darf den Zug nicht kippen.
+ * If you call for EVERY tool call and therefore never throw: a mistake in learning must not tip the
+ * train.
  */
 export async function merkeErfahrung(input: {
   werkzeug: string;
@@ -120,7 +96,7 @@ export async function merkeErfahrung(input: {
       episodeId: input.episodeId ?? null,
     });
   } catch (err) {
-    logger.debug({ err, werkzeug: input.werkzeug }, "Erfahrung nicht abgelegt");
+    logger.debug({ err, werkzeug: input.werkzeug }, "Experience not taken");
   }
 }
 
@@ -134,36 +110,25 @@ export type Lehre = {
 };
 
 /*
- * Ab wann ist etwas eine Lehre?
- *
- * Nicht nach dem ersten Fehlschlag. Einmal gescheitert heisst: es war
- * vielleicht ein schlechter Moment. Ab DREI Versuchen an derselben Sache
- * beginnt ein Muster, und erst dann lohnt es, den Platz im Prompt dafuer
- * auszugeben.
- *
- * Und nur, wenn die Quote wirklich schlecht ist. Was ueberwiegend
- * funktioniert, muss niemandem gesagt werden — es waere Rauschen, das die
- * echten Warnungen begraebt.
+ * When is something a lesson? Not after the first failure. Once it fails means it may have been a
+ * bad moment. From three attempts on the same thing, a pattern begins, and only then is it worth
+ * spending the space in the prompt. And only if the quota is really bad. What works mostly doesn't
+ * need to be told to anyone — it would be noise that grubs the real warnings.
  */
 const MINDESTVERSUCHE = 3;
 const SCHLECHTE_QUOTE = 0.5;
 const FENSTER_TAGE = 30;
 
 /**
- * Was Lukas ueber seine eigenen Versuche weiss — aggregiert, nicht erzaehlt.
- *
- * Nur Misslungenes kommt zurueck. Eine Liste dessen, was klappt, waere im
- * Prompt vor allem lang: er merkt selbst, dass etwas funktioniert, wenn es
- * funktioniert.
+ * What Lukas knows about his own experiments — aggregated, not told. Only failure comes back. A list
+ * of what works would be long in the prompt: he realizes for himself that something works when it
+ * works.
  */
 /*
- * Die Zaehlung passiert in TypeScript, nicht in SQL.
- *
- * Mit GROUP BY, HAVING und mode() within group waere das eine Zeile weniger
- * und deutlich schneller — aber auch nicht mehr pruefbar: eine Attrappe kann
- * kein Postgres-Aggregat ausfuehren, und genau an dieser Rechnung haengt, was
- * Lukas ueber sich selbst erfaehrt. Bei ein paar tausend Zeilen im Monat ist
- * der Unterschied ohnehin nicht messbar; die Obergrenze unten deckelt es.
+ * The count happens in TypeScript, not SQL. With GROUP BY, HAVING and mode() within group, this
+ * would be one line less and much faster – but also no longer testable: a dummy can not execute a
+ * Postgres unit, and exactly what Lukas experiences about himself is based on this calculation. With
+ * a few thousand lines a month, the difference is not measurable anyway; the upper limit caps it.
  */
 const HOECHSTENS_ZEILEN = 4000;
 
@@ -206,11 +171,9 @@ function fasseZusammen(zeilen: Array<Pick<Erfahrung, "werkzeug" | "kontext" | "g
 }
 
 /**
- * Was Lukas ueber seine eigenen Versuche weiss — aggregiert, nicht erzaehlt.
- *
- * Nur Misslungenes kommt zurueck. Eine Liste dessen, was klappt, waere im
- * Prompt vor allem lang: er merkt selbst, dass etwas funktioniert, wenn es
- * funktioniert.
+ * What Lukas knows about his own experiments — aggregated, not told. Only failure comes back. A list
+ * of what works would be long in the prompt: he realizes for himself that something works when it
+ * works.
  */
 export async function schlechteLehren(grenze = 8): Promise<Lehre[]> {
   const seit = new Date(Date.now() - FENSTER_TAGE * 24 * 3600 * 1000);
@@ -232,11 +195,9 @@ export async function schlechteLehren(grenze = 8): Promise<Lehre[]> {
 }
 
 /**
- * Der Block fuer den System-Prompt.
- *
- * Formuliert als das, was es ist: eine Zaehlung, kein Verbot. Lukas soll
- * daraus schliessen, nicht gehorchen — ein "du darfst nicht" waere eine
- * Grenze, und Grenzen gehoeren in policy.ts, nicht in eine Lernnotiz.
+ * The block for the system prompt. Formulated for what it is: a count, not a prohibition. Luke is to
+ * conclude from this, disobey — a "you must not" would be a limit, and limits belong in policy.ts,
+ * not in a learning note.
  */
 export async function lehrenText(): Promise<string> {
   const [werkzeuge, korrekturen] = await Promise.all([
@@ -247,15 +208,11 @@ export async function lehrenText(): Promise<string> {
 }
 
 /*
- * BETREIBER BEWERTUNGEN — das einzige Signal, das nicht aus Lukas selbst kommt.
- *
- * Werkzeugerfahrungen sagen, ob etwas technisch geklappt hat. Ob die ANTWORT
- * gut war, weiss nur Betreiber. Ein Daumen runter mit einem Satz ("zu lang",
- * "hab ich nicht gefragt", "Preis war falsch") ist die genaueste Korrektur,
- * die es gibt — und sie ging bisher verloren, sobald das Gespraech endete.
- *
- * Abgelegt in derselben Tabelle wie Werkzeugerfahrungen (werkzeug "antwort"),
- * damit keine Migration noetig ist. In die Werkzeuglehren fliesst es nicht ein.
+ * Operator evaluations — the only signal that doesn't come from Lukas himself. Tool experience tells
+ * if something technically worked out. Only Operator knows if the answer was good. A thumb down with
+ * a sentence ("too long", "I didn't ask," "price was wrong") is the most accurate correction there
+ * is - and it was lost so far as the conversation ended. Filed in the same table as tool experiences
+ * (tool "response") so that no migration is necessary.
  */
 export const BEWERTUNG = "antwort";
 
@@ -309,7 +266,7 @@ async function werkzeugLehrenText(): Promise<string> {
   );
 }
 
-/** Wie oft ist genau das schon schiefgegangen? Fuer den Hinweis im Zug. */
+/** How many times has this gone wrong? For the hint on the train. */
 export async function bisherGescheitert(
   werkzeug: string,
   eingabe: Record<string, unknown>,
@@ -339,7 +296,7 @@ export async function bisherGescheitert(
     : { versuche: 0, gelungen: 0, grund: "" };
 }
 
-/** Fuer das Dashboard und read_diagnostics: die letzten Erfahrungen im Rohzustand. */
+/** For the dashboard and read_diagnostics: the last experiences in the raw state. */
 export async function letzteErfahrungen(grenze = 50): Promise<Erfahrung[]> {
   return db
     .select()

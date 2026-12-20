@@ -1,31 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Der Fall, den Anna als "er antwortet oft nicht" gesehen hat.
- *
- * Ein Deploy, ein Neustart oder ein abgestuerzter Prozess beenden die
- * SSE-Leitung SAUBER: kein Fehler, keine Ausnahme, der Lesevorgang meldet
- * einfach "fertig". Der Server hat aber nie sein Abschlusssignal geschickt.
- *
- * Vorher passierte dann gar nichts — kein Text, keine Meldung, keine
- * Nachfrage. Die Frage stand im Chat, und es sah aus, als habe Lukas sie
- * ignoriert. Das ist die schlimmste aller Antworten, weil sie wie Absicht
- * aussieht.
- *
- * Geprueft wird hier die Unterscheidung, auf die es ankommt:
- * "Leitung zu Ende" ist NICHT "Antwort fertig".
+ * The case Anna saw as "he often does not respond": a deploy, restart or a decommissioned process
+ * ends the SSE line SAUBER: no error, no exception, the read simply reports "finished", but the
+ * server never sent its final signal. Before that, nothing happened — no text, no message, no
+ * demand. The question was in the chat, and it looked like Lukas had ignored it. This is the worst
+ * of all answers, because it looks like intention. The distinction that matters is examined here:
+ * "line to end" is NOT "response finished".
  */
 import { describe, expect, it } from "vitest";
 import { parseSseData, takeCompleteLines } from "@/lib/sse";
 
 /**
- * Die Leseschleife aus chat.tsx, auf ihren Kern eingedampft: sie liefert
- * zurueck, ob das Abschlusssignal kam — und damit, ob nachgefragt werden muss.
- *
- * Bewusst nachgebaut statt die Seite zu rendern: der Fall entsteht durch das
- * ENDE eines Streams, und ein abgeschnittener Netzwerk-Stream laesst sich in
- * jsdom nicht ehrlich nachstellen. Was hier geprueft wird, ist die
- * Entscheidungsregel, nicht das React-Drumherum.
+ * The reading loop from chat.tsx, evaporated to its core: it returns whether the final signal came –
+ * and thus whether it has to be requested. Consciously replicating instead of rendering the page:
+ * the case is created by the END of a stream, and a cut-off network stream cannot be honestly
+ * replicated in jsdom.
  */
 function leseLauf(happen: string[]): { text: string; abschluss: boolean; fehler: string | null } {
   let puffer = "";
@@ -55,18 +45,18 @@ function leseLauf(happen: string[]): { text: string; abschluss: boolean; fehler:
 
 const paket = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`;
 
-describe("Chat-Stream: Ende ist nicht Abschluss", () => {
-  it("ein vollständiger Zug meldet den Abschluss", () => {
+describe("Chat stream: End is not end", () => {
+  it("A complete train reports the completion", () => {
     const r = leseLauf([paket({ content: "Hallo" }), paket({ done: true })]);
     expect(r.text).toBe("Hallo");
     expect(r.abschluss).toBe(true);
   });
 
   /*
-   * Der eigentliche Fall: der Prozess stirbt nach den Werkzeugen, bevor die
-   * Antwort kommt. Alles sieht normal aus — nur das Abschlusssignal fehlt.
+   * The real case is, the process dies after the tools before the answer comes. Everything looks
+   * normal — only the final signal is missing.
    */
-  it("ein abgeschnittener Zug meldet KEINEN Abschluss — dann muss nachgefragt werden", () => {
+  it("a cut train does NOT report a closure – then it must be asked", () => {
     const r = leseLauf([
       paket({ tool: "browse_page" }),
       paket({ step: { name: "browse_page", ok: true } }),
@@ -77,28 +67,27 @@ describe("Chat-Stream: Ende ist nicht Abschluss", () => {
     expect(r.fehler).toBeNull();
   });
 
-  it("auch wenn schon Text da war, aber der Abschluss fehlt", () => {
+  it("even if there was already text, but the conclusion is missing", () => {
     const r = leseLauf([paket({ content: "Ich habe angefangen…" })]);
     expect(r.text).toBe("Ich habe angefangen…");
     expect(r.abschluss).toBe(false);
   });
 
   /*
-   * Ein Fehler vom Server ist etwas anderes als Stille: den zeigt die
-   * Oberflaeche an, statt nachzufragen.
+   * An error from the server is different from silence: the surface shows it instead of asking.
    */
-  it("ein gemeldeter Fehler kommt an und ist kein Abschluss", () => {
+  it("a reported error arrives and is not a conclusion", () => {
     const r = leseLauf([paket({ error: "GitHub API 403" })]);
     expect(r.fehler).toBe("GitHub API 403");
     expect(r.abschluss).toBe(false);
   });
 
   /*
-   * Und der alte Fehler, wegen dessen die Puffer-Logik überhaupt entstand:
-   * ein großes Paket kommt in mehreren Netzwerk-Happen an. Wer jeden Happen
-   * für sich zerlegt, verliert die abgeschnittene letzte Zeile.
+   * And the old error that led to the buffer logic in the first place: a large packet arrives in
+   * multiple network bits, and if you take each bite apart for yourself, you lose the last cut-off
+   * line.
    */
-  it("eine über Happen zerrissene Antwort geht nicht verloren", () => {
+  it("A bitched answer is not lost", () => {
     const ganz = paket({ content: "Eine lange Antwort mit Umlauten: äöü" }) + paket({ done: true });
     const mitte = Math.floor(ganz.length / 2);
     const r = leseLauf([ganz.slice(0, mitte), ganz.slice(mitte)]);
@@ -106,12 +95,11 @@ describe("Chat-Stream: Ende ist nicht Abschluss", () => {
     expect(r.abschluss).toBe(true);
   });
 
-  it("und die Seite selbst fragt bei fehlendem Abschluss nach", async () => {
+  it("Then ask them about the lack of a sign.", async () => {
     /*
-     * Am Quelltext, und das steht hier ausdrücklich so: die Alternative wäre,
-     * einen abbrechenden Netzwerk-Stream in jsdom nachzubauen — der Aufwand
-     * stünde in keinem Verhältnis, und das Ergebnis wäre eine Attrappe, die
-     * genau das nachstellt, was sie prüfen soll.
+     * The source code, and this is explicitly stated here, is that the alternative would be to
+     * replicate a cancelling network stream in jsdom — the effort would be disproportionate, and the
+     * result would be a dummy that replicates exactly what it is supposed to check.
      */
     const quelle = await import("node:fs").then((fs) =>
       fs.readFileSync("src/pages/chat.tsx", "utf8"),
@@ -119,15 +107,14 @@ describe("Chat-Stream: Ende ist nicht Abschluss", () => {
     expect(quelle).toMatch(/let abschlussGesehen = false/);
     expect(quelle).toMatch(/abschlussGesehen = true/);
     expect(quelle).toMatch(/if \(!abschlussGesehen && \(!controller\.signal\.aborted \|\| stillstand\)\)/);
-    // Haengende Leitung (App im Hintergrund, Funkloch) wird erkannt statt ewig zu warten.
+    // Haengendeleitung (app in the background, radio hole) is recognized instead of waiting forever.
     expect(quelle).toMatch(/visibilitychange/);
     expect(quelle).toMatch(/stillstand = true/);
     expect(quelle).toMatch(/setWartetAufNachzuegler\(true\)/);
 
     /*
-     * Und die Unterscheidung selbst: das Ende des Streams darf den Abschluss
-     * NICHT setzen. Genau daran hängt alles — wer beides gleichsetzt, hat die
-     * Prüfung wieder ausgehebelt, ohne dass eine Zeile rot wird.
+     * And the distinction itself: the end of the stream must NOT set the ending, and that's where it
+     * all depends — if you equate the two, you've canceled the exam without a line turning red.
      */
     const streamEnde = quelle.match(/if \(streamDone\)[^\n]*/)?.[0] ?? "";
     expect(streamEnde).toContain("done = true");

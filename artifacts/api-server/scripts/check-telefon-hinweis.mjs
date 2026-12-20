@@ -30,5 +30,5 @@ export const fluestereLiveTelefon=(...args)=>{globalThis.hintSent.push(args);ret
   assert.deepEqual(hintSent.pop(),['verified-context','Before answer',true]);
   hintResult=false;hintCall.liveBereit=true;
   await assert.rejects(telefonHinweis(7,'Disconnected',3),/noch nicht/);
-  console.log('OK — Telefonhinweise: genaue Anruf-/Chat-Zuordnung, bestätigte Übermittlung, Vormerken, Ende und Verbindungsfehler.');
+  console.log("OK — Phone notes: accurate call/chat assignment, confirmed submission, pre-notification, ending and connection error.");
 } finally { rmSync(dir,{recursive:true,force:true});delete globalThis.hintCall;delete globalThis.hintSent;delete globalThis.hintResult; }

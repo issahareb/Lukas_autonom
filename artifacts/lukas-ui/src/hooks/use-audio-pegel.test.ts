@@ -17,7 +17,7 @@ beforeEach(() => {
   vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1)); vi.stubGlobal("cancelAnimationFrame", vi.fn());
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
-it("misst Sprecherwechsel ohne die Audiowiedergabe umzuleiten", () => {
+it("Measures speaker change without redirecting audio playback", () => {
   const remote = { getAudioTracks: () => [] } as unknown as MediaStream;
   const mic = { getAudioTracks: () => [] } as unknown as MediaStream;
   const element = document.createElement("audio"); element.srcObject = remote;

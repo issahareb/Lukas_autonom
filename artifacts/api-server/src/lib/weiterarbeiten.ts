@@ -1,14 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Nicht mittendrin aufhoeren.
- *
- * Ein Agent, der "Ich habe die Ursache noch nicht gefunden, als Naechstes
- * sollte ich X pruefen" schreibt und dann den Zug beendet, ist nicht autonom:
- * der Betreiber muss "mach weiter" tippen. Klingt eine Endantwort so, bekommt
- * das Modell einen Hinweis und arbeitet im selben Zug weiter — hoechstens
- * zweimal, damit es kein Kreisen wird. Echte Rueckfragen laufen ueber
- * frage_betreiber und bleiben davon unberuehrt.
+ * An agent who writes "I haven't found the cause yet, the next thing I should check X" and then
+ * finishes the move is not autonomous: the operator has to type "go ahead". If a final answer sounds
+ * like this, the model gets a hint and continues working on the same train — at least twice so that
+ * it won't circle.
  */
 const UNFERTIG: RegExp[] = [
   /\b(noch nicht|nicht) (gefunden|geklärt|herausgefunden|gelöst|behoben|feststellen|verlässlich feststellen)\b/i,

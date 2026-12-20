@@ -1,27 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Die zwei Geheimnisse, ohne die Lukas nicht sinnvoll läuft — beim ersten
- * Start selbst erzeugt, wenn der Betreiber sie nicht setzt.
- *
- *   LUKAS_API_TOKEN          schützt die private API (Dashboard-Login).
- *   LUKAS_TRESOR_SCHLUESSEL  verschlüsselt gespeicherte KI-Schlüssel.
- *
- * WARUM. Wer Lukas per Docker, Installer, Deploy-Knopf oder Desktop-Programm
- * startet, soll keine Zufallswerte erfinden müssen. Eine Variable, die man
- * selbst ausdenken muss, endet als "geheim123".
- *
- * WO. Nur in LUKAS_DATEN_DIR (ein dauerhaftes Verzeichnis: Docker-Volume,
- * Desktop-Datenordner). Ohne dieses Verzeichnis wird NICHTS erzeugt: ein
- * Schlüssel in einem flüchtigen Container wäre beim nächsten Deploy weg — und
- * mit ihm jeder gespeicherte KI-Schlüssel. Dann gilt weiter das alte Verhalten
- * (private API geschlossen, Tresor aus), mit klarer Meldung.
- *
- * Gesetzte Umgebungsvariablen gewinnen immer. Werte werden nie geloggt.
- *
- * Dieses Modul muss als ERSTES in index.ts importiert werden: ESM wertet
- * Importe der Reihe nach aus, und andere Module dürfen process.env beim Laden
- * lesen.
+ * The two secrets that Lukas doesn't run well without — when the operator does not set them, they
+ * are generated on the first boot. LUKAS_API_TOKEN protects the private API (dashboard login).
+ * LUKAS&TRESOR_SCHLUESSEL encrypts stored AI keys.WHY. If you start Lukas by Docker, Installer,
+ * Deploy button or desktop program, you should not have to invent random values. A variable that you
+ * have to think up yourself ends up as "secret123". Only in LUKAS_DATEN_DIR (a permanent directory:
+ * Docker volume, desktop data folder).Without this directory, NOTHING is generated: a key in a
+ * volatile container would be gone at the next deploy — and with it any stored AI key. Then the old
+ * behavior (private API closed, vault closed) continues, with clear message. This module must be
+ * imported as ERSTES in index.ts: ESM evaluates imports in turn, and other modules are allowed to
+ * read process.env when loading.
  */
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
@@ -61,8 +50,8 @@ export function ladeOderErzeugeGeheimnisse(env: NodeJS.ProcessEnv = process.env)
       if (vorhanden) {
         stand.geladen.push(k);
       } else {
-        // 32 Bytes base64url: der Tresor nimmt das als Passphrase (scrypt),
-        // der Token ist lang genug, um nicht geraten zu werden.
+        // 32 bytes base64url: the safe takes this as a passphrase (scrypt), the token is long enough
+        // not to be advised.
         gespeichert[k] = zufall(32);
         stand.erzeugt.push(k);
         geaendert = true;

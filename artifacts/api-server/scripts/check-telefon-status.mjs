@@ -53,7 +53,7 @@ try {
   assert.equal(call("in-progress", "completed", true), "beendet", "An ended SIP leg cannot turn back into an accepted call");
   assert.equal(call("completed", "failed", true), "verbindungsfehler");
   for (const [status, expected] of [["busy", "besetzt"], ["no-answer", "keine_antwort"], ["failed", "fehlgeschlagen"], ["canceled", "abgebrochen"], ["completed", "beendet"]]) assert.equal(call(status), expected);
-  console.log("OK — Telefonstatus: Start ≠ Annahme ≠ Verbindung, Fehlerursachen und verspätete Terminalmeldungen.");
+  console.log("OK — Telephone status: Start ≠ Acceptance ≠ Connection, causes of errors and delayed terminal messages.");
 
   if (process.env.BENCH_DATABASE_URL) {
     client = new pg.Client({ connectionString: process.env.BENCH_DATABASE_URL }); await client.connect();
@@ -149,13 +149,13 @@ try {
     const deletedChatCall = await t.neuerVerfolgterAnruf("493012345678", "Gelöschter Chat", chat.id);
     await client.query("DELETE FROM lukas_conversations WHERE id=$1", [chat.id]);
     await t.aktualisiereAnruf(deletedChatCall, { zielStatus: "failed" }); // Deleted chats don't abort callbacks.
-    console.log("OK — Echtes Postgres: Migration, parallele Anrufe an dieselbe Nummer, Row Locks, Zuordnung, Chatmeldung, Neustart und gelöschter Chat.");
-    console.log("OK — Echtes Postgres: Kontaktnamen, doppelte Namen, wörtliche Suche, Aufnahmezustimmung, Snapshot und doppelte/verspätete Aufnahmeereignisse.");
+    console.log("OK — Real Postgres: Migration, parallel calls to the same number, row locks, assignment, chat message, restart and deleted chat.");
+    console.log("OK — Real Postgres: contact name, duplicate name, literal search, recording consent, snapshot and duplicate/delayed recording events.");
   }
 } finally {
   if (pool) await pool.end();
   if (restartPool) await restartPool.end();
-  // RESET: auf PGlite teilen sich alle Verbindungen eine Sitzung (lib/db/pglite.mjs).
+  // RESET: on PGlite, all connections share a session (lib/db/pglite.mjs).
   if (client) { if (schema) { await client.query(`DROP SCHEMA ${schema} CASCADE`); await client.query("RESET search_path"); } await client.end(); }
   if (oldUrl == null) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = oldUrl;
   rmSync(dir, { recursive: true, force: true });

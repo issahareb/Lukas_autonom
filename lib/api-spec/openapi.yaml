@@ -1742,10 +1742,10 @@ paths:
                 $ref: "#/components/schemas/Bereitschaft"
 
   # ── FREIGABEN ────────────────────────────────────────────────────────────
-  # Aktionen, die Lukas nur mit ausdruecklicher Zustimmung des Betreibers ausfuehren
-  # darf. Die Oberflaeche rief sie bisher mit handgeschriebenem fetch auf —
+  # Actions that Lukas performs only with the express consent of the operator
+  # The surface called her so far with handwritten fetch —
   # ungetypt, und genau deshalb fiel `rows.filter is not a function` erst zur
-  # Laufzeit auf und riss die ganze Seite mit.
+  # Then he opened the whole page and ran the whole page.
   /lukas/approvals:
     get:
       operationId: getApprovals
@@ -1911,9 +1911,9 @@ paths:
 
   # ── ZUGAENGE ─────────────────────────────────────────────────────────────
   # Der WERT taucht in keiner Antwort auf, auch nicht gekuerzt. Das ist keine
-  # Nachlaessigkeit der Spec, sondern der Punkt: Lukas bekommt nur
+  # Laziness of the spec, but the point: Lukas only gets
   # {{PLATZHALTER}} zu sehen, und was nie hinausgeht, kann auch keine
-  # praeparierte Webseite abfragen.
+  # Search for a separate website.
   /lukas/zugaenge:
     get:
       operationId: getZugaenge

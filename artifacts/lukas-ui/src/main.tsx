@@ -5,8 +5,8 @@ import { setAuthTokenGetter } from "@workspace/api-client-react";
 import App from "./App";
 import "./index.css";
 
-// Optionaler API-Token (wenn der Server mit LUKAS_API_TOKEN geschützt ist):
-// wird über den Login-Screen (AuthGate) gesetzt, sobald er gebraucht wird.
+// Optional API token (if the server is protected with LUKAS_API_TOKEN): is set via the login screen
+// (AuthGate) as soon as it is needed.
 setAuthTokenGetter(() => localStorage.getItem("lukas_token"));
 
 createRoot(document.getElementById("root")!).render(<App />);

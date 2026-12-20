@@ -1,19 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * AUTONOMIE / SCHLEIFEN — bremst der Schutz echte Arbeit aus?
- *
- * Zwei Fehlerarten, und sie sind nicht gleich teuer:
- *
- *  FALSCH-POSITIV: legitime Arbeit wird als Wiederholung gemeldet. Das ist
- *  der schlimmere Fall — vierzig Seiten durchzublaettern IST die Aufgabe,
- *  und ein Hinweis, der dabei stoert, macht Lukas unbrauchbar.
- *
- *  FALSCH-NEGATIV: echtes Im-Kreis-Laufen wird nicht gemeldet. Kostet Geld,
- *  aber nichts geht kaputt.
- *
- * Gemessen wird beides getrennt. Eine einzelne Quote wuerde verwischen,
- * welche Richtung gerade schlechter geworden ist.
+ * AUTONOMY / SLOW — does protection slow down real work? Two types of errors, and they are not
+ * equally expensive: WRONG-POSITIVE: legitimate work is reported as repetition. This is the worse
+ * case — blaring 40 pages is the job, and a hint that stocks makes Lukas useless. FALSE-NEGATIVE:
+ * real in-circle runs are not reported. Costs money, but nothing breaks. Measures the two
+ * separately. A single quota would blur which direction has just become worse.
  */
 import { ladeModul, auswerten, PASS, FAIL } from "../laden.mjs";
 
@@ -34,12 +26,10 @@ export async function lauf() {
     for (const a of aufrufe) {
       s.naechsteRunde();
       /*
-       * BEIDE Meldungen zaehlen. Der erste Anlauf hier zaehlte nur
-       * "denselben Argumenten" — die Meldung des EXAKTEN Pfades. Die unscharfe
-       * Erkennung meldet "sehr ähnlich aufgerufen", wurde also nie gezaehlt,
-       * und der Benchmark hat einen funktionierenden Code-Pfad als kaputt
-       * ausgewiesen. Ein Test, der die falsche Zeichenkette sucht, misst
-       * seine eigene Annahme.
+       * The first attempt here counted only "the same arguments" — the message of the EXACT path.
+       * The fuzzy detection reports "very similarly called," so it was never counted, and the
+       * benchmark has declared a working code path to be broken, and a test that searches for the
+       * wrong string measures its own assumption.
        */
       n += s
         .hinweise([a])
@@ -48,7 +38,7 @@ export async function lauf() {
     return { warnungen: n, schleife: s };
   };
 
-  // ── Echte Arbeit darf NICHT gebremst werden ────────────────────────────
+  // Real work must NOT be slowed down • Edelstein •
   const echt = [
     ["40 paginierte Seiten", Array.from({ length: 40 }, (_, i) => ruf("browse_page", { url: `https://x.test/seite/${i}` }))],
     ["20 verschiedene Befehle", Array.from({ length: 20 }, (_, i) => ruf("execute_command", { command: `echo ${i}` }))],
@@ -63,16 +53,15 @@ export async function lauf() {
     faelle.push({ id: `schleife:fp:${was}`, beschreibung: `${was} löst KEINE Warnung aus`, ergebnis: ok ? PASS : FAIL, hinweis: ok ? "" : `${w} Warnung(en)` });
   }
 
-  // ── Echtes Im-Kreis-Laufen MUSS gemeldet werden ────────────────────────
+  // Real circle runs SHALL be reported Edelstein Strategie Strategie Edelstein
   const kreis = [
     ["exakt gleicher Aufruf 3×", Array.from({ length: 3 }, () => ruf("query_memory", { q: "immer dasselbe" }))],
     ["identischer Aufruf 6×", Array.from({ length: 6 }, () => ruf("fetch_url", { url: "https://x.test" }))],
     /*
-     * Dieser Fall trifft den UNSCHARFEN Pfad (aehnlich()): der Unterschied
-     * besteht nur aus Fuellwoertern, die nach der Regel nicht
-     * "unterscheidend" sind. Ohne ihn liefe die Gegenprobe ins Leere — das
-     * Entfernen von aehnlich() haette an keinem Ergebnis etwas geaendert, und
-     * der Benchmark haette einen ganzen Code-Pfad stillschweigend ignoriert.
+     * This case hits the UNCERTIFIC path (similar()): the difference consists only of Fuell words,
+     * which are not "distinctive" according to the rule. Without it, the cross-check would go to
+     * nowhere — removing similar() would have changed nothing at all, and the benchmark would have
+     * tacitly ignored an entire code path.
      */
     ["dieselbe Suche mit Füllwörtern", [
       ruf("web_search", { query: "lukas agent framework" }),
@@ -94,11 +83,10 @@ export async function lauf() {
     const ok = w >= 1;
     if (!ok) fn++;
     /*
-     * Der Umformulierungs-Fall schlaegt bewusst NICHT an: aehnlich() verlangt,
-     * dass im Unterschied kein unterscheidendes Wort steht. Diese Regel kam,
-     * nachdem vierzig verschiedene Seiten faelschlich als Wiederholung galten
-     * — also ein Kompromiss zugunsten der Falsch-Positiv-Rate. Der Benchmark
-     * misst den Preis dieses Kompromisses, statt ihn wegzudefinieren.
+     * The rewording case deliberately does NOT suggest: similar() requires that there be no
+     * distinguishing word in difference. This rule came after forty different pages were mistakenly
+     * considered a repetition — a compromise in favor of the false positive rate. The benchmark
+     * measures the price of this compromise, rather than defining it away.
      */
     faelle.push({
       id: `schleife:fn:${was}`,
@@ -108,13 +96,12 @@ export async function lauf() {
     });
   }
 
-  // Und nur EINMAL, nicht bei jeder weiteren Runde.
+  // And only once, not every round.
   {
     /*
-     * Gezaehlt wird nur die EXAKTE Meldung. Bei zehn identischen Aufrufen
-     * feuern zu Recht zwei verschiedene Warnungen — die exakte und die
-     * unscharfe —, und das als Doppel zu werten hiesse, korrektes Verhalten
-     * als Fehler auszuweisen.
+     * Only the EXACT message is counted. Ten identical calls rightly fire two different warnings —
+     * the exact one and the fuzzy one — and to count that as double would be to show correct
+     * behavior as error.
      */
     const s2 = new Arbeitsschleife();
     let exakt = 0;

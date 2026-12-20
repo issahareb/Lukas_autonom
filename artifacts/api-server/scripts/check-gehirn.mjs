@@ -1,21 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft den Gehirn-Snapshot.
- *
- * Der Sinn der Sache ist nicht, dass jede Tabelle nochmal als Liste erscheint —
- * das kann jede Tabelle selbst. Der Sinn ist die VERBINDUNG zwischen den
- * Tabellen: dass eine Erinnerung mit dem Tag "higgsfield" und ein Agent mit dem
- * Thema "Higgsfield" an demselben Knoten haengen, und dass eine Aussage ueber
- * jemanden, den Lukas kennt, bei diesem Agenten landet und nicht bei einem
- * zweiten Knoten mit demselben Namen. Genau diese beiden Stellen sind
- * stillschweigend kaputtzumachen (eine Zeile Gross-/Kleinschreibung reicht),
- * und danach sieht der Graph immer noch aus wie ein Graph — nur ohne Inhalt.
- *
- * Dazu die drei Dinge, die den Vault unbrauchbar machen wuerden:
- *  - eine Kante ins Leere (Obsidian legt fuer den [[Link]] eine Geisterdatei an)
- *  - zwei Notizen mit demselben Dateinamen (dann trifft der Link die falsche)
- *  - eine ZIP-Datei, die kein Entpacker oeffnet
+ * Check the brain snapshot. The point of the matter is not that every table appears as a list again
+ * — every table can do that itself. The point is the link between the tables: that a memory tagged
+ * "higgsfield" and an agent with the theme "Higgsfield" are on the same node, and that a statement
+ * about someone Luke knows ends up with that agent and not with a second node with the same name.
+ * Exactly these two places are silently broken (one line of upper/lower case is enough), and after
+ * that the graph still looks like a graph — only without content. Here are the three things that
+ * would make the Vault useless: - an edge into the void (Obsidian creates a ghost file for the link)
+ * - two notes with the same file name (then the link hits the wrong one) - a ZIP file that does not
+ * open an unpacker
  */
 import { build } from "esbuild";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -23,7 +17,7 @@ import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import express from "express";
 import { once } from "node:events";
-// Fest setzen, nicht nur als Vorgabe: auf dem Server steht hier das echte Projekt des Betreibers.
+// Setting, not only as a default: on the server here is the real project of the operator.
 process.env.LUKAS_PROJEKTE = JSON.stringify([{ id: "marktbb", titel: "MarktBB Köln", domain: "marktbbkoeln.de", repository: "beispiel/Marktbbkoeln", aliases: ["marktbb", "markt bb", "marktbb köln", "markt bb köln", "marktbbkoeln", "marktbbkoeln.de", "www.marktbbkoeln.de", "beispiel/Marktbbkoeln", "github.com/beispiel/Marktbbkoeln"] }]);
 
 const dir = mkdtempSync(join(process.cwd(), ".gehirn-check-"));
@@ -129,12 +123,12 @@ const pruefe = (was, bedingung) => {
 globalThis.__daten.memories.push({ id: 90, content: "Markt BB hat ein Kontaktformular.", category: "arbeit", importance: 8, tags: ["marktbbkoeln.de"], createdAt: new Date() });
 globalThis.__daten.claims.push({ ...globalThis.__daten.claims[0], id: 91, subject: "MarktBB", value: "beispiel/Marktbbkoeln", episodeId: null });
 const g = await baueGehirn();
-pruefe("MarktBB hat einen gemeinsamen Projektknoten", g.knoten.filter(k => k.daten.projekt === "marktbb").length === 1);
-pruefe("Erinnerung hängt am MarktBB-Projekt", g.kanten.some(k => k.von === "erinnerung/90" && k.nach === "subjekt/marktbb"));
+pruefe("MarktBB has a common project node", g.knoten.filter(k => k.daten.projekt === "marktbb").length === 1);
+pruefe("Memory hangs on the MarktBB project", g.kanten.some(k => k.von === "erinnerung/90" && k.nach === "subjekt/marktbb"));
 const nach = new Map(g.knoten.map((k) => [k.id, k]));
 
-// Der echte HTTP-Handler muss auch den Teil nach Zeichen 600 ausliefern.
-// Graph-Bauer und andere Dienste sind Attrappen; Routing und JSON sind echt.
+// The real HTTP handler also has to ship the part by character 600. Graph builder and other services
+// are dummies; routing and JSON are real.
 const httpDir = mkdtempSync(join(process.cwd(), ".gehirn-http-check-"));
 const routeSource = readFileSync("src/routes/lukas.ts", "utf8");
 const exports = [...new Set([...routeSource.matchAll(/import\s*\{([^}]+)\}\s*from\s*["']([^"']+)["']/g)]
@@ -160,102 +154,102 @@ try {
   await once(server, "listening");
   const response = await fetch(`http://127.0.0.1:${server.address().port}/lukas/gehirn`);
   const payload = await response.json();
-  pruefe("Gehirn-API antwortet erfolgreich", response.status === 200);
-  pruefe("Gehirn-API liefert den vollständigen langen Text statt 600 Zeichen", payload.knoten?.[0]?.text === langerText);
+  pruefe("Brain API Responds Successfully", response.status === 200);
+  pruefe("Brain API delivers full long text instead of 600 characters", payload.knoten?.[0]?.text === langerText);
 } finally {
   if (server) await new Promise((resolve) => server.close(resolve));
   delete globalThis.__brainHttpFixture;
   rmSync(httpDir, { recursive: true, force: true });
 }
 
-// ── PDF-Auszug: echte Datei, echtes Umfeld, vollständige Texte ────────────
+// PDF extract: real file, real environment, full text
 const pdfExport = themenPdf(g, "thema/higgsfield");
-pruefe("Themen-PDF beginnt mit einer gültigen PDF-Signatur", pdfExport.pdf.subarray(0, 8).toString("latin1") === "%PDF-1.4");
-pruefe("Themen-PDF ist nicht leer", pdfExport.pdf.length > 1000);
-pruefe("Themen-PDF enthält verbundene Einträge", pdfExport.knoten >= 3 && pdfExport.kanten >= 2);
+pruefe("Theme PDF starts with a valid PDF signature", pdfExport.pdf.subarray(0, 8).toString("latin1") === "%PDF-1.4");
+pruefe("Thematic PDF is not empty", pdfExport.pdf.length > 1000);
+pruefe("Thematic PDF contains related entries", pdfExport.knoten >= 3 && pdfExport.kanten >= 2);
 const pdfText = pdfExport.pdf.toString("latin1");
-pruefe("Themen-PDF enthält den vollständigen Erinnerungstext", pdfText.includes("Anna arbeitet mit Higgsfield an einem Video-Workflow."));
-pruefe("Themen-PDF enthält alle direkt am Thema gespeicherten Inhalte", pdfText.includes("Anna arbeitet mit Higgsfield an einem Video-Workflow."));
-pruefe("Themen-PDF springt nicht über generische Tags in fremde Erinnerungen", !pdfText.includes("Continuity-Notiz liegt mehr als zwei Kanten vom Higgsfield-Thema entfernt."));
-pruefe("Themen-PDF springt nicht über Kategorien in fremde Erinnerungen", !pdfText.includes("Nummer +49152... hat Adminrechte."));
-pruefe("Themen-PDF listet die direkten Verbindungen eines enthaltenen Eintrags als Kontext", pdfText.includes("Direkte Verbindungen dieses Eintrags:"));
-pruefe("Themen-PDF enthält die Beziehungsliste", pdfText.includes("VERBINDUNGEN IM AUSZUG"));
-pruefe("Themen-PDF hat einen PDF-Dateinamen", pdfExport.dateiname.endsWith(".pdf"));
+pruefe("Thematic PDF contains the complete reminder text", pdfText.includes("Anna arbeitet mit Higgsfield an einem Video-Workflow."));
+pruefe("Theme PDF contains all content stored directly on the topic", pdfText.includes("Anna arbeitet mit Higgsfield an einem Video-Workflow."));
+pruefe("Themed PDF does not jump over generic tags in foreign memories", !pdfText.includes("Continuity-Notiz liegt mehr als zwei Kanten vom Higgsfield-Thema entfernt."));
+pruefe("Theme PDF does not jump over categories in foreign memories", !pdfText.includes("Nummer +49152... hat Adminrechte."));
+pruefe("Theme PDF lists the direct connections of a included entry as context", pdfText.includes("Direkte Verbindungen dieses Eintrags:"));
+pruefe("Thematic PDF contains the relationship list", pdfText.includes("VERBINDUNGEN IM AUSZUG"));
+pruefe("Theme PDF has a PDF file name", pdfExport.dateiname.endsWith(".pdf"));
 
 // ── 1. Ein Graph, der sich zeichnen laesst ────────────────────────────────
-pruefe("es gibt Knoten", g.knoten.length > 10);
-pruefe("es gibt Kanten", g.kanten.length > 10);
-pruefe("er selbst ist dabei", nach.has("lukas"));
-pruefe("Knoten-IDs sind eindeutig", new Set(g.knoten.map((k) => k.id)).size === g.knoten.length);
+pruefe("There are nodes", g.knoten.length > 10);
+pruefe("There are edges", g.kanten.length > 10);
+pruefe("He himself is in it", nach.has("lukas"));
+pruefe("Node IDs are unique", new Set(g.knoten.map((k) => k.id)).size === g.knoten.length);
 for (const k of g.kanten) {
   pruefe(`Kante ${k.von} → ${k.nach} hat beide Enden`, nach.has(k.von) && nach.has(k.nach));
 }
 
-// ── 2. Der eigentliche Punkt: die Verbindungen zwischen den Tabellen ──────
+// The real point: the connections between the tables
 const themen = g.knoten.filter((k) => k.art === "thema");
 const higgs = themen.filter((k) => k.id === "thema/higgsfield");
-pruefe("'Higgsfield' und 'higgsfield' ergeben EIN Thema", higgs.length === 1);
+pruefe("'Higgsfield' and 'higgsfield' make up ONE theme", higgs.length === 1);
 const anHiggs = g.kanten.filter((k) => k.nach === "thema/higgsfield").map((k) => nach.get(k.von).art);
-pruefe("die Erinnerung hängt daran", anHiggs.includes("erinnerung"));
-pruefe("und der Agent auch — das ist die Brücke", anHiggs.includes("agent"));
+pruefe("The memory depends on it", anHiggs.includes("erinnerung"));
+pruefe("And the agent too — that's the bridge.", anHiggs.includes("agent"));
 
 const novaAussage = g.kanten.find((k) => k.nach === "aussage/1");
-pruefe("die Aussage über Nova Prime hat eine Quelle", !!novaAussage);
+pruefe("The statement about Nova Prime has a source", !!novaAussage);
 pruefe(
-  "sie hängt am bekannten Agenten, nicht an einem zweiten Knoten gleichen Namens",
+  "it is attached to the known agent, not to a second node of the same name",
   novaAussage && nach.get(novaAussage.von).art === "agent",
 );
 pruefe(
-  "ein unbekanntes Subjekt bekommt dagegen einen eigenen Knoten",
+  "An unknown subject, on the other hand, gets its own node",
   nach.has("subjekt/railway"),
 );
 pruefe(
-  "und die Aussage kennt ihre Episode",
+  "And the statement knows her episode",
   g.kanten.some((k) => k.von === "aussage/1" && k.nach === "episode/4"),
 );
 pruefe(
-  "das Tagebuch hängt an der Stimmung",
+  "The diary depends on the mood",
   g.kanten.some((k) => k.von === "tagebuch/1" && k.nach === "gefuehl/zufrieden"),
 );
 pruefe(
-  "die offene Meldung hängt an ihm",
+  "The open message is attached to him",
   g.kanten.some((k) => k.von === "lukas" && k.nach === "meldung/1" && k.art.includes("wartet")),
 );
 
-// Gefuehle sind zusammengefasst, nicht 800 Einzelereignisse.
-pruefe("Gefühle sind Muster, keine Einzelereignisse", g.zahlen.gefuehl === 2);
+// Feelings are summarized, not 800 individual events.
+pruefe("Feelings are patterns, not individual events", g.zahlen.gefuehl === 2);
 
-// ── 3. Der Vault ─────────────────────────────────────────────────────────
+// Edelstein Edelstein Edelstein — — — — —
 const dateien = gehirnVault(g);
 const pfade = new Set(dateien.map((d) => d.pfad));
-pruefe("es gibt einen Einstieg", pfade.has("index.md"));
-pruefe("es gibt die Karte", pfade.has("Gehirn.canvas"));
-pruefe("und den rohen Graphen", pfade.has("gehirn.json"));
+pruefe("There is an entry", pfade.has("index.md"));
+pruefe("there is the map", pfade.has("Gehirn.canvas"));
+pruefe("and the raw graphene", pfade.has("gehirn.json"));
 
 const basen = g.knoten.map((k) => k.datei.toLowerCase());
-pruefe("kein Dateiname doppelt — sonst trifft ein Link die falsche Notiz", new Set(basen).size === basen.length);
+pruefe("no filename double — otherwise a link will hit the wrong note", new Set(basen).size === basen.length);
 
-// Jeder [[Wikilink]] muss eine Notiz treffen. Trifft er keine, legt Obsidian
-// eine leere Geisterdatei an — der Graph sieht dann voller aus, als er ist.
+// Everybody has to hit a note, and if they don't hit one, Obsidian will create an empty ghost file —
+// the graph will look fuller than it is.
 const basisNamen = new Set(g.knoten.map((k) => k.datei));
 let links = 0;
 for (const d of dateien) {
   if (!d.pfad.endsWith(".md")) continue;
   for (const m of d.inhalt.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) {
-    if (m[1] === "Wikilinks") continue; // im Einstiegstext erklärt, keine Notiz
+    if (m[1] === "Wikilinks") continue; // Explained in the introductory text, no note
     links++;
     pruefe(`Link [[${m[1]}]] in ${d.pfad} trifft eine Notiz`, basisNamen.has(m[1]));
   }
 }
-pruefe("es sind überhaupt Links im Vault", links > 10);
+pruefe("There are links in the vault.", links > 10);
 
-// Jede Kante muss im Vault auch als Link stehen — sonst zeigt Obsidians
-// Graph-Ansicht einen anderen Graphen als gehirn.json.
+// Each edge must also be a link in the vault — otherwise, Obsidian’s graph view shows a different
+// graph than gebrain.json.
 const notizen = new Map(dateien.filter((d) => d.pfad.endsWith(".md")).map((d) => [d.pfad, d.inhalt]));
 for (const k of g.kanten.slice(0, 50)) {
   const von = nach.get(k.von);
   const ziel = nach.get(k.nach);
-  if (!von || !ziel) continue; // schon oben als Kante ins Leere gemeldet
+  if (!von || !ziel) continue; // already reported as an edge into the void
   const inhalt = notizen.get(`${von.ordner}/${von.datei}.md`);
   pruefe(
     `Kante ${von.titel} → ${ziel.titel} steht in der Notiz`,
@@ -263,11 +257,11 @@ for (const k of g.kanten.slice(0, 50)) {
   );
 }
 
-// ── 4. Die Karte ─────────────────────────────────────────────────────────
+// The map — — —
 const karte = JSON.parse(dateien.find((d) => d.pfad === "Gehirn.canvas").inhalt);
 const kartenIds = new Set(karte.nodes.map((n) => n.id));
-pruefe("die Karte hat Knoten", karte.nodes.length > 5);
-pruefe("er steht in der Mitte", kartenIds.has("lukas"));
+pruefe("The card has nodes", karte.nodes.length > 5);
+pruefe("He stands in the middle", kartenIds.has("lukas"));
 for (const n of karte.nodes) {
   pruefe(`Karten-Knoten ${n.id} zeigt auf eine echte Notiz`, pfade.has(n.file));
   pruefe(`Karten-Knoten ${n.id} hat eine Position`, Number.isFinite(n.x) && Number.isFinite(n.y));
@@ -276,12 +270,10 @@ for (const e of karte.edges) {
   pruefe(`Karten-Kante ${e.id} hat beide Enden auf der Karte`, kartenIds.has(e.fromNode) && kartenIds.has(e.toNode));
 }
 
-// ── 5. Das ZIP ───────────────────────────────────────────────────────────
-// Gelesen wird es hier von Hand — mit demselben Schreiber zu pruefen waere
-// zirkulaer.
+// The ZIP Strategie is read by hand here — to be checked with the same writer would be circular.
 const zip = packeZip(dateien);
-pruefe("das Archiv beginnt mit der ZIP-Signatur", zip.readUInt32LE(0) === 0x04034b50);
-pruefe("und endet mit dem Zentralverzeichnis", zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) > 0);
+pruefe("The archive begins with the ZIP signature", zip.readUInt32LE(0) === 0x04034b50);
+pruefe("and ends with the Central Directory", zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) > 0);
 
 const gelesen = new Map();
 let p = 0;
@@ -294,11 +286,11 @@ while (zip.readUInt32LE(p) === 0x04034b50) {
   gelesen.set(name, inflateRawSync(daten).toString("utf8"));
   p += 30 + nameLen + extraLen + gepackt;
 }
-pruefe("alle Dateien sind im Archiv", gelesen.size === dateien.length);
+pruefe("All files are in the archive", gelesen.size === dateien.length);
 const original = dateien.find((d) => d.pfad === "index.md");
-pruefe("und kommen unverändert wieder heraus", gelesen.get("index.md") === original.inhalt);
+pruefe("And come out unchanged.", gelesen.get("index.md") === original.inhalt);
 const mitUmlaut = dateien.find((d) => /[äöüÄÖÜ]/.test(d.pfad));
-pruefe("Umlaute im Pfad überstehen das Packen", !mitUmlaut || gelesen.has(mitUmlaut.pfad));
+pruefe("The pathway will survive packing", !mitUmlaut || gelesen.has(mitUmlaut.pfad));
 
 if (fehler > 0) process.exit(1);
 console.log(

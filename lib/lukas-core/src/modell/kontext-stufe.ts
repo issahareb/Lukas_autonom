@@ -1,45 +1,31 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * DYNAMISCHES KONTEXTFENSTER: klein anfangen, bei schweren Aufgaben wachsen.
- *
- * Ein festes Fenster ist immer falsch eingestellt. Klein ist billig und haelt
- * das Modell fokussiert, nimmt ihm aber bei einer langen, verwickelten Aufgabe
- * genau die alten Ausgaben, die es noch braucht. Gross ist bei den vielen
- * leichten Aufgaben teures Rauschen, das in jeder Runde neu mitgeht.
- *
- * Deshalb Stufen. Jede Aufgabe (ein Zug im Chat, eine Aufgabe im Coder)
- * beginnt auf Stufe 0. Ein Signal dafuer, dass Kontext fehlt, hebt eine Stufe
- * an — hoechstens eine pro ABSTAND Runden, damit ein einzelner Ausreisser
- * nicht gleich das Maximum bezahlt. Signale:
- *
- *   nachgelesen   das Modell holt einen gekuerzten Teil per lies_ergebnis
- *                 zurueck: die Kuerzung hat ihm etwas genommen, das es braucht
- *   fenster_voll  die harte Grenze hat ganze alte Wechsel weggeschnitten
- *   fehlrunden    zwei Runden in Folge ist jedes Werkzeug gescheitert
- *   lange_arbeit  die Aufgabe laeuft schon viele Runden
- *
- * Innerhalb einer Aufgabe sinkt die Stufe nicht: ein Schrumpfen wuerde den
- * gerade gecachten Praefix verwerfen und neu kuerzen, kostet also, statt zu
- * sparen. Nach der Aufgabe ist der Regler weg; die naechste beginnt wieder
- * klein. Das ist das "danach wieder verkleinern".
- *
- * Was eine Stufe aendert: die Grenze des ganzen Fensters (Faktor auf die
- * jeweilige Grundgrenze, gedeckelt durch LUKAS_CONTEXT_OBERGRENZE) und wie
- * viel von alten Werkzeugausgaben stehen bleibt.
+ * Dynamic Contexto: Start small, grow in heavy tasks, a fixed window is always set incorrectly, and
+ * small is cheap and keeps the model focused, but it takes away the old expenses it still needs in a
+ * long, complicated task. Great is the costly noise of the many easy tasks, which is new in every
+ * round, therefore stages. A signal that context is missing raises one level — at most one per ABS
+ * round, so that a single outlier does not pay the maximum. Signals: reread the model retrieves a
+ * cut part by read_result: the cut has taken something it needs window_full the hard limit has cut
+ * away all old changes wrong round two laps in a row every tool has failed long_work the task
+ * already runs many laps Within a task the stage does not decline: a Shrinkage would discard the
+ * just-caved prefix and cancel again, so cost instead of saving. After the task, the controller is
+ * gone; the next one starts small again. That's the "shrink back afterwards". What changes a stage:
+ * the limit of the entire window (factor to the respective base limit, capped by
+ * LUKAS_CONTEXT_OBERGRENZE) and how much of old tool outputs remains.
  */
 
 export const KONTEXT_SIGNALE = ["nachgelesen", "fenster_voll", "fehlrunden", "lange_arbeit"] as const;
 export type KontextSignal = (typeof KONTEXT_SIGNALE)[number];
 
-/** Was ein Modellaufruf auf der aktuellen Stufe anders macht. */
+/** What makes a model call different at the current level. */
 export type KontextEinstellung = {
   stufe: number;
-  /** Faktor auf die Grundgrenze des Fensters (Chat 32k/60k, Coder 400k Zeichen). */
+  /** Factor to the base limit of the window (chat 32k/60k, coder 400k characters). */
   faktor: number;
-  /** So viele der juengsten Werkzeugausgaben bleiben ungekuerzt. */
+  /** So many of the most recent tool issues remain unresolved. */
   geschont: number;
-  /** Erst Ausgaben ab dieser Laenge werden gekuerzt. */
+  /** Only expenses from this length are cut off. */
   abZeichen: number;
 };
 
@@ -49,13 +35,13 @@ export const KONTEXT_STUFEN: readonly KontextEinstellung[] = [
   { stufe: 2, faktor: 4, geschont: 12, abZeichen: 32_000 },
 ];
 
-/** Mindestens so viele Runden zwischen zwei Anhebungen. */
+/** At least as many rounds between two raises. */
 export const ABSTAND = 5;
 
-/** An diesen Runden gilt eine Aufgabe als lange Arbeit (einmalig, nicht jede Runde). */
+/** On these rounds, a task is considered long work (once, not every round). */
 export const LANGE_ARBEIT_RUNDEN: readonly number[] = [40, 80];
 
-/** Harte Obergrenze in Zeichen, egal auf welcher Stufe (Modellfenster schuetzen). */
+/** Hard upper limit in characters, no matter at which level (protect model windows). */
 export function kontextObergrenze(): number {
   const wert = Number(process.env.LUKAS_CONTEXT_OBERGRENZE);
   return Number.isFinite(wert) && wert > 0 ? Math.floor(wert) : 600_000;
@@ -68,7 +54,7 @@ export class KontextRegler {
 
   private readonly fest: boolean;
 
-  /** fest: bleibt auf Stufe 0 (zum Vergleich mit dem alten Verhalten). */
+  /** fixed: remains at level 0 (for comparison with the old behavior). */
   constructor(fest = false) {
     this.fest = fest;
   }
@@ -77,7 +63,7 @@ export class KontextRegler {
     return KONTEXT_STUFEN[this.index];
   }
 
-  /** Meldet ein Signal; true, wenn die Stufe dadurch gestiegen ist. */
+  /** Reports a signal; true, if the level has increased as a result. */
   melde(signal: KontextSignal, runde: number): boolean {
     if (this.fest || this.index >= KONTEXT_STUFEN.length - 1) return false;
     if (runde - this.letzteAnhebung < ABSTAND) return false;
@@ -87,15 +73,15 @@ export class KontextRegler {
     return true;
   }
 
-  /** Fuer Protokoll und result.json: welche Stufe, warum, ab welcher Runde. */
+  /** For protocol and result.json: which stage, why, from which round. */
   bericht(): { stufe: number; anhebungen: Array<{ signal: KontextSignal; runde: number; stufe: number }> } {
     return { stufe: this.index, anhebungen: [...this.gruende] };
   }
 }
 
 /**
- * Leitet die Signale einer Runde ab: was das Modell aufgerufen hat, ob die
- * harte Grenze gekuerzt hat, wie viele Runden in Folge gescheitert sind.
+ * Derives the signals of a lap: what the model called, whether the hard limit has cut off, how many
+ * laps in a row have failed.
  */
 export function kontextSignaleDerRunde(r: {
   runde: number;

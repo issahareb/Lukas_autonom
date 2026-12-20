@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Profil- und Firmenwissen-Stand im Arbeitsspeicher, OHNE Datenbankzugriff.
- *
- * Die Prompt-Bausteine der oeffentlichen Kanaele werden synchron gebaut und
- * landen in schlanken Buendeln (Vertrieb, Telefon, Pruefskripte). Deshalb
- * liegt hier nur der Zwischenspeicher; Laden und Schreiben macht profil.ts.
+ * Profile and company knowledge status in memory, WITHOUT database access. The prompt modules of the
+ * public canals are built synchronously and end up in slim bunkers (distribution, telephone, check
+ * scripts). Therefore, only the cache memory is located here; loading and writing makes profil.ts.
  */
 import { profilJetzt } from "./betreiber";
 
@@ -27,7 +25,7 @@ export type WissensEintrag = {
   updatedAt: string;
 };
 
-/** Obergrenze fuer Firmenwissen im Prompt eines oeffentlichen Kanals. */
+/** Ceiling for company knowledge in the prompt of a public channel. */
 const PROMPT_GRENZE = 16_000;
 export const EINTRAG_GRENZE = 40_000;
 
@@ -52,9 +50,8 @@ const BEREICH_TITEL: Record<Bereich, string> = {
 };
 
 /**
- * Freigegebenes Firmenwissen als Prompt-Abschnitt. Reihenfolge fest
- * (Bereich, Reihenfolge, id), damit der Text stabil bleibt. Telefon-Briefings
- * nur fuer den Telefonkanal.
+ * Shared company knowledge as a prompt section. order fixed (range, order, id) so that the text
+ * remains stable. Telephone briefings only for the telephone channel.
  */
 export function oeffentlichesWissen(kanal: "web" | "telefon" | "whatsapp"): string {
   const teile: string[] = [];
@@ -74,7 +71,7 @@ export function oeffentlichesWissen(kanal: "web" | "telefon" | "whatsapp"): stri
   return teile.join("\n\n");
 }
 
-/** Kurzbeschreibung des Betreibers fuer den PRIVATEN Prompt (stabiler Teil). */
+/** Short description of the operator for the PRIVATE prompt (stable part). */
 export function betreiberAbschnitt(): string {
   const p = profilJetzt();
   if (!p?.name) {

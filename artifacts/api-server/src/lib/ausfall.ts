@@ -1,38 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Wenn ein ganzer Bereich tot ist, nicht vierzig Mal dagegenlaufen.
- *
- * DER ANLASS: der Droplet war nicht erreichbar. Jeder Versuch, ihn zu
- * erreichen, lief zwanzig Sekunden in die Zeitueberschreitung — und Lukas
- * probierte weiter: browse_page, dann browser_do, dann execute_command, in
- * der naechsten autonomen Runde von vorn. Alle drei laufen ueber denselben
- * SSH-Weg, alle drei scheiterten am selben Punkt.
- *
- * Der Preis dafuer steht nicht nur in der Zeit. Jeder gescheiterte Aufruf
- * kommt als Werkzeugergebnis zurueck, geht in den naechsten Modellaufruf ein
- * und wird dort bezahlt. Vierzig Fehlschlaege in einem Zug sind vierzig
- * Runden Kontext — und der autonome Lauf startet immer wieder neu.
- *
- * WAS DAS HIER IST: ein Schalter, der nach zwei Fehlschlaegen in Folge
- * umlegt. Danach kommt die Diagnose SOFORT zurueck, ohne dass es noch
- * jemand versucht. Nach der Abkuehlzeit wird wieder einer durchgelassen —
- * wenn der klappt, ist der Schalter zurueck.
- *
- * ZWEI FEHLSCHLAEGE, nicht einer: ein einzelner kann ein Netzhaenger sein.
- * Beim zweiten in Folge ist es keiner mehr.
- *
- * IM SPEICHER, nicht in der Datenbank. Ein Ausfall ist ein Zustand von
- * Minuten, kein Wissen. Nach einem Neustart soll er wieder ohne Vorurteil
- * anfangen — und ein Neustart ist ohnehin genau die Sorte Ereignis, nach der
- * sich die Lage geaendert haben kann.
+ * If a whole area is dead, don't run against it forty times. THE APPLICATION: the droplet was
+ * unreachable. Every attempt to reach him ran twenty seconds into time — and Lukas kept trying:
+ * browse_page, then browser_do, then execute_command, in the next autonomous round from the front.
+ * All three of them run the same SSH path, all three failed at the same point, and the price of that
+ * is not just in time, but every failed call comes back as a tool result, goes into the next model
+ * call and gets paid there. Forty misses in a train are forty laps of context — and the autonomous
+ * run keeps starting again, and what that's here is, a switch that flips after two misses in
+ * succession, and then the diagnosis comes back IMMEDIATELY without anyone else trying. After the
+ * cooling time, one of them is let through again — if it works, the switch is back. TWO lapses, not
+ * one: an individual can be a net-hawker. A failure is a state of minutes, no knowledge. After a
+ * restart, it should start again without prejudice — and a restart is the kind of event that may
+ * have changed.
  */
 import { logger } from "./logger";
 
-/** Nach wie vielen Fehlschlägen in Folge dichtgemacht wird. */
+/** After how many failures in succession will be closed. */
 const SCHWELLE = Number(process.env.LUKAS_AUSFALL_SCHWELLE ?? 2);
 
-/** Wie lange dicht bleibt, bevor wieder einer durchgelassen wird. */
+/** How long will it last before it is allowed to pass through again? */
 const ABKUEHLUNG_MS = Number(process.env.LUKAS_AUSFALL_ABKUEHLUNG_MIN ?? 5) * 60 * 1000;
 
 type Zustand = {
@@ -44,22 +31,18 @@ type Zustand = {
 const bereiche = new Map<string, Zustand>();
 
 /**
- * Ist der Bereich gerade als ausgefallen bekannt?
- *
- * Gibt den Grund zurueck, nicht bloss ein Ja — der Aufrufer soll denselben
- * Satz weiterreichen koennen, den der echte Fehlschlag erzeugt haette. Ein
- * "gerade nicht verfuegbar" ohne Grund waere fuer Lukas eine neue Sorte
- * Raetsel statt einer Ersparnis.
+ * Is the area just known to have failed? Returns the reason, not just a yes — the caller is supposed
+ * to be able to pass the same sentence that the real failure would have produced. A "just
+ * unavailable" without reason would be for Lukas a new kind of Raetsel instead of a saving.
  */
 export function ausgefallen(bereich: string, jetzt = Date.now()): string | null {
   const z = bereiche.get(bereich);
   if (!z || z.fehlschlaege < SCHWELLE) return null;
   if (jetzt >= z.offenBis) {
     /*
-     * Abkuehlzeit vorbei: EINER darf es versuchen. Der Zaehler bleibt stehen
-     * — klappt der Versuch, raeumt merkeErfolg() auf; scheitert er, schiebt
-     * merkeAusfall() das Fenster weiter. So wird nicht bei jedem Aufruf neu
-     * probiert, sondern einmal je Abkuehlzeit.
+     * The counter stops — if the attempt is made, the success() is bare; if it fails, then the
+     * failure() pushes the window further, so that the counter does not try again on every call, but
+     * once per cooling time.
      */
     return null;
   }
@@ -83,7 +66,7 @@ export function merkeAusfall(bereich: string, grund: string, jetzt = Date.now())
   if (z.fehlschlaege === SCHWELLE) {
     logger.warn(
       { bereich, fehlschlaege: z.fehlschlaege },
-      "Bereich als ausgefallen markiert — weitere Versuche werden abgekürzt",
+      "Area marked as failed — further attempts abbreviated",
     );
   }
 }
@@ -92,12 +75,12 @@ export function merkeErfolg(bereich: string): void {
   const z = bereiche.get(bereich);
   if (!z) return;
   if (z.fehlschlaege >= SCHWELLE) {
-    logger.info({ bereich }, "Bereich antwortet wieder");
+    logger.info({ bereich }, "The area answers again");
   }
   bereiche.delete(bereich);
 }
 
-/** Für Tests und für die Diagnose-Ansicht. */
+/** For tests and for the diagnostic view. */
 export function ausfallStand(): Array<{ bereich: string; fehlschlaege: number; grund: string }> {
   return [...bereiche.entries()].map(([bereich, z]) => ({
     bereich,

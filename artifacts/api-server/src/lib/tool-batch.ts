@@ -105,8 +105,8 @@ export function validateToolCall(
   if (refusal) return { error: refusal };
   const input = toolArguments(call.arguments);
   if (!input) return { error: "Fehler: Werkzeugargumente müssen ein gültiges JSON-Objekt mit eindeutigen Schlüsseln und endlichen Zahlen sein." };
-  // Schema erzwingen: unbekannte Felder erreichen das Werkzeug nicht,
-  // falsche Typen, fremde Statuswerte und Namen in Kennungsfeldern stoppen es.
+  // Enforce schema: unknown fields do not reach the tool, wrong types, foreign status values and
+  // names in identifier fields stop it.
   const geprueft = pruefeArgumente(input, tool.function.parameters);
   const hinweis = schemaHinweis(geprueft);
   if (geprueft.fehler.length) return { error: hinweis! };

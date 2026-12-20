@@ -1,45 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Dieselbe Aktion mit Aussenwirkung nicht zweimal ausfuehren.
- *
- * DER ABLAUF, gegen den das steht: die Mail geht raus, danach bricht die
- * Verbindung weg, der Werkzeugaufruf sieht aus wie gescheitert, der Agent
- * versucht es erneut. Der Empfaenger bekommt sie doppelt — und zurueckholen
- * laesst sich nichts.
- *
- * DER MECHANISMUS ist der eindeutige Index, nicht eine Abfrage. Der
- * Einfuegeversuch IST die Reservierung: zwei gleichzeitige Zuege koennen
- * nicht beide gewinnen, einer bekommt den Konfliktfehler. Ein "erst
- * nachsehen, dann schreiben" haette genau dieses Rennen verloren — und
- * gleichzeitige Aufrufe sind bei einem Agenten der Normalfall, nicht der
- * Sonderfall.
- *
- * DAS FENSTER ist die eigentliche Abwaegung. Zu kurz und der Schutz greift
- * nicht; zu lang und dieselbe Mail laesst sich am selben Tag nicht zweimal
- * schicken, obwohl das gewollt sein kann. Zehn Minuten decken jeden
- * Wiederholungsversuch ab, den ein Zug erzeugt.
- *
- * UND DAS FENSTER MUSS AUCH WIRKLICH ABLAUFEN. Genau hier steckte ein
- * Fehler, und zwar ein stiller: der eindeutige Index geht ueber (art,
- * fingerabdruck) — OHNE Zeit. Der Lesepfad beachtete das Fenster, der
- * Schreibpfad konnte danach aber nie wieder einfuegen: der Index verbot es,
- * der Konfliktzweig griff, und heraus kam "schon erledigt" mit LEEREM
- * Ergebnis. Die Sperre galt damit nicht zehn Minuten, sondern fuer immer.
- * Dieselbe Mail zwanzig Minuten spaeter ging nie raus, und Lukas bekam
- * gemeldet, sie sei schon unterwegs.
- *
- * Der Ausweg ist nicht, die Zeit in den Index zu nehmen — dann gaebe es
- * Fensterkanten, an denen zwei Versuche eine Sekunde auseinander in
- * verschiedene Faecher fallen und der Schutz gar nicht greift. Der Ausweg
- * ist, den abgelaufenen Eintrag im Konfliktfall zu UEBERNEHMEN, und zwar
- * mit einem bedingten UPDATE. Das UPDATE ist dann der Wettlauf-Entscheider,
- * genau wie vorher der INSERT: nur einer bekommt die Zeile zurueck.
- *
- * WOFUER NICHT: SMS. Dort steckt derselbe Schutz bereits in der
- * Nachrichtentabelle, weil jede Zeile ohnehin vor dem Versand entsteht. Das
- * darauf umzubauen haette einen geprueften Pfad angefasst, ohne etwas zu
- * gewinnen.
+ * The same action with external effect does not perform twice. THE DEFINITION, against which it
+ * stands: the mail goes out, then the connection breaks off, the tool call looks like a failure, the
+ * agent tries again. The receiver gets it double — and nothing can be brought back. THE MECHANISM is
+ * the unique index, not a query. The attempt to insert is the reservation: two simultaneous moves
+ * can not both win, one gets the conflict error. A "look first, then write" would have lost exactly
+ * this race — and simultaneous calls are the normal case for an agent, not the special case. Too
+ * short and the protection does not work; too long and the same mail cannot be sent twice on the
+ * same day, although it may be desired; ten minutes cover every attempt a train makes to repeat it;
+ * AND THE FLOW ALSO REALLY MUST BE WASHINGTON. This is where one error was, and a silent one: the
+ * unique index goes over (art, fingerprint) — WITHOUT time. The reading path paid attention to the
+ * window, but the writing path could never insert again afterwards: the index forbade it, the
+ * conflict branch grabbed, and the result was "already done" with ZERO result. The same mail, twenty
+ * minutes later, never went out, and Lukas was reported to be already on the way. The way out is not
+ * to put time in the index — then there are window edges where two attempts fall into different
+ * sides a second apart and the protection does not work. The way out is to TAKE the expired entry in
+ * the event of conflict, and do so with a conditional UPDATE, the UPDATE being the race-maker, just
+ * like the INSERT before: only one gets the line back. And there's the same protection already in
+ * the news table, because every line is created before it's sent, and then the rebuild on it would
+ * have touched a tested path without gaining anything.
  */
 import { createHash } from "node:crypto";
 import { db } from "@workspace/db";
@@ -50,9 +30,8 @@ import { logger } from "./logger";
 const FENSTER_MS = Number(process.env.LUKAS_VERSAND_FENSTER_MS ?? 10 * 60 * 1000);
 
 /*
- * Postgres meldet einen Verstoss gegen einen eindeutigen Index als SQLSTATE
- * 23505. Daran — und nur daran — wird der Konfliktfall erkannt. Auf den Text
- * der Meldung zu schauen waere von der Sprache der Datenbank abhaengig.
+ * Postgres reports a breach of a unique index as SQLSTATE 23505, which — and only this — identifies
+ * the conflict, and looking at the text of the message would depend on the language of the database.
  */
 function istEindeutigkeitskonflikt(err: unknown): boolean {
   const code = (err as { code?: unknown } | null)?.code;
@@ -66,12 +45,9 @@ export function fingerabdruck(...teile: unknown[]): string {
 export type VersandErgebnis<T> = { wiederholung: boolean; ergebnis: T | string };
 
 /**
- * Fuehrt `arbeit` genau einmal je Fingerabdruck und Zeitfenster aus.
- *
- * Bei einer Wiederholung kommt zurueck, was beim ersten Mal herauskam — und
- * zwar mit `wiederholung: true`, damit der Aufrufer es benennen kann. Ein
- * stilles "hat geklappt" waere schlechter: Lukas wuerde denken, er habe
- * gerade etwas getan, das in Wahrheit schon vor Minuten passiert ist.
+ * Do `work` exactly once per fingerprint and time window. When it is repeated, what came out the
+ * first time comes back — with `repeat: true' so that the caller can name it. A silent "worked out"
+ * would be worse: Lukas would think he had just done something that in truth happened minutes ago.
  */
 export async function nurEinmal<T>(
   art: string,
@@ -80,7 +56,7 @@ export async function nurEinmal<T>(
 ): Promise<VersandErgebnis<T>> {
   const seit = new Date(Date.now() - FENSTER_MS);
 
-  // Gab es das eben schon?
+  // Did that happen?
   try {
     const [vorhanden] = await db
       .select()
@@ -95,26 +71,22 @@ export async function nurEinmal<T>(
       .limit(1);
 
     if (vorhanden) {
-      logger.info({ art, schluessel }, "Dieselbe Aktion lief vor Kurzem schon — nicht wiederholt");
+      logger.info({ art, schluessel }, "The same action has been going on recently – not repeatedly");
       return { wiederholung: true, ergebnis: vorhanden.ergebnis };
     }
   } catch (err) {
     /*
-     * Ohne Datenbank wird AUSGEFUEHRT, nicht blockiert.
-     *
-     * Die Abwaegung: eine doppelte Mail ist aergerlich, eine Mail, die wegen
-     * einer Datenbankstoerung gar nicht rausgeht, obwohl Betreiber sie freigegeben
-     * hat, ist schlimmer. Der Schutz ist eine Verbesserung, keine Bedingung.
+     * Without a database, it's EXPORTED, not blocked. The balance: a double mail is annoying, a mail
+     * that doesn't go out because of a database bug, even though Operator has released it, is worse.
+     * The protection is an improvement, not a condition.
      */
-    logger.warn({ err, art }, "Versandsperre nicht lesbar — Aktion läuft ohne sie");
+    logger.warn({ err, art }, "Shipping block not readable — action runs without it");
     return { wiederholung: false, ergebnis: await arbeit() };
   }
 
   /*
-   * Reservieren, BEVOR gearbeitet wird. Faellt der Prozess mitten im Versand,
-   * steht die Zeile trotzdem — und der naechste Versuch schickt nicht noch
-   * einmal. Lieber eine Mail, die vielleicht nicht ankam, als zwei, die
-   * ankamen.
+   * If the process is in the middle of the shipment, the line is still in the middle — and the next
+   * attempt doesn't send again.
    */
   try {
     await db
@@ -122,29 +94,22 @@ export async function nurEinmal<T>(
       .values({ art, fingerabdruck: schluessel, ergebnis: "", erledigt: false });
   } catch (err) {
     /*
-     * NUR ein echter Eindeutigkeitskonflikt zaehlt hier als "ein anderer war
-     * schneller". Vorher fing dieser Zweig JEDEN Fehler — eine abgerissene
-     * Verbindung ging damit als "schon erledigt" durch und verschluckte die
-     * Mail stillschweigend. Das widerspricht der Regel ein paar Zeilen
-     * weiter oben: ohne Datenbank wird AUSGEFUEHRT, nicht blockiert.
+     * ONLY a real conflict of clarity counts here as "another was faster." Before that branch caught
+     * EVERY error — a broken connection went through as "already done" and swallowed the mail in
+     * silence. This contradicts the rule a few lines above: without database is EXPECTed, not
+     * blocked.
      */
     if (!istEindeutigkeitskonflikt(err)) {
-      logger.warn({ err, art }, "Versandsperre nicht schreibbar — Aktion läuft ohne sie");
+      logger.warn({ err, art }, "Shipping block not writable — action runs without it");
       return { wiederholung: false, ergebnis: await arbeit() };
     }
 
     /*
-     * Es gibt eine Zeile. Zwei Faelle, und sie sind nicht dasselbe:
-     *
-     *   frisch     — ein anderer Zug ist gerade dran oder war eben fertig.
-     *                Nicht wiederholen.
-     *   abgelaufen — das Fenster ist vorbei. Die Zeile darf uebernommen
-     *                werden; genau dafuer gibt es das Fenster.
-     *
-     * Das UPDATE ist bedingt und atomar: `created_at < seit` im WHERE. Zwei
-     * gleichzeitige Zuege koennen nicht beide eine Zeile zurueckbekommen —
-     * der Zweite sieht ein leeres Ergebnis und weiss damit, dass er verloren
-     * hat. Damit bleibt der Wettlauf so sicher wie vorher beim INSERT.
+     * There's one line. Two cases, and they're not the same: fresh — another train is on or was just
+     * finished. Don't repeat. expired — the window is over. The line is allowed to be taken over;
+     * that's what the window is for. The UPDATE is conditional and atomic: `created_at < since` in
+     * the WHERE. Two simultaneous moves can not both get a line back — the second sees an empty
+     * result and knows that he has lost.
      */
     const uebernommen = await db
       .update(versandTable)
@@ -158,16 +123,15 @@ export async function nurEinmal<T>(
       )
       .returning({ id: versandTable.id })
       .catch((fehler: unknown) => {
-        logger.warn({ err: fehler, art }, "Abgelaufene Sperre nicht übernehmbar");
+        logger.warn({ err: fehler, art }, "Expired lock not transferable");
         return [] as { id: number }[];
       });
 
     if (uebernommen.length === 0) {
-      logger.info({ art, schluessel }, "Ein gleichzeitiger Aufruf war schneller — nicht wiederholt");
+      logger.info({ art, schluessel }, "A simultaneous call was faster — not repeated");
       /*
-       * Was beim ersten Mal herauskam, sofern es schon feststeht. Vorher
-       * stand hier hart `""` — Lukas bekam dann ein leeres Ergebnis
-       * gemeldet, obwohl die Mail nachweislich raus war.
+       * What came out the first time, if it is already clear. Before it was hard `""` — Lukas got
+       * then an empty result reported, even though the mail was demonstrably out.
        */
       const [bestehend] = await db
         .select()
@@ -180,7 +144,7 @@ export async function nurEinmal<T>(
 
     logger.info(
       { art, schluessel },
-      "Die Sperre war abgelaufen — dieselbe Aktion darf wieder laufen",
+      "The ban expired – the same action can run again",
     );
   }
 

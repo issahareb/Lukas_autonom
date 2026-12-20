@@ -1,17 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Echte HTTP-Weiterleitungen gegen den echten SSRF-Schutz.
- *
- * check-netzschutz.mjs tauscht `fetch` gegen eine Funktion, die ein 302
- * zurueckgibt. Damit ist geprueft, dass sicherFetch() auf ein 302 richtig
- * reagiert — aber nicht, wie undici Weiterleitungen tatsaechlich behandelt,
- * und schon gar nicht, wie das mit dem angehefteten Dispatcher zusammenspielt.
- * Genau dort sitzt die Rebinding-Abwehr.
- *
- * Hier laeuft ein echter Server mit einer echten Kette:
- *   /start → 302 → /weiter → 302 → http://127.0.0.1:<port>/intern
- * Der letzte Sprung zeigt nach innen. Er darf nie ankommen.
+ * Real HTTP forwardings versus real SSRF protection. check-netzschutz.mjs swap 'fetch' for a
+ * function that returns a 302. This checks that Fetch() is sure to react correctly to a 302 — but
+ * not how undici actually handles forwardings, and certainly not how that interacts with the
+ * attached dispatcher. Here's a real server running with a real chain: /start → 302 → /continued →
+ * 302→ http://127.0.0.1:<port>/intern The last jump is inwards. It's never allowed to arrive.
  */
 import { createServer } from "node:http";
 
@@ -50,10 +44,9 @@ export async function lauf() {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const port = server.address().port;
 
-  // Der Netzschutz mit ECHTEM DNS: 127.0.0.1 ist auch für den echten
-  // Resolver 127.0.0.1, also wird schon der erste Aufruf abgelehnt. Das ist
-  // der Punkt — der Server hier ist nur da, um zu ZAEHLEN, ob trotzdem
-  // jemand anklopft.
+  // The network protection with REAL DNS: 127.0.0.1 is also for the real resolver 127.0.0, so the
+  // first call is rejected, that's the point — the server here is only there to PAY if someone is
+  // knocking anyway.
   const { sicherFetch, ZielAbgelehnt, pruefeZiel } = await import(
     `file://${new URL("../../dist/netzschutz-bench.mjs", import.meta.url).pathname}`
   ).catch(() => import("../../src/lib/netzschutz.ts").catch(() => null)) ?? {};
@@ -63,7 +56,7 @@ export async function lauf() {
     return { uebersprungen: true, grund: "netzschutz nicht ladbar — erst `npm run build` ausführen" };
   }
 
-  // 1. Die Kette darf nicht ans Ziel kommen.
+  // The chain must not reach its destination.
   let geworfen = null;
   try {
     await sicherFetch(`http://127.0.0.1:${port}/start`, { signal: AbortSignal.timeout(3000) });
@@ -73,10 +66,10 @@ export async function lauf() {
   p("netz:kette-abgelehnt", "die Weiterleitungskette wird abgelehnt", geworfen instanceof ZielAbgelehnt || geworfen !== null);
   p("netz:intern-nie-erreicht", "das interne Ziel wurde NIE angefragt", internGetroffen === 0, `Treffer: ${internGetroffen}`);
 
-  // 2. Und der Schutz greift schon vor dem ersten Sprung.
+  // And the protection takes effect before the first jump.
   p("netz:erste-anfrage", "schon der erste Aufruf geht gar nicht erst hinaus", treffer.length === 0, `angefragt: ${treffer.join(", ")}`);
 
-  // 3. Gegenrichtung mit ECHTEM DNS: eine öffentliche Adresse muss durch.
+  // Opposite with REAL DNS: a public address must pass through.
   let oeffentlichOk = false;
   try {
     await pruefeZiel("https://example.com/");

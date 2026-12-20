@@ -1,22 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, dass Lukas seine wiederkehrenden Fehler findet — und dass er sich
- * dabei nicht selbst frisst.
- *
- * Anlass: sein Fehlerprotokoll lag die ganze Zeit in der Datenbank und wurde
- * von genau einer Stelle gelesen — dem Dashboard. Er hatte kein Werkzeug
- * dafuer und war blind fuer seine eigenen Fehler.
- *
- * Zwei Dinge muessen stimmen, und beide sind leicht kaputtzumachen:
- *
- *  1. Gleichartige Meldungen muessen zu EINER Gruppe werden. "Container
- *     lukas-browser-17 fehlt" und "…-23 fehlt" sind derselbe Fehler, zweimal.
- *     Ohne das zaehlt nichts hoch, und nichts wird je als wiederkehrend
- *     erkannt.
- *  2. Verschiedene Fehler duerfen NICHT zusammenfallen. Eine zu grobe
- *     Normalisierung wuerde alles zu einem Brei machen und die Reparaturkette
- *     auf den falschen Fehler ansetzen.
+ * Check to see if Lukas finds his recurring errors — and doesn't eat himself. Reason: his error log
+ * has been in the database all along and read from exactly one place — the dashboard. He had no tool
+ * for it and he was blind to his own mistakes, and two things must be true, and both are easy to
+ * break: 1. Similar messages must become ONE group. "Container lukas-browser-17 missing" and "...-23
+ * missing" are the same error, twice. Without that, nothing counts up, and nothing is ever
+ * recognized as recurring. 2. A too rough normalization would turn everything into a broth and set
+ * the repair chain on the wrong mistake.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -76,37 +67,37 @@ const pruefe = (was, bedingung) => {
 
 const gleich = (a, b) => fehlerSignatur("tool:browse_page", a) === fehlerSignatur("tool:browse_page", b);
 
-// 1. Dasselbe Problem in verschiedenen Ausprägungen — muss zusammenfallen.
+// The same problem in different forms — must coincide.
 pruefe(
-  "unterschiedliche Container-Nummern sind derselbe Fehler",
+  "Different container numbers are the same error",
   gleich(
     'The container name "/lukas-browser-17" is already in use',
     'The container name "/lukas-browser-23" is already in use',
   ),
 );
 pruefe(
-  "unterschiedliche UUIDs sind derselbe Fehler",
+  "Different UUIDs are the same error",
   gleich(
     "Job 3f8a1c22-7b4e-4a11-9f2d-0c1e5a6b7c8d nicht gefunden",
     "Job 991a1c22-7b4e-4a11-9f2d-0c1e5a6b7cff nicht gefunden",
   ),
 );
 pruefe(
-  "unterschiedliche Adressen sind derselbe Fehler",
+  "Different addresses are the same error",
   gleich("HTTP 403 beim Abruf von https://a.test/x", "HTTP 403 beim Abruf von https://b.test/y"),
 );
 
-// 2. VERSCHIEDENE Fehler duerfen nicht zusammenfallen.
+// Miscellaneous errors must not coincide.
 pruefe(
-  "ein anderer Fehlertext bleibt eine eigene Gruppe",
+  "Another error text remains its own group",
   !gleich("The container name is already in use", "Executable doesn't exist at chrome-linux"),
 );
 pruefe(
-  "derselbe Text aus anderem Bereich bleibt getrennt",
+  "the same text from another area remains separate",
   fehlerSignatur("tool:browse_page", "kaputt") !== fehlerSignatur("chat", "kaputt"),
 );
 
-// 3. Gruppieren und Sortieren an einem echten Protokoll.
+// Group and sort on a real protocol.
 const jetzt = new Date();
 globalThis.__zeilen = [
   ...Array.from({ length: 5 }, (_, i) => ({
@@ -123,27 +114,26 @@ globalThis.__zeilen = [
 ];
 
 const alle = await fehlerGruppen(24);
-pruefe("der häufigste Fehler steht oben", alle[0]?.anzahl === 5);
-pruefe("und ist der Container-Fehler", alle[0]?.scope === "tool:browse_page");
-pruefe("die fünf Container-Meldungen sind EINE Gruppe", alle.filter((g) => g.scope === "tool:browse_page").length === 1);
-pruefe("der Beispieltext ist der echte Wortlaut", alle[0]?.beispiel.includes("already in use"));
+pruefe("The most common error is above", alle[0]?.anzahl === 5);
+pruefe("and is the container error", alle[0]?.scope === "tool:browse_page");
+pruefe("The five container messages are ONE group", alle.filter((g) => g.scope === "tool:browse_page").length === 1);
+pruefe("The example text is the real wording", alle[0]?.beispiel.includes("already in use"));
 
 /*
- * Der wichtigste Fall: die Selbstheilung darf ihre EIGENEN Fehler nicht
- * aufgreifen. Sonst untersucht sie beim naechsten Lauf den Fehler, der beim
- * Untersuchen entstanden ist — eine Schleife, die sich selbst fuettert und
- * bei jeder Runde drei Modellaufrufe kostet.
+ * The most important case is that self-healing must not pick up on its OWN mistakes, otherwise the
+ * next run will examine the mistake that was made in examining it — a loop that feeds itself and
+ * costs three model calls each round.
  */
 const ohneSelbst = await fehlerGruppen(24, ["selbstheilung"]);
 pruefe(
-  "die Selbstheilung sieht ihre eigenen Fehler nicht",
+  "Self-healing does not see its own mistakes",
   !ohneSelbst.some((g) => g.scope === "selbstheilung"),
 );
-pruefe("aber alle anderen weiterhin", ohneSelbst.length === alle.length - 1);
+pruefe("But all the others continue", ohneSelbst.length === alle.length - 1);
 
-// 4. Ein leeres Protokoll ist kein Fehlerfall.
+// An empty protocol is not a fault case.
 globalThis.__zeilen = [];
-pruefe("leeres Protokoll ergibt keine Gruppen", (await fehlerGruppen(24)).length === 0);
+pruefe("Empty protocol does not result in groups", (await fehlerGruppen(24)).length === 0);
 
 if (fehler > 0) process.exit(1);
-console.log("OK — Selbstheilung: Gleiches fällt zusammen, Verschiedenes nicht, eigene Fehler bleiben außen vor.");
+console.log("OK — Self-healing: Same things coincide, different things do not, own mistakes remain outside.");

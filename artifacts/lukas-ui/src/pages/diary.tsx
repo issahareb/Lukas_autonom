@@ -10,12 +10,11 @@ import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/s
 import { stimmung, energie } from "@/lib/worte";
 
 /*
- * Das Tagebuch als Verlauf, nicht als Liste von Kaesten: eine Linie laeuft
- * durch die Eintraege, die Punkte darauf sind die Tage. Es IST eine zeitliche
- * Abfolge — dann soll man das auch sehen.
+ * The diary as a progression, not a list of boxes: a line runs through the entries, the points on it
+ * are the days. It IS a chronological sequence — then you should see that too.
  */
 
-/** Die Stimmung faerbt den Punkt. Sonst sind alle Eintraege gleich grau. */
+/** The mood is grinding the point. Otherwise, all the entries are the same gray. */
 const TON: Record<string, "gut" | "warnung" | "schlecht" | "info" | "akzent" | "neutral"> = {
   curious: "info",
   focused: "akzent",
@@ -43,12 +42,12 @@ export default function Diary() {
   return (
     <Seite
       icon={BookOpen}
-      titel={t("Tagebuch")}
-      unterzeile={t("Gedanken, Beobachtungen und neue Erkenntnisse — in Lukas’ eigenen Worten.")}
-      unterKopf={<label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Tagebuch durchsuchen")} placeholder={t("In den letzten 50 Einträgen suchen")} value={search} onChange={e => setSearch(e.target.value)} /></label>}
+      titel={t("Journal")}
+      unterzeile={t("Thoughts, observations and new insights in Lukas’s own words.")}
+      unterKopf={<label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Search journal")} placeholder={t("Search the last 50 entries")} value={search} onChange={e => setSearch(e.target.value)} /></label>}
     >
-      {isLoading && <Laedt was={t("Einträge werden geladen…")} />}
-      {isError && <><Fehler text={t("Das Tagebuch konnte nicht geladen werden.")} /><button type="button" onClick={() => void refetch()} className="text-sm text-primary">{t("Erneut laden")}</button></>}
+      {isLoading && <Laedt was={t("Loading entries…")} />}
+      {isError && <><Fehler text={t("Could not load the journal.")} /><button type="button" onClick={() => void refetch()} className="text-sm text-primary">{t("Reload")}</button></>}
 
       <div className="space-y-5">
         {visible.map((entry, idx) => (
@@ -68,7 +67,7 @@ export default function Diary() {
                   <span
                     className={`text-[11px] ${ENERGIE_TON[entry.energy] ?? "text-muted-foreground"}`}
                   >
-                    {t("Energie")} {energie(entry.energy, t)}
+                    {t("Energy #2")} {energie(entry.energy, t)}
                   </span>
                   {/*
                     Kurzes Datum und `ml-auto` erst ab sm: auf 390px passte
@@ -94,8 +93,8 @@ export default function Diary() {
       {!isLoading && !isError && visible.length === 0 && (
         <Leer
           icon={BookOpen}
-          titel={search ? t("Keine passenden Einträge") : t("Noch nichts geschrieben")}
-          hinweis={t("Lukas schreibt nach jedem Gespräch einen Eintrag. Sobald ihr geredet habt, steht hier etwas.")}
+          titel={search ? t("No matching entries") : t("No entries yet #2")}
+          hinweis={t("Lukas writes an entry after each conversation. Talk to Lukas to see your first entry.")}
         />
       )}
     </Seite>

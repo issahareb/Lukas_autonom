@@ -1,16 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Vertrieb und oeffentlicher Chat — Gegenproben:
- *   1. Ein frei erfundener X-Forwarded-For darf das Rate-Limit nicht umgehen.
- *   2. CF-Connecting-IP zaehlt nur, wenn die Verbindung wirklich von Cloudflare kommt.
- *   3. Ohne Firmenwissen nennt der Chat keine Preise; mit Firmenwissen stehen
- *      genau die freigegebenen Eintraege drin, interne nicht. Der Urheber steht
- *      immer drin.
- *   4. Der Vertriebs-Chat (LUKAS_VERTRIEBS_CHAT_ORIGINS) bekommt den
- *      Leitfaden und NUR das wirkungslose Kartenwerkzeug; das Widget
- *      (LUKAS_WIDGET_HOSTS) bekommt kein Werkzeug.
- *   5. Eine Karte wird bereinigt, und Besucher sehen keine internen Fehlertexte.
+ * Sales and public chat — Cross-rehearsals: 1. a fictional X-Forwarded-For must not bypass the rate
+ * limit. 2. CF-Connecting-IP only counts if the connection really comes from Cloudflare. 3. Without
+ * company knowledge, the chat does not call prices; with company knowledge, exactly the released
+ * entries are included, internal ones are not. The sales chat (LUKAS_VERTRIEBS_CHAT_ORIGINS) gets
+ * the guide and ONLY the ineffective card tool; the widget (LUKAs_WIDGET_HOSTS) get no tool.
  */
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
@@ -22,7 +17,7 @@ import http from 'node:http';
 
 const dir = await mkdtemp(join(process.cwd(), '.check-vertrieb-'));
 try {
-  // ── 1 + 2: Rate-Limit-Adresse ───────────────────────────────────────────
+  // 1 + 2: Rate limit address Strategie Strategie Edelstein
   const ipOut = join(dir, 'ip.mjs');
   await build({ entryPoints: ['src/lib/client-ip.ts'], outfile: ipOut, bundle: true, platform: 'node', format: 'esm', logLevel: 'error' });
   const { clientIp, erstelleRateLimiter, istCloudflare } = await import(pathToFileURL(ipOut).href);
@@ -38,11 +33,11 @@ try {
   let erlaubt = 0;
   for (let i = 0; i < 30; i++) if (limit(req({ 'x-forwarded-for': `9.9.9.${i}`, 'x-real-ip': '203.0.113.7' }), 5, 60_000, 'chat')) erlaubt++;
   assert.equal(erlaubt, 5, 'rotating X-Forwarded-For must not bypass the limit');
-  // Flut aus vielen Adressen setzt bestehende Grenzen NICHT zurueck.
+  // Flood of many addresses does NOT reset existing boundaries.
   for (let i = 0; i < 200; i++) limit(req({ 'x-real-ip': `198.51.100.${i % 250}` }), 5, 60_000, 'flut');
   assert.equal(limit(req({ 'x-real-ip': '203.0.113.7' }), 5, 60_000, 'chat') , false, 'flood does not reset other visitors');
 
-  // ── 3: Firmenwissen statt fester Preise ─────────────────────────────────
+  // 3: Company knowledge instead of fixed prices —
   const vOut = join(dir, 'vertrieb.mjs');
   await build({
     stdin: { contents: "export * from './src/lib/vertrieb.ts'; export { setzeProfilStand } from './src/lib/betreiber.ts'; export { setzeWissen } from './src/lib/profil-stand.ts';", resolveDir: process.cwd(), loader: 'ts' },
@@ -72,13 +67,13 @@ try {
   assert.ok(!tel.includes('THEMENGRENZE'), 'witty off-topic persona stays in the web chat, not on the phone');
   assert.ok(!chat.includes('{{BETREIBER'), 'no unresolved placeholders');
 
-  // ── 5: Kartenbereinigung ────────────────────────────────────────────────
+  // 5: Card adjustment Strategie Edelstein Modell — –
   const karte = v.bereinigeKontaktkarte({ name: 'Max\nMuster', email: 'nicht-gueltig', telefon: '+49 201 123456', leistung: 'Onlineshop', zusammenfassung: 'Fahrradladen, will online verkaufen, Start im März.', naechster_schritt: 'Angebot', extra: 'x' });
   assert.equal(karte.name, 'Max Muster'); assert.equal(karte.email, ''); assert.equal(karte.telefon, '+49 201 123456');
   assert.equal('extra' in karte, false);
   assert.equal(v.bereinigeKontaktkarte({ zusammenfassung: 'kurz' }), null);
 
-  // ── 4 + 5: echte Route, Modellanbieter als Attrappe ─────────────────────
+  // 4 + 5: true route, model provider as a dummy — — —
   const aufrufe = [];
   let modus = 'karte';
   const fake = {
@@ -156,7 +151,7 @@ try {
     const fehler = await post('https://agentur.example', '203.0.113.23');
     assert.equal(fehler.text.includes('gpt-geheim') || fehler.text.includes('/v1/internal'), false, 'no internal error text to visitors');
 
-    // Faktenpruefung im echten Strom: erfundener Preis und Frist erreichen den Besucher nicht.
+    // Fact check in the real stream: invented price and deadline do not reach the visitor.
     modus = 'erfunden'; globalThis.__bericht = [];
     const erfunden = await post('https://agentur.example', '203.0.113.25');
     const gesendet = [...erfunden.text.matchAll(/"content":"((?:[^"\\]|\\.)*)"/g)].map(m => JSON.parse('"' + m[1] + '"')).join('');

@@ -22,16 +22,11 @@ const router = Router();
 const OWNER_TITLE = "WhatsApp";
 
 /*
- * Ein eigener Thread pro Nummer.
- *
- * Betreibers Gespraech heisst weiterhin schlicht "WhatsApp" (damit der bestehende
- * Verlauf erhalten bleibt), jede fremde Nummer bekommt einen eigenen.
- *
- * Das ist keine Kosmetik, sondern die wichtigste Grenze hier: laegen fremde
- * Nachrichten in Betreibers Thread, wuerden sie beim naechsten Mal als Kontext in
- * seinen privaten Lukas zurueckgespielt — mit allen Werkzeugen. Ein Fremder
- * koennte dort also Anweisungen hinterlegen, die spaeter mit Betreibers Rechten
- * ausgefuehrt werden. Getrennte Threads schneiden diesen Weg ab.
+ * Operators conversation continues to simply mean "WhatsApp" (so that the existing history is
+ * preserved), each foreign number gets its own. This is not a cosmetic, but the most important limit
+ * here: if foreign messages are in Operators thread, they would be played back as context in his
+ * private Luke next time – with all tools. So a stranger could put instructions that are later
+ * executed with operator rights, and separate threads cut that path.
  */
 async function getConversationFor(role: "owner" | "guest", from: string): Promise<number> {
   const title = role === "owner" ? OWNER_TITLE : `WhatsApp Gast ${from}`;
@@ -47,15 +42,11 @@ async function getConversationFor(role: "owner" | "guest", from: string): Promis
 }
 
 /*
- * Einfache Bremse fuer fremde Nummern.
- *
- * Die Nummer ist ab jetzt oeffentlich ansprechbar, und jede Antwort kostet
- * Tokens auf Betreibers Rechnung. Ohne Bremse koennte eine einzige Person das in
- * kurzer Zeit erheblich treiben. Fuer Betreiber selbst gilt sie nicht.
- *
- * Im Speicher und bewusst simpel: nach einem Neustart ist die Zaehlung leer.
- * Das ist die harmlose Richtung des Fehlers — bei mehreren Instanzen oder
- * echter Missbrauchslast braucht es etwas Persistentes.
+ * Simple brake for third-party numbers. The number is now publicly available, and each response
+ * costs tokens on operator's account. Without brake, a single person could do this significantly in
+ * a short period of time. In memory and deliberately simple: after a restart, the number is empty.
+ * That's the harmless direction of the error — with multiple instances or a real abuse burden, it
+ * takes something persistent.
  */
 const GUEST_LIMIT = 20;
 const GUEST_WINDOW_MS = 60 * 60 * 1000;
@@ -84,7 +75,7 @@ router.get("/whatsapp/webhook", (req, res) => {
     return void res.status(503).send("not configured");
   }
   if (mode === "subscribe" && token === verifyToken) {
-    logger.info("WhatsApp-Webhook verifiziert");
+    logger.info("WhatsApp Webhook verified");
     return void res.status(200).send(String(challenge ?? ""));
   }
   res.status(403).send("forbidden");
@@ -114,7 +105,7 @@ router.post("/whatsapp/webhook", async (req, res) => {
           const role = senderRole(from);
 
           if (role === "guest" && !guestWithinLimit(from)) {
-            logger.warn({ from }, "WhatsApp-Gast über Limit — Nachricht ignoriert");
+            logger.warn({ from }, "WhatsApp guest over limit — message ignored");
             continue;
           }
 
@@ -134,9 +125,8 @@ router.post("/whatsapp/webhook", async (req, res) => {
               });
             }
           } else if (mediaId) {
-            // Fremde Nummern: nur Text. Bilder herunterzuladen und an ein
-            // Vision-Modell zu geben, kostet auf Betreibers Rechnung und ist ueber
-            // eine oeffentlich bekannte Nummer nicht zu begrenzen.
+            // Unknown numbers: only text. Downloading images and giving them to a vision model costs
+            // on operator's account and cannot be limited by a publicly known number.
             text =
               (text || "") +
               "\n[Anhang erhalten — über WhatsApp kannst du von Fremden keine Dateien ansehen. " +
@@ -158,21 +148,18 @@ router.post("/whatsapp/webhook", async (req, res) => {
           });
 
           /*
-           * Nur Betreibers Nachrichten fliessen ins Langzeitgedaechtnis.
-           *
-           * Wuerden fremde Nachrichten dort landen, koennte jeder Lukas
-           * dauerhaft Dinge "beibringen", die spaeter in Betreibers privatem
-           * Kontext auftauchen und dort wie erinnerte Wahrheit wirken. Das
-           * Gespraech selbst bleibt in seinem eigenen Thread erhalten — der
-           * Gast wird also nicht vergessen, er kann Lukas nur nicht praegen.
+           * Only Operator's messages flow into the long-term memory. If foreign messages end up
+           * there, every Lukas could permanently "teach" things that later appear in Operator's
+           * private context and there seem like remembered truth. The conversation itself is
+           * preserved in his own thread – so the guest is not forgotten, he just can not praegen
+           * Lukas.
            */
           if (role === "owner") {
             rememberUserMessage(text || "(Bild via WhatsApp)", "whatsapp");
           }
 
-          // Kein eigenes Modellgedaechtnis und kein harter 20-Nachrichten-Cut:
-          // derselbe persistierte Thread wird an Lukas weitergegeben. Alte
-          // Inhalte bleiben zusaetzlich ueber sein Langzeitgedaechtnis suchbar.
+          // No modeling manual and no hard 20-mess cut: the same persistent thread is passed on to
+          // Lukas. Old content remains searchable in addition to his long-term manual.
           const rows = await db
             .select()
             .from(messages)
@@ -186,13 +173,9 @@ router.post("/whatsapp/webhook", async (req, res) => {
           if (parts.length > 0) history[history.length - 1] = { role: "user", content: parts };
 
           /*
-           * Hier trennen sich die beiden Welten.
-           *
-           * owner: der vollstaendige private Lukas mit allen Werkzeugen.
-           * guest: oeffentlicher Prompt und ein LEERES Werkzeug-Array. Das
-           *        Modell bekommt gar nicht erst die Moeglichkeit, etwas
-           *        auszuloesen — die Grenze haengt also nicht daran, dass sich
-           *        das Modell an eine Anweisung haelt.
+           * Here the two worlds separate. owner: the full private Lukas with all tools. guest:
+           * public prompt and a LOSE tool array. The model does not even get the opportunity to
+           * solve something – so the limit is not that the model adheres to a statement.
            */
           const answer =
             role === "owner"

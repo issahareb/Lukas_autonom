@@ -76,8 +76,8 @@ export default function Diagnostics() {
   return (
     <Seite
       icon={AlertTriangle}
-      titel={t("Diagnose")}
-      unterzeile={t("Die letzten gespeicherten Fehlermeldungen. Die Liste wird alle fünf Sekunden aktualisiert.")}
+      titel={t("Diagnostics")}
+      unterzeile={t("Recent errors recorded by the server. This list refreshes every five seconds.")}
       aktionen={
         <button
           type="button"
@@ -85,14 +85,14 @@ export default function Diagnostics() {
           data-testid="button-refresh-debug-log"
           className="flex items-center gap-2 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-muted/60"
         >
-          <RefreshCw className="h-4 w-4" /> {t("Aktualisieren")}
+          <RefreshCw className="h-4 w-4" /> {t("Refresh")}
         </button>
       }
     >
-      {loading && <Laedt was={t("Protokoll wird geladen…")} />}
+      {loading && <Laedt was={t("Loading the error log…")} />}
       {error && <Fehler text={entries.length
-        ? t("Aktualisierung fehlgeschlagen. Die angezeigten Einträge können veraltet sein.")
-        : t("Das Fehlerprotokoll konnte nicht geladen werden.")} />}
+        ? t("Refresh failed. The entries shown may be out of date.")
+        : t("Could not load the error log.")} />}
 
       <div className="space-y-3">
         {entries.map((entry, idx) => (
@@ -117,8 +117,8 @@ export default function Diagnostics() {
       {!loading && !error && entries.length === 0 && (
         <Leer
           icon={ShieldCheck}
-          titel={t("Keine gespeicherten Fehler")}
-          hinweis={t("Das Protokoll enthält zurzeit keine Einträge.")}
+          titel={t("No recorded errors")}
+          hinweis={t("The log is currently empty.")}
         />
       )}
     </Seite>

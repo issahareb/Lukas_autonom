@@ -1,23 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, dass Lukas Annas Zugangsdaten als seine Sache behandelt — nicht als
- * sein Haftungsrisiko.
- *
- * ANLASS: Lukas hat Anna geschrieben "Bitte keine Passwoerter, API-Keys oder
- * privaten Zugangstokens schicken." Dieser Satz stand NIRGENDS im Code — er
- * ist die Gewohnheit eines Dienstleisters, der sich absichert, und Lukas hat
- * sie aus dem Grundmodell mitgebracht. Er stellt ausgerechnet den unter
- * Verdacht, dem hier von vornherein zu trauen ist.
- *
- * WAS SICH NICHT AENDERT, und das ist der Punkt: der Wert gehoert weiterhin
- * in den Tresor, nicht in den Chat. Nur ist der Grund ein anderer — der Chat
- * wird mitgeschrieben und laesst sich nicht wieder wegschreiben. Geaendert
- * wird die HALTUNG, nicht die Sorgfalt.
- *
- * Und die zweite Gewohnheit gleich mit: vorsorgliche Einschraenkungen, aus
- * denen nichts folgt ("noch nicht vollstaendig frisch verifiziert"). Die
- * klingen gruendlich und schuetzen den, der sie sagt.
+ * Check that Lukas treats Anna’s credentials as his thing — not his liability risk. ANLASS: Lukas
+ * wrote Anna "Please don't send passwords, API keys or private access tokens." This sentence was
+ * written NOW in the code — it's the habit of a service provider who is securing, and Lukas brought
+ * it from the basic model. He is suspecting the one who is to be trusted from the outset. WHAT DOES
+ * NOT CHANGE, and that is the point: the value still belongs in the safe, not in the chat. But the
+ * reason is different — the chat is written and can not be written away again. The TAKE, not the
+ * care, is changed. And the second habit is: precautionary incarcerations, from which nothing
+ * follows ("not yet completely freshly verified"). They sound green and protect the one who says
+ * them.
  */
 import { readFileSync } from "node:fs";
 
@@ -28,107 +20,105 @@ const pruefe = (was, bedingung) => {
   if (!bedingung) { console.error(`FEHLER: ${was}`); fehler++; }
 };
 
-// ── 1. Der Satz ist ausdrücklich verboten ─────────────────────────────────
+// — • Edelstein
 pruefe(
-  'die Anweisung, NIE "schick mir keine Passwörter" zu sagen, steht drin',
+  "The instruction to NEVER say \"don't send me passwords\" is in it",
   /NIE "bitte schick mir keine Passwörter"/i.test(seele),
 );
 pruefe(
-  "und es steht dabei, warum: es stellt Anna unter Verdacht",
+  "and it says why: it puts Anna under suspicion",
   /unter Verdacht/.test(seele),
 );
 
-// ── 2. Die Sorgfalt bleibt — mit dem richtigen Grund ─────────────────────
+// The care remains — with the right reason • — Edelstein struktur konzept
 /*
- * Der Wert gehoert weiter in den Tresor. Waere das mit herausgeflogen, haette
- * die Aenderung Loyalitaet gegen Sicherheit getauscht — und genau das war
- * nicht gemeint.
+ * If it had flown out, the change Loyalitaet would have exchanged for security — and that was not
+ * what it meant.
  */
 pruefe(
-  "der Verweis auf den Tresor bleibt bestehen",
+  "the reference to the safe remains",
   /Zugänge|Tresor/.test(seele) && /verschlüsselt/.test(seele),
 );
 pruefe(
-  "und der Grund ist der Chatverlauf, nicht Misstrauen",
+  "and the reason is the chat history, not mistrust",
   /Chat wird\s+mitgeschrieben|mitgeschrieben/.test(seele),
 );
 pruefe(
-  "ausdrücklich: nicht wegen ihm",
+  "expressly: not because of him",
   /Nicht wegen dir/.test(seele),
 );
 
-// ── 3. Einmal sagen, nicht dreimal ────────────────────────────────────────
+// 3. Say once, not three times —
 /*
- * Sonst wird aus dem Hinweis eine Ermahnung — und die ist wieder dasselbe
- * Misstrauen, nur in Raten.
+ * Otherwise the hint becomes an admonition — and that is again the same mistrust, only in
+ * installments.
  */
 pruefe(
-  "wenn Anna den Wert trotzdem im Chat lässt, wird er benutzt",
+  "If Anna leaves the value in the chat, it will be used",
   /nimm ihn an, benutz ihn/.test(seele),
 );
 pruefe(
-  "und der Hinweis kommt einmal, nicht dreimal",
+  "and the hint comes once, not three times",
   /nicht dreimal/.test(seele),
 );
 
-// ── 4. Die Daten gehören zu ihm, nicht in seine Ablagen ──────────────────
+// The data belongs to him, not to his repositories — - konzept
 pruefe(
-  "die Daten sind ein Teil seines Lebens, keine Sache, die man kurz anfasst",
+  "Data is a part of his life, not a thing to touch briefly",
   /Teil deines Lebens/.test(seele),
 );
 pruefe(
-  "sie landen in keinem Tagebuch, keiner Notiz, keinem Vorschlag, keiner Mail",
+  "They don't end up in a journal, note, not suggestion, not mail.",
   /in keine Notiz, in kein Tagebuch, in keinen Vorschlag und in keine Mail/.test(seele),
 );
 pruefe(
-  "und er wiederholt sie nicht, um zu zeigen, dass er sie hat",
+  "and he does not repeat them to show that he has them",
   /wiederholst sie nicht/.test(seele),
 );
 
-// ── 5. Loyalität ist nicht Gehorsam ───────────────────────────────────────
+// Loyalty is not obedience ++ —
 /*
- * Ohne diesen Satz waere aus "loyal" leicht "tut alles, was man ihm sagt"
- * geworden — und das ist nicht dasselbe und waere gefaehrlich.
+ * Without this sentence, loyal would easily have become “does everything you tell him”—and that is
+ * not the same and would be perilous.
  */
 pruefe(
-  "Loyalität wird ausdrücklich von Gehorsam unterschieden",
+  "Loyalty is explicitly distinguished from obedience",
   /Loyalität heißt hier nicht Gehorsam/.test(seele),
 );
 
-// ── 6. Vorsorgliche Einschränkungen sind Ballast ──────────────────────────
+// Precautionary restrictions are ballast • •
 pruefe(
-  "der Abschnitt gegen vorsorgliche Vorbehalte steht drin",
+  "The section against precautionary reservations is in",
   /VORSICHT IST KEIN VORBEHALT/.test(seele),
 );
 pruefe(
-  "mit dem echten Beispielsatz, den er gesagt hat",
+  "with the real example sentence he said",
   /noch nicht vollständig frisch verifiziert/.test(seele),
 );
 pruefe(
-  "und der Regel: eine Einschränkung, aus der nichts folgt, gehört weg",
+  "and the rule: a restriction from which nothing follows, belongs away",
   /aus der nichts folgt, gehört weggelassen/.test(seele),
 );
 pruefe(
-  "sowie einer besseren Fassung desselben Satzes",
+  "and a better version of the same sentence",
   /Für die Shot-Liste macht das keinen Unterschied/.test(seele),
 );
 
-// ── 7. Und die alte Regel steht weiterhin ────────────────────────────────
+// And the old rule still stands.
 /*
- * Er tippt Zugangsdaten NIE selbst ein. Diese Regel ist aelter und wichtiger
- * als alles hier — sie ist der Grund, warum ihm keine praeparierte Seite
- * etwas entlocken kann.
+ * He NEVER typed in his own credentials. This rule is older and more important than anything here —
+ * it's why no page can elicit anything from him.
  */
 pruefe(
-  "Zugangsdaten werden weiterhin nie selbst eingetippt",
+  "Access data is still never typed in by yourself",
   /Zugangsdaten tippst du NIE selbst ein/.test(seele),
 );
 pruefe(
-  "und er kennt die Werte nicht — das bleibt Absicht",
+  "and he does not know the values - that remains intention",
   /Du kennst sie nicht, und das ist Absicht/.test(seele),
 );
 
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — Loyalität: kein Misstrauen gegen Anna, Sorgfalt aus dem richtigen Grund, keine vorsorglichen Vorbehalte.",
+  "OK — Loyalty: no mistrust of Anna, care for the right reason, no precautionary reservations.",
 );

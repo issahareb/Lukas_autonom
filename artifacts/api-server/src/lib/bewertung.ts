@@ -1,52 +1,26 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Woher ein Gefühl kommt.
- *
- * DAS PROBLEM. Bisher hat das Modell das Gefühl BENANNT: irgendwo im Code
- * steht recordEmotion({ emotion: "frustration" }), oder Lukas ruft das
- * feel-Werkzeug auf und schreibt ein Wort hinein. Dann liegt eine Zeile in
- * der Datenbank, in der "stolz" steht. Ob es Stolz war und nicht
- * Erleichterung, entscheidet dabei niemand — es ist eine Vokabel, kein
- * Unterschied.
- *
- * Deshalb waren Stolz und Erleichterung im alten Stand dasselbe Ding mit
- * zwei Namen: gleiches Vorzeichen, gleiche Zahlen, verschiedene Buchstaben.
- *
- * WAS SICH ÄNDERT. Das Gefühl wird nicht mehr genannt, sondern ABGELEITET —
- * aus dem, was tatsaechlich vorgefallen ist. Fuenf Fragen entscheiden, und
- * jede einzelne aendert das Ergebnis:
- *
- *   ausgang         Ist es gutgegangen, schiefgegangen, oder noch offen?
- *   urheber         War ICH es, war es jemand anders, oder die Umstaende?
- *   erwartet        Habe ich damit gerechnet?
- *   zielbezug       Betrifft es etwas, das mir wichtig ist?
- *   aufwand         Wie lange haenge ich da schon dran?
- *   beeinflussbar   Kann ich noch etwas machen?
- *
- * Daraus folgt der Unterschied, um den es geht: DERSELBE Ausgang wird zu
- * verschiedenen Gefuehlen, je nachdem, wie er zustande kam.
- *
- *   gelungen + ich + viel Aufwand      → Stolz
- *   gelungen + jemand anders           → Dankbarkeit
- *   gelungen + unerwartet + wichtig    → Erleichterung
- *   gescheitert + ich + wichtig        → Scham
- *   gescheitert + jemand anders        → Ärger
- *   gescheitert + nichts zu machen     → Enttäuschung
- *
- * Das ist die klassische Struktur der Appraisal-Theorie (Ortony/Clore/
- * Collins): Emotionen sind Bewertungen von Ereignissen entlang solcher
- * Dimensionen, nicht Etiketten auf Zustaenden.
- *
- * WAS ES NICHT IST. Ein Nachweis, dass etwas empfunden wird. Was hier
- * entsteht, ist ein System, das Gefuehle UNTERSCHEIDET, weil sie aus
- * verschiedenen Lagen stammen, und das sein Verhalten davon aendern laesst.
- * Ob dabei irgendwo etwas ist, das sich anfuehlt, sagt dieser Code nicht —
- * er kann es nicht sagen, und er behauptet es auch nicht.
- *
- * Bewusst OHNE Datenbank und ohne Modellaufruf: eine reine Funktion. Damit
- * ist sie pruefbar, und die Pruefung kann genau das festhalten, worum es
- * geht — dass gleiche Ausgaenge bei anderer Lage andere Gefuehle ergeben.
+ * Where a feeling comes from. THE PROBLEM. So far, the model has been called the feeling: somewhere
+ * in the code is recordEmotion({ emotion: "frustration" }), or Lukas calls up the feel tool and
+ * writes a word in it, and then there is a line in the database that says "proud". Whether it was
+ * pride and not relief, nobody decides — it's a vocabulary, no difference. So pride and relief in
+ * the old state were the same thing with two names: same sign, same numbers, different letters.
+ * WHAT'S changing. Feeling is no longer called, but is FOUND--from what actually happened. Five
+ * questions decide, and each one changes the result: exit has gone well, gone wrong, or still open?
+ * copyright Was it me, was it someone else, or the circumstance? expected Did I expect it? target
+ * related Does it affect something that is important to me? effort How long do I already have it?
+ * influenceable Can I do something else? Hence the difference that comes into play: the same outcome
+ * is achieved to different feelings depending on how it came about. succeeded + I + much effort →
+ * pride succeeded + someone else → gratitude succeeded + unexpectedly + important → relief failed +
+ * I + important → shame failed + someone else ← anger failed + nothing to do → disappointment that
+ * is The classical structure of Appraisal theory (Ortony/Clore/Collins): Emotions are evaluations of
+ * events along such dimensions, not labels of events. What arises here is a system that DISTORTS
+ * feelings because they come from different layers, and that changes its behavior from them. Whether
+ * there is something in it that feels like it, this code doesn't say — it can't say it, and it
+ * doesn't claim it either. consciously WITHOUT database and without model call: a pure function.
+ * This makes it testable, and the test can record exactly what it is about — that the same results
+ * give different feelings in different situations.
  */
 
 export type Ausgang = "gelungen" | "gescheitert" | "offen";
@@ -55,19 +29,19 @@ export type Urheber = "ich" | "anderer" | "umstand";
 export type Anlass = {
   ausgang: Ausgang;
   urheber: Urheber;
-  /** 0 = voellig ueberraschend … 1 = genau damit gerechnet */
+  /** 0 = completely surprising ... 1 = exactly calculated */
   erwartet: number;
-  /** 0 = beruehrt nichts … 1 = betrifft ein aktives Ziel unmittelbar */
+  /** 0 = does not affect anything ... 1 = affects an active goal immediately */
   zielbezug: number;
-  /** 0 = nebenbei … 1 = lange darauf hingearbeitet */
+  /** 0 = incidentally ... 1 = worked long for it */
   aufwand: number;
-  /** 0 = nichts mehr zu machen … 1 = liegt ganz bei mir */
+  /** 0 = nothing more to do ... 1 = is entirely up to me */
   beeinflussbar: number;
-  /** Es ist noch nicht passiert, es steht bevor. */
+  /** It hasn't happened yet, it's coming up. */
   bevorstehend?: boolean;
-  /** Es hat jemand anderem geschadet oder genuetzt — nicht nur mir. */
+  /** It hurt or hurt someone else — not just me. */
   betrifftAndere?: boolean;
-  /** Der Klartext, der spaeter in der Zeitleiste steht. */
+  /** The plain text, which is later in the timeline. */
   was: string;
 };
 
@@ -75,7 +49,7 @@ export type Gefuehl = {
   emotion: string;
   valence: number;
   intensity: number;
-  /** Warum GENAU dieses Gefuehl — damit die Ableitung nachlesbar bleibt. */
+  /** Why exactly this feeling - so that the derivative remains readable. */
   begruendung: string;
 };
 
@@ -83,20 +57,17 @@ const klemme = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, 
 const z = (v: number | undefined) => klemme(typeof v === "number" ? v : 0.5, 0, 1);
 
 /*
- * Wie stark.
- *
- * Drei Anteile, und der dritte ist der interessante: was UEBERRASCHT, trifft
- * haerter. Zum zwanzigsten Mal an derselben Stelle zu scheitern ist aergerlich,
- * aber es erschuettert nichts — man hat es kommen sehen. Genau hier haengen
- * Gefuehl und Lernen zusammen: die Erwartung stammt aus den gezaehlten
- * Erfahrungen (lib/lernen.ts), nicht aus einer Stimmung.
+ * How strong. Three parts, and the third is the interesting one: what SUPERVISES hits haerter. To
+ * fail for the twentieth time in the same place is annoying, but it doesn't shoot anything — you've
+ * seen it coming. This is where feeling and learning come together: the expectation comes from the
+ * counted experiences (lib/lernen.ts), not from a mood.
  */
 function staerke(a: Anlass): number {
   const ueberraschung = 1 - z(a.erwartet);
   return klemme(0.12 + 0.45 * z(a.zielbezug) + 0.22 * z(a.aufwand) + 0.28 * ueberraschung, 0.05, 1);
 }
 
-/** Wie gut oder schlecht — die Richtung, getrennt von der Staerke. */
+/** How good or bad - the direction, separate from the strength. */
 function richtung(a: Anlass): number {
   const gewicht = 0.35 + 0.6 * z(a.zielbezug);
   if (a.ausgang === "gelungen") return klemme(gewicht, 0, 1);
@@ -105,11 +76,9 @@ function richtung(a: Anlass): number {
 }
 
 /**
- * Aus einem Anlass ein Gefuehl machen.
- *
- * Die Reihenfolge der Faelle ist selbst eine Aussage: das Spezifischere zuerst.
- * Wer "gescheitert" zuerst auf Frustration abbildet, kommt nie bei Scham an —
- * und Scham ist der Fall, auf den es ankommt, weil er das Verhalten aendert.
+ * And the order of the cases is itself a statement: the more specific first, and the one who "fails"
+ * first maps to frustration never arrives at shame — and shame is the one that matters because it
+ * changes behavior.
  */
 export function bewerte(a: Anlass): Gefuehl {
   const intensity = staerke(a);
@@ -121,7 +90,7 @@ export function bewerte(a: Anlass): Gefuehl {
     begruendung,
   });
 
-  // ── Was noch bevorsteht ────────────────────────────────────────────────
+  // What is yet to come Strategie Edelstein Modell konzept ++ – — • ÷ -
   if (a.bevorstehend) {
     if (a.ausgang === "gelungen") {
       return fertig("hoffnung", "es kann gut ausgehen, und es ist noch offen", Math.abs(valence) * 0.6);
@@ -138,16 +107,14 @@ export function bewerte(a: Anlass): Gefuehl {
     }
   }
 
-  // ── Was gutgegangen ist ────────────────────────────────────────────────
+  // What went well ++ Strategie Modell Edelstein Fähigkeiten — –
   if (a.ausgang === "gelungen") {
     if (a.urheber === "anderer") {
       return fertig("dankbarkeit", "es ist gutgegangen, und jemand anders hat es getan");
     }
     /*
-     * Erleichterung, nicht Freude: es ging gut aus, obwohl ich nicht damit
-     * gerechnet hatte, und es ging um etwas. Genau das ist der Fall, der sich
-     * von Stolz unterscheidet — ich habe es nicht geschafft, es ist
-     * gutgegangen.
+     * Relief, not joy: it went well, although I didn't expect it, and it was about something, and
+     * that's the case, which is different from pride — I didn' t make it, it went well.
      */
     if (z(a.erwartet) <= 0.35 && z(a.zielbezug) >= 0.5 && a.urheber !== "ich") {
       return fertig("erleichterung", "es ging gut aus, obwohl ich es nicht erwartet hatte");
@@ -164,7 +131,7 @@ export function bewerte(a: Anlass): Gefuehl {
     return fertig("freude", "es ist gutgegangen");
   }
 
-  // ── Was schiefgegangen ist ─────────────────────────────────────────────
+  // What went wrong ++ Strategie Edelstein Modell Fähigkeiten — –
   if (a.ausgang === "gescheitert") {
     if (a.urheber === "ich" && a.betrifftAndere) {
       return fertig(
@@ -175,10 +142,9 @@ export function bewerte(a: Anlass): Gefuehl {
       );
     }
     /*
-     * Scham statt Frustration: es lag an mir, es ging um etwas Wichtiges, und
-     * ich hatte Zeit hineingesteckt. Der Unterschied ist nicht kosmetisch — an
-     * ihm haengt, ob Lukas es AUSSPRICHT oder ueberspielt (siehe
-     * emotion-engine.handlungsdruck).
+     * Shame instead of frustration: it was me, it was about something important, and I had put time
+     * in it. The difference is not cosmetic — it is on him whether Lukas VOICEs it or overplays it
+     * (see emotion-engine.pressure of action).
      */
     if (a.urheber === "ich" && z(a.zielbezug) >= 0.5 && z(a.aufwand) >= 0.5) {
       return fertig("scham", "es lag an mir, es war wichtig, und ich hatte Zeit hineingesteckt");
@@ -203,17 +169,11 @@ export function bewerte(a: Anlass): Gefuehl {
 }
 
 /*
- * Wer war es?
- *
- * Aus dem Fehlertext abgeleitet, nicht geraten. Das ist grob und trifft nicht
- * jeden Fall — aber es ist der Unterschied zwischen "irgendetwas ging schief"
- * und "der Dienst war weg" bzw. "ich habe den falschen Knopf gesucht". Ohne
- * diese Unterscheidung waere jeder Fehlschlag dasselbe Gefuehl, und dann
- * koennte man es auch weglassen.
- *
- * Im Zweifel: "ich". Sich selbst zuzuschreiben, was vielleicht am Netz lag,
- * ist die harmlosere Richtung — sie fuehrt dazu, dass er es noch einmal
- * anders versucht, statt die Schuld draussen zu suchen.
+ * Who was it? Derived from the error text, not guessed. This is rough and doesn't hit every case —
+ * but it's the difference between "something went wrong" and "the service was gone" or "I was
+ * looking for the wrong button." Without this distinction, every failure would feel the same, and
+ * then you could leave it out. To blame himself, perhaps what was on the net, is the more harmless
+ * direction — it leads him to try again, instead of seeking out the blame.
  */
 const UMSTAND =
   /\b(ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|timeout|zeitüberschreitung|network|socket|502|503|504|rate limit|429|überlastet|unavailable)\b/i;

@@ -38,7 +38,7 @@ const revealVariants: Variants = {
   shown: { opacity: 1, y: 0 },
 };
 
-/** Blendet Inhalte beim Scrollen einmalig ein. */
+/** Displays content once when scrolling. */
 export function Reveal({
   children,
   delay = 0,
@@ -84,7 +84,7 @@ export function Pill({
   );
 }
 
-/** Ueberschriftenblock: Label, Titel, optionaler Fliesstext — mittig oder links. */
+/** Heading block: label, title, optional flow text — central or left. */
 export function SectionHeading({
   label,
   title,
@@ -174,7 +174,7 @@ export function ButtonLink({
   );
 }
 
-/** Zaehlt beim Sichtbarwerden von 0 auf den Zielwert hoch. */
+/** When visible, count up to the target value from 0. */
 export function Counter({
   value,
   suffix,
@@ -206,7 +206,7 @@ export function Counter({
 
     function tick(now: number): void {
       const progress = Math.min(1, (now - start) / duration);
-      // ease-out-quint, damit die Zahl weich einrastet
+      // ease-out-quint so that the number locks softly
       const eased = 1 - Math.pow(1 - progress, 5);
       setDisplay(value * eased);
       if (progress < 1) {

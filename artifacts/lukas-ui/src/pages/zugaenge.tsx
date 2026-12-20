@@ -24,18 +24,12 @@ function authHeaders(): Record<string, string> {
 }
 
 /*
- * Anmeldedaten, die Lukas benutzt und nie sieht.
- *
- * DIESE SEITE ZEIGT KEINE WERTE. Nicht ausgegraut, nicht als Punkte, nicht
- * hinter einem Klick — sie kennt sie schlicht nicht, weil die API sie nicht
- * herausgibt. Das ist der Zweck der ganzen Sache: wer den API-Token hat, kann
- * Zugänge anlegen und löschen, aber nicht auslesen. Sonst wäre der Token
- * nicht mehr der Schlüssel zu Lukas, sondern zu jedem Konto, das er benutzt.
- *
- * Deshalb gibt es auch kein "Bearbeiten", sondern nur Überschreiben: einen
- * Wert zu ändern, den man nicht sehen kann, ist ohnehin dasselbe wie ihn neu
- * zu setzen — und ein Feld, das den alten Wert vorlädt, gäbe es hier nicht
- * geschenkt.
+ * This side doesn't show any values. Not grayed out, not as dots, not behind a click — it just
+ * doesn't know because the API doesn't give it out. That's the purpose of the whole thing: if you
+ * have the API token, you can create and delete accesses, but you can't read them out, otherwise the
+ * token would no longer be the key to Lukas, but to any account that he uses. Therefore, there is no
+ * "edit" either, but only overwrite: changing a value that you cannot see is the same as resetting
+ * it anyway - and a field that preloads the old value would not be given here.
  */
 export default function Zugaenge() {
   const { t, locale } = useSprache();
@@ -52,14 +46,14 @@ export default function Zugaenge() {
 
   const laden = useCallback(() => {
     fetch(`${BASE}/api/lukas/zugaenge`, { headers: authHeaders() })
-      .then((r) => { if (!r.ok) throw new Error(t("Abruf fehlgeschlagen")); return r.json(); })
+      .then((r) => { if (!r.ok) throw new Error(t("Request failed")); return r.json(); })
       .then((d) => {
-        if (!Array.isArray(d?.zugaenge) || typeof d?.bereit !== "boolean") throw new Error(t("Unerwartete Antwort"));
+        if (!Array.isArray(d?.zugaenge) || typeof d?.bereit !== "boolean") throw new Error(t("Unexpected response"));
         setRows(Array.isArray(d?.zugaenge) ? d.zugaenge : []);
         setBereit(d?.bereit !== false);
         setLadeFehler(null);
       })
-      .catch(() => setLadeFehler(t("Die Zugänge konnten nicht geladen werden.")))
+      .catch(() => setLadeFehler(t("Could not load credentials.")))
       .finally(() => setLaedt(false));
   }, []);
 
@@ -78,13 +72,14 @@ export default function Zugaenge() {
         setFehler(apiMessage((await res.json().catch(() => ({})))?.error ?? `HTTP ${res.status}`, t));
         return;
       }
-      /* Das Wertfeld wird SOFORT geleert — es soll nicht im Formular stehen
-         bleiben, wo ein Screenshot oder ein Blick über die Schulter es
-         mitnimmt. */
+      /*
+       * The value field is emptied IMMEDIATELY — it should not remain in the form where a screenshot
+       * or a look over the shoulder takes it.
+       */
       setWert("");
       setNotiz("");
       laden();
-    } catch { setFehler(t("Der Zugang konnte nicht gespeichert werden. Bitte prüfe die Verbindung.")); }
+    } catch { setFehler(t("Could not save credentials. Check the connection.")); }
     finally {
       setSendet(false);
     }
@@ -97,9 +92,9 @@ export default function Zugaenge() {
       method: "DELETE",
       headers: authHeaders(),
     });
-    if (!response.ok) throw new Error(t("Löschen fehlgeschlagen"));
+    if (!response.ok) throw new Error(t("Deletion failed"));
     laden();
-    } catch { setFehler(t("Der Zugang konnte nicht gelöscht werden.")); }
+    } catch { setFehler(t("Could not delete credentials.")); }
   };
 
   const nachSitzung = rows.reduce<Record<string, Zugang[]>>((acc, z) => {
@@ -110,17 +105,17 @@ export default function Zugaenge() {
   return (
     <Seite
       icon={KeyRound}
-      titel={t("Zugänge")}
-      unterzeile={t("Anmeldedaten, die Lukas benutzt — und nie zu sehen bekommt.")}
+      titel={t("Credentials")}
+      unterzeile={t("Credentials that Lukas can use without seeing their values.")}
     >
       <div className="space-y-5">
         {!bereit && (
           <div className="flex gap-3 rounded-3xl bg-destructive/10 p-4 text-sm ring-1 ring-destructive/25">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
             <div>
-              <div className="font-medium">{t("Kein Schlüssel gesetzt")}</div>
+              <div className="font-medium">{t("No encryption key set")}</div>
               <div className="text-muted-foreground">
-                {t("Ohne")} <code>LUKAS_TRESOR_SCHLUESSEL</code> {t("in der Umgebung des Servers wird nichts gespeichert — ein Passwort im Klartext in der Datenbank wäre schlimmer als keins. Setz eine lange, zufällige Passphrase.")}
+                {t("Set #2")} <code>LUKAS_TRESOR_SCHLUESSEL</code> {t("in the server environment to enable storage. Use a long, random passphrase. The database never stores credentials in plain text.")}
               </div>
             </div>
           </div>
@@ -130,20 +125,20 @@ export default function Zugaenge() {
         <div className="card-soft flex gap-3 rounded-3xl p-5 text-sm text-muted-foreground">
           <Eye className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            {t("Der Wert wird verschlüsselt abgelegt und nur im Moment der Anmeldung in den Browser gegeben. Im Plan von Lukas steht nur")}{" "}
-            <code>{"{{PASSWORT}}"}</code> {t("— er kennt den echten Wert nie, und deshalb kann ihn auch keine präparierte Webseite danach fragen. Feldnamen sind frei:")}{" "}
+            {t("The value is stored encrypted and passed to the browser only at sign-in. Lukas’s plan contains only")}{" "}
+            <code>{"{{PASSWORT}}"}</code> {t(". The real value stays hidden from Lukas. You can choose field names such as")}{" "}
             <code>BENUTZER</code>, <code>PASSWORT</code>, <code>PIN</code>,{" "}
-            <code>API_KEY</code> {t("— jeder wird zu")} <code>{"{{NAME}}"}</code>.
+            <code>API_KEY</code> {t("— each one becomes")} <code>{"{{NAME}}"}</code>.
           </div>
         </div>
 
         {/* ── Neuer Zugang ────────────────────────────────────────────── */}
         <section className="card-soft space-y-4 rounded-3xl p-5">
-          <h2 className="font-medium">{t("Zugang hinterlegen")}</h2>
+          <h2 className="font-medium">{t("Add credentials")}</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground" htmlFor="z-sitzung">
-                {t("Sitzung (der Dienst)")}
+                {t("Session (service)")}
               </label>
               <Input
                 id="z-sitzung"
@@ -154,7 +149,7 @@ export default function Zugaenge() {
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground" htmlFor="z-feld">
-                {t("Feld")}
+                {t("Field")}
               </label>
               <Input
                 id="z-feld"
@@ -165,7 +160,7 @@ export default function Zugaenge() {
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground" htmlFor="z-wert">
-                {t("Wert")}
+                {t("Value")}
               </label>
               <Input
                 id="z-wert"
@@ -173,18 +168,18 @@ export default function Zugaenge() {
                 value={wert}
                 onChange={(e) => setWert(e.target.value)}
                 autoComplete="new-password"
-                placeholder={t("wird verschlüsselt gespeichert")}
+                placeholder={t("stored encrypted")}
               />
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground" htmlFor="z-notiz">
-                {t("Notiz (optional)")}
+                {t("Note (optional)")}
               </label>
               <Input
                 id="z-notiz"
                 value={notiz}
                 onChange={(e) => setNotiz(e.target.value)}
-                placeholder={t("Studio-Login")}
+                placeholder={t("Studio login")}
               />
             </div>
           </div>
@@ -198,20 +193,20 @@ export default function Zugaenge() {
               disabled={!sitzung.trim() || !feld.trim() || !wert || sendet}
               className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03] disabled:opacity-40 disabled:hover:scale-100"
             >
-              <Plus className="h-4 w-4" /> {t("Speichern")}
+              <Plus className="h-4 w-4" /> {t("Save")}
             </button>
           </div>
         </section>
 
         {/* ── Was hinterlegt ist ──────────────────────────────────────── */}
         {laedt && <Laedt />}
-        {ladeFehler && <div role="alert"><p>{ladeFehler}</p><button type="button" onClick={laden} className="text-sm text-primary">{t("Erneut laden")}</button></div>}
+        {ladeFehler && <div role="alert"><p>{ladeFehler}</p><button type="button" onClick={laden} className="text-sm text-primary">{t("Reload")}</button></div>}
 
         {!laedt && !ladeFehler && rows.length === 0 && (
           <Leer
             icon={KeyRound}
-            titel={t("Noch nichts hinterlegt")}
-            hinweis={t("Fehlt Lukas ein Zugang, meldet er sich — er rät nicht und tippt nichts Falsches ein.")}
+            titel={t("No credentials stored yet")}
+            hinweis={t("If credentials are missing, Lukas will ask you for them and avoid guessing.")}
           />
         )}
 
@@ -236,12 +231,12 @@ export default function Zugaenge() {
                   <div className="flex shrink-0 items-center gap-3">
                     <span className="text-xs text-muted-foreground">
                       {z.zuletztBenutzt
-                        ? t("benutzt {date}", { date: new Date(z.zuletztBenutzt).toLocaleDateString(locale) })
-                        : t("nie benutzt")}
+                        ? t("used {date}", { date: new Date(z.zuletztBenutzt).toLocaleDateString(locale) })
+                        : t("never used")}
                     </span>
                     <button
                       type="button"
-                      aria-label={t("{v1} löschen", { v1: z.feld })}
+                      aria-label={t("Delete {v1}", { v1: z.feld })}
                       onClick={() => loeschen(z)}
                       className="rounded-full p-1.5 text-muted-foreground transition-colors hover:text-destructive"
                     >

@@ -18,8 +18,8 @@ const bericht = {
   liveModelle: [{ model: "gpt-live-1", quelle: "telefon", sekunden: 120, sitzungen: 1, ohneMesswert: 0, offen: 0 }],
 };
 
-describe("Verbrauch und Guthaben", () => {
-  it("zeigt exakte Zahlen, Messlücken und den datierten manuellen Guthabenstand", async () => {
+describe("Consumption and balances", () => {
+  it("Shows exact numbers, measurement gaps and the dated manual balance", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(bericht)));
     render(<Verbrauch />);
     expect(await screen.findByText("1.600.100 Tokens")).toBeInTheDocument();
@@ -30,7 +30,7 @@ describe("Verbrauch und Guthaben", () => {
     const row = screen.getByText("gpt-6.1-sol").closest("tr")!;
     expect(within(row).getByText("400.000")).toBeInTheDocument();
   });
-  it("speichert USD mit Organisation und behält bei Fehlern den bisherigen Stand", async () => {
+  it("saves USD with organization and keeps the previous status in the event of errors", async () => {
     const calls: {url: string; init?: RequestInit}[] = [];
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       calls.push({url, init}); return init?.method === "PUT" ? new Response("", {status:503}) : Response.json(bericht);
@@ -50,7 +50,7 @@ describe("Verbrauch und Guthaben", () => {
     expect(screen.getByLabelText("Guthaben in USD")).toHaveValue("17,25");
     expect(screen.getByText(/Manuell bestätigt/)).toHaveTextContent("Anna");
   });
-  it("behält Messwerte bei fehlgeschlagener Aktualisierung sichtbar", async () => {
+  it("keeps readings visible in the event of a failed update", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(bericht)).mockResolvedValue(new Response("", {status:503})));
     render(<Verbrauch />);
     await screen.findByText("1.600.100 Tokens");

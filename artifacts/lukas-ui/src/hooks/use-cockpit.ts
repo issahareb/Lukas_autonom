@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 
 /*
- * Die Live-Werte der Übersicht. Jede Quelle für sich: fällt eine aus, zeigen
- * die anderen weiter, was sie wissen. `null` heißt „nicht verfügbar“, nicht 0.
+ * Each source for itself: one drops out, shows the others what they know. `zero` means "not
+ * available", not 0.
  */
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const kopf = (): Record<string, string> => {
@@ -50,7 +50,7 @@ export function useTelefonStand() {
   }, 60_000);
 }
 
-/** Erste eigene Website aus LUKAS_WEBSITES; ohne Konfiguration gibt es keine Kachel. */
+/** First own website from LUKAS_WEBSITES; without configuration there is no tile. */
 export function useWebsiteStand(site?: string) {
   return useAbfrage<WebsiteStand>(async () => {
     const domain = site ?? (await holen("/api/lukas/websites").catch(() => null))?.websites?.find((w: { art?: string }) => w.art === "eigen")?.domain;

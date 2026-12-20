@@ -1,21 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * TAGESBERICHT — was die Agenten gestern getan haben, in einer kurzen Übersicht.
- *
- * Die Idee kommt aus einem Leserkommentar: Vertrauen bleibt im Gleichgewicht,
- * wenn man jeden Tag kurz sieht, was passiert ist — nicht nur die Ausnahmen.
- * Das wird umso wichtiger, je mehr Lukas ohne Freigabe darf.
- *
- * Der Bericht besteht nur aus Datenbankzeilen: Aktionsbuch, Freigaben,
- * Gespräche in Chat und Telefon, Funde der Faktenprüfung, Modellaufrufe.
- * Kein Modell fasst hier zusammen — eine Zusammenfassung der Zusammenfassung
- * wäre genau die Art plausibler, aber falscher Text, um die es geht.
- *
- * Zustellung: als Meldung im Dashboard, optional zusätzlich per Mail an eine
- * FEST konfigurierte Adresse (LUKAS_TAGESBERICHT_EMAIL). Erzeugt wird er
- * einmal je Tag ab LUKAS_TAGESBERICHT_STUNDE (Standard 7 Uhr deutscher Zeit)
- * für den Vortag. LUKAS_TAGESBERICHT=aus schaltet ihn ab.
+ * DAY REPORT — what the agents did yesterday, in a brief review. The idea comes from a reader
+ * comment: Trust stays in balance when you briefly see what happened every day — not just the
+ * exceptions. The report consists only of database lines: action books, permits, chat and telephone
+ * conversations, fact-checking findings, model calls. No model summarizes here — a summary of the
+ * summary would be exactly the kind of plausible but incorrect text that is involved. Delivery: as a
+ * message in the dashboard, optionally additionally by mail to a FIXED address
+ * (LUKAS_TAGESREPORT_EMAIL). It is generated once per day from LUKAS_TAGESBERICHT_HUNDE (standard 7
+ * o’clock German time) for the previous day. LUKAS-TAGESWEBREPORT=switches it off.
  */
 import { pool } from "@workspace/db";
 import { logger } from "./logger";
@@ -23,7 +16,7 @@ import type { Fund } from "./faktenpruefung";
 
 const ZONE = "Europe/Berlin";
 
-/** Datum (YYYY-MM-DD) in deutscher Zeit, relativ zu jetzt. */
+/** Date (YYYY-MM-DD) in German time, relative to now. */
 export function tagInDeutschland(jetzt = new Date(), versatzTage = 0): string {
   const d = new Date(jetzt.getTime() + versatzTage * 86_400_000);
   return d.toLocaleDateString("sv-SE", { timeZone: ZONE });
@@ -35,21 +28,21 @@ export function stundeInDeutschland(jetzt = new Date()): number {
 
 /* ── Erfassen ─────────────────────────────────────────────────────────── */
 
-/** Eine Antwort an Kunden ohne Freigabe. Nur der Zähler, kein Inhalt. Fehler stören das Gespräch nie. */
+/** A response to customers without permission. Just the counter, no content. Errors never interfere with the conversation. */
 export function zaehleAntwort(kanal: "web"): void {
   void pool.query(
     `INSERT INTO lukas_kanal_antworten (tag, kanal, antworten) VALUES ((now() AT TIME ZONE '${ZONE}')::date, $1, 1)
      ON CONFLICT (tag, kanal) DO UPDATE SET antworten = lukas_kanal_antworten.antworten + 1`,
     [kanal],
-  ).catch((err) => logger.warn({ err }, "Antwortzähler nicht gespeichert"));
+  ).catch((err) => logger.warn({ err }, "Response counter not stored"));
 }
 
 export function merkeFund(kanal: "web" | "telefon", fund: Fund, ersetzt: boolean): void {
-  logger.warn({ kanal, fehlend: fund.fehlend, ersetzt }, "Faktenprüfung: Zahl ohne Quelle");
+  logger.warn({ kanal, fehlend: fund.fehlend, ersetzt }, "Fact check: Number without source");
   void pool.query(
     "INSERT INTO lukas_faktenpruefung (kanal, satz, fehlend, ersetzt) VALUES ($1, $2, $3, $4)",
     [kanal, fund.satz.slice(0, 600), fund.fehlend.join(", ").slice(0, 200), ersetzt],
-  ).catch((err) => logger.warn({ err }, "Fund der Faktenprüfung nicht gespeichert"));
+  ).catch((err) => logger.warn({ err }, "Fund of fact check not saved"));
 }
 
 /* ── Bericht ──────────────────────────────────────────────────────────── */
@@ -61,7 +54,7 @@ const kurz = (s: string, n: number) => {
   return t.length > n ? t.slice(0, n - 1) + "…" : t;
 };
 
-/** Zeitraum eines deutschen Kalendertags als SQL-Bedingung auf eine Spalte. */
+/** Period of a German calendar day as an SQL condition on a column. */
 const amTag = (spalte: string) => `(${spalte} AT TIME ZONE '${ZONE}')::date = $1::date`;
 
 export async function erstelleTagesbericht(tag: string, q: Q = pool): Promise<string> {
@@ -84,7 +77,7 @@ export async function erstelleTagesbericht(tag: string, q: Q = pool): Promise<st
     return [...z].map(([s, n]) => `${n} ${s}`).join(", ");
   };
 
-  // Was nach außen ging oder gehen sollte.
+  // What went or should go outside.
   zeilen.push(`AKTIONEN MIT WIRKUNG NACH AUSSEN: ${aktionen.rows.length || "keine"}${aktionen.rows.length ? " (" + nachStatus(aktionen.rows) + ")" : ""}`);
   for (const a of aktionen.rows.slice(0, 15)) zeilen.push(`  - ${a.werkzeug}: ${a.status}${a.ergebnis ? " — " + kurz(a.ergebnis, 120) : ""}`);
   if (aktionen.rows.length > 15) zeilen.push(`  … und ${aktionen.rows.length - 15} weitere`);
@@ -95,7 +88,7 @@ export async function erstelleTagesbericht(tag: string, q: Q = pool): Promise<st
   zeilen.push(`FREIGABEN: ${freigaben.rows.length ? nachStatus(freigaben.rows) : "keine angefragt"}; jetzt offen: ${offen.rows[0].n}`);
   for (const f of freigaben.rows.slice(0, 10)) zeilen.push(`  - ${f.tool} (${f.status}): ${kurz(f.arguments_preview, 100)}`);
 
-  // Was ohne Freigabe mit Kunden gesprochen wurde.
+  // What was talked to customers without permission.
   zeilen.push("");
   const anrufZahl = (r: string) => anrufe.rows.find((x) => x.richtung === r)?.n ?? 0;
   zeilen.push(`OHNE FREIGABE MIT KUNDEN: ${web.rows[0].n} Antworten im Website-Chat, ` +
@@ -115,8 +108,8 @@ export async function erstelleTagesbericht(tag: string, q: Q = pool): Promise<st
 }
 
 /*
- * Einmal je Tag. Der Primärschlüssel auf dem Tag ist die Sperre: laufen zwei
- * Instanzen, gewinnt genau ein INSERT, und nur diese meldet und mailt.
+ * Once a day. The primary key on the tag is the lock: run two instances, win exactly one INSERT, and
+ * only report and email.
  */
 export async function tagesberichtFaellig(jetzt = new Date(), q: Q = pool,
   mail?: (to: string, subject: string, body: string) => Promise<unknown>): Promise<string | null> {
@@ -134,9 +127,9 @@ export async function tagesberichtFaellig(jetzt = new Date(), q: Q = pool,
   await q.query("INSERT INTO lukas_meldungen (betreff, text, dringend) VALUES ($1, $2, false)", [`Tagesbericht ${d}.${m}.${j}`, text]);
   const an = process.env.LUKAS_TAGESBERICHT_EMAIL?.trim();
   if (an && mail) {
-    await mail(an, `Lukas: Tagesbericht ${d}.${m}.${j}`, text).catch((err) => logger.warn({ err }, "Tagesbericht-Mail fehlgeschlagen"));
+    await mail(an, `Lukas: Tagesbericht ${d}.${m}.${j}`, text).catch((err) => logger.warn({ err }, "Daily report mail failed"));
   }
-  logger.info({ tag }, "Tagesbericht erstellt");
+  logger.info({ tag }, "Daily report prepared");
   return text;
 }
 
@@ -145,7 +138,7 @@ export function starteTagesbericht(): void {
   if (timer || (process.env.LUKAS_TAGESBERICHT ?? "").trim().toLowerCase() === "aus") return;
   const tick = () => void import("./email")
     .then(({ sendEmail }) => tagesberichtFaellig(new Date(), pool, sendEmail))
-    .catch((err) => logger.warn({ err }, "Tagesbericht fehlgeschlagen"));
+    .catch((err) => logger.warn({ err }, "Daily report failed"));
   timer = setInterval(tick, 15 * 60_000);
   timer.unref();
   setTimeout(tick, 30_000).unref();

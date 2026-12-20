@@ -1,20 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft die Kennzahlen — vor allem die Stellen, an denen eine Ueberwachung
- * normalerweise Unsinn meldet und danach niemand mehr hinsieht:
- *
- *  1. Eine Quote aus drei Aufrufen ist keine Quote. Ohne Untergrenze meldet
- *     so etwas an ruhigen Tagen am lautesten.
- *  2. Der Vergleich laeuft gegen den MEDIAN. Ein einziger katastrophaler Tag
- *     darf die Normalitaet nicht so verschieben, dass danach nichts mehr
- *     auffaellt — genau dann braucht man sie.
- *  3. Der angebrochene Tag ist kuerzer als die Vortage. Wer Mengen
- *     ungewichtet vergleicht, meldet jeden Vormittag "viel zu wenig los" und
- *     jeden Abend "viel zu viel".
- *  4. Gemeldet wird nur, was eine Warnung ist — und der Betreff traegt die
- *     Kennzahl, nicht den Messwert. Sonst waere jeder Prozentpunkt ein neuer
- *     Betreff und die Wiederholungssperre in melden.ts wirkungslos.
+ * Check the metrics — especially where surveillance usually reports nonsense and no one looks after
+ * it: 1. a quota of three views is not a quota. The comparison runs against the MEDIAN. A single
+ * catastrophic day must not postpone normality so that nothing more appears afterwards — that is
+ * when you need it. If you compare quantities unweighted, you report "too little going" every
+ * morning and "too much" every evening. 4. Only what is a warning is reported - and the subject
+ * wears the indicator, not the measured value. Otherwise, each percentage point would be a new
+ * subject and the repetition lock in Report.ts would be ineffective.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -100,7 +93,7 @@ const pruefe = (was, bedingung) => {
 };
 
 const TAG = 24 * 3600 * 1000;
-/** Ein Zeitpunkt vor n Tagen, mitten am Tag — damit die UTC-Grenze eindeutig ist. */
+/** A time before n days, in the middle of the day — so that the UTC boundary is clear. */
 const vorTagen = (n) => new Date(Date.now() - n * TAG);
 const leeren = () => {
   globalThis.__daten = { erfahrungen: [], kosten: [], approvals: [], meldungen: [], debug: [] };
@@ -108,7 +101,7 @@ const leeren = () => {
 };
 const tagVon = (d) => d.toISOString().slice(0, 10);
 
-// ── 1. Gezählt wird, was da ist ───────────────────────────────────────────
+// Strategie Edelstein Fähigkeiten —
 leeren();
 {
   for (let i = 0; i < 12; i++) {
@@ -128,39 +121,35 @@ leeren();
   globalThis.__daten.debug.push({ scope: "x", createdAt: vorTagen(0) });
 
   const reihe = await zeitreihe(14);
-  pruefe("vierzehn Tage, auch die leeren", reihe.length === 14);
+  pruefe("14 days, even the empty", reihe.length === 14);
   const heute = reihe.at(-1);
-  pruefe("Werkzeugaufrufe gezählt", heute.werkzeugAufrufe === 12);
-  pruefe("Fehlschläge gezählt", heute.werkzeugFehler === 3);
-  pruefe("Quote gerechnet", Math.abs(heute.fehlerquote - 0.25) < 1e-9);
-  pruefe("Modellaufrufe aus den Tageskosten", heute.modellAufrufe === 7);
-  pruefe("Tokens summiert", heute.tokenRein === 50_000 && heute.tokenRaus === 4_000);
+  pruefe("Tool calls counted", heute.werkzeugAufrufe === 12);
+  pruefe("Failure counted", heute.werkzeugFehler === 3);
+  pruefe("Quota counted", Math.abs(heute.fehlerquote - 0.25) < 1e-9);
+  pruefe("Day-to-day model calls", heute.modellAufrufe === 7);
+  pruefe("Tokens summed up", heute.tokenRein === 50_000 && heute.tokenRaus === 4_000);
   /*
-   * 30.000 aus dem Cache bei 50.000 frisch bezahlten heisst NICHT 60 %.
-   * `rein` ist der frisch bezahlte Eingang OHNE Cache — der ganze Eingang ist
-   * 50.000 + 30.000 = 80.000, die Quote also 37,5 %.
-   *
-   * Der erste Entwurf teilte durch `rein` und zeigte im Dashboard 104 % an.
-   * Eine Quote ueber 100 % ist keine ungenaue Zahl, sondern eine unmoegliche.
+   * 30,000 from the cache at 50,000 freshly paid ones does NOT mean 60%. `pure' is the freshly paid
+   * input WITHOUT cache — the whole input is 50,000 + 30,000 = 80,000, so the odds are 37.5%. A
+   * quota above 100% is not an inaccurate figure, but an impossible one.
    */
   pruefe(
     "Cache-Quote am GANZEN Eingang, nicht am frisch bezahlten",
     Math.abs(heute.cacheQuote - 30_000 / 80_000) < 1e-9,
   );
-  pruefe("Freigaben gezählt", heute.freigabenGefragt === 2 && heute.freigabenErteilt === 1);
-  pruefe("Meldungen gezählt", heute.meldungenNeu === 1);
-  pruefe("Störungen gezählt", heute.stoerungen === 1);
+  pruefe("Permits counted", heute.freigabenGefragt === 2 && heute.freigabenErteilt === 1);
+  pruefe("Reported", heute.meldungenNeu === 1);
+  pruefe("Disturbances counted", heute.stoerungen === 1);
 
   const k = await kennzahlen(14);
-  pruefe("offene Freigaben stehen als Zustand daneben", k.jetzt.freigabenOffen === 1);
-  pruefe("offene Meldungen auch", k.jetzt.meldungenOffen === 1);
+  pruefe("Open permits are in a state next to it", k.jetzt.freigabenOffen === 1);
+  pruefe("Open messages also included", k.jetzt.meldungenOffen === 1);
 }
 
-// ── 1b. Eine Quote kann NIE über 100 % liegen ────────────────────────────
+// 1b. A quota may NEVER exceed 100 % konzept konzept
 /*
- * Der Fall, der im Dashboard stand: mehr aus dem Cache gelesen als frisch
- * bezahlt. Das ist der Normalfall bei gutem Caching — und ergab mit der
- * falschen Rechnung 104 %.
+ * The case that was in the dashboard: more cache read than freshly paid, which is the normal case
+ * for good caching — and it came out with the wrong bill 104%.
  */
 leeren();
 {
@@ -170,15 +159,15 @@ leeren();
   });
   const reihe = await zeitreihe(14);
   const q = reihe.at(-1).cacheQuote;
-  pruefe("die Quote bleibt bei oder unter 100 %", q !== null && q <= 1);
-  pruefe("und ist hier sehr hoch, wie es sich gehört", q > 0.9);
+  pruefe("the quota remains at or below 100 %;", q !== null && q <= 1);
+  pruefe("And is very high here, as it should be", q > 0.9);
   pruefe(
     "gerechnet wird 120.000 von 125.000",
     Math.abs(q - 120_000 / 125_000) < 1e-9,
   );
 }
 
-// ── 2. Eine Quote aus drei Aufrufen ist keine Quote ───────────────────────
+// A quota of three calls is not a quota konzept • — - –
 leeren();
 {
   for (let i = 0; i < 3; i++) {
@@ -191,15 +180,14 @@ leeren();
     "unter zehn Aufrufen gibt es KEINE Quote, nicht 100 %",
     reihe.at(-1).fehlerquote === null,
   );
-  pruefe("gemeldet wird deshalb nichts", auffaelligkeiten(reihe).length === 0);
+  pruefe("Therefore, nothing is reported", auffaelligkeiten(reihe).length === 0);
 }
 
-// ── 3. Median, nicht Mittelwert ───────────────────────────────────────────
+// 3. Median, not mean ++ —
 /*
- * Zwölf ruhige Tage mit 10 % Fehlern, ein einzelner Totalausfall mit 100 %,
- * und heute 30 %. Der Mittelwert der Vortage läge bei rund 17 % — dann wären
- * 30 % keine 15 Punkte darüber und der Befund käme NICHT. Der Median liegt
- * bei 10 %, und genau deshalb kommt er.
+ * Twelve quiet days with 10% error, a single total failure with 100%, and today 30%. The mean of the
+ * previous days would be about 17% — then 30% would not be 15 points above it and the result would
+ * NOT come. The median is 10%, and that's why it comes.
  */
 {
   const bau = (quote, aufrufe = 20) => ({ fehlerquote: quote, werkzeugAufrufe: aufrufe, werkzeugFehler: Math.round(quote * aufrufe), cacheQuote: null, tokenRein: 0, tokenRaus: 0, stoerungen: 0, tag: "x" });
@@ -210,12 +198,12 @@ leeren();
   ];
   const b = auffaelligkeiten(reihe, new Date());
   const treffer = b.find((x) => x.kennzahl === "werkzeug-fehlerquote");
-  pruefe("der Ausreißer verschiebt die Normalität nicht", Boolean(treffer));
-  pruefe("das Übliche sind 10 %, nicht 17 %", treffer && Math.abs(treffer.ueblich - 0.1) < 1e-9);
-  pruefe("der Satz nennt beide Zahlen", treffer && /30 %/.test(treffer.satz) && /10 %/.test(treffer.satz));
+  pruefe("The outlier does not postpone normalcy", Boolean(treffer));
+  pruefe("The usual is 10%, not 17%.", treffer && Math.abs(treffer.ueblich - 0.1) < 1e-9);
+  pruefe("The sentence calls both numbers", treffer && /30 %/.test(treffer.satz) && /10 %/.test(treffer.satz));
 }
 
-// ── 4. Kleine Ausschläge sind keine Befunde ───────────────────────────────
+// Small rashes are not findings ÷ • Strategie Edelstein — – -
 {
   const bau = (q) => ({ fehlerquote: q, werkzeugAufrufe: 20, werkzeugFehler: q * 20, cacheQuote: null, tokenRein: 0, tokenRaus: 0, stoerungen: 0, tag: "x" });
   const reihe = [...Array.from({ length: 10 }, () => bau(0.1)), bau(0.2)];
@@ -225,29 +213,29 @@ leeren();
   );
   const reihe2 = [...Array.from({ length: 10 }, () => bau(0.1)), bau(0.45)];
   const b2 = auffaelligkeiten(reihe2, new Date()).find((x) => x.kennzahl === "werkzeug-fehlerquote");
-  pruefe("von 10 % auf 45 % ist eine Warnung", b2?.schwere === "warnung");
+  pruefe("from 10% to 45% is a warning", b2?.schwere === "warnung");
 }
 
-// ── 5. Der angebrochene Tag wird gewichtet ────────────────────────────────
+// Edelstein Strategie • ÷ — – -
 /*
- * Ohne Gewichtung wäre jeder Vormittag ein Befund und jeder Abend keiner.
- * Dieselben Daten, zwei Uhrzeiten — der Befund darf nur einmal kommen.
+ * Without weighting, every morning would be a finding and every evening would be none, the same
+ * dates, two times — the finding may come only once.
  */
 {
   const bau = (tokens, stoerungen = 0) => ({ fehlerquote: null, werkzeugAufrufe: 0, werkzeugFehler: 0, cacheQuote: null, tokenRein: tokens, tokenRaus: 0, stoerungen, tag: "x" });
   const reihe = [...Array.from({ length: 10 }, () => bau(1_000_000)), bau(600_000)];
 
-  const morgens = new Date(Date.UTC(2026, 8, 2, 6, 0, 0));   // 25 % des Tages
-  const abends = new Date(Date.UTC(2026, 8, 2, 22, 0, 0));   // 92 % des Tages
-  pruefe("um 06:00 UTC ist ein Viertel des Tages vorbei", Math.abs(anteilDesTages(morgens) - 0.25) < 1e-9);
+  const morgens = new Date(Date.UTC(2026, 8, 2, 6, 0, 0));   // 25 % of the day
+  const abends = new Date(Date.UTC(2026, 8, 2, 22, 0, 0));   // 92 % of the day
+  pruefe("at 06:00 UTC is a quarter of the day is over", Math.abs(anteilDesTages(morgens) - 0.25) < 1e-9);
 
   const b1 = auffaelligkeiten(reihe, morgens).find((x) => x.kennzahl === "tokenverbrauch");
   const b2 = auffaelligkeiten(reihe, abends).find((x) => x.kennzahl === "tokenverbrauch");
-  pruefe("600k bis 06:00 sind mehr als das Doppelte des Üblichen — Befund", Boolean(b1));
-  pruefe("dieselben 600k bis 22:00 sind unauffällig — kein Befund", !b2);
+  pruefe("600k to 06:00 are more than double the usual — Finding", Boolean(b1));
+  pruefe("same 600k to 22:00 are unobtrusive - no findings", !b2);
 }
 
-// ── 6. Vor zwei Stunden UTC gibt es keine Mengen-Befunde ──────────────────
+// Two hours ago UTC there are no quantities konzept — ÷ – -
 {
   const bau = (tokens) => ({ fehlerquote: null, werkzeugAufrufe: 0, werkzeugFehler: 0, cacheQuote: null, tokenRein: tokens, tokenRaus: 0, stoerungen: 0, tag: "x" });
   const reihe = [...Array.from({ length: 10 }, () => bau(1_000_000)), bau(900_000)];
@@ -257,7 +245,7 @@ leeren();
     auffaelligkeiten(reihe, nachts).every((x) => x.kennzahl !== "tokenverbrauch"),
   );
 
-  // Quoten schon: die sind normiert und brauchen die Uhrzeit nicht.
+  // Quotas already: they are standardized and do not need the time.
   const q = (v) => ({ fehlerquote: v, werkzeugAufrufe: 20, werkzeugFehler: v * 20, cacheQuote: null, tokenRein: 0, tokenRaus: 0, stoerungen: 0, tag: "x" });
   const reiheQ = [...Array.from({ length: 10 }, () => q(0.05)), q(0.5)];
   pruefe(
@@ -266,7 +254,7 @@ leeren();
   );
 }
 
-// ── 7. Was heute scheitert, mit dem Grund ─────────────────────────────────
+// What is failing today is — ++ — ++
 leeren();
 {
   const heute = new Date();
@@ -283,20 +271,20 @@ leeren();
 
   const k = await kennzahlen(14);
   const schlimmstes = k.schlechtesteWerkzeuge[0];
-  pruefe("Werkzeug und Kontext bilden den Schlüssel", schlimmstes?.schluessel === "browser_do@kunde.de");
-  pruefe("die Fehlschläge sind gezählt", schlimmstes?.fehler === 20);
-  pruefe("und der HÄUFIGSTE Grund steht dabei", schlimmstes?.grund === "Element nicht gefunden");
+  pruefe("Tool and context are the key", schlimmstes?.schluessel === "browser_do@kunde.de");
+  pruefe("The failures are counted", schlimmstes?.fehler === 20);
+  pruefe("And the most common reason is", schlimmstes?.grund === "Element nicht gefunden");
   pruefe(
     "ein einzelner Fehlschlag ist keine Auffälligkeit",
     k.schlechtesteWerkzeuge.every((w) => w.schluessel !== "web_search"),
   );
 }
 
-// ── 8. Lukas bekommt es gesagt — Anna nur bei einer Warnung ───────────────
+// Luke is told — Anna only at a warning —
 leeren();
 {
   const heute = new Date();
-  // Zehn ruhige Vortage, heute ein Einbruch.
+  // Ten quiet days ago, today a break-in.
   for (let tag = 1; tag <= 10; tag++) {
     for (let i = 0; i < 20; i++) {
       globalThis.__daten.erfahrungen.push({
@@ -312,12 +300,12 @@ leeren();
   }
 
   const text = await kennzahlenHinweis();
-  pruefe("der Hinweis kommt", text.length > 0);
-  pruefe("und nennt das Werkzeug, nicht nur die Zahl", /browser_do@kunde\.de/.test(text));
-  pruefe("mit dem Grund", /Element nicht gefunden/.test(text));
+  pruefe("The indication comes", text.length > 0);
+  pruefe("and name the tool, not just the number", /browser_do@kunde\.de/.test(text));
+  pruefe("with the reason", /Element nicht gefunden/.test(text));
 
   const anzahl = await meldeAuffaelligkeiten();
-  pruefe("Anna bekommt eine Meldung", anzahl === 1 && globalThis.__gemeldet.length === 1);
+  pruefe("Anna gets a message", anzahl === 1 && globalThis.__gemeldet.length === 1);
   pruefe(
     "der Betreff trägt die KENNZAHL, damit die Wiederholungssperre greift",
     globalThis.__gemeldet[0].betreff === "Auffällig: werkzeug-fehlerquote",
@@ -328,7 +316,7 @@ leeren();
   );
 }
 
-// ── 9. Ein Hinweis allein weckt Anna NICHT ────────────────────────────────
+// A clue alone does NOT awaken Anna —
 leeren();
 {
   const heute = new Date();
@@ -339,27 +327,27 @@ leeren();
       });
     }
   }
-  // heute 30 % statt 10 % — zwanzig Punkte darüber: Hinweis, keine Warnung.
+  // Today, 30% instead of 10% — twenty points above that: hint, no warning.
   for (let i = 0; i < 20; i++) {
     globalThis.__daten.erfahrungen.push({
       werkzeug: "web_search", kontext: "", gelungen: i >= 6, grund: "x", createdAt: heute,
     });
   }
   const k = await kennzahlen(14);
-  pruefe("der Befund ist ein Hinweis", k.auffaelligkeiten.some((a) => a.schwere === "hinweis"));
-  pruefe("Lukas liest ihn", (await kennzahlenHinweis()).length > 0);
-  pruefe("Anna wird dafür NICHT geweckt", (await meldeAuffaelligkeiten()) === 0);
+  pruefe("The result is an indication", k.auffaelligkeiten.some((a) => a.schwere === "hinweis"));
+  pruefe("Luke reads him", (await kennzahlenHinweis()).length > 0);
+  pruefe("Anna is NOT awakened for this", (await meldeAuffaelligkeiten()) === 0);
 }
 
-// ── 10. Ohne Datenbank kippt der Lauf nicht ───────────────────────────────
+// Without a database, the barrel does not tip.
 globalThis.__dbKaputt = true;
 {
-  pruefe("der Hinweis bleibt leer statt zu werfen", (await kennzahlenHinweis()) === "");
-  pruefe("und gemeldet wird nichts", (await meldeAuffaelligkeiten()) === 0);
+  pruefe("The message is empty instead of throwing", (await kennzahlenHinweis()) === "");
+  pruefe("and nothing is reported", (await meldeAuffaelligkeiten()) === 0);
 }
 globalThis.__dbKaputt = false;
 
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — Kennzahlen: Median statt Mittelwert, angebrochener Tag gewichtet, kleine Mengen schweigen, Anna nur bei Warnungen.",
+  "OK — Key figures: median instead of mean, day weighted, small amounts silent, Anna only for warnings.",
 );

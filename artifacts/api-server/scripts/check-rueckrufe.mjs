@@ -58,8 +58,8 @@ export async function starteAnrufMitStatus(){throw new Error('Real calls forbidd
   assert.match(waehleLukasPrompt('Ruf mich in fünf Minuten zurück').dynamisch,/plane_rueckruf/);
   const now=Date.now();assert.equal(q.rueckrufZeit({in_minuten:5},now).getTime(),now+300000);
   for(const input of [{},{in_minuten:NaN},{in_minuten:-1},{in_minuten:50000},{zeitpunkt:'2027-01-01T10:00:00'},{in_minuten:5,zeitpunkt:'2027-01-01T10:00:00Z'}]) assert.throws(()=>q.rueckrufZeit(input,now));
-  console.log('OK — Auswahl für Rückrufsprache, echte Fälligkeit, Zeitzonen/Validierung und Fehlerrückgaben.');
-  if(!pool) { console.log('SKIP — PostgreSQL-Integration benötigt BENCH_DATABASE_URL.'); }
+  console.log("OK — Selection for callback language, real due date, time zones/validation, and error returns.");
+  if(!pool) { console.log("SKIP — PostgreSQL integration requires BENCH_DATABASE_URL."); }
   else {
     const suffix=Date.now().toString();
     const {rows:[contact]}=await pool.query("INSERT INTO lukas_telefon_nummern (nummer,name,stufe,darf_angerufen_werden) VALUES ($1,$2,'privat',true) RETURNING id",['490000'+suffix.slice(-7),'synthetic-'+suffix]);

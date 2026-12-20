@@ -1,14 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Skill-Lernen (Roadmap LRN-03, SKL-01/02, LRN-05), ohne Datenbank:
- *   - aus drei aehnlichen erfolgreichen Laeufen entsteht genau eine Gruppe;
- *     Misserfolge, Daumen runter, Rauschwerkzeuge und bekannte Signaturen nicht
- *   - Probe: zwei Erfolge -> aktiv, zwei Fehlschlaege -> entwurf; Verfall markiert
- *   - SKILL.md (YAML-Kopf, Blockskalar, ohne Kopf) wird gelesen; GitHub-Links
- *     werden zu Rohlinks
- *   - Geheimnisse werden entfernt, verdaechtige Anleitungen gewarnt
- *   - die destillierte JSON-Antwort wird zu einer lesbaren Anleitung
+ * Skill learning (Roadmap LRN-03, SKL-01/02, LRN -05), without database: - from three similar
+ * successful runs exactly one group is created; failures, thumbs down, noise tools and known
+ * signatures not - Sample: two successes -> active, two misses -> draft; decay marked - SKILL.md
+ * (YAML head, block scalar, without head) is read; GitHub links become Raw links - secrets are
+ * removed, manuals warned - the distilled JSON response becomes a readable guide
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -42,7 +39,7 @@ try {
   assert.deepEqual(k.gruppen(laeufe, new Set([g[0].signatur])), [], "bekannte Signatur nicht doppelt");
   assert.deepEqual(k.gruppen([1, 2, 3].map((i) => lauf(i, [s("skill_lesen"), s("fetch_url"), s("fetch_url")]))), [], "ein Werkzeug ist kein Ablauf");
 
-  // Bilanz und Probe
+  // Balance sheet and sample
   const mit = (id, rating, key="12:abc") => lauf(id, [
     {...s("skill_lesen",true,'{"name":"seo-check"}'),result:`SKILL seo-check (v2) [${key}]`},
     s("fetch_url"), s("browse_page")
@@ -103,7 +100,7 @@ try {
   assert.equal(k.anleitungAusJson({ name: "", ablauf: ["a", "b"] }), null);
   assert.equal(k.anleitungAusJson({ name: "x", ablauf: ["nur einer"] }), null);
 
-  console.log("check-skill-lernen: OK (Destillation, Probe, Verfall, SKILL.md, Sicherheit)");
+  console.log("check-skill learning: OK (distillation, sample, decay, SKILL.md, safety)");
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

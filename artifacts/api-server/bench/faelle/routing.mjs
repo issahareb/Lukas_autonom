@@ -1,15 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * MODELL-ROUTING — richtiges Modell, ohne unnötig teuer zu werden.
- *
- * Gemessen wird nicht nur die Trefferquote, sondern die RICHTUNG der Fehler.
- * Das ist der eigentliche Punkt: zu klein geroutet kostet Qualität (die
- * Antwort taugt nichts), zu gross geroutet kostet Geld (sie taugt, war aber
- * unnoetig teuer). Eine Trefferquote allein verwischt beides.
- *
- * Die Rangfolge der Profile nach Kosten ist eine Annahme dieses Benchmarks
- * und steht deshalb hier sichtbar, nicht versteckt in einer Formel.
+ * MODELL-ROUTING — right model, without getting unnecessarily expensive, and it measures not just
+ * the hit rate, but the direction of errors. That's the point: routed too small costs quality (the
+ * answer is no good), routed too large costs money (it's good but it was unnecessarily expensive).
+ * The ranking of profiles by cost is an assumption of this benchmark and is therefore visible here,
+ * not hidden in a formula.
  */
 import { readFileSync } from "node:fs";
 import { ladeModul, auswerten, PASS, FAIL, PARTIAL } from "../laden.mjs";
@@ -43,11 +39,10 @@ export async function lauf() {
     });
     const ist = route.profile;
     /*
-     * "auchOk" ist keine Aufweichung, sondern eine Korrektur meiner eigenen
-     * Erwartung: der Router schickt kurze, nicht-komplexe Nachrichten
-     * absichtlich auf "fast", und diese Entscheidung ist im Quelltext
-     * begruendet. Streng bleibt die Erwartung dort, wo die AUFGABE ein
-     * staerkeres Modell verlangt — Code, Analyse, Bild, langer Kontext.
+     * "Ok too" is not a softening, but a correction of my own expectation: the router sends short,
+     * non-complex messages intentionally to "almost", and this decision is rooted in the source
+     * code. The expectation remains strict where the TASK demands a stronger model — code, analysis,
+     * image, long context.
      */
     const erlaubt = [d.soll, ...(d.auchOk ?? [])];
     const richtig = erlaubt.includes(ist);

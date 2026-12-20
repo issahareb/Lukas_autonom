@@ -1,36 +1,24 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * WELCHE Werkzeuge eines MCP-Servers Lukas bekommt.
- *
- * Ein Deckel ist noetig: Higgsfield meldet 81 Werkzeuge, und die vollstaendig
- * bei jedem Modellaufruf mitzuschicken sprengt jedes Token-Limit. Nur war
- * bisher die Auswahl das Problem, nicht der Deckel: es wurden schlicht die
- * ERSTEN N genommen, in der Reihenfolge, in der der fremde Server sie
- * aufzaehlt. Ob generate_video dabei war, war Glueckssache.
- *
- * Lukas konnte damit nicht, was von ihm verlangt wurde — nicht weil er es
- * nicht verstanden haette, sondern weil das Werkzeug nicht in seinem Kasten
- * lag. Jetzt entscheidet der Zweck.
- *
- * Eigene Datei ohne Abhaengigkeiten, damit die Entscheidung fuer sich pruefbar
- * ist, ohne den halben Server mitzuziehen.
+ * A cover is needed: Higgsfield reports 81 tools, and sending them completely at every model call
+ * breaks every token limit. Only the selection was the problem so far, not the cover: the FIRST N
+ * were simply taken, in the order in which the foreign server lists them. Lukas couldn't do what was
+ * asked of him, not because he didn't understand, but because the tool wasn't in his box. Now it's
+ * the purpose. Own file without dependencies, so that the decision is verifiable for itself, without
+ * pulling half the server along.
  */
 
 const MCP_WICHTIG: RegExp[] = [
   /*
-   * Die ANLEITUNG steht vor dem Werkzeug — und das ist keine Geschmacksfrage.
-   *
-   * Higgsfield liefert zu jeder mehrstufigen Produktion einen fertigen
-   * Workflow: mehrszeniges Erzaehlvideo, Schnitt als Timeline, Figuren, die
-   * ueber Clips hinweg gleich aussehen, Untertitel in die Pixel gebrannt. Der
-   * Anbieter selbst sagt, dass der Workflow VOR der Erzeugung zu laden ist.
-   *
-   * Diese beiden standen bisher nicht in der Liste, fielen also ans Ende und
-   * unter den Deckel. Lukas kam ueber mcp_search noch dran — nur hatte er
-   * keinen Anlass zu wissen, dass es sie gibt. Er konnte damit sechs Clips
-   * bauen, die einzeln gut und zusammen kein Film waren, ohne je zu erfahren,
-   * dass die Antwort darauf beim Anbieter fertig herumlag.
+   * The INSTRUCTION is before the tool – and that is not a question of taste. Higgsfield delivers a
+   * finished workflow for each multi-stage production: multi-scene narrative video, edit as a
+   * timeline, figures that look the same across clips, subtitles burned into the pixels. The vendor
+   * himself says that the workflow is to be loaded BEFORE it is generated. These two were not in the
+   * list so far, so they fell to the end and under the cover. Lukas came up with mcp_search — only
+   * he had no reason to know that they existed. He was able to build six clips with it, which were
+   * individually good and together no film, without ever learning that the answer to it was finished
+   * by the provider.
    */
   /^(get_workflow_instructions|get_workflow_bundle_file)$/,
   /^generate_(image|video|audio|3d)$/, // erzeugen: der Kern
@@ -43,9 +31,8 @@ const MCP_WICHTIG: RegExp[] = [
 ];
 
 /**
- * Nach Zweck sortieren: Wichtiges zuerst, innerhalb einer Stufe bleibt die
- * Reihenfolge des Servers erhalten. Der Rest haengt hinten und faellt zuerst
- * unter den Deckel.
+ * Sort by purpose: Important first, within one stage the order of the server is preserved, the rest
+ * hangs at the back and falls under the lid first.
  */
 export function ordneMcpWerkzeuge<T extends { name: string }>(tools: T[]): T[] {
   const rang = (name: string) => {

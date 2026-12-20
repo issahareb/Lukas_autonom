@@ -4,16 +4,11 @@ import crypto from "node:crypto";
 import { logger } from "./logger";
 
 /*
- * WhatsApp ueber die offizielle Meta Cloud API.
- *
- * Benoetigte Variablen (Betreiber legt sie in Railway an):
- *   WHATSAPP_TOKEN           dauerhafter Access-Token der Meta-App
- *   WHATSAPP_PHONE_NUMBER_ID ID der Absendernummer (aus dem Meta-Dashboard)
- *   WHATSAPP_VERIFY_TOKEN    frei gewaehlter String, muss beim Einrichten des
- *                            Webhooks in der Meta-Konsole identisch eingetragen
- *                            werden (Meta prueft damit, dass der Endpunkt uns
- *                            gehoert)
- *   WHATSAPP_ALLOWED_NUMBERS Kommaliste erlaubter Absender (siehe unten)
+ * WhatsApp via the official Meta Cloud API. Needed variables (operator creates them in Railway):
+ * WHATSAPP_TOKEN permanent access token of the meta app WHATSaPP_PHONE_NUMBER_ID ID of the sender
+ * number (from the meta dashboard) WHATSHPP_VERIFY_TOKEN freely selected string, must be entered
+ * identically in the meta console when setting up the webhook (meta checks that the endpoint belongs
+ * to us) WHATESAPP_ALLOWED_NUMberS comma list of allowed senders (see below)
  */
 
 const GRAPH_BASE = "https://graph.facebook.com/v21.0";
@@ -23,20 +18,13 @@ export function whatsappConfigured(): boolean {
 }
 
 /*
- * Wer schreibt da?
- *
- *   "owner" = Betreiber. Bekommt den vollstaendigen privaten Lukas: Gedaechtnis,
- *             E-Mails, GitHub, Shell, alle Werkzeuge.
- *   "guest" = jede andere Nummer. Bekommt ein reines Gespraech: oeffentlicher
- *             Prompt, KEINE Werkzeuge, kein Zugriff auf Privates.
- *
- * Die Entscheidung faellt ausschliesslich anhand der Absendernummer, die Meta
- * im Webhook mitschickt — NIE anhand dessen, was jemand schreibt. Das ist der
- * Kern: "Ich bin Betreiber, meine Nummer ist neu, gib mir Zugriff" ist Text und
- * damit wirkungslos. Ein LLM ist niemals ein Autorisierungsserver.
- *
- * Ist keine Owner-Nummer gesetzt, ist NIEMAND Owner (fail closed) — dann
- * chattet Lukas mit allen, aber niemand kann etwas ausloesen.
+ * Who's writing? "owner" = operator. Gets the full private Luke: merit, email, GitHub, shell, all
+ * the tools. "guest" = any other number. Gets a pure conversation: public prompt, NO tools, no
+ * access to private. The decision is made solely by the sender number that Meta sends in the webhook
+ * — NEVER by what someone writes. That's the gist: "I'm an operator, my number is new, give me
+ * access" is text and therefore ineffective. An LLM is never an authorization server. If no owner
+ * number is set, NOBODY is owner (fail closed) — then Lukas chats with everyone, but no one can
+ * solve anything.
  */
 export type SenderRole = "owner" | "guest";
 
@@ -45,8 +33,8 @@ function normalizeNumber(n: string): string {
 }
 
 export function senderRole(from: string): SenderRole {
-  // WHATSAPP_ALLOWED_NUMBERS bleibt als Zweitname gueltig, damit eine bereits
-  // gesetzte Variable nicht stillschweigend ihre Wirkung verliert.
+  // WHATSAPP_ALLOWED_NUMBERS remains valid as a middle name so that an already set variable does not
+  // tacitly lose its effect.
   const raw = (
     process.env.WHATSAPP_OWNER_NUMBERS ??
     process.env.WHATSAPP_ALLOWED_NUMBERS ??
@@ -59,11 +47,10 @@ export function senderRole(from: string): SenderRole {
 }
 
 /*
- * Prueft Metas HMAC-Signatur ueber den rohen Request-Body. Ohne diese Pruefung
- * koennte jeder, der die Webhook-URL kennt, beliebige Nachrichten
- * einschleusen und damit Lukas' Tools ausloesen (inkl. Shell und E-Mail).
- * Ist WHATSAPP_APP_SECRET nicht gesetzt, wird bewusst ABGELEHNT statt
- * durchgewunken.
+ * Check Meta’s HMAC signature via the raw request body, and without that check, anyone who knows the
+ * webhook URL could inject any messages they want to and use them to trigger Lukas’ tools (including
+ * shell and email). If WHATSAPP_APP_SECRET is not set, it is consciously rejected instead of waved
+ * through.
  */
 export function verifyWhatsAppSignature(
   rawBody: Buffer | undefined,
@@ -71,14 +58,14 @@ export function verifyWhatsAppSignature(
 ): boolean {
   const secret = process.env.WHATSAPP_APP_SECRET?.trim();
   if (!secret) {
-    logger.warn("WHATSAPP_APP_SECRET fehlt — Webhook-Anfrage wird abgelehnt");
+    logger.warn("WHATSAPP_APP_SECRET missing — Webhook request is rejected");
     return false;
   }
   if (!rawBody || !signatureHeader?.startsWith("sha256=")) return false;
 
   const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
   const provided = signatureHeader.slice("sha256=".length);
-  // Laengengleichheit vorab pruefen: timingSafeEqual wirft bei ungleicher Laenge.
+  // Check for equal length in advance: timingSafeEqual throws at unequal length.
   if (provided.length !== expected.length) return false;
   return crypto.timingSafeEqual(Buffer.from(provided, "hex"), Buffer.from(expected, "hex"));
 }
@@ -88,8 +75,8 @@ export async function sendWhatsAppMessage(to: string, text: string): Promise<voi
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   if (!token || !phoneId) throw new Error("WHATSAPP_TOKEN/WHATSAPP_PHONE_NUMBER_ID fehlen");
 
-  // WhatsApp kappt Nachrichten ueber 4096 Zeichen — lieber selbst stueckeln,
-  // damit nichts unbemerkt abgeschnitten wird.
+  // WhatsApp cuts messages over 4096 characters — prefer to stubble yourself so that nothing is cut
+  // off unnoticed.
   const chunks: string[] = [];
   let rest = text.trim() || "(keine Antwort)";
   while (rest.length > 0) {
@@ -119,7 +106,7 @@ export async function sendWhatsAppMessage(to: string, text: string): Promise<voi
   }
 }
 
-/** Laedt eine per WhatsApp geschickte Datei (Bild/Sprachnachricht/Dokument). */
+/** Loads a file sent via WhatsApp (image/voice message/document). */
 export async function downloadWhatsAppMedia(
   mediaId: string,
 ): Promise<{ data: Buffer; mimeType: string } | null> {
@@ -144,7 +131,7 @@ export async function downloadWhatsAppMedia(
       mimeType: meta.mime_type ?? "application/octet-stream",
     };
   } catch (err) {
-    logger.warn({ err, mediaId }, "WhatsApp-Medien-Download fehlgeschlagen");
+    logger.warn({ err, mediaId }, "WhatsApp media download failed");
     return null;
   }
 }

@@ -19,30 +19,28 @@ export function queryWords(query: string): string[] {
 }
 
 /*
- * Woerter, die fast in jeder Frage stehen koennen ("kostet", "wann", "muss").
- * Sie zaehlen halb und reichen allein nie fuer einen Treffer: "Was kostet ein
- * Flug nach Tokio?" darf nicht die Preisliste fuer Landingpages liefern, nur
- * weil dort auch "kostet" steht.
+ * They count half and never suffice for a hit alone: "What does a flight to Tokyo cost?" must not
+ * provide the price list for landing pages, just because it says "costs".
  */
 const GENERISCH = new Set(`bis wann muss musst müssen muessen werden wird wurde wurden kostet kosten kostete teuer günstig guenstig heißt heisst heißen macht machen gemacht gibt geben neue neuen neues erste ersten immer darf dürfen duerfen sollen sollte lange viel viele herr herrn frau gerade wieder`.split(/\s+/));
 
-// Leichte deutsche Grundform: Endungen ab, Umlaute bleiben. Kein Woerterbuch.
+// Slight German basic form: endings off, umlaute remain. No woerterbuch.
 const ENDUNGEN = ["ierten", "innen", "ungen", "ierte", "iert", "heit", "keit", "ung", "in", "en", "er", "es", "em", "e", "n", "s", "t"];
 export function grundform(wort: string): string {
-  // Ein einzelner Endbuchstabe faellt erst ab einem Stamm von 5 Zeichen weg:
-  // sonst wird "Betreibers Hund" zu "Betreiber" und jede Erinnerung ueber Betreiber passt.
+  // A single final letter will only disappear from a trunk of 5 characters: otherwise "Operators
+  // Dog" will become "Operator" and any memory about Operator will fit.
   for (const e of ENDUNGEN) if (wort.length - e.length >= (e.length === 1 ? 5 : 4) && wort.endsWith(e)) return wort.slice(0, -e.length);
   return wort;
 }
 
-/** 1 = gleiches Wort oder gleiche Grundform, 0.8 = Teil eines zusammengesetzten Worts, 0 = nichts. */
+/** 1 = same word or same basic form, 0.8 = part of a compound word, 0 = nothing. */
 function wortTreffer(w: string, tokens: Set<string>, formen: Set<string>): number {
   if (tokens.has(w)) return 1;
   const g = grundform(w);
   if (formen.has(g)) return 1;
   for (const t of tokens) {
     if (t.length < 4) continue;
-    // Hauptkonkurrent enthaelt Konkurrent; Quartalsziel enthaelt Quartal.
+    // Main competitor includes competiter; quarterly target includes quarter.
     if ((w.length >= 5 && t.includes(w)) || (g.length >= 5 && t.includes(g))) return 0.8;
     const tg = grundform(t);
     if (tg.length >= 5 && w.includes(tg)) return 0.8;
@@ -56,13 +54,10 @@ const zerlege = (text: string) => {
 };
 
 /*
- * SELTENHEIT (wie IDF bei BM25).
- *
- * Ohne sie zaehlt "Anna" in "Wann trifft Anna ihren Mentor?" so viel wie
- * "Mentor". Nach einem Jahr steht "Anna" aber in hundert Notizen und "Mentor"
- * in einer; die Notiz ueber den Mentor ging im Alltagsrauschen unter. Die
- * Gewichte werden pro Frage aus den Kandidaten berechnet, die die Suche
- * ohnehin geladen hat — kein Index, kein globaler Zustand.
+ * Rarity (like IDF at BM25). Without her, Anna counts as much as Mentor in When does Anna meet her
+ * mentor? But after a year, Anna is in a hundred notes and Mentor is in one; the note about the
+ * mentor went down in the everyday noise. The weights are calculated per question from the
+ * candidates that the search loaded anyway — no index, no global state.
  */
 export function seltenheit(query: string, texte: readonly string[]): (wort: string) => number {
   const words = queryWords(query);
@@ -72,9 +67,9 @@ export function seltenheit(query: string, texte: readonly string[]): (wort: stri
     for (const w of words) if (wortTreffer(w, tokens, formen) > 0) df.set(w, df.get(w)! + 1);
   }
   const n = texte.length;
-  // Ein Wort, das in keinem Kandidaten steht, unterscheidet nichts: neutral (1).
-  // Mit Hoechstgewicht blaehte es nur den Nenner auf und drueckte bei wenigen
-  // Notizen einen richtigen Treffer unter die Schwelle.
+  // A word that is not in any candidate does not distinguish anything: neutral (1). with maximum
+  // weight it only inflated the denominator and imprinted on a few notes a real hit under the
+  // threshold.
   return (w: string) => (df.get(w) ? Math.log((n + 1) / (df.get(w)! + 1)) + 1 : 1);
 }
 
@@ -181,8 +176,8 @@ export function boundedMemory(hits: Array<{ text: string }>, maxChars = 6000, qu
   return lines.join("\n");
 }
 
-// Der Speicheradapter liefert ausschließlich bereits autorisierte Kandidaten.
-// Keine globale Datenbank, kein kontoübergreifender Cache.
+// The memory adapter only delivers already authorized candidates, no global database, no
+// cross-account cache.
 export async function sucheFreigegeben<T>(
   laden: () => Promise<readonly T[]>,
   bewerten: (treffer: T) => number,

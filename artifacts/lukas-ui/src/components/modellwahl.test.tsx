@@ -1,12 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Modellwahl in den Einstellungen.
- *
- * Teuer wird es, wenn die Wahl falsch verschickt wird (Lukas laeuft dann auf
- * einem anderen Modell als angezeigt), wenn ein nicht verbundener Anbieter
- * als verbunden erscheint, oder wenn eine per Variable festgelegte Aufgabe im
- * Dashboard scheinbar umstellbar ist.
+ * Model selection in the settings. It becomes more expensive if the choice is sent incorrectly
+ * (Lukas runs on a different model than shown), if an unconnected provider appears as connected, or
+ * if a variable-set task in the dashboard seems to be convertible.
  */
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -26,7 +23,7 @@ const plaetze = [
 ];
 
 describe("Modellwahl", () => {
-  it("zeigt verbundene und fehlende Anbieter mit dem Namen der Variable", async () => {
+  it("shows connected and missing providers with the name of the variable", async () => {
     serverAttrappe((r) => r.pfad === "/lukas/modelle" ? { body: { anbieter, wahl: {}, plaetze } } : undefined);
     render(<Modellwahl />);
     expect(await screen.findByText("Anthropic (Claude)")).toBeTruthy();
@@ -34,7 +31,7 @@ describe("Modellwahl", () => {
     expect(document.querySelectorAll("#lukas-modelle option").length).toBe(3);
   });
 
-  it("speichert Hauptmodell und Aufgabe genau so, wie sie eingetragen sind", async () => {
+  it("stores the main model and task exactly as they are entered", async () => {
     const rufe = serverAttrappe((r) => {
       if (r.pfad.startsWith("/lukas/modelle")) return { body: { anbieter, wahl: {}, plaetze } };
       if (r.pfad === "/lukas/modellwahl") return { body: { wahl: (r.body as { wahl: unknown }).wahl, plaetze } };
@@ -53,7 +50,7 @@ describe("Modellwahl", () => {
     expect(await screen.findByText(/Gespeichert/)).toBeTruthy();
   });
 
-  it("sperrt Aufgaben, die per Variable festgelegt sind, und ungültige Angaben", async () => {
+  it("blocks variable tasks and invalid information", async () => {
     serverAttrappe((r) => r.pfad === "/lukas/modelle" ? { body: { anbieter, wahl: {}, plaetze } } : undefined);
     const user = userEvent.setup();
     render(<Modellwahl />);
@@ -64,7 +61,7 @@ describe("Modellwahl", () => {
     expect((screen.getByRole("button", { name: /Modelle speichern/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("bleibt bedienbar, wenn der Server nichts Brauchbares liefert", async () => {
+  it("remains operable if the server does not deliver anything useful", async () => {
     serverAttrappe(() => ({ body: {} }));
     render(<Modellwahl />);
     expect(await screen.findByLabelText("Hauptmodell")).toBeTruthy();

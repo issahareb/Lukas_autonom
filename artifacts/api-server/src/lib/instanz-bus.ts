@@ -1,25 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Mehrere Instanzen, ein Lukas (Roadmap OPS-01/OPS-02).
- *
- * VORHER galt stillschweigend: es gibt genau einen Prozess. Ein Stopp fuer
- * eine Unterhaltung lag nur im Speicher der Instanz, die die Anfrage bekam —
- * lief der Zug auf einer anderen, lief er weiter. Der Not-Stopp kam ueber den
- * 15-Sekunden-Abgleich an, also bis zu 15 Sekunden zu spaet.
- *
- * JETZT schickt jede Instanz solche Ereignisse ueber Postgres NOTIFY an alle
- * anderen. Kein zusaetzlicher Dienst (Redis o. ae.): die Datenbank ist ohnehin
- * da, und LISTEN/NOTIFY ist transaktionssicher und billig.
- *
- * WAS ES NICHT ERSETZT. Der 15-Sekunden-Abgleich des Not-Stopps bleibt: faellt
- * die Benachrichtigung aus (Verbindungsabriss), greift er weiterhin. Der Bus
- * beschleunigt, er ist nie der einzige Weg.
- *
- * ROLLEN. LUKAS_ROLLE=web startet keine Hintergrundarbeit (Autonomie,
- * Konsolidierung, Dauerauftraege, Rueckrufe …), LUKAS_ROLLE=worker schon.
- * Ohne Angabe ("alles") macht eine Instanz beides — wie bisher. Doppelte
- * Laeufe verhindern ohnehin die Advisory-Locks in lauf-sperre.ts.
+ * Multiple instances, one Lukas (Roadmap OPS-01/OPS-02). BEFORE, it was implied that there is
+ * exactly one process, and a stop for a conversation was only in the memory of the instance that
+ * received the request — the train was on another, it was on. The emergency stop arrived via the
+ * 15-second match, i.e. up to 15 seconds too late. NOW each instance sends such events to everyone
+ * else via Postgres NOTIFY. No additional service (Redis or ae): the database is there anyway, and
+ * LISTEN/NOTIFY is transaction-secure and cheap. WHAT IT DOES NOT SET. The 15-second comparison of
+ * the emergency stop remains: if the notification fails (connection cancellation), it continues to
+ * work. The bus accelerates, it is never the only way. ROLLEN. LUKAS_ROLLE=web does not start any
+ * background work (autonomy, consolidation, continuous contracts, recalls ...), LUKAS-ROLLE = worker
+ * already. Without indication ("everything"), one instance does both — as before. Double runs
+ * prevent the advisory locks in lauf-sperre.ts anyway.
  */
 import { randomUUID } from "node:crypto";
 import pg from "pg";
@@ -33,7 +25,7 @@ export function lukasRolle(env: NodeJS.ProcessEnv = process.env): Rolle {
   const r = String(env.LUKAS_ROLLE ?? "").trim().toLowerCase();
   return r === "web" || r === "worker" ? r : "alles";
 }
-/** Laeuft Hintergrundarbeit in dieser Instanz? */
+/** Does background work occur in this instance? */
 export function hintergrundHier(env: NodeJS.ProcessEnv = process.env): boolean {
   return lukasRolle(env) !== "web";
 }
@@ -44,7 +36,7 @@ export type Ereignis =
 
 type Umschlag = Ereignis & { von: string };
 
-/** Nur bekannte, wohlgeformte Ereignisse; alles andere wird verworfen. */
+/** Only known, well-formed events; everything else is rejected. */
 export function leseUmschlag(roh: string | undefined): Umschlag | null {
   if (!roh || roh.length > 2000) return null;
   try {
@@ -61,21 +53,21 @@ let sender: pg.Pool | null = null;
 function senderPool(): pg.Pool | null {
   if (!process.env.DATABASE_URL) return null;
   if (!sender) {
-    // allowExitOnIdle: ein Not-Stopp-Signal darf den Prozess nicht am Leben
-    // halten. Der Fehler-Listener faengt eine im Leerlauf beendete Verbindung
-    // ab (DB-Neustart, Failover); ohne ihn stuerzt der ganze Prozess.
+    // allowExitOnIdle: an emergency stop signal must not keep the process alive. The error listener
+    // detects a connection terminated in idle mode (DB restart, failover); without it, the whole
+    // process controls.
     sender = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, idleTimeoutMillis: 30_000, allowExitOnIdle: true });
-    sender.on("error", (err) => logger.warn({ err }, "Instanz-Bus: Sendeverbindung im Leerlauf verloren"));
+    sender.on("error", (err) => logger.warn({ err }, "Instance bus: transmission connection lost in idle"));
   }
   return sender;
 }
 
-/** An alle anderen Instanzen. Darf nie werfen: lokal ist die Wirkung schon da. */
+/** Let's never throw: local effect is already there. */
 export async function sendeEreignis(e: Ereignis): Promise<void> {
   const p = senderPool();
   if (!p) return;
   try { await p.query("SELECT pg_notify($1, $2)", [KANAL, JSON.stringify({ ...e, von: INSTANZ_ID })]); }
-  catch (err) { logger.warn({ err, art: e.art }, "Instanz-Ereignis nicht gesendet"); }
+  catch (err) { logger.warn({ err, art: e.art }, "Unsent instance event"); }
 }
 
 export type Empfaenger = { notstopp: () => unknown; stopp: (conversationId: number) => unknown };
@@ -94,7 +86,7 @@ export function starteInstanzBus(empfang: Empfaenger, wartezeitMs = 5_000): void
       c.end().catch(() => {});
       if (aktiv && !wiederTimer) wiederTimer = setTimeout(() => { wiederTimer = undefined; void verbinde(); }, wartezeitMs);
     };
-    c.on("error", (err) => { logger.warn({ err }, "Instanz-Bus: Verbindung verloren, verbinde neu"); neu(); });
+    c.on("error", (err) => { logger.warn({ err }, "Instance bus: connection lost, reconnect"); neu(); });
     c.on("end", () => { if (hoerer === c) neu(); });
     c.on("notification", (n) => {
       if (n.channel !== KANAL) return;
@@ -103,16 +95,16 @@ export function starteInstanzBus(empfang: Empfaenger, wartezeitMs = 5_000): void
       try {
         if (u.art === "notstopp") void Promise.resolve(empfang.notstopp()).catch(() => {});
         else empfang.stopp(u.conversationId);
-      } catch (err) { logger.warn({ err, art: u.art }, "Instanz-Ereignis nicht verarbeitet"); }
+      } catch (err) { logger.warn({ err, art: u.art }, "Unprocessed instance event"); }
     });
     try {
       await c.connect();
       await c.query(`LISTEN ${KANAL}`);
       if (!aktiv) { await c.end(); return; }
       hoerer = c;
-      logger.info({ instanz: INSTANZ_ID.slice(0, 8), rolle: lukasRolle() }, "Instanz-Bus verbunden");
+      logger.info({ instanz: INSTANZ_ID.slice(0, 8), rolle: lukasRolle() }, "Instance bus connected");
     } catch (err) {
-      logger.warn({ err }, "Instanz-Bus: keine Verbindung, neuer Versuch folgt");
+      logger.warn({ err }, "Instance bus: no connection, new attempt follows");
       neu();
     }
   };
@@ -129,5 +121,5 @@ export async function stoppeInstanzBus(): Promise<void> {
   await s?.end().catch(() => {});
 }
 
-/** Fuer Diagnose und Tests. */
+/** For diagnosis and tests. */
 export function instanzBusVerbunden(): boolean { return hoerer !== null; }

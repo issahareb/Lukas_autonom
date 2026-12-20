@@ -4,53 +4,41 @@ import { timingSafeEqual } from "node:crypto";
 import type { Request, Response, NextFunction } from "express";
 
 /*
- * Grundschutz fuer die private API: wer darf sie aus dem Browser aufrufen, wie
- * oft, und mit welchen Kopfzeilen antwortet der Server.
- *
- * Vorher stand hier ein blankes `app.use(cors())` — also: jede Webseite der
- * Welt durfte im Browser eines Angemeldeten Anfragen an diese API stellen und
- * die Antwort lesen. Der Bearer-Token hat das bisher aufgefangen: ohne ihn
- * kommt nichts durch. Aber eine Tuer, die nur deshalb zu ist, weil dahinter
- * noch ein Schloss haengt, sollte man trotzdem schliessen.
- *
- * Was hier NICHT steht, und warum:
- *
- *  - Die Content-Security-Policy stand hier zuerst NICHT, aus Sorge vor
- *    Nonce-Pipelines. Beim Nachsehen im gebauten Dashboard war die Sorge
- *    unbegruendet: Vite erzeugt genau ein <script src=...>, kein Inline-Skript
- *    und kein <style>-Tag. `script-src 'self'` reicht also — und das ist die
- *    Richtung, auf die es ankommt, weil im localStorage der Zugangstoken
- *    liegt. Ein eingeschleustes Skript ist der einzige realistische Weg, ihn
- *    auszulesen.
- *  - Kein Cross-Origin-Opener-Policy. Die MCP-Anmeldung laeuft ueber ein
- *    Browserfenster zu einem fremden Anbieter und zurueck; COOP kann genau
- *    diesen Rueckweg abschneiden.
+ * Basic protection for the private API: who is allowed to call it from the browser, how often, and
+ * with which headers the server responds. Before that, there was a blank app.use(cors()) — so: every
+ * website in the world was allowed to make requests to this API in the browser of a registered
+ * person and read the answer. The Bearer token has caught this so far: without it, nothing comes
+ * through. But a dorm that's closed only because there's a lock behind it, you should still close.
+ * What's NOT here, and why: -- The content security policy was NOT here first, out of concern for
+ * nonce pipelines. When checking the built dashboard, the concern was unfounded: Vite generates
+ * exactly one <script src=...>, no inline script and no <style> tag. `script-src 'self'' is enough –
+ * and that is the direction that matters, because the localStorage is the access token. A script
+ * that is introduced is the only realistic way to read it. - No cross-origin opener policy. MCP
+ * login runs through a browser window to a third party provider and back; COOP can cut off just that
+ * route.
  */
 
 /*
- * Zwei Zugangscodes vergleichen, ohne ueber die Dauer zu verraten, wie weit
- * jemand gekommen ist.
- *
- * `a !== b` bricht beim ersten falschen Zeichen ab. Ueber viele Versuche laesst
- * sich daraus Zeichen fuer Zeichen ein Token rekonstruieren. Praktisch ist das
- * ueber das Internet schwer — aber es kostet drei Zeilen, es richtig zu machen,
- * und dieser Token oeffnet Gedaechtnis, GitHub und Infrastruktur.
+ * Two access codes compare without revealing how far someone has come. `a !== b` breaks off at the
+ * first false sign. Over many trials, sign by sign can be reconstructed from a token. Practically,
+ * this is hard to do over the Internet — but it costs three lines to get it right, and this token
+ * opens Daechtnis, GitHub and infrastructure.
  */
 export function gleicherToken(a: string | undefined, b: string | undefined): boolean {
   if (!a || !b) return false;
   const einA = Buffer.from(a, "utf8");
   const einB = Buffer.from(b, "utf8");
-  // Laengen zuerst angleichen: timingSafeEqual wirft bei ungleicher Laenge, und
-  // eine geworfene Ausnahme verraet die Laenge genauso.
+  // Match lengths first: timingSafeEqual throws at unequal length, and one exception throws the
+  // length the same way.
   if (einA.length !== einB.length) {
-    // Trotzdem vergleichen, damit die Dauer nicht von der Laenge abhaengt.
+    // Nevertheless, compare so that the duration does not depend on the length.
     timingSafeEqual(einA, einA);
     return false;
   }
   return timingSafeEqual(einA, einB);
 }
 
-/** Die echte Adresse hinter Railways Proxy — sonst zaehlt alles auf eine IP. */
+/** The real address behind Railways Proxy – otherwise everything counts on an IP. */
 export function klientIp(req: Request): string {
   const weitergeleitet = req.headers["x-forwarded-for"];
   const erste = Array.isArray(weitergeleitet)
@@ -63,9 +51,9 @@ const istSchleife = (ip: string) =>
   ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
 
 /*
- * Der oeffentliche Teil bleibt fuer jede Herkunft offen: das Widget sitzt auf
- * Betreibers Portfolio, und dort ist es genau richtig. Geschuetzt ist es an anderer
- * Stelle — eigene Host-Liste und ein eigenes, engeres Limit in public.ts.
+ * The public part remains open to any origin: the widget sits on Operators portfolio, and that's
+ * where it's right. It's protected elsewhere — its own host list and its own narrower limit in
+ * public.ts.
  */
 const istOeffentlich = (pfad: string) =>
   pfad.startsWith("/api/public/") ||
@@ -87,8 +75,8 @@ function erlaubteListe(): string[] {
     .map((s) => s.trim())
     .filter(Boolean)
     .map((eintrag) => {
-      // Sowohl "https://foo.de" als auch "foo.de" sollen funktionieren —
-      // sonst scheitert es an einem vergessenen Schema.
+      // Both "https://foo.de" and "foo.com" should work - otherwise it will fail on a forgotten
+      // scheme.
       try {
         return new URL(eintrag).hostname;
       } catch {
@@ -98,10 +86,8 @@ function erlaubteListe(): string[] {
 }
 
 /**
- * Darf diese Herkunft die private API im Browser lesen?
- *
- * Kein Origin-Kopf heisst: kein Browser-Cross-Origin — ein Server-Aufruf, curl,
- * oder dieselbe Seite. Das ist erlaubt; abgesichert ist es durch den Token.
+ * Can this origin read the private API in the browser? No origin header means no browser
+ * cross-origin — a server call, curl, or the same page. That's allowed; it's secured by the token.
  */
 export function herkunftErlaubt(req: Request, herkunft: string | undefined): boolean {
   if (!istApi(req.path) || istOeffentlich(req.path)) return true;
@@ -116,7 +102,7 @@ export function herkunftErlaubt(req: Request, herkunft: string | undefined): boo
 
   if (eigeneHosts(req).includes(host)) return true;
   if (erlaubteListe().includes(host)) return true;
-  // Im Entwicklungsbetrieb laeuft die Oberflaeche auf einem eigenen Port.
+  // In development operation, the surface runs on its own port.
   if (process.env.NODE_ENV === "development" && (host === "localhost" || host === "127.0.0.1")) {
     return true;
   }
@@ -124,9 +110,8 @@ export function herkunftErlaubt(req: Request, herkunft: string | undefined): boo
 }
 
 /**
- * Regelwerk fuer das cors-Paket. Bewusst die Bibliothek und keine eigenen
- * Kopfzeilen: die Vorab-Anfrage (OPTIONS) korrekt zu beantworten hat mehr
- * Fallstricke, als es aussieht.
+ * Consciously, the library, and not its own headers: answering the pre-request (OPTIONS) correctly
+ * has more pitfalls than it looks.
  */
 export function korsRegeln(
   req: Request,
@@ -139,17 +124,13 @@ export function korsRegeln(
 }
 
 /*
- * Die Regeln im Einzelnen — jede steht fuer etwas, das das Dashboard wirklich
- * tut. Wer hier etwas streicht, schaltet eine Funktion ab:
- *
- *   connect-src  api.openai.com: der Sprachkanal verbindet sich DIREKT zu
- *                OpenAI (WebRTC), damit das Gespraech nicht ueber unseren
- *                Server umgeleitet wird. Ohne diese Zeile bleibt er stumm.
- *   img-src      https: — Anhaenge und fertige Medien kommen von fremden
- *                Adressen (Higgsfield, Mail-Anhaenge).
- *   style-src    'unsafe-inline': Komponenten setzen Stile zur Laufzeit. Stile
- *                sind kein Weg, an den Token zu kommen; Skripte schon.
- *   worker-src   blob: — Vite und three.js starten Worker aus Blobs.
+ * The rules in detail — each one stands for something that the dashboard really does. If you delete
+ * something here, you can switch off a function: connect-src api.openai.com: the voice channel
+ * connects DIRECTly to OpenAI (WebRTC), so that the conversation is not redirected via our server.
+ * Without this line, it remains mute. img-src https: — hanging and finished media come from foreign
+ * addresses (Higgsfield, mail hanging). style-srC 'unsafe-inline': components set styles for
+ * runtime. Styles are not a way to get to the token; scripts are. worker-src blob: — Vite and
+ * three.js start Worker from Blobs.
  */
 const CSP = [
   "default-src 'self'",
@@ -167,18 +148,16 @@ const CSP = [
 ].join("; ");
 
 /*
- * Das Widget und seine Demoseite bleiben aussen vor: sie werden in fremde
- * Seiten eingebettet, und dort gilt ohnehin die CSP der fremden Seite. Der
- * Token liegt dort nicht.
+ * The widget and its demo page are left out: they are embedded in foreign sites, and there the
+ * foreign side's CSP applies anyway.
  */
 const ohneCsp = (pfad: string) => pfad === "/widget.js" || pfad.startsWith("/embed-demo");
 
 export function sicherheitsKopfzeilen(req: Request, res: Response, next: NextFunction): void {
   /*
-   * LUKAS_CSP=off schaltet sie ab, LUKAS_CSP=report meldet nur, statt zu
-   * blockieren. Der Report-Modus ist der ehrliche Weg, eine CSP einzufuehren:
-   * bricht doch etwas, sieht man es in der Browserkonsole, statt dass das
-   * Dashboard weiss bleibt.
+   * LUKAS_CSP=off turns it off, LUKAS-CSP=report only reports instead of blocking. Report mode is
+   * the honest way to introduce a CSP: if something breaks, you see it in the browser console,
+   * instead of the dashboard remaining white.
    */
   const modus = (process.env.LUKAS_CSP ?? "an").trim().toLowerCase();
   if (modus !== "off" && !ohneCsp(req.path)) {
@@ -192,17 +171,16 @@ export function sicherheitsKopfzeilen(req: Request, res: Response, next: NextFun
     );
   }
 
-  // Kein Raten am Inhaltstyp: verhindert, dass ein hochgeladener Text als
-  // Skript ausgefuehrt wird, nur weil er danach aussieht.
+  // No guessing on the content type: prevents an uploaded text from running as a script just because
+  // it looks like it.
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  // Das Dashboard gehoert in kein fremdes Fenster.
+  // The dashboard does not belong in any foreign window.
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   /*
-   * Mikrofon MUSS erlaubt bleiben — daran haengt der Sprachkanal. Genau
-   * deshalb steht diese Zeile hier und nicht in einer fertigen Kopfzeilen-
-   * Bibliothek: deren Standardwert schaltet ihn ab, und man merkt es erst,
-   * wenn das Gespraech stumm bleibt.
+   * Microphone MUST be allowed — it's the voice channel on it. That's why this line is here, not in
+   * a ready-made header library: its default value turns it off, and you don't notice it until the
+   * conversation is muted.
    */
   res.setHeader("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)");
 
@@ -217,29 +195,24 @@ export function sicherheitsKopfzeilen(req: Request, res: Response, next: NextFun
 type Eimer = { anzahl: number; zuruecksetzenUm: number };
 const eimer = new Map<string, Eimer>();
 
-/** Nur fuer den Test: den Zaehler leeren. */
+/** Only for the test: empty the number. */
 export function drosselZuruecksetzen(): void {
   eimer.clear();
 }
 
 /*
- * Ein Limit fuer die private API.
- *
- * Es geht hier nicht um einen entschlossenen Angreifer — der braeuchte den
- * Token. Es geht um das, was tatsaechlich passiert: eine Schleife im
- * Dashboard, ein haengendes Skript, ein durchgedrehter Neuversuch. Ohne
- * Deckel laeuft so etwas bis zur Rechnung durch.
- *
- * Grosszuegig gesetzt: das Dashboard fragt mehrere Listen im Halbminutentakt
- * ab, und eine lange Chat-Antwort ist EINE Anfrage, die minutenlang offen
- * bleibt — die zaehlt also nur einmal.
+ * A limit for the private API. This is not about a determined attacker — he's blowing the token.
+ * It's about what's actually happening: a loop in the dashboard, a hanging script, a crazy re-try.
+ * Without a cover, this kind of thing goes through to the bill. Big set: the dashboard queries
+ * several lists every half minute, and a long chat response is ONE request that stays open for
+ * minutes — so it counts only once.
  */
 export function apiDrossel(req: Request, res: Response, next: NextFunction): void {
   if (!istApi(req.path) || istOeffentlich(req.path)) return void next();
 
   const ip = klientIp(req);
-  // Lukas selbst ruft ueber die Schleife an, nicht uebers Netz. Sich selbst
-  // auszusperren waere die duemmste Art, an ein Limit zu geraten.
+  // Lukas himself calls over the loop, not the net. Locking himself out would be the most dumb way
+  // to get to a limit.
   if (istSchleife(ip)) return void next();
 
   const grenze = Number(process.env.LUKAS_RATE_LIMIT ?? 240);
@@ -250,8 +223,8 @@ export function apiDrossel(req: Request, res: Response, next: NextFunction): voi
   const vorhanden = eimer.get(ip);
 
   if (!vorhanden || vorhanden.zuruecksetzenUm <= jetzt) {
-    // Aufraeumen, solange es billig ist: sonst waechst die Tabelle mit jeder
-    // neuen Adresse weiter, auch wenn niemand mehr da ist.
+    // Clean up as long as it is cheap: otherwise the table will continue to change with each new
+    // address, even if there is no one left.
     if (eimer.size > 5000) {
       for (const [schluessel, wert] of eimer) {
         if (wert.zuruecksetzenUm <= jetzt) eimer.delete(schluessel);

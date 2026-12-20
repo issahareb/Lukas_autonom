@@ -7,35 +7,23 @@ import { logger } from "./logger";
 import { normalisiereBetreff, meldungIstVeraltet } from "./meldungs-status";
 
 /*
- * Was Lukas von Betreiber braucht.
- *
- * Im autonomen Lauf arbeitet er allein. Braucht er dabei etwas, das nur Betreiber
- * geben kann — eine Entscheidung, einen Zugang, eine Antwort —, stand er
- * bisher still, bis Betreiber zufaellig nachsah.
- *
- * Der erste Versuch schrieb das in den Chat und schickte es aufs Handy. Beides
- * war falsch. Im Chat geht eine Meldung zwischen den Nachrichten unter, und man
- * sieht nicht, was noch offen ist; WhatsApp ist eine Unterbrechung, die Betreiber so
- * nicht wollte.
- *
- * Deshalb ein eigener Ort mit einem Zustand: eine Meldung ist OFFEN, bis Betreiber
- * geantwortet hat. Im Dashboard steht die Zahl der offenen daneben — damit
- * sieht man auf einen Blick, ob Lukas gerade auf etwas wartet.
+ * What Luke needs from Operator. In autonomous running, he works alone. If he needs something that
+ * only Operator can give — a decision, an access, an answer — he has stood still until Operator
+ * looked in the wrong way. The first attempt wrote it into the chat and sent it to the phone, both
+ * of which were wrong, and the chat contains a message between messages, and you don't see what's
+ * left open; WhatsApp is a break that Operator didn't want. So it's a place with a state: a message
+ * is OPEN until the operator responds. The dashboard says the number of open ones — so you can see
+ * at a glance if Lukas is waiting for something.
  */
 
 /*
- * Nicht zweimal dasselbe.
- *
- * Der autonome Lauf startet immer wieder neu. Ohne Sperre landet dieselbe
- * offene Frage bei jedem Durchlauf erneut im Tab — und ein Tab, in dem
- * dieselbe Frage mehrfach steht, wird nicht mehr gelesen. Wie schnell sich
- * das haeuft, haengt am Takt (LUKAS_AUTONOMY_INTERVAL_MIN); dass es sich
- * haeuft, nicht.
- *
- * Die Sperre haengt hier NICHT am Speicher, sondern an der offenen Meldung
- * selbst: solange eine mit demselben Betreff offen ist, kommt keine zweite
- * dazu. Das ueberlebt auch einen Neustart, und es ist die ehrlichere Regel —
- * es geht ja darum, dass die Frage noch unbeantwortet ist.
+ * Not twice the same. The autonomous run starts again and again. Without a lock, the same open
+ * question ends up in the tab every time it passes — and a tab where the same question is repeated
+ * is no longer read. How fast this is rampant is hanging on the clock (LUKAS_AUTONOMY_INTERVAL_MIN);
+ * that it is ramping, not. The lock is hanged here NOT on the memory, but on the open message
+ * itself: as long as one is open with the same subject, no second one is added. This also survives a
+ * new start, and it is the more honest rule – it is about the fact that the question is still
+ * unanswered.
  */
 async function bereitsOffen(betreff: string): Promise<Meldung | undefined> {
   const rows = await db
@@ -71,7 +59,7 @@ export async function meldeDichBeimBetreiber(opts: {
     .values({ betreff, text, dringend: opts.dringend === true })
     .returning();
 
-  logger.info({ id: row.id, betreff }, "Lukas hat sich beim Betreiber gemeldet");
+  logger.info({ id: row.id, betreff }, "Lukas has contacted the operator");
 
   return (
     `Deine Meldung "${betreff}" liegt jetzt im Dashboard unter "Meldungen" und wartet auf {{BETREIBER}}. ` +
@@ -81,18 +69,12 @@ export async function meldeDichBeimBetreiber(opts: {
 }
 
 /*
- * Eine Anfrage von der Website.
- *
- * Bewusst NICHT ueber meldeDichBeimBetreiber(): die Funktion hat oben eine Sperre
- * gegen Wiederholungen, weil Lukas im 30-Minuten-Takt sonst dieselbe Frage
- * 48-mal am Tag stellt. Bei einem Kunden ist genau das falsch herum. Zwei
- * Leute koennen am selben Tag "Neue Anfrage – Max" ausloesen, und der zweite
- * waere still verschwunden. Ein verlorener Interessent ist teurer als ein
- * doppelter Eintrag, also wird hier ohne Sperre eingefuegt.
- *
- * dringend: true ist keine Dramatik, sondern die Wahrheit ueber das Objekt —
- * jemand wartet auf Antwort, und die Meldungsliste sortiert Dringendes sichtbar
- * nach oben.
+ * A request from the website. DO NOT know about Operator(): the feature has a repetition lock at the
+ * top because Lukas asks the same question 48 times a day in 30-minute intervals. Two people can
+ * solve "New request - Max" on the same day, and the second one would have quietly disappeared. A
+ * lost prospect is more expensive than a double entry, so it is inserted here without a lock.
+ * urgent: true is not a drama, but the truth about the object - someone is waiting for answer, and
+ * the message list sorts urgent visible up.
  */
 export async function anfrageVonWebsite(opts: {
   name: string;
@@ -108,9 +90,10 @@ export async function anfrageVonWebsite(opts: {
     throw new Error("Ohne Name und E-Mail ist eine Anfrage nicht beantwortbar.");
   }
 
-  /* Der Betreff ist das, was Betreiber in der Liste sieht, bevor er irgendetwas
-     aufklappt. Also gehoert dorthin, worum es geht und von wem — nicht das
-     Wort "Anfrage" allein. */
+  /*
+   * The subject is what Operator sees in the list before it opens anything, so get to what it's
+   * about and who — not the word request alone.
+   */
   const betreff = `Anfrage: ${opts.projektart.trim()} – ${name}`;
 
   const zeilen = [
@@ -123,8 +106,10 @@ export async function anfrageVonWebsite(opts: {
     "",
     opts.nachricht.trim() || "(keine Nachricht hinterlassen)",
     "",
-    /* Die Antwort in diesem Tab geht an Lukas, nicht an den Kunden. Ohne
-       diesen Satz waere das eine naheliegende und teure Verwechslung. */
+    /*
+     * The answer in this tab goes to Lukas, not to the customer, and without this sentence, that
+     * would be an obvious and expensive confusion.
+     */
     `Antworten an: ${email}`,
   ].filter(Boolean);
 
@@ -133,20 +118,16 @@ export async function anfrageVonWebsite(opts: {
     .values({ betreff, text: zeilen.join("\n"), dringend: true })
     .returning();
 
-  logger.info({ id: row.id, email }, "Anfrage von der Website eingegangen");
+  logger.info({ id: row.id, email }, "Request received from the website");
   return row;
 }
 
 /*
- * Was gerade auf Betreiber wartet — fuer die Startseite.
- *
- * Bewusst die MELDUNGEN SELBST und nicht nur ihre Anzahl. Eine Zahl sagt
- * "irgendetwas liegt an" und verschiebt die Arbeit auf einen zweiten Klick;
- * genau so entstehen Zaehler, die wochenlang auf 3 stehen. Wer den Betreff
- * liest, entscheidet in derselben Sekunde, ob es jetzt dran ist.
- *
- * Aktuell bestätigte Meldungen vor lange ungeprüften. Innerhalb dieser
- * Gruppen: Dringendes zuerst, danach das Älteste.
+ * What's waiting for Operator right now — for the start page. Know the REPORTS SELF, not just their
+ * number. A number says "something's up" and moves work to a second click; that's how counters are
+ * created that are up to 3 for weeks. If you read the subject, you decide in the same second whether
+ * it's now. recent confirmed messages, long ago unchecked ones. Within these groups: urgent first,
+ * then the oldest.
  */
 export async function offeneMeldungen(limit = 5): Promise<Meldung[]> {
   const rows = await db
@@ -174,30 +155,28 @@ export async function offeneAnzahl(): Promise<number> {
   return rows.length;
 }
 
-/** Betreiber antwortet. Damit ist die Meldung erledigt — die Antwort geht an Lukas. */
+/** Operator responds. So the message is done — the response goes to Lukas. */
 export async function beantworteMeldung(id: number, antwort: string): Promise<Meldung> {
   const [row] = await db
     .update(meldungen)
     .set({
       status: "erledigt",
       antwort: antwort.trim() || null,
-      // gelesen bleibt false: Lukas hat die Antwort noch nicht gesehen.
+      // The answer is false: Luke has not yet seen the answer.
       gelesen: false,
       erledigtAt: new Date(),
     })
     .where(eq(meldungen.id, id))
     .returning();
   if (!row) throw new Error(`Meldung ${id} existiert nicht.`);
-  logger.info({ id }, "Meldung beantwortet");
+  logger.info({ id }, "Message answered");
   return row;
 }
 
 /*
- * Antworten, die Lukas noch nicht kennt — und sie danach als gesehen markieren.
- *
- * Ohne diesen Weg waere der Tab eine Sackgasse: Lukas fragt, Betreiber antwortet,
- * und die Antwort kommt nie an. Genau das ist der Unterschied zwischen einem
- * Postfach und einem Beschwerdekasten.
+ * Answers that Lukas doesn't know yet — and then mark them as seen. Without that, the tab would be a
+ * dead end: Lukas asks, operator answers, and the answer never arrives. That's the difference
+ * between a mailbox and a complaint box.
  */
 export async function neueAntworten(): Promise<string> {
   const rows = await db

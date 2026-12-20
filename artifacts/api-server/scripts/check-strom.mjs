@@ -1,12 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Chat-Stream: Antworttext Token fuer Token, Denkweg, Werkzeugaufrufe aus Stuecken.
- *
- * Teuer wird es, wenn der gestreamte Weg ein anderes Ergebnis liefert als der
- * Einzelaufruf (Werkzeugargumente zerstueckelt, Verbrauch verloren), wenn ein
- * Proxy ohne Streaming den Chat lahmlegt, oder wenn ein Fehler in der Anzeige
- * den Modellaufruf kostet.
+ * Chat stream: response text tokens for tokens, thought path, tool calls from pieces. It is
+ * expensive if the streamed path gives a different result than the single call (tool arguments
+ * tickled, consumption lost), if a proxy without streaming paralyzes the chat, or if an error in the
+ * ad costs the model call.
  */
 import assert from "node:assert/strict";
 import { build } from "esbuild";
@@ -57,7 +55,7 @@ const sse = (teile) => new Response(new ReadableStream({ start(c) { const e = ne
 const route = (provider, model = "m") => ({ provider, model, profile: "general", reason: "Test" });
 const tools = [{ type: "function", function: { name: "web_search", description: "s", parameters: { type: "object", properties: {} } } }];
 
-// --- SSE-Leser: Zeilen ueber Paketgrenzen, Kommentare, event:-Zeilen ---
+// --- SSE readers: rows on packet limits, comments, event:-lines ---
 const ev = [];
 for await (const e of m.sseEreignisse(sse(["event: a\nda", "ta: {\"x\":1}\n\n: ping\n\n", "data: [DONE]\n\n"]).body)) ev.push(e);
 equal("SSE ueber Paketgrenzen", ev, [{ event: "a", data: '{"x":1}' }, { event: undefined, data: "[DONE]" }]);
@@ -68,7 +66,7 @@ const r1 = await m.callLukasModel({ route: { ...route("openai", "gpt-6.3-sol"), 
 equal("OpenAI: Text gestreamt", s1.text(), "Hallo Welt");
 equal("OpenAI: Denkweg gestreamt", s1.denken(), "Ich ueberlege\n\n");
 equal("OpenAI: Endtext wie Einzelaufruf", r1.content, "Hallo Welt");
-ok("OpenAI: Zusammenfassung angefordert", globalThis.__oa.anfragen.at(-1).reasoning?.summary === "auto" || !globalThis.__oa.anfragen.at(-1).reasoning);
+ok("OpenAI: Summary requested", globalThis.__oa.anfragen.at(-1).reasoning?.summary === "auto" || !globalThis.__oa.anfragen.at(-1).reasoning);
 await m.callLukasModel({ route: route("openai", "gpt-6.3-terra"), messages: [{ role: "user", content: "Hi" }] });
 equal("OpenAI ohne onDelta: kein Stream", globalThis.__oa.anfragen.at(-1).stream, undefined);
 globalThis.__oa.modus = "kaputt";
@@ -79,7 +77,7 @@ globalThis.__oa.modus = "verifiziert";
 const vorher = globalThis.__oa.anfragen.length;
 const r3 = await m.callLukasModel({ route: { ...route("openai", "gpt-6.3-sol"), profile: "reasoning" }, messages: [{ role: "user", content: "Hi" }], onDelta: () => {} });
 equal("Ohne Verifizierung: weiter ohne Denk-Zusammenfassung", r3.content, "Hallo Welt");
-ok("…und zwar gestreamt", globalThis.__oa.anfragen.slice(vorher).some((a) => a.stream && !a.reasoning?.summary));
+ok("...and streamed", globalThis.__oa.anfragen.slice(vorher).some((a) => a.stream && !a.reasoning?.summary));
 globalThis.__oa.modus = "strom";
 const r4 = await m.callLukasModel({ route: route("openai", "gpt-6.3-terra"), messages: [{ role: "user", content: "Hi" }], onDelta: () => { throw new Error("Anzeige kaputt"); } });
 equal("Fehler in der Anzeige kostet den Aufruf nicht", r4.content, "Hallo Welt");
@@ -104,7 +102,7 @@ globalThis.fetch = async (url, init) => {
 };
 const s5 = sammle();
 const r5 = await m.callLukasModel({ route: route("local", "moonshotai/kimi-k3"), messages: [{ role: "user", content: "Hi" }], tools, onDelta: s5.on });
-ok("Lokal: stream + include_usage angefragt", letzteAnfrage.body.stream === true && letzteAnfrage.body.stream_options?.include_usage === true);
+ok("Local: stream + include_usage requested", letzteAnfrage.body.stream === true && letzteAnfrage.body.stream_options?.include_usage === true);
 equal("Lokal: Text gestreamt", s5.text(), "Ich suche.");
 equal("Lokal: Denkweg gestreamt", s5.denken(), "Denke…");
 equal("Lokal: Werkzeug aus Stuecken", r5.toolCalls, [{ id: "call_1", name: "web_search", arguments: '{"q":"lukas"}' }]);
@@ -133,13 +131,13 @@ globalThis.fetch = async (url, init) => {
 };
 const s6 = sammle();
 const r6 = await m.callLukasModel({ route: route("anthropic", "claude-sonnet-5-5"), messages: [{ role: "user", content: "Hi" }], tools, onDelta: s6.on });
-ok("Anthropic: stream angefragt", letzteAnfrage.body.stream === true);
+ok("Anthropic: Stream Requested", letzteAnfrage.body.stream === true);
 equal("Anthropic: Text gestreamt", s6.text(), "Moment");
 equal("Anthropic: Werkzeug mit Argumenten", r6.toolCalls, [{ id: "tu_1", name: "web_search", arguments: '{"q":"wetter"}' }]);
 equal("Anthropic: Abschlussgrund", r6.finishReason, "tool_calls");
-ok("Anthropic: Verbrauch aus Start und Ende", r6.usage?.rein > 0 && r6.usage?.raus === 12);
+ok("Anthropic: Consumption from Start and End", r6.usage?.rein > 0 && r6.usage?.raus === 12);
 
-// --- Google: 400 auf Stream -> Einzelaufruf ---
+// --- Google: 400 on stream -> Single call ---
 process.env.GEMINI_API_KEY = "g-test";
 const googleAnfragen = [];
 globalThis.fetch = async (url, init) => {

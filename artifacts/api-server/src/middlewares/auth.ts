@@ -5,20 +5,13 @@ import { logger } from "../lib/logger";
 import { gleicherToken } from "./schutz";
 
 /*
- * Bearer-Auth fuer die private API.
- *
- * Immer offen bleiben:
- *   /healthz            Railways Healthcheck — sonst killt die Plattform das Deployment
- *   /public/*           Portfolio-Widget, hat ein eigenes Rate-Limit
- *   /whatsapp/webhook   Meta kann keinen Bearer-Token mitschicken; abgesichert
- *                       ist der Endpunkt durch die HMAC-Signaturpruefung
- *                       (X-Hub-Signature-256) und die Absender-Allowlist.
- *   /lukas/mcp/callback OAuth-Rueckleitung aus dem Browser, nachdem Betreiber sich
- *                       bei einem MCP-Anbieter angemeldet hat. Traegt aus
- *                       demselben Grund keinen Token; abgesichert ueber den
- *                       einmaligen state-Parameter, den wir beim Start des
- *                       Vorgangs erzeugt und in der Serverzeile hinterlegt
- *                       haben.
+ * Bearer-Auth for the private API. Always stay open: /healthz Railways Healthcheck — otherwise the
+ * platform kills the /public/* portfolio deployment widget, has its own rate limit /whatsapp/webhook
+ * Meta can not send a Bearer token; the endpoint is secured by the HMAC signature check
+ * (X-Hub-Signature-256) and the sender allowlist. /lukas/mcp/callback OAuth routing line from the
+ * browser, After Operator has signed up with an MCP provider, for the same reason, does not carry a
+ * token; secured by the one-time state parameter that we created at the start of the process and
+ * deposited in the server row.
  */
 function isOpenPath(path: string): boolean {
   return (
@@ -34,10 +27,9 @@ let warnedAboutMissingToken = false;
 export function lukasAuth(req: Request, res: Response, next: NextFunction): void {
   if (isOpenPath(req.path)) return void next();
 
-  // .trim(): manche Provider-UIs (z.B. Railways Variablen-Editor) haengen beim
-  // Speichern einen Zeilenumbruch an den Wert an. Fuer diesen Zugangscode ist
-  // das kein Sicherheitsproblem, also tolerieren wir Rand-Whitespace bewusst,
-  // statt Nutzer:innen daran verzweifeln zu lassen.
+  // .trim(): some provider UIs (e.g. Railways Variable Editor) have a line break in the value when
+  // they are stored. For this access code, this is not a security problem, so we deliberately
+  // tolerate edge whitespace instead of making users despair.
   const readToken = process.env.LUKAS_USAGE_READ_TOKEN?.trim();
   const auth = req.headers.authorization;
   const readProvided = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : undefined;
@@ -48,26 +40,21 @@ export function lukasAuth(req: Request, res: Response, next: NextFunction): void
 
   if (!token) {
     /*
-     * Ohne Token war hier frueher alles offen — die Auth hat sich bei fehlender
-     * Konfiguration selbst abgeschaltet. Hinter diesen Routen liegen Betreibers
-     * Erinnerungen, Ziele, Tagebuch, Anhaenge und Lukas' Tools inklusive Shell
-     * und Mailversand. Ein vergessenes oder beim Umzug verlorenes Secret haette
-     * das alles offen ins Netz gestellt, ohne dass irgendetwas kaputt aussieht.
-     *
-     * Geschlossen ist deshalb der Normalfall. Geoeffnet wird nur, wenn jemand
-     * NODE_ENV ausdruecklich auf "development" setzt — das macht das dev-Skript
-     * dieses Pakets, sonst niemand.
-     *
-     * Bewusst NICHT andersherum ("schliessen, wenn NODE_ENV=production"): dann
-     * haette eine Plattform, die diese Variable einfach nicht setzt, alles
-     * wieder geoeffnet, und man haette es nicht gemerkt. Eine Schutzmassnahme
-     * darf nicht davon abhaengen, dass irgendwo eine Variable richtig steht.
+     * Without a token, everything was open here earlier — the Auth shut itself off in the absence of
+     * configuration. Behind these routes are Operators Memories, Destinations, Diary, Adjacents and
+     * Lukas' tools including shell and mail. A secret that was forgotten or lost when you moved it
+     * would have put it all openly on the net without anything looking broken. It only opens when
+     * someone explicitly relies on NODE_ENV on "development" — that's what the dev script of this
+     * package does, no one else does. DO NOT consciously close the other way around ("close when
+     * NODE_ENV=production"): then a platform that simply does not set this variable would have
+     * opened everything again, and you would not have noticed it. A protective measure must not
+     * depend on the fact that somewhere a variable is correct.
      */
     if (process.env.NODE_ENV !== "development") {
       if (!warnedAboutMissingToken) {
         warnedAboutMissingToken = true;
         logger.error(
-          "LUKAS_API_TOKEN fehlt — die private API bleibt geschlossen. Variable setzen und neu deployen.",
+          "LUKAS_API_TOKEN is missing — the private API remains closed. Set variable and re-deploy.",
         );
       }
       return void res

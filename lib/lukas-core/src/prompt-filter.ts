@@ -1,15 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Der letzte Schritt vor dem Modell: Platzhalter einsetzen.
- *
- * Prompts, Werkzeugbeschreibungen und Werkzeugergebnisse schreiben den
- * Betreiber als {{BETREIBER}} (siehe api-server/src/lib/betreiber.ts). Die
- * meisten Stellen setzen den Namen selbst ein; dieser Filter ist das Netz
- * darunter. Was hier ankommt, geht nie mit einer offenen Klammer an einen
- * Anbieter, ganz gleich, aus welchem Modul der Text kam.
- *
- * Der Kern kennt das Profil nicht. Die App meldet beim Start eine Funktion an.
+ * The last step before the model: use placeholders. Prompts, tool descriptions and tool results
+ * write the operator as {{BETREIBER}} (see api-server/src/lib/operator.ts). Most places put the name
+ * in, and that filter is the web underneath it, and what gets here never goes to a provider with an
+ * open bracket, no matter what module the text came from. The app logs a function on startup.
  */
 type Filter = (text: string) => string;
 
@@ -38,7 +33,7 @@ function filtereInhalt(content: unknown): unknown {
   return content;
 }
 
-/** Nachrichten und Werkzeugdefinitionen in einem Durchgang. Unveraendert, wenn nichts zu tun ist. */
+/** Messages and tool definitions in one go, unchanged when nothing is done. */
 export function filtereAufruf<M extends { content?: unknown }, T>(messages: M[], tools?: T[]): { messages: M[]; tools?: T[] } {
   if (!filter) return { messages, tools };
   // Per-model continuation data is attached to the original object via a

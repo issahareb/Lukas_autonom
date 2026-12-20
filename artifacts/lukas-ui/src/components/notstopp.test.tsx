@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Der Not-Stopp muss von der Startseite aus wirklich ankommen: richtiger
- * Pfad, richtiges Verb, aktiv/aus im Body. Und aktiv muss er unuebersehbar sein.
+ * The emergency stop must really arrive from the start page: right path, right verb, active/out in
+ * the body.
  */
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -27,7 +27,7 @@ function server(stand: object, unklar: object[] = []): Ruf[] {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("Notstopp", () => {
-  it("setzt den Not-Stopp mit Grund und zeigt ihn danach als Alarm", async () => {
+  it("sets the emergency stop with reason and shows it as an alarm", async () => {
     const rufe = server({ aktiv: false, grund: "", geaendertAt: null, startsperre: null });
     vi.spyOn(window, "prompt").mockReturnValue("Falscher Anruf");
     render(<Notstopp />);
@@ -38,7 +38,7 @@ describe("Notstopp", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Not-Stopp aktiv");
   });
 
-  it("Abbrechen im Dialog setzt nichts", async () => {
+  it("Breaking off the dialogue does not", async () => {
     const rufe = server({ aktiv: false, grund: "", geaendertAt: null, startsperre: null });
     vi.spyOn(window, "prompt").mockReturnValue(null);
     render(<Notstopp />);
@@ -46,7 +46,7 @@ describe("Notstopp", () => {
     expect(rufe.some(r => r.init?.method === "POST")).toBe(false);
   });
 
-  it("hebt einen aktiven Not-Stopp auf", async () => {
+  it("lifts an active emergency stop", async () => {
     const rufe = server({ aktiv: true, grund: "Test", geaendertAt: null, startsperre: null });
     render(<Notstopp />);
     await userEvent.click(await screen.findByRole("button", { name: /Aufheben/ }));
@@ -54,7 +54,7 @@ describe("Notstopp", () => {
     expect(JSON.parse(String(rufe.find(r => r.init?.method === "POST")!.init!.body)).aktiv).toBe(false);
   });
 
-  it("zeigt unklare Aktionen und markiert sie als geklaert", async () => {
+  it("shows unclear actions and marks them as clothed", async () => {
     const rufe = server({ aktiv: false, grund: "", geaendertAt: null, startsperre: null },
       [{ id: 5, werkzeug: "ruf_an", ergebnis: "Prozess wurde beendet", createdAt: new Date().toISOString() }]);
     render(<Notstopp />);

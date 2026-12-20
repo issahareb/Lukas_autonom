@@ -22,9 +22,9 @@ try{
  const output=join(process.cwd(),'node_modules','.usage-case-sql-'+process.pid+'.mjs');
  const fs=await import('node:fs/promises');await fs.copyFile(out,output);
  let m;try{m=await import(output)}finally{await fs.rm(output,{force:true})}
- // pg-pool schliesst Verbindungen nach end() im Hintergrund. Faellt DROP ... WITH (FORCE)
- // in dieses Fenster, meldet der Pool den Abbruch als 'error'; ohne Listener stuerzt der
- // Prozess nach bestandenem Test ab (im Server faengt abschied.ts das ab).
+ // pg-pool closes connections to end() in the background. If DROP ... WITH (FORCE) falls into this
+ // window, the pool reports the termination as 'error'; without listener, the process is checked
+ // after passing the test (in the server, the ending begins.ts.
  m.pool.on('error',()=>{});
  await m.mitVerbrauchsAuftrag('chat',42,async()=>{
   m.markiereAuftrag('Schreibe Code',{serie:'sql-v1',fall:'sample',abnahme:'assertions pass'});
@@ -43,11 +43,11 @@ try{
  const {nachweis,...payload}=JSON.parse(JSON.stringify(b));const crypto=await import('node:crypto');assert.equal(m.belegHash(payload),nachweis.sha256);
  const logLine=m.archivLogZeile({art:'vergleich',tokens:150,hinweis:'first\nsecond'});assert.equal(logLine.split('\n').length,1);assert.equal(JSON.parse(logLine.slice('LUKAS_EFFIZIENZ '.length)).tokens,150,'filtered log line contains numeric evidence');
  const a=await m.archiviereVerbrauch();const a2=await m.archiviereVerbrauch();assert.equal(a.sha256,a2.sha256);const {nachweis:archiveProof,...archivePayload}=a2.daten;assert.equal(m.belegHash(archivePayload),archiveProof.sha256,'JSONB field reordering must preserve the canonical evidence hash');assert.equal((await client.query('SELECT count(*)::int AS n FROM lukas_verbrauch_berichte')).rows[0].n,1);
- // Chat-Bewertung zaehlt als Abnahme, einmal je Auftrag.
+ // Chat rating counts as acceptance, once per order.
  const chatAb=await m.abnahmeAusChatBewertung(42,7,new Date(Date.now()+1000),true,'passt');assert.equal(chatAb.ergebnis,'erfolgreich');assert.equal(chatAb.rootId,id);
  assert.equal(await m.abnahmeAusChatBewertung(42,8,new Date(Date.now()+1000),false,''),null,'zweite Chat-Bewertung bucht keine zweite Abnahme');
  assert.equal(await m.abnahmeAusChatBewertung(999,1,new Date(),true,''),null);
- // Not-Stopp und Aktionsbuch gegen echtes Schema.
+ // Not-Stop and Action Book against real scheme.
  assert.equal((await m.ladeNotstopp()).aktiv,false);await m.setzeNotstopp(true,'sql');assert.equal((await m.ladeNotstopp()).grund,'sql');await m.setzeNotstopp(false);assert.equal((await m.ladeNotstopp()).aktiv,false);
  assert.equal(await m.mitAktionsbuch('ruf_an',{nummer:'1'},42,async()=>'ok'),'ok');
  await client.query("INSERT INTO lukas_aktionen(werkzeug,fingerabdruck,status,prozess) VALUES('ruf_an','alt','reserviert','frueherer-prozess')");
@@ -71,7 +71,7 @@ try{
  assert.match(await m.mitAktionsbuch('ruf_an',{fixture:'concurrent'},42,duplicate),/^NICHT AUSGEFUEHRT/);
  await m.mitAktionsbuch('ruf_an',{fixture:'denied'},42,async()=>JSON.stringify({status:'blocked'}));
  assert.equal((await m.listeAktionen('fehlgeschlagen')).length,1);
- // Dauerauftraege: anlegen, faellig nehmen (genau einmal), weiterplanen, Meldung schreiben.
+ // Continuous contracts: create, take (once exactly), plan ahead, write message.
  const da=await m.legeDauerauftragAn({titel:'Postfach',auftrag:'Posteingang sichten',plan:{art:'werktags',zeit:'08:30'}});assert.ok(da.id>0);assert.match(da.text,/werktags 08:30/);
  await assert.rejects(m.legeDauerauftragAn({titel:'x',auftrag:'y',plan:{art:'intervall',minuten:1}}),/mindestens 15/);
  await client.query("UPDATE lukas_dauerauftraege SET naechster_lauf=now()-interval '1 minute' WHERE id=$1",[da.id]);
@@ -82,7 +82,7 @@ try{
  assert.equal((await client.query("SELECT count(*)::int n FROM lukas_meldungen WHERE betreff='Dauerauftrag: Postfach'")).rows[0].n,1);
  assert.equal(await m.setzeDauerauftragAktiv(da.id,false),true);assert.equal(await m.setzeDauerauftragAktiv(99999,true),false);
  assert.equal((await m.listeDauerauftraege())[0].aktiv,false);
- // Skills: Entwurf ist unsichtbar, Freigabe macht ihn lesbar, neue Version archiviert die alte.
+ // Skills: Draft is invisible, approval makes it readable, new version archives the old one.
  assert.match(await m.skillEntwerfen({name:'Relaunch Check',beschreibung:'Website vor Relaunch pruefen',anleitung:'1. Lighthouse 2. Formulare 3. Weiterleitungen'}),/Entwurf #\d+ "relaunch-check" v1/);
  assert.match(await m.skillLesen('relaunch-check'),/Kein aktiver Skill/);
  const s1=(await m.listeSkills())[0];assert.equal(await m.setzeSkillStatus(s1.id,'aktiv'),true);
@@ -92,7 +92,7 @@ try{
  const v2=(await m.listeSkills()).find(s=>s.version===2);await m.setzeSkillStatus(v2.id,'aktiv');
  assert.deepEqual((await m.listeSkills()).map(s=>[s.version,s.status]),[[2,'aktiv'],[1,'archiviert']]);
  assert.equal((await m.listeSkills()).find(s=>s.version===2).nutzungen,0);await m.skillLesen('relaunch-check');assert.equal((await m.listeSkills()).find(s=>s.version===2).nutzungen,1);
- // Alarm: dringende Meldung wird einmal gemailt und markiert.
+ // Alarm: urgent message is emailed and marked once.
  process.env.LUKAS_ALARM_EMAIL='alarm@example.invalid';
  await client.query("INSERT INTO lukas_meldungen(betreff,text,dringend) VALUES('Server down','503',true)");
  const offenDringend=(await client.query("SELECT count(*)::int n FROM lukas_meldungen WHERE dringend AND status='offen'")).rows[0].n;
@@ -100,11 +100,11 @@ try{
  assert.equal((await client.query('SELECT count(*)::int n FROM lukas_meldungen WHERE alarmiert_at IS NOT NULL')).rows[0].n,offenDringend);
  assert.equal(await m.pruefeAlarme(async(...a)=>mails.push(a),Date.now()+7200_000),0,'nichts doppelt');
  delete process.env.LUKAS_ALARM_EMAIL;
- // Checkpoints eines abgerissenen Laufs landen im Hinweis.
+ // Checkpoints of a torn run end up in the note.
  const ep=(await client.query("INSERT INTO lukas_episodes(kind,started_at) VALUES('autonomer_lauf',now()-interval '2 hours') RETURNING id")).rows[0].id;
  await m.notiereSchritt(ep,1,'github_read_path',true,'README gelesen');await m.notiereSchritt(ep,2,'email_send',false,'SMTP weg');
  const ab=await m.abgerisseneLaeufeAbschliessen();assert.equal(ab[0].schritte.length,2);assert.match(m.unterbrechungsHinweis(ab),/Schritt 2: email_send FEHLER/);
- // Volltext mit Wortstamm findet andere Wortformen, aber keine ersetzte Erinnerung.
+ // Full text with word stem finds other word forms, but no replaced memory.
  const mem=(await client.query("INSERT INTO lukas_memories(content,category,importance) VALUES('Anna mag Hunde und lange Spaziergaenge','personal',5),('Alte Adresse: Musterweg 1','personal',5) RETURNING id")).rows;
  const vt=await m.volltextKandidaten('Hund');assert.ok(vt.memories.includes(mem[0].id),'Wortstamm: Hund findet Hunde');
  await client.query('UPDATE lukas_memories SET gueltig_bis=now(), ersetzt_durch=$1 WHERE id=$2',[mem[0].id,mem[1].id]);
@@ -113,7 +113,7 @@ try{
  await m.pool.end();console.log('PASS PostgreSQL usage (+ Chat-Abnahme, Not-Stopp, Aktionsbuch, Dauerauftraege, Skills, Alarm, Checkpoints, Volltext): migrations, async receipts, review persistence, historical API, reconciliation, export hash, immutable daily archive');
 }catch(e){console.error('TESTFEHLER:',e?.message);console.error(String(e?.stack).split('\n').filter(l=>l.includes(' at ')).slice(0,2).join('\n'));process.exitCode=1;}finally{
  if(client)await client.end();
- // Erst loeschen, wenn alle Verbindungen der Testdatenbank wirklich zu sind.
+ // Only delete when all connections of the test database are real.
  for(let i=0;i<50;i++){const n=(await admin.query('SELECT count(*)::int n FROM pg_stat_activity WHERE datname=$1 AND pid<>pg_backend_pid()',[name])).rows[0].n;if(!n)break;await new Promise(r=>setTimeout(r,100));}
  await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);await admin.end();await rm(dir,{recursive:true,force:true});
 }

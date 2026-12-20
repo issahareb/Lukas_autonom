@@ -69,14 +69,14 @@ function ServerCard({ server, onChange }: { server: McpServer; onChange: () => v
     try {
       const r = await api(`/${server.id}/connect`, { method: "POST" });
       if (r.status === "authorize" && r.authorizationUrl) {
-        // Anmeldung beim Anbieter passiert im Browser — danach kommt er über
-        // den Callback zurück und die Seite zeigt den neuen Stand.
+        // Registration with the provider happens in the browser – after that it comes back via the
+        // callback and the page shows the new status.
         window.location.href = r.authorizationUrl;
         return;
       }
       onChange();
     } catch (err) {
-      setError(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
+      setError(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
     } finally {
       setBusy(false);
     }
@@ -87,8 +87,8 @@ function ServerCard({ server, onChange }: { server: McpServer; onChange: () => v
     const next = current.includes(name) ? current.filter((n) => n !== name) : [...current, name];
     patch({ selectedTools: next });
   };
-  // Leere Auswahl = "die ersten paar automatisch". Fuer die Anzeige machen wir
-  // daraus die tatsaechlich wirksame Liste, sonst sieht man keine Haken.
+  // Empty selection = "the first few automatically" For the display we make it the effective list,
+  // otherwise you will not see any catches.
   const proposalSelection = () =>
     server.selectedTools.length ? server.selectedTools : server.tools.slice(0, 12).map((t) => t.name);
 
@@ -98,20 +98,20 @@ function ServerCard({ server, onChange }: { server: McpServer; onChange: () => v
       await api(`/${server.id}`, { method: "PATCH", body: JSON.stringify(values) });
       onChange();
     } catch (err) {
-      setError(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
+      setError(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
     } finally {
       setBusy(false);
     }
   };
 
   const remove = async () => {
-    if (!confirm(t("„{v1}“ wirklich entfernen? Die Anmeldung geht dabei verloren.", { v1: server.name }))) return;
+    if (!confirm(t("Remove “{v1}”? This will also remove your sign-in.", { v1: server.name }))) return;
     setBusy(true);
     try {
       await api(`/${server.id}`, { method: "DELETE" });
       onChange();
     } catch (err) {
-      setError(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
+      setError(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
       setBusy(false);
     }
   };
@@ -128,7 +128,7 @@ function ServerCard({ server, onChange }: { server: McpServer; onChange: () => v
             <span className={`text-[11px] px-1.5 py-0.5 rounded ${s.cls}`}>{t(s.label)}</span>
             {!server.enabled && (
               <span className="text-[11px] px-1.5 py-0.5 rounded bg-secondary text-muted-foreground">
-                {t("AUS")}
+                {t("OFF")}
               </span>
             )}
           </div>
@@ -137,9 +137,9 @@ function ServerCard({ server, onChange }: { server: McpServer; onChange: () => v
         <div className="flex gap-2 shrink-0">
           <Button size="sm" disabled={busy} onClick={connect} className="gap-1.5">
             <ExternalLink className="w-4 h-4" />
-            {server.authorized ? t("Neu verbinden") : t("Verbinden")}
+            {server.authorized ? t("Reconnect") : t("Connect")}
           </Button>
-          <Button size="sm" variant="outline" aria-label={t("{v1} entfernen", { v1: server.name })} disabled={busy} onClick={remove}>
+          <Button size="sm" variant="outline" aria-label={t("Remove {v1}", { v1: server.name })} disabled={busy} onClick={remove}>
             <Trash2 className="w-4 h-4" />
           </Button>
         </div>
@@ -160,7 +160,7 @@ function ServerCard({ server, onChange }: { server: McpServer; onChange: () => v
             className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
           >
             {showTools ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-            {proposalSelection().length} {t("von")} {server.tools.length} {t("Werkzeugen aktiv")}
+            {proposalSelection().length} {t("of")} {server.tools.length} {t("tools active")}
           </button>
           {showTools && (
             <ul className="connection-tools mt-2 space-y-1">
@@ -191,19 +191,19 @@ function ServerCard({ server, onChange }: { server: McpServer; onChange: () => v
         </div>
       )}
 
-      <details className="connection-settings"><summary>{t("Zugriff & Einstellungen")}</summary>
+      <details className="connection-settings"><summary>{t("Access and settings")}</summary>
       <div className="flex flex-wrap items-center gap-3 pt-1">
         <label className="text-xs text-muted-foreground">
-          {t("Freigabe:")}{" "}
+          {t("Approval")}{" "}
           <select
             value={server.riskTier}
             disabled={busy}
             onChange={(e) => patch({ riskTier: e.target.value as McpServer["riskTier"] })}
             className="ml-1 rounded-lg bg-muted/60 px-2 py-1 text-xs outline-none"
           >
-            <option value="R1">{t("R1 — ohne Rückfrage")}</option>
-            <option value="R2">{t("R2 — Freigabe nötig")}</option>
-            <option value="R3">{t("R3 — Freigabe nötig")}</option>
+            <option value="R1">{t("R1 — no confirmation")}</option>
+            <option value="R2">{t("R2 — approval required")}</option>
+            <option value="R3">{t("R3 — approval required")}</option>
           </select>
         </label>
         <label className="text-xs text-muted-foreground flex items-center gap-1.5">
@@ -213,7 +213,7 @@ function ServerCard({ server, onChange }: { server: McpServer; onChange: () => v
             disabled={busy}
             onChange={(e) => patch({ enabled: e.target.checked })}
           />
-          {t("aktiv")}
+          {t("active")}
         </label>
       </div>
       <p className="mt-3 text-[11px] text-muted-foreground">{t(RISK_HINT[server.riskTier])}</p>
@@ -239,17 +239,16 @@ export default function Mcp() {
     try {
       const data = await api("");
       /*
-       * Geprueft, statt blind uebernommen. `data.servers` war ungeprueft; kam
-       * etwas anderes zurueck als erwartet — ein Fehlerobjekt mit 200, die
-       * HTML-Seite eines Proxys —, warf `servers.length` weiter unten, und
-       * React riss die GANZE Seite mit: schwarzer Bildschirm statt einer
-       * leeren Liste. Beim Durchsehen der Seiten ist genau das passiert.
+       * Checked instead of blindly taken over. `data.servers` was unchecked; came back something
+       * different than expected — a 200-page error object, the HTML page of a proxy — threw
+       * `servers.length' further down, and React tore the WHOLE page with it: black screen instead
+       * of an empty list. When you look through the pages, that's exactly what happened.
        */
       setServers(Array.isArray(data?.servers) ? data.servers : []);
       setCallback(typeof data?.callbackUrl === "string" ? data.callbackUrl : "");
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
+      setError(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
     } finally {
       setLoading(false);
     }
@@ -270,7 +269,7 @@ export default function Mcp() {
       setOpen(false);
       load();
     } catch (err) {
-      setError(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
+      setError(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
     } finally {
       setAdding(false);
     }
@@ -284,40 +283,40 @@ export default function Mcp() {
     <Seite
       breit
       icon={Plug}
-      titel={t("Verbindungen")}
-      unterzeile={t("Deine Dienste. Lukas’ Werkzeuge. Du behältst die Kontrolle.")}
+      titel={t("Connections")}
+      unterzeile={t("Choose which services and tools Lukas can use.")}
       aktionen={<>
         <button
           type="button"
           onClick={load}
           className="flex items-center gap-2 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-muted/60"
         >
-          <RefreshCw className="h-4 w-4" /> {t("Aktualisieren")}
+          <RefreshCw className="h-4 w-4" /> {t("Refresh")}
         </button>
-        <Button onClick={() => setOpen(true)} className="gap-2"><Plus size={16} /> {t("Verbindung hinzufügen")}</Button>
+        <Button onClick={() => setOpen(true)} className="gap-2"><Plus size={16} /> {t("Add connection")}</Button>
       </>}
     >
       <div className="space-y-5">
-        <div className="workspace-stats" aria-label={t("Verbindungsübersicht")}>
-          <div className="workspace-stat"><CircleCheck /><div><strong>{(loading || error) && !servers.length ? "–" : connected.length}</strong><span>{t("Aktive Dienste")}</span></div></div>
-          <div className="workspace-stat"><Wrench /><div><strong>{(loading || error) && !servers.length ? "–" : connected.reduce((sum, server) => sum + (server.selectedTools.length ? server.selectedTools.filter(name => server.tools.some(t => t.name === name)).length : Math.min(12, server.tools.length)), 0)}</strong><span>{t("Aktive Werkzeuge")}</span></div></div>
-          <div className="workspace-stat"><AlertCircle /><div><strong>{(loading || error) && !servers.length ? "–" : needsAttention.length}</strong><span>{t("Bitte prüfen")}</span></div></div>
+        <div className="workspace-stats" aria-label={t("Connection overview")}>
+          <div className="workspace-stat"><CircleCheck /><div><strong>{(loading || error) && !servers.length ? "–" : connected.length}</strong><span>{t("Active services")}</span></div></div>
+          <div className="workspace-stat"><Wrench /><div><strong>{(loading || error) && !servers.length ? "–" : connected.reduce((sum, server) => sum + (server.selectedTools.length ? server.selectedTools.filter(name => server.tools.some(t => t.name === name)).length : Math.min(12, server.tools.length)), 0)}</strong><span>{t("Active tools")}</span></div></div>
+          <div className="workspace-stat"><AlertCircle /><div><strong>{(loading || error) && !servers.length ? "–" : needsAttention.length}</strong><span>{t("Needs review")}</span></div></div>
         </div>
-        <div className="workspace-filters" aria-label={t("Verbindungen filtern")}>
-          {([{ key: "alle", label: t("Alle Dienste") }, { key: "aktiv", label: t("Aktiv") }, { key: "pruefen", label: t("Prüfen") }] as const).map(f => <button type="button" key={f.key} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>{f.label}</button>)}
-          <label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Verbindungen suchen")} placeholder={t("Dienst suchen")} value={search} onChange={e => setSearch(e.target.value)} /></label>
+        <div className="workspace-filters" aria-label={t("Filter connections")}>
+          {([{ key: "alle", label: t("All services") }, { key: "aktiv", label: t("Active") }, { key: "pruefen", label: t("Review") }] as const).map(f => <button type="button" key={f.key} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>{f.label}</button>)}
+          <label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Search connections")} placeholder={t("Search services")} value={search} onChange={e => setSearch(e.target.value)} /></label>
         </div>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogContent className="max-h-[85dvh] overflow-y-auto rounded-2xl">
-            <DialogHeader><DialogTitle>{t("Verbindung hinzufügen")}</DialogTitle><DialogDescription>{t("Verbinde einen Dienst über seine MCP-Adresse.")}</DialogDescription></DialogHeader>
+            <DialogHeader><DialogTitle>{t("Add connection")}</DialogTitle><DialogDescription>{t("Connect a service using its MCP address.")}</DialogDescription></DialogHeader>
         <div className="card-soft space-y-3 rounded-3xl p-5">
 
           <div className="flex flex-col gap-3">
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={t("Name, z.B. Kalender")}
-              aria-label={t("Name des Servers")}
+              placeholder={t("Name, e.g. Calendar")}
+              aria-label={t("Server name")}
               className="h-11 min-w-0 w-full flex-1 rounded-full bg-muted/60 px-4 text-sm outline-none transition-colors placeholder:text-muted-foreground/60 focus:bg-muted/60"
               data-testid="input-mcp-name"
             />
@@ -325,7 +324,7 @@ export default function Mcp() {
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://…/mcp"
-              aria-label={t("Adresse des Servers")}
+              aria-label={t("Server address")}
               className="h-11 min-w-0 w-full flex-[2] rounded-full bg-muted/60 px-4 text-sm outline-none transition-colors placeholder:text-muted-foreground/60 focus:bg-muted/60"
               data-testid="input-mcp-url"
             />
@@ -335,15 +334,15 @@ export default function Mcp() {
               disabled={adding || !name.trim() || !url.trim()}
               className="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03] disabled:opacity-40 disabled:hover:scale-100"
             >
-              <Plus className="h-4 w-4" /> {t("Anlegen")}
+              <Plus className="h-4 w-4" /> {t("Create")}
             </button>
           </div>
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            {t("Lege den Dienst an und wähle anschließend „Verbinden“. Wenn nötig, meldest du dich beim Anbieter an und kehrst danach hierher zurück.")}
+            {t("Create the service and select “Connect”. Sign in with the provider if prompted, then return here.")}
           </p>
           {callback && (
             <p className="text-[11px] break-all text-muted-foreground">
-              {t("Falls ein Anbieter nach einer Redirect-URL fragt:")}{" "}
+              {t("If the provider asks for a redirect URL, use")}{" "}
               <span className="font-mono">{callback}</span>
             </p>
           )}
@@ -359,12 +358,12 @@ export default function Mcp() {
         {!loading && !error && servers.length === 0 && (
           <Leer
             icon={Plug}
-            titel={t("Dein Netzwerk beginnt hier")}
-            hinweis={t("Über MCP kann Lukas Werkzeuge fremder Dienste mitbenutzen — einen Kalender etwa, oder eine Ablage.")}
+            titel={t("Start connecting services")}
+            hinweis={t("MCP lets Lukas use tools from other services, such as a calendar or file storage.")}
           />
         )}
 
-        {!loading && !error && servers.length > 0 && visible.length === 0 && <Leer icon={Search} titel={t("Keine passenden Dienste")} hinweis={t("Ändere die Suche oder wähle einen anderen Filter.")} />}
+        {!loading && !error && servers.length > 0 && visible.length === 0 && <Leer icon={Search} titel={t("No matching services")} hinweis={t("Adjust your search or choose a different filter.")} />}
         <div className="connection-grid">{visible.map((s) => <ServerCard key={s.id} server={s} onChange={load} />)}</div>
       </div>
     </Seite>

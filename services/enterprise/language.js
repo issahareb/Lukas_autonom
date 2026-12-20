@@ -452,7 +452,21 @@ const uiLanguage = languageChoice === "auto"
   ? (/^de([_-]|$)/i.test(navigator.languages?.[0] || navigator.language) ? "de" : "en")
   : languageChoice;
 const uiLocale = uiLanguage === "de" ? "de-DE" : "en-US";
+// English source labels map to the original German catalog. Some English
+// labels share a translation. Keep every German variant addressable.
+const labelSources = new Map();
+for (const [original, english] of Object.entries(enterpriseEnglish)) {
+  if (original === english) continue;
+  let key = english;
+  let variant = 1;
+  while (Object.hasOwn(enterpriseEnglish, key) || labelSources.has(key)) {
+    key = english + " #" + ++variant;
+  }
+  labelSources.set(key, original);
+}
+
 function uiText(source, values) {
+  source = labelSources.get(source) ?? source;
   const text = uiLanguage === "en" && Object.hasOwn(enterpriseEnglish, source)
     ? enterpriseEnglish[source] : source;
   return values ? text.replace(/\{(\w+)\}/g, (original, key) =>
@@ -495,7 +509,7 @@ function roleLabel(role) {
   choice.value = languageChoice;
   choice.addEventListener("change", () => {
     const signedIn = !document.getElementById("workspace").hidden;
-    if (signedIn && !confirm(uiText("Sprache ändern und Seite neu laden? Nicht gespeicherte Eingaben gehen verloren. Bei Schlüsselanmeldung musst du dich erneut anmelden."))) {
+    if (signedIn && !confirm(uiText("Change language and reload? Unsaved edits will be lost. If you use an access key, you will need to sign in again."))) {
       choice.value = languageChoice;
       return;
     }
@@ -504,7 +518,7 @@ function roleLabel(role) {
       else localStorage.setItem("enterpriseLanguage", choice.value);
     } catch {
       choice.value = languageChoice;
-      alert(uiText("Die Sprache konnte nicht gespeichert werden. Prüfe deinen Browserspeicher."));
+      alert(uiText("Unable to save the language. Check your browser storage."));
       return;
     }
     location.reload();

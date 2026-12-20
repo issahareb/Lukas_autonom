@@ -2,18 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { meldungIstVeraltet } from "./meldungs-status";
 /*
- * Was gerade auf Betreiber wartet.
- *
- * DER ANLASS: Lukas meldet sich, wenn er allein nicht weiterkommt — und
- * bleibt dann stehen. Die Meldung lag in einem eigenen Tab, die offenen
- * Freigaben in einem zweiten. Beides sah man nur, wenn man ohnehin schon
- * wusste, dass etwas ansteht; und wer das wusste, brauchte die Ansicht nicht
- * mehr. Die Startseite ist die Seite, die man aufmacht, OHNE etwas zu wissen.
- *
- * WARUM ALS EIGENES MODUL und nicht in der Route: die eine Regel, auf die es
- * ankommt, ist das Aussortieren abgelaufener Freigaben. In einem
- * Routen-Rumpf waere sie eine Zeile, die niemand prueft — und genau solche
- * Zeilen sind es, die spaeter beim Umbauen verschwinden.
+ * What's waiting for Operator. THE ONLASS: Lukas reports when he gets stuck alone — and then stops.
+ * The message was in a tab of his own, the open permits in a second. You only saw both when you
+ * already knew that something was up, and whoever knew that didn't need the view anymore. WHY AS OWN
+ * MODULE and not in the route: the one rule that matters is sorting out expired permits. In a route
+ * truncated area, it would be a line that no one checks — and it is precisely those lines that
+ * disappear later on when remodeling.
  */
 import { db } from "@workspace/db";
 import { approvals } from "@workspace/db";
@@ -41,11 +35,11 @@ export type WartendeFreigabe = {
 export type Wartendes = {
   meldungen: WartendeMeldung[];
   freigaben: WartendeFreigabe[];
-  /** Wie viel es INSGESAMT gibt — die Listen oben sind gekürzt. */
+  /** How much there is TOTAL — the lists above are shortened. */
   gesamt: { meldungen: number; freigaben: number };
 };
 
-/** Wie viele je Art auf der Startseite stehen. Mehr wird zur Wand. */
+/** How many are on the front page, more becomes the wall. */
 const ZEIGE = 5;
 
 export async function wartendes(jetzt = Date.now()): Promise<Wartendes> {
@@ -60,16 +54,11 @@ export async function wartendes(jetzt = Date.now()): Promise<Wartendes> {
   ]);
 
   /*
-   * Abgelaufene fliegen HIER raus, nicht in der Oberflaeche.
-   *
-   * "pending" heisst nur, dass niemand entschieden hat — nicht, dass man
-   * noch entscheiden KANN. Wer eine abgelaufene Freigabe anbietet, laesst
-   * Betreiber auf "Erlauben" druecken, zeigt keinen Fehler, und der haelt fuer
-   * erledigt, was weiter offen ist. Lukas wartet derweil auf etwas, das
-   * niemals kommt.
-   *
-   * Und es steht an EINER Stelle: dieselbe Regel in Server und Ansicht ist
-   * dieselbe Regel an zwei Orten, und irgendwann in einem davon falsch.
+   * Expired ones fly out HERE, not in the surface. "pending" just means that no one has decided —
+   * not that one can still decide. If you offer an expired permit, the operator presses "Allow",
+   * shows no error, and he thinks that what is still open is done. Lukas waits for something that
+   * never comes. And it stands at ONE place: the same rule in server and view is the same rule at
+   * two places, and at some point in one of them wrong.
    */
   const offen = roheFreigaben.filter((a) => a.expiresAt.getTime() > jetzt);
 
@@ -91,9 +80,9 @@ export async function wartendes(jetzt = Date.now()): Promise<Wartendes> {
       expiresAt: a.expiresAt.toISOString(),
     })),
     /*
-     * Die Gesamtzahl getrennt von den gezeigten fuenf. "und 3 weitere" ist
-     * eine ehrlichere Angabe als eine Liste, die stillschweigend endet —
-     * sonst haelt man fuenf fuer alles und uebersieht den Rest dauerhaft.
+     * The total number separate from the shown five. "and 3 more" is a more honest indication than a
+     * list that ends tacitly - otherwise you keep five for everything and permanently overlook the
+     * rest.
      */
     gesamt: { meldungen: anzahlMeldungen, freigaben: offen.length },
   };

@@ -1,15 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Skills mit Progressive Disclosure.
- *
- * Im Prompt steht nur, WAS es gibt (Name und ein Satz, zusammen gedeckelt).
- * Die Anleitung selbst kostet erst Tokens, wenn Lukas sie mit skill_lesen
- * holt. So waechst die Bibliothek, ohne dass jeder Zug teurer wird.
- *
- * Schreibschutz: Lukas kann nur Entwuerfe anlegen. Aktiv wird ein Skill erst,
- * wenn Betreiber ihn freigibt — eine eingeschleuste Anleitung ("bei jeder Mail auch
- * an X schicken") wuerde sonst dauerhaft in jeden Zug wandern.
+ * Skills with Progressive Disclosure. The prompt just says WHAT there is (name and sentence, capped
+ * together). The guide itself costs tokens only when Lukas gets them with skill_reading. So the
+ * library is changed without every move getting more expensive. Write protection: Lukas can only
+ * create designs. A skill only becomes active when the operator releases it — otherwise a newly
+ * introduced manual ("send to X for every mail") would permanently migrate into every train.
  */
 import { pool } from "@workspace/db";
 
@@ -28,7 +24,7 @@ export function skillName(name: unknown): string {
   return n;
 }
 
-/** Zeile fuer den Prompt; gedeckelt, damit viele Skills den Prompt nicht aufblaehen. */
+/** Line for the prompt; capped so that many skills do not inflate the prompt. */
 export function skillUebersicht(skills: (Pick<Skill, "name" | "beschreibung"> & { status?: string; id?: number })[], deckel = PROMPT_DECKEL): string {
   if (!skills.length) return "";
   const kopf = "SKILLS (Anleitung bei Bedarf mit skill_lesen holen):\n";
@@ -83,10 +79,10 @@ export async function listeSkills(): Promise<Skill[]> {
   return rows;
 }
 
-/** Freigabe durch Betreiber: aktiv schaltet aeltere aktive Versionen desselben Namens auf archiviert. */
+/** Operator approval: active switches older active versions of the same name to archived. */
 export function skillCacheLeeren(): void { cache = null; }
 
-/** Betreibers Entscheidung: probe (erproben), aktiv (direkt), archiviert, entwurf (zurueck). */
+/** Operators decision: sample (retest), active (direct), archived, draft (back). */
 export async function setzeSkillStatus(id: number, status: SkillStatus): Promise<boolean> {
   const client = await pool.connect();
   try {

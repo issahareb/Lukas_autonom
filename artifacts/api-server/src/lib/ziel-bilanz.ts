@@ -1,19 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Zielbilanz — was ein Ziel gekostet und was es gebracht hat.
- *
- * Lukas setzt sich eigene Ziele und arbeitet in der Autonomie daran. Bisher
- * war nicht sichtbar, ob sich das lohnt: ein Ziel konnte zwanzig Laeufe und
- * Millionen Tokens fressen, ohne dass jemand (auch Lukas nicht) es mit dem
- * Ergebnis verglich.
- *
- * Jeder Arbeitsgang, in dem create_goal oder update_goal fuer ein Ziel
- * aufgerufen wird, wird dem Ziel zugeordnet (lukas_ziel_arbeit). Aus den
- * gemessenen Modellaufrufen dieser Arbeitsgaenge ergibt sich der Aufwand;
- * Abnahmen (Mensch oder Testlauf) und Lukas' eigene Nutzenangabe stehen
- * daneben. Der Aufwand ist gemessen, der Nutzen eine Angabe — so steht es
- * auch im Text, den Lukas sieht.
+ * Goal balance — what a goal cost and what it brought. Lukas sets his own goals and works on them in
+ * autonomy. Until now, it was not visible whether this was worth it: one goal could eat twenty runs
+ * and millions of tokens without anyone (including Lukas) comparing it to the result. Every
+ * operation in which create_goal or update_goal is called for a target is assigned to the target
+ * (lukas_ziel_arbeit). The measured model calls of this work cycle result in the effort; decreases
+ * (human or test run) and Lukas' own benefit indication are indicated next to it. The effort is
+ * measured, the benefit an indication — so it is also in the text that Lukas sees.
  */
 import { db, zielArbeitTable, verbrauchAufrufe, verbrauchAbnahmen } from "@workspace/db";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -33,18 +27,18 @@ export type ZielBilanz = {
 
 const LEER: ZielBilanz = { arbeitsgaenge: 0, aufrufe: 0, eingabe: 0, cacheLesen: 0, ausgabe: 0, modellSekunden: 0, abnahmenBestanden: 0, abnahmenAbgelehnt: 0 };
 
-/** Ordnet den laufenden Arbeitsgang dem Ziel zu. Fehler bremsen das Werkzeug nie. */
+/** Assigns the current operation to the target. Errors never slow down the tool. */
 export async function merkeZielArbeit(goalId: number): Promise<void> {
   const rootId = aktuellerAuftragId();
   if (!rootId || !Number.isInteger(goalId) || goalId <= 0) return;
   try {
     await db.insert(zielArbeitTable).values({ goalId, rootId }).onConflictDoNothing();
   } catch (err) {
-    logger.warn({ err, goalId }, "Zielbilanz: Zuordnung nicht gespeichert");
+    logger.warn({ err, goalId }, "Target balance: assignment not stored");
   }
 }
 
-/** Summiert die gemessenen Aufrufe und Abnahmen aller Arbeitsgaenge eines Ziels. */
+/** Sums the measured calls and decreases of all the working ranges of a target. */
 export async function zielBilanz(goalId: number): Promise<ZielBilanz> {
   const roots = (await db.select({ rootId: zielArbeitTable.rootId }).from(zielArbeitTable).where(eq(zielArbeitTable.goalId, goalId)))
     .map((r) => r.rootId);
@@ -60,7 +54,7 @@ export async function zielBilanz(goalId: number): Promise<ZielBilanz> {
   return bilanzAus(roots.length, a, abnahmen.map((x) => x.ergebnis));
 }
 
-/** Rein, damit testbar: Zahlen aus der Datenbank -> Bilanz. */
+/** Pure, so testable: Numbers from the database -> balance sheet. */
 export function bilanzAus(
   arbeitsgaenge: number,
   a: { aufrufe?: unknown; eingabe?: unknown; cacheLesen?: unknown; ausgabe?: unknown; dauerMs?: unknown } | undefined,
@@ -81,7 +75,7 @@ export function bilanzAus(
 
 const tsd = (x: number) => (x >= 1_000_000 ? `${(x / 1_000_000).toFixed(1)} Mio.` : x >= 1000 ? `${Math.round(x / 1000)} Tsd.` : String(x));
 
-/** Eine Zeile fuer Prompt und Werkzeugantwort. */
+/** A line for prompt and tool response. */
 export function bilanzZeile(b: ZielBilanz, seit?: Date, jetzt = new Date()): string {
   if (!b.arbeitsgaenge) return "Aufwand: noch nichts gemessen";
   const tage = seit ? Math.max(0, Math.round((jetzt.getTime() - seit.getTime()) / 86_400_000)) : undefined;
@@ -96,7 +90,7 @@ export function bilanzZeile(b: ZielBilanz, seit?: Date, jetzt = new Date()): str
   return `Aufwand (gemessen): ${teile.join(" · ")}`;
 }
 
-/** Bilanzen mehrerer Ziele auf einmal; Fehler ergeben eine leere Bilanz statt eines Abbruchs. */
+/** Balance sheets of several goals at once; errors result in an empty balance sheet instead of a cancellation. */
 export async function zielBilanzen(goalIds: number[]): Promise<Map<number, ZielBilanz>> {
   const out = new Map<number, ZielBilanz>();
   await Promise.all(goalIds.map(async (id) => {

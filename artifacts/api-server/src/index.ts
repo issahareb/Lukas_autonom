@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-// Muss zuerst laden: erzeugt fehlende Geheimnisse, bevor ein anderes Modul process.env liest.
+// Must load first: creates missing secrets before another module reads process.env.
 import { geheimnisStand, GEHEIMNIS_DATEI } from "./lib/geheimnisse";
 import {requireReviewReceipt} from "./lib/review-receipt";
 import {initReviews} from "./lib/autonomy-review";
@@ -51,11 +51,10 @@ if (Number.isNaN(port) || port <= 0) {
 }
 
 /*
- * Startpruefung der Ziel-Ereignisse. Frueher beendete ein Fehlschlag hier den
- * ganzen Prozess — damit waren auch Chat, Telefon und Dashboard weg, nur weil
- * ein Pruefmodell nicht antwortete. Jetzt bleibt nur die selbst gestartete
- * Arbeit aus (fail-closed fuer Autonomie), alles von Betreiber Angestossene laeuft
- * weiter, und die Sperre steht sichtbar unter /lukas/notstopp.
+ * Early on, failure here ended the whole process — so chat, phone and dashboard were gone, just
+ * because a test model didn't respond. Now only the self-started work is missing (fail-closed for
+ * autonomy), everything initiated by Operator continues, and the lock is visible under
+ * /lukas/notstopp.
  */
 if(process.env.LUKAS_SUPERVISION==="true" && process.env.LUKAS_GOAL_EVENTS_ONLY==="true"){
   try{
@@ -66,24 +65,24 @@ if(process.env.LUKAS_SUPERVISION==="true" && process.env.LUKAS_GOAL_EVENTS_ONLY=
   } catch(e){
     const grund = `Startpruefung der Ziel-Ereignisse fehlgeschlagen (${e instanceof Error ? e.name : "unbekannt"})`;
     sperreSelbststart(grund);
-    logger.error({ grund }, "Selbst gestartete Arbeit gesperrt; Chat und Telefon laufen weiter");
+    logger.error({ grund }, "Self-started work blocked; chat and phone continue to run");
   }
 }
-// Vor den Arbeitern: ein gesetzter Not-Stopp gilt ab der ersten Sekunde.
+// In front of the workers: a set emergency stop applies from the first second.
 await Promise.race([
-  ladeNotstopp().catch(() => logger.warn("Not-Stopp beim Start nicht lesbar; Abgleich laeuft weiter")),
+  ladeNotstopp().catch(() => logger.warn("Emergency stop not readable at start; adjustment continues")),
   new Promise(resolve => setTimeout(resolve, 5000).unref()),
 ]);
 starteNotstoppAbgleich();
-// Profil und Firmenwissen vor dem ersten Gespraech: Prompts setzen den Namen synchron ein.
+// Profile and company knowledge before the first conversation: prompts use the name synchronously.
 await Promise.race([
-  starteProfilTakt().catch(() => logger.warn("Profil beim Start nicht lesbar; Takt laeuft weiter")),
+  starteProfilTakt().catch(() => logger.warn("Profile not readable at start; clock continues")),
   new Promise(resolve => setTimeout(resolve, 5000).unref()),
 ]);
-// Andere Instanzen: Not-Stopp sofort neu laden, Stopp einer Unterhaltung hier anwenden.
+// Other instances: Reload emergency stop immediately, apply stop a conversation here.
 starteInstanzBus({ notstopp: () => ladeNotstopp(), stopp: (id) => stopConversationWork(id) });
-void markiereVerwaisteAktionen().then(n => { if (n) logger.warn({ anzahl: n }, "Unterbrochene Aktionen als unklar markiert"); })
-  .catch(() => logger.warn("Aktionsbuch beim Start nicht pruefbar"));
+void markiereVerwaisteAktionen().then(n => { if (n) logger.warn({ anzahl: n }, "Interrupted actions marked as unclear"); })
+  .catch(() => logger.warn("Action book not auditable at start"));
 const bind = process.env.LUKAS_DATENBANK === "pglite" ? { port, host: "127.0.0.1" } : { port };
 const server = app.listen(bind, (err) => {
   if (err) {
@@ -93,7 +92,7 @@ const server = app.listen(bind, (err) => {
 
   logger.info({ port }, "Server listening");
 
-  // Konfigurations-Diagnose (nur gesetzt/fehlt — niemals Werte loggen)
+  // Configuration diagnosis (only set/missing — never log values)
   const envStatus = Object.fromEntries(
     [
       "DATABASE_URL",
@@ -111,15 +110,15 @@ const server = app.listen(bind, (err) => {
   if (geheimnisStand.erzeugt.length) {
     logger.warn(
       { erzeugt: geheimnisStand.erzeugt, datei: `${geheimnisStand.verzeichnis}/${GEHEIMNIS_DATEI}` },
-      "Erster Start: fehlende Geheimnisse erzeugt und im Datenordner gespeichert (Werte stehen nur in der Datei)",
+      "First start: missing secrets are created and stored in the data folder (values are only in the file)",
     );
   }
   if (geheimnisStand.fehler) {
-    logger.error({ fehler: geheimnisStand.fehler }, "Geheimnisse im Datenordner nicht lesbar/schreibbar");
+    logger.error({ fehler: geheimnisStand.fehler }, "Secrets in the data folder not readable/writable");
   }
   if (!process.env.AI_INTEGRATIONS_OPENAI_API_KEY) {
     logger.warn(
-      "Kein KI-Schlüssel in der Umgebung — normal bei neuer Installation: KI-Anbieter im Dashboard verbinden (Einrichtung → KI verbinden).",
+      "No AI key in the environment — normal for new installation: Connect AI providers in the dashboard (setup → connect AI).",
     );
   }
   if (!process.env.LUKAS_API_TOKEN) {
@@ -131,22 +130,22 @@ const server = app.listen(bind, (err) => {
   if (process.env.LUKAS_BROWSER_URL && process.env.LUKAS_BROWSER_STARTUP_CHECK === "true") {
     void import("./lib/browser-service").then(async ({ browserServiceCall }) => {
       const result = await browserServiceCall<{ ok: boolean; status?: number }>("render", { url: "https://example.com", scrolls: 0 });
-      logger.info({ ok: result.ok, status: result.status, backend: "railway" }, "Browser-Verbindung ohne VPS geprüft");
+      logger.info({ ok: result.ok, status: result.status, backend: "railway" }, "Browser connection without VPS checked");
       const search = await browserServiceCall<{ ok: boolean; results?: unknown[] }>("search", { query: "Wetter heute" });
-      logger.info({ ok: search.ok, results: search.results?.length ?? 0, backend: "railway" }, "Browser-Websuche geprüft");
-    }).catch(() => logger.warn("Railway-Browserprüfung fehlgeschlagen; kein VPS-Rückfall"));
+      logger.info({ ok: search.ok, results: search.results?.length ?? 0, backend: "railway" }, "Browser web search checked");
+    }).catch(() => logger.warn("Railway browser check failed; no VPS relapse"));
   }
 
   // Resolve the configured owner without logging phone numbers or private content.
   // This only reads configuration, contact metadata and one repository file.
   void inspectTelefonOwnerContact().then(async owner => {
-    if (owner.enabled) logger.info({ ...owner, code: await inspectTelefonCodeAccess() }, "Telefon-Owner-Zugang geprüft");
-  }).catch(() => logger.warn("Telefon-Owner-Zugang konnte nicht geprüft werden"));
+    if (owner.enabled) logger.info({ ...owner, code: await inspectTelefonCodeAccess() }, "Telephone owner access checked");
+  }).catch(() => logger.warn("Phone owner access could not be checked"));
 
   // One setup pass per startup; no calls and no autonomous work.
   void configureTelefonAudioOnce().then(report => {
-    if (report.enabled) logger.info(report, "Telefon-Audioqualität: Einrichtung geprüft");
-  }).catch(() => logger.warn("Telefon-Audioqualität konnte nicht eingerichtet werden"));
+    if (report.enabled) logger.info(report, "Telephone Audio Quality: Setup tested");
+  }).catch(() => logger.warn("Phone audio quality could not be set up"));
 
   // One read-only provider check per startup; never log keys or the signed XML.
   if (istTelnyx()) {
@@ -161,12 +160,12 @@ const server = app.listen(bind, (err) => {
     void (async () => {
       const options = { publicBaseUrl: process.env.LUKAS_PUBLIC_URL };
       const repair = await repairTelefonWebhookOnce(options);
-      if (repair.enabled) logger.info(repair, "Telefonie-Webhook-Einrichtung");
+      if (repair.enabled) logger.info(repair, "Telephony webhook facility");
       const report = await inspectTelefonSetup(options);
-      logger.info(report, "Telefonie-Konfigurationsprüfung");
-      if (istTelnyx()) logger.info(await pruefeLetzteTelefonAufnahme(), "Telefonaufnahme-Abrufprüfung");
-      if (istTelnyx()) logger.info(await inspectRecentTelefonMedia(), "Telefon-Medienprüfung");
-    })().catch(() => logger.warn("Telefonie-Konfigurationsprüfung fehlgeschlagen"));
+      logger.info(report, "Telephony configuration check");
+      if (istTelnyx()) logger.info(await pruefeLetzteTelefonAufnahme(), "Telephone recording check");
+      if (istTelnyx()) logger.info(await inspectRecentTelefonMedia(), "Telephone media checking services");
+    })().catch(() => logger.warn("Telephony configuration check failed"));
   }
 
   if (process.env.LUKAS_BACKGROUND_PAUSED === "true" && process.env.LUKAS_PAUSE_VPS_BACKGROUND === "true") {
@@ -175,16 +174,15 @@ const server = app.listen(bind, (err) => {
       { timeout: 95_000, maxBuffer: 131072 }, (error, stdout, stderr) => {
         try {
           const report = JSON.parse(stdout.trim() || stderr.trim());
-          if (error || !report.ok) logger.warn(report, "VPS-Hintergrundprüfung");
-          else logger.info(report, "VPS-Hintergrundprüfung");
-        } catch { logger.warn("VPS-Hintergrundprüfung ohne gültigen Bericht"); }
+          if (error || !report.ok) logger.warn(report, "VPS background check");
+          else logger.info(report, "VPS background check");
+        } catch { logger.warn("VPS background check without valid report"); }
       });
   }
 
   /*
-   * LUKAS_ROLLE=web: diese Instanz bedient nur Anfragen (Chat, Telefon,
-   * Dashboard); die Hintergrundarbeit laeuft in einer Instanz mit
-   * LUKAS_ROLLE=worker. Ohne Angabe macht jede Instanz beides.
+   * LUKAS_ROLLE=web: this instance only serves requests (chat, telephone, dashboard); the background
+   * work runs in an instance with LUKAS-ROLLE = worker.
    */
   if (hintergrundHier()) {
     startVerbrauchsArchiv();
@@ -198,13 +196,12 @@ const server = app.listen(bind, (err) => {
     starteAlarme();
     starteTagesbericht();
   } else {
-    logger.info({ rolle: lukasRolle() }, "Rolle web: keine Hintergrundarbeit in dieser Instanz");
+    logger.info({ rolle: lukasRolle() }, "Role web: no background work in this instance");
   }
 
   /*
-   * Erst jetzt, wo die Taktgeber laufen, ist bekannt, was beim Herunterfahren
-   * gestoppt werden muss. Railway schickt bei jedem Deployment ein SIGTERM —
-   * ohne das hier wird mitten in einer Antwort abgeschnitten.
+   * Only now that the clocks are running is it known what to stop at the shutdown. Railway sends a
+   * SIGTERM every deployment — without this, it cuts off in the middle of a response.
    */
   const stopMithoeren = starteTelefonMithoeren(server);
   richteAbschiedEin(server, () => {

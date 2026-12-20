@@ -70,7 +70,7 @@ function cli(cmd, args, db, input) {
       ...(url.searchParams.get("sslmode") ? { PGSSLMODE: url.searchParams.get("sslmode") } : {}),
     },
   });
-  // Keine Ausgabe der Werkzeuge: sie kann Verbindungsdaten enthalten.
+  // No output of the tools: it can contain connection data.
   if (r.status !== 0) throw Error(cmd + " failed. Check PostgreSQL tools, permissions and archive size.");
   return r.stdout;
 }
@@ -108,13 +108,12 @@ try {
   const major = Math.floor(Number((await source.query("SHOW server_version_num")).rows[0].server_version_num) / 10000);
   for (const tool of ["pg_dump", "pg_restore"]) {
     const v = cli(tool, ["--version"], database).toString().match(/PostgreSQL\) (\d+)/);
-    // Genau dieselbe Hauptversion: Ein neueres pg_dump schreibt Einstellungen
-    // (z. B. transaction_timeout ab 17), die ein älterer Server beim
-    // Zurückspielen ablehnt. Dann wäre die Sicherung nicht wiederherstellbar.
+    // Exactly the same main version: a newer pg_dump writes settings (e.g. transaction_timeout from
+    // 17) that an older server refuses when replayed, and then the backup would be unrecoverable.
     if (!v || Number(v[1]) !== major)
       throw Error("Use " + tool + " " + major + " to match the server (set ENTERPRISE_PG_BIN to its directory)");
   }
-  // Nur eine Sicherung oder Probe gleichzeitig.
+  // Only one fuse or sample at a time.
   await source.query("SELECT pg_advisory_lock(7162035)");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (statSync(dir).mode & 0o077) throw Error("Private directory required (chmod 700)");
@@ -129,7 +128,7 @@ try {
     const encrypted = Buffer.concat([iv, enc.update(raw), enc.final(), enc.getAuthTag()]);
     writeFileSync(file, encrypted, { flag: "wx", mode: 0o600, flush: true });
     await source.query("INSERT INTO enterprise_snapshots(id,bytes,digest) VALUES($1,$2,$3)", [id, encrypted.length, sha(encrypted)]);
-    // Aufbewahrung: die neuesten ENTERPRISE_BACKUP_KEEP Sicherungen bleiben.
+    // Retention: the latest ENTERPRISE_BACKUP_KEEP fuses remain.
     const old = await source.query(
       "SELECT id FROM enterprise_snapshots ORDER BY created_at DESC OFFSET $1",
       [keep],
@@ -144,7 +143,7 @@ try {
     if (statSync(file).size > max + 28) throw Error("Archive too large");
     const bytes = readFileSync(file);
     const row = (await source.query("SELECT digest FROM enterprise_snapshots WHERE id=$1", [id])).rows[0];
-    // Eine Probe kann auch ein Archiv ohne Katalogeintrag prüfen (nach Verlust der Datenbank).
+    // A sample can also check an archive without a catalogue entry (after loss of the database).
     if (row && sha(bytes) !== row.digest) throw Error("Archive changed");
     const raw = decrypt(bytes, id);
     cli("pg_restore", ["--list"], database, raw);

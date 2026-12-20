@@ -82,7 +82,7 @@ export async function fuehreRueckrufeAus(dial = starteAnrufMitStatus) {
     WHERE (status='startet' AND updated_at < now()-interval '2 minutes')
        OR (status='geplant' AND faellig_am < now()-interval '15 minutes') RETURNING id,ergebnis
   ) INSERT INTO lukas_meldungen (betreff,text,dringend) SELECT 'Rückrufauftrag '||id,ergebnis,true FROM expired`);
-  // Not-Stopp: nichts Neues starten. Faellige Auftraege verfallen sichtbar statt spaeter ueberraschend.
+  // Emergency stop: nothing new starts. Failed entries are visible instead of surprising later.
   if (notstoppAktiv()) return;
   const { rows } = await pool.query<Auftrag>(`UPDATE lukas_rueckrufe SET status='startet', updated_at=now()
     WHERE id IN (SELECT id FROM lukas_rueckrufe WHERE status='geplant' AND faellig_am<=now()
@@ -106,9 +106,9 @@ let timer: ReturnType<typeof setInterval> | undefined;
 let running: Promise<void> | undefined;
 export function startRueckrufe() {
   if (timer) return;
-  const tick = () => { if (!running) running = fuehreRueckrufeAus().catch(() => logger.error("Rückruf-Warteschlange konnte nicht verarbeitet werden")).finally(() => { running=undefined; }); };
+  const tick = () => { if (!running) running = fuehreRueckrufeAus().catch(() => logger.error("Recall queue could not be processed")).finally(() => { running=undefined; }); };
   // Explicit user jobs must run even if unsolicited autonomous work is paused.
   timer=setInterval(tick,5000); timer.unref(); tick();
-  logger.info("Rückruf-Warteschlange aktiv (5 Sekunden)");
+  logger.info("Call back queue active (5 seconds)");
 }
 export async function stopRueckrufe() { if (timer) clearInterval(timer); timer=undefined; await running; }

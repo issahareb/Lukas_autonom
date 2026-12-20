@@ -12,18 +12,15 @@ const Kontext = createContext<EinrichtungsKontext>({ stand: null, neuLaden: asyn
 export const useEinrichtung = () => useContext(Kontext);
 
 /*
- * Zeigt beim ersten Start den Einrichtungsassistenten statt der App.
- *
- * Kann der Stand nicht geladen werden (Server aelter, kurz offline), geht es
- * ohne Assistent weiter — niemand soll vor einer leeren Seite stehen, nur weil
- * eine Abfrage scheitert.
+ * If the stand cannot be loaded (server older, short offline), it continues without an assistant –
+ * no one should stand in front of an empty page just because a query fails.
  */
 export function EinrichtungsGate({ children }: { children: ReactNode }) {
   const t = useT();
   const [stand, setStand] = useState<EinrichtungsStand | null>(null);
   const [geprueft, setGeprueft] = useState(false);
   const [offen, setOffen] = useState(false);
-  // Nach dem Abschluss: Dashboard rendert schon (laedt im Hintergrund), die Uebergabe liegt darueber.
+  // After completion: Dashboard already renders (loads in the background), the handover is above it.
   const [uebergabe, setUebergabe] = useState<{ vorname: string } | null>(null);
 
   const neuLaden = useCallback(async () => {
@@ -40,12 +37,12 @@ export function EinrichtungsGate({ children }: { children: ReactNode }) {
 
   useEffect(() => { void neuLaden(); }, [neuLaden]);
 
-  if (!geprueft) return <div className="seite-laedt" aria-label={t("Lädt")} />;
+  if (!geprueft) return <div className="seite-laedt" aria-label={t("Loading")} />;
 
   return (
     <Kontext.Provider value={{ stand, neuLaden, oeffnen: () => setOffen(true) }}>
       {offen && stand ? (
-        <Suspense fallback={<div className="seite-laedt" aria-label={t("Lädt")} />}>
+        <Suspense fallback={<div className="seite-laedt" aria-label={t("Loading")} />}>
           <Einrichtung stand={stand} onFertig={(info) => { setUebergabe({ vorname: info?.vorname ?? "" }); setOffen(false); void neuLaden(); }} />
         </Suspense>
       ) : (

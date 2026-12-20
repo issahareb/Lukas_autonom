@@ -33,12 +33,9 @@ export function Seite({
 }
 
 /**
- * Eine Karte. Dasselbe `card-soft rise`, das die Kacheln der Startseite
- * benutzen — damit eine Liste von Eintraegen aussieht wie dort und nicht wie
- * Tabellenzeilen.
- *
- * `verzoegerung` staffelt das Auftauchen; ohne sie erscheinen zwanzig Karten
- * gleichzeitig und die Animation wirkt wie ein Zucken.
+ * One card. The same card-soft rise that the tiles on the front page use — so that a list of entries
+ * looks like there and not like rows of tables. `delay' staggers the emergence; without it, twenty
+ * cards appear at once, and the animation looks like a twitch.
  */
 export function Karte({
   verzoegerung = 0,
@@ -60,10 +57,8 @@ export function Karte({
 }
 
 /**
- * Staffelung fuer Listen: nach dem achten Eintrag nicht weiter verzoegern.
- *
- * Sonst wartet der dreissigste Eintrag zwei Sekunden auf sein Erscheinen —
- * und wer schnell nach unten scrollt, sieht eine leere Seite.
+ * Staggering for lists: do not delay after the eighth entry, otherwise the thirtyth entry will wait
+ * two seconds for its appearance — and if you scroll down quickly, you will see a blank page.
  */
 export const staffel = (i: number) => Math.min(i, 8) * 45;
 
@@ -79,8 +74,8 @@ const TON: Record<Ton, string> = {
 };
 
 /**
- * Ein Pill-Etikett. Ohne Rahmen: der 1px-Strich um jedes kleine Etikett war
- * ein grosser Teil des Terminal-Eindrucks.
+ * A pill label. Without frames: the 1px stroke around each small label was a big part of the
+ * terminal impression.
  */
 export function Chip({
   ton = "neutral",
@@ -100,7 +95,7 @@ export function Chip({
   );
 }
 
-/** Nichts da. Mit einem Satz, der sagt, warum — nicht nur "Keine Daten". */
+/** Nothing there. With a sentence that says why — not just "No data." */
 export function Leer({
   icon: Icon,
   titel,
@@ -123,10 +118,10 @@ export function Leer({
   );
 }
 
-/** Wird geladen. Bewusst zurueckhaltend — es ist kein Ereignis. */
+/** Consciously restrained — it's not an event. */
 export function Laedt({ was: label }: { was?: string }) {
   const t = useT();
-  const was = label ?? t("Wird geladen…");
+  const was = label ?? t("Loading…");
   return <div className="laedt-skelett" role="status" aria-label={was}>
     {[0, 1, 2].map((i) => <span key={i} style={{ animationDelay: `${i * 120}ms` }} />)}
     <span className="sr-only">{was}</span>
@@ -134,10 +129,8 @@ export function Laedt({ was: label }: { was?: string }) {
 }
 
 /**
- * Ein Fehler beim Laden, sichtbar statt still.
- *
- * Eine Seite, die bei einem Fehler einfach leer bleibt, sieht aus wie eine
- * Seite ohne Daten — und man sucht an der falschen Stelle.
+ * A page that just stays empty when it's bugged looks like a page with no data — and you search in
+ * the wrong place.
  */
 export function Fehler({ text }: { text: string }) {
   return (

@@ -8,11 +8,9 @@ import { bereichFuer, seiteFuer, seitenImBereich } from "@/lib/navigation";
 import { useWartet } from "@/hooks/use-wartet";
 
 /*
- * Der Seitenkopf. Kompakt, klebt beim Scrollen oben und wird dabei schmaler.
- *
- * Symbol, Titel und die Leuchtpille des Umschalters tragen feste
- * view-transition-Namen: beim Seitenwechsel gleiten sie an ihre neue
- * Stelle, statt zu verschwinden und neu aufzutauchen.
+ * The sidehead. Compact, sticks up as you scroll, and gets narrower. Symbol, title, and
+ * light-emitting pill on the switch are fixed view-transition names: when you change sides, they
+ * slide to their new place instead of disappearing and reappearing.
  */
 export function PageHeader({ icon: Icon, title, subtitle, actions, children }: {
   icon?: LucideIcon; title: string; subtitle?: ReactNode; actions?: ReactNode; children?: ReactNode;
@@ -39,7 +37,7 @@ export function PageHeader({ icon: Icon, title, subtitle, actions, children }: {
       {actions && <div className="seitenkopf-aktionen">{actions}</div>}
     </div>
     {subtitle && <p className="seitenkopf-unterzeile">{subtitle}</p>}
-    {geschwister.length > 1 && <nav className="segmente segmente--bereich" aria-label={t("{v1} – Ansichten", { v1: bereich ? t(bereich.label) : t("Bereich") })}>
+    {geschwister.length > 1 && <nav className="segmente segmente--bereich" aria-label={t("{v1} views", { v1: bereich ? t(bereich.label) : t("Section") })}>
       {geschwister.map(n => {
         const aktiv = location === n.href;
         return <Link key={n.href} href={n.href} aria-current={aktiv ? "page" : undefined}>

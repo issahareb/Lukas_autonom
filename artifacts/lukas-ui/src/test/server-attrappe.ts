@@ -3,10 +3,9 @@
 import { vi } from "vitest";
 
 /*
- * Eine kleine Server-Attrappe fuer die Seiten, die ueber `api()` sprechen.
- * Jede Anfrage wird mitgeschrieben; die Antwort kommt aus einer Funktion,
- * die Methode, Pfad und Body sieht. So prueft ein Test nicht nur, was auf
- * dem Bildschirm steht, sondern auch, was tatsaechlich verschickt wurde.
+ * A little server dummy for the pages that talk about api()`, each request is co-written; the answer
+ * comes from a function that sees method, path and body. So a test checks not only what is on the
+ * screen, but also what was actually sent.
  */
 export type Ruf = { methode: string; pfad: string; body: unknown };
 export type Antwort = { status?: number; body?: unknown } | undefined;

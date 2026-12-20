@@ -1,20 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Lukas am Telefon.
- *
- * Zwei Richtungen, aber nur EIN Weg durch den Code:
- *
- *   Eingehend  Anrufer -> Telnyx/TeXML oder Twilio/SIP -> OpenAI -> Webhook hier
- *   Ausgehend  Lukas -> ausgewaehlter Anbieter waehlt -> verbindet zu OpenAI
- *              -> OpenAI -> derselbe Webhook hier
- *
- * Der Telefonanbieter waehlt die Nummer und verbindet das Gespraech per SIP.
- * Wir nehmen es ueber GPT Live an; die Provider-Zuordnung bleibt erhalten.
- *
- * Die Nummer des Anrufers entscheidet, WELCHEN Lukas jemand bekommt. Ein
- * Telefonanschluss ist offen; ohne diese Pruefung bekaeme jeder Fehlanrufer
- * Betreibers privates Gedaechtnis ans Ohr.
+ * Lukas on the phone. Two directions, but only ONE way through the code: Incoming caller ->
+ * Telnyx/TeXML or Twilio/SIP -> OpenAI -> Webhook here Starting Lukas -> selected provider chooses
+ * -> connects to OpenAI - > OpenAI - >> same webhook here The phone provider chooses the number and
+ * connects the conversation via SIP. We accept it through GPT Live; the provider allocation is
+ * preserved; the caller's number decides WHAT Lukas someone gets; a phone line is open; without this
+ * check, every caller operator would get private merit in the ear.
  */
 import { db } from "@workspace/db";
 import { telefonNummern, telefonAnrufe } from "@workspace/db";
@@ -37,31 +29,24 @@ import { aktuellerAnruf } from "./telefon-laufend";
 export type Stufe = "privat" | "oeffentlich" | "gesperrt";
 
 /**
- * Nur die Ziffern.
- *
- * Dieselbe Nummer kommt je nach Anbieter als "+4915112345678",
- * "004915112345678" oder "sip:4915112345678@irgendwas" an. Verglichen wird
- * deshalb ausschliesslich die Ziffernfolge — genau wie bei WhatsApp.
+ * The same number comes in as "+4915112345678", "004915113345678" or "sip:4915114345678@something"
+ * depending on the provider.
  */
 export function normalisiere(roh: string): string {
   return telefonNummer(roh);
 }
 
-/** Die Nummer aus einem SIP-From-Header ziehen ("Name" <sip:49151…@host>). */
+/** Draw the number from a SIP-From header (“Name” <sip:49151...@host>). */
 export function nummerAusSip(header: string): string {
   const treffer = header.match(/sip:([^@;>]+)/i);
   return normalisiere(treffer ? treffer[1] : header);
 }
 
 /*
- * Anrufe, die Lukas gerade selbst gestartet hat.
- *
- * Wenn Twilio unsere eigene Nummer in den SIP-Trunk verbindet, kommt der Anruf
- * beim Webhook an wie jeder andere — nur dass wir den Anlass kennen. Der wird
- * hier kurz geparkt und beim Verbinden wieder abgeholt.
- *
- * Bewusst im Speicher: zwischen Waehlen und Abnehmen liegen Sekunden. Ueberlebt
- * ein Neustart das nicht, ist der Anruf ohnehin weg.
+ * Calls that Lukas just started himself. When Twilio connects our own number to the SIP trunk, the
+ * call arrives at the webhook like everyone else — except we know the occasion. It's parked here for
+ * a short time and picked up when we connect. Consciously in memory, there are seconds between
+ * dialing and losing weight. If a restart does not survive, the call is gone anyway.
  */
 const offeneAusgehende = new Map<string, { anlass: string; seit: number }>();
 const AUSGEHEND_GUELTIG_MS = 120_000;
@@ -78,12 +63,12 @@ function holeAnlass(nummer: string): string | null {
     offeneAusgehende.delete(key);
     return null;
   }
-  // Provider-Wiederholungen müssen denselben Anlass behalten, bis die
-  // Annahme erfolgreich ist. Ein Netzwerkfehler darf ihn nicht verbrauchen.
+  // Provider repeats must retain the same cause until acceptance is successful, and a network error
+  // must not consume it.
   return eintrag.anlass;
 }
 
-/** Welchen Lukas bekommt diese Nummer? Unbekannt = oeffentlich. */
+/** Which Luke gets this number? Unknown = public. */
 export async function stufeFuer(nummer: string): Promise<{ stufe: Stufe; name: string; id?: number; createdAt?: Date }> {
   const key = normalisiere(nummer);
   if (!key) return { stufe: "oeffentlich", name: "" };
@@ -154,10 +139,10 @@ export async function protokolliere(eintrag: {
       detail: (eintrag.detail ?? "").slice(0, 500),
       ...(eintrag.kontextId ? { kontextId: eintrag.kontextId, zielStatus: "in-progress", sipStatus: "in-progress", liveBereit: true } : {}),
     })
-    .catch((err) => logger.warn({ err }, "Anruf konnte nicht protokolliert werden"));
+    .catch((err) => logger.warn({ err }, "Call could not be logged"));
 }
 
-/** Die Anweisungen fuer genau diesen Anrufer. */
+/** The instructions for that exact caller. */
 async function anweisungen(stufe: Stufe, name: string, anlass: string | null, aufnahme = false, mithoeren = false, owner = false): Promise<string> {
   const basis =
     stufe === "privat" ? await buildSystemPrompt() : await buildPublicSystemPrompt("telefon");
@@ -165,9 +150,8 @@ async function anweisungen(stufe: Stufe, name: string, anlass: string | null, au
   const wer = name ? `Du sprichst mit ${name}.` : "";
 
   /*
-   * Ein Telefonat ist kein Chat: es gibt keinen Bildschirm, niemand kann
-   * zurueckscrollen, und eine Aufzaehlung vorgelesen zu bekommen ist eine
-   * Zumutung. Das muss dranstehen, sonst antwortet er wie im Dashboard.
+   * A phone call is not a chat: there is no screen, no one can scroll back, and getting a record
+   * read out is an imperative.
    */
   const amTelefon = `DU TELEFONIERST GERADE. ${wer}
 - Sprich in kurzen, natuerlichen Saetzen. Keine Aufzaehlungen, keine Ueberschriften, kein Markdown.
@@ -188,43 +172,24 @@ async function anweisungen(stufe: Stufe, name: string, anlass: string | null, au
 }
 
 /*
- * DIE RUFNUMMERNANZEIGE IST KEIN AUSWEIS.
- *
- * Das ist die unangenehmste Stelle im ganzen System, und sie steht hier
- * ausgeschrieben, statt in einer Doku zu verschwinden.
- *
- * stufeFuer() entscheidet anhand der Nummer im SIP-From-Header, ob der Anrufer
- * Betreibers VOLLEN privaten Prompt bekommt — Erinnerungen, Ziele, Tagebuch. Diese
- * Nummer behauptet das anrufende Netz, nicht der Anrufer und nicht wir. Im
- * Telefonnetz ist sie mit einem VoIP-Anschluss frei setzbar; genau darauf
- * beruht jeder zweite Telefonbetrug. Wer Betreibers Nummer kennt — sie stand in
- * diesem oeffentlichen Repository — und Lukas' Nummer kennt, kann sich
- * ansagen lassen, was Lukas ueber Betreiber weiss.
- *
- * Private Kontakte erhalten dadurch allein keine Werkzeuge. Eine getrennte,
- * ausdrueckliche Konfiguration LUKAS_TELEFON_OWNER_CONTACT_ID erlaubt Werkzeuge
- * fuer genau diesen privaten Datenbank-Kontakt und nur bei eingehenden Anrufen
- * mit verifiziertem Provider-Kontext. Anzeigenamen und Gespraechsbehauptungen
- * reichen nie. LUKAS_TELEFON_STRENG sperrt auch diese Werkzeugfreigabe.
- *
- * Diese Owner-Freigabe ist eine bewusste Erweiterung der Caller-ID-Abwaegung:
- * Provider-Signaturen verhindern gefaelschte Webhooks, nicht Rufnummern-Spoofing.
- *
- * Bleiben drei Moeglichkeiten, und die Wahl gehoert Betreiber:
- *
- *  1. SO LASSEN. Bequem, und das Risiko ist Preisgabe an jemanden, der bereits
- *     beide Nummern kennt und Rufnummern faelschen kann. Das ist der Stand
- *     ohne LUKAS_TELEFON_STRENG.
- *  2. STRENG (LUKAS_TELEFON_STRENG=true). Eingehende Anrufe bekommen NIE den
- *     privaten Prompt — nur Anrufe, die Lukas selbst gewaehlt hat. Ruft Betreiber
- *     an, spricht er mit dem oeffentlichen Lukas, der ihn beim Namen kennt;
- *     will er den privaten, laesst er sich zurueckrufen.
- *  3. RUECKRUF ALS REGEL. Technisch dasselbe wie 2, nur als Gewohnheit.
- *
- * Voreinstellung ist 1, weil 2 Betreiber den Zugang zu seinem eigenen Lukas
- * verengt und diese Entscheidung nicht nebenbei getroffen wird. Solange 1
- * gilt, steht bei jedem solchen Anruf eine Warnung im Protokoll — ein
- * Restrisiko, das niemand sieht, ist keins, das jemand abwaegt.
+ * The number display is not identifiable. This is the most unpleasant place in the whole system, and
+ * it is written out here instead of disappearing into a documentary. stufeFür() decides on the
+ * number in the SIP-From header whether the caller operator gets FULL private prompts — memories,
+ * goals, diary. This number claims the calling network, not the caller and not us, and it can be
+ * unlocked on the telephone network with a VoIP connection; that is exactly what every second
+ * telephone fraud is based on. If you know Operator's number — it was in this public repository —
+ * and Lukas' number, you can announce what Lukas knows about Operator. Private contacts alone do not
+ * receive tools. A separate, express configuration LUKAS_TELEFON_OWNER_CONTACT_ID allows tools for
+ * this private database contact and only for incoming calls with verified provider context.
+ * LUKAS_TELEFON_STRENG also blocks this tool release. This owner approval is a deliberate extension
+ * of the caller ID balance: provider signatures prevent fake webhooks, not number spoofing.
+ * Comfortable, and the risk is giving away to someone who already knows both numbers and can fiddle
+ * numbers, which is the state without LUKAS_TELEFON_STRENG. Incoming calls NEVER get the private
+ * prompt — only calls that Lukas himself has chosen. Calls operator, he talks to the public Lukas
+ * who knows him by name; if he wants the private one, he has himself called back. Technically the
+ * same as 2, just as a habit. default is 1 because 2 operator narrows the access to its own Luke and
+ * this decision is not made incidentally. As long as 1 is valid, every such call is accompanied by a
+ * warning in the protocol – a residual risk that no one sees is not one that someone weighs.
  */
 export function tatsaechlicheStufe(
   eingetragen: Stufe,
@@ -234,22 +199,17 @@ export function tatsaechlicheStufe(
   if (eingetragen !== "privat" || vonLukasGewaehlt) return eingetragen;
 
   /*
-   * Nicht streng als Standard — auch das bleibt Betreibers Entscheidung.
-   *
-   * Anders als beim Droplet geht es hier NICHT darum, Lukas einzuschraenken,
-   * sondern um Preisgabe an Dritte: eine faelschbare Rufnummer oeffnet den
-   * vollen privaten Prompt. Der Schalter existiert, das Risiko steht
-   * ausgeschrieben in docs/SICHERHEITSMODELL.md — aber die Voreinstellung
-   * verengt Betreibers eigenen Zugang zu seinem Lukas, und diese Abwaegung trifft
-   * er, nicht ein Audit und nicht ich.
-   *
-   * LUKAS_TELEFON_STRENG=true schaltet es scharf.
+   * Not strictly as a standard — this remains Operator’s decision. Unlike the droplet, it is NOT
+   * about jacking Lukas in, but about giving it away to third parties: a failable phone number opens
+   * the full private prompt. The switch exists, the risk is advertised in docs/SAFERITYMODELL.md —
+   * but the default constricts Operator’s own access to his Luke, and this balance he makes, not an
+   * audit and not me. LUKAS_TELEFON_STRENG=true turns it sharp.
    */
   const streng = (process.env.LUKAS_TELEFON_STRENG ?? "false").trim().toLowerCase() === "true";
   if (streng) {
     logger.info(
       { nummer },
-      "Eingehender Anruf mit privater Nummer — streng: öffentlicher Lukas, weil die Rufnummernanzeige kein Ausweis ist",
+      "Incoming call with private number — strict: public Luke, because the number display is not an ID",
     );
     return "oeffentlich";
   }
@@ -263,10 +223,7 @@ export function tatsaechlicheStufe(
 }
 
 /**
- * Den Anruf annehmen.
- *
- * Der Anrufer haengt waehrenddessen in der Leitung und hoert Stille — deshalb
- * passiert hier nichts, was warten kann.
+ * The caller, meanwhile, is on the line and he stops quiet — so nothing happens here that can wait.
  */
 export async function nimmAn(callId: string, vonNummer: string, kontext?: TelefonKontext): Promise<Stufe> {
   vonNummer = kontext?.nummer ?? vonNummer;
@@ -276,7 +233,7 @@ export async function nimmAn(callId: string, vonNummer: string, kontext?: Telefo
   const ausgehend = kontext ? kontext.richtung === "ausgehend" : anlass !== null;
   const stufe = tatsaechlicheStufe(eingetragen, ausgehend, vonNummer);
   const inboundHistory = !ausgehend && name ? inboundKontaktKontext(vonNummer, stufe, createdAt).catch(err => {
-    logger.warn({ err }, "Inbound-Kontakthistorie konnte nicht geladen werden"); return "";
+    logger.warn({ err }, "Inbound contact history could not be loaded"); return "";
   }) : Promise.resolve("");
 
   if (stufe === "gesperrt") {
@@ -321,7 +278,7 @@ export async function nimmAn(callId: string, vonNummer: string, kontext?: Telefo
     // Outbound TeXML is executed only after the destination answers. The
     // successful Live SIP accept and attached sideband confirm the LUKAS leg.
     await aktualisiereAnruf(kontext.id, { liveBereit: true, zielStatus: "in-progress", sipStatus: "in-progress", stufe })
-      .catch(err => logger.warn({ err }, "Live-Anrufstatus konnte nicht gespeichert werden"));
+      .catch(err => logger.warn({ err }, "Live call status could not be saved"));
     return stufe;
   }
 
@@ -342,31 +299,21 @@ export async function weiseAb(sessionId: string, grund: string): Promise<void> {
   try {
     await rejectLiveSipSession(sessionId);
   } catch (err) {
-    logger.warn({ err, grund }, "Live-Anruf konnte nicht abgewiesen werden");
+    logger.warn({ err, grund }, "Live call could not be rejected");
     throw err;
   }
 }
 
 /**
- * Lukas ruft an.
- *
- * Twilio waehlt und verbindet das abgenommene Gespraech per TwiML in den
- * SIP-Trunk — ab da laeuft es durch denselben Webhook wie ein eingehender
- * Anruf. Deshalb wird der Anlass vorher geparkt.
+ * Lukas calls. Twilio chooses and connects the conversation taken by TwiML to the SIP trunk — from
+ * there it runs through the same webhook as an incoming call. So the occasion is parked beforehand.
  */
 /*
- * Zugangsdaten fuer Twilio.
- *
- * Es gibt zwei Wege, und in der Konsole liegen sie an verschiedenen Stellen:
- *
- *   Account SID + Auth Token   auf der Startseite unter "Account Info"
- *   API Key (SK…) + Secret     unter "API keys & tokens"
- *
- * Beide funktionieren als Basic-Auth. Der API Key ist der bessere Weg — er
- * laesst sich einzeln zurueckziehen, ohne dass alles andere stehenbleibt.
- *
- * Der Account SID wird IMMER gebraucht, auch mit API Key: er steht im Pfad
- * der URL, nicht in der Anmeldung. Genau daran scheitert es sonst.
+ * There are two ways, and in the console they are located in different places: Account SID + Auth
+ * Token on the homepage under "Account Info" API Key (SK...) + Secret under "API keys & tokens" Both
+ * work as basic authentic. API Key is the better way — it can be pulled back one at a time without
+ * everything else stopping. Account SID is ALWAYS needed, even with API Key: it is in the path of
+ * the URL, not in the login.
  */
 export function twilioZugang(): { sid: string; nutzer: string; geheim: string } | null {
   const sid = process.env.TWILIO_ACCOUNT_SID?.trim();
@@ -439,7 +386,7 @@ export async function starteAnrufMitStatus(nummer: string, anlass: string, owner
     } : undefined);
     try {
       const sid = await telnyxWaehle(`+${ziel}`, anlass, id, aufnahme, mithoeren);
-      await aktualisiereAnruf(id, { providerSid: sid }).catch(err => logger.error({ err }, "Anruf gestartet, Anbieter-ID noch nicht gespeichert"));
+      await aktualisiereAnruf(id, { providerSid: sid }).catch(err => logger.error({ err }, "Call started, provider ID not yet saved"));
       return { status: "started", message: `Ich rufe ${eintrag?.name || "+" + ziel} gerade an. Anruf-ID: ${id}. Status: gestartet; Annahme noch nicht bestätigt. Statusänderungen werden im ursprünglichen Chat gemeldet. Nutze telefon_status, um den aktuellen Stand zu prüfen.${sid ? "" : " Der Anbieter hat keine Anruf-ID geliefert; Statusverfolgung ist noch nicht bestätigt."}`, callId: id };
     } catch (err) {
       const detail = err instanceof Error ? err.message : "Telnyx-Anruf fehlgeschlagen";
@@ -483,23 +430,17 @@ export async function starteAnrufMitStatus(nummer: string, anlass: string, owner
   return { status: "started", message: `Ich rufe ${eintrag?.name || "+" + ziel} gerade an.` };
 }
 
-/** Die letzten Anrufe fuer das Dashboard. */
+/** The last calls for the dashboard. */
 export async function letzteAnrufe(grenze = 30) {
   const rows = await db.select().from(telefonAnrufe).orderBy(desc(telefonAnrufe.createdAt)).limit(grenze);
   return rows.map(anruf => aktuellerAnruf(anruf));
 }
 
 /*
- * ── Twilio einrichten, ohne Terminal ──────────────────────────────────────
- *
- * Die Einrichtung besteht aus drei Aufrufen an Twilio: Trunk anlegen,
- * Origination-URI auf OpenAI zeigen lassen, Nummer anhaengen. Dafuer gab es
- * bisher nur das Skript — und das braucht eine Kommandozeile.
- *
- * Der Server kann dasselbe. Er hat die Zugangsdaten ohnehin als
- * Umgebungsvariablen, und damit muessen sie nirgends sonst auftauchen: nicht
- * im Chat, nicht im Gedaechtnis, nicht auf einem fremden Rechner. Ein Knopf im
- * Dashboard reicht.
+ * Set up Twilio without a terminal • The facility consists of three calls to Twilio: create trunk,
+ * have origination URI point on OpenAI, number. The server can do the same thing. It has the access
+ * data as an environment variable anyway, and so they don't have to appear anywhere else: not in the
+ * chat, not in the memory, not on a foreign computer.
  */
 
 const TRUNK_NAME = "Lukas";
@@ -529,7 +470,7 @@ async function twilioAnfrage(
     daten = { raw: text };
   }
   if (!res.ok) {
-    // Twilios Fehlertexte sind brauchbar — durchreichen statt verschlucken.
+    // Twilio's error texts are usable - pass through instead of swallowing.
     throw new Error(`Twilio ${res.status}: ${daten.message ?? text.slice(0, 200)}`);
   }
   return daten;
@@ -549,7 +490,7 @@ export type TwilioStand = {
   ziel: string | null;
 };
 
-/** Was bei Twilio gerade eingerichtet ist. */
+/** What is set up at Twilio right now. */
 export async function twilioStand(): Promise<TwilioStand> {
   const zugang = twilioZugang();
   if (!zugang) throw new Error("Twilio-Zugangsdaten fehlen.");
@@ -590,11 +531,9 @@ export async function twilioStand(): Promise<TwilioStand> {
 }
 
 /**
- * Trunk anlegen, auf OpenAI zeigen lassen, Nummer anhaengen.
- *
- * Bewusst wiederholbar: jeder Schritt prueft erst, ob er schon getan ist.
- * Ein zweiter Klick darf nichts kaputtmachen — sonst traut sich niemand, ihn
- * zu druecken, wenn beim ersten Mal etwas schiefging.
+ * Create a drink, point to OpenAI, hang the number. Consciously, repeatable: every step checks to
+ * see if it has already been done. A second click must not break anything — otherwise no one dares
+ * to press it if something went wrong the first time.
  */
 export async function twilioEinrichten(nummer: string): Promise<string[]> {
   const zugang = twilioZugang();

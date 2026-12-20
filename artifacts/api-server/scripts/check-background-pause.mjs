@@ -35,7 +35,7 @@ try {
   delete process.env.LUKAS_SUPERVISION;
   const names = new Set();
   const dependencies = new Set();
-  // skill-lernen.ts und skills.ts laedt die Konsolidierung dynamisch nach; ihre Importe gehoeren mit in die Attrappe.
+  // skill-lernen.ts and skills.ts dynamically reloads the consolidation; their imports are part of the dummy.
   for (const file of [...files.map(row => row[1]), "reflection.ts", "skill-lernen.ts", "skills.ts"]) {
     const source = readFileSync(join("src/lib", file), "utf8");
     for (const match of source.matchAll(/import\s*\{([\s\S]*?)\}\s*from\s*["']([^"']+)["']/g)) {
@@ -50,7 +50,7 @@ try {
     }
   }
   const stub = join(dir, "services.mjs");
-  // Betriebseinstellungen (betrieb.ts) sind reine Werte ohne Seiteneffekt: Herzschlag lesen startet nichts.
+  // Operation settings (operation.ts) are pure values without side effect: reading the heartbeat does not start anything.
   const special = new Set(["logger", "moltbookEnabled", "LUKAS_SOUL", "DEFAULT_STATUS", "herzschlag", "ruhetakt", "beiTaktAenderung", "meldeHerzschlagQuelle"]);
   writeFileSync(stub, [
     'function forbidden(name) { globalThis.__backgroundPauseTest.calls.push(name); throw new Error("Unexpected background service: " + name); }',
@@ -144,7 +144,7 @@ try {
       const before = scheduled.length; modules[alias][start]();
       const added = scheduled.slice(before);
       assert.equal(added.length, 2);
-      // Die Autonomie plant ihren Herzschlag selbst nach (einstellbar im Dashboard): zwei Timeouts statt Intervall.
+      // Autonomy plans its own heartbeat (adjustable in the dashboard): two timeouts instead of intervals.
       assert.deepEqual(added.map(timer => timer.kind).sort(), alias === "autonomy" ? ["timeout", "timeout"] : ["interval", "timeout"]);
       assert.equal(activeTimers.size, 2); modules[alias][stop]();
       assert.equal(activeTimers.size, 0, "Startup timeout and recurring interval must both be cancelled");

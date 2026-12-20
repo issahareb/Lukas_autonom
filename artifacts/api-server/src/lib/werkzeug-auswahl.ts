@@ -72,15 +72,12 @@ export function waehleWerkzeuge(tools: OpenAI.Chat.Completions.ChatCompletionToo
 }
 
 /*
- * Cache-stabiler Werkzeugsatz pro Unterhaltung.
- *
- * Werkzeugdefinitionen stehen beim Provider VOR dem Systemprompt im Praefix.
- * Wechselt der Satz von Nachricht zu Nachricht, ist jeder Zug ein Cache-Fehlschuss,
- * auch fuer den stabilen Teil des Systemprompts dahinter. Deshalb waechst der
- * Satz einer Unterhaltung nur monoton (alte Werkzeuge bleiben in ihrer Reihenfolge,
- * neue kommen hinten dran). Cache-Lesen kostet etwa ein Zehntel frischer Eingabe,
- * ein paar zusaetzliche Definitionen sind also billiger als ein neuer Praefix.
- * Ueber der Obergrenze beginnt der Satz neu, damit die Auswahl scharf bleibt.
+ * Cache-stable toolset per conversation. Tool definitions are in the prefix before the system prompt
+ * at the provider. If the set changes from message to message, each move is a cache miss, even for
+ * the stable part of the system prompt behind it. So the set of conversations is just monotonous
+ * (old tools stay in their order, new ones come back). Cache reading costs about a tenth of fresh
+ * input, so some additional definitions are cheaper than a new prefix. Above the upper limit, the
+ * set starts again so that the selection remains sharp.
  */
 const STABILE_SAETZE = new Map<string, string[]>();
 const MAX_SAETZE = 500;

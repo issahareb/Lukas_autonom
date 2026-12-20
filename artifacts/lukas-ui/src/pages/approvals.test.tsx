@@ -1,17 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Die Freigabe-Seite.
- *
- * Von allen Oberflaechen hier ist das die, bei der ein Fehler nicht nur haesslich
- * ist. Wer "Erlauben" drueckt, autorisiert eine Aktion, die Lukas sonst nicht
- * ausfuehren darf — eine Mail an einen Kunden, ein Befehl auf dem Droplet. Geht
- * dabei die falsche ID raus oder das falsche Verb, hat Anna etwas freigegeben,
- * das er nie gesehen hat, und haelt gleichzeitig etwas fuer erledigt, das noch
- * offen ist.
- *
- * Deshalb pruefen die Tests hier nicht, ob es huebsch aussieht, sondern was
- * tatsaechlich ueber die Leitung geht.
+ * The approval page. Of all the surfaces here, this is the one where a mistake is not just ugly. If
+ * you print "Allow," you authorize an action that Lukas is not allowed to do otherwise — a mail to a
+ * customer, a command on the droplet. If the wrong ID or the wrong verb goes out, Anna has released
+ * something he has never seen and at the same time considers something that is still open.
+ * Therefore, the tests here do not check whether it looks pretty, but what actually goes over the
+ * line.
  */
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -25,7 +20,7 @@ function mitFreigaben(rows: unknown[]): Ruf[] {
   const rufe: Ruf[] = [];
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
     rufe.push({ url: String(url), init });
-    // Entscheidungen antworten leer; die Liste antwortet mit den Zeilen.
+    // Decisions answer blank; the list responds with the lines.
     const body = String(url).includes("/allow") || String(url).includes("/deny") ? {} : rows;
     return Promise.resolve(
       new Response(JSON.stringify(body), {
@@ -51,32 +46,30 @@ const offen = {
 };
 
 describe("Freigaben", () => {
-  it("bietet für mcp_call nur eine Einzelentscheidung an", async () => {
+  it("offers only one individual decision for mcp_call", async () => {
     mitFreigaben([{ ...offen, tool: "mcp_call", riskTier: "R2" }]);
     render(<Approvals />);
     await screen.findByText("mcp_call");
     expect(screen.queryByRole("button", { name: /Für die Aufgabe/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Erlauben/ })).toBeInTheDocument();
   });
-  it("zeigt die offene Freigabe mit Werkzeug, Stufe und den echten Argumenten", async () => {
+  it("shows open approval with tool, stage and the real arguments", async () => {
     mitFreigaben([offen]);
     render(<Approvals />);
 
     expect(await screen.findByText("email_send")).toBeInTheDocument();
     /*
-     * Geprueft wird das WORT, nicht der Code: in der Oberflaeche steht jetzt
-     * "riskant" statt "R3". Wer eine Freigabe erteilt, soll lesen koennen,
-     * worauf er sich einlaesst, ohne eine Stufentabelle im Kopf zu haben.
+     * The WORD is checked, not the code: the surface now says "risky" instead of "R3".
      */
     expect(screen.getByText("riskant")).toBeInTheDocument();
     /*
-     * Die Argumente muessen SICHTBAR sein. Eine Freigabe, bei der man nur den
-     * Werkzeugnamen sieht, ist eine Unterschrift auf einem leeren Blatt.
+     * The arguments must be VISIBLE. An approval where you only see the tool name is a signature on
+     * a blank sheet.
      */
     expect(screen.getByText(/kunde@example\.com/)).toBeInTheDocument();
   });
 
-  it("schickt beim Erlauben die richtige ID an den richtigen Pfad", async () => {
+  it("Sends the correct ID to the right path when you allow", async () => {
     const rufe = mitFreigaben([offen]);
     render(<Approvals />);
     await screen.findByText("email_send");
@@ -89,7 +82,7 @@ describe("Freigaben", () => {
     });
   });
 
-  it("schickt beim Ablehnen deny, nicht allow", async () => {
+  it("Sends deny when rejecting, not allow", async () => {
     const rufe = mitFreigaben([offen]);
     render(<Approvals />);
     await screen.findByText("email_send");
@@ -103,7 +96,7 @@ describe("Freigaben", () => {
     expect(rufe.every((r) => !r.url.includes("/allow"))).toBe(true);
   });
 
-  it("nimmt den Token mit — sonst antwortet der Server 401 und nichts passiert", async () => {
+  it("takes the token with you – otherwise the server 401 will respond and nothing will happen", async () => {
     localStorage.setItem("lukas_token", "geheim-123");
     const rufe = mitFreigaben([offen]);
     render(<Approvals />);
@@ -118,7 +111,7 @@ describe("Freigaben", () => {
     });
   });
 
-  it("lädt nach der Entscheidung neu, statt einen alten Stand stehen zu lassen", async () => {
+  it("Reload after the decision instead of leaving an old stand", async () => {
     const rufe = mitFreigaben([offen]);
     render(<Approvals />);
     await screen.findByText("email_send");
@@ -132,14 +125,11 @@ describe("Freigaben", () => {
   });
 
   /*
-   * Eine abgelaufene Freigabe darf keine Tasten mehr haben.
-   *
-   * Der Server lehnt sie ohnehin ab. Der Schaden waere nicht technisch,
-   * sondern menschlich: Anna klickt "Erlauben", sieht keinen Fehler und geht
-   * davon aus, Lukas koenne jetzt weiterarbeiten. Tatsaechlich wartet der
-   * weiter — und niemand weiss, worauf.
+   * The server refuses it anyway. The damage would not be technical, but human: Anna clicks "Allow",
+   * sees no error and assumes that Lukas can now continue working. In fact, he is still waiting –
+   * and no one knows what.
    */
-  it("bietet bei einer abgelaufenen Freigabe keine Tasten mehr an", async () => {
+  it("does not offer any more buttons in the event of an expired approval", async () => {
     mitFreigaben([{ ...offen, expired: true }]);
     render(<Approvals />);
 
@@ -149,20 +139,20 @@ describe("Freigaben", () => {
     expect(screen.getByText("abgelaufen")).toBeInTheDocument();
   });
 
-  it("sagt deutlich, wenn nichts offen ist", async () => {
+  it("Says clearly when nothing is open", async () => {
     mitFreigaben([]);
     render(<Approvals />);
     expect(await screen.findByText(/Nichts offen/)).toBeInTheDocument();
   });
 
-  it("verschweigt einen Ladefehler nicht", async () => {
+  it("Do not conceal a charge error", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(new Response("nope", { status: 500 })));
     render(<Approvals />);
     expect(await screen.findByText(/liessen sich nicht laden/)).toBeInTheDocument();
   });
 });
 
-it("filtert Verlauf und Suchtext ohne offene Aktionen versehentlich freizugeben", async () => {
+it("Filters history and search text without unintentionally releasing open actions", async () => {
   const rufe = mitFreigaben([offen, { ...offen, id: 43, tool: "file_read", status: "used" }]);
   render(<Approvals />);
   await screen.findByText("email_send");
@@ -175,7 +165,7 @@ it("filtert Verlauf und Suchtext ohne offene Aktionen versehentlich freizugeben"
   expect(rufe.some(r => r.init?.method === "POST")).toBe(false);
 });
 
-it("zeigt eine abgelehnte Serverantwort statt eine erfolgreiche Entscheidung vorzutäuschen", async () => {
+it("Shows a rejected server response instead of faking a successful decision", async () => {
   vi.stubGlobal("fetch", (_url: string, init?: RequestInit) => Promise.resolve(new Response(
     JSON.stringify(init?.method === "POST" ? { error: "expired" } : [offen]),
     { status: init?.method === "POST" ? 409 : 200, headers: { "content-type": "application/json" } },

@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Webseiten lesen fuer die Werkzeuge fetch_url und browse_page.
- *
- * Ausgelagert aus lukas-tools.ts: Abruf ueber sicherFetch (Netzschutz),
- * Text aus HTML, eingebettete JSON-Daten fuer Seiten, die erst im Browser
- * entstehen, Rueckfall auf den echten Browser und seitenweises Lesen.
+ * Reading websites for the tools fetch_url and browse_page. swapped from lukas-tools.ts: retrieve
+ * via secureFetch (net protection), text from HTML, embedded JSON data for pages that only arise in
+ * the browser, backlog to the real browser and page-by-page reading.
  */
 import { renderPage } from "./browser";
 import { logger } from "./logger";
@@ -41,19 +39,14 @@ function pageAt(text: string, offset: number) {
 }
 
 /*
- * Moderne Seiten (Next.js, React) liefern beim rohen Abruf nur eine leere
- * Huelle — der sichtbare Inhalt entsteht erst im Browser. Die Daten SIND aber
- * da: sie stecken als JSON in <script>-Bloecken, genau denen, die stripHtml
- * vorher weggeworfen hat.
- *
- * Ohne das hier haette Lukas bei so einer Seite "die ist leer" gemeldet und
- * dabei ausgerechnet das entsorgt, wonach er gesucht hat.
+ * Modern pages (Next.js, React) only provide an empty shell when rawly retrieved — the visible
+ * content is only created in the browser. But the data ARE there: they are in JSON in <script>
+ * blocks, exactly those that stripHtml has thrown away before. Without this, Lukas would have
+ * reported on such a page "it is empty" and discarded exactly what he was looking for.
  */
 function extractEmbeddedJson(html: string): string {
-  // Set statt Array: __NEXT_DATA__ traegt selbst type="application/json" und
-  // wird sonst von beiden Mustern erfasst — der komplette Datenblock stuende
-  // doppelt in Lukas' Kontext. Bei einer grossen Seite waere das die Haelfte
-  // des Platzes, den er zum Lesen hat.
+  // Set instead of array: __NEXT_DATA__ wears itself type="application/json" and is otherwise
+  // captured by both patterns — the complete block of data doubles in Lukas' context.
   const blobs = new Set<string>();
 
   const nextData = html.match(
@@ -72,12 +65,9 @@ function extractEmbeddedJson(html: string): string {
 }
 
 /*
- * Sieht das nach einer leeren Huelle aus?
- *
- * Wenn nach dem Abruf weder lesbarer Text noch eingebettete Daten uebrig
- * bleiben, hat Lukas nichts in der Hand — und genau dann hat er in der Praxis
- * gesagt, er sehe die Inhalte nicht. Statt das zu melden, soll er es mit dem
- * echten Browser noch einmal versuchen.
+ * If, after retrieval, neither legible text nor embedded data remains, Lukas has nothing in his hand
+ * — and then, in practice, he said he doesn’t see the content. Instead of reporting that, he should
+ * try again with the real browser.
  */
 function wirktLeer(sichtbar: string, eingebettet: string): boolean {
   return sichtbar.trim().length < 500 && eingebettet.trim().length < 500;
@@ -85,14 +75,13 @@ function wirktLeer(sichtbar: string, eingebettet: string): boolean {
 
 export async function fetchUrl(url: string, offset = 0, query = ""): Promise<string> {
   /*
-   * sicherFetch statt fetch: prueft die aufgeloeste Adresse und jede
-   * Weiterleitung gegen interne Ziele. Vorher stand hier nur eine
-   * Protokollpruefung — http://169.254.169.254/metadata/v1/ kam damit
-   * anstandslos durch, und diese Adresse kann in einer fremden Mail stehen.
+   * SecureFetch instead of fetch: checks the dissolved address and any forwarding against internal
+   * targets. Previously, there was only one log check — http://169.254.169.254/metadata/v1/ came
+   * through without any reason, and this address can be in a foreign email.
    */
   const res = await sicherFetch(url, {
-    // Manche Seiten liefern Bots absichtlich weniger aus. Ein normaler
-    // Browser-Kennstring bekommt dieselbe Seite wie ein Mensch.
+    // Some sites deliberately deliver less bots, and a normal browser target gets the same page as a
+    // human.
     headers: {
       "User-Agent":
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36",
@@ -117,26 +106,24 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
     const embedded = extractEmbeddedJson(body);
 
     /*
-     * Nichts zu holen? Dann den echten Browser nehmen, ohne Rueckfrage.
-     *
-     * Lukas soll nicht wissen muessen, welche Seite eine App ist und welche
-     * nicht — er will den Inhalt. Schlaegt auch der Browser fehl, geht es
-     * unten normal weiter, damit wenigstens das Rohe ankommt.
+     * Then take the real browser, no question about it. Lukas shouldn't have to know which page is
+     * an app and which isn't — he wants the content. If the browser is wrong, it goes on normally at
+     * the bottom, so at least the raw arrives.
      */
     if (wirktLeer(visible, embedded)) {
       try {
-        logger.info({ url }, "Abruf war leer — versuche es mit dem echten Browser");
+        logger.info({ url }, "Retrieval was empty — try it with the real browser");
         return (
           "[Der einfache Abruf lieferte nichts Lesbares — diese Seite baut ihren Inhalt " +
           "erst im Browser auf. Ich habe sie deshalb wirklich geöffnet.]\n\n" +
           (await browsePage(url, offset))
         );
       } catch (err) {
-        logger.warn({ err, url }, "Browser-Rückfall fehlgeschlagen");
+        logger.warn({ err, url }, "Browser Relapse Failed");
       }
     }
 
-    // Kaum sichtbarer Text, aber eingebettete Daten -> reine App-Huelle.
+    // Hardly visible text, but embedded data -> pure app huelle.
     if (!visible && embedded.length > 0) {
       full = embedded;
       hinweis =
@@ -179,11 +166,8 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
 }
 
 /*
- * Ein Ergebnis in Abschnitten ausgeben.
- *
- * Dieselbe Mechanik wie bei fetch_url: Lukas bekommt einen Ausschnitt und
- * erfaehrt am Ende, wo er weiterliest. Das ist das Blaettern, ohne das eine
- * lange Galerie nach drei Kacheln aufhoert.
+ * The same mechanic as fetch_url: Lukas gets a clipping and experiences at the end where he
+ * continues to read. This is the bluttering, without which a long gallery stops after three tiles.
  */
 function inAbschnitten(voll: string, offset: number, weiterMit: string): string {
   const {start, value: teil} = pageAt(voll, offset);
@@ -197,8 +181,8 @@ function inAbschnitten(voll: string, offset: number, weiterMit: string): string 
 }
 
 export async function browsePage(url: string, offset = 0, scrolls = 12): Promise<string> {
-  // Derselbe Schutz wie bei fetch_url: der Browser laeuft in einem Container
-  // auf dem Droplet und erreicht von dort das interne Netz.
+  // The same protection as with fetch_url: the browser runs in a container on the droplet and
+  // reaches the internal network from there.
   await pruefeZiel(url);
   const r = await renderPage(url, scrolls);
   if (!r.ok) {
@@ -216,11 +200,9 @@ export async function browsePage(url: string, offset = 0, scrolls = 12): Promise
   teile.push("", "TEXT:", r.text?.trim() || "(kein sichtbarer Text)");
 
   /*
-   * Medien und Links gehoeren dazu, nicht als Beiwerk.
-   *
-   * Bei einer Galerie IST das der Inhalt: der sichtbare Text besteht dort aus
-   * drei Ueberschriften, die eigentliche Information sind die Adressen der
-   * Bilder und Videos. Ohne sie haette Lukas wieder gemeldet, er sehe nichts.
+   * Media and links are part of this, not as an accessory. In a gallery, that's the content: the
+   * visible text there is three headlines, the actual information is the addresses of the pictures
+   * and videos. Without them, Lukas would have reported again that he sees nothing.
    */
   if (r.medien?.length) {
     teile.push("", `BILDER UND VIDEOS (${r.medien.length}):`, r.medien.join("\n"));

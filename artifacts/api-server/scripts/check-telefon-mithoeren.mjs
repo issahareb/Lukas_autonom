@@ -159,7 +159,7 @@ export const logger={
   assert.equal(await m.erlaubterMithoerAnruf(1),null,'Re-enabled consent cannot authorize an old call');
   liveContact.mithoerenBestaetigtAm=date;liveCall.zielStatus='completed';
   assert.equal(await m.erlaubterMithoerAnruf(1),null);
-  console.log('OK — Live-Mithören: echter WebSocket/SSE-Audioweg, beide Spuren, Bearer-Schutz, getrennte Zustimmung, Call-Bindung, Widerruf, keine Rückübertragung.');
+  console.log("OK — Live listening: real WebSocket/SSE audio, both tracks, bearer protection, separate consent, call binding, revocation, no retransmission.");
 } finally {
   rmSync(dir,{recursive:true,force:true});
   for(const controller of aborts)controller.abort();

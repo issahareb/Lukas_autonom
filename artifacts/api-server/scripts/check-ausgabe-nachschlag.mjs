@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Abgeschnittene Antworten: stoesst ein Modell an die Ausgabegrenze, wird der
- * Aufruf EINMAL mit groesserer Grenze wiederholt (lokaler Server und
- * OpenAI-Responses). Setzt der Aufrufer selbst eine Grenze, bleibt es dabei.
+ * Cut-off responses: if a model hits the output limit, the call is repeated ONCE with a larger limit
+ * (local server and OpenAI responses).
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -62,7 +61,7 @@ try {
   assert.equal(nachschlagGrenze(16384), 40000);
   delete process.env.LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG;
 
-  // 1. Lokal: abgeschnitten -> genau ein Nachschlag mit groesserer Grenze
+  // Local: cut off -> exactly one lookup with a larger border
   antworten = [["halb", "length"], ["ganz", "stop"]];
   let r = await callLukasModel({ route: lokal, messages: msg });
   assert.equal(r.content, "ganz");
@@ -70,24 +69,24 @@ try {
   assert.equal(anfragen[0].max_tokens, 16384);
   assert.equal(anfragen[1].max_tokens, 64000);
 
-  // 2. Auch der Nachschlag abgeschnitten: kein dritter Versuch
+  // Also cut off the lookup: no third attempt
   anfragen.length = 0; antworten = [["a", "length"], ["b", "length"]];
   r = await callLukasModel({ route: lokal, messages: msg });
   assert.equal(anfragen.length, 2);
   assert.equal(r.content, "b");
 
-  // 3. Eigene Grenze des Aufrufers: kein Nachschlag
+  // Own limit of the caller: no look-up
   anfragen.length = 0; antworten = [["kurz", "length"]];
   r = await callLukasModel({ route: lokal, messages: msg, maxTokens: 50 });
   assert.equal(anfragen.length, 1);
   assert.equal(anfragen[0].max_tokens, 50);
 
-  // 4. Normal fertig: ein Aufruf
+  // Normally finished: an appeal
   anfragen.length = 0; antworten = [["ok", "stop"]];
   await callLukasModel({ route: lokal, messages: msg });
   assert.equal(anfragen.length, 1);
 
-  // 5. OpenAI-Responses: leer + incomplete(max_output_tokens) -> Nachschlag statt Fehler
+  // OpenAI responses: blank + incomplete(max_output_tokens) -> lookup instead of error
   r = await callLukasModel({ route: { provider: "openai", model: "gpt-6-luna", profile: "general", reason: "Test" }, messages: msg });
   assert.equal(r.content, "fertig");
   assert.equal(globalThis.__oa.length, 2);

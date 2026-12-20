@@ -1,23 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Export, Import und Zuruecksetzen.
- *
- * EXPORT: alles, was diesen Lukas ausmacht, als eine JSON-Datei — Profil,
- * Firmenwissen, Gedaechtnis, Ziele, Tagebuch, Gespraeche, Skills, Telefon-
- * und Verbrauchsdaten. Geheimnisse bleiben draussen: Zugaenge (verschluesselte
- * Werte), OAuth-Token der MCP-Server. Die Datei ist zugleich Sicherung und
- * Umzugspaket: ein anderer Lukas kann sie im Einrichtungsassistenten einlesen.
- *
- * ZURUECKSETZEN ("persoenlich neu"): loescht, was Lukas ueber seinen Betreiber
- * gelernt und mit ihm erlebt hat. Es bleibt, was Geschaeft und Betrieb
- * braucht: Telefonanfragen, Kontakte und Anrufliste, Rueckrufe, Verbrauch und
- * Belege, Zugaenge, MCP-Server, Not-Stopp, Aktionsbuch, Freigaben,
- * Dauerauftraege, Firmenwissen und das Profil. Der Einrichtungsassistent
- * erscheint danach wieder (vorbelegt).
- *
- * Beides verlangt den Betreiber-Token (private API). Das Zuruecksetzen
- * verlangt zusaetzlich das Wort ZURUECKSETZEN und laeuft in EINER Transaktion.
+ * Export, import and reset. EXPORT: everything that makes this Luke, as a JSON file — profile,
+ * company knowledge, merit, goals, diary, conversations, skills, phone and consumption data. Secrets
+ * remain outside: Zugaenge (concealed values), OAuth tokens of the MCP servers. The file is both a
+ * backup and a moving package: another Lukas can read it in the setup assistant. BACK (“personally
+ * new”): delete what Lukas learned about his operator and experienced with him. What remains is what
+ * business and operations need: telephone requests, contacts and call list, callbacks, consumption
+ * and receipts, trains, MCP servers, emergency stop, action book, approvals, permanent contracts,
+ * company knowledge and the profile. The setup assistant then appears again (pre-set), both require
+ * the operator token (private API), and the setback additionally requires the word BACKSET and runs
+ * in ONE transaction.
  */
 import { pool } from "@workspace/db";
 import { URHEBER } from "../../../../lib/lukas-core/src/urheber";
@@ -27,7 +20,7 @@ import { logger } from "./logger";
 export const EXPORT_FORMAT = "lukas-export";
 export const EXPORT_VERSION = 1;
 
-/** Reihenfolge = Reihenfolge im Export. Fehlende Tabellen werden uebersprungen. */
+/** Order = Order in export. Missing tables are skipped. */
 const EXPORT_TABELLEN = [
   "lukas_profil", "lukas_firmenwissen",
   "lukas_memories", "lukas_claims", "lukas_episodes", "lukas_actions", "lukas_strategies", "lukas_erfahrungen", "lukas_known_agents",
@@ -39,12 +32,12 @@ const EXPORT_TABELLEN = [
   "lukas_tageskosten", "lukas_verbrauch_auftraege", "lukas_verbrauch_abnahmen", "lukas_verbrauch_berichte",
 ] as const;
 
-/** Spalten, die nie exportiert werden (Geheimnisse). */
+/** Columns that are never exported (secrets). */
 const GEHEIME_SPALTEN: Record<string, string[]> = {
   lukas_mcp_servers: ["tokens", "client_info", "oauth_state", "code_verifier", "headers"],
 };
 
-/** Was beim Zuruecksetzen geloescht wird. Kinder vor Eltern. */
+/** What's going to be deleted when you're sitting back. Children in front of parents. */
 export const PERSOENLICHE_TABELLEN = [
   "lukas_arbeitsfortschritt", "lukas_attachments", "lukas_messages", "lukas_conversations", "lukas_lauf_schritte",
   "lukas_memories", "lukas_claims", "lukas_episodes", "lukas_actions", "lukas_strategies", "lukas_erfahrungen", "lukas_known_agents",
@@ -71,8 +64,8 @@ async function spalten(tabelle: string): Promise<string[]> {
 const ident = (n: string) => `"${n.replace(/"/g, '""')}"`;
 
 /**
- * Schreibt den Export stueckweise (Tabelle fuer Tabelle, 2000 Zeilen pro
- * Abfrage), damit auch ein grosses Gedaechtnis nicht im Speicher landet.
+ * Write the export piece by piece (table by table, 2000 lines per query) so that even a large memory
+ * does not end up.
  */
 export async function schreibeExport(schreibe: (teil: string) => void | Promise<void>): Promise<{ tabellen: number; zeilen: number }> {
   const da = await vorhandeneTabellen();
@@ -141,15 +134,15 @@ export async function setzePersoenlichesZurueck(): Promise<Record<string, number
     client.release();
   }
   await Promise.all([ladeProfil(), ladeWissen()]);
-  logger.warn({ geloescht }, "Lukas persönlich zurückgesetzt");
+  logger.warn({ geloescht }, "Lukas personally reset");
   return geloescht;
 }
 
-/* ---------- Import eines Lukas-Exports ---------- */
+/* - - - - Import of a Lukas export - */
 
 type ExportDatei = { format?: unknown; version?: unknown; tabellen?: Record<string, unknown> };
 
-/** Was ein Lukas-Export beim Einlesen beitraegt: nur Wissen, keine Betriebsdaten. */
+/** What a Lukas export contributes when reading: only knowledge, no operating data. */
 export type ImportAuswahl = { profil: boolean; firmenwissen: boolean; erinnerungen: boolean; ziele: boolean; tagebuch: boolean; skills: boolean };
 
 export function pruefeExport(daten: unknown): ExportDatei {
@@ -242,7 +235,7 @@ export async function leseExportEin(daten: unknown, auswahl: ImportAuswahl): Pro
       let n = 0;
       for (const s of rows("lukas_skills")) {
         if (!s.name || !s.anleitung) continue;
-        // Importierte Skills sind Entwuerfe: der Betreiber gibt sie neu frei.
+        // Imported skills are designs: the operator releases them new.
         const r = await client.query(
           `INSERT INTO lukas_skills (name,beschreibung,anleitung,status,herkunft)
            VALUES ($1,$2,$3,'entwurf','import')`,

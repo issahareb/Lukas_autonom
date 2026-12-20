@@ -8,8 +8,8 @@ import type { CodeProposal } from "@workspace/db";
 
 const router = Router();
 
-// targetBranch geht mit raus, damit im Dashboard steht, WOHIN "Annehmen"
-// schreibt. Ohne diese Angabe waere der Knopf eine Blackbox.
+// targetBranch goes out with you so that the dashboard says WOHIN "Accept" without this indication,
+// the button would be a black box.
 const serialize = (r: CodeProposal) => ({
   ...r,
   targetBranch: targetBranch(),
@@ -21,14 +21,14 @@ router.get("/lukas/proposals", async (_req, res) => {
   try {
     res.json((await listProposals()).map(serialize));
   } catch (err) {
-    logger.error({ err }, "Vorschläge laden fehlgeschlagen");
+    logger.error({ err }, "Proposals loading failed");
     res.status(500).json({ error: "Failed to load proposals" });
   }
 });
 
 const DecisionBody = z.object({
-  // Beim Zurückschicken ist der Kommentar der ganze Punkt — ohne ihn weiß
-  // Lukas nicht, was er anders machen soll.
+  // When sending back, the comment is the whole point — without him, Lukas doesn’t know what to do
+  // differently.
   comment: z.string().max(4000).optional(),
 });
 
@@ -48,11 +48,11 @@ function decisionRoute(path: string, decision: Decision) {
 
     try {
       const row = await decideProposal(id, decision, parsed.data.comment?.trim());
-      logger.info({ proposalId: id, decision, status: row.status }, "Vorschlag entschieden");
+      logger.info({ proposalId: id, decision, status: row.status }, "Proposal decided");
       res.json(serialize(row));
     } catch (err) {
       const message = err instanceof Error ? err.message : "Fehler";
-      logger.error({ err, proposalId: id }, "Entscheidung fehlgeschlagen");
+      logger.error({ err, proposalId: id }, "Failed decision");
       res.status(400).json({ error: message });
     }
   });

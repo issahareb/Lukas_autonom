@@ -79,7 +79,7 @@ export async function mithoerenAntwort(req: Request, res: Response): Promise<voi
     const k = kanal(call);
     if (k.listeners.size >= 3) { res.status(429).json({ error: "Für diesen Anruf hören bereits drei Geräte mit." }); return; }
     let framesForwarded = 0;
-    logger.info({ callId: k.id, phase: "listener_connected", providerConnected: Boolean(k.provider), frames: { ...k.frames } }, "Telefon-Live-Audioweg");
+    logger.info({ callId: k.id, phase: "listener_connected", providerConnected: Boolean(k.provider), frames: { ...k.frames } }, "Live telephone audio");
     res.set({ "Content-Type": "text/event-stream", "Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no" });
     res.flushHeaders();
     const listener = (event: Event) => {
@@ -91,7 +91,7 @@ export async function mithoerenAntwort(req: Request, res: Response): Promise<voi
     };
     k.listeners.add(listener);
     res.on("close", () => {
-      logger.info({ callId: k.id, phase: "listener_closed", framesForwarded }, "Telefon-Live-Audioweg");
+      logger.info({ callId: k.id, phase: "listener_closed", framesForwarded }, "Live telephone audio");
       k.listeners.delete(listener); if (!k.provider && k.listeners.size === 0) kanaele.delete(k.context);
     });
     listener(k.format ?? warten(k));
@@ -168,7 +168,7 @@ export function starteTelefonMithoeren(server: Server): () => void {
             ws.on("close", () => {
               k.listeners.delete(listener);
               if (!k.provider && !k.listeners.size) kanaele.delete(k.context);
-              logger.info({ callId: k.id, phase: "browser_closed", framesForwarded: frames }, "Telefon-Live-Audioweg");
+              logger.info({ callId: k.id, phase: "browser_closed", framesForwarded: frames }, "Live telephone audio");
             });
             listener(k.format ?? warten(k));
           });
@@ -186,18 +186,18 @@ export function starteTelefonMithoeren(server: Server): () => void {
       if (!call || socket.destroyed || stopping) { socket.destroy(); return; }
       const k = kanal(call);
       wss.handleUpgrade(req, socket, head, ws => {
-        logger.info({ callId: k.id, phase: "provider_connected" }, "Telefon-Live-Audioweg");
+        logger.info({ callId: k.id, phase: "provider_connected" }, "Live telephone audio");
         let format: Format | null = null, starting = false, windowStart = Date.now(), bytes = 0;
         // Count fixed reasons only. Provider values and audio must never reach logs.
         const rejectedFrames: Partial<Record<MediaRejectReason, number>> = {};
         const rejected = (reason: MediaRejectReason) => {
           const count = (rejectedFrames[reason] ?? 0) + 1;
           rejectedFrames[reason] = count;
-          if (count === 1) logger.warn({ callId: k.id, phase: "invalid_media_dropped", reason }, "Telefon-Live-Audioweg");
+          if (count === 1) logger.warn({ callId: k.id, phase: "invalid_media_dropped", reason }, "Live telephone audio");
         };
         const startDeadline = setTimeout(() => ws.close(1008, "start required"), 7000);
         const finish = (code: number) => {
-          logger.info({ callId: k.id, phase: "provider_closed", code, formatAccepted: Boolean(format), frames: { ...k.frames }, rejectedFrames: { ...rejectedFrames } }, "Telefon-Live-Audioweg");
+          logger.info({ callId: k.id, phase: "provider_closed", code, formatAccepted: Boolean(format), frames: { ...k.frames }, rejectedFrames: { ...rejectedFrames } }, "Live telephone audio");
           clearTimeout(startDeadline);
           if (k.provider === ws) {
             k.provider = undefined; k.format = undefined;
@@ -221,7 +221,7 @@ export function starteTelefonMithoeren(server: Server): () => void {
           if (msg.event === "start" && !format && !starting) {
             starting = true;
             const candidate = streamFormat(msg);
-            if (!candidate) { logger.warn({ callId: k.id, phase: "unsupported_format" }, "Telefon-Live-Audioweg"); beenden(k, "Das Audioformat dieses Anrufs wird nicht unterstützt."); ws.close(1003, "unsupported codec"); return; }
+            if (!candidate) { logger.warn({ callId: k.id, phase: "unsupported_format" }, "Live telephone audio"); beenden(k, "Das Audioformat dieses Anrufs wird nicht unterstützt."); ws.close(1003, "unsupported codec"); return; }
             const callSid = msg.start?.call_control_id ?? msg.start?.callSid;
             void (async () => {
               // The provider can answer before the dial response has reached our DB.
@@ -233,14 +233,14 @@ export function starteTelefonMithoeren(server: Server): () => void {
                   const previous = k.provider;
                   k.provider = ws; format = candidate; k.format = candidate;
                   previous?.close(1000, "stream replaced");
-                  logger.info({ callId: k.id, phase: "format_accepted", codec: candidate.codec }, "Telefon-Live-Audioweg");
+                  logger.info({ callId: k.id, phase: "format_accepted", codec: candidate.codec }, "Live telephone audio");
                   senden(k, candidate);
                   return;
                 }
                 if (current.providerSid) break;
                 await new Promise(resolve => setTimeout(resolve, 500));
               }
-              logger.warn({ callId: k.id, phase: "call_mismatch" }, "Telefon-Live-Audioweg");
+              logger.warn({ callId: k.id, phase: "call_mismatch" }, "Live telephone audio");
               ws.close(1008, "call mismatch");
             })().catch(() => ws.close(1011, "unavailable"));
             return;
@@ -251,7 +251,7 @@ export function starteTelefonMithoeren(server: Server): () => void {
             const frame = streamAudio(msg, format, rejected);
             // Keep monitoring after a malformed frame; log once per fixed reason.
             if (!frame) return;
-            if (k.frames[frame.track]++ === 0) logger.info({ callId: k.id, phase: "first_audio", track: frame.track }, "Telefon-Live-Audioweg");
+            if (k.frames[frame.track]++ === 0) logger.info({ callId: k.id, phase: "first_audio", track: frame.track }, "Live telephone audio");
             k.lastAudio = Date.now(); senden(k, frame);
           }
         });

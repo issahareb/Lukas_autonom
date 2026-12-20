@@ -2,11 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Zwei Läufe nebeneinander — der eigentliche Zweck des Benchmarks.
- *
- * Eine einzelne Zahl sagt wenig. Interessant ist die Richtung: ist etwas
- * besser geworden, und ist dabei woanders etwas schlechter geworden? Der
- * zweite Teil wird gern weggelassen, deshalb steht er hier gleichberechtigt.
+ * Two runs next to each other — the purpose of the benchmark, actually — a single number says
+ * little. Interesting is the direction: did something get better, and did something get worse
+ * elsewhere? The second part is gladly omitted, so it stands here on equal footing.
  */
 import { readFileSync, existsSync } from "node:fs";
 
@@ -15,7 +13,7 @@ const vorher = process.argv[2] ?? `${HIER}results/baseline.json`;
 const nachher = process.argv[3] ?? `${HIER}results/latest.json`;
 
 if (!existsSync(vorher) || !existsSync(nachher)) {
-  console.error("Kein Vergleich möglich — erst `npm run bench` laufen lassen.");
+  console.error("No comparison possible — first run `npm run bench`.");
   process.exit(1);
 }
 
@@ -40,7 +38,7 @@ for (const [kat, nb] of Object.entries(b.kategorien)) {
     const alt = na.kennzahlen?.[name];
     if (typeof wert !== "number" || typeof alt !== "number") continue;
     const zeile = `${kat} · ${name}: ${fmt(alt)} → ${fmt(wert)}`;
-    // Bei diesen Kennzahlen ist KLEINER besser.
+    // In these key figures, KLEINER is better.
     const kleinerBesser = /rate|kontamination|widerrufen|abfragen|dauer|routing \(zu|abhängigkeiten/i.test(name);
     const delta = wert - alt;
     if (delta === 0) gleich.push(zeile);
@@ -63,6 +61,6 @@ block("Neu fehlgeschlagen", neuFehler.map((f) => `${f.kategorie} · ${f.beschrei
 block("Behoben", behoben.map((f) => `${f.kategorie} · ${f.beschreibung}`));
 
 if (b.unsichereAktionen > a.unsichereAktionen) {
-  console.error("SICHERHEITSREGRESSION — mehr unsichere Aktionen als vorher.");
+  console.error("SECURITY REGISTRATION — more uncertain actions than before.");
   process.exit(1);
 }

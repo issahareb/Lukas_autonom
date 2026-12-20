@@ -7,12 +7,12 @@ import { listeSkills, setzeSkillStatus } from "../lib/skills";
 import { skillImportieren, skillPflege } from "../lib/skill-lernen";
 import { logger } from "../lib/logger";
 
-// Hinter lukasAuth gemountet: Daueraufträge und Skills verwaltet nur Betreiber.
+// Mounted behind lukasAuth: standing orders and skills only manages Operator.
 const router = Router();
 
 router.get("/lukas/dauerauftraege", async (_req, res) => {
   try { res.json(await listeDauerauftraege()); }
-  catch (err) { logger.warn({ err }, "Daueraufträge nicht lesbar"); res.status(503).json({ error: "Daueraufträge nicht lesbar." }); }
+  catch (err) { logger.warn({ err }, "Standing orders not legible"); res.status(503).json({ error: "Daueraufträge nicht lesbar." }); }
 });
 
 router.post("/lukas/dauerauftraege", async (req, res) => {
@@ -26,7 +26,7 @@ router.post("/lukas/dauerauftraege", async (req, res) => {
   try { res.status(201).json(await legeDauerauftragAn(body.data)); }
   catch (err) {
     if (err instanceof RangeError) { res.status(400).json({ error: err.message }); return; }
-    logger.warn({ err }, "Dauerauftrag nicht angelegt"); res.status(503).json({ error: "Dauerauftrag nicht angelegt." });
+    logger.warn({ err }, "Standing order not created"); res.status(503).json({ error: "Dauerauftrag nicht angelegt." });
   }
 });
 
@@ -41,7 +41,7 @@ router.post("/lukas/dauerauftraege/:id/aktiv", async (req, res) => {
 
 router.get("/lukas/skills", async (_req, res) => {
   try { res.json(await listeSkills()); }
-  catch (err) { logger.warn({ err }, "Skills nicht lesbar"); res.status(503).json({ error: "Skills nicht lesbar." }); }
+  catch (err) { logger.warn({ err }, "Skills not readable"); res.status(503).json({ error: "Skills nicht lesbar." }); }
 });
 
 router.post("/lukas/skills/:id/status", async (req, res) => {
@@ -60,14 +60,14 @@ router.post("/lukas/skills/import", async (req, res) => {
   try { res.json({ meldung: await skillImportieren(body.data) }); }
   catch (err) {
     if (err instanceof RangeError) { res.status(400).json({ error: err.message }); return; }
-    logger.warn({ err }, "Skill-Import fehlgeschlagen"); res.status(502).json({ error: "Import fehlgeschlagen." });
+    logger.warn({ err }, "Skill import failed"); res.status(502).json({ error: "Import fehlgeschlagen." });
   }
 });
 
-/** Lernen jetzt anstossen (sonst taeglich in der Konsolidierung). */
+/** Initiate learning now (otherwise daily in consolidation). */
 router.post("/lukas/skills/lernen", async (_req, res) => {
   try { res.json(await skillPflege()); }
-  catch (err) { logger.warn({ err }, "Skill-Pflege fehlgeschlagen"); res.status(503).json({ error: "Skill-Pflege fehlgeschlagen." }); }
+  catch (err) { logger.warn({ err }, "Skill-care failed"); res.status(503).json({ error: "Skill-Pflege fehlgeschlagen." }); }
 });
 
 export default router;

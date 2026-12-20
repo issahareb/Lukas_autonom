@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-// Fehlerprotokoll fuer die oeffentlichen/kritischen Routen — im Dashboard
-// einsehbar (GET /api/lukas/debug-log), damit Fehlerursachen (z.B. beim
-// ElevenLabs Custom-LLM-Test) ohne Railway-Log-Zugriff sichtbar sind.
-// Liegt in der DB statt im Arbeitsspeicher: Railway startet den Container bei
-// JEDER Variablenaenderung neu, ein In-Memory-Puffer waere praktisch immer
-// leer, sobald man ihn sich ansieht.
+// Public/critical route error log — visible in the dashboard (GET /api/lukas/debug-log) so that the
+// causes of error (e.g. ElevenLabs Custom LLM test) are visible without railway log access. Located
+// in the DB instead of in the memory: Railway restarts the container with EVERY variable change, an
+// in-memory buffer would practically always be empty as soon as you look at it.
 
 import { db } from "@workspace/db";
 import { fehlerText } from "./fehlertext";
@@ -19,22 +17,18 @@ export interface DebugLogEntry {
   message: string;
 }
 
-// Fire-and-forget: ein DB-Fehler beim Protokollieren darf nie die eigentliche
-// Fehlerbehandlung des Aufrufers stoeren.
+// Fire-and-forget: a DB error in logging must never erase the actual error handling of the caller.
 export function recordDebugEvent(scope: string, err: unknown): void {
   /*
-   * Ueber fehlerText(), damit die Ursachenkette mitkommt.
-   *
-   * Das ist hier besonders wichtig: aus diesem Protokoll bildet die
-   * Selbstheilung ihre Fehlergruppen. Stand darin bei JEDEM Netzfehler nur
-   * "fetch failed", fielen DNS-Fehler, Zertifikatsfehler und Zeitlimits zu
-   * EINER Gruppe zusammen — und die Reparaturkette bekam eine Gruppe von
-   * dreissig Fehlern vorgelegt, die nichts miteinander zu tun hatten.
+   * About errortext(), so that the cause chain comes along. This is especially important here: from
+   * this protocol, self-healing forms its error groups. If EVERY network failure was fetch failed,
+   * DNS errors, certificate errors and time limits coincided to ONE group — and the repair chain was
+   * presented with a group of thirty errors that had nothing to do with each other.
    */
   const message = fehlerText(err);
   db.insert(debugLogTable)
     .values({ scope, message })
-    .catch((dbErr) => logger.warn({ dbErr }, "Debug-Log konnte nicht gespeichert werden"));
+    .catch((dbErr) => logger.warn({ dbErr }, "Debug log could not be saved"));
 }
 
 export async function getDebugLog(limit = 50): Promise<DebugLogEntry[]> {
@@ -47,15 +41,11 @@ export async function getDebugLog(limit = 50): Promise<DebugLogEntry[]> {
 }
 
 /*
- * Zwei Meldungen, ein Fehler.
- *
- * "Container lukas-browser-17 existiert nicht" und "Container lukas-browser-23
- * existiert nicht" sind derselbe Fehler, zweimal. Ohne diese Normalisierung
- * waeren es zwei Einzelfaelle, und genau daran scheitert jedes Zaehlen: was
- * sich haeuft, sieht man erst, wenn Gleiches auch gleich heisst.
- *
- * Weg kommt alles, was sich von Fall zu Fall unterscheidet — Zahlen, IDs,
- * UUIDs, Adressen, Pfade, Zeiten.
+ * Two messages, one error. "Container lukas-browser-17 does not exist" and "Containers lukas
+ * -browsers-23 does not exist", are the same error, twice. Without this normalization, it would be
+ * two separate cases, and that's where all counts fail: what happens is that you only see when the
+ * same thing is the same, and everything that differs from case to case comes away — numbers, IDs,
+ * UUIDs, addresses, paths, times.
  */
 export function fehlerSignatur(scope: string, message: string): string {
   const kern = message
@@ -73,16 +63,16 @@ export function fehlerSignatur(scope: string, message: string): string {
 export type Fehlergruppe = {
   signatur: string;
   scope: string;
-  /** Der zuletzt gesehene Wortlaut — der geht in die Diagnose. */
+  /** The last wording seen — that goes into diagnosis. */
   beispiel: string;
   anzahl: number;
   zuletzt: string;
 };
 
 /**
- * Die Fehler der letzten Stunden, nach Signatur zusammengefasst und nach
- * Haeufigkeit sortiert. Das ist die Grundlage dafuer, dass Lukas merkt, was
- * sich haeuft — statt jeden Eintrag einzeln zu sehen und keinen Zusammenhang.
+ * The errors of the last few hours, summarized by signature and sorted by frequency, which is the
+ * basis for Lukas to notice what is happening — instead of seeing each entry individually and not in
+ * context.
  */
 export async function fehlerGruppen(stunden = 24, ausserScopes: string[] = []): Promise<Fehlergruppe[]> {
   const seit = new Date(Date.now() - stunden * 3600 * 1000);

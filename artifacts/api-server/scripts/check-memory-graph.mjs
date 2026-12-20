@@ -1,33 +1,26 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft den gezielten Zugriff aufs Gedaechtnis ueber den Graphen.
- *
- * Anlass: Jede Erinnerungsfrage las bisher 500 Erinnerungen, 300 Claims, 150
- * Episoden und bis zu 300 Chat-Zeilen und bewertete alles in JavaScript — ein
- * voller Durchlauf pro Nachricht, der mit jeder neuen Erinnerung teurer wird.
- * Gefragt ist das Gegenteil: beim genannten Ding einsteigen und von dort aus
- * weitergehen.
- *
- * Zwei Dinge muessen dafuer stimmen, und beide sind hier geprueft:
- *   1. Aus der Frage wird der RICHTIGE Einstieg gebildet — "Beispiel Studio"
- *      als ein Knoten, nicht "mein" oder "was".
- *   2. Der Lauf folgt Kanten in BEIDE Richtungen. "anna gruendete Beispiel
- *      Studio" verbindet dieselben zwei Knoten wie "beispiel_studio
- *      gegruendet_von anna" — wer nur ueber das Subjekt sucht, findet die
- *      halbe Nachbarschaft nicht.
+ * Checks the targeted access to the property via the graph. Reason: Each reminder question read 500
+ * reminders, 300 claims, 150 episodes, and up to 300 chat lines, and rated everything in JavaScript
+ * — one full run-through per message, which gets more expensive with each new reminder. The question
+ * is the opposite: get in on the said thing and go on from there. Two things must vote for it, and
+ * both are tested here: 1. From the question is formed the RIGHT entry — "example Studio" as a knot,
+ * not "my" or "what". The run follows edges in BOTH directions. "anna founde example studio"
+ * connects the same two nodes as "example_studio founde_of anna" — who searches only about the
+ * subject, does not find half the neighborhood.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-// Fest setzen, nicht nur als Vorgabe: auf dem Server steht hier das echte Projekt des Betreibers.
+// Setting, not only as a default: on the server here is the real project of the operator.
 process.env.LUKAS_PROJEKTE = JSON.stringify([{ id: "marktbb", titel: "MarktBB Köln", domain: "marktbbkoeln.de", repository: "beispiel/Marktbbkoeln", aliases: ["marktbb", "markt bb", "marktbb köln", "markt bb köln", "marktbbkoeln", "marktbbkoeln.de", "www.marktbbkoeln.de", "beispiel/Marktbbkoeln", "github.com/beispiel/Marktbbkoeln"] }]);
 
 const dir = mkdtempSync(join(process.cwd(), ".graph-check-"));
 const out = join(dir, "graph.mjs");
 const attrappe = join(dir, "attrappe.mjs");
 
-// Nur so viel Attrappe, dass das Modul laedt: geprueft wird die reine Logik.
+// Only so much dummy that the module loads: the pure logic is checked.
 writeFileSync(
   attrappe,
   "export const db = new Proxy({}, { get: () => () => ({}) });\n" +
@@ -67,7 +60,7 @@ const pruefe = (bedingung, text) => {
   }
 };
 
-// ── 1. Einstieg aus der Frage ──────────────────────────────────────────────
+// First entry to the question Strategie Edelstein konzept ÷ —
 const frage = "Was weißt du über mein Unternehmen Beispiel Studio?";
 const kandidaten = entitaetskandidaten(frage);
 
@@ -83,7 +76,7 @@ for (const wort of ["was", "mein", "über", "du"]) {
   pruefe(!kandidaten.includes(wort), `Allerweltswort "${wort}" darf kein Einstieg werden`);
 }
 
-// ── 2. Lauf durch den Graphen ──────────────────────────────────────────────
+// Strategie Fähigkeiten Strategie Edelstein — — • • –
 const claim = (id, subject, predicate, value, extra = {}) => ({
   id,
   subject,
@@ -98,13 +91,13 @@ const claim = (id, subject, predicate, value, extra = {}) => ({
 
 const claims = [
   claim(1, "beispiel_studio", "branche", "Marketing"),
-  // Umgekehrte Richtung: der gesuchte Knoten steht hier im WERT.
+  // Reverse direction: the node you are looking for is in VALUE here.
   claim(2, "anna", "gruendete", "Beispiel Studio", { episodeId: 7 }),
-  // Zweiter Schritt: haengt an anna, nicht am Einstieg.
+  // Second step: hang on anna, not at the beginning.
   claim(3, "anna", "arbeitet_an", "StudyForge"),
-  // Nachbar des Nachbarn — darf bei Tiefe 2 NICHT mehr auftauchen.
+  // Neighbor of neighbor — must NOT show up at depth 2.
   claim(4, "studyforge", "nutzt", "React"),
-  // Voellig unbeteiligt.
+  // Completely uninvolved.
   claim(5, "moltbook", "ist", "Plattform"),
 ];
 
@@ -172,12 +165,12 @@ const taxi = laufeGraph(["marktbb"], [
 pruefe(JSON.stringify(taxi.kanten.map(k => k.claim.id)) === "[200,201,202]", "Projektaliase treffen beide Kantenrichtungen, MarktBot bleibt getrennt");
 pruefe(entitaetskandidaten("Was ist bei https://marktbbkoeln.de los?")[0] === "marktbb", "Domain steigt am kanonischen Projekt ein");
 
-// ── 3. Deckel ──────────────────────────────────────────────────────────────
+// 3. Covers ++ ++ — —
 const viele = Array.from({ length: 100 }, (_, i) => claim(100 + i, "beispiel_studio", "hat", "Ding" + i));
 const gedeckelt = laufeGraph(["beispiel_studio"], viele, 2, 10);
 pruefe(gedeckelt.kanten.length === 10, "Der Deckel muss halten — sonst kippt der Kontext wieder um");
 
-// ── 4. Normalisierung passt zu memory-writer ───────────────────────────────
+// 4. normalization fits memory-writer • —
 pruefe(normEntitaet("  Beispiel   Studio ") === "beispiel_studio", "Normalisierung muss zu upsertClaim passen");
 
 rmSync(dir, { recursive: true, force: true });
@@ -187,5 +180,5 @@ if (fehler > 0) {
   process.exit(1);
 }
 console.log(
-  `OK — Graph-Gedächtnis: Einstieg trifft "beispiel_studio", Lauf folgt beiden Richtungen, Fremdes bleibt draußen.`,
+  "OK — Graph memory: Entry meets \"example_studio\", running follows both directions, strange remains outside.",
 );

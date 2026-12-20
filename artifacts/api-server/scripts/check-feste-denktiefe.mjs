@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Feste Denktiefe fuer Benchmark-Laeufe (LUKAS_SWE_REASONING_EFFORT).
- *
- * Teuer wird es, wenn ein Tippfehler still auf "adaptiv" zurueckfaellt (dann
- * laeuft ein ganzer Lauf nicht nach Protokoll), wenn die feste Stufe nur in
- * manchen Runden gilt, oder wenn der Adapter sie nicht weiterreicht.
+ * Fixed mental depth for benchmark runs (LUKAS_SWE_REASONING_EFFORT). It becomes more expensive if a
+ * typo falls silently back to "adaptive" (then a whole run does not run according to protocol), if
+ * the fixed level only applies in some rounds, or if the adapter does not pass it on.
  */
 import { build } from "esbuild";
 import assert from "node:assert/strict";

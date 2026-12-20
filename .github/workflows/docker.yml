@@ -1,10 +1,10 @@
 name: Docker-Image
 
-# Baut das Lukas-Image und legt es unter ghcr.io/<owner>/<repo> ab.
-# Jeder Commit auf main -> :sha-<commit> (davon installiert install.sh genau
-# einen, festgehalten über die Prüfsumme) und :latest; Tags v* -> :<version>.
-# Jedes veröffentlichte Image wird schlüssellos mit cosign signiert
-# (Sigstore, Identität = dieser Workflow). Pull Requests bauen nur.
+# Build the Lukas image and put it under ghcr.io/<owner>/<repo>.
+# Each commit to main -> :sha-<commit> (of which install.sh exactly installed)
+# one, recorded via the checksum) and :latest; tags v* -> :<version>.
+# Every published image is signed with cosign without a key
+# (Sigstore, identity = this workflow). Pull requests build only.
 on:
   push:
     branches: [main]
@@ -66,6 +66,6 @@ jobs:
           DIGEST: ${{ steps.bau.outputs.digest }}
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          # Alle Tags zeigen auf dieselbe Prüfsumme: einmal signieren genügt.
+          # All tags point to the same checksum: signing once is sufficient.
           tag="$(printf '%s\n' "$TAGS" | head -1)"
           cosign sign --yes "${tag%%:*}@${DIGEST}"

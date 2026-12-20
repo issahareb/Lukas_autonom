@@ -1,12 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Erinnerungen aus einer anderen KI holen.
- *
- * Teuer wird es, wenn mehr gespeichert wird, als in der Vorschau angehakt
- * war, wenn ein kaputter Export still verschluckt wird, oder wenn das Profil
- * aus einem Export ungefragt das eigene ueberschreibt (darum ist es
- * standardmaessig abgewaehlt).
+ * Bringing memories from another AI. It becomes more expensive when more is stored than was checked
+ * in the preview, when a broken export is quietly swallowed, or when the profile from an export
+ * overwrites its own unasked (which is why it is standard-selected).
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -21,7 +18,7 @@ const vorschlaege = [
 ];
 
 describe("ErinnerungsImport", () => {
-  it("speichert nur, was in der Vorschau angehakt bleibt", async () => {
+  it("Only save what is ticked in the preview.", async () => {
     const rufe = serverAttrappe((r) => {
       if (r.pfad === "/lukas/erinnerungen/vorschau") return { body: { vorschlaege } };
       if (r.pfad === "/lukas/erinnerungen/import") return { body: { gespeichert: 2 } };
@@ -49,7 +46,7 @@ describe("ErinnerungsImport", () => {
     expect(fertig).toHaveBeenCalledWith(2);
   });
 
-  it("schaltet alle ab und wieder an und kommt zur Eingabe zurück", async () => {
+  it("Turns them all off and back to input", async () => {
     serverAttrappe(() => ({ body: { vorschlaege } }));
     render(<ErinnerungsImport />);
     await userEvent.click(screen.getByText("Claude"));
@@ -68,7 +65,7 @@ describe("ErinnerungsImport", () => {
     expect(screen.getByText("Gemini")).toBeInTheDocument();
   });
 
-  it("sagt es, wenn nichts gefunden wurde oder der Server ablehnt", async () => {
+  it("says it if nothing was found or the server refuses", async () => {
     let leer = true;
     serverAttrappe(() => (leer ? { body: { vorschlaege: [] } } : { status: 500, body: { error: "Modell nicht erreichbar" } }));
     render(<ErinnerungsImport />);
@@ -82,7 +79,7 @@ describe("ErinnerungsImport", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Modell nicht erreichbar"));
   });
 
-  it("kopiert den Prompt und sagt Bescheid, wenn das nicht geht", async () => {
+  it("Copies the prompt and says if it does not work", async () => {
     serverAttrappe(() => undefined);
     const schreiben = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("verboten"));
     Object.defineProperty(navigator, "clipboard", { value: { writeText: schreiben }, configurable: true });
@@ -95,7 +92,7 @@ describe("ErinnerungsImport", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Kopieren ging nicht");
   });
 
-  it("liest einen Lukas-Export ein, das Profil aber nur auf Wunsch", async () => {
+  it("reads a Lukas export, but the profile only on request", async () => {
     const rufe = serverAttrappe((r) => {
       if (r.pfad === "/lukas/sicherung/import/vorschau") return { body: { uebersicht: { lukas_memories: 12, lukas_goals: 3 }, erstelltAm: "2026-12-01T10:00:00Z" } };
       if (r.pfad === "/lukas/sicherung/import") return { body: { eingelesen: { erinnerungen: 12, ziele: 3 } } };
@@ -121,7 +118,7 @@ describe("ErinnerungsImport", () => {
     expect(fertig).toHaveBeenCalledWith(15);
   });
 
-  it("meldet eine Export-Datei, die kein JSON ist", async () => {
+  it("Reports an export file that is not JSON", async () => {
     serverAttrappe(() => undefined);
     const { container } = render(<ErinnerungsImport />);
     await userEvent.click(screen.getByText("Lukas-Export"));
@@ -130,7 +127,7 @@ describe("ErinnerungsImport", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("kein gültiges JSON");
   });
 
-  it("fragt nach weiteren KIs und sperrt bereits übernommene", async () => {
+  it("Ask them about the other ones and ask them about the ones they have already taken.", async () => {
     serverAttrappe((r) => {
       if (r.pfad === "/lukas/erinnerungen/vorschau") return { body: { vorschlaege: vorschlaege.slice(0, 1) } };
       if (r.pfad === "/lukas/erinnerungen/import") return { body: { gespeichert: 1 } };
@@ -157,7 +154,7 @@ describe("ErinnerungsImport", () => {
     expect(abschluss).toHaveBeenCalled();
   });
 
-  it("liest lange Texte in Teilen, zeigt den Fortschritt und entfernt Doppelte", async () => {
+  it("Reads long texts in parts, shows the progress and removes double", async () => {
     let auf: (() => void) | null = null;
     const rufe = serverAttrappe(async (r) => {
       if (r.pfad !== "/lukas/erinnerungen/vorschau") return undefined;
@@ -179,7 +176,7 @@ describe("ErinnerungsImport", () => {
     expect(rufe.filter((r) => r.pfad === "/lukas/erinnerungen/vorschau")).toHaveLength(2);
   });
 
-  it("teilt Text an Zeilengrenzen", () => {
+  it("Share text on line boundaries", () => {
     expect(teileText("a\nb\nc", 3)).toEqual(["a\nb", "c"]);
     expect(teileText("kurz")).toEqual(["kurz"]);
     expect(teileText("x".repeat(7), 3)).toEqual(["xxx", "xxx", "x"]);

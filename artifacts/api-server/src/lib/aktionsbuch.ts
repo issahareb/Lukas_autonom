@@ -1,46 +1,34 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Aktionsbuch: jede Aktion mit Aussenwirkung wird vorher reserviert und
- * nachher abgeschlossen.
- *
- * DER FALL, gegen den das steht: Lukas startet einen Anruf, der Anbieter nimmt
- * ihn an, dann bricht die Verbindung weg oder ein Deploy beendet den Prozess.
- * Fuer das Modell sieht das aus wie ein Fehlschlag; es versucht es erneut, und
- * die Person wird zweimal angerufen. Bei E-Mail (versandsperre.ts), SMS und
- * geplanten Rueckrufen gab es dafuer schon einen Schutz, bei allen anderen
- * Werkzeugen mit Wirkung nicht.
- *
- * DIE REGEL: Eine Reservierung ohne Abschluss heisst "unklar". Unklar ist
- * weder Erfolg noch Fehlschlag; dieselbe Aktion (gleiches Werkzeug, gleiche
- * Argumente) wird dann NICHT blind wiederholt, bis Betreiber sie im Dashboard als
- * geklaert markiert. Eine unklare Aktion zu wiederholen ist die eine
- * Entscheidung, die ein Agent nicht allein treffen darf.
- *
- * WAS NICHT GESPERRT WIRD: eine erfolgreiche oder sauber gescheiterte Aktion
- * darf wieder laufen. Dieselbe Browser-Eingabe oder derselbe Hostbefehl
- * zweimal ist oft gewollt; doppelte Zustellung verhindern die Sperren der
- * jeweiligen Kanaele, nicht dieses Buch.
- *
- * FAIL-CLOSED: Ist das Buch nicht erreichbar, laeuft die Aktion nicht. Ohne
- * Reservierung koennte ein Absturz eine Aktion hinterlassen, von der niemand
- * weiss.
+ * Action book: every action with external impact is reserved beforehand and completed afterwards.
+ * THE CASE that this is against: Lukas starts a call, the provider accepts it, then the connection
+ * breaks off or a deploy ends the process. For the model, this looks like a failure; it tries again,
+ * and the person is called twice. for email (blocked.ts), SMS and scheduled recalls, there was
+ * already protection for this, but not for all other tools with effect. THE RULES: A reservation
+ * without a conclusion is called "unclear". Unclear is neither success nor failure; the same action
+ * (same tool, same arguments) is then NOT blindly repeated until operator marks it as cleared in the
+ * dashboard. Repeating an unclear action is the one decision that an agent cannot make alone, which
+ * is NOT BREAKDOWN: a successful or neatly failed action may run again. The same browser input or
+ * the same host command twice is often desired; double delivery prevents the blocks of the
+ * respective canal, not this book. FAIL-CLOSED: If the book is not reachable, the action does not
+ * run. Without a reservation, a crash could leave an action that no one knows about.
  */
 import { randomUUID } from "node:crypto";
 import { db, pool, aktionenTable } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { mitAktionsbuch as mitBuch, type Buch } from "@workspace/lukas-core/agent/aktionsbuch";
 import { logger } from "./logger";
-// Die Regeln stehen im gemeinsamen Kern; hier nur das Buch in lukas_aktionen.
+// The rules are at the common core; here only the book in lukas_Aktions.
 export { stabil, wirkungUnklar, type Buch } from "@workspace/lukas-core/agent/aktionsbuch";
 
-/** Werkzeuge, deren Wirkung ausserhalb von Lukas' eigener Datenbank landet. */
+/** Tools whose effect lands outside of Lukas' own database. */
 const MIT_AUSSENWIRKUNG = new Set(["ruf_an", "telefon_hinweis", "browser_do", "execute_on_host", "mcp_call"]);
 export function brauchtAktionsbuch(werkzeug: string): boolean {
   return MIT_AUSSENWIRKUNG.has(werkzeug) || werkzeug.startsWith("mcp__");
 }
 
-/** Pro Prozessstart neu: offene Reservierungen frueherer Prozesse sind unklar. */
+/** New per process start: open reservations of earlier processes are unclear. */
 export const PROZESS = randomUUID();
 
 const sqlBuch: Buch = {
@@ -87,7 +75,7 @@ export async function mitAktionsbuch(
   return mitBuch(werkzeug, input, unterhaltung, arbeit, buch, { log: logger });
 }
 
-/** Beim Start: was ein frueherer Prozess offen gelassen hat, ist unklar — und Betreiber erfaehrt es. */
+/** At start: what left an earlier process open is unclear — and Operator experiences it. */
 export async function markiereVerwaisteAktionen(): Promise<number> {
   const r = await pool.query(`WITH verwaist AS (
       UPDATE lukas_aktionen SET status='unklar', ergebnis='Prozess wurde waehrend der Aktion beendet. Stand beim Gegenueber pruefen.', updated_at=now()

@@ -1,15 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, wie aus dem, was ein Telefonanbieter schickt, eine Nummer wird.
- *
- * Das ist die sicherheitskritische Stelle des ganzen Telefonwegs: an ihr
- * entscheidet sich, WELCHEN Lukas ein Anrufer bekommt. Greift sie daneben,
- * bekommt ein Fremder das private Gedaechtnis des Betreibers ans Ohr — oder der Betreiber selbst
- * wird nicht erkannt und redet mit dem oeffentlichen Lukas.
- *
- * Dieselbe Nummer kommt je nach Anbieter und Route in mindestens fuenf
- * Schreibweisen an. Alle muessen auf denselben Schluessel fallen.
+ * Check how what a phone provider sends becomes a number, and that's the critical point in the whole
+ * phone journey: it's where you decide WHAT Lukas gets a caller. If it does not reach, a stranger
+ * gets the operator's private credit — or the operator himself is not recognized and talks to the
+ * public Luke. Everyone must fall on the same key.
  */
 import { build } from "esbuild";
 import assert from "node:assert/strict";
@@ -111,7 +106,7 @@ const pruefe = (bedingung, text) => {
 
 const ERWARTET = "4915112345678";
 
-// ── 1. Dieselbe Nummer, viele Schreibweisen ────────────────────────────────
+// 1. Same number, many spellings
 for (const [roh, wie] of [
   ["+49 151 12345678", "international mit Leerzeichen"],
   ["+4915112345678", "international kompakt"],
@@ -123,7 +118,7 @@ for (const [roh, wie] of [
   pruefe(normalisiere(roh) === ERWARTET, `${wie}: "${roh}" muss ${ERWARTET} ergeben, war ${normalisiere(roh)}`);
 }
 
-// ── 2. Aus dem SIP-From-Header ─────────────────────────────────────────────
+// From the SIP-From-Header Strategie — — - - Strategie — — Strategie Strategie
 for (const [header, wie] of [
   ['"Anna" <sip:+4915112345678@sip.twilio.com>', "mit Anzeigename und Plus"],
   ["<sip:4915112345678@sip.api.openai.com>", "spitze Klammern"],
@@ -136,9 +131,8 @@ for (const [header, wie] of [
   );
 }
 
-// ── 3. Was NICHT durchgehen darf ───────────────────────────────────────────
-// Eine fremde Nummer darf niemals auf Annas Schluessel fallen — sonst reicht
-// ein aehnlich aussehender Header, um an den privaten Lukas zu kommen.
+// What NOT to go through – — A foreign number must never fall on Anna’s key—otherwise, a
+// similar-looking header is enough to get to the private Luke.
 for (const fremd of [
   '"Anna" <sip:4915199999999@host>',
   "<sip:4930123456@host>",
@@ -150,15 +144,14 @@ for (const fremd of [
   );
 }
 
-// Der Anzeigename wird zuletzt genannt, die echte Nummer steht in der URI —
-// wer den Namen zuerst liest, laesst sich mit einem gefaelschten Namen
-// hereinlegen.
+// The display name is called last, the real number is in the URI – who reads the name first, lets
+// with a fake name be fooled.
 pruefe(
   nummerAusSip('"4915112345678" <sip:4930999999@host>') === "4930999999",
   "Die Nummer muss aus der sip:-URI kommen, nicht aus dem frei waehlbaren Anzeigenamen",
 );
 
-// ── 4. Unbrauchbares faellt auf leer, nicht auf irgendwas ─────────────────
+// Unusables fall on empty, not on anything —
 for (const murks of ["", "anonymous", "<sip:anonymous@anonymous.invalid>"]) {
   pruefe(
     normalisiere(nummerAusSip(murks)).length === 0,
@@ -166,21 +159,17 @@ for (const murks of ["", "anonymous", "<sip:anonymous@anonymous.invalid>"]) {
   );
 }
 
-// ── 5. Die Rufnummernanzeige als Ausweis — und der strenge Schalter ──────
+// The number display as identification — and the strict switch
 /*
- * Die eigentliche Schwachstelle des Telefonwegs: die Nummer im From-Header
- * behauptet das anrufende Netz. Mit einem VoIP-Anschluss ist sie frei setzbar.
- * Wer Annas Nummer und Lukas' Nummer kennt, laesst sich sonst ansagen, was
- * Lukas ueber Anna weiss.
- *
- * Geprueft wird beides — dass der strenge Schalter wirkt, UND dass er Anna
- * nicht aussperrt, wenn LUKAS SELBST angerufen hat. Ein Schalter, der auch
- * die eigenen Rueckrufe abwuergt, wuerde als Erstes wieder abgeschaltet.
+ * The real vulnerability of the telephone route: the number in the From-Header claims the calling
+ * network. With a VoIP connection, it can be released. If you know Anna's number and Lukas' number,
+ * you can announce what Lukas knows about Anna. The test is both — that the strict switch is
+ * working, AND that it does not lock Anna when LUKAS SELF has called. A switch that also takes the
+ * own callbacks, was switched off first.
  */
 /*
- * OHNE Konfiguration bleibt es beim bequemen Verhalten — Annas Entscheidung.
- * Das Risiko (fälschbare Rufnummer) steht in docs/SICHERHEITSMODELL.md; die
- * Abwägung trifft er.
+ * Without configuration, it remains the comfortable behavior — Anna’s decision. The risk (forgeable
+ * number) is in docs/SAFERHEITmodel.md; he makes the balance.
  */
 delete process.env.LUKAS_TELEFON_STRENG;
 pruefe(
@@ -578,7 +567,7 @@ try {
   await starteAnruf("Max Muster", "Gesperrt");
   assert.equal(providerCalls.length, beforeBlocked, "A resolved name does not bypass call permission");
   delete globalThis.telefonSuchtreffer;
-  console.log("OK — Namen eindeutig auflösen; Aufnahme nur mit gespeicherter Zustimmung, ohne erneute Ansage.");
+  console.log("OK — Clearly resolve names; recording only with saved consent, without re-announcing.");
   globalThis.telefonEndeBeiAnnahme = true;
   await nimmAn("live_early_hangup", "+" + ERWARTET);
   assert.equal(globalThis.telefonProtokoll.at(-1).kontextId, "live_early_hangup");
@@ -621,4 +610,4 @@ if (fehler > 0) {
   console.error(`\n${fehler} Fehler in der Nummernerkennung.`);
   process.exit(1);
 }
-console.log("OK — Telefon: alle Schreibweisen treffen denselben Schlüssel, Fremdes bleibt fremd.");
+console.log("OK — Phone: all spellings hit the same key, stranger remains strange.");

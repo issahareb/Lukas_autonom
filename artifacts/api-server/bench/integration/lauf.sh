@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 # SPDX-License-Identifier: AGPL-3.0-only
-# Ein Befehl: Datenbank hoch, Schema hinein, Bündel bauen, messen, aufräumen.
+# A command: Up database, schema in, build bundles, measure, clean up.
 #
-# Das Aufräumen steht in einem trap — bricht der Lauf mitten drin ab, bleibt
-# sonst ein Postgres-Prozess und ein Datenverzeichnis zurück.
+# Cleaning up is in a trap — breaks the run in the middle of it, stays
+# otherwise a Postgres process and a data directory return.
 set -euo pipefail
 HIER="$(cd "$(dirname "$0")" && pwd)"
 API="$HIER/../.."
@@ -24,8 +24,8 @@ fi
 export BENCH_DATABASE_URL="$URL"
 
 # Denselben Weg wie der Deploy, nicht `push`. Sonst prueft der
-# Integrationslauf ein Schema, das so nie ausgeliefert wird — und genau dort
-# hat sich die unvollstaendige Migrationskette versteckt.
+# Integration run a scheme that is never delivered like this – and right there
+# The imperfect migration chain has been hidden.
 echo "→ Schema einspielen (Deploy-Pfad)"
 DATABASE_URL="$URL" npm run db:deploy --prefix "$API/../.." >/dev/null
 node scripts/check-telefon-status.mjs
@@ -43,17 +43,17 @@ npx esbuild src/lib/memory-retrieval.ts --bundle --format=esm --platform=node --
 npx esbuild src/lib/browser-operator-script.ts --bundle --format=esm --platform=node --outfile=dist/browser-script-bench.mjs --log-level=error
 
 echo "→ messen"
-# Den Browser-Pfad NUR setzen, wenn er auch existiert.
+# Set the browser path ONLY if it exists.
 #
 # Hier stand fest "${PLAYWRIGHT_BROWSERS_PATH:-/opt/pw-browsers}". Das ist der
 # Pfad EINER Umgebung (des Entwicklungscontainers, wo Chromium vorinstalliert
-# liegt). Auf dem CI-Laeufer gibt es ihn nicht: dort installiert
+# It's not on the CI runner: it's installed there.
 # `playwright install` nach ~/.cache/ms-playwright, die Voreinstellung zeigte
-# aber auf ein leeres Verzeichnis — Playwright fand nichts und der ganze
-# Browser-Teil fiel um (3/12), waehrend er lokal gruen war.
+# but on an empty directory — Playwright found nothing and the whole
+# Browser part fell around (3/12) while it was locally green.
 #
-# Ist die Variable gesetzt, gilt sie. Ist sie es nicht und /opt/pw-browsers
-# existiert, gilt der; sonst entscheidet Playwright selbst.
+# If the variable is set, it applies. If it is not and /opt/pw-browsers
+# If it exists, it applies; otherwise Playwright decides for himself.
 if [ -z "${PLAYWRIGHT_BROWSERS_PATH:-}" ] && [ -d /opt/pw-browsers ]; then
   export PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers
 fi

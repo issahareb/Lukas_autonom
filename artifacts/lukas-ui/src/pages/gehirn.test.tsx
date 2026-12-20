@@ -64,7 +64,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Gehirnansicht", () => {
-  it("speichert die umgekehrte Drehrichtung und übergibt sie an die Szene", async () => {
+  it("saves the reverse direction of rotation and passes it to the scene", async () => {
     const user = userEvent.setup();
     const view = render(<GehirnSeite />);
     await waitFor(() => expect(createScene).toHaveBeenCalled());
@@ -89,7 +89,7 @@ describe("Gehirnansicht", () => {
     );
   });
 
-  it("bietet mobile Nahfahrt, Rückweg und eine große Ansicht", async () => {
+  it("offers mobile close-by, return and a great view", async () => {
     const user = userEvent.setup();
     render(<GehirnSeite />);
     await user.click(
@@ -117,7 +117,7 @@ describe("Gehirnansicht", () => {
     );
   });
 
-  it("sucht in echten Einträgen, fokussiert die Auswahl und pausiert die Bewegung", async () => {
+  it("searches in real entries, focuses the selection and pauses the movement", async () => {
     const user = userEvent.setup();
     localStorage.setItem("lukas_token", "test-token");
     render(<GehirnSeite />);
@@ -144,7 +144,7 @@ describe("Gehirnansicht", () => {
       expect.objectContaining({ bewegung: false }),
     );
   });
-  it("öffnet auch Beziehungen außerhalb des Bereichsfilters", async () => {
+  it("also opens relationships outside the range filter", async () => {
     const user = userEvent.setup();
     render(<GehirnSeite />);
     await waitFor(() => expect(createScene).toHaveBeenCalled());
@@ -171,7 +171,7 @@ describe("Gehirnansicht", () => {
       }),
     );
   });
-  it("zeigt und kopiert lange Inhalte vollständig und erhält die Suche beim Schließen", async () => {
+  it("shows and copies long content completely and gets the search on closing", async () => {
     const user = userEvent.setup();
     const inhalt =
       "Nordwind Crew: ".repeat(80) + "Letzter vollständiger Satz.";
@@ -201,7 +201,7 @@ describe("Gehirnansicht", () => {
       await screen.findByRole("button", { name: /Website planen/ }),
     ).toBeInTheDocument();
   });
-  it("öffnet auf dem iPhone einen Leser mit Rückweg zwischen Einträgen und zur Karte", async () => {
+  it("opens a reader on iPhone with a return path between entries and the map", async () => {
     vi.stubGlobal("innerWidth", 393);
     const user = userEvent.setup();
     render(<GehirnSeite />);
@@ -238,7 +238,7 @@ describe("Gehirnansicht", () => {
     );
     expect(scene.fokus).toHaveBeenLastCalledWith(null);
   });
-  it("lädt einen ausgewählten Gehirn-Eintrag wirklich als PDF herunter", async () => {
+  it("downloads a selected brain entry as PDF", async () => {
     const NativeURL = globalThis.URL;
     const createObjectURL = vi.fn(() => "blob:lukas-pdf");
     const revokeObjectURL = vi.fn();
@@ -287,7 +287,7 @@ describe("Gehirnansicht", () => {
     expect(click).toHaveBeenCalled();
   });
 
-  it("erhält bei WebGL-Ausfall die durchsuchbare Liste und räumt Worker auf", async () => {
+  it("receives the searchable list in the event of WebGL failure and cleans up Worker", async () => {
     createScene.mockImplementation(() => {
       throw new Error("No WebGL");
     });
@@ -303,7 +303,7 @@ describe("Gehirnansicht", () => {
     unmount();
     expect(workers.every((w) => w.terminate.mock.calls.length > 0)).toBe(true);
   });
-  it("zeigt HTTP-Fehler und bricht ausstehende Anfragen beim Verlassen ab", async () => {
+  it("Shows HTTP errors and cancels pending requests when leaving", async () => {
     vi.mocked(fetch).mockResolvedValue({ ok: false, status: 503 } as Response);
     const { unmount } = render(<GehirnSeite />);
     expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 503");

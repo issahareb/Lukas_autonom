@@ -30,8 +30,8 @@ import Skills from "@/pages/skills";
 import Firmenwissen from "@/pages/firmenwissen";
 import Einstellungen from "@/pages/einstellungen";
 /*
- * Die 3D-Ansicht bringt three.js mit — eine halbe Megabyte, die niemand
- * laden soll, der nur in den Chat will. Deshalb erst beim Öffnen des Tabs.
+ * The 3D view comes with 3.js — half a megabyte that no one who just wants to chat should load, so
+ * only when the tab opens.
  */
 const ladeGehirn = () => import("@/pages/gehirn");
 const Gehirn = lazy(ladeGehirn);
@@ -42,9 +42,8 @@ const ladeTelefonanfragen = () => import("@/pages/telefonanfragen");
 const Telefonanfragen = lazy(ladeTelefonanfragen);
 
 /*
- * Ein Seitenwechsel ist ein Morph: der Browser hält das alte Bild, bis die
- * neue Seite steht. Eine nachgeladene Seite würde dabei kurz "Lädt…" zeigen
- * und den Übergang zerreißen — deshalb kommen die Teile im Leerlauf vorab.
+ * A page change is a morph: the browser holds the old image until the new page is ready. A reloaded
+ * page would show "loads..." and tear the transition — so the parts come in front when idle.
  */
 function useVorladen() {
   useEffect(() => {
@@ -68,7 +67,7 @@ function Router() {
   return (
     <Layout>
       <Suspense
-        fallback={<div className="seite-laedt" aria-label={t("Lädt")} />}
+        fallback={<div className="seite-laedt" aria-label={t("Loading")} />}
       >
       <Switch>
         <Route path="/" component={Dashboard} />

@@ -1,21 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Welche Websites Lukas auswertet — Konfiguration, nicht Code.
- *
- * LUKAS_WEBSITES: eigene Seiten, die Ereignisse an /api/public/website-events
- * schicken. Kommagetrennt "domain:NAME_DER_TOKEN_VARIABLE", etwa
- *   LUKAS_WEBSITES="beispiel.de:BEISPIEL_ACTIVITY_TOKEN,blog.beispiel.de:BLOG_TOKEN"
- * Die Variable nennt nur, WO der Schreibtoken liegt; der Token selbst steht in
- * der genannten Variablen. So bleibt die Liste lesbar, ohne Geheimnisse.
- *
- * LUKAS_WEBSITES_EXTERN: Seiten mit eigener Auswertung, die Lukas nur liest.
- * Kommagetrennt "domain|https://…/overview|NAME_DER_TOKEN_VARIABLE". Die
- * Quelle muss das Format von externAnalyticsSchema liefern und den Token im
- * Kopf x-analytics-token annehmen; abgerufen wird mit ?days=7|30|90|180.
- *
- * Ohne beide Variablen gibt es keine Website-Auswertung, und das Werkzeug
- * lese_website_kennzahlen nennt das ehrlich.
+ * What websites Lukas evaluates — configuration, not code. LUKAS_WEBSITES: own pages that send
+ * events to /api/public/website-events. Comage separated "domain:NAME_DER_TOKEN_VARIABLE", such as
+ * LUKAS_WEBSITES="example.de:BEISPIEL_ACTIVITY_TOKEN,blog.example:de:BLOG_TOKEN" The variable only
+ * indicates where the writing token is located; the token itself is in the variable mentioned. This
+ * leaves the list readable, without secrets. LUKAS_WEBSITES_EXTERN: pages with own evaluation, which
+ * Lukas only reads. Comage separated "domain|https://.../overview|NAME_DER_TOKEN_VARIABLE". The
+ * source must provide the format of externAnalyticsSchema and accept the token in the
+ * x-analytics-token header; retrieved with ?days=7|30|90|180. Without both variables, there is no
+ * website evaluation, and the read_website_Kids tool calls this honest.
  */
 import { z } from "zod";
 
@@ -56,7 +50,7 @@ export function schreibTokenFuer(domain: string): string | undefined {
 }
 
 const number = z.number().finite().nonnegative();
-// Alle anderen Felder der Quelle werden verworfen: hier gehen nur Summen durch.
+// All other fields of the source are discarded: here only sums go through.
 export const externAnalyticsSchema = z.object({
   rangeDays: z.number().int().min(1).max(180),
   summary: z.object({ pageviews: number, sessions: number, avgScrollDepth: number, avgActiveSecondsPerSession: number }),
@@ -65,7 +59,7 @@ export const externAnalyticsSchema = z.object({
   funnel: z.object({ formStartSessions: number, formSubmitSessions: number, bookings: number }),
 });
 
-/** Gemeinsam fuer Dashboard und Werkzeug; der Token bleibt auf dem Server. */
+/** Common for dashboard and tool; the token remains on the server. */
 export async function leseExterneAnalytics(domain: string, days: number) {
   const quelle = externeWebsites().find((w) => w.domain === domain);
   if (!quelle) throw new Error(`Für ${domain} ist keine externe Auswertung eingerichtet.`);

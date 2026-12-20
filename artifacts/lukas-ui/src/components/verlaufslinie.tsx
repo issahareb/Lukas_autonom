@@ -3,8 +3,8 @@
 import { useId } from "react";
 
 /**
- * Eine kleine Verlaufslinie für Kacheln. Bewusst ohne Achsen: sie zeigt die
- * Richtung, nicht die Werte — die stehen groß daneben. Ganz rechts ist heute.
+ * A little line for tiles. Consciously without axes: it shows the direction, not the values —
+ * they're big off. Right on today.
  */
 export function Verlaufslinie({ werte, hoehe = 44, className = "", label }: { werte: number[]; hoehe?: number; className?: string; label?: string }) {
   const id = useId().replace(/:/g, "");

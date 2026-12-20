@@ -3,9 +3,9 @@
 import { pgTable, serial, integer, text, boolean, timestamp, index, jsonb } from "drizzle-orm/pg-core";
 
 /**
- * Globaler Not-Stopp. Genau eine Zeile (id = 1). Ueberlebt Neustarts und
- * Deploys — anders als eine Umgebungsvariable oder ein Wert im Speicher.
- * Solange aktiv: keine Werkzeuge mit Wirkung, keine selbst gestarteten Laeufe.
+ * Global emergency stop. Exactly one row (id = 1). Survives restarts and deploys — unlike an
+ * environment variable or value in memory. As long as active: no tools with effect, no self-started
+ * runs.
  */
 export const notstoppTable = pgTable("lukas_notstopp", {
   id: integer("id").primaryKey().default(1),
@@ -15,12 +15,10 @@ export const notstoppTable = pgTable("lukas_notstopp", {
 });
 
 /**
- * Aktionsbuch fuer Werkzeuge mit Aussenwirkung.
- *
- * Jede Ausfuehrung wird VORHER reserviert und NACHHER abgeschlossen. Bleibt
- * eine Reservierung offen (Absturz, Deploy mitten im Anruf), weiss niemand, ob
- * die Aktion passiert ist: Status "unklar". Dieselbe Aktion wird dann nicht
- * blind wiederholt, sondern erst nach Klaerung.
+ * Action book for external tools. Each execution is reserved BEFORE and completed AFTER. If a
+ * reservation remains open (crash, deploy in the middle of the call), no one knows if the action
+ * happened: status "unclear". The same action is then not repeated blindly, but only after
+ * clarification.
  */
 export const aktionenTable = pgTable(
   "lukas_aktionen",
@@ -28,7 +26,7 @@ export const aktionenTable = pgTable(
     id: serial("id").primaryKey(),
     werkzeug: text("werkzeug").notNull(),
     fingerabdruck: text("fingerabdruck").notNull(),
-    /** reserviert | erfolgreich | fehlgeschlagen | unklar | geklaert */
+    /** reserved | successful | failed | unclear | clarified */
     status: text("status").notNull().default("reserviert"),
     ergebnis: text("ergebnis").notNull().default(""),
     unterhaltung: integer("unterhaltung"),
@@ -45,9 +43,9 @@ export const aktionenTable = pgTable(
 export type Aktion = typeof aktionenTable.$inferSelect;
 
 /**
- * Skills: wiederverwendbare Arbeitsanleitungen mit Progressive Disclosure.
- * Im Prompt stehen nur Name und Einzeiler; die Anleitung holt Lukas bei Bedarf.
- * Lukas darf Entwuerfe anlegen, aktiv werden sie erst durch Betreiber.
+ * Skills: reusable work instructions with Progressive Disclosure. The prompt is just name and
+ * one-liner; the instructions get Lukas if necessary. Lukas is allowed to create designs, they only
+ * become active by operator.
  */
 export const skillsTable = pgTable(
   "lukas_skills",
@@ -56,17 +54,17 @@ export const skillsTable = pgTable(
     name: text("name").notNull(),
     beschreibung: text("beschreibung").notNull(),
     anleitung: text("anleitung").notNull(),
-    /** entwurf | probe | aktiv | archiviert */
+    /** design | probe | active | archived */
     status: text("status").notNull().default("entwurf"),
     version: integer("version").notNull().default(1),
     nutzungen: integer("nutzungen").notNull().default(0),
-    /** manuell | destilliert | import */
+    /** Manual | Distilled | import */
     herkunft: text("herkunft").notNull().default("manuell"),
-    /** destilliert: Werkzeugsignatur und Laeufe; import: URL */
+    /** distilled: tool signature and barrels; import: URL */
     quelle: jsonb("quelle").$type<Record<string, unknown>>().notNull().default({}),
-    /** Hinweise fuer Betreiber (verdaechtige Stellen, schwache Quote) */
+    /** Operator information (decimal digits, low rate) */
     warnungen: jsonb("warnungen").$type<string[]>().notNull().default([]),
-    /** Laeufe der letzten 30 Tage, in denen der Skill gelesen wurde */
+    /** Runs of the last 30 days the skill was read */
     erfolge: integer("erfolge").notNull().default(0),
     fehlschlaege: integer("fehlschlaege").notNull().default(0),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -76,9 +74,8 @@ export const skillsTable = pgTable(
 );
 
 /**
- * Daueraufträge: wiederkehrende Arbeit mit Zeitzone ("werktags 8:30 Posteingang
- * sichten"). Der Plan ist strukturiert, kein freier Cron-Text: pruefbar und
- * ohne Ueberraschungen bei der Sommerzeit.
+ * Standing orders: recurring work with time zone ("view weekdays 8:30 inbox"). The plan is
+ * structured, no free cron text: auditable and without surprises at daylight saving time.
  */
 export const dauerauftraegeTable = pgTable(
   "lukas_dauerauftraege",
@@ -86,7 +83,7 @@ export const dauerauftraegeTable = pgTable(
     id: serial("id").primaryKey(),
     titel: text("titel").notNull(),
     auftrag: text("auftrag").notNull(),
-    /** {"art":"taeglich"|"werktags"|"woechentlich"|"intervall","zeit":"HH:MM","tage":[1..7],"minuten":n} */
+    /** {"art":"days"|"workdays" | "each weekday" | "interval", "time":"HH:MM", "days":[1..7],"minutes":n} */
     plan: jsonb("plan").$type<{ art: string; zeit?: string; tage?: number[]; minuten?: number }>().notNull(),
     zeitzone: text("zeitzone").notNull().default("Europe/Berlin"),
     aktiv: boolean("aktiv").notNull().default(true),
@@ -99,8 +96,8 @@ export const dauerauftraegeTable = pgTable(
 );
 
 /**
- * Checkpoints autonomer Laeufe: jeder Werkzeugschritt wird festgehalten, damit
- * ein unterbrochener Lauf weiss, was schon erledigt ist, statt von vorn zu beginnen.
+ * Checkpoints of autonomous runs: every tool step is recorded so that an interrupted run knows what
+ * has already been done, instead of starting all over again.
  */
 export const laufSchritteTable = pgTable(
   "lukas_lauf_schritte",

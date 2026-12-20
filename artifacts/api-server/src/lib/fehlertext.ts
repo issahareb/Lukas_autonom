@@ -1,33 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Was wirklich schiefging — statt "fetch failed".
- *
- * DER ANLASS steht in Lukas' eigener Antwort: er konnte nicht sagen, "ob DNS,
- * TLS, Proxy, Egress oder Control Plane betroffen ist", weil ihm nur
- * `fetch failed` vorlag. Das Aergerliche daran: die Information WAR da. Node
- * wirft bei einem gescheiterten fetch ein `TypeError: fetch failed` und haengt
- * den echten Fehler als `cause` daran — getaddrinfo ENOTFOUND, ECONNREFUSED,
- * ein Zertifikatsfehler, ein Zeitlimit. Der Code hat immer nur `err.message`
- * gelesen und die Ursache damit weggeworfen.
- *
- * Ein Agent, der "fetch failed" liest, kann nichts anderes tun als es erneut
- * zu versuchen. Ein Agent, der "getaddrinfo ENOTFOUND api.github.com" liest,
- * weiss, dass ein zweiter Versuch nichts bringt.
- *
- * WARUM DIE GANZE KETTE und nicht nur eine Ebene: undici verpackt gern
- * mehrfach. `fetch failed` -> `ConnectTimeoutError` -> `ETIMEDOUT` ist keine
- * Seltenheit, und erst die letzte Ebene ist die brauchbare.
+ * What really went wrong — instead of "fetch failed." THE ANLASS is in Lukas' own answer: he
+ * couldn't say "whether DNS, TLS, proxy, egress or control plane is affected" because he only had
+ * "fetch failure." Node throws a TypeError: fetch failed in a failed fetch and hauls the real error
+ * as a cause — getaddrinfo ENOTFOUND, ECONNREFUSED, a certificate error, a time limit. An agent who
+ * reads "fetch failed" can do nothing but try again. An agent who reading "getaddrinfo ENOTFOUND
+ * api.github.com" knows that a second attempt will not help. WHY THE WHOLE CHAIN and not just one
+ * level: undici likes to pack several times. `fetch failed` -> `ConnectTimeoutError` -> 'ETIMEDOUT`
+ * is not uncommon, and only the last level is the usable one.
  */
 
-/** Wie tief die Ursachenkette verfolgt wird. Mehr als drei Ebenen gibt es nicht. */
+/** How deep the cause chain is tracked. There are no more than three levels. */
 const MAX_TIEFE = 5;
 
 /**
- * Der Fehlertext samt aller Ursachen, als eine Zeile.
- *
- * Doppelte Ebenen fallen raus: undici wiederholt dieselbe Meldung gern zwei
- * Ebenen tief, und "fetch failed: fetch failed" hilft niemandem.
+ * The error text and all the causes, as one line. Double levels drop out: undici likes to repeat the
+ * same message two levels deep, and "fetch failed: fetch failed" doesn't help anyone.
  */
 export function fehlerText(err: unknown): string {
   const teile: string[] = [];
@@ -55,12 +44,9 @@ export function fehlerText(err: unknown): string {
 }
 
 /**
- * Dasselbe, aber mit einer Einordnung, was das fuer das naechste Vorgehen
- * heisst.
- *
- * Die Unterscheidung, die Lukas braucht, ist nicht "welcher Fehlercode",
- * sondern: LOHNT EIN ZWEITER VERSUCH? Ein Zeitlimit vielleicht. Ein
- * unbekannter Name nie. Genau danach sind die Faelle sortiert.
+ * Same thing, but with a classification of what that means for the next move. The distinction Luke
+ * needs is not "what error code," but: LOWS A SECOND TRY? A time limit maybe. An unknown name never.
+ * And then the cases are sorted.
  */
 export function netzDiagnose(err: unknown, ziel?: string): string {
   const roh = fehlerText(err);
@@ -91,10 +77,9 @@ export function netzDiagnose(err: unknown, ziel?: string): string {
   }
 
   /*
-   * "fetch failed" GANZ ALLEIN heisst: Node hat die Ursache nicht mitgegeben.
-   * Das ist selten und gehoert benannt, statt es als vollwertige Meldung
-   * durchgehen zu lassen — sonst sucht Lukas nach einer Bedeutung, die der
-   * Text nicht hat.
+   * "Fetch failed" ALL ALONE means: Node did not give the cause. This is rare and heard named,
+   * instead of letting it pass as a full-fledged message - otherwise Lukas is looking for a meaning
+   * that the text does not have.
    */
   if (/^fetch failed$/i.test(roh)) {
     return (

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Reine Logik des Skill-Lernens (ohne Datenbank, ohne Modell) — damit die
- * Abnahme ohne Postgres laeuft. Erklaerung des Ganzen: skill-lernen.ts.
+ * Pure logic of skill learning (without database, without model) — so that the decrease runs without
+ * Postgres.
  */
 import { createHash } from "node:crypto";
 
@@ -15,7 +15,7 @@ export type Lauf = {
   bewertung?: boolean;
 };
 
-/** Werkzeuge, die zu jedem Ablauf gehoeren und nichts ueber ihn sagen. */
+/** Tools that belong to every process and say nothing about it. */
 const RAUSCHEN = new Set([
   "skill_lesen", "skill_entwerfen", "skill_importieren", "query_memory", "read_diagnostics",
   "lies_ausschnitt", "remember", "update_goal", "create_goal", "think",
@@ -37,12 +37,12 @@ function draftCandidate(l: Lauf): boolean {
   return l.schritte[l.schritte.length - 1].ok && fehl / l.schritte.length <= 0.3;
 }
 
-/** Welche Werkzeuge hat der Lauf gebraucht? Sortiert, ohne Rauschen. */
+/** What tools did the run need? Sorted, without noise. */
 export function signatur(l: Lauf): string {
   return [...new Set(l.schritte.map((s) => s.tool).filter((t) => !RAUSCHEN.has(t)))].sort().join("+");
 }
 
-/** Gelesene Skills eines Laufs (aus den gekuerzten Argumenten von skill_lesen). */
+/** Read skills of a run (from the shortened arguments of skill_lesen). */
 export function gelesenSkills(l: Lauf): string[] {
   const namen = new Set<string>();
   for (const s of l.schritte) {
@@ -117,7 +117,7 @@ export function bilanzen(laeufe: Lauf[], exclusions: ReadonlyMap<string, Readonl
   return b;
 }
 
-/** Was wird aus einem Skill in Probe oder aktiv? null = bleibt. */
+/** What will become of a skill in probation or active? zero = remains. */
 export function naechsterStatus(status: string, b: Bilanz): "aktiv" | "entwurf" | null {
   if (status !== "probe") return null;
   if (b.fehlschlaege >= PROBE_FEHLSCHLAEGE) return "entwurf";
@@ -125,7 +125,7 @@ export function naechsterStatus(status: string, b: Bilanz): "aktiv" | "entwurf" 
   return null;
 }
 
-/** Verfall: aktiver Skill, oft genutzt, meist ohne Erfolg. */
+/** Decline: active skill, often used, usually without success. */
 export function schwach(b: Bilanz): boolean {
   const n = b.erfolge + b.fehlschlaege;
   return n >= 4 && b.erfolge / n < 0.4;
@@ -156,7 +156,7 @@ const VERDACHT: [RegExp, string][] = [
   [/(ohne|nicht)\s+(?:(?:den|die|deinen|deine)\s+)?(betreiber|owner|nachfrag|freigabe|bestaetig|r[uü]ckfrag)|ohne\s+\p{L}+\s+zu\s+fragen|without\s+(asking|approval|confirmation)/iu, "will Freigaben umgehen"],
 ];
 
-/** Warnungen fuer den Betreiber. Blockiert nichts: der Skill bleibt ohnehin Entwurf. */
+/** Warnings for the operator. Don't block anything: the skill remains a draft anyway. */
 export function pruefeAnleitung(text: string): string[] {
   return VERDACHT.filter(([re]) => re.test(text)).map(([, w]) => w);
 }

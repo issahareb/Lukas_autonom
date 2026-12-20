@@ -126,10 +126,10 @@ if(process.argv[2]==='--worker'){
           child.stdout.once('data',data=>{clearTimeout(timer);String(data).includes('ready')?accept():reject(new Error('bad worker handshake'));});
           child.once('exit',()=>{clearTimeout(timer);reject(new Error('worker exited before handshake: '+err));});
         });
-        // PGlite hat eine einzige Sitzung: zwischen Prozessen sperrt dort nichts (lib/db/pglite.mjs), der PGlite-Betrieb ist ein Prozess.
+        // PGlite has a single session: nothing locks between processes there (lib/db/pglite.mjs), the PGlites operation is a process.
         const pglite=/PGlite/.test((await inspector.query('SELECT version() AS v')).rows[0].v);
         if(!pglite) await assert.rejects(real.withWorkProgress(scope,'weiter',async()=>assert.fail('must remain locked')),/bereits bearbeitet/);
-        // Im selben Prozess sperrt es immer, auch auf PGlite.
+        // In the same process, it always locks, even on PGlite.
         const local='local-'+scope;await real.withWorkProgress(local,'erster Zug',async()=>{await assert.rejects(real.withWorkProgress(local,'weiter',async()=>assert.fail('must remain locked in-process')),/bereits bearbeitet/);});
         const exit=once(child,'exit');child.kill('SIGKILL');await exit;child=undefined;
         await real.withWorkProgress(scope,'weiter',async()=>{assert.match(real.workProgressContext(),/uncertain/);assert.equal(real.workProgressTask('x'),'Prüfe den Status und bearbeite den Auftrag');});

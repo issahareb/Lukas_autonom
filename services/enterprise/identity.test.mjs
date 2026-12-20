@@ -1,10 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Entra-Anmeldung gegen echtes PostgreSQL. Microsoft wird durch einen
- * lokalen Schlüssel und einen nachgebauten Token-Endpunkt ersetzt; alles
- * andere (Zustand, PKCE, Nonce, Mandant, Zuordnung, Sitzung) ist der echte
- * Code. Braucht DATABASE_URL oder ADMIN_DATABASE_URL.
+ * Microsoft is replaced by a local key and a replica token endpoint; everything else (State, PKCE,
+ * Nonce, Client, Assignment, Session) is the real code.
  */
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -19,7 +17,7 @@ const CLIENT = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const OWNER = "99999999-8888-7777-6666-555555555555";
 const STAFF = "12345678-1234-1234-1234-123456789abc";
 
-// Konfiguration: alles oder nichts.
+// Configuration: all or nothing.
 assert.equal(entraConfig({}), null);
 assert.throws(() => entraConfig({ ENTERPRISE_ENTRA_TENANT: TENANT }), /incomplete/);
 assert.throws(
@@ -88,7 +86,7 @@ try {
   await q(`UPDATE enterprise_users SET entra_id=$1 WHERE id='m1'`, [STAFF.toUpperCase()]);
   const entra = createEntra(cfg, q, hash, { fetch: fetcher, keys });
 
-  // Ein Durchlauf: begin -> Microsoft -> complete. Liefert Antwort und Cookie.
+  // One pass: start -> Microsoft -> complete. Delivers answer and cookie.
   async function flow(claims, { tamperState = false, replay = null } = {}) {
     const a = fakeRes();
     await entra.begin(a);
@@ -115,7 +113,7 @@ try {
     return { b, err, uid, req };
   }
 
-  await check("Anmeldung der Geschäftsführung legt eine Sitzung an", async () => {
+  await check("Registration of the management sets up a meeting", async () => {
     const { b, err, uid } = await flow({});
     assert.equal(err, null);
     assert.equal(uid, "owner");
@@ -127,24 +125,24 @@ try {
     const stored = (await q("SELECT digest FROM enterprise_sessions")).rows.map((r) => r.digest);
     assert.ok(!stored.includes(token), "nur der Hash wird gespeichert");
   });
-  await check("Objekt-ID unabhängig von Groß-/Kleinschreibung", async () => {
+  await check("Object ID independent of upper case/case", async () => {
     const { err, uid } = await flow({ oid: STAFF });
     assert.equal(err, null); assert.equal(uid, "m1");
   });
-  await check("Zustand ist einmalig (Wiederholung abgelehnt)", async () => {
+  await check("The condition is unique (repetition rejected)", async () => {
     const first = await flow({});
     assert.equal(first.err, null);
     const again = fakeRes();
     await assert.rejects(entra.complete(first.req, again), /Invalid flow/);
   });
-  await check("falscher Zustand abgelehnt", async () => {
+  await check("incorrect state rejected", async () => {
     const { err } = await flow({}, { tamperState: true });
     assert.match(err.message, /Invalid flow/);
   });
-  await check("fehlendes Flow-Cookie abgelehnt", async () => {
+  await check("Missing flow cookie rejected", async () => {
     await assert.rejects(entra.complete({ url: "/oidc/callback?code=a&state=b", headers: {} }, fakeRes()), /Invalid flow/);
   });
-  await check("falsche Nonce abgelehnt", async () => {
+  await check("The wrong nonce rejected", async () => {
     const { err } = await flow(() => ({ nonce: "anders", tid: TENANT, oid: OWNER }));
     assert.match(err.message, /Wrong identity/);
   });
@@ -152,30 +150,30 @@ try {
     const { err } = await flow({ tid: "00000000-0000-0000-0000-000000000000" });
     assert.match(err.message, /Wrong identity/);
   });
-  await check("falsche Signatur abgelehnt", async () => {
+  await check("False signature rejected", async () => {
     const { err } = await flow({ __key: fremd.privateKey });
     assert.ok(err, "muss scheitern");
   });
-  await check("falsche Zielgruppe abgelehnt", async () => {
+  await check("wrong target group rejected", async () => {
     const { err } = await flow({ aud: "anderer-client" });
     assert.ok(err);
   });
-  await check("nicht zugeordnetes Konto abgelehnt", async () => {
+  await check("Unallocated account rejected", async () => {
     const { err } = await flow({ oid: "abcdefab-cdef-abcd-efab-cdefabcdefab" });
     assert.match(err.message, /Not assigned/);
   });
-  await check("abgelaufenes Konto abgelehnt", async () => {
+  await check("Expired account rejected", async () => {
     await q(`UPDATE enterprise_users SET entra_id='0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a' WHERE id='alt'`);
     const { err } = await flow({ oid: "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a" });
     assert.match(err.message, /Not assigned/);
   });
-  await check("Microsoft nicht erreichbar: keine Sitzung", async () => {
+  await check("Microsoft not available: no session", async () => {
     const before = (await q("SELECT count(*)::int n FROM enterprise_sessions")).rows[0].n;
     const { err } = await flow(() => new Response("{}", { status: 500 }));
     assert.match(err.message, /unavailable/);
     assert.equal((await q("SELECT count(*)::int n FROM enterprise_sessions")).rows[0].n, before);
   });
-  await check("deaktiviertes Konto verliert die Sitzung sofort", async () => {
+  await check("Deactivated account loses the session immediately", async () => {
     const { b } = await flow({ oid: STAFF });
     const cookie = "__Host-lukas=" + cookieOf(b.headers["set-cookie"], "__Host-lukas");
     assert.equal((await entra.session({ headers: { cookie } })).id, "m1");
@@ -183,7 +181,7 @@ try {
     assert.equal(await entra.session({ headers: { cookie } }), null);
     await q("UPDATE enterprise_users SET active=true WHERE id='m1'");
   });
-  await check("Abmelden löscht die Sitzung", async () => {
+  await check("Logging out deletes the session", async () => {
     const { b } = await flow({});
     const cookie = "__Host-lukas=" + cookieOf(b.headers["set-cookie"], "__Host-lukas");
     const r = fakeRes();
@@ -191,11 +189,11 @@ try {
     assert.match(r.headers["set-cookie"], /Max-Age=0/);
     assert.equal(await entra.session({ headers: { cookie } }), null);
   });
-  await check("ungültige Cookie-Werte werden nicht abgefragt", async () => {
+  await check("Invalid cookie values are not queried", async () => {
     assert.equal(await entra.session({ headers: { cookie: "__Host-lukas=' OR 1=1 --" } }), null);
     assert.equal(await entra.session({ headers: {} }), null);
   });
-  await check("eine Objekt-ID gehört nur einem Konto", async () => {
+  await check("An object ID belongs to only one account", async () => {
     await assert.rejects(q(`UPDATE enterprise_users SET entra_id=$1 WHERE id='alt'`, [OWNER.toUpperCase()]), /duplicate|unique/i);
   });
   console.log(`OK — Entra-Anmeldung: ${ok} Prüfungen gegen echtes PostgreSQL.`);

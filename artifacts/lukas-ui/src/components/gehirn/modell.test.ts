@@ -30,15 +30,15 @@ const graph = (): Gehirn => ({
   ],
 });
 
-describe("Gedächtnisraum", () => {
-  it("liefert dieselben Positionen bei umsortierten API-Daten", () => {
+describe("Memory room", () => {
+  it("Provides the same positions for reclassified API data", () => {
     const a = graph(),
       b = graph();
     b.knoten.reverse();
     b.kanten.reverse();
     expect(lege(normalisiere(a))).toEqual(lege(normalisiere(b)));
   });
-  it("verwirft kaputte Endpunkte und doppelte IDs, ohne neue Beziehungen zu erfinden", () => {
+  it("discards broken endpoints and duplicate IDs without inventing new relationships", () => {
     const g = graph();
     g.knoten.push(node("a"));
     g.knoten[2].gewicht = NaN;
@@ -51,20 +51,20 @@ describe("Gedächtnisraum", () => {
     expect(clean.kanten).toHaveLength(3);
     expect([...lege(clean).positionen].every(Number.isFinite)).toBe(true);
   });
-  it("zeigt nur erreichbare Nachbarn bis zur gewählten Tiefe, unabhängig von Kantenrichtung", () => {
+  it("shows only reachable neighbors up to the selected depth, regardless of edge direction", () => {
     const g = graph(),
       all = new Set(g.knoten.map((k) => k.id));
     expect([...umfeld(g, "b", all, 1).keys()].sort()).toEqual(["a", "b", "c"]);
     expect(umfeld(g, "b", all, 2).get("lukas")).toBe(2);
     expect(umfeld(g, "b", all, 2).has("island")).toBe(false);
   });
-  it("durchquert keine ausgefilterten Knoten", () => {
+  it("does not pass through filtered nodes", () => {
     const g = graph(),
       visible = new Set(["lukas", "b", "c"]);
     expect([...umfeld(g, "b", visible, 2).keys()].sort()).toEqual(["b", "c"]);
     expect(umfeld(g, "a", visible, 2).size).toBe(0);
   });
-  it("behandelt leere und isolierte Graphen ohne NaN", () => {
+  it("treats empty and isolated graphene without NaN", () => {
     const g: Gehirn = { stand: "", zahlen: {}, knoten: [], kanten: [] };
     expect(lege(g).positionen.length).toBe(0);
     g.knoten = [node("alone")];

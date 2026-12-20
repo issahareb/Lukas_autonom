@@ -1,13 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Mehrere Instanzen gegen ein echtes PostgreSQL (OPS-01/OPS-02):
- *   - zwei unabhaengige Modulinstanzen (= zwei Prozesse) teilen eine Datenbank
- *   - Not-Stopp auf A wirkt auf B sofort (NOTIFY), nicht erst nach 15 s
- *   - Stopp einer Unterhaltung auf A kommt bei B an, nicht bei A doppelt
- *   - fremde/kaputte Nachrichten auf dem Kanal werden verworfen
- *   - Rollen: web startet keine Hintergrundarbeit, worker und alles schon
- * Braucht ADMIN_DATABASE_URL.
+ * Multiple instances against a real PostgreSQL (OPS-01/OPS-02): - two independent module instances
+ * (= two processes) share a database - emergency stop on A acts on B immediately (NOTIFY), not only
+ * after 15 s - stopping a conversation on A arrives at B, not double at A - foreign / ruptured
+ * messages on the channel are discarded - roles: web does not start Background work, worker and
+ * everything already Needs ADMIN_DATABASE_URL.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -35,10 +33,10 @@ try {
     outfile: out, bundle: true, platform: "node", format: "esm", packages: "external", logLevel: "silent",
     plugins: [{ name: "workspace", setup(x) { x.onResolve({ filter: /^@workspace\/db$/ }, () => ({ path: join(process.cwd(), "lib/db/src/index.ts") })); } }],
   });
-  // Zwei Importe mit verschiedenem Suffix = zwei getrennte Modulzustaende, wie zwei Prozesse.
+  // Two imports with different suffix = two separate modules, like two processes.
   a = await import(out + "?instanz=a");
   b = await import(out + "?instanz=b");
-  // DROP ... WITH (FORCE) beim Aufraeumen darf ruhende Verbindungen nicht zum Absturz machen.
+  // DROP ... WITH (FORCE) when excavating must not cause dormant connections to crash.
   a.pool.on("error", () => {}); b.pool.on("error", () => {});
   assert.notEqual(a.INSTANZ_ID, b.INSTANZ_ID);
 
@@ -46,23 +44,23 @@ try {
   a.starteInstanzBus(empfaenger(a), 200); b.starteInstanzBus(empfaenger(b), 200);
   assert.ok(await warte(() => a.instanzBusVerbunden() && b.instanzBusVerbunden()), "beide Instanzen hoeren mit");
 
-  // Not-Stopp: A setzt, B merkt es ohne Abgleich-Timer
+  // Emergency stop: A sets, B notices it without matching timer
   assert.equal(b.notstoppAktiv(), false);
   const t0 = Date.now();
   await a.setzeNotstopp(true, "Test über Instanzen");
   assert.ok(await warte(() => b.notstoppAktiv()), "Not-Stopp kommt bei B an");
-  // 10 s Spielraum fuer ausgelastete CI-Maschinen; der Rueckfall-Abgleich kaeme erst nach 15 s.
+  // 10 s margin for utilized CI machines; the back-fall adjustment only after 15 s.
   assert.ok(Date.now() - t0 < 10000, "innerhalb von Sekunden, nicht erst nach 15");
   assert.equal(b.notstoppGrund(), "Test über Instanzen");
   await a.setzeNotstopp(false);
   assert.ok(await warte(() => !b.notstoppAktiv()), "Aufheben kommt ebenso an");
 
-  // Stopp einer Unterhaltung
+  // Stop a Conversation
   a.stopConversationWork(42); await a.sendeEreignis({ art: "stopp", conversationId: 42 });
   assert.ok(await warte(() => b.stoppWuensche.has(42)), "Stopp kommt bei B an");
   assert.ok(a.stoppWuensche.has(42), "A hat ihn lokal");
 
-  // Fremdes auf dem Kanal
+  // Strangers on the Channel
   const fremd = new pg.Client({ connectionString: url.toString() }); await fremd.connect();
   await fremd.query("SELECT pg_notify('lukas_ereignis', $1)", ['{"art":"stopp","conversationId":"1; DROP","von":"x"}']);
   await fremd.query("SELECT pg_notify('lukas_ereignis', 'kein json')");
@@ -81,7 +79,7 @@ try {
   assert.equal(a.hintergrundHier({ LUKAS_ROLLE: "worker" }), true);
   assert.equal(a.hintergrundHier({}), true);
 
-  console.log("PASS Instanz-Bus (PostgreSQL): Not-Stopp und Stopp über Instanzen in Sekunden, Fremdnachrichten verworfen, Rollen web/worker/alles");
+  console.log("PASS instance bus (PostgreSQL): emergency stop and stop over instances in seconds, third-party messages discarded, rolls web/worker/everything");
 } catch (e) {
   console.error("TESTFEHLER:", e?.message); console.error(String(e?.stack).split("\n").filter((l) => l.includes(" at ")).slice(0, 3).join("\n")); process.exitCode = 1;
 } finally {

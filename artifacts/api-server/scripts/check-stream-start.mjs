@@ -1,19 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, dass die Chat-Leitung SOFORT offen ist.
- *
- * Anlass: zwischen Annas Anfrage und dem ersten Byte standen fuenf await —
- * Nachricht speichern, Anhaenge zuordnen, Systemprompt bauen (holt Erinnerungen
- * aus der Datenbank), Verlauf laden, bei einem Video sogar ffmpeg. Waehrend der
- * ganzen Zeit ging nichts raus: keine Kopfzeilen, kein Lebenszeichen. Der
- * Browser sass da und wartete — und wenn das Netz in dem Moment wackelte, war
- * die Verbindung weg, bevor sie richtig stand. Im Chat stand dann "Load
- * failed".
- *
- * Das ist eine Reihenfolge im Quelltext, und genau die wird hier festgehalten.
- * Ein Test gegen einen laufenden Server wuerde eine Datenbank brauchen; die
- * Reihenfolge ist aber der ganze Inhalt der Sache.
+ * Check that the chat line is immediately open. occasion: between Anna's request and the first byte
+ * were five await — save message, assign attachments, build system prompt (get reminders from the
+ * database), load history, even ffmpeg in the case of a video. And all the time, nothing went out:
+ * no headers, no signs of life, the browser sat there waiting — and when the net wobbled at that
+ * moment, the connection was gone before it was right, and the chat read "Load failed." This is a
+ * sequence in the source code, and that's what's recorded here. A test against a running server
+ * would need a database, but the order is the whole content of the thing.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,13 +28,13 @@ const flush = pos("res.flushHeaders()");
 const heartbeat = pos("heartbeat = setInterval");
 const timeout = pos("req.setTimeout(0)");
 
-pruefe("die Kopfzeilen werden überhaupt rausgeschickt", flush > 0);
-pruefe("es gibt einen Heartbeat", heartbeat > 0);
-pruefe("und Nodes 5-Minuten-Wecker ist für diese Route aus", timeout > 0);
+pruefe("The headers are even sent out", flush > 0);
+pruefe("There is a Heartbeat", heartbeat > 0);
+pruefe("and Nodes 5-minute alarm clock is off for this route", timeout > 0);
 
 /*
- * Die teuren Vorarbeiten. Jede einzelne davon kann Sekunden dauern, und keine
- * darf VOR dem ersten Byte stehen.
+ * The expensive preparations, each one of which can take seconds, and none of them must be in front
+ * of the first byte.
  */
 for (const arbeit of [
   "await buildSystemPrompt(",
@@ -52,22 +46,21 @@ for (const arbeit of [
   pruefe(`der Heartbeat läuft VOR "${arbeit}"`, heartbeat > 0 && p > heartbeat);
 }
 
-pruefe("der Heartbeat startet direkt nach den Kopfzeilen", heartbeat > flush);
-pruefe("und der Wecker wird davor abgeschaltet", timeout > flush && timeout < heartbeat);
+pruefe("The Heartbeat starts immediately after the headers", heartbeat > flush);
+pruefe("And the alarm clock is switched off before that.", timeout > flush && timeout < heartbeat);
 
 /*
- * Und die Gegenrichtung: die Pruefungen, die eine SAUBERE Fehlermeldung
- * brauchen, muessen VOR den Kopfzeilen stehen. Sind die Kopfzeilen erst
- * gesendet, kann kein 404 mehr kommen.
+ * And the opposite direction: the checks that need a clean error message must be in front of the
+ * headers.
  */
 pruefe(
-  "die 404-Prüfung steht noch vor den Kopfzeilen",
+  "404 is still in front of the headers",
   pos('res.status(404).json({ error: "Conversation not found" })') < flush,
 );
 pruefe(
-  "die 400-Prüfung auch",
+  "The 400 test also",
   pos('res.status(400).json({ error: "content required" })') < flush,
 );
 
 if (fehler > 0) process.exit(1);
-console.log("OK — Chat-Start: Leitung und Heartbeat stehen vor jeder Vorarbeit.");
+console.log("OK — Chat start: Conduct and Heartbeat are before any preliminary work.");

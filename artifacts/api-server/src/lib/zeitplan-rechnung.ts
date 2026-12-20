@@ -1,11 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Wann laeuft ein Dauerauftrag als Naechstes? Reine Rechnung, ohne Datenbank.
- *
- * Zeiten gelten in der Zeitzone des Auftrags ("werktags 8:30" heisst 8:30 in
- * Berlin, auch nach der Zeitumstellung). Gerechnet wird ueber Intl, nicht ueber
- * feste Verschiebungen.
+ * When is a standing order running as next? Pure invoice, without database. Times are valid in the
+ * time zone of the order ("workday 8:30" means 8:30 in Berlin, even after the time change).
  */
 export type Plan = { art: "taeglich" | "werktags" | "woechentlich" | "intervall"; zeit?: string; tage?: number[]; minuten?: number };
 
@@ -25,7 +22,7 @@ function versatzMs(datum: Date, zeitzone: string): number {
   return Date.UTC(t.jahr, t.monat - 1, t.tag, t.stunde, t.minute, t.sekunde) - Math.floor(datum.getTime() / 1000) * 1000;
 }
 
-/** Lokale Wanduhrzeit in einer Zeitzone als Zeitpunkt. */
+/** Local wall clock time in a time zone as time. */
 export function lokalZuZeitpunkt(jahr: number, monat: number, tag: number, stunde: number, minute: number, zeitzone: string): Date {
   const naiv = Date.UTC(jahr, monat - 1, tag, stunde, minute);
   const v1 = versatzMs(new Date(naiv), zeitzone);
@@ -56,7 +53,7 @@ export function naechsterLauf(plan: Plan, zeitzone: string, ab: Date = new Date(
   const [h, m] = plan.zeit!.split(":").map(Number);
   const heute = teile(ab, zeitzone);
   for (let d = 0; d <= 8; d++) {
-    // Kalendertag d Tage nach heute (in der Zone), per UTC-Mittag gerechnet: kein Sprung durch Umstellung.
+    // Calendar day d days after today (in the zone), calculated by UTC lunch: no jump by changeover.
     const mittag = new Date(Date.UTC(heute.jahr, heute.monat - 1, heute.tag + d, 12));
     const t = { jahr: mittag.getUTCFullYear(), monat: mittag.getUTCMonth() + 1, tag: mittag.getUTCDate() };
     const wochentag = ((heute.wochentag - 1 + d) % 7) + 1;

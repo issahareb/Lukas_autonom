@@ -50,7 +50,7 @@ export function erschaffeSzene(
   box.appendChild(renderer.domElement);
   renderer.domElement.setAttribute(
     "aria-label",
-    translate("Räumliche Gedächtniskarte. Einträge sind auch über Suche und Liste erreichbar."),
+    translate("Spatial memory map. Use search or the list to access entries as well."),
   );
   renderer.domElement.setAttribute("role", "img");
   renderer.domElement.style.touchAction = "none";
@@ -603,7 +603,7 @@ export function erschaffeSzene(
     contextLost = true;
     run();
     fehler(
-      translate("Die 3D-Ansicht wurde vom Gerät pausiert. Die Einträge bleiben in der Liste erreichbar."),
+      translate("Your device paused the 3D view. Entries are still available in the list."),
     );
   };
   renderer.domElement.addEventListener("pointerdown", down);

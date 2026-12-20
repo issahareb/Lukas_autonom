@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Zielbilanz: Aufwand je Ziel ist gemessen, der Nutzen eine Angabe — und beides
- * kommt bei Lukas an (Werkzeugantwort und Autonomie-Briefing).
+ * Target balance: effort per target is measured, the benefit is an indication – and both arrive at
+ * Lukas (tool answer and autonomy briefing).
  */
 import { build } from "esbuild";
 import assert from "node:assert/strict";
@@ -39,7 +39,7 @@ try {
   assert.match(auto, /aufgeben \(abandoned, mit nutzen/, "Briefing erlaubt ehrliches Aufgeben");
   const sich = lies("src/lib/sicherung.ts");
   assert.ok((sich.match(/"lukas_ziel_arbeit"/g) ?? []).length >= 2, "Export und Zuruecksetzen kennen lukas_ziel_arbeit");
-  console.log("check-ziel-bilanz: OK");
+  console.log("Check-goal balance sheet: OK");
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

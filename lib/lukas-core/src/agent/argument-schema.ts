@@ -1,24 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Werkzeugargumente gegen das angebotene Schema pruefen, bevor ein Werkzeug
- * laeuft. Was der Prompt verlangt ("nur die verlangten Felder", "Kennungen in
- * Kennungsfelder", "nur erlaubte Statuswerte"), erzwingt hier der Code:
- *
- *   - Felder, die das Schema nicht kennt, erreichen das Werkzeug nie. Sie
- *     werden entfernt und dem Modell genannt (nicht stillschweigend).
- *     Ausnahme: das Schema erlaubt ausdruecklich weitere Felder
- *     (additionalProperties: true oder ein Schema dafuer).
- *   - Pflichtfelder muessen da sein.
- *   - Werte mit enum muessen aus der Liste stammen.
- *   - Grundtypen (string, number, integer, boolean, array, object) stimmen.
- *   - Kennungsfelder (…_id, …_ref, …Id, …Ref) mit Typ string nehmen keine
- *     Namen: ein Wert mit Leerzeichen ist dort ein Fehler ("Max Muster" statt
- *     "EMP020"). Das Modell soll erst die Kennung nachschlagen.
- *
- * Geprueft wird die oberste Ebene und eine Ebene darunter (Objekte und
- * Elemente von Arrays), das deckt die Formulare der Werkzeuge ab. Fehler
- * nennen Feldnamen, nie Werte (die koennen vertraulich sein).
+ * Check tool arguments against the offered scheme before a tool runs. What the prompt requires
+ * ("only the required fields", "identities in identifiers", "only allowed status values"), is
+ * enforced here by the code: - fields that the schema does not know, never reach the tool.
+ * Exception: the scheme explicitly allows further fields (additionalProperties: true or a scheme for
+ * it). - Mandatory fields must be there. - Values with enum mustes come from the list. - Basic types
+ * (string, number, integer, boolean, array, object) agree. - Identification fields (..._id, ..._ref,
+ * ...Id, ...Ref) with type string do not take names: a value with spaces is there an error ("Max
+ * pattern" instead of "EMP020"). The model is supposed to look up the identifier first, checking the
+ * top level and a level below it (objects and elements of arrays) that covers the forms of the
+ * tools. Errors call field names, never values (which can be confidential).
  */
 
 type Schema = {
@@ -31,11 +23,11 @@ type Schema = {
 };
 
 export type SchemaErgebnis = {
-  /** Argumente, wie sie das Werkzeug bekommt (ohne unbekannte Felder). */
+  /** Arguments as it gets the tool (without unknown fields). */
   input: Record<string, unknown>;
-  /** Entfernte unbekannte Felder (Pfad), fuer den Hinweis ans Modell. */
+  /** Removed unknown fields (path) for the indication to the model. */
   entfernt: string[];
-  /** Harte Fehler: Werkzeug wird nicht ausgefuehrt. */
+  /** Hard errors: Tool is not running. */
   fehler: string[];
 };
 
@@ -58,9 +50,10 @@ function typPasst(wert: unknown, typ: string): boolean {
   }
 }
 
-/* Modelle schicken Zahlen und Wahrheitswerte oft als Text ("5", "true").
- * Das war bisher erlaubt (die Werkzeuge wandeln selbst um) und bleibt es:
- * eindeutige Texte werden umgewandelt statt abgelehnt. */
+/*
+ * Models often send numbers and truth values as text ("5", "true"). This was previously allowed (the
+ * tools convert themselves) and remains so: clear texts are converted instead of rejected.
+ */
 function wandle(wert: unknown, typen: string[]): unknown {
   if (typeof wert !== "string" || typen.includes("string")) return wert;
   const t = wert.trim();
@@ -114,19 +107,19 @@ function pruefeObjekt(pfad: string, wert: Record<string, unknown>, schema: Schem
 }
 
 /**
- * Prueft Argumente gegen das Parameter-Schema eines Werkzeugs. Ohne
- * verwertbares Schema (keine oder leere properties) bleibt alles, wie es ist.
+ * Check arguments against a tool's parameter scheme, and without a usable schema (no or empty
+ * properties), everything remains as it is.
  */
 export function pruefeArgumente(input: Record<string, unknown>, schema: unknown): SchemaErgebnis {
   const e: SchemaErgebnis = { input, entfernt: [], fehler: [] };
-  // Leere properties gelten als "nicht beschrieben" (Platzhalter, lose
-  // Fremdschemas), nicht als "keine Felder erlaubt".
+  // Empty properties are considered "undescribed" (placeholders, loose foreign schemes), not "no
+  // fields allowed".
   if (!istObjekt(schema) || !istObjekt(schema.properties) || Object.keys(schema.properties).length === 0) return e;
   e.input = pruefeObjekt("", input, schema as Schema, 0, e);
   return e;
 }
 
-/** Hinweistext fuer das Modell (Feldnamen, keine Werte). */
+/** Note text for the model (field names, no values). */
 export function schemaHinweis(e: SchemaErgebnis): string | null {
   if (e.fehler.length) return `Fehler: Argumente passen nicht zum Werkzeug – ${e.fehler.slice(0, 6).join("; ")}. Nicht ausgeführt.`;
   if (e.entfernt.length) return `Hinweis: nicht verlangte Felder wurden nicht übergeben (${e.entfernt.slice(0, 8).join(", ")}). Setze nur Felder, die der Auftrag verlangt und das Werkzeug kennt.`;

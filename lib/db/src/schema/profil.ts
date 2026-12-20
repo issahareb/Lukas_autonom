@@ -3,41 +3,35 @@
 import { pgTable, serial, integer, text, boolean, timestamp, index, jsonb } from "drizzle-orm/pg-core";
 
 /*
- * Wer Lukas betreibt — eine Zeile, angelegt im Einrichtungsassistenten.
- *
- * Bis hierher stand der Betreiber im Code: sein Name in den Prompts, seine
- * Firma, seine Preise und Referenzen in eigenen Dateien. Jede neue
- * Installation haette damit die Daten einer fremden Person mitbekommen. Jetzt
- * steht im Code nur noch ein Platzhalter; was eingesetzt wird, steht hier.
- *
- * `eingerichtetAm` ist getrennt von den Daten: eine Installation kann
- * vorbelegte Angaben haben (LUKAS_EINRICHTUNG_IMPORT) und trotzdem noch durch
- * den Assistenten gehen.
+ * Who runs Lukas — a line created in the setup assistant. Up to now, the operator was in the code:
+ * his name in the prompts, his company, his prices and references in his own files. Each new
+ * installation would have the data of a stranger. Now only one placeholder is left in the code; what
+ * is used is here. `set upAm' is separate from the data: an installation can have pre-set
+ * information (LUKAS_EINRICHTUNG_IMPORT) and still go through the assistant.
  */
 export const profilTable = pgTable("lukas_profil", {
   id: integer("id").primaryKey().default(1),
   name: text("name"),
-  /** "selbststaendig" | "privat" */
+  /** "Self-contained" | "private" */
   art: text("art"),
   firma: text("firma"),
   branche: text("branche"),
   website: text("website"),
   ort: text("ort"),
   kontaktEmail: text("kontakt_email"),
-  /** Oeffentliche Geschaeftsnummer, die Lukas Anrufern nennen darf. */
+  /** Public business number that Lukas can call. */
   telefonOeffentlich: text("telefon_oeffentlich"),
-  /** Freitext: was Lukas ueber seinen Betreiber wissen soll. */
+  /** Free text: what Lukas should know about his operator. */
   ueber: text("ueber"),
   eingerichtetAm: timestamp("eingerichtet_am", { withTimezone: true }),
   /**
-   * Im Dashboard gewaehlte Modelle je Aufgabe, z. B.
-   * { haupt: "anthropic:claude-opus-5", fast: "openai:gpt-6.3-luna" }.
-   * Die API-Schluessel stehen NICHT hier, sondern beim Hoster.
+   * In the dashboard, models selected per task, e.g. { main: "anthropic:claude-opus-5", almost:
+   * "openai:gpt-6.3-luna" }.
    */
   modellwahl: jsonb("modellwahl").$type<Record<string, string>>(),
   /**
-   * Betriebseinstellungen aus dem Dashboard:
-   * { herzschlagMin, ruhetaktMin, premiumErlaubt, anbieterWechselErlaubt } (api-server lib/betrieb.ts).
+   * Operation settings from the dashboard: {heartbeatMin, resting timeMin, premiumAllowed,
+   * providerChangeAllowed} (api-server lib/operation.ts).
    */
   betrieb: jsonb("betrieb").$type<{ herzschlagMin?: number; ruhetaktMin?: number; premiumErlaubt?: boolean; anbieterWechselErlaubt?: boolean }>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -46,13 +40,11 @@ export const profilTable = pgTable("lukas_profil", {
 export type Profil = typeof profilTable.$inferSelect;
 
 /*
- * Firmenwissen: was Lukas Kunden, Anrufern und Besuchern sagen darf.
- *
- * Getrennt von den Erinnerungen, weil es eine andere Art Wissen ist: nicht
- * erlebt, sondern vom Betreiber hinterlegt, und standardmaessig OEFFENTLICH
- * (Leistungen, Preise, Referenzen, Telefonbriefings). Private Notizen gehoeren
- * ins Gedaechtnis. `oeffentlich=false` gibt es trotzdem — fuer internes
- * Firmenwissen, das nur der private Lukas sehen soll.
+ * Company knowledge: what Lukas is allowed to say to customers, callers and visitors. Separate from
+ * the memories, because it is a different kind of knowledge: not experienced, but deposited by the
+ * operator, and by default OEFFULLY (performances, prices, references, telephone briefings). Private
+ * notes belong to the memory. `public=false` there is nevertheless — for internal company knowledge,
+ * which only the private Lukas should see.
  */
 export const firmenwissenTable = pgTable(
   "lukas_firmenwissen",
@@ -60,7 +52,7 @@ export const firmenwissenTable = pgTable(
     id: serial("id").primaryKey(),
     titel: text("titel").notNull(),
     inhalt: text("inhalt").notNull(),
-    /** "firma" | "angebot" | "referenzen" | "telefon" | "sonstiges" */
+    /** "company" | "offer" | "references" | "telephone" | "other" */
     bereich: text("bereich").notNull().default("sonstiges"),
     oeffentlich: boolean("oeffentlich").notNull().default(true),
     /** "text" | "datei" | "url" | "chat" | "import" */
@@ -76,18 +68,13 @@ export const firmenwissenTable = pgTable(
 export type Firmenwissen = typeof firmenwissenTable.$inferSelect;
 
 /*
- * KI-Zugaenge, die im Dashboard bzw. im Einrichtungsassistenten verbunden
- * wurden: eigener Schluessel, Anmeldung (OpenRouter) oder lokaler Endpunkt.
- *
- * Der Schluessel liegt NUR verschluesselt hier (tresor.ts, AES-256-GCM).
- * Eine beim Hoster gesetzte Variable gewinnt immer; dann wird diese Zeile
- * nicht angewendet.
- *
- * id: "openai" | "anthropic" | "google" | "openrouter" | "endpunkt"
+ * AI trains connected in the dashboard or in the setup assistant: own key, open router or local
+ * endpoint. A variable set at the hoster always wins; then this line is not applied. id: "openai" |
+ * "anthropic" | "google" | "openrouter" | "endpoint"
  */
 export const kiZugaengeTable = pgTable("lukas_ki_zugaenge", {
   id: text("id").primaryKey(),
-  /** "schluessel" | "anmeldung" | "lokal" */
+  /** "Schluessel" | "Register" | "local" */
   art: text("art").notNull(),
   geheim: text("geheim"),
   basisUrl: text("basis_url"),

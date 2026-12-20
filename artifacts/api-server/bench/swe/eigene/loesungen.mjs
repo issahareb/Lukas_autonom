@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Referenzloesungen — NUR zur Pruefung der versteckten Tests (sie muessen
- * mit dem Originalcode scheitern und hiermit bestehen). Lukas sieht sie nie.
+ * Reference solutions — ONLY for testing the hidden tests (they have to fail with the original code
+ * and pass with it).
  */
 export const LOESUNGEN = {
   "paginate-off-by-one": {

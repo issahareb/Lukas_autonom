@@ -1,31 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * FAKTENPRUEFUNG — Zahlen an Kunden nur, wenn sie irgendwo stehen.
- *
- * Website-Chat und Telefon sprechen ohne Freigabe pro Nachricht mit Fremden.
- * Bisher galt dort nur die Anweisung "nichts dazuerfinden". Eine Anweisung
- * ist aber keine Pruefung: ein selbstsicheres Modell nennt trotzdem einen
- * plausiblen Preis, eine Lieferzeit oder einen Rabatt, den es nie gab.
- *
- * Code kann nicht entscheiden, ob ein Satz stimmt. Er kann aber pruefen, ob
- * eine Zahl, die ein Versprechen traegt, ueberhaupt eine Quelle hat. Genau
- * das passiert hier, Satz fuer Satz:
- *
- *   - Pruefpflichtig ist ein Satz, der eine Zahl UND einen Preis-, Prozent-
- *     oder Fristbezug hat ("kostet", "€", "%", "innerhalb", "Tage", ...).
- *   - Jede Zahl darin muss im freigegebenen Wissen (System-Prompt mit
- *     Firmenwissen) oder in den Worten des Gegenuebers stehen.
- *   - Sonst geht der Satz im Chat NICHT hinaus; an seine Stelle tritt ein
- *     ehrlicher Ersatzsatz. Am Telefon ist er schon gesprochen; dort wird er
- *     fuer den Tagesbericht markiert.
- *
- * Bewusst streng: auch eine richtig GERECHNETE Summe ("3 x 500 € = 1.500 €")
- * faellt durch, wenn 1.500 nirgends steht. Ein Rueckruf kostet weniger als
- * ein falsch zugesagter Preis.
+ * FACT TEST — Paying customers only when they're standing somewhere, website chat and phone talk to
+ * strangers without permission per message, and so far, it just had the "not to invent anything."
+ * But a statement is not a test: a confident model still gives a plausible price, delivery time or
+ * discount that never existed. But he can check whether a number that carries a promise has a source
+ * at all. This is exactly what happens here, sentence by sentence: - A sentence that has a number
+ * AND a price, percentage or time reference ("costs", "€", "%", "within", "days", ...). - Every
+ * number in it must be in the released knowledge (system prompt with company knowledge) or in the
+ * words of the opposite party. - Otherwise, the sentence does NOT go out in the chat; in its place
+ * an honest substitute sentence. He has already spoken on the phone, where he is marked for the
+ * daily report. Consciously strict: even a properly charged sum ("3 x 500 € = 1,500 €") fails if
+ * 1,500 is nowhere.
  */
 
-/** Zahl mit Preis-, Prozent-, Termin- oder Fristbezug. */
+/** Number with reference to price, percentage, deadline or deadline. */
 const PFLICHT =
   /€|\beur\b|euro|\$|usd|chf|£|preis|price|kost|cost|rabatt|discount|nachlass|%|prozent|percent|frist|lieferzeit|innerhalb|within|bis zum|bis spätestens|garantie|guarantee|\btagen?\b|\bdays?\b|\bwochen?\b|\bweeks?\b|\bmonat(e|en)?\b|\bmonths?\b|\bstunden?\b|\bhours?\b|\buhr\b|\d{1,2}\.\d{1,2}\./i;
 
@@ -48,7 +37,7 @@ export function bekannteZahlen(...quellen: string[]): Set<string> {
   return new Set(quellen.flatMap(zahlenIn));
 }
 
-/** null = unbedenklich; sonst die Zahlen ohne Quelle. */
+/** zero = harmless; otherwise the numbers without source. */
 export function pruefeSatz(satz: string, bekannt: Set<string>): string[] | null {
   if (!PFLICHT.test(satz)) return null;
   const fehlend = [...new Set(zahlenIn(satz).filter((z) => !bekannt.has(z)))];
@@ -56,15 +45,14 @@ export function pruefeSatz(satz: string, bekannt: Set<string>): string[] | null 
 }
 
 /*
- * Satzgrenzen im Strom. Ein Punkt nach einer Ziffer ist keine Grenze
- * ("1.500", "am 24. Dezember"), sonst wuerde die Zahl von ihrem Bezug
- * getrennt und keiner der beiden Teile waere pruefpflichtig.
+ * A point after a digit is not a limit ("1,500", "on December 24"), otherwise the number would be
+ * separated from its reference and neither of the two parts would be subject to verification.
  */
 const GRENZE = /(?<!\d)[.!?…]+["'»«)\]]*\s+|\n+/g;
 
 export class Satzpuffer {
   private rest = "";
-  /** Nimmt ein Stueck Text und gibt die Saetze zurueck, die jetzt vollstaendig sind. */
+  /** Take a piece of text and return the strings that are now complete. */
   push(stueck: string): string[] {
     this.rest += stueck;
     const saetze: string[] = [];
@@ -95,8 +83,8 @@ export function ersatzSatz(satz: string): string {
 export type Fund = { satz: string; fehlend: string[] };
 
 /*
- * Filter fuer einen gestreamten Kanal. push() gibt zurueck, was hinaus darf;
- * ein Satz wird erst ausgegeben, wenn er vollstaendig und geprueft ist.
+ * Filter for a streamed channel. push() returns what is allowed out; a set is not output until it is
+ * complete and checked.
  */
 export function faktenFilter(quellen: string[], beiFund: (f: Fund) => void) {
   const bekannt = bekannteZahlen(...quellen);
@@ -114,14 +102,13 @@ export function faktenFilter(quellen: string[], beiFund: (f: Fund) => void) {
 }
 
 /*
- * Beobachter fuer gesprochene Kanaele (Telefon): kein Ersetzen mehr moeglich,
- * nur Markieren. Die Worte des Anrufers zaehlen als Quelle, sobald sie
- * gefallen sind.
+ * Speaking canal observer (phone): no more replacement, just marking, and the caller's words will be
+ * the source once they've fallen.
  */
 export function faktenBeobachter(quellen: string[], beiFund: (f: Fund) => void) {
   const bekannt = bekannteZahlen(...quellen);
   const puffer = new Satzpuffer();
-  // Ganzer Text des Anrufers: eine Zahl kann ueber zwei Transkript-Stuecke verteilt ankommen.
+  // Entire text of the caller: a number can arrive distributed over two transcript pieces.
   let gesagt = "";
   const pruefe = (saetze: string[]) => {
     if (!saetze.length) return;

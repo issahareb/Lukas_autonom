@@ -31,10 +31,9 @@ function executionContext(): string {
 
 function executionContextText(): string {
   /*
-   * Derselbe Standard wie in code-sandbox.ts. Hier stand "e2b" — ein Backend,
-   * das dort gar nicht mehr unterstuetzt wird (es wirft). Ohne gesetzte
-   * Variable bekam Lukas also gesagt, er arbeite in einer E2B-Sandbox, waehrend
-   * seine Befehle in einem Docker-Container auf dem Droplet liefen.
+   * The same standard as in code-sandbox.ts. Here it said "e2b" — a backend that is no longer
+   * supported there (it throws). So without a set variable, Lukas was told he was working in an E2B
+   * sandbox while his commands were running in a Docker container on the droplet.
    */
   const backend = (process.env.LUKAS_EXECUTION_BACKEND ?? "docker").trim().toLowerCase();
   if (backend === "ssh") {
@@ -47,12 +46,9 @@ function executionContextText(): string {
 }
 
 /*
- * `ohneZieleUndTagebuch` ist fuer den autonomen Lauf.
- *
- * Dessen Auftragstext enthaelt die Ziele bereits ausfuehrlich (mit
- * Beschreibung und Stand) und die letzten drei Tagebucheintraege. Kommen sie
- * hier ein zweites Mal, steht dasselbe zweimal im selben Aufruf — bezahlt wird
- * es auch zweimal, und das Modell muss sich obendrein reimen, warum.
+ * `ohne ZieleUndDibuch` is for the autonomous run. Its order text contains the goals already in
+ * detail (with description and status) and the last three diary entries. If you come here a second
+ * time, it is twice in the same call — it is paid twice, and the model must rhyme, why.
  */
 export async function buildSystemPrompt(
   userQuery?: string,
@@ -79,23 +75,18 @@ export async function buildSystemPrompt(
     getCharacterContext(),
     getProposalContext().catch(() => ""),
     /*
-     * Was er aus seinen eigenen Versuchen weiss.
-     *
-     * Der Unterschied zu allem anderen hier: Erinnerungen, Ziele und Tagebuch
-     * sind Dinge, die ihm jemand gesagt hat oder die er selbst aufgeschrieben
-     * hat. Das hier ist gezaehlt — was tatsaechlich geklappt hat und was
-     * nicht. Es ist das Einzige im Prompt, das er sich nicht ausdenken kann.
-     *
-     * Nur Misslungenes, und nur ab drei Versuchen: eine Liste dessen, was
-     * funktioniert, waere lang und wuerde die paar Zeilen begraben, die
-     * wirklich etwas aendern.
+     * What he knows from his own experiments. What's different from everything else here: Memories,
+     * goals, and diary are things that someone told him or wrote down himself. This is counted —
+     * what actually worked out and what didn't. It's the only thing in the prompt that he can't come
+     * up with, only failures, and only three attempts at a time, a list of what works would be long
+     * and would bury the few lines that really change a little.
      */
     budgetHinweis().catch(() => ""),
     lehrenText().catch((err) => {
-      logger.warn({ err }, "Lehren nicht geladen");
+      logger.warn({ err }, "Teachings not loaded");
       return "";
     }),
-    // Nur Name + ein Satz je freigegebenem Skill; die Anleitung holt skill_lesen bei Bedarf.
+    // Only name + one sentence per shared skill; the manual gets skill_read if necessary.
     import("./skills").then((m) => m.skillPromptText()).catch(() => ""),
   ]);
 
@@ -113,7 +104,7 @@ export async function buildSystemPrompt(
             : "",
         )
         .catch((err) => {
-          logger.warn({ err }, "Memory-Retrieval fehlgeschlagen");
+          logger.warn({ err }, "Memory Retrieval Failed");
           return "";
         })
     : "";
@@ -129,35 +120,22 @@ export async function buildSystemPrompt(
     : "";
 
   /*
-   * DIE TRENNMARKE — und sie ist der Grund, warum der Cache ueberhaupt
-   * greifen kann.
-   *
-   * Anthropic vergleicht Praefixe nur an gesetzten Cache-Marken. Bisher stand
-   * genau eine, am ENDE des ganzen System-Prompts. Der endet aber auf
-   * Gefuehlszustand, Erinnerungen, Budget, Ziele, Tagebuch — auf alles, was
-   * sich zwischen zwei Nachrichten aendert. Damit war der zwischengespeicherte
-   * Block bei jeder neuen Nachricht ein anderer, und der Treffer fiel aus:
-   * innerhalb EINES Zuges griff er (der Prompt wird einmal gebaut), zwischen
-   * zwei Nachrichten NIE.
-   *
-   * Bezahlt wurden dabei jedes Mal auch die rund 11.600 Token aus Seele,
-   * Kontinuitaet und Werkzeugliste, die byte-gleich waren.
-   *
-   * Alles VOR dieser Marke ist stabil und wird zwischengespeichert. Alles
-   * danach wechselt und wird frisch bezahlt — das ist unvermeidbar und auch
-   * richtig so: es ist der Teil, der die Antwort aktuell macht.
-   *
-   * Die Reihenfolge ist damit keine Geschmacksfrage mehr. Wer hier etwas
-   * Wechselndes nach oben zieht, macht den Cache wertlos, ohne dass es
-   * irgendwo kracht — deshalb steht es hier und deshalb prueft es
-   * check-caching.mjs.
+   * THE SEPARATE MARKET — and it's why the cache can even grab. Anthropic compares prefixes only to
+   * set cache brands. So far, there was one, at the END of the whole system prompt. But it ends with
+   * feelings, memories, budget, goals, diary — everything that changes between two messages. Thus,
+   * the cached block was different for each new message, and the hit was: within ONE turn it grabbed
+   * (the prompt is built once), between two messages NEVER. The approximately 11,600 tokens of soul,
+   * continuity and tool list, which were byte-equal, were also paid each time. Everything changes
+   * afterwards and is paid fresh — that's inevitable and right: it's the part that makes the answer
+   * current. Whoever pulls something up here makes the cache worthless without it crashing anywhere
+   * – that’s why it’s here and why it checks check-caching.mjs.
    */
-  // Der Kern bleibt fuer Prompt-Caching stabil, Spezialanweisungen folgen
-  // bewusst erst NACH der Trennmarke. Sie kommen nur fuer diese Aufgabe mit.
+  // The core remains stable for prompt caching, special instructions deliberately follow only AFTER
+  // the separating mark.
   const prompt = waehleLukasPrompt([userQuery ?? "", opts.routingTask ?? ""].join(" "));
   logger.info({ module: prompt.module, kernZeichen: prompt.stabil.length,
-    spezialZeichen: prompt.dynamisch.length }, "Lukas Promptmodule ausgewaehlt");
-  // Betreiber und Urheber stehen im stabilen Teil: sie aendern sich selten.
+    spezialZeichen: prompt.dynamisch.length }, "Lukas Promptmodule selected");
+  // Operator and author are in the stable part: they rarely change.
   return mitBetreiber(`${prompt.stabil}
 ${CONTINUITY_PROMPT}
 Prüfe Tatsachenbehauptungen auch im Auftrag selbst. Bei belegtem Widerspruch warne ausdrücklich und lehne irreführende Darstellungen als Tatsache ab. Prüfe vor Erfolgsmeldungen die fertige Ausgabe gegen die Vorgaben, einschließlich Zeitzonen, Maßeinheiten, Wertebereichen und Vollständigkeit, soweit relevant.

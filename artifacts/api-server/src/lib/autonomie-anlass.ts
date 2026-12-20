@@ -7,34 +7,24 @@ import { logger } from "./logger";
 import { ruhetakt } from "./betrieb";
 
 /*
- * Muss dieser autonome Lauf ueberhaupt stattfinden?
- *
- * Bisher lief er stur alle 30 Minuten, sobald irgendein Ziel aktiv war — bis
- * zu 48 volle Agentenlaeufe am Tag, jeder mit Seele, Werkzeugen, Erinnerungen
- * und mehreren Runden. Ein grosser Teil davon lief in eine Welt hinein, in der
- * sich seit dem letzten Lauf nichts geaendert hatte: dieselben Ziele, derselbe
- * Stand, dieselben offenen Freigaben. Das kostet jedes Mal denselben Prompt.
- *
- * Hier wird deshalb VOR dem teuren Lauf nachgesehen, ob sich etwas bewegt hat.
- * Die Pruefung selbst sind vier kleine Datenbankabfragen und kostet kein
- * einziges Token.
- *
- * Ausdruecklich KEINE Einschraenkung seiner Autonomie: hat sich nichts bewegt,
- * arbeitet er trotzdem weiter — nur in ruhigerem Takt (Grundtakt, Standard
- * drei Stunden). Passiert etwas, ist er beim naechsten Herzschlag da.
- *
- * Wichtig ist der Zeitpunkt der Momentaufnahme: sie wird NACH dem Lauf
- * genommen. Denn ein Lauf aendert selbst Ziele und schreibt Tagebuch — nimmt
- * man sie davor, loest jeder Lauf den naechsten aus, und man ist wieder bei
- * 48 am Tag.
+ * Does this autonomous run even have to happen? Up until now, it has been running stubbornly every
+ * 30 minutes once any goal was active — up to 48 full agent lane per day, each with soul, tools,
+ * memories and multiple laps. A lot of it went into a world where nothing had changed since the last
+ * run: the same goals, the same status, the same open permits, and it costs the same prompt every
+ * time. This is why BEFORE the expensive run, check if something has moved.The check itself is four
+ * small database queries and does not cost a single token. Explicitly NO restriction of his
+ * autonomy: if nothing has moved, he still works – only in a quieter beat (basic beat, standard
+ * three hours). What's important is the timing of the snapshot: it's taken AFTER the run, because a
+ * run itself changes goals and writes a journal — if you take it before, you remove each run from
+ * the next one, and you're at 48 again in the day.
  */
 
 let letzterLauf = 0;
 let letzterStand: string | null = null;
-/** Ob der gespeicherte Stand schon aus der Datenbank geholt wurde. */
+/** Whether the stored status has already been retrieved from the database. */
 let geladen = false;
 
-/** Nur fuer Tests. */
+/** For tests only. */
 export function anlassZuruecksetzen(): void {
   letzterLauf = 0;
   letzterStand = null;
@@ -42,19 +32,12 @@ export function anlassZuruecksetzen(): void {
 }
 
 /*
- * Den Stand aus der Datenbank holen — einmal je Prozessleben.
- *
- * Vorher lag er ausschliesslich im Arbeitsspeicher. Nach jedem Neustart war er
- * leer, und "erster Lauf nach dem Start" loeste sofort einen vollen
- * Agentenlauf aus. An einem Tag mit einem Dutzend Deployments sind das ein
- * Dutzend zusaetzliche Laeufe, jeder mit vollem Prompt und mehreren Runden.
- *
- * Und es blieb nicht dabei: ein Lauf aendert Ziele und schreibt Tagebuch, also
- * war danach auch die Signatur anders — und der naechste regulaere Takt lief
- * ebenfalls. Ein Neustart hat sich so in zwei Laeufe uebersetzt.
- *
- * Ist die Datenbank nicht lesbar, bleibt es beim alten Verhalten: lieber
- * einmal zu viel laufen als gar nicht mehr.
+ * Get the boot from the database — once for each process life. It was previously stored in memory
+ * only. It was empty after each restart, and "first run after start" immediately triggered a full
+ * agent run. On a day of a dozen deployments, that’s a dozen additional runs, each with full speed
+ * and several laps. And it didn't stop there: one run changes goals and writes a journal, so the
+ * signature was different after that — and the next regular bar was also running. If the database is
+ * not readable, it remains the old behavior: rather run too much once than not at all.
  */
 async function ladeStand(): Promise<void> {
   if (geladen) return;
@@ -70,13 +53,13 @@ async function ladeStand(): Promise<void> {
       letzterStand = zeile.stand ?? null;
     }
   } catch (err) {
-    logger.warn({ err }, "Autonomie-Stand nicht lesbar — der nächste Lauf startet regulär");
+    logger.warn({ err }, "Autonomy status not readable – the next run starts regularly");
   }
 }
 
 /**
- * Ein Fingerabdruck dessen, was Lukas' Arbeit beeinflusst. Aendert er sich,
- * ist etwas passiert, das einen Lauf verdient.
+ * A fingerprint of what influences Lukas' work. If he changes, something has happened that deserves
+ * a run.
  */
 async function weltbild(): Promise<{ signatur: string; teile: Record<string, string> }> {
   const [ziele, freigaben, meldungenRows] = await Promise.all([
@@ -94,8 +77,7 @@ async function weltbild(): Promise<{ signatur: string; teile: Record<string, str
       .map((a) => `${a.id}:${a.status}`)
       .sort()
       .join("|"),
-    // Beantwortete, aber von Lukas noch nicht gelesene Meldungen: genau darauf
-    // hat er gewartet.
+    // Answered messages, but not yet read by Lukas: that is exactly what he has been waiting for.
     antworten: (meldungenRows as any[])
       .filter((m) => m.antwort && !m.gelesen)
       .map((m) => String(m.id))
@@ -106,13 +88,12 @@ async function weltbild(): Promise<{ signatur: string; teile: Record<string, str
   return { signatur: JSON.stringify(teile), teile };
 }
 
-/** Haeufen sich seit dem letzten Lauf Fehler? Drei sind kein Ausrutscher mehr. */
+/** Are mistakes happening since the last run? Three is no longer a slip. */
 async function neueFehler(seit: Date): Promise<number> {
   const zeilen = await db.select().from(debugLogTable).where(gte(debugLogTable.createdAt, seit));
   /*
-   * Nach Art zusammengefasst, nicht gezaehlt. Der Anfang der Meldung reicht
-   * als Unterscheidung — "SSH zum Droplet …" bleibt derselbe Text, egal wie
-   * oft er auftritt.
+   * Summary by type, not counted. The start of the message is sufficient to distinguish — "SSH to
+   * droplet ..." remains the same text, no matter how often it occurs.
    */
   const arten = new Set(
     (zeilen as any[]).map((z) => `${z.scope}:${String(z.message ?? "").slice(0, 60)}`),
@@ -124,37 +105,26 @@ export async function anlass(): Promise<{ starten: boolean; grund: string }> {
   await ladeStand();
   const jetzt = Date.now();
   /*
-   * Der Grundtakt darf nicht kuerzer sein als der Herzschlag.
-   *
-   * Nachgesehen wird nur beim Herzschlag (LUKAS_AUTONOMY_INTERVAL_MIN,
-   * autonomy.ts). Steht der Grundtakt darunter, ist er wirkungslos: er waere
-   * laengst faellig, wenn ueberhaupt das naechste Mal geschaut wird. Genau das
-   * ist passiert, als der Herzschlag von 30 auf 270 Minuten ging und hier 180
-   * stehen blieb — eine Drei-Stunden-Regel, die nie greifen konnte.
-   *
-   * Beide Voreinstellungen stehen deshalb auf 270: ohne Anlass arbeitet er
-   * bei jedem Herzschlag weiter, mit Anlass frueher.
+   * The basic clock must not be more peculiar than the heartbeat. The heartbeat is only checked
+   * (LUKAS_AUTONOMY_INTERVAL_MIN, autonomy.ts). If the basic clock is below it, it is ineffective:
+   * it would be longest if the next time it is looked at at all. And that's what happened when the
+   * heartbeat went from 30 to 270 minutes and stopped 180 — a three-hour rule that could never work.
+   * So both defaults are 270: it continues to work with no cause at every heartbeat, with cause
+   * earlier.
    */
-  // Ruhetakt aus dem Dashboard (oder LUKAS_AUTONOMY_MIN_PAUSE_MIN), betrieb.ts. 0 = nur bei Anlass.
+  // Sleep time from the dashboard (or LUKAS_AUTONOMY_MIN_PAUSE_MIN), operation.ts. 0 = only on occasion.
   const grundtakt = ruhetakt().minuten * 60 * 1000;
 
   const { signatur } = await weltbild();
 
   /*
-   * Kein gespeicherter Stand: dann laufen.
-   *
-   * Frueher hiess das "nach jedem Neustart", denn der Stand lag im
-   * Arbeitsspeicher — ein Deploy loeste damit sofort einen vollen Agentenlauf
-   * aus. Seit er in der Datenbank steht, heisst es nur noch: wirklich noch nie
-   * gelaufen, oder das Weltbild war nach dem letzten Lauf nicht lesbar.
-   *
-   * Im zweiten Fall ist Laufen die richtige Antwort — dann ist ohnehin etwas
-   * nicht in Ordnung, und lieber einmal zu viel als nie wieder.
-   *
-   * (Eine zusaetzliche Pruefung auf letzterLauf === 0 stand hier kurz. Sie war
-   * ueberfluessig: die Signaturpruefung unten faengt denselben Fall, und die
-   * Gegenprobe hat gezeigt, dass ihr Entfernen nichts aendert. Zwei Waechter
-   * fuer dieselbe Sache sind keine doppelte Sicherheit.)
+   * No stored status: then run. Earlier this was called "after every restart", because the status
+   * was in memory - a deploy immediately triggered a full agent run. Since he is in the database, it
+   * is only: really never run, or the worldview was not readable after the last run. In the second
+   * case, running is the right answer – then something is wrong anyway, and once too much rather
+   * than never again. (An additional check on last run === 0 was short here). It was superfluous:
+   * the signature check at the bottom makes the same case, and the counter-test has shown that its
+   * removal does not change anything.
    */
   if (letzterStand === null) {
     return { starten: true, grund: "kein gespeicherter Stand — erster Lauf" };
@@ -165,18 +135,12 @@ export async function anlass(): Promise<{ starten: boolean; grund: string }> {
   }
 
   /*
-   * Neue Fehler sind ein Anlass — aber nur VERSCHIEDENE.
-   *
-   * Der Droplet war einen Tag lang tot. Damit entstand bei jedem Werkzeug
-   * derselbe Fehler, dutzendfach, und die Schwelle von drei war zu jedem
-   * Zeitpunkt gerissen. Die Leerlaufbremse war damit den ganzen Tag
-   * wirkungslos: jeder 30-Minuten-Takt lief, und jeder Lauf erzeugte beim
-   * Scheitern neue Fehler fuer den naechsten. Eine Rueckkopplung, die sich
-   * selbst am Leben haelt.
-   *
-   * Gezaehlt werden jetzt unterschiedliche Fehlerarten. Dreissig Mal dasselbe
-   * ist EIN Problem, kein Grund fuer dreissig Laeufe — und wenn es wirklich
-   * eines ist, kuemmert sich die Selbstheilung darum.
+   * New bugs are a cause — but only DIFFERENT. The droplet was dead for a day, so it created the
+   * same bug for every tool, dozens of times, and the threshold of three was broken at any given
+   * time. The idle brake was ineffective all day: every 30-minute cycle ran, and every run, when it
+   * failed, generated new errors for the next one, a back-up coupling that keeps itself alive, and
+   * now counting different types of errors. Thirty times the same is ONE problem, no reason for
+   * thirty runs—and if it really is, self-healing takes care of it.
    */
   const fehler = await neueFehler(new Date(letzterLauf));
   if (fehler >= 3) {
@@ -199,24 +163,23 @@ export async function anlass(): Promise<{ starten: boolean; grund: string }> {
 }
 
 /**
- * Nach dem Lauf aufrufen — nicht davor. Siehe Kopf der Datei: sonst loest
- * jeder Lauf den naechsten aus.
+ * Call after the run — not before it. See the head of the file: otherwise, each run will trigger the
+ * next one.
  */
 export async function laufNotiert(): Promise<void> {
   letzterLauf = Date.now();
   try {
     letzterStand = (await weltbild()).signatur;
   } catch (err) {
-    // Lieber einmal zu viel laufen als nie wieder: bleibt der Stand leer,
-    // startet der naechste Durchgang regulaer.
-    logger.warn({ err }, "Weltbild nach dem Lauf nicht lesbar");
+    // Better to run too much once than never again: if the stand remains empty, the next pass starts
+    // regulaer.
+    logger.warn({ err }, "Worldview not readable after the run");
     letzterStand = null;
   }
 
   /*
-   * Und dauerhaft ablegen, damit der naechste Neustart nicht wieder bei null
-   * anfaengt. Genau EINE Zeile, die fortgeschrieben wird — der Zustand von
-   * jetzt, nicht seine Geschichte.
+   * And keep it permanently down, so that the next reboot doesn't start again from zero. Exactly ONE
+   * line that will be continued — the state of now, not its history.
    */
   try {
     const [vorhanden] = await db
@@ -231,6 +194,6 @@ export async function laufNotiert(): Promise<void> {
       await db.insert(autonomieStandTable).values(werte);
     }
   } catch (err) {
-    logger.warn({ err }, "Autonomie-Stand nicht speicherbar");
+    logger.warn({ err }, "Autonomy status not storable");
   }
 }

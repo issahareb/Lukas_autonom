@@ -6,37 +6,28 @@ import { logger } from "./logger";
 import { betreiberName } from "./betreiber";
 
 /*
- * Der kanonische Chat-Verlauf liegt in der messages-Tabelle. Zusaetzlich wird
- * jede Seite des Gespraechs als niedrig gewichtete Conversation-Erinnerung
- * abgelegt, damit Lukas auch ueber Thread-/Provider-Grenzen hinweg alte
- * Formulierungen semantisch wiederfinden kann.
- *
- * WICHTIG: Modelle besitzen dieses Gedaechtnis nicht. GPT/Claude/Gemini sind
- * austauschbare Rechenkerne; die persistente Erinnerung gehoert Lukas.
+ * The canonical chat history is in the messages table, and each page of the conversation is also
+ * stored as a low-weighted conversation reminder so that Lukas can semantically retrieve old
+ * formulations across thread/provider boundaries. IMPORTANT: Models do not possess this merit.
+ * GPT/Claude/Gemini are interchangeable computing cores; the persistent memory belongs to Lukas.
  */
 export const CONVERSATION_CATEGORY = "conversation";
 export type ConversationSource = "dashboard" | "whatsapp" | "voice";
 export type ConversationRole = "user" | "assistant";
 
 /*
- * Nachrichten, die nichts zu erinnern geben.
- *
- * Ein "?" oder ein "ok" ist Gespraechsfuehrung, kein Inhalt. Im Gedaechtnis
- * steht danach "Betreiber: ?" — das hilft bei keiner spaeteren Suche und schiebt
- * echte Erinnerungen aus der Liste. Genau das war im Dashboard zu sehen.
- *
- * Bewusst eng gehalten: kurz ALLEIN reicht nicht als Grund. "Nein.", "Merge"
- * oder eine Telefonnummer sind kurz und trotzdem wichtig. Aussortiert wird
- * nur, was ohne Bezug gar keine Aussage traegt.
+ * Messages that don't have anything to remember. A "?" or an "ok" is conversational leadership, not
+ * content. Then it says "Operator: ?" in the memory, which doesn't help with any later searches, and
+ * it pushes real memories off the list. That's what you saw in the dashboard. Consciously, just
+ * because "no.", "merge" or a phone number are short, but still important, but only what does not
+ * bear any statement without reference is sorted out.
  */
 const OHNE_INHALT = [
   /^[?!.,;:\s]+$/, // reine Satzzeichen
   /*
-   * Ja/Nein/Nö stehen hier BEWUSST NICHT drin.
-   *
-   * Sie sind kurz, aber sie sind eine Entscheidung — und eine verlorene
-   * Entscheidung wiegt schwerer als eine belanglose Erinnerung zu viel. Die
-   * Pruefung haelt das fest; mein erster Wurf hatte "nein" mit aussortiert.
+   * Yes/No/No are consciously NOT in there. They're short, but they're a decision — and a lost
+   * decision weighs more than a trivial memory too much. The exam records that; my first throw had
+   * sorted out "no."
    */
   /^(ok|okay|oki|jo|joa|hm+|äh+|ah+|aha|jup|jap|yep|k|kk)[?!.\s]*$/i,
   /^(danke|thx|top|super|nice|geil|passt|alles klar|verstanden)[?!.\s]*$/i,
@@ -47,7 +38,7 @@ const OHNE_INHALT = [
 export function istErinnerungswert(text: string): boolean {
   const t = text.trim();
   if (!t) return false;
-  // Alles ab einem vollen Satz kommt gar nicht erst in die Pruefung.
+  // Everything from a full set does not even come into the exam.
   if (t.length > 40) return true;
   return !OHNE_INHALT.some((re) => re.test(t));
 }
@@ -59,20 +50,20 @@ export async function rememberConversationMessage(
 ): Promise<void> {
   const text = content.trim();
   if (!text) return;
-  // Lukas' eigene Antworten bleiben drin — die tragen immer Inhalt.
+  // Lukas’s own answers remain in it — they always carry content.
   if (role === "user" && !istErinnerungswert(text)) return;
   try {
     const prefix = role === "user" ? betreiberName() : "Lukas";
     await db.insert(memoriesTable).values({
       content: `${prefix}: ${text}`.slice(0, 4000),
       category: CONVERSATION_CATEGORY,
-      // Chat-Mitschnitte bleiben niedriger gewichtet als kuratierte Fakten.
+      // Chat recordings remain weighted lower than curated facts.
       importance: text.length > 200 ? 4 : 3,
       tags: ["chat", source, role],
     });
   } catch (err) {
-    // Memory darf niemals den eigentlichen Chat abbrechen.
-    logger.warn({ err, source, role }, "Nachricht konnte nicht ins Gedächtnis geschrieben werden");
+    // Memory must never stop the actual chat.
+    logger.warn({ err, source, role }, "Message could not be written in memory");
   }
 }
 

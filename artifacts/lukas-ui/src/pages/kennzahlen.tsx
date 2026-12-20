@@ -50,17 +50,11 @@ function authHeaders(): Record<string, string> {
 }
 
 /*
- * Eine Kennzahl über vierzehn Tage.
- *
- * BEWUSST EIN EIGENES BILD JE GRÖSSE und nicht ein Diagramm mit sechs Linien.
- * Eine Fehlerquote läuft von 0 bis 1, Tokens gehen in die Millionen — beides
- * auf eine Achse zu legen, macht die eine Kurve zu einer Linie am Boden. Zwei
- * Achsen wären die naheliegende und falsche Rettung: dann bestimmt die Wahl
- * der Skalen, welche Kurve dramatisch aussieht, und das ist keine Aussage
- * über die Daten mehr.
- *
- * Eine Reihe je Bild heißt außerdem: keine Legende nötig, die Überschrift
- * benennt sie. Farbe trägt hier keine Bedeutung, sie ist nur Tinte.
+ * A fourteen-day metric. CONSCIOUSLY ONE PICTURE EVERY Size, not a six-line chart. A 0 to 1, tokens
+ * go into the millions — putting both on one axis makes one curve a line on the ground. Two axes
+ * would be the obvious and false rescue: then the choice of scales determines which curve looks
+ * dramatic, and that is no longer a statement about the data. Color has no meaning here, it is just
+ * ink.
  */
 function median(werte: number[]): number | null {
   if (!werte.length) return null;
@@ -91,9 +85,8 @@ function Verlauf({
   const heute = werte[werte.length - 1];
   const gezeigt = ueber === null ? heute : werte[ueber];
   /*
-   * Der Vergleich steht als Wort neben der Zahl: "über üblich" sagt mehr als
-   * jede Kurve. Üblich ist der Median der Vortage mit Messwert, wie oben bei
-   * den Auffälligkeiten.
+   * The comparison is a word next to the number: "about usual" says more than any curve. Usually,
+   * the median of the previous days with the measured value, as above in the anomalies.
    */
   const ueblich = median(werte.slice(0, -1).filter((v): v is number => v !== null));
   const abweichung =
@@ -103,7 +96,7 @@ function Verlauf({
 
   const H = 52;
   const BREITE = 12;
-  const LUECKE = 3; // Der Spalt lässt benachbarte Balken zwei Balken bleiben.
+  const LUECKE = 3; // The gap leaves adjacent beams two beams.
   const R = 3;
 
   return (
@@ -116,7 +109,7 @@ function Verlauf({
         <span>{titel}</span>
         {abweichung !== null && abweichung !== 0 && (
           <em data-richtung={abweichung > 0 ? "hoch" : "runter"}>
-            {abweichung > 0 ? "▲" : "▼"} {Math.abs(abweichung)} {t("% ggü. üblich")}
+            {abweichung > 0 ? "▲" : "▼"} {Math.abs(abweichung)} {t("% vs. usual")}
           </em>
         )}
       </div>
@@ -144,19 +137,18 @@ function Verlauf({
         height={H}
         preserveAspectRatio="none"
         role="img"
-        aria-label={t("{v1}, Verlauf über {v2} Tage", { v1: titel, v2: reihe.length })}
+        aria-label={t("{v1}, trend over {v2} days", { v1: titel, v2: reihe.length })}
       >
         {werte.map((v, i) => {
           /*
-           * Ein leerer Tag ist etwas anderes als ein Tag mit dem Wert null —
-           * "keine Aufrufe, also keine Quote" darf nicht wie "Quote 0"
-           * aussehen. Deshalb bleibt er ein flacher Strich auf der Grundlinie.
+           * An empty day is different from a day with a zero value — "no calls, no quota" must not
+           * look like "quota 0" — so it remains a flat line on the baseline.
            */
           const hoehe = v === null || max === 0 ? 1 : Math.max(1, (v / max) * (H - 2));
           const x = i * (BREITE + LUECKE);
           const y = H - hoehe;
           const r = Math.min(R, hoehe / 2);
-          // Runde Enden oben, fest auf der Grundlinie sitzend.
+          // Round ends on top, sitting firmly on the baseline.
           const d =
             `M${x} ${H} L${x} ${y + r} Q${x} ${y} ${x + r} ${y} ` +
             `L${x + BREITE - r} ${y} Q${x + BREITE} ${y} ${x + BREITE} ${y + r} L${x + BREITE} ${H} Z`;
@@ -179,20 +171,12 @@ function Verlauf({
 }
 
 /*
- * Kennzahlen.
- *
- * Der Punkt dieser Seite steht ganz oben und ist Text, kein Diagramm: WAS
- * HEUTE ANDERS LÄUFT. Die Verläufe darunter sind die Belege dafür. Andersherum
- * wäre es eine Ansicht, in der man selbst suchen muss — und genau das ist
- * vorher niemand gewesen.
- *
- * Danach: Verbrauch, dann die Websites (aus LUKAS_WEBSITES und
- * LUKAS_WEBSITES_EXTERN). Sie teilen sich einen Umschalter, statt
- * untereinander zu stehen — eine nicht erreichbare externe Statistik soll
- * nicht die erste Zeile der Seite sein.
- *
- * Leer ist deshalb ein gutes Ergebnis und wird auch so beschriftet, nicht als
- * fehlender Inhalt.
+ * The point on this page is at the top, and it's text, not a diagram: WHAT'S DOING TODAY OTHER. The
+ * gradients below are the evidence for it. The other way around, it would be a view you have to look
+ * for yourself — and that's exactly what nobody's been before. After that: consumption, then the
+ * websites (from LUKAS_WEBSITES and LUKAS-WEBSItes_EXTERN) share a switch instead of standing among
+ * themselves — an unreachable external statistic should not be the first line of the page. Empty is
+ * therefore a good result and is labeled as such, not as missing content.
  */
 export default function KennzahlenSeite() {
   const { t, locale } = useSprache();
@@ -208,7 +192,7 @@ export default function KennzahlenSeite() {
   }, []);
   const eigene = websites.filter((w) => w.art === "eigen").map((w) => w.domain);
   const reiter = [
-    ...(eigene.length ? [{ key: "eigen", label: eigene.length === 1 ? eigene[0] : t("Eigene Websites") }] : []),
+    ...(eigene.length ? [{ key: "eigen", label: eigene.length === 1 ? eigene[0] : t("Your websites") }] : []),
     ...websites.filter((w) => w.art === "extern").map((w) => ({ key: w.domain, label: w.domain })),
   ];
 
@@ -234,14 +218,14 @@ export default function KennzahlenSeite() {
   return (
     <Seite
       icon={Activity}
-      titel={t("Kennzahlen")}
+      titel={t("Metrics")}
       breit
-      unterzeile={t("Vierzehn Tage, verglichen gegen den Median der Vortage.")}
+      unterzeile={t("Fourteen days, compared with the median of previous days.")}
       aktionen={
         daten && (daten.jetzt.freigabenOffen > 0 || daten.jetzt.meldungenOffen > 0) ? (
-          <div className="kennzahl-offen" aria-label={t("Gerade offen")}>
-            <span><ShieldCheck className="h-3.5 w-3.5" /><strong>{daten.jetzt.freigabenOffen}</strong><span>{t("Freigaben offen")}</span></span>
-            <span><Inbox className="h-3.5 w-3.5" /><strong>{daten.jetzt.meldungenOffen}</strong><span>{t("Meldungen offen")}</span></span>
+          <div className="kennzahl-offen" aria-label={t("Open now")}>
+            <span><ShieldCheck className="h-3.5 w-3.5" /><strong>{daten.jetzt.freigabenOffen}</strong><span>{t("Pending approvals")}</span></span>
+            <span><Inbox className="h-3.5 w-3.5" /><strong>{daten.jetzt.meldungenOffen}</strong><span>{t("Open notifications")}</span></span>
           </div>
         ) : undefined
       }
@@ -250,17 +234,17 @@ export default function KennzahlenSeite() {
       {laedt && <div className="grid gap-3 sm:grid-cols-3"><Skeleton className="h-36 rounded-3xl" /><Skeleton className="h-36 rounded-3xl" /><Skeleton className="h-36 rounded-3xl" /></div>}
 
       {!laedt && !daten && (
-        <Fehler text={t("Die Kennzahlen konnten nicht geladen werden.")} />
+        <Fehler text={t("Could not load metrics.")} />
       )}
 
       {daten && (
         <>
           {/* ── Was heute anders läuft ────────────────────────────────── */}
-          <section className="space-y-2" aria-label={t("Auffälligkeiten")}>
+          <section className="space-y-2" aria-label={t("Unusual activity")}>
             {daten.auffaelligkeiten.length === 0 ? (
               <div className="kennzahl-ruhig">
                 <ShieldCheck className="h-4 w-4 shrink-0" />
-                <span>{t("Keine Auffälligkeit in den vorhandenen Messdaten erkannt. Fehlende Messungen sind keine Bestätigung eines störungsfreien Betriebs.")}</span>
+                <span>{t("No anomalies detected in the available data. Gaps in measurements cannot rule out problems.")}</span>
               </div>
             ) : (
               daten.auffaelligkeiten.map((a) => (
@@ -277,7 +261,7 @@ export default function KennzahlenSeite() {
                   <div>
                     {/* Nie nur die Farbe: das Wort steht daneben. */}
                     <div className="font-medium">
-                      {a.schwere === "warnung" ? t("Warnung") : t("Hinweis")} · {a.kennzahl}
+                      {a.schwere === "warnung" ? t("Warning") : t("Notice")} · {a.kennzahl}
                     </div>
                     <div className="text-muted-foreground">{a.satz}</div>
                   </div>
@@ -288,28 +272,28 @@ export default function KennzahlenSeite() {
 
           {/* ── Die Verläufe ──────────────────────────────────────────── */}
           <section aria-labelledby="kennzahl-lukas">
-            <div className="workspace-subhead"><h2 id="kennzahl-lukas">{t("Lukas im Betrieb")}</h2><p>{t("14 Tage · fahre über die Balken")}</p></div>
+            <div className="workspace-subhead"><h2 id="kennzahl-lukas">{t("Lukas in operation")}</h2><p>{t("14 days · hover over the bars")}</p></div>
             <div className="kennzahl-raster">
-              <Verlauf index={0} titel={t("Werkzeuge gescheitert")} reihe={daten.reihe} wert={(t) => t.fehlerquote} zeige={prozent} einheit="%" />
-              <Verlauf index={1} titel={t("Werkzeugaufrufe")} reihe={daten.reihe} wert={(t) => t.werkzeugAufrufe} zeige={zahl} />
+              <Verlauf index={0} titel={t("Failed tool calls")} reihe={daten.reihe} wert={(t) => t.fehlerquote} zeige={prozent} einheit="%" />
+              <Verlauf index={1} titel={t("Tool calls")} reihe={daten.reihe} wert={(t) => t.werkzeugAufrufe} zeige={zahl} />
               <Verlauf index={2} titel="Tokens" reihe={daten.reihe} wert={(t) => t.verbrauchErfasst === false ? null : (t.tokenGesamt ?? t.tokenRein + t.tokenRaus)} zeige={kurz} />
-              <Verlauf index={3} titel={t("Aus dem Cache")} reihe={daten.reihe} wert={(t) => t.cacheQuote} zeige={prozent} einheit="%" />
-              <Verlauf index={4} titel={t("Störungen")} reihe={daten.reihe} wert={(t) => t.stoerungen} zeige={zahl} />
-              <Verlauf index={5} titel={t("Freigaben angefragt")} reihe={daten.reihe} wert={(t) => t.freigabenGefragt} zeige={zahl} />
+              <Verlauf index={3} titel={t("From cache")} reihe={daten.reihe} wert={(t) => t.cacheQuote} zeige={prozent} einheit="%" />
+              <Verlauf index={4} titel={t("Incidents")} reihe={daten.reihe} wert={(t) => t.stoerungen} zeige={zahl} />
+              <Verlauf index={5} titel={t("Approvals requested")} reihe={daten.reihe} wert={(t) => t.freigabenGefragt} zeige={zahl} />
             </div>
           </section>
 
           {/* ── Was heute scheitert ───────────────────────────────────── */}
           {daten.schlechtesteWerkzeuge.length > 0 && (
             <section>
-              <div className="workspace-subhead"><h2 className="flex items-center gap-2"><Wrench className="h-4 w-4" /> {t("Was heute am häufigsten scheitert")}</h2></div>
+              <div className="workspace-subhead"><h2 className="flex items-center gap-2"><Wrench className="h-4 w-4" /> {t("Most frequent failures today")}</h2></div>
               <div className="card-soft overflow-x-auto rounded-3xl">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-left text-[11px] text-muted-foreground">
-                      <th className="px-4 pb-1 pt-3.5 font-normal">{t("Werkzeug")}</th>
-                      <th className="px-4 pb-1 pt-3.5 font-normal tabular-nums">{t("Fehler")}</th>
-                      <th className="px-4 pb-1 pt-3.5 font-normal">{t("Häufigster Grund")}</th>
+                      <th className="px-4 pb-1 pt-3.5 font-normal">{t("Tool")}</th>
+                      <th className="px-4 pb-1 pt-3.5 font-normal tabular-nums">{t("Error")}</th>
+                      <th className="px-4 pb-1 pt-3.5 font-normal">{t("Most common reason")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -334,7 +318,7 @@ export default function KennzahlenSeite() {
       {websites.length > 0 && <section aria-labelledby="kennzahl-websites">
         <div className="workspace-subhead kennzahl-websites-kopf">
           <h2 id="kennzahl-websites">Websites</h2>
-          {reiter.length > 1 && <div className="segmente segmente--klein" role="tablist" aria-label={t("Website wählen")}>
+          {reiter.length > 1 && <div className="segmente segmente--klein" role="tablist" aria-label={t("Choose website")}>
             {reiter.map(({ key: domain, label }) => (
               <button
                 key={domain}

@@ -3,9 +3,8 @@
 import { House, MessageSquare, Phone, PhoneIncoming, Network, Brain, Target, BookOpen, Film, Inbox, Lightbulb, ShieldCheck, Plug, BarChart3, KeyRound, AlertTriangle, Layers, Settings2, GraduationCap, Building2, SlidersHorizontal } from "lucide-react";
 
 /*
- * Jede Seite gehört zu genau einem Bereich. Die Seitenleiste zeigt Bereiche,
- * der Seitenkopf die Seiten des Bereichs als Umschalter. So steht nichts
- * doppelt da: links WO, oben WELCHE ANSICHT.
+ * Each side belongs to exactly one area, the sidebar shows areas, the side head shows the sides of
+ * the area as a switch, so nothing is double: on the left WO, on top WHAT VIEW.
  */
 export const navigation = [
   { href: "/", label: "Übersicht", icon: House, group: "Arbeitsraum", bereich: "start", tone: "mint" },
@@ -55,5 +54,5 @@ export function indexImBereich(pfad: string) {
   return { bereich: seite.bereich, index: seitenImBereich(seite.bereich).findIndex((n) => n.href === pfad) };
 }
 
-/** Untere Leiste am Handy: die vier häufigsten Ziele, dann „Mehr“. */
+/** Lower bar on mobile: the four most common destinations, then “More”. */
 export const mobileNavigation = ["start", "chat", "posteingang", "telefon"] as const;

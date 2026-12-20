@@ -7,18 +7,12 @@ import { activeRoutingTask, previousRoutingTask } from "./model-router";
 import { kontextObergrenze } from "./kontext-stufe";
 
 /*
- * Wie viel Gespraech ueberhaupt mitgeschickt wird.
- *
- * Der Wert stand auf 220.000 Zeichen — rund 60.000 Tokens. Erreicht ein Thread
- * diese Groesse, wird er ab dann jede Runde in voller Laenge erneut bezahlt,
- * und ein Zug mit zehn Werkzeugrunden zehnmal. Fuer ein Modellfenster war das
- * grosszuegig gedacht; fuer die Rechnung ist es der teuerste Posten ueberhaupt.
- *
- * Kurze Unterhaltungen brauchen standardmaessig nur 32.000 Zeichen.
- * Code, Analysen, Recherchen und komplexe Auftraege behalten 60.000.
- * Was davor liegt, ist NICHT verloren: der Rohverlauf bleibt vollstaendig in
- * der Datenbank, relevante Stellen kommen per gezieltem Memory-Retrieval zurueck.
- * Beide Grenzen sind per Umgebungsvariable anpassbar.
+ * The value was 220,000 characters — about 60,000 tokens — and when a thread reaches this size, it's
+ * paid again every round in full length, and a move with ten rounds of tools ten times. For a model
+ * window, it was meant to be generous; for the bill, it's the most expensive item ever. Short
+ * conversations take only 32,000 characters by default. Code, analysis, research, and complex
+ * contracts keep 60,000. What lies in front of it is NOT lost: the raw course remains completely in
+ * the database, relevant locations come back via targeted memory retrieval.
  */
 const DEFAULT_MAX_CONTEXT_CHARS = 32_000;
 const DEFAULT_COMPLEX_CONTEXT_CHARS = 60_000;
@@ -31,7 +25,7 @@ function contentCost(content: unknown): number {
   let total = 0;
   for (const part of content as any[]) {
     if (part?.type === "text") total += String(part.text ?? "").length;
-    else if (part?.type === "image_url") total += 2500; // Bildtokens statt Base64-Laenge schaetzen.
+    else if (part?.type === "image_url") total += 2500; // Build tokens instead of Base64 length.
     else if (part?.type === "file") total += 8000;
     else total += 500;
   }
@@ -52,34 +46,28 @@ function messageCost(message: OpenAI.Chat.Completions.ChatCompletionMessageParam
 }
 
 /*
- * WAS DIE GRENZE ZAEHLT — und warum sich das geaendert hat.
- *
- * Bisher zaehlte der System-Prompt mit. Der ist mit Seele, Werkzeugregeln,
- * Erinnerungen und Zustand 16.000 bis 25.000 Zeichen lang; von 32.000 blieben
- * damit fuer den eigentlichen Verlauf oft unter 10.000 — zwei, drei Wechsel.
- * Lukas "vergass" so mitten im Gespraech, worueber gerade geredet wurde, und
- * das war kein Modellfehler, sondern diese Rechnung.
- *
- * Jetzt gelten die Standardgrenzen (32k/60k) NUR fuer den Verlauf. Wer
- * LUKAS_CONTEXT_MAX_CHARS setzt, setzt weiterhin eine GESAMTgrenze inklusive
- * System-Prompt — eine ausdrueckliche Kostengrenze bleibt eine.
+ * WHAT THE BORDERS PAY — and why that has changed. So far, the system prompt counted. It is 16,000
+ * to 25,000 characters long with soul, tool rules, memories and state; from 32,000, thus for the
+ * actual course often remained under 10,000 — two or three changes. Lukas "forgot" so in the middle
+ * of the conversation, what was just talked about, and that was not a model error, but this
+ * calculation. Who sets LUKAS_CONTEXT_MAX_CHARS, continues to set a ALL boundary including system
+ * prompt – an express cost limit remains one.
  */
 function kontextGrenze(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[], faktor = 1): { grenze: number; gesamt: boolean } {
   const explizit = Number(process.env.LUKAS_CONTEXT_MAX_CHARS);
   const basis = Number.isFinite(explizit) && explizit > 0
     ? { grenze: Math.max(12_000, Math.floor(explizit)), gesamt: true }
     : { grenze: maxContextChars(messages), gesamt: false };
-  // Hoehere Kontextstufe: Grundgrenze mal Faktor, gedeckelt durch die
-  // Obergrenze, aber nie unter der Grundgrenze (kontext-stufe.ts).
+  // Higher context level: baseline times factor, capped by the upper limit, but never below the
+  // baseline (context-level.ts).
   if (!(faktor > 1)) return basis;
   return { ...basis, grenze: Math.max(basis.grenze, Math.min(Math.floor(basis.grenze * faktor), kontextObergrenze())) };
 }
 
 function maxContextChars(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]): number {
 
-  // Die letzten echten Nutzer-Nachrichten bestimmen die Tiefe. Ein kurzes
-  // "weiter" nach einer Code-Recherche darf den erforderlichen Kontext
-  // nicht wegwerfen. Die History und alle Memories bleiben unveraendert.
+  // The last real user messages determine the depth, a short "continued" after a code search must
+  // not throw away the necessary context, the history and all memories remain unchanged.
   const users = messages.filter(m => m.role === "user" && !isToolImage(m));
   const current = users.at(-1);
   const text = typeof current?.content === "string" ? current.content : Array.isArray(current?.content)
@@ -100,10 +88,9 @@ function isToolImage(message: OpenAI.Chat.Completions.ChatCompletionMessageParam
 }
 
 /**
- * Alles bleibt dauerhaft in DB/Memory. Nur wenn ein Thread groesser als das
- * aktive Modellfenster wird, wird fuer DIESEN Modellaufruf ein Suffix gepackt.
- * Der aktuelle Turn bleibt immer drin; alte relevante Stellen kommen bereits
- * ueber buildSystemPrompt -> memoryContextFor aus dem Originalarchiv zurueck.
+ * Everything stays permanently in DB/Memory. Only if a thread becomes larger than the active model
+ * window, a suffix is packed for THIS model call. The current turn always stays in; old relevant
+ * positions already come back from the original archive via buildSystemPrompt -> memoryContextFor.
  */
 export function fitLukasContext(
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
@@ -112,7 +99,7 @@ export function fitLukasContext(
   return passeKontextAn(messages, faktor).messages;
 }
 
-/** Wie fitLukasContext, meldet aber zusaetzlich, wie viele Nachrichten weggefallen sind. */
+/** Like fitLukasContext, but additionally reports how many messages have been omitted. */
 export function passeKontextAn(
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
   faktor = 1,
@@ -125,8 +112,8 @@ export function passeKontextAn(
   if ((gesamt ? systemCost + verlaufCost : verlaufCost) <= grenze) return { messages, weggelassen: 0 };
 
   const budget = gesamt ? Math.max(0, grenze - systemCost - 1500) : grenze;
-  // Ganze Dialogzuege statt einzelner Nachrichten: aktuelle Frage und alle
-  // zusammengehoerigen Werkzeugaufrufe/-ergebnisse bleiben beieinander.
+  // Entire dialogs instead of individual messages: current question and all related tool
+  // calls/results remain together.
   const groups: typeof nonSystem[] = [];
   for (const message of nonSystem) {
     const toolImage = isToolImage(message);
@@ -144,14 +131,10 @@ export function passeKontextAn(
     used += kosten[i];
   }
   /*
-   * SCHNITT IN STUFEN statt Zug um Zug.
-   *
-   * Rueckt der Anfang des Verlaufs mit jeder Nachricht um einen Wechsel nach,
-   * ist der Praefix jedes Mal ein anderer — der Anbieter-Cache trifft den
-   * Verlauf dann NIE, und jeder Zug zahlt ihn voll. Der Schnitt springt
-   * deshalb in Schritten von SCHNITT_STUFE Wechseln: ein paar Nachrichten lang
-   * bleibt der Anfang byte-gleich und wird zum Cache-Preis gelesen. Es wird nur
-   * MEHR gekuerzt als noetig, nie weniger — die Grenze haelt.
+   * CUT IN STAGE instead of train-by-train. If the beginning of the history trails with each message
+   * by a change, the prefix is different each time — the provider cache then NEVER hits the history,
+   * and each move pays for it. The cut therefore jumps in steps of CUT_STAGE: for a few messages,
+   * the beginning remains byte-like and is read at cache price.
    */
   const stufe = Math.ceil(start / SCHNITT_STUFE) * SCHNITT_STUFE;
   start = Math.min(stufe, Math.max(0, groups.length - 2));
@@ -159,7 +142,7 @@ export function passeKontextAn(
   used = kosten.slice(start).reduce((a, b) => a + b, 0);
   while (kept[0]?.role === "tool") kept.shift();
   if ((gesamt ? systemCost : 0) + used > grenze) {
-    logger.info({ systemCost, currentTurnCost: used, grenze }, "Aktueller Zug ueberschreitet Kontextziel; bleibt vollstaendig");
+    logger.info({ systemCost, currentTurnCost: used, grenze }, "Current train exceeds contextual goal; remains complete");
   }
 
   const dropped = nonSystem.length - kept.length;
@@ -180,20 +163,14 @@ export function passeKontextAn(
 }
 
 /*
- * DER WECHSELNDE TEIL GEHOERT HINTER DEN VERLAUF.
- *
- * Der System-Prompt endet auf Gefuehlszustand, Erinnerungen, Budget — Dinge,
- * die sich mit jeder Nachricht aendern. Stand das vor dem Verlauf, war der
- * Praefix ab dort jedes Mal neu: der Verlauf (bei langen Gespraechen der
- * groesste Posten) wurde zwischen zwei Nachrichten NIE aus dem Cache gelesen.
- *
- * Jetzt: stabiler Kern -> Verlauf -> aktueller Stand -> aktuelle Frage. Der
- * Kern und alle frueheren Wechsel sind byte-gleich zur letzten Nachricht.
- * Inhaltlich ist es eher besser: Erinnerungen zur Frage stehen direkt vor ihr.
- *
- * Nur fuer Anbieter, die System-Eintraege mitten im Verlauf sauber annehmen
- * (OpenAI). Anthropic sammelt alle System-Teile ohnehin oben ein und hat dafuer
- * eigene Cache-Marken; lokale Chat-Vorlagen vertragen es nicht immer.
+ * The changing part is HERED BACK HISTORY. The system prompt ends on state of mind, reminders,
+ * budget — things that change with each message. If this was before the course, the prefix was new
+ * every time: the course (for long conversations of the largest posts) was NEVER read from the cache
+ * between two messages. The core and all the earlier changes are byte-like to the last message.
+ * content is better: reminders of the question are right in front of her. Only for providers who
+ * accept system inputs in the middle of the process clean (OpenAI). Anthropic collects all system
+ * parts upstairs anyway and has its own cache brands; local chat templates do not always tolerate
+ * it.
  */
 export function wechselndenTeilHinterVerlauf(
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],

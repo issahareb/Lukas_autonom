@@ -46,7 +46,7 @@ export async function recordCheckpoint(
   } catch (err) {
     logger.warn(
       { err: err instanceof Error ? err.message : "unbekannt" },
-      "Checkpoint nicht gespeichert",
+      "Checkpoint not stored",
     );
     throw new Error(
       `Checkpoint für Schritt ${step} (${tool}) fehlt. Vor einer Wiederholung den Aktionsstatus prüfen.`,
@@ -111,12 +111,12 @@ export async function closeInterruptedRuns(): Promise<InterruptedRun[]> {
 
     logger.warn(
       { anzahl: interrupted.length, ids: interrupted.map((a) => a.id) },
-      "Abgerissene autonome Läufe gefunden und abgeschlossen",
+      "Demolished Autonomous Runs Found and Completed",
     );
     return interrupted;
   } catch (err) {
-    // Kein Abbruch: der Start darf daran nicht scheitern.
-    logger.warn({ err }, "Abgerissene Läufe nicht prüfbar — übersprungen");
+    // No interruption: the start must not fail.
+    logger.warn({ err }, "Cracked runs not testable — skipped");
     return [];
   }
 }
@@ -144,7 +144,7 @@ export async function delayUntilRecoveryCheck(
   } catch (err) {
     logger.warn(
       { err },
-      "Offene Läufe nicht prüfbar — keine Nachprüfung geplant",
+      "Open runs not testable — no verification planned",
     );
     return null;
   }

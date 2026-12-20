@@ -1,18 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, dass Lukas ein lokales/selbst gehostetes Modell wirklich benutzen
- * kann — gegen einen echten HTTP-Server, nicht gegen eine Attrappe.
- *
- * Der Server hier spricht die OpenAI-Schnittstelle, genau wie Ollama,
- * llama.cpp, vLLM oder LM Studio. Wenn Lukas mit DIESEM redet, redet er auch
- * mit denen.
- *
- * Zwei Punkte, an denen so eine Anbindung typischerweise scheitert und die
- * deshalb hier festgehalten werden:
- *  - Werkzeugaufrufe. Ein Modell ohne Werkzeuge ist fuer Lukas nutzlos.
- *  - Der Rueckfall. Ist der lokale Server aus, muss OpenAI uebernehmen —
- *    ein abgeschaltetes Ollama darf Lukas nicht lahmlegen.
+ * Check that Lukas can actually use a local/self-hosted model — against a real HTTP server, not a
+ * dummy. The server here speaks the OpenAI interface, just like Ollama, llama.cpp, vLLM or LM
+ * Studio. When Lukas talks to THIS, he also talks to them. Two points on which such a connection
+ * typically fails and which are therefore recorded here: - Tool calls. A model without tools is
+ * useless for Lukas. - The backsliding case. If the local server is off, OpenAI must take over – a
+ * shut down Ollama must not paralyze Lukas.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -56,7 +50,7 @@ await build({
   logLevel: "silent",
 });
 
-/** Ein Server, wie Ollama ihn bereitstellt. Merkt sich, was ankam. */
+/** A server like Ollama provides. Remember what arrived. */
 let letzteAnfrage = null;
 const server = createServer((req, res) => {
   let body = "";
@@ -71,7 +65,7 @@ const server = createServer((req, res) => {
             message: {
               content: "Antwort vom lokalen Modell",
               tool_calls: [
-                // Ohne "type" — manche Server lassen es weg.
+                // Without "type" — some servers leave it out.
                 { id: "call_a", function: { name: "web_search", arguments: '{"query":"test"}' } },
               ],
             },
@@ -109,27 +103,27 @@ const ergebnis = await callLukasModel({
   ],
 });
 
-pruefe("der lokale Server wurde gefragt, nicht OpenAI", globalThis.__openaiAufrufe === 0);
-pruefe("und zwar unter /v1/chat/completions", letzteAnfrage?.pfad === "/v1/chat/completions");
-pruefe("das Modell wird durchgereicht", letzteAnfrage?.inhalt.model === "kimi-k2");
-pruefe("die Werkzeuge auch", letzteAnfrage?.inhalt.tools?.length === 1);
-pruefe("ohne Schlüssel kein Authorization-Header", !letzteAnfrage?.kopf.authorization);
-pruefe("die Antwort kommt an", ergebnis.content === "Antwort vom lokalen Modell");
-pruefe("und der Werkzeugaufruf auch", ergebnis.toolCalls[0]?.name === "web_search");
-pruefe("mit seinen Argumenten", ergebnis.toolCalls[0]?.arguments.includes("test"));
+pruefe("The local server was asked, not OpenAI", globalThis.__openaiAufrufe === 0);
+pruefe("See also /v1/chat/completions", letzteAnfrage?.pfad === "/v1/chat/completions");
+pruefe("the model is submitted", letzteAnfrage?.inhalt.model === "kimi-k2");
+pruefe("The tools also", letzteAnfrage?.inhalt.tools?.length === 1);
+pruefe("No authorization header without a key", !letzteAnfrage?.kopf.authorization);
+pruefe("The answer arrives", ergebnis.content === "Antwort vom lokalen Modell");
+pruefe("and the tool call also", ergebnis.toolCalls[0]?.name === "web_search");
+pruefe("with his arguments", ergebnis.toolCalls[0]?.arguments.includes("test"));
 
-// Mit Schluessel muss der Header gesetzt sein.
+// With a key, the header must be set.
 process.env.LUKAS_LOCAL_API_KEY = "geheim";
 await callLukasModel({
   route: { provider: "local", model: "kimi-k2", profile: "general", reason: "Test" },
   messages: [{ role: "user", content: "Hallo" }],
 });
-pruefe("mit Schlüssel wird er mitgeschickt", letzteAnfrage?.kopf.authorization === "Bearer geheim");
+pruefe("with a key he is sent", letzteAnfrage?.kopf.authorization === "Bearer geheim");
 delete process.env.LUKAS_LOCAL_API_KEY;
 
 /*
- * Der wichtigste Fall: der lokale Server ist weg. Lukas darf davon nicht
- * stehenbleiben — er wird nur wieder teurer.
+ * The most important case is that the local server is gone. Lukas must not stop there - it will only
+ * become more expensive again.
  */
 await new Promise((r) => server.close(r));
 globalThis.__openaiAufrufe = 0;
@@ -140,14 +134,14 @@ try {
   await callLukasModel({route:{provider:"local",model:"kimi-k2",profile:"general",reason:"Test"},
     messages:[{role:"user",content:"Hallo"}]});
 } catch { blocked = true; }
-pruefe("ohne Freigabe bleiben lokale Daten lokal", blocked && globalThis.__openaiAufrufe === 0);
+pruefe("without permission, local data will remain local", blocked && globalThis.__openaiAufrufe === 0);
 process.env.LUKAS_CROSS_PROVIDER="true";
 const trotzdem = await callLukasModel({
   route: { provider: "local", model: "kimi-k2", profile: "general", reason: "Test" },
   messages: [{ role: "user", content: "Hallo" }],
 });
-pruefe("bei totem lokalen Server springt OpenAI ein", globalThis.__openaiAufrufe === 1);
-pruefe("und es kommt eine Antwort", trotzdem.content === "von OpenAI");
+pruefe("Dead local servers openAI", globalThis.__openaiAufrufe === 1);
+pruefe("And there comes an answer", trotzdem.content === "von OpenAI");
 
 if (fehler > 0) process.exit(1);
-console.log("OK — Lokales Modell: Aufruf, Werkzeuge und Rückfall auf OpenAI korrekt.");
+console.log("OK — Local model: Call, tools and fall back on OpenAI correctly.");

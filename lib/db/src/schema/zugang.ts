@@ -3,56 +3,38 @@
 import { pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 /*
- * Zugangsdaten, die Lukas BENUTZEN, aber nicht LESEN kann.
- *
- * Vorher gab es das nur als Umgebungsvariablen: LUKAS_WEB_<SITZUNG>_USER und
- * _PASS. Das funktionierte, war aber praktisch unbenutzbar — fuer jede neue
- * Seite musste Betreiber in die Plattform, zwei Variablen anlegen und neu
- * deployen. Bei einer Anmeldung, die man einmal im Monat braucht, macht das
- * niemand; man tippt sie stattdessen irgendwo hin, wo sie nicht hingehoert.
- *
- * DREI EIGENSCHAFTEN, und die zweite ist die, wegen der es diese Tabelle
- * ueberhaupt gibt:
- *
- *  1. VERSCHLUESSELT. Der Wert steht als AES-256-GCM-Kryptotext hier; der
- *     Schluessel liegt in der Umgebung. Ein Datenbank-Abzug allein ist damit
- *     wertlos — und Postgres-Abzuege wandern nun einmal in Backups, in
- *     Fehlerberichte und ueber fremde Leitungen.
- *
- *  2. NIE RUECKLESBAR. Es gibt keinen Weg — kein Werkzeug, keine Route, keine
- *     Ansicht —, der einen Klartextwert zurueckgibt. Die Oberflaeche zeigt,
- *     WELCHE Seite einen Zugang hat und unter welchem Namen; aendern heisst
- *     ueberschreiben. Waere er auslesbar, waere der API-Token nicht mehr nur
- *     der Schluessel zu Lukas, sondern zu allen Konten, die Lukas benutzt.
- *
- *  3. BELIEBIGE FELDER, nicht nur Benutzer und Passwort. Der Platzhalter im
- *     Schrittplan heisst {{<FELD>}} — also funktioniert dasselbe Verfahren
- *     fuer eine PIN, einen API-Schluessel, eine Kundennummer. Das war Betreibers
- *     eigentliche Bitte: ein Prinzip, das ueberall gilt, nicht eine Loesung
- *     fuer Higgsfield.
- *
- * Was hier NICHT steht, ist Absicht: der Klartext taucht in keinem Protokoll
- * auf, in keiner Fehlermeldung und in keinem Modellaufruf. Lukas kennt die
- * Werte nicht — und was er nicht kennt, kann ihm auch keine praeparierte
- * Webseite entlocken.
+ * Access data that Lukas can USE but not READ. Previously, it was only available as environment
+ * variables: LUKAS_WEB_<SITZUNG>_USER and _PASS. This worked, but was practically unusable — for
+ * each new page, operators had to be added to the platform, two variables created and re-deployed.
+ * When you sign up once a month, nobody does; instead, you type it somewhere it doesn't belong,
+ * THREE PROPERTIES, and the second is the one that makes this table exist at all: 1. The value is
+ * here as AES-256 GCM cryptography, the key is in the environment, so a database print alone is
+ * worthless — and Postgres departures are now moving into backups, error reports, and over
+ * third-party lines. There's no way — no tool, no route, no view — that returns a plaintext value,
+ * the surface showing WHAT page has access and under what name; changing means overwriting. If it
+ * were readable, the API token would no longer be the key to Lukas, but to all accounts Lukas uses.
+ * The placeholder in the step plan is called {{<FELD>}} — so the same procedure works for a PIN, an
+ * API key, a customer number. That was Operator's real request: a principle that applies everywhere,
+ * not a solution for Higgsfield. What is NOT written here is intention: the plain text does not
+ * appear in any log, in any error message, in any model call. Lukas does not know the values — and
+ * what he does not know can not elicit a prepared website from him.
  */
 export const zugaenge = pgTable(
   "lukas_zugaenge",
   {
     id: serial("id").primaryKey(),
-    /** Die Browser-Sitzung, z.B. "higgsfield". Gleiche Sitzung = gleiche Anmeldung. */
+    /** The browser session, e.g. "higgsfield". Same session = same login. */
     sitzung: text("sitzung").notNull(),
-    /** Der Platzhaltername OHNE Klammern: BENUTZER, PASSWORT, PIN, API_KEY … */
+    /** The placeholder name WITHOUT brackets: USER, PASSWORT, PIN, API_KEY ... */
     feld: text("feld").notNull(),
-    /** iv:authTag:ciphertext, alles base64url. Nie der Klartext. */
+    /** iv:authTag:ciphertext, everything base64url. */
     geheim: text("geheim").notNull(),
-    /** Wofür das gut ist — für Betreiber, nicht für Lukas. Nie das Geheimnis selbst. */
+    /** What that's good for — for Operator, not for Lukas. Never the secret itself. */
     notiz: text("notiz").notNull().default(""),
     /*
-     * Wann zuletzt eingesetzt. Das ist die einzige Spur, die es gibt, und sie
-     * ist mehr wert als sie aussieht: ein Zugang, der seit Monaten nicht
-     * benutzt wurde, gehoert geloescht — und einer, der benutzt wurde,
-     * obwohl niemand etwas beauftragt hat, ist ein Alarm.
+     * This is the only track there is, and it's worth more than it looks: an access that hasn't been
+     * used in months, heard cleared — and one that's been used even though no one has commissioned
+     * anything is an alarm.
      */
     zuletztBenutzt: timestamp("zuletzt_benutzt", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

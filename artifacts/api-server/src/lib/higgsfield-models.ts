@@ -1,28 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Welches Higgsfield-Modell nimmt Lukas?
- *
- * Das Studio kannte bisher nur drei fest eingetippte Modellnamen im alten
- * REST-Format ("higgsfield-ai/soul/standard", "bytedance/seedance/v1/pro/
- * image-to-video", "kling-video/v2.1/pro/image-to-video"). Ueber MCP heissen
- * die Modelle anders — dort gibt es einen Katalog mit kurzen IDs. Die alten
- * Pfade sind darin schlicht unbekannt, weshalb jede Generierung ueber MCP an
- * einem Modellnamen scheiterte, den es nicht gibt.
- *
- * Zweiter Punkt, den Betreiber angesprochen hat: Seedance 2.5. Das ist im Katalog
- * das Standardmodell fuer Text-zu-Video — Lukas konnte es bisher gar nicht
- * waehlen, weil es in seiner Liste nicht vorkam.
- *
- * Diese Datei ist die eine Stelle, an der die Katalog-IDs stehen: einmal fuer
- * das Prompt (damit Lukas ueberhaupt weiss, was zur Auswahl steht) und einmal
- * fuer die Uebersetzung alter Namen, damit gespeicherte Auftraege und
- * Bestandscode nicht ins Leere laufen.
+ * The studio has only had three hard-type model names in the old REST format
+ * (higgsfield-ai/soul/standard, bytedance/seedance/v1/pro/ image-to-video,
+ * kling-video/v2.1/pro/image-to-Video). The models are called differently about MCP — there is a
+ * catalog of short IDs. The old paths are simply unknown in it, so any generation via MCP failed
+ * because of a model name that does not exist. This is the standard text-to-video model in the
+ * catalogue — Lukas couldn’t choose it because it didn’t appear in his list. This file is the one
+ * place where the catalogue IDs are: once for the prompt (so that Lukas even knows what to choose
+ * from) and once for the translation of old names, so that stored applications and stock code do not
+ * go empty.
  */
 
 export type HiggsfieldMediaType = "image" | "video";
 
-/** Modelle aus dem MCP-Katalog, mit dem wofuer-Satz aus der Server-Beschreibung. */
+/** Models from the MCP catalogue, with the what set from the server description. */
 export const HIGGSFIELD_MODELS: Record<
   HiggsfieldMediaType,
   Array<{ id: string; wofuer: string }>
@@ -51,11 +43,9 @@ function known(mediaType: HiggsfieldMediaType, id: string): boolean {
 }
 
 /**
- * Einen Modellnamen auf eine gueltige Katalog-ID bringen.
- *
- * Bekannte ID -> unveraendert. Alter REST-Pfad -> uebersetzt. Alles andere ->
- * der Standard fuer diesen Medientyp, denn ein erfundener Name ist im Studio
- * nur ein Fehlschlag mit Umweg.
+ * Put a model name on a gullible catalog ID. Known ID -> unchanged. Old REST path -> translated.
+ * Everything else -> the standard for this type of media, because a fictional name is just a failure
+ * with detour in the studio.
  */
 export function resolveHiggsfieldModel(
   mediaType: HiggsfieldMediaType,
@@ -79,8 +69,8 @@ export function resolveHiggsfieldModel(
 }
 
 /**
- * Bild oder Video? Die alten Namen trugen das im Pfad ("image-to-video"), die
- * Katalog-IDs nicht — deshalb wird beides beruecksichtigt.
+ * Image or video? The old names were in the path ("image-to-video"), the catalog IDs were not — so
+ * both are taken into account.
  */
 export function higgsfieldMediaType(model: string | null | undefined): HiggsfieldMediaType {
   const lower = (model ?? "").toLowerCase();
@@ -89,7 +79,7 @@ export function higgsfieldMediaType(model: string | null | undefined): Higgsfiel
   return lower.includes("video") ? "video" : "image";
 }
 
-/** Die Modell-Liste als Text fuers Prompt — eine Quelle, keine zweite Liste. */
+/** The model list as text for the prompt — one source, not a second list. */
 export function modelHinweisFuerPrompt(): string {
   const zeile = (t: HiggsfieldMediaType) =>
     HIGGSFIELD_MODELS[t].map((m) => `  - ${m.id}: ${m.wofuer}`).join("\n");

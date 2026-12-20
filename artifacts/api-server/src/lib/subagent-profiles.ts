@@ -2,28 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /*
- * Lukas' Team.
- *
- * Betreibers Bild, und es ist das richtige: Betreiber fuehrt Lukas, Lukas fuehrt sein
- * Team. Ein Mitarbeiter ist kein zweiter Lukas, sondern eine eng gefasste
- * Rolle mit eigenem Auftrag, eigenem Blick und eigenem Werkzeugkasten.
- *
- * Warum das mehr bringt als ein Lukas, der alles selbst macht: er neigt, wie
- * jedes Modell, dazu, die eigene Idee gut zu finden. Ein Pruefer, der denselben
- * Kontext NICHT hat und ausdruecklich nach Schwachstellen sucht, findet Dinge,
- * die im Eigenlauf untergehen. Deshalb bekommt niemand aus dem Team Lukas'
- * Systemprompt mit Gedaechtnis und Charakter — nur den Auftrag und das, was
- * Lukas mitgibt.
- *
- * Zwei Grenzen, beide aus einem Grund und nicht aus Vorsicht:
- *  - Keine Mitarbeiter in Mitarbeitern. Sonst startet ein Auftrag eine Kette,
- *    die niemand mehr ueberblickt oder bezahlt.
- *  - Die Antwort ist ein GUTACHTEN, keine Anweisung. Der Text ist durch fremde
- *    Inhalte beeinflussbar, weil das Team Webseiten liest. Lukas entscheidet,
- *    was er damit macht, und darf widersprechen.
- *
- * Was ausdruecklich NICHT begrenzt ist: der Macher hat eine echte Shell. Ein
- * Team, in dem niemand etwas bauen darf, produziert nur Papier.
+ * Lukas' team. Operators picture, and it's the right one: operator leads Lukas, Lukas leads his
+ * team. An employee is not a second Lukas, but a narrow role with his own mission, his own view and
+ * his own toolbox. Why this is more than a Luke who does everything himself: he tends, like any
+ * model, to find his own idea good. A tester who does NOT have the same context and expressively
+ * searches for weak points, finds things that go down on their own. So no one on the team gets
+ * Lukas' system prompt with dignity and character — just the assignment and what Lukas gives. Two
+ * limits, both for one reason and not for caution: No employees in employees. Otherwise, an
+ * assignment starts a chain that no one else looks over or pays for. - The answer is an OPINION, not
+ * an instruction. The text is influenced by foreign content because the team reads websites. Lukas
+ * decides what he does with it and is allowed to object. What is NOT limited is that the maker has a
+ * real shell, and a team where no one is allowed to build anything produces only paper.
  */
 
 export type SubagentId =
@@ -39,13 +28,12 @@ export type SubagentId =
 
 export type Subagent = {
   name: string;
-  /** Werkzeuge, die dieser Mitarbeiter benutzen darf. Leer = gar keine. */
+  /** Tools that this employee is allowed to use. Empty = none at all. */
   tools: string[];
   prompt: string;
   /*
-   * Welches Modell fuer diese Rolle. Ein Code-Auftrag gehoert auf das
-   * Code-Modell, eine Recherche nicht — bisher lief alles ueber dieselbe
-   * Routing-Heuristik, die den Auftrag eines Mitarbeiters gar nicht kennt.
+   * What model for this role. A code job belongs to the code model, a research not — so far, it was
+   * all about the same routing heuristic that doesn't know the job of an employee.
    */
   profil?: "code" | "reasoning" | "general" | "fast";
 };
@@ -96,9 +84,8 @@ Keine Einleitung, kein "Gerne!". Fang beim Ergebnis an.`,
   },
 
   scraper: {
-    // Der Einzige mit Browser UND Shell: Sammeln heisst oft, eine Seite zu
-    // oeffnen und die Ausbeute anschliessend zu sortieren, zu zaehlen oder in
-    // eine Tabelle zu schreiben. Ohne Shell endet er beim Vorlesen.
+    // The only one with browser AND shell: collecting often means opening a page and then sorting,
+    // counting or writing it into a spreadsheet.
     tools: [
       "browse_page",
       "fetch_url",
@@ -135,9 +122,9 @@ Anmeldung oder einer Blockade vorbeizukommen.`,
   },
 
   fehleranalyst: {
-    // Er darf lesen, was schiefging — inklusive des eigenen Codes — und in der
-    // Sandbox nachstellen. Aber er aendert nichts: Diagnose und Reparatur zu
-    // trennen ist der ganze Sinn der Kette.
+    // He's allowed to read what went wrong — including his own code — and recreate it in the
+    // sandbox, but he doesn't change anything: separating diagnosis and repair is the whole point of
+    // the chain.
     tools: [
       "github_read_path",
       "github_search_code",
@@ -229,9 +216,8 @@ aufzublähen.`,
   },
 
   macher: {
-    // Der Einzige mit einer Shell. Absichtlich: irgendwer im Team muss Dinge
-    // wirklich bauen koennen, sonst bleibt alles Papier. Der Container ist
-    // isoliert und per reset_sandbox wegwerfbar.
+    // The only one with a shell. Intentionally, someone on the team has to be able to build things,
+    // otherwise all paper will remain. The container is insulated and disposable via reset_sandbox.
     tools: ["execute_command", "reset_sandbox", "web_search", "fetch_url"],
     name: "Macher",
     prompt: `Du baust es, statt darüber zu reden.

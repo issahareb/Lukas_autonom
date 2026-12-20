@@ -19,7 +19,7 @@ function setup(nummern: unknown[] = [], anrufe: unknown[] = [], rueckrufe: Array
   return calls;
 }
 describe("Telefonkontakte", () => {
-  it("zählt nicht bestätigte alte Anrufe nicht als laufende Gespräche", async () => {
+  it("does not count unconfirmed old calls as ongoing conversations", async () => {
     setup([kontakt], [
       { id: 1, nummer: kontakt.nummer, richtung: "ausgehend", ergebnis: "unbekannt", createdAt: "2026-10-04T10:05:00Z" },
       { id: 2, nummer: kontakt.nummer, richtung: "eingehend", ergebnis: "unbekannt", createdAt: "2026-10-04T11:05:00Z" },
@@ -31,7 +31,7 @@ describe("Telefonkontakte", () => {
     expect(screen.queryByRole("region", { name: "Laufende Anrufe" })).toBeNull();
     expect(screen.getAllByText("Aktueller Status nicht bestätigt")).toHaveLength(2);
   });
-  it("speichert Namen und ausdrückliche Aufnahmezustimmung getrennt von der Anruffreigabe", async () => {
+  it("Stores names and explicit recording consent separately from call sharing", async () => {
     const calls = setup();
     render(<Telefon />);
     await userEvent.click(screen.getByRole("button", { name: "Kontakt hinzufügen" }));
@@ -47,7 +47,7 @@ describe("Telefonkontakte", () => {
     expect(saved).toMatchObject({ name: "Max Muster", aufnahmeZustimmung: true, aufnahmeQuelle: "email", darfAngerufenWerden: false, mithoerenZustimmung: true, mithoerenQuelle: "homepage" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
-  it("kann die Zustimmung eines bestehenden Kontakts zurücknehmen", async () => {
+  it("can withdraw the consent of an existing contact", async () => {
     const calls = setup([kontakt]);
     render(<Telefon />);
     await screen.findAllByText("Max Muster");
@@ -59,14 +59,14 @@ describe("Telefonkontakte", () => {
     expect(JSON.parse(String(patch.init?.body))).toEqual({ aufnahmeZustimmung: false, aufnahmeQuelle: "" });
     expect(calls.some(c => c.url.includes("testanruf"))).toBe(false);
   });
-  it("zeigt Aufnahmen erst nach bestätigter Fertigstellung und lädt sie nur auf Klick", async () => {
+  it("shows recordings only after confirmed completion and loads them only on click", async () => {
     const calls = setup([kontakt], [{ id: 12, nummer: kontakt.nummer, richtung: "ausgehend", ergebnis: "beendet", createdAt: "2026-10-04T10:05:00Z", aufnahmeStatus: "completed", aufnahmeDauer: 34 }]);
     render(<Telefon />);
     await userEvent.click(await screen.findByRole("tab", { name: /Aufnahmen/ }));
     expect(await screen.findByRole("button", { name: /Aufnahme anhören/ })).toBeEnabled();
     expect(calls.some(c => c.url.endsWith("/aufnahme"))).toBe(false);
   });
-  it("zeigt kompakte Kontakte, durchsucht auch nicht angezeigte Kontakte und erreicht Aufnahmen direkt", async () => {
+  it("shows compact contacts, searches through non-shown contacts and reaches recordings directly", async () => {
     setup(Array.from({ length: 25 }, (_, i) => ({ ...kontakt, id: i + 1, name: `Kontakt ${i + 1}`, nummer: `4915112300${i + 1}` })), [{ id: 90, nummer: kontakt.nummer, richtung: "ausgehend", ergebnis: "beendet", createdAt: "2026-10-04T10:05:00Z", aufnahmeStatus: "completed" }]);
     render(<Telefon />);
     await screen.findByRole("heading", { name: "Kontakt 1" });
@@ -81,7 +81,7 @@ describe("Telefonkontakte", () => {
   });
 });
 
-it("zeigt fällige Rückrufe und storniert sie ohne einen Anruf auszulösen", async () => {
+it("Shows due calls and cancels them without triggering a call", async () => {
   localStorage.setItem("lukas_token", "test-owner");
   const calls = setup([kontakt], [], [{ id: "callback-test", kontakt_id: 7, status: "geplant", faellig_am: "2026-10-26T18:00:00Z", ergebnis: "" }]);
   render(<Telefon />);

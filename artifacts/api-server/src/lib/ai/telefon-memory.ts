@@ -160,7 +160,7 @@ export async function preparePhoneMemory(
       if (closed || !allowed) return;
       transcript.append(part);
       if (!timer && transcript.revision) {
-        timer = setInterval(() => { void flush().catch(() => logger.warn({ phase: "checkpoint_failed" }, "Telefon-Gedächtnis konnte nicht gespeichert werden")); }, 5000);
+        timer = setInterval(() => { void flush().catch(() => logger.warn({ phase: "checkpoint_failed" }, "Phone memory could not be saved")); }, 5000);
         timer.unref();
       }
     },

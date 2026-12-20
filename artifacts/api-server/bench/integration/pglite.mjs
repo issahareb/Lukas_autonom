@@ -1,13 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Laeuft der Integrationslauf gegen PGlite (lib/db/pglite.mjs)?
- *
- * Dort teilen sich alle Verbindungen EINE Sitzung. Advisory Locks schliessen
- * deshalb zwischen Verbindungen und Prozessen nichts aus; der PGlite-Betrieb
- * ist ausdruecklich ein einzelner Prozess mit Sperre im Prozess. Die Faelle,
- * die genau diese Sitzungsgrenze pruefen, werden dort als SKIP mit Grund
- * gemeldet, nicht als bestanden — alles andere laeuft unveraendert.
+ * If the integration run runs against PGlite (lib/db/pglite.mjs)? All connections are shared ONE
+ * session there. Advisory locks therefore do not exclude anything between connections and processes;
+ * the PGlites operation is expressly a single process with a lock in the process. The cases that
+ * check exactly this meeting limit are reported there as SKIP with reason, not as passed –
+ * everything else is unchanged.
  */
 import pg from "pg";
 

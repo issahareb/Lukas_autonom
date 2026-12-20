@@ -49,58 +49,42 @@ import { mitRueckfrageKontext, rueckfrageRoutingText } from "../lib/frage-betrei
 const router = Router();
 
 /*
- * Wer hat wirklich gestoppt?
- *
- * Ein geschlossener Socket sagt das NICHT. Der Stopp-Knopf schliesst ihn, ein
- * Mobilfunkloch aber auch, genauso ein zugegangener Bildschirm oder ein
- * Railway-Deploy mitten im Zug. Solange beides gleich behandelt wurde, hat
- * jedes Funkloch minutenlange Arbeit weggeworfen.
- *
- * Deshalb ein ausdrueckliches Signal: der Knopf ruft eine eigene Route auf.
- * Nur was hier drinsteht, ist ein Stopp.
+ * Who really stopped? A closed socket does NOT say that. The stop button closes it, but so does a
+ * cell phone hole, as well as an accessed screen or a railway deploy in the middle of the train. As
+ * long as both were treated the same way, every radio hole has thrown away minutes of work, so a
+ * very express signal: the button calls up its own route, only what is in it is a stop.
  */
 
 /*
- * Welche Zuege gerade wirklich laufen.
- *
- * Der Client kann das von sich aus nicht wissen. Faellt seine Leitung weg —
- * Tab gewechselt, Bildschirm zu, Funkloch — sieht "der Server arbeitet noch"
- * genauso aus wie "der Server ist fertig und die Antwort ging verloren".
- * Bisher hat er deshalb geraten: zwei Minuten nachfragen, dann aufgeben. Ein
- * Zug, der ein Dutzend Dateien liest, braucht laenger als zwei Minuten — und
- * genau dann stand da "Lad die Seite neu", obwohl Lukas noch am Arbeiten war.
- *
- * Mit dieser Auskunft muss niemand mehr raten.
- *
- * Bewusst im Speicher und nicht in der Datenbank: die Frage lautet "arbeitet
- * DIESER Prozess gerade daran", und die beantwortet ein Neustart ohnehin mit
- * nein — dann laeuft der Zug naemlich wirklich nicht mehr.
+ * What trains are really running. The client can't know by itself. If it goes off its line — changed
+ * tab, closed screen, wireless hole — "the server is still working" looks just like "the server's
+ * finished and the response was lost." So far, he's been advising, ask for two minutes, then give
+ * up, and a train that reads a dozen files takes longer than two minutes — and then it said, "Reload
+ * the page," even though Lukas was still working. No one has to guess with that information.
+ * Consciously in memory and not in the database: the question is "THIS process is working on it",
+ * and a restart answers no anyway - then the train really does not run anymore.
  */
 
 router.post("/anthropic/conversations/:id/stop", (req, res) => {
   const id = parseInt(req.params.id);
   if (!Number.isFinite(id)) return void res.status(400).json({ error: "id ungültig" });
   stopConversationWork(id);
-  // Laeuft der Zug auf einer anderen Instanz, muss der Stopp auch dort ankommen.
+  // If the train is running on another instance, the stop must also arrive there.
   void sendeEreignis({ art: "stopp", conversationId: id });
-  logger.info({ conversationId: id }, "Stopp vom Betreiber");
+  logger.info({ conversationId: id }, "Stop from the operator");
   res.json({ ok: true });
 });
 
 
 /*
- * Ein Arbeitsschritt, wie ihn Betreiber sehen soll.
- *
- * Bisher lief im Chat nur "[⚙ execute_command]" durch — der Name des
- * Werkzeugs und sonst nichts. Welchen Befehl Lukas abgesetzt hat, was er einen
- * Subagenten gefragt hat und was zurueckkam, war nirgends sichtbar.
- *
- * Gekuerzt wird bewusst grosszuegig: ein Werkzeugergebnis kann eine ganze
- * Webseite sein, und die gehoert weder in die Leitung noch in die Datenbank.
- * 4000 Zeichen reichen, um zu verstehen, was passiert ist.
+ * One step, as the operator should see him. So far, the chat only "[ execute_command]" went through
+ * — the name of the tool and nothing else. What command Lukas sent, what he asked a subagent and
+ * what came back was nowhere visible. It is deliberately generous: a tool result can be an entire
+ * website, and it belongs neither in the line nor in the database. 4000 characters are enough to
+ * understand what happened.
  */
 
-/** Erste Zeile eines Fehlers, kurz genug fuer eine Gefuehlsnotiz. */
+/** First line of an error, short enough for a feeling note. */
 function kuerzeGrund(text: string): string {
   return text.split("\n")[0].slice(0, 200);
 }
@@ -115,7 +99,7 @@ function zeigeSchritt(
   sende: (nutzlast: unknown) => void,
 ): ToolStep {
   const schritt = toolStep(tool, input, result, ok, ms);
-  // Sofort raus, damit man beim Zuschauen schon sieht, was er gerade getan hat.
+  // Get out immediately, so you can already see what he just did while watching.
   sende({ step: schritt });
   return schritt;
 }
@@ -155,8 +139,8 @@ router.get("/anthropic/conversations/:id", async (req, res) => {
       ...conv,
       createdAt: conv.createdAt.toISOString(),
       messages: msgs.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })),
-      // Damit die Oberflaeche weiterfragen kann, statt nach zwei Minuten
-      // aufzugeben, waehrend Lukas noch arbeitet.
+      // So that the surface can continue to ask, instead of giving up after two minutes while Lukas
+      // is still working.
       laeuft: seit !== undefined,
       laeuftSeit: seit !== undefined ? new Date(seit).toISOString() : null,
     });
@@ -178,9 +162,8 @@ router.delete("/anthropic/conversations/:id", async (req, res) => {
 });
 
 /*
- * Betreibers Daumen an einer Antwort. Nur an Lukas' eigenen Antworten in dieser
- * Unterhaltung; die Notiz bei "runter" landet als Korrektur im Prompt
- * (lib/lernen.ts, betreiberKorrekturenText).
+ * Operator's thumb on a response. Only on Lukas' own responses in this conversation; the note at
+ * "down" lands as a correction in the prompt (lib/lernen.ts, operatorcorrection text).
  */
 router.post("/anthropic/conversations/:id/messages/:messageId/feedback", async (req, res) => {
   try {
@@ -196,12 +179,12 @@ router.post("/anthropic/conversations/:id/messages/:messageId/feedback", async (
       return void res.status(404).json({ error: "Antwort nicht gefunden" });
     }
     await merkeBewertung({ conversationId: id, messageId, gut, notiz });
-    // Zusaetzlich als Abnahme des Auftrags zaehlen; scheitert das, bleibt die Bewertung trotzdem gespeichert.
+    // In addition, count as acceptance of the order; if this fails, the evaluation remains stored anyway.
     await abnahmeAusChatBewertung(id, messageId, msg.createdAt, gut, notiz)
-      .catch(err => logger.warn({ err: err instanceof Error ? err.message : "unbekannt" }, "Abnahme aus Bewertung nicht gebucht"));
+      .catch(err => logger.warn({ err: err instanceof Error ? err.message : "unbekannt" }, "Acceptance not booked"));
     res.status(204).end();
   } catch (err) {
-    logger.warn({ err }, "Bewertung nicht gespeichert");
+    logger.warn({ err }, "Assessment not stored");
     res.status(500).json({ error: "Bewertung nicht gespeichert" });
   }
 });
@@ -260,9 +243,8 @@ async function buildAttachmentParts(
           parts.push({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${frame}` } });
         }
       } else {
-        // Der konkrete Grund gehoert hier hin, nicht nur ins Log: sonst steht
-        // Lukas im Chat da und spekuliert ueber Dateipfade und Berechtigungen,
-        // statt zu sagen, was wirklich kaputt ist.
+        // The specific reason belongs here, not only in the log: otherwise Lukas is in the chat and
+        // speculates about file paths and permissions, instead of saying what is really broken.
         parts.push({
           type: "text",
           text:
@@ -285,26 +267,19 @@ async function buildAttachmentParts(
   return parts;
 }
 
-// Der alte /anthropic-Pfad bleibt aus Kompatibilitaetsgruenden bestehen. Intern
-// ist er providerunabhaengig. Spezialmodell-Ausgaben werden NICHT direkt an die
-// UI gestreamt; sichtbar ist nur die einheitliche Lukas-Ausgabeschicht.
+// The old /anthropic path remains composed of compatibility grounds. Internally, it is
+// provider-dependent. Special model outputs are NOT streamed directly to the UI; only the uniform
+// Lukas output layer is visible.
 router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerbrauchsAuftrag("chat", Number(req.params.id), async () => {
   const turnStartedAt = Date.now();
   /*
-   * Lebenszeichen auf der Leitung.
-   *
-   * Das war der Grund, warum Lukas sporadisch gar nicht geantwortet hat. Auf
-   * dieser Route wird die Antwort NICHT tokenweise gestreamt — sie geht am Ende
-   * in einem Stueck raus. Zwischen dem letzten Werkzeug und der fertigen Antwort
-   * fliesst also minutenlang kein einziges Byte. Jeder Proxy davor (Cloudflare
-   * kappt bei rund 100 Sekunden Stille) haelt die Verbindung fuer tot und
-   * schliesst sie. Im Chat kam dann nichts an, und weil erst am Ende in die
-   * Datenbank geschrieben wird, war die Antwort auch nach dem Neuladen weg.
-   *
-   * Kurze Antworten kamen durch, lange nicht — genau das "sporadisch".
-   *
-   * Ein SSE-Kommentar alle 10 Sekunden haelt die Leitung offen. Der Browser
-   * ignoriert Zeilen, die mit ":" beginnen.
+   * Signs of life on the line. That's why Lukas did not respond sporadically. On this route, the
+   * answer is NOT streamed token by token — it ends up going out in a piece. So, between the last
+   * tool and the finished answer, not a single byte flows for minutes. Every proxy before that
+   * (Cloudflare caps silent for about 100 seconds) considers the connection dead and closes it. And
+   * then nothing came up in the chat, and because it wasn't until the end of the text that you write
+   * to the database, the response was gone after the reload, and short answers came through, long
+   * ago — just that sporadic. The browser ignores lines that start with ":".
    */
   let heartbeat: ReturnType<typeof setInterval> | null = null;
   let laufendeId: number | null = null;
@@ -322,40 +297,32 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     if (!conv) return void res.status(404).json({ error: "Conversation not found" });
 
     return await withWorkProgress(`conversation:${convId}`, String(content), async () => {
-    // Ab hier arbeitet er — und zwar unabhaengig davon, ob die Leitung haelt.
+    // From here he works – regardless of whether the line holds.
     laufendeId = convId;
     stoppWuensche.delete(convId);
     const schleife = new Arbeitsschleife();
     laufendeZuege.set(convId, Date.now());
 
     /*
-     * Ab hier ist die Leitung offen — und zwar SOFORT.
-     *
-     * Vorher standen zwischen der Anfrage und dieser Stelle fuenf await:
-     * Nachricht speichern, Anhaenge zuordnen, Systemprompt bauen (das holt
-     * Erinnerungen aus der Datenbank), Verlauf laden, und bei einem Video sogar
-     * ffmpeg. Waehrend dieser ganzen Zeit ging kein einziges Byte raus — keine
-     * Kopfzeilen, kein Lebenszeichen. Der Browser sass da und wartete, und wenn
-     * das Netz in dem Moment wackelte, war die Verbindung weg, bevor sie
-     * ueberhaupt richtig stand.
-     *
-     * Deshalb: Kopfzeilen raus und Heartbeat starten, BEVOR die Vorarbeit
-     * beginnt.
+     * From here, the line is open — IMMEDIATELY. Before that, there were five waits between the
+     * request and this place: save message, assign attachments, build system prompt (which gets
+     * reminders from the database), load history, and even ffmpeg for a video. All this time, not a
+     * single byte went out — no headers, no sign of life — the browser sat there waiting, and if the
+     * network wobbled at that moment, the connection was gone before it even got right. Therefore:
+     * Headers out and Heartbeat start BEFORE the preliminary work begins.
      */
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
-    // Nginx und Verwandte puffern text/event-stream sonst und geben erst am
-    // Ende alles auf einmal frei — dann nuetzt auch der Heartbeat nichts.
+    // Nginx and relatives buffer text/event stream and release everything at once only at the end –
+    // then the Heartbeat sucks nothing.
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders();
 
     /*
-     * Node bringt einen eigenen Wecker mit: server.requestTimeout steht
-     * standardmaessig auf 5 Minuten und kappt die Verbindung danach — egal wie
-     * fleissig gerade gearbeitet wird. Fuer einen Agenten, der recherchiert und
-     * baut, ist das keine Ausnahme, sondern der Normalfall. Fuer DIESE Route
-     * also aus.
+     * Node brings its own alarm clock: server.requestTimeout is set to 5 minutes by default and then
+     * cuts the connection — no matter how hard work is done. For an agent who researches and builds,
+     * this is no exception, but the normal case. So for this route.
      */
     req.setTimeout(0);
     res.setTimeout(0);
@@ -405,13 +372,13 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     }
 
     const internalDraftPieces: string[] = [];
-    // Was die Werkzeuge in diesem Zug wirklich geliefert haben — der Beleg
-    // fuer jede "ist raus"-Meldung (lib/action-receipts.ts).
+    // What the tools on this train really delivered — the proof for each “is out” message
+    // (lib/action-receipts.ts).
     const ausgaenge: ToolOutcome[] = [];
     let letzteRunde = "";
     let belegGeprueft = false;
     let weiterHinweise = 0;
-    // Schwierigkeit dieses Zuges fuer die optionale Premium-Eskalation (eskalation.ts).
+    // Difficulty of this train for the optional premium escalation (eskalation.ts).
     let fehlrunden = 0;
     let eskaliertAuf: string | null = null;
     const usedTools: string[] = [];
@@ -421,20 +388,16 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     const attachmentKinds = pendingAttachments.map((a) => attachmentKind(a.mimeType, a.filename));
 
     /*
-     * Abbruch und Verbindungsverlust sind NICHT dasselbe.
-     *
-     *   gestoppt        Betreiber hat den Knopf gedrueckt (eigene Route oben).
-     *                   -> Arbeit beenden.
-     *   verbindungWeg   Die Leitung ist tot — Funkloch, Bildschirm zu, Deploy.
-     *                   -> NICHT aufhoeren. Zu Ende arbeiten und die Antwort
-     *                      speichern; Betreiber sieht sie beim naechsten Laden.
-     *                      Nur das Schreiben in die tote Leitung entfaellt.
+     * Cancellation and loss of connection are NOT the same. stopped operator has pressed the button
+     * (own route above). -> Stop work. connectionway The line is dead — radio gap, screen closed,
+     * deploy. -> DO NOT stop. Work to the end and save the response; operator sees it at the next
+     * load, only writing to the dead line turns out.
      */
     let verbindungWeg = false;
     res.on("close", () => {
       if (!res.writableEnded) {
         verbindungWeg = true;
-        logger.info({ conversationId: convId }, "Verbindung weg — Lukas arbeitet weiter");
+        logger.info({ conversationId: convId }, "Connection away – Lukas continues to work");
       }
     });
 
@@ -450,12 +413,10 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     };
 
     /*
-     * Live mitlesen: Antworttext Token fuer Token (delta), Denkweg des Modells
-     * (denken), Neubeginn bei Ersatzmodell oder Korrekturrunde (neustart).
-     * Text einer Runde, die mit Werkzeugen weitergeht, wird zum
-     * Zwischenschritt (zwischen). Gedanken einer Runde werden als Schritt
-     * "gedanke" VOR deren Werkzeugschritten abgelegt — so bleibt der
-     * Arbeitsverlauf auch nach dem Neuladen in der richtigen Reihenfolge.
+     * Read live: Answer text Token for token (delta), thought path of the model (think), new start
+     * in the replacement model or correction round (restart). Thoughts of a round are stored as a
+     * "thought" step BEFORE their tool steps - so the workflow remains in the correct order even
+     * after reloading.
      */
     let rundenGedanken: string[] = [];
     const onDelta = (d: StromDelta) => {
@@ -470,15 +431,13 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     };
 
     /*
-     * Keine feste Rundenzahl. Braucht er 15 Seiten oder 20 Befehle, macht er
-     * 15 Seiten und 20 Befehle. Gegen Im-Kreis-Laufen hilft ihm ein Hinweis,
-     * keine Bremse — siehe lib/arbeitsschleife.ts.
+     * No fixed lap number. If he needs 15 pages or 20 commands, he makes 15 pages and 20 commands.
+     * In-circle running helps him with a hint, no brakes — see lib/work loop.ts.
      */
     let nochAmArbeiten = true;
     let unterbrochen: string | undefined;
-    // Wird wahr, sobald ein Werkzeug ein Bild geliefert hat — ab dann muss der
-    // Router ein Modell mit Augen waehlen, auch wenn Betreiber selbst nichts
-    // angehaengt hat.
+    // It comes true once a tool has delivered an image — then the router has to choose a model with
+    // eyes, even if the operator himself has not taken anything.
     let bilderGesehen = false;
     let bildFehlt = false;
     const failedAttempts = new FailedAttempts();
@@ -493,13 +452,13 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         usedTools,
         iteration,
       });
-      // Schwere Aufgabe und vom Betreiber erlaubt: fuer den Rest des Zuges das staerkste Modell.
+      // Heavy task and allowed by the operator: the strongest model for the rest of the train.
       const premium = eskalierteRoute(route, { fehlrunden, weiterHinweise, runde: iteration });
       if (premium) {
         const spec = `${premium.provider}:${premium.model}`;
         if (eskaliertAuf !== spec) {
           eskaliertAuf = spec;
-          logger.info({ conversationId: convId, von: `${route.provider}:${route.model}`, auf: spec, grund: premium.reason }, "Eskalation auf Premium-Modell");
+          logger.info({ conversationId: convId, von: `${route.provider}:${route.model}`, auf: spec, grund: premium.reason }, "Escalation to premium model");
           schritte.push({ tool: "gedanke", input: "", result: `Schwere Aufgabe (${premium.reason.replace(/^Eskalation \(|\)$/g, "")}) — ich wechsle auf ${spec}.`, ok: true, ms: 0 });
           sende({ denken: `Wechsle auf ${spec} — die Aufgabe ist schwer.` });
         }
@@ -541,16 +500,16 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
           // One correction round. Validate the final wording again before sending.
           belegGeprueft = true;
           sende({ neustart: true });
-          logger.warn({ conversationId: convId, unbelegt, usedTools }, "Erfolgsmeldung ohne Werkzeugbeleg — Korrekturrunde");
+          logger.warn({ conversationId: convId, unbelegt, usedTools }, "Success reporting without tool proof — correction round");
           recordDebugEvent("erfolgsbeleg", `Unbelegt: ${unbelegt.join(", ")}`);
           convo.push({ role: "assistant", content: result.content });
           convo.push({ role: "system", content: correctionHint(unbelegt) });
           continue;
         }
-        // Klingt nach "noch nicht fertig, als Naechstes …": im selben Zug weiter (lib/weiterarbeiten.ts).
+        // Sounds like "not finished yet, as next ...": on the same train (lib/continue working.ts).
         if (weiterHinweise < MAX_WEITER_HINWEISE && schleife.darfWeiter() && !gestoppt() && wirktUnfertig(result.content) && schleife.allowContinuation(result.content ?? "")) {
           weiterHinweise++;
-          logger.info({ conversationId: convId, weiterHinweise }, "Antwort klingt unfertig — weiterarbeiten");
+          logger.info({ conversationId: convId, weiterHinweise }, "Answer sounds unfinished – continue working");
           sende({ zwischen: true });
           gedankenAblegen(result.content);
           convo.push({ role: "assistant", content: result.content });
@@ -576,8 +535,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         })),
       });
 
-      // Erst nach den Ergebnissen einfuegen: zwischen Aufruf und Ergebnis darf
-      // nichts stehen, sonst weist die API den ganzen Aufruf zurueck.
+      // Only after the results: nothing can stand between call and result, otherwise the API rejects
+      // the entire call.
 
       const hinweise: Array<{role: "system"; content: string}> = [];
 
@@ -611,8 +570,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
           await finishWorkStep(toolCall, toolResult);
           ausgaenge.push({ name: toolCall.name, ergebnis: String(toolResult) });
           message = { role: "tool", tool_call_id: toolCall.id, content: checked.hinweis ? `${toolResult}\n\n${checked.hinweis}` : toolResult };
-          // Ausgang merken — siehe lib/lernen.ts. Kein Modellaufruf, keine
-          // Deutung, nur was passiert ist.
+          // Remember output — see lib/lernen.ts. No model call, no interpretation, just what
+          // happened.
           void merkeErfahrung({
             werkzeug: toolCall.name,
             eingabe: input,
@@ -640,12 +599,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
             hinweise.push({ role: "system", content: "Ein Werkzeug wurde aufgerufen, sein Zugang ist jedoch blockiert. Nenne die konkrete Ursache aus dem Werkzeugergebnis und die fehlende Voraussetzung. Behaupte nicht, das Werkzeug sei grundsätzlich nicht vorhanden oder der Versuch sei nicht erfolgt. Keine Wiederholung oder sachfremde Reparaturversuche; andere unabhängige Teilaufträge mit ihren verfügbaren Werkzeugen weiterführen." });
           }
           /*
-           * Auch ins Fehlerprotokoll, nicht nur ins Log.
-           *
-           * Genau das hat gefehlt: gescheiterte Werkzeuge standen in Railways
-           * Log, das niemand liest, und NICHT in der Diagnose, die Lukas
-           * ansehen kann. Deshalb konnte er weder merken noch melden, dass
-           * browse_page zwanzigmal am selben Container gescheitert ist.
+           * That's exactly what was missing: failed tools were in Railways Log, which nobody reads,
+           * and NOT in the diagnosis that Lukas can look at. Therefore, he could neither notice nor
+           * report that browse_page failed on the same container twenty times.
            */
           recordDebugEvent(`tool:${toolCall.name}`, err);
           await finishWorkStep(toolCall, grund, true);
@@ -665,7 +621,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
             zeigeSchritt(toolCall.name, input, grund, false, Date.now() - begonnen, sende),
           );
           if (toolCall.name !== "feel") {
-            // Die Lage entscheidet, was daraus wird — siehe lib/bewertung.ts.
+            // The situation decides what becomes of it — see lib/bewertung.ts.
             void fuehleWerkzeug({
               werkzeug: toolCall.name,
               eingabe: input,
@@ -694,10 +650,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       }
 
       /*
-       * Bildschirmfotos aus dieser Runde nachreichen — erst NACH allen
-       * Werkzeugergebnissen, sonst weist die API den Aufruf zurueck. Ab jetzt
-       * gilt dieser Zug als bildhaltig, damit der Router auf ein Modell mit
-       * Augen umschaltet statt das Bild an ein Textmodell zu schicken.
+       * Submit screenshots from this round — AFTER all tool results, otherwise the API will reject
+       * the call. From now on, this train is considered image-containing so that the router switches
+       * to a model with eyes instead of sending the image to a text model.
        */
       const neueBilder = nimmBilder(convId);
       if (neueBilder.length) entwerteAlteBilder(convo);
@@ -719,9 +674,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     const draft = nochAmArbeiten ? internalDraftPieces.join("").trim() : selectFinalAnswer(internalDraftPieces, letzteRunde);
 
     /*
-     * Gestoppt: kein weiterer Modellaufruf (renderLukasVoice waere genau das).
-     * Was bis dahin entstanden ist, wird trotzdem gespeichert — sonst faengt
-     * der naechste Turn ohne jede Spur an.
+     * Stop: no more model call (renderLukasVoice would be exactly that). What has been created until
+     * then is still stored - otherwise the next turn starts without any trace.
      */
     const saveStoppedTurn = async () => {
       auftragsStatus("abgebrochen");
@@ -735,20 +689,17 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
           steps: schritte.length ? schritte : null,
         });
       }
-      logger.info({ conversationId: convId, usedTools }, "Chat vom Betreiber gestoppt");
+      logger.info({ conversationId: convId, usedTools }, "Chat stopped by the operator");
       if (!res.writableEnded) res.end();
     };
     if (gestoppt()) return await saveStoppedTurn();
 
     /*
-     * Wenn er beim Erreichen der Obergrenze noch mitten in der Arbeit war,
-     * fehlt die Antwort — nicht weil etwas kaputt ist, sondern weil in einer
-     * Werkzeugrunde kein Text entsteht.
-     *
-     * Deshalb hier eine letzte Runde OHNE Werkzeuge. Ohne Werkzeuge bleibt ihm
-     * nichts als zu formulieren, was er herausgefunden hat. Genau das war der
-     * Fall bei "fetch_url, web_search, execute_command × 6": acht Runden
-     * Arbeit, und der Chat bekam nichts.
+     * If he was still in the middle of the work when he reached the upper limit, the answer is
+     * missing — not because something is broken, but because no text is created in a tool round.
+     * Without tools, he has nothing left to say but what he found out. That's exactly what happened
+     * with "fetch_url, web_search, execute_command × 6": eight rounds of work, and the chat got
+     * nothing.
      */
     let abschluss = nochAmArbeiten ? "" : draft;
     if (nochAmArbeiten && !unterbrochen && outOfTime()) {
@@ -759,7 +710,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       workProgressStatus("interrupted");
       logger.info(
         { conversationId: convId, usedTools, runden: schleife.rundenZahl },
-        "Zug endete mitten in der Arbeit — Abschluss ohne Werkzeuge",
+        "Train ended in the middle of work — graduation without tools",
       );
       try {
         const letzte = await withChatCancellation(convId, signal => callLukasModel({
@@ -786,17 +737,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
           if (!unterbrochen && !letzte.toolCalls.length) abschluss = ohneScheinaufrufe(letzte.content || "");
         }
       } catch (err) {
-        logger.warn({ err, conversationId: convId }, "Abschlussrunde fehlgeschlagen");
+        logger.warn({ err, conversationId: convId }, "Final round failed");
       }
     }
 
     /*
-     * Die Politur darf die Antwort nicht kosten.
-     *
-     * renderLukasVoice formuliert den Entwurf zu Lukas' Stimme. Scheitert das,
-     * geht der Entwurf unveraendert raus — er enthaelt bereits alles, nur
-     * ungeschliffen. Dass ein Formulierungsschritt eine fertige Antwort
-     * verschlucken kann, war der Konstruktionsfehler dahinter.
+     * The polish must not cost the answer. renderLukasVoice formulates the draft to Lukas' voice. If
+     * this fails, the draft goes out unchanged — it already contains everything, only unpolished.
+     * The fact that a formulation step can swallow a finished answer was the design error behind it.
      */
     let fullResponse = unterbrochen ? checkFinalAnswer(unterbrochen, ausgaenge) : "";
     if (abschluss) {
@@ -810,7 +758,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
         if (gestoppt()) return await saveStoppedTurn();
         fullResponse = polished ?? abschluss;
       } catch (err) {
-        logger.warn({ err, conversationId: convId }, "Ausgabeschicht fehlgeschlagen");
+        logger.warn({ err, conversationId: convId }, "Output layer failed");
         recordDebugEvent("chat", err);
       }
       if (!fullResponse.trim()) fullResponse = abschluss;
@@ -818,12 +766,10 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     }
 
     /*
-     * Eine leere Antwort ist kein Ergebnis.
-     *
-     * Vorher wurde in dem Fall nichts geschrieben und nichts gespeichert: im
-     * Chat blieb es einfach still, und nach dem Neuladen stand dort die Frage
-     * ohne Antwort — ohne jeden Hinweis, dass ueberhaupt etwas passiert ist.
-     * Lieber ehrlich sagen, dass nichts herauskam.
+     * A blank answer is not a result. Nothing was written and nothing was saved beforehand in the
+     * case: in the chat it just remained silent, and after reloading it was the question without an
+     * answer — without any indication that anything had happened at all. I'd rather say honestly
+     * that nothing came out.
      */
     if (bildFehlt && fullResponse) fullResponse = BILD_HINWEIS + "\n\n" + fullResponse;
     const antwort =
@@ -834,7 +780,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
 
     if (!fullResponse) {
       auftragsStatus("fehler");
-      logger.warn({ conversationId: convId, usedTools }, "Chat ohne Antwort beendet");
+      logger.warn({ conversationId: convId, usedTools }, "Chat with no response ended");
       recordDebugEvent("chat", `Leere Antwort nach Werkzeugen: ${usedTools.join(", ") || "keine"}`);
     }
 
@@ -844,8 +790,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       conversationId: convId,
       role: "assistant",
       content: antwort,
-      // Die Arbeitsschritte gehoeren an die Antwort, nicht in den fluechtigen
-      // Stream — sonst sind sie nach dem Neuladen weg.
+      // The work steps belong to the answer, not to the fluent stream - otherwise they are gone
+      // after reloading.
       steps: schritte.length ? schritte : null,
     });
     if (fullResponse) rememberAssistantMessage(fullResponse, "dashboard");
@@ -859,11 +805,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     logger.error({ err }, "Chat error");
     recordDebugEvent("chat", err);
     /*
-     * Der Grund gehoert in den Chat, nicht nur ins Log.
-     *
-     * "Stream failed" war fuer die Oberflaeche wertlos: sie kennt nur content,
-     * tool und done und hat das Feld stillschweigend weggeworfen. Ein Fehler sah
-     * damit genauso aus wie Schweigen.
+     * The reason belonged in the chat, not just in the log. "Stream failed" was worthless to the
+     * surface: it only knows content, tool and done and quietly threw away the field.
      */
     const grund = err instanceof Error ? err.message : String(err);
     if (!res.headersSent) {
@@ -876,8 +819,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
     }
   } finally {
     if (heartbeat) clearInterval(heartbeat);
-    // Muss auch bei einem Absturz mitten im Zug passieren, sonst gilt die
-    // Unterhaltung fuer immer als beschaeftigt und der Client fragt ewig nach.
+    // Must happen in the middle of the train in the event of a crash, otherwise the conversation is
+    // considered busy forever and the client asks for eternally.
     if (laufendeId !== null) laufendeZuege.delete(laufendeId);
   }
 }));

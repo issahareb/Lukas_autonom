@@ -1,17 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, wie lange die Oberflaeche nachfragt, wenn die Leitung mitten im Zug
- * abgerissen ist.
- *
- * Anlass: Lukas "antwortete oefter nicht" — vor allem beim Tabwechsel. Der
- * Grund war keine fehlende Antwort, sondern eine feste Frist von zwei Minuten
- * im Browser. Ein Zug, der ein Dutzend Dateien liest, dauert laenger. Die
- * Oberflaeche gab auf, waehrend der Server noch arbeitete, und die fertige
- * Antwort landete unbemerkt in der Datenbank.
- *
- * Die Regel, die das verhindert, wird hier geprueft: solange der Server meldet,
- * dass er arbeitet, wird nicht aufgegeben — egal wie lange es dauert.
+ * Check how long the surface asks when the line is torn off in the middle of the train. reason:
+ * Lukas "did not answer oefter" — especially when changing tabs. The reason was not a missing
+ * answer, but a fixed deadline of two minutes in the browser. A move that reads a dozen files takes
+ * longer, the surface gave up while the server was still working, and the finished response ended up
+ * unnoticed in the database. The rule that prevents this is checked here: as long as the server
+ * reports that it is working, it is not abandoned – no matter how long it takes.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -42,7 +37,7 @@ const pruefe = (bedingung, text) => {
 
 const TAKT = 4000;
 
-/** Spielt das Nachfragen ab und meldet, wann aufgegeben wurde. */
+/** Plays the request and reports when was abandoned. */
 function spiele(dauerMs, laeuftBis) {
   let jetzt = 0;
   let frist = GEDULD_MS;
@@ -54,15 +49,13 @@ function spiele(dauerMs, laeuftBis) {
   return null;
 }
 
-// ── 1. Der eigentliche Fehlerfall ──────────────────────────────────────────
-// Ein Zug, der zehn Minuten arbeitet. Die alte feste Frist von zwei Minuten
-// haette hier aufgegeben — genau das war der Fehler.
+// The real error case — ÷ Edelstein Strategie – .
 pruefe(
   spiele(10 * 60_000, 10 * 60_000) === null,
   "Solange der Server arbeitet, darf NIE aufgegeben werden — auch nach zehn Minuten nicht",
 );
 
-// ── 2. Wirklich kaputt: er meldet keine Arbeit und liefert nichts ──────────
+// Really broken: he doesn’t report work and doesn’t deliver anything
 const aufgegeben = spiele(10 * 60_000, 0);
 pruefe(aufgegeben !== null, "Meldet der Server keine Arbeit, muss irgendwann aufgegeben werden");
 pruefe(
@@ -70,13 +63,12 @@ pruefe(
   `Aufgeben muss kurz nach der Geduldsfrist passieren, war bei ${aufgegeben} ms`,
 );
 
-// ── 3. Er hoert mitten im Warten auf zu arbeiten ───────────────────────────
-// Nach dem letzten Lebenszeichen laeuft die volle Frist noch einmal — die
-// Antwort wird ja erst am Ende des Zuges geschrieben.
+// He stops waiting to work — — — After the last sign of life, the full deadline runs again—the
+// answer is written only at the end of the turn.
 const ARBEITET_BIS = 5 * 60_000;
 const nachEnde = spiele(20 * 60_000, ARBEITET_BIS);
-// Das letzte beobachtete Lebenszeichen liegt bis zu einen Takt vor dem
-// tatsaechlichen Ende — davon ab laeuft die volle Frist.
+// The last sign of life observed is up to one bar before the actual end—from this the full period
+// expires.
 const frueheste = ARBEITET_BIS - TAKT + GEDULD_MS;
 pruefe(
   nachEnde !== null && nachEnde >= frueheste,
@@ -87,7 +79,7 @@ pruefe(
   `Danach darf es aber auch nicht ewig weiterlaufen, war ${nachEnde}`,
 );
 
-// ── 4. Ein einzelnes Lebenszeichen rettet die Frist ────────────────────────
+// A single sign of life saves the deadline -
 const einLebenszeichen = warteSchritt(500_000, true, 1000);
 pruefe(
   einLebenszeichen.aufgeben === false && einLebenszeichen.frist > 500_000,
@@ -98,4 +90,4 @@ if (fehler > 0) {
   console.error(`\n${fehler} Fehler in der Warte-Logik.`);
   process.exit(1);
 }
-console.log("OK — Geduld: kein Aufgeben solange er arbeitet, Abbruch nur bei echter Stille.");
+console.log("OK — Patience: no giving up while he is working, breaking off only with real silence.");

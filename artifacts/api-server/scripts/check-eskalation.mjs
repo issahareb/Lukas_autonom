@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Betriebseinstellungen: Herzschlag/Ruhetakt-Grenzen (lib/betrieb.ts) und die
- * optionale Premium-Eskalation (lib/lukas-core/src/modell/eskalation.ts).
- *
- * Worauf es ankommt:
- *  - Ohne Freigabe eskaliert NIE etwas, egal wie schwer die Aufgabe wirkt.
- *  - Mit Freigabe nur bei echten Schwierigkeitszeichen, und nie "nach unten".
- *  - Der Ruhetakt ist nie kuerzer als der Herzschlag (sonst wirkungslos).
+ * Operational settings: heartbeat/rest limits (lib/operation.ts) and the optional premium escalation
+ * (lib/lukas-core/src/modell/escalation.ts). What matters: - Without approval, nothing ever
+ * escalates, no matter how hard the task seems. - With approval only for real difficulty signs, and
+ * never "down". - The resting beat is never more quiver than the heartbeat (otherwise ineffective).
  */
 import assert from "node:assert/strict";
 import { build } from "esbuild";
@@ -23,7 +20,7 @@ export { bereinigeBetrieb, setzeBetrieb, HERZSCHLAG_STANDARD } from "${process.c
 `);
 await build({
   entryPoints: [eintrag], outfile: join(dir, "b.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent",
-  // Die Datenbank wird hier nicht gebraucht; bereinigeBetrieb ist rein.
+  // The database is not needed here; cleanup is pure.
   plugins: [{ name: "ohne-db", setup(b) {
     b.onResolve({ filter: /^@workspace\/db$/ }, () => ({ path: "db", namespace: "attrappe" }));
     b.onLoad({ filter: /.*/, namespace: "attrappe" }, () => ({ contents: "export const db = {}; export const profilTable = {};" }));
@@ -35,7 +32,7 @@ rmSync(dir, { recursive: true, force: true });
 let n = 0;
 const ok = (bed, text) => { assert.ok(bed, text); n++; console.log("  OK", text); };
 
-// --- Kandidaten aus dem Katalog ---
+// --- Candidates from the catalogue ---
 const katalog = [
   { id: "openai", verbunden: true, modelle: [{ id: "gpt-6.3-luna" }, { id: "gpt-6.3-terra" }, { id: "gpt-6.3-sol" }, { id: "gpt-6.3-astra" }, { id: "gpt-6.2-astra" }, { id: "gpt-6.4-astra-preview" }] },
   { id: "anthropic", verbunden: true, modelle: [{ id: "claude-haiku-5-5" }, { id: "claude-sonnet-5-5" }, { id: "claude-opus-5-5" }] },
@@ -50,14 +47,14 @@ m.setzePremiumKandidaten(k);
 const route = { provider: "openai", model: "gpt-6.3-terra", profile: "general", reason: "test" };
 const schwer = { fehlrunden: 2 };
 
-// --- Ohne Freigabe nie ---
+// - - Without permission never -
 m.setzeEskalationErlaubt(false);
 ok(m.eskalierteRoute(route, schwer) === null, "Ohne Freigabe: keine Eskalation trotz zwei gescheiterter Runden");
 ok(m.eskalierteRoute(route, { weiterHinweise: 2, runde: 60 }) === null, "Ohne Freigabe: auch nicht bei unfertig und langer Arbeit");
 m.setzeEskalationErlaubt("true");
 ok(m.eskalationErlaubt() === false, "Nur echtes true schaltet frei (kein String)");
 
-// --- Mit Freigabe ---
+// --- With permission -
 m.setzeEskalationErlaubt(true);
 ok(m.eskalierteRoute(route, { fehlrunden: 1, runde: 3 }) === null, "Mit Freigabe, aber leichte Aufgabe: bleibt beim normalen Modell");
 const e = m.eskalierteRoute(route, schwer);
@@ -95,7 +92,7 @@ m.setzePremiumKandidaten({});
 ok(m.eskalierteRoute(route, schwer) === null, "Kein Kandidat bekannt: kein Wechsel");
 m.setzeEskalationErlaubt(false);
 
-// --- Betrieb bereinigen ---
+// - Clean up the operation ---
 const b = m.bereinigeBetrieb({});
 ok(b.herzschlagMin === m.HERZSCHLAG_STANDARD && b.premiumErlaubt === false, "Leer: Standard-Herzschlag, Premium aus");
 ok(b.anbieterWechselErlaubt === false, "Leer: Anbieterwechsel aus");

@@ -53,8 +53,8 @@ function setup(invertiert = true) {
   return { camera, controls, pointer, settle, pinch };
 }
 
-describe("Mobile Neuronensteuerung mit echten OrbitControls", () => {
-  it("kehrt auch die vertikale Achse um und lässt sich auf die normale Richtung stellen", () => {
+describe("Mobile Neuron Control with Real OrbitControls", () => {
+  it("also reverses the vertical axis and can be set in the normal direction", () => {
     const inverted = setup();
     inverted.pointer("pointerdown", 1, 180, 250);
     inverted.pointer("pointermove", 1, 180, 350);
@@ -69,7 +69,7 @@ describe("Mobile Neuronensteuerung mit echten OrbitControls", () => {
     expect(normal.camera.position.x).toBeLessThan(-5);
     expect(normal.camera.position.y).toBeGreaterThan(5);
   });
-  it("kehrt die Drehachse um und dreht langsam um das Zentrum", () => {
+  it("reverses the axis of rotation and rotates slowly around the center", () => {
     const { camera, controls, pointer, settle } = setup();
     pointer("pointerdown", 1, 120, 300);
     pointer("pointermove", 1, 220, 300);
@@ -83,14 +83,14 @@ describe("Mobile Neuronensteuerung mit echten OrbitControls", () => {
     expect(angle).toBeGreaterThan(0.1);
     expect(angle).toBeLessThan(0.25);
   });
-  it("zoomt mit einer symmetrischen Pinch-Geste ohne den Drehpunkt zu verlegen", () => {
+  it("zooms with a symmetrical pinch gesture without laying the pivot point", () => {
     const { camera, controls, pinch } = setup();
     pinch();
     expect(camera.position.length()).toBeLessThan(100);
     expect(camera.position.length()).toBeGreaterThan(60);
     expect(controls.target.length()).toBeLessThan(1);
   });
-  it("kann nach dem Zoomen weiter um denselben Drehpunkt rotieren", () => {
+  it("can continue to rotate about the same pivot after zooming", () => {
     const { camera, controls, pointer, settle, pinch } = setup();
     pinch();
     const target = controls.target.clone();
@@ -103,7 +103,7 @@ describe("Mobile Neuronensteuerung mit echten OrbitControls", () => {
     expect(camera.position.distanceTo(target)).toBeCloseTo(distance);
     expect(camera.position.x).toBeGreaterThan(5);
   });
-  it("verschiebt mit zwei Fingern, ohne die Entfernung zu verändern", () => {
+  it("moves with two fingers without changing the distance", () => {
     const { camera, controls, pointer, settle } = setup();
     pointer("pointerdown", 1, 145, 300);
     pointer("pointerdown", 2, 245, 300);

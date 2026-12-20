@@ -1,19 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, dass ein angenommener Vorschlag nichts stillschweigend
- * ueberschreibt.
- *
- * Der reale Fall: Lukas' Vorschlag #3 wurde gegen einen aelteren Stand
- * geschrieben. Zwischen Vorschlag und Annahme kam eine Zeile in dieselbe Datei.
- * Ein Vorschlag enthaelt den VOLLSTAENDIGEN neuen Dateiinhalt — beim Annehmen
- * war die Zeile weg. Niemand hat es bemerkt, und "Anna hat zugestimmt" war
- * faktisch "Anna hat zugestimmt, dass die Arbeit der letzten Stunde geloescht
- * wird".
- *
- * Beide Richtungen zaehlen: ein veralteter Vorschlag darf NICHT durchgehen,
- * und ein aktueller MUSS durchgehen. Eine Sperre, die auch Gueltiges blockiert,
- * waere genauso kaputt.
+ * Check that a proposal that was adopted does not implicitly overwrite anything. The real case:
+ * Lukas's #3 proposal was written against an older state. Between proposal and adoption, a line came
+ * into the same file. One proposal contains the FULL new file content — when it was accepted, the
+ * line was gone. No one noticed, and "Anna agreed" was in fact "Anna consented to the last hour's
+ * work being deleted." Both directions are counted: an outdated proposal must NOT go through, and an
+ * actual proposal must go through, a block that also blocks the good would be just as broken.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -135,35 +128,35 @@ const neuerVorschlag = async () => {
   return row;
 };
 
-// ── Fall 1: DER echte Fall. Datei aendert sich zwischen Vorschlag und Annahme.
+// Case 1: The real case. File changes between proposal and adoption.
 globalThis.__repo = { "src/lib/lukas-brain.ts": "sha-alt" };
 globalThis.__geschrieben = [];
 await neuerVorschlag();
 
-pruefe("die Basis-SHA wird beim Anlegen festgehalten", globalThis.__zeile.files[0].baseSha === "sha-alt");
+pruefe("the base SHA is retained when it is put on", globalThis.__zeile.files[0].baseSha === "sha-alt");
 
 globalThis.__repo["src/lib/lukas-brain.ts"] = "sha-inzwischen-geaendert";
 const veraltet = await decideProposal(1, "accept");
 
-pruefe("ein veralteter Vorschlag wird NICHT geschrieben", globalThis.__geschrieben.length === 0);
-pruefe("er wird nicht als übernommen markiert", veraltet.status !== "accepted");
-pruefe("sondern geht zurück an Lukas", veraltet.status === "revision");
-pruefe("mit einer nachvollziehbaren Begründung", veraltet.comment?.includes("geändert"));
-pruefe("die die Datei benennt", veraltet.comment?.includes("lukas-brain.ts"));
+pruefe("An outdated proposal is NOT written", globalThis.__geschrieben.length === 0);
+pruefe("It is not marked as adopted", veraltet.status !== "accepted");
+pruefe("but goes back to Lukas", veraltet.status === "revision");
+pruefe("with a reasonable justification", veraltet.comment?.includes("geändert"));
+pruefe("which names the file", veraltet.comment?.includes("lukas-brain.ts"));
 
-// ── Fall 2: Nichts hat sich geaendert — dann MUSS es durchgehen.
+// Case 2: Nothing has changed — then it MUST go through.
 globalThis.__repo = { "src/lib/lukas-brain.ts": "sha-alt" };
 globalThis.__geschrieben = [];
 await neuerVorschlag();
 const aktuell = await decideProposal(1, "accept");
 
-pruefe("ein aktueller Vorschlag wird übernommen", aktuell.status === "accepted");
-pruefe("und wirklich geschrieben", globalThis.__geschrieben.includes("src/lib/lukas-brain.ts"));
-pruefe("als GENAU EIN Commit", globalThis.__commits.length === 1);
-pruefe("auf einem eigenen Branch", globalThis.__branches[0] === "refs/heads/lukas/vorschlag-1");
-pruefe("mit einem Pull Request", globalThis.__prs.length === 1);
+pruefe("a current proposal is adopted", aktuell.status === "accepted");
+pruefe("and really written", globalThis.__geschrieben.includes("src/lib/lukas-brain.ts"));
+pruefe("As an Exactly One Commit", globalThis.__commits.length === 1);
+pruefe("on its own branch", globalThis.__branches[0] === "refs/heads/lukas/vorschlag-1");
+pruefe("with a pull request", globalThis.__prs.length === 1);
 
-// ── Fall 3: Neue Datei, die es inzwischen schon gibt.
+// Case 3: New file that already exists.
 globalThis.__repo = {};
 globalThis.__geschrieben = [];
 const neu = await createProposal({
@@ -174,14 +167,14 @@ const neu = await createProposal({
   files: [{ path: "src/lib/neu.ts", content: "// neu" }],
 });
 globalThis.__zeile = { ...neu, status: "pending" };
-pruefe("bei einer neuen Datei ist die Basis-SHA null", globalThis.__zeile.files[0].baseSha === null);
+pruefe("for a new file, the base SHA is zero", globalThis.__zeile.files[0].baseSha === null);
 
 globalThis.__repo["src/lib/neu.ts"] = "jemand-war-schneller";
 const kollision = await decideProposal(1, "accept");
-pruefe("eine inzwischen angelegte Datei wird nicht überschrieben", globalThis.__geschrieben.length === 0);
-pruefe("und der Grund steht dabei", kollision.comment?.includes("noch nicht"));
+pruefe("A file created in the meantime is not overwritten", globalThis.__geschrieben.length === 0);
+pruefe("And the reason is there", kollision.comment?.includes("noch nicht"));
 
-// ── Fall 4: Teilweise veraltet -> GAR NICHTS wird geschrieben.
+// Case 4: Partially outdated -> NOTHING is written.
 globalThis.__repo = { "a.ts": "sha-a", "b.ts": "sha-b" };
 globalThis.__geschrieben = [];
 const zwei = await createProposal({
@@ -198,18 +191,15 @@ globalThis.__zeile = { ...zwei, status: "pending" };
 globalThis.__repo["b.ts"] = "sha-b-geaendert";
 await decideProposal(1, "accept");
 pruefe(
-  "ist EINE Datei veraltet, wird KEINE geschrieben (kein halber Stand)",
+  "If a file is obsolete, it is not written (not half-state)",
   globalThis.__geschrieben.length === 0,
 );
 
 
-// ── Fall 5: Der Elternteil ist der BASISCOMMIT, nicht der aktuelle Kopf. ──
-//
-// Das war das offene Fenster: geprueft wurde gegen die Basis, geschrieben
-// gegen den aktuellen Stand. Wer dazwischen etwas aenderte, war ueberschrieben.
-// Jetzt haengt der Commit an genau dem Stand, den Lukas vor sich hatte — laeuft
-// der Zielbranch weiter, meldet der Pull Request den Konflikt statt ihn zu
-// ueberfahren.
+// Case 5: The parent is the BASIC COMMIT, not the current head. This was the open window: checked
+// against the base, written against the current state. Now the commit is hanging on the exact stand
+// Lukas had in front of him – if the target branch continues, the pull request reports the conflict
+// instead of running over it.
 globalThis.__repo = { "c.ts": "sha-c" };
 globalThis.__geschrieben = []; globalThis.__commits = []; globalThis.__branches = [];
 globalThis.__prs = []; globalThis.__baeume = [];
@@ -220,24 +210,22 @@ const gebunden = await createProposal({
 });
 globalThis.__zeile = { ...gebunden, status: "pending" };
 pruefe(
-  "der Basiscommit wird beim Anlegen festgehalten",
+  "The basic commit is retained when created",
   globalThis.__zeile.baseCommit === "commit-zum-zeitpunkt-des-vorschlags",
 );
 
-// Der Zielbranch laeuft weiter, die Datei selbst bleibt unberuehrt.
+// The target branch continues to run, the file itself remains unaffected.
 globalThis.__kopf = "commit-inzwischen-weitergelaufen";
 await decideProposal(1, "accept");
 pruefe(
-  "der Commit haengt am Basiscommit, nicht am inzwischen weitergelaufenen Kopf",
+  "The commit is based on the basic commit, not on the head that has now moved on",
   globalThis.__commits[0]?.parents?.[0] === "commit-zum-zeitpunkt-des-vorschlags",
 );
 
-// ── Fall 6: Scheitert die API mittendrin, wird NICHTS sichtbar. ──────────
-//
-// Vorher schrieb jede Datei ihren eigenen Commit: scheiterte die zweite, war
-// die erste schon drin, und das Repository stand in einem Zustand, den niemand
-// beschlossen hatte. Jetzt haengen Baum und Commit an keinem Branch, solange
-// die Referenz nicht steht — bricht es davor ab, ist nichts passiert.
+// Case 6: If the API fails in the middle of it, NOTHING becomes visible. — Before that, each file
+// wrote its own commit: if the second one failed, the first one was already in it, and the
+// repository was in a state that no one had decided. Now, tree and commit don’t hang on any branch
+// until the reference is there — if it breaks off before it, nothing happened.
 globalThis.__repo = { "d.ts": "sha-d", "e.ts": "sha-e" };
 globalThis.__geschrieben = []; globalThis.__commits = []; globalThis.__branches = [];
 globalThis.__prs = []; globalThis.__baeume = [];
@@ -248,15 +236,15 @@ const zweiDateien = await createProposal({
 });
 globalThis.__zeile = { ...zweiDateien, status: "pending" };
 
-globalThis.__fehlerBei = "/git/refs";   // genau der Schritt, der sichtbar macht
+globalThis.__fehlerBei = "/git/refs";   // The very step that makes you visible
 const abgebrochen = await decideProposal(1, "accept");
 globalThis.__fehlerBei = null;
 
-pruefe("bricht das Anlegen ab, ist KEINE Datei sichtbar", globalThis.__geschrieben.length === 0);
-pruefe("und kein Branch entstanden", globalThis.__branches.length === 0);
-pruefe("der Vorschlag gilt nicht als übernommen", abgebrochen.status !== "accepted");
+pruefe("If the file is not visible, the file is", globalThis.__geschrieben.length === 0);
+pruefe("and no branch was created", globalThis.__branches.length === 0);
+pruefe("the proposal is not considered to have been accepted;", abgebrochen.status !== "accepted");
 
-// ── Fall 7: Alle Dateien liegen in EINEM Baum, nicht in mehreren. ────────
+// Case 7: All files are in ONE tree, not several.
 globalThis.__repo = { "f.ts": "sha-f", "g.ts": "sha-g", "h.ts": "sha-h" };
 globalThis.__geschrieben = []; globalThis.__commits = []; globalThis.__branches = [];
 globalThis.__prs = []; globalThis.__baeume = [];
@@ -270,9 +258,9 @@ const drei = await createProposal({
 });
 globalThis.__zeile = { ...drei, status: "pending" };
 await decideProposal(1, "accept");
-pruefe("drei Dateien ergeben EINEN Baum", globalThis.__baeume.length === 1);
-pruefe("mit allen drei Dateien darin", globalThis.__baeume[0]?.tree?.length === 3);
-pruefe("und EINEN Commit", globalThis.__commits.length === 1);
+pruefe("Three files make one tree", globalThis.__baeume.length === 1);
+pruefe("with all three of the files in it", globalThis.__baeume[0]?.tree?.length === 3);
+pruefe("and a commit", globalThis.__commits.length === 1);
 
 if (fehler > 0) process.exit(1);
-console.log("OK — Vorschläge: veraltete werden zurückgeschickt, aktuelle übernommen, nie ein halber Stand.");
+console.log("OK — Suggestions: outdated ones are sent back, current ones are taken over, never half a stand.");

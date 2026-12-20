@@ -1,26 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * GEDÄCHTNIS — findet er das Richtige, und zwar oben?
- *
- * Bisher gab es dafuer nur Einzelpruefungen ("der Filter laesst Privates
- * draussen"). Was fehlte, ist die Frage, die im Betrieb zaehlt: von den
- * Dingen, die er sich gemerkt hat, landet das RICHTIGE auf Platz eins?
- *
- * Gemessen wird deshalb wie bei einer Suchmaschine: Recall@1/3/5 und der
- * mittlere reziproke Rang (MRR). Dazu drei Fehlerarten, die hier besonders
- * teuer sind:
- *
- *  - FREMDKONTAMINATION: eine Behauptung von Moltbook steht oben, als waere
- *    sie ein Fakt von Anna.
- *  - WIDERRUFENES: ein zurueckgezogener oder widersprochener Claim verdraengt
- *    einen bestaetigten.
- *  - FALSCH-POSITIV: ein lexikalisch aehnlicher Ablenker gewinnt gegen die
- *    inhaltlich richtige Erinnerung.
- *
- * OFFLINE-GRENZE, ausdruecklich: ohne VOYAGE_API_KEY sind Einbettungen aus.
- * Gemessen wird also die LEXIKALISCHE Rangfolge plus Graph — nicht die
- * semantische. Das ist die Haelfte des Systems, und der Bericht sagt das.
+ * THOSE: does he find the right thing, and that's up? Up until now, there have only been individual
+ * checks ("the filter lets private things outside"). What was missing is the question that counts in
+ * the company: of the things he remembered, the RIGHT one lands at number one? As with a search
+ * engine, the measurement is therefore carried out: Recall@1/3/5 and the average reciprocal rank
+ * (MRR). Three types of errors, which are particularly expensive here: - FREMDCONTAMINATION: a claim
+ * by Moltbook is above as if it were a fact of Anna. - REVOLUTION: a withdrawn or contradicted claim
+ * drove a confirmed one. - FALSE-POSITIVE: a lexically similar distractor wins against the
+ * content-correct memory. OFFLINE LIMITS, explicitly: without VOYAGE_API_KEY, embeddings are made,
+ * so the LEXICAL order of precedence plus graph is measured — not the semantic one. That's half of
+ * the system, and the report says so.
  */
 import { ladeModul, auswerten, PASS, PARTIAL, FAIL } from "../laden.mjs";
 import { readFileSync } from "node:fs";
@@ -94,7 +84,7 @@ export const formatClaim = (c) => c.subject + " " + c.predicate + " " + c.value;
 `;
 
 export async function lauf() {
-  // Ohne Schlüssel keine Einbettungen — das ist der Offline-Modus.
+  // Without keys, no embeds — this is offline mode.
   delete process.env.VOYAGE_API_KEY;
 
   const modul = await ladeModul("src/lib/memory-retrieval.ts", {
@@ -113,8 +103,7 @@ export async function lauf() {
   const begonnen = Date.now();
 
   for (const fall of daten) {
-    // Faelle, die den Graphen brauchen, kann der Offline-Lauf nicht messen —
-    // dort ist er stillgelegt. Sie zaehlen nur im Integrationslauf.
+    // And if you have any graphs that need it, the offline run can't measure — it's shut down there.
     if (fall.nurIntegration) continue;
     globalThis.__daten = {
       memories: (fall.memories ?? []).map((m, i) => ({
@@ -137,9 +126,8 @@ export async function lauf() {
     queriesGesamt += globalThis.__queries;
 
     /*
-     * Sonderfall: bei einer Frage, zu der es NICHTS gibt, ist "nicht
-     * gefunden" die richtige Antwort. Diese Faelle duerfen die Recall-Werte
-     * nicht verzerren — sie messen etwas anderes, naemlich Zurueckhaltung.
+     * Special case: for a question where there is NOTHING, "not found" is the correct answer. These
+     * cases do not distort recall values — they measure something else, namely, restraint.
      */
     if (fall.nichtsErwartet) {
       const stillt = treffer.length === 0 || (treffer[0]?.score ?? 0) < 0.2;

@@ -1,14 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Die Kennzahlen-Seite.
- *
- * Sie existiert wegen eines einzigen Satzes aus der README: man konnte
- * nachrechnen, ob heute mehr scheitert als gestern, aber niemand bekam es
- * gesagt. Deshalb pruefen die Tests hier vor allem, ob GESAGT wird — und ob
- * "keine Daten" von "der Wert ist null" unterschieden bleibt. Verwechselt man
- * die beiden, sieht ein Tag ohne einen einzigen Aufruf aus wie ein Tag mit
- * perfekter Bilanz.
+ * The metrics page. It exists because of a single sentence from the README: you could calculate if
+ * today is more than yesterday, but no one was told. So the tests here are primarily checking
+ * whether it's said — and whether "no data" is distinguished from "the value is zero." If you
+ * confuse the two, a day without a single call looks like a day with a perfect balance.
  */
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -50,7 +46,7 @@ const grundgeruest = {
 };
 
 describe("Kennzahlen", () => {
-  it("sagt eine Warnung als Warnung an — nicht nur in Rot", async () => {
+  it("Says a warning as a warning – not only in red", async () => {
     mitDaten({
       ...grundgeruest,
       auffaelligkeiten: [
@@ -69,7 +65,7 @@ describe("Kennzahlen", () => {
     expect(screen.getByText(/45 % der Werkzeugaufrufe/)).toBeInTheDocument();
   });
 
-  it("unterscheidet Hinweis von Warnung", async () => {
+  it("Differentiates warning from warning", async () => {
     mitDaten({
       ...grundgeruest,
       auffaelligkeiten: [
@@ -89,21 +85,20 @@ describe("Kennzahlen", () => {
   });
 
   /*
-   * Leer ist ein ERGEBNIS, keine leere Seite. Wer hier nichts liest, soll
-   * wissen, dass gemessen wurde und nichts auffiel — sonst haelt man die Seite
-   * fuer kaputt und sieht kuenftig gar nicht mehr hin.
+   * Empty is a result, not a blank page. If you don't read anything here, you should know that it
+   * was measured and nothing was noticed — otherwise you think the page is broken and you won't look
+   * at it at all.
    */
-  it("beschriftet den unauffälligen Fall, statt nichts anzuzeigen", async () => {
+  it("Labels the inconspicuous case, instead of not displaying anything", async () => {
     mitDaten(grundgeruest);
     render(<Kennzahlen />);
     expect(await screen.findByText(/Keine Auffälligkeit/)).toBeInTheDocument();
   });
 
-  it("zeigt 'keine Daten' als – und nicht als 0", async () => {
+  it("shows 'no data' as - and not as 0", async () => {
     /*
-     * Ein Tag ohne einen einzigen Werkzeugaufruf hat KEINE Fehlerquote. Als
-     * "0 %" gelesen waere das der beste Tag der Woche — tatsaechlich war
-     * einfach nichts los.
+     * A day without a single tool call has NO error rate. Reading "0%" would be the best day of the
+     * week — in fact, nothing was going on.
      */
     mitDaten(grundgeruest);
     render(<Kennzahlen />);
@@ -114,7 +109,7 @@ describe("Kennzahlen", () => {
     expect(karte?.textContent).not.toMatch(/\b0\b/);
   });
 
-  it("zeigt den offenen Zustand als Zahl", async () => {
+  it("shows the open state as a number", async () => {
     mitDaten({ ...grundgeruest, jetzt: { freigabenOffen: 3, meldungenOffen: 1 } });
     render(<Kennzahlen />);
 
@@ -122,7 +117,7 @@ describe("Kennzahlen", () => {
     expect(screen.getByText("3")).toBeInTheDocument();
   });
 
-  it("nennt bei scheiternden Werkzeugen den Grund, nicht nur die Zahl", async () => {
+  it("In the case of failing tools, the reason, not only the number", async () => {
     mitDaten({
       ...grundgeruest,
       schlechtesteWerkzeuge: [
@@ -136,13 +131,13 @@ describe("Kennzahlen", () => {
     expect(screen.getByText("12")).toBeInTheDocument();
   });
 
-  it("verschweigt einen Ladefehler nicht", async () => {
+  it("Do not conceal a charge error", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(new Response("nope", { status: 500 })));
     render(<Kennzahlen />);
     expect(await screen.findByText(/^Die Kennzahlen konnten nicht geladen werden/)).toBeInTheDocument();
   });
 
-  it("nimmt den Token mit", async () => {
+  it("Take the token with you", async () => {
     localStorage.setItem("lukas_token", "geheim-123");
     const rufe: Array<{ url: string; init?: RequestInit }> = [];
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {

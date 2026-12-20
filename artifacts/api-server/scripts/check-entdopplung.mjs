@@ -1,21 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, dass dieselbe Erinnerung nicht zweimal im Prompt steht.
- *
- * Der System-Prompt traegt die zehn wichtigsten und die zehn neuesten
- * Erinnerungen. Die Suche daneben lieferte dieselben Zeilen ein zweites Mal —
- * in einem anderen Format, weshalb es beim Lesen nie auffiel.
- *
- * Doppelt ist dabei nicht nur teuer. Eine zweimal genannte Erinnerung wirkt
- * auf ein Modell WICHTIGER als eine einmal genannte; die Wiederholung hat
- * also auch das Gewicht verschoben. Genau deshalb reicht es nicht, das als
- * Kostenfrage zu behandeln.
- *
- * Und die zweite Haelfte, ohne die der Schutz eine Verschlechterung waere:
- * die frei gewordenen Plaetze werden NACHGEFUELLT. Wer nur streicht, laesst
- * von acht Treffern vielleicht fuenf uebrig — dann bestraft sich die Suche
- * fuer jede Erinnerung, die ohnehin schon wichtig genug war.
+ * Check that the same memory is not twice in the prompt, the system prompt carries the ten most
+ * important and the ten most recent memories, and the search next to it provided the same lines a
+ * second time — in a different format, so it never caught your eye when reading. Twice is not only
+ * expensive, but a memory mentioned twice is more important to a model than a memory mentioned once,
+ * so the repetition has also shifted the weight, which is why it is not enough to treat it as a cost
+ * issue. And the second half, without which the protection would be a deterioration: the places that
+ * have become free are AFTER-FULLED. If you only delete, you may leave five of eight hits left –
+ * then the search is punished for any memory that was already important enough.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -26,8 +19,7 @@ const out = join(dir, "m.mjs");
 const attrappe = join(dir, "a.mjs");
 
 /*
- * searchMemory wird ersetzt, nicht nachgebaut: geprueft wird hier die
- * Entdopplung, nicht die Suche. Die hat ihren eigenen Test.
+ * searchMemory is replaced, not replicated: it checks the undoubling, not the search.
  */
 writeFileSync(
   attrappe,
@@ -66,7 +58,7 @@ await build({
   ],
   logLevel: "silent",
 }).catch((e) => {
-  console.error("Bundle fehlgeschlagen:", String(e.message).slice(0, 300));
+  console.error("Bundle failed:", String(e.message).slice(0, 300));
   process.exit(1);
 });
 
@@ -79,9 +71,8 @@ const pruefe = (was, bedingung) => {
 };
 
 /*
- * Die Suche wird von aussen ersetzt. Das geht, weil memoryContextOhne sie
- * ueber das Modul aufruft — und genau diese Verdrahtung ist das, was geprueft
- * werden soll.
+ * The search is replaced by the outside, and that's because memoryContext is called without it via
+ * the module — and that wiring is what you want to check.
  */
 const alleTreffer = Array.from({ length: 20 }, (_, i) => ({
   kind: "memory",
@@ -92,29 +83,28 @@ const alleTreffer = Array.from({ length: 20 }, (_, i) => ({
 
 const { waehleOhneDoppel } = mod;
 
-// ── 1. Was schon im Prompt steht, kommt nicht noch einmal ────────────────
+// What is already in the prompt does not come again — ÷ Edelstein
 {
   const schonDa = new Set([1, 2, 3]);
-  // So viele wie memoryContextOhne holt: limit + Groesse der Ausschlussmenge.
+  // As many as memoryContextWithout fetching: limit + size of the exclusion amount.
   const geholt = alleTreffer.slice(0, 8 + schonDa.size);
   const uebrig = waehleOhneDoppel(geholt, 8, schonDa);
 
-  pruefe("die doppelten fliegen raus", uebrig.every((h) => !schonDa.has(h.id)));
-  pruefe("und es bleiben trotzdem acht", uebrig.length === 8);
-  pruefe("nachgefüllt wird von hinten", uebrig[uebrig.length - 1].id === 11);
+  pruefe("The doubles fly out", uebrig.every((h) => !schonDa.has(h.id)));
+  pruefe("And yet, eight remain.", uebrig.length === 8);
+  pruefe("refilled from the rear", uebrig[uebrig.length - 1].id === 11);
 }
 
 // ── 2. Ohne Überschneidung ändert sich nichts ───────────────────────────
 {
   const uebrig = waehleOhneDoppel(alleTreffer.slice(0, 8), 8, new Set([99]));
-  pruefe("ohne Doppel bleiben es dieselben acht", uebrig.length === 8 && uebrig[0].id === 1);
+  pruefe("Without doubles, the same eight remain.", uebrig.length === 8 && uebrig[0].id === 1);
 }
 
-// ── 3. Nur Erinnerungen werden verglichen ───────────────────────────────
+// Only memories are compared — • ÷ Strategie
 /*
- * IDs sind pro Tabelle vergeben. Eine Episode mit id 3 ist NICHT die
- * Erinnerung mit id 3 — wer nur die Zahl vergleicht, wirft Richtiges weg,
- * und zwar unbemerkt: es fehlt ja nur etwas, es steht nichts Falsches da.
+ * An episode with id 3 is NOT the memory with id 3. If you just compare the number, you throw away
+ * the right thing, and it goes unnoticed: it's just something missing, it's nothing wrong.
  */
 {
   const gemischt = [
@@ -124,17 +114,17 @@ const { waehleOhneDoppel } = mod;
     { kind: "graph", id: 3, text: "Knoten 3", score: 0.7 },
   ];
   const uebrig = waehleOhneDoppel(gemischt, 8, new Set([3]));
-  pruefe("die Erinnerung 3 fliegt raus", !uebrig.some((h) => h.kind === "memory"));
-  pruefe("die Episode 3 bleibt", uebrig.some((h) => h.kind === "episode"));
-  pruefe("die Behauptung 3 auch", uebrig.some((h) => h.kind === "claim"));
-  pruefe("und der Graph-Knoten 3 ebenso", uebrig.some((h) => h.kind === "graph"));
-  pruefe("es bleiben also drei von vier", uebrig.length === 3);
+  pruefe("The Memory 3 flies out", !uebrig.some((h) => h.kind === "memory"));
+  pruefe("Episode 3 remains", uebrig.some((h) => h.kind === "episode"));
+  pruefe("Claim 3 also", uebrig.some((h) => h.kind === "claim"));
+  pruefe("and the graph node 3 as well", uebrig.some((h) => h.kind === "graph"));
+  pruefe("So we're left with three out of four.", uebrig.length === 3);
 }
 
-// ── 3b. Das Nachfüllen muss wirklich nachfüllen ─────────────────────────
+// 3b. The refill really has to refill
 /*
- * Die Gegenprobe dazu: wer nur so viel holt, wie er zeigen will, hat nach dem
- * Streichen zu wenig. Genau das war der erste Entwurf.
+ * The counter-test to this is that if you only get as much as you want to show, you have too little
+ * after striking.
  */
 {
   const knapp = waehleOhneDoppel(alleTreffer.slice(0, 8), 8, new Set([1, 2, 3]));
@@ -144,14 +134,12 @@ const { waehleOhneDoppel } = mod;
   );
 }
 
-// ── 3c. Breiter geholt wird wirklich ────────────────────────────────────
+// 3c. It's really getting broader
 /*
- * Das laesst sich an der reinen Auswahl nicht pruefen — sie bekommt die
- * Treffer ja schon fertig. Also am Quelltext, und das steht hier ausdruecklich
- * so: es ist die schwaechere Sorte Pruefung, aber die Alternative waere, die
- * halbe Suche samt Einbettungen und Graph nachzubauen, nur um eine Zahl zu
- * bestaetigen. Ohne diese Zeile fiel die Gegenprobe "nicht breiter holen"
- * gruen durch.
+ * This can not be checked on the pure selection - she already gets the hits ready. So the source
+ * code, and this is expressly so: it is the weaker kind of test, but the alternative would be to
+ * replicate half the search, including embedments and graph, just to confirm a number. Without this
+ * line, the counter-rehearsal "do not get wider" grunted through.
  */
 {
   const mrQuelle = await import("node:fs").then((fs) =>
@@ -163,28 +151,28 @@ const { waehleOhneDoppel } = mod;
   );
 }
 
-// ── 4. Die Funktion gibt es überhaupt und sie ist verdrahtet ─────────────
-pruefe("memoryContextOhne wird exportiert", typeof mod.memoryContextOhne === "function");
-pruefe("und die Auswahl ist für sich prüfbar", typeof waehleOhneDoppel === "function");
-pruefe("memoryContextFor bleibt für andere Aufrufer", typeof mod.memoryContextFor === "function");
+// The function exists at all and it is wired
+pruefe("memoryContextWithout being exported", typeof mod.memoryContextOhne === "function");
+pruefe("The selection is verifiable by itself.", typeof waehleOhneDoppel === "function");
+pruefe("memoryContextFor remains for other callers", typeof mod.memoryContextFor === "function");
 
 const quelle = await import("node:fs").then((fs) =>
   fs.readFileSync("src/lib/system-prompt.ts", "utf8"),
 );
 pruefe(
-  "der System-Prompt benutzt die entdoppelnde Fassung",
+  "The system prompt uses the duplicate version",
   quelle.includes("memoryContextOhne"),
 );
 pruefe(
-  "keine zweite pauschale Quelle für wichtige/neue Erinnerungen",
+  "No second blanket source for important/new memories",
   !/importantMemories|recentMemories|from\(memoriesTable\)/.test(quelle),
 );
 pruefe(
-  "die alte, doppelnde Fassung wird dort nicht mehr aufgerufen",
+  "The old, duplicate version is no longer called up there",
   !/memoryContextFor\(userQuery/.test(quelle),
 );
 
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — Entdopplung: nichts steht zweimal im Prompt, die Plätze werden nachgefüllt, IDs nur je Tabelle verglichen.",
+  "OK — Dedouble: nothing is twice in the prompt, the places are refilled, IDs only compared per table.",
 );

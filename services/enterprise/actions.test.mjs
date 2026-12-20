@@ -1,10 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Schreibaktionen mit Freigabe gegen echtes PostgreSQL. ClickUp und der
- * Modellanbieter sind nachgebaut; Freigabe, Aktionsbuch (aus dem Kern),
- * Sperren und Laufzeit sind echt. Braucht DATABASE_URL auf 127.0.0.1 und
- * den gebauten Laufzeitbündel (node services/enterprise/build.mjs).
+ * Write actions with permission against real PostgreSQL. ClickUp and the model provider are
+ * replicated; Approval, Action Book (from the core), Locks and Runtime are real. Needs DATABASE_URL
+ * on 127.0.0.1 and the built runtime bundle (node services/enterprise/build.mjs).
  */
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -14,7 +13,7 @@ import pg from "pg";
 const url = process.env.DATABASE_URL;
 assert.equal(new URL(url).hostname, "127.0.0.1");
 
-// Nachgebauter Modellanbieter (Responses-API): erst Vorschlag, dann Antwort.
+// Replica model provider (responses API): first proposal, then answer.
 const calls = [];
 const provider = http.createServer(async (req, res) => {
   let raw = "";
@@ -69,7 +68,7 @@ try {
   await q(schema);
   const actions = createActions({ q, connect: () => pool.connect(), core: runtime, fetcher });
 
-  await check("Vorschlag wird geprüft: nur freigegebene Liste, keine fremden Felder", async () => {
+  await check("Proposal is checked: only shared list, no foreign fields", async () => {
     await assert.rejects(actions.propose(mia, "project", "clickup_task", { list_id: "999", name: "x" }, config), /Liste nicht freigegeben/);
     await assert.rejects(actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "" }, config), /Titel/);
     await assert.rejects(actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "x", assignee: 5 }, config), /Unbekanntes Feld/);
@@ -83,16 +82,16 @@ try {
     assert.equal(clickup.length, 0, "ein Vorschlag ruft ClickUp nie auf");
   });
   let a1;
-  await check("Vorschlag liegt als 'vorgeschlagen' bereit", async () => {
+  await check("Proposal is ready as 'proposed'", async () => {
     a1 = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Rechnung prüfen", due_date: "2027-01-15" }, config)).id;
     assert.equal(await status(a1), "vorgeschlagen");
   });
-  await check("nur die vorschlagende Person gibt frei; Geschäftsführung darf ablehnen, nicht ausführen", async () => {
+  await check("only the proposing person releases; management may refuse, not execute", async () => {
     assert.equal((await actions.decide(ben, a1, true, access())).status, 403);
     assert.equal((await actions.decide(owner, a1, true, access())).status, 403);
     assert.equal(clickup.length, 0);
   });
-  await check("Freigabe führt genau einmal aus und hält das Ergebnis fest", async () => {
+  await check("Approval shall be carried out once and shall record the result", async () => {
     const r = await actions.decide(mia, a1, true, access());
     assert.equal(r.status, 200);
     assert.equal(r.result.status, "erfolgreich");
@@ -104,7 +103,7 @@ try {
     assert.equal((await actions.decide(mia, a1, true, access())).status, 409, "zweite Freigabe");
     assert.equal(clickup.length, 1);
   });
-  await check("gleichzeitige Doppel-Freigabe läuft einmal", async () => {
+  await check("Double-permit simultaneously runs once", async () => {
     clickup = [];
     const id = (await actions.propose(mia, "project", "clickup_task", { list_id: "222", name: "Doppelt" }, config)).id;
     const rs = await Promise.all([actions.decide(mia, id, true, access()), actions.decide(mia, id, true, access())]);
@@ -112,14 +111,14 @@ try {
     assert.ok(rs.some((r) => r.status === 409 || /NICHT AUSGEFUEHRT/.test(r.result?.detail ?? "")) || rs.every((r) => r.status === 200));
     assert.equal(await status(id), "erfolgreich");
   });
-  await check("ClickUp lehnt ab: fehlgeschlagen, ohne Sperre", async () => {
+  await check("ClickUp rejects: failed without a lock", async () => {
     clickup = [];
     antwort = () => ({ status: 400, body: { err: "x" } });
     const id = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Abgelehnt" }, config)).id;
     assert.equal((await actions.decide(mia, id, true, access())).result.status, "fehlgeschlagen");
   });
   let unklar, zweiter;
-  await check("Netzfehler nach dem Absenden: unklar, dieselbe Aktion bleibt gesperrt", async () => {
+  await check("Network error after sending: unclear, the same action remains blocked", async () => {
     clickup = [];
     antwort = () => Object.assign(new TypeError("fetch failed"), {});
     unklar = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Unsicher" }, config)).id;
@@ -131,12 +130,12 @@ try {
     assert.equal(await status(zweiter), "vorgeschlagen", "bleibt bis zur Klärung offen");
     assert.equal(clickup.length, 1, "kein zweiter Aufruf");
   });
-  await check("5xx von ClickUp gilt als unklar", async () => {
+  await check("5xx from ClickUp is considered unclear", async () => {
     antwort = () => ({ status: 502 });
     const id = (await actions.propose(ben, "project", "clickup_task", { list_id: "222", name: "Gateway" }, config)).id;
     assert.equal((await actions.decide(ben, id, true, access())).result.status, "unklar");
   });
-  await check("nur die Geschäftsführung klärt; danach läuft der gesperrte Vorschlag", async () => {
+  await check("only clarifies the management; after that the blocked proposal runs", async () => {
     antwort = () => ({ status: 200, body: { id: "cu3" } });
     assert.equal((await actions.resolve(mia, unklar)).status, 403);
     assert.equal((await actions.resolve(owner, unklar)).status, 200);
@@ -145,7 +144,7 @@ try {
     assert.equal((await actions.decide(mia, zweiter, true, access())).result.status, "erfolgreich");
     assert.equal(clickup.length, 1);
   });
-  await check("Rechte oder Liste seit dem Vorschlag entzogen: keine Ausführung", async () => {
+  await check("Rights or List withdrawn since proposal: no execution", async () => {
     clickup = [];
     const id = (await actions.propose(mia, "project", "clickup_task", { list_id: "222", name: "Später" }, config)).id;
     assert.equal((await actions.decide(mia, id, true, access(config, false))).status, 403);
@@ -153,19 +152,19 @@ try {
     assert.equal(clickup.length, 0);
     assert.equal((await actions.decide(owner, id, false, access())).result.status, "abgelehnt");
   });
-  await check("Liste: Mitarbeiter sehen nur eigene, Geschäftsführung alle", async () => {
+  await check("List: Employees see only their own, management all", async () => {
     assert.ok((await actions.list(mia)).every((a) => a.user_id === "mia"));
     const all = await actions.list(owner);
     assert.ok(all.some((a) => a.user_id === "ben") && all.some((a) => a.user_id === "mia"));
     assert.match(all.find((a) => a.id === a1).summary, /Rechnung prüfen.*fällig 2027-01-15/);
   });
-  await check("abgebrochene Reservierung eines früheren Prozesses wird unklar", async () => {
+  await check("Cancelled reservation of an earlier process becomes unclear", async () => {
     const id = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Abgebrochen" }, config)).id;
     await q("UPDATE enterprise_actions SET status='reserviert', process='alt' WHERE id=$1", [id]);
     assert.equal(await actions.orphaned(), 1);
     assert.equal(await status(id), "unklar");
   });
-  await check("Laufzeit: das Modell kann nur vorschlagen, höchstens einmal pro Auftrag", async () => {
+  await check("Duration: the model can only propose, at most once per order", async () => {
     const proposed = [];
     const result = await runtime.enterpriseTurn({
       agent: "project",
@@ -186,7 +185,7 @@ try {
     assert.ok(outputs.some((o) => /Nur ein Vorschlag pro Auftrag/.test(o)));
     assert.ok(calls[0].tools.some((t) => t.name === "propose_clickup_task"));
   });
-  await check("Laufzeit ohne Vorschlagswerkzeug bietet es dem Modell nicht an", async () => {
+  await check("Duration without a proposal tool, it does not offer the model", async () => {
     calls.length = 0;
     await runtime.enterpriseTurn({
       agent: "project", instructions: "Test", query: "Was steht an?", user: "t", model: "openai:gpt-6-luna",

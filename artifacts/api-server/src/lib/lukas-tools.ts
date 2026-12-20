@@ -40,14 +40,10 @@ import { LUKAS_TOOLS } from "./lukas-tools-katalog";
 import { fetchUrl, browsePage } from "./web-lesen";
 
 /*
- * Sein eigenes Fehlerprotokoll, lesbar aufbereitet.
- *
- * Es lag die ganze Zeit in der Datenbank und wurde von genau einer Stelle
- * gelesen: dem Dashboard. Lukas hatte kein Werkzeug dafuer — er war blind fuer
- * seine eigenen Fehler und konnte sie deshalb weder melden noch beheben.
- *
- * Zusammengefasst statt Zeile fuer Zeile: einzelne Eintraege sagen wenig,
- * "dieser Fehler kam 14x" sagt alles.
+ * His own error log, readable. It was in the database all along, and it was read from one place: the
+ * dashboard. Lukas didn't have a tool for it — he was blind to his own errors, and therefore
+ * couldn't report or fix them. Summary instead of line by line: individual entries say little, "this
+ * error came 14x" says everything.
  */
 async function leseDiagnose(stunden: number): Promise<string> {
   const gruppen = await fehlerGruppen(Math.max(1, Math.min(stunden, 168)));
@@ -122,23 +118,20 @@ async function githubListRepos(): Promise<string> {
 }
 
 /*
- * GitHubs Contents-API liest ohne "ref"-Parameter IMMER den Default-Branch.
- * Fuer Lukas' eigenes Repo ist das ein altes Replit-Fossil ohne README, ohne
- * docs/ — der tatsaechliche, laufende Code lebt auf einem
- * Feature-Branch. ownRepoRef() liefert genau dann einen Branch, wenn `repo`
- * Lukas' eigenes Repo ist; fuer fremde Repos bleibt es null, und die liest man
- * ganz normal ueber ihren eigenen Default-Branch.
+ * GitHub’s Contents API ALWAYS reads the default branch without any “ref” parameters. For Lukas' own
+ * repo, this is an old replit fossil without README, without docs/ — the actual running code lives
+ * on a feature branch. ownRepoRef() delivers a branch exactly when `repo` is Lukas' own Repo; for
+ * foreign repos it remains zero, and you read them normally about their own default branch.
  */
 /*
- * Wie viel Text ein einzelner Leseaufruf hoechstens zurueckgibt — egal ueber
- * wie viele Dateien er sich verteilt. Der Rueckgabewert landet im Kontext des
- * naechsten Modellaufrufs, also ist das Budget hier eine Token-Entscheidung
- * und keine Geschmacksfrage.
+ * How much text a single read call returns at most — no matter how many files it spreads across —
+ * the return value ends up in the context of the next model call, so the budget here is a token
+ * decision, not a matter of taste.
  */
 const GITHUB_LESE_BUDGET = 18000;
 const GITHUB_MAX_PFADE = 6;
 
-/** Eine Datei oder ein Verzeichnis. Der Aufrufer hat Owner und Branch schon aufgeloest. */
+/** A file or directory. The caller has already solved Owner and Branch. */
 async function leseEinenPfad(
   owner: string,
   repo: string,
@@ -168,18 +161,12 @@ async function leseEinenPfad(
 }
 
 /*
- * Mehrere Pfade in EINEM Aufruf.
- *
- * Vorher las das Werkzeug genau eine Datei. Ein Repo zu verstehen heisst aber,
- * ein Dutzend Dateien anzusehen — und jede einzelne kostete eine volle Runde
- * durch das Modell, also den kompletten Prompt noch einmal. Zwoelf Dateien
- * waren zwoelf Prompts, nicht zwoelf Dateiabrufe.
- *
- * Die Dateien werden parallel geholt und teilen sich EIN Textbudget: sonst
- * verschiebt das Batchen die Kosten nur vom Prompt in das Ergebnis.
- *
- * Ein Fehler bei einer Datei kippt nicht den ganzen Aufruf — sonst wuerde ein
- * einziger Tippfehler im Pfad die anderen fuenf Ergebnisse mit wegwerfen.
+ * Multiple paths in one call. Before that, the tool read exactly one file, but understanding a repo
+ * means looking at a dozen files — and each one cost a full lap through the model, the complete
+ * prompt again. Two files were two-prompts, not two-propped files, and the files are fetched in
+ * parallel and share a text budget: otherwise, the batch moves the cost from the prompt to the
+ * result. An error on a file doesn’t tip the entire call — otherwise a single typo in the path would
+ * throw away the other five results.
  */
 async function githubReadPath(repoInput: string, pfade: string[]): Promise<string> {
   const { owner, repo } = await resolveGithubOwner(repoInput);
@@ -208,18 +195,12 @@ async function githubReadPath(repoInput: string, pfade: string[]): Promise<strin
 }
 
 /*
- * Lukas schlaegt eine Code-Aenderung vor.
- *
- * Bewusst KEIN Branch und KEIN Pull Request. Betreiber will nicht fuer jede
- * Kleinigkeit auf GitHub wechseln — der Vorschlag landet im Dashboard, in
- * verstaendlicher Sprache, und wird dort mit einem Klick angenommen,
- * abgelehnt oder mit Kommentar zurueckgeschickt.
- *
- * Hier wird noch nichts geschrieben: der Vorschlag geht nur in unsere eigene
- * Datenbank. Erst Betreibers "Annehmen" loest den Commit aus. Deshalb braucht
- * dieser Tool-Aufruf auch keine separate Freigabe — die Entscheidung im
- * Dashboard IST die Freigabe, und zwei Gates hintereinander waeren nur
- * laestig, ohne irgendetwas sicherer zu machen.
+ * Lukas proposes a code change. consciously NO branch and NO pull request. Operator doesn’t want to
+ * switch to GitHub for every little thing — the proposal ends up in the dashboard, in understandable
+ * language, and is accepted, rejected or returned with a single click. Nothing is written here yet:
+ * the proposal only goes to our own database. That’s why this tool call doesn’t need separate
+ * approval — the decision in the dashboard IS approval, and two gates in a row would just be idle
+ * without making anything more secure.
  */
 async function proposeCodeChange(
   repoInput: string,
@@ -257,14 +238,12 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
   };
 
   /*
-   * GitHubs Code-Search durchsucht IMMER nur den Default-Branch — anders als
-   * bei github_read_path gibt es dafuer keinen ref-Parameter, das laesst sich
-   * nicht umgehen. Fuer Lukas' eigenes Repo ist der Default-Branch ein altes
-   * Fossil ohne den tatsaechlichen Code. Ohne diese Warnung wuerde "keine
-   * Treffer" wie ein Beweis aussehen, dass etwas nicht existiert — dabei
-   * bedeutet es nur, dass im FALSCHEN Branch gesucht wurde. Genau das ist am
-   * 10.08. passiert: eine Suche nach "transcribe" fand nichts, obwohl die
-   * Transkription seit Wochen in routes/lukas.ts eingebaut ist.
+   * GitHub's code search ALWAYS searches only the default branch — unlike github_read_path, there is
+   * no ref parameter for this, that can't be avoided. For Lukas' own repo, the default branch is an
+   * old fossil without the actual code. Without this warning, "no hits" would look like proof that
+   * something does not exist — but it only means that the FALSE branch was searched. This is exactly
+   * what happened on 10.08.: a search for "transcribe" found nothing, although the transcription has
+   * been built into routes/lukas.ts for weeks.
    */
   const ownRef = ownRepoRef(repo);
   let disclaimer = "";
@@ -299,16 +278,14 @@ export async function executeLukasTool(
     return executeLukasTool(String(input.tool), (input.args ?? {}) as Record<string, unknown>, ctx);
   }
   /*
-   * Policy-Gate. Bewusst HIER, an der einen Stelle, durch die jeder
-   * Tool-Aufruf muss — egal ob aus dem Dashboard-Chat, aus WhatsApp oder aus
-   * einem autonomen Hintergrund-Task. Eine Prüfung, die man an einem Kanal
-   * vorbeischleusen kann, ist keine Prüfung.
+   * Policy gate. Consciously HERE, in the one place where every tool call has to go — whether it's
+   * from dashboard chat, from WhatsApp, or from an autonomous background task. A check that you can
+   * slip past a channel is not a check.
    */
   ctx.signal?.throwIfAborted();
   /*
-   * Not-Stopp vor allem anderen, auch vor der Policy: selbst eine
-   * Freigabeanfrage waere schon eine Wirkung. Lesen (R0) bleibt erlaubt,
-   * damit Lukas erklaeren kann, was los ist.
+   * Not stopping before anything else, even before the policy: even a permit request would already
+   * have an effect. Reading (R0) remains allowed so that Lukas can explain what is going on.
    */
   if (notstoppAktiv() && riskFor(name, input, ctx.conversationId) !== "R0") return notstoppMeldung(name);
   const plan = currentPlan();
@@ -318,11 +295,11 @@ export async function executeLukasTool(
   // A session can close while the policy/database lookup is still pending.
   ctx.signal?.throwIfAborted();
   if (!decision.allow) return decision.message;
-  // Ab hier steht fremder Text im Kontext — Werkzeuge mit grosser Wirkung
-  // brauchen danach eine Freigabe (siehe policy.ts, FREMDINHALT).
+  // From here, foreign text is in context — tools with a great impact need approval (see policy.ts,
+  // FREMDINTENT).
   await markiereFremdinhalt(ctx.conversationId, name, ctx.progressKey);
   ctx.signal?.throwIfAborted();
-  // Aussenwirkung: vorher reservieren, nachher abschliessen (siehe aktionsbuch.ts).
+  // External impact: make a reservation beforehand, then complete it (see Action Book.ts).
   if (brauchtAktionsbuch(name)) {
     leseCacheLeeren();
     try {
@@ -340,8 +317,8 @@ export async function executeLukasTool(
 }
 
 async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, ctx: WerkzeugKontext): Promise<string> {
-  // Werkzeuge fremder MCP-Server. Erst NACH dem Policy-Gate — sie sind kein
-  // Sonderfall, der daran vorbeigeht, sondern laufen durch dieselbe Pruefung.
+  // Tools of external MCP servers. AFTER the policy gate — they're not a special case that passes,
+  // but run through the same check.
   if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input, ctx.conversationId);
 
   switch (name) {
@@ -411,7 +388,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
           tags: Array.isArray(input.tags) ? input.tags.map(String) : [],
         })
         .returning();
-      // Versionierung: die ersetzte Erinnerung gilt ab jetzt nicht mehr, bleibt aber nachlesbar.
+      // Versioning: the replaced memory no longer applies from now on, but remains readable.
       const ersetzt = Number(input.ersetzt);
       if (Number.isInteger(ersetzt) && ersetzt > 0 && ersetzt !== row.id) {
         const alt = await db.update(memoriesTable).set({ gueltigBis: new Date(), ersetztDurch: row.id })
@@ -465,8 +442,8 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       if (typeof input.progress === "string") updates.progress = input.progress;
       if (typeof input.status === "string") updates.status = input.status;
       /*
-       * Missionsvertrag: ein Ziel mit Abnahmekriterium wird nur mit Nachweis
-       * "completed". Sonst waere "erledigt" wieder nur eine Behauptung.
+       * Mission contract: a goal with acceptance criterion is only "completed" with proof. otherwise
+       * "done" would be again only an assertion.
        */
       if (input.status === "completed") {
         const [vorher] = await db.select().from(goalsTable).where(eq(goalsTable.id, id)).limit(1);
@@ -477,8 +454,8 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
         if (nachweis) updates.nachweis = nachweis.slice(0, 2000);
       }
       /*
-       * Zielbilanz: wer ein Ziel abschliesst oder aufgibt, nennt den Nutzen
-       * (oder warum es keinen gab). Er steht neben dem gemessenen Aufwand.
+       * Target balance: whoever completes or abandons a goal, mentions the benefit (or why there was
+       * none).
        */
       const nutzen = typeof input.nutzen === "string" ? input.nutzen.trim().slice(0, 600) : "";
       const abschluss = input.status === "completed" || input.status === "abandoned" || input.status === "failed";
@@ -493,7 +470,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
         .where(eq(goalsTable.id, id))
         .returning();
       if (!row) return `Ziel #${id} nicht gefunden.`;
-      // Erfolge und Misserfolge berühren Lukas — wie einen Menschen.
+      // Successes and failures touch Luke – like a human being.
       if (input.status === "completed") {
         await recordEmotion({
           emotion: "pride",
@@ -633,8 +610,8 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
         zweck: typeof input.zweck === "string" ? input.zweck : undefined,
       });
     case "propose_code_change": {
-      // Dem Modell wird hier nichts geglaubt: die Argumente kommen aus einer
-      // Generierung und werden vor dem Schreibzugriff geprueft.
+      // The model is not believed here: the arguments come from a generation and are checked before
+      // the write access.
       const raw = Array.isArray(input.files) ? input.files : [];
       const files = raw.map((f, i) => {
         const entry = f as { path?: unknown; content?: unknown };
@@ -666,15 +643,13 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
     case "email_read":
       return await readEmail(String(input.uid));
     case "email_send": {
-      // Die Bestätigungsprüfung liegt jetzt vollständig im Policy-Gate oben:
-      // entweder Betreiber bestätigt im laufenden Zug ("schick das ab") oder er gibt
-      // im Dashboard frei. Die frühere Doppelprüfung an dieser Stelle hat auch
-      // nach erteilter Dashboard-Freigabe noch blockiert — zwei Zustimmungen
-      // für eine Entscheidung, das war schlicht lästig ohne Sicherheitsgewinn.
+      // The confirmation check is now completely in the policy gate at the top: either operator
+      // confirms in the running train ("send this") or he shares in the dashboard. The previous
+      // double check at this point has still blocked even after the dashboard approval was granted –
+      // two approvals for a decision, which was simply annoying without any security gain.
       /*
-       * Durch die Versandsperre. Eine Mail, die nach einem Netzabbruch ein
-       * zweites Mal rausgeht, laesst sich nicht zurueckholen — und der
-       * Empfaenger ist ein Dritter, nicht Betreiber.
+       * A mail that goes out a second time after a network breakdown cannot be retrieved — and the
+       * recipient is a third party, not an operator.
        */
       const an = String(input.to);
       const betreff = String(input.subject);
@@ -700,20 +675,17 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       const schritte = Array.isArray(input.schritte) ? (input.schritte as Schritt[]) : [];
 
       /*
-       * Die Zugangsdaten dieser Sitzung. Sie kommen aus dem Tresor (oder,
-       * als Rueckfall, aus der Umgebung) und gehen direkt in den Container —
-       * Lukas sieht sie nie, und was er nicht kennt, kann ihm auch keine
-       * fremde Webseite entlocken.
+       * The login data for this session. They come out of the safe (or, as a backstop, from the
+       * surrounding area) and go straight into the container — Lukas never sees them, and what he
+       * doesn't know can't elicit a foreign website from him.
        */
       const zugang = await zugangFuer(sitzung);
 
       /*
-       * Fehlt ein Platzhalter, wird der Plan GAR NICHT ausgefuehrt.
-       *
-       * Sonst tippt der Browser die geschweiften Klammern woertlich ins
-       * Anmeldeformular — das ist ein Fehlversuch, und nach fuenf davon ist
-       * das Konto gesperrt. Ein ehrliches "das fehlt" ist billiger als ein
-       * gesperrter Zugang, den Betreiber dann per Hand aufmachen muss.
+       * If a placeholder is missing, the plan is NOT executed, otherwise the browser will type the
+       * curly brackets into the login form — this is a failed attempt, and after five of them the
+       * account is blocked. An honest "that's missing" is cheaper than a blocked access, which
+       * operator then has to open by hand.
        */
       const gebraucht = [...JSON.stringify(schritte).matchAll(/\{\{([A-Z][A-Z0-9_]*)\}\}/g)].map(
         (m) => m[1],
@@ -735,11 +707,10 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       if (!e.ok && e.fehler) return `Die Seite liess sich nicht bedienen: ${e.fehler}`;
 
       /*
-       * Das Bildschirmfoto in die Ablage — die Schleife macht daraus gleich
-       * eine Bildnachricht. Auch bei einem ABGEBROCHENEN Plan: gerade dann ist
-       * das Bild das Wertvollste, was er hat. "Knopf nicht gefunden" plus ein
-       * Bild mit einem Cookie-Banner quer ueber der Seite ist eine Diagnose;
-       * "Knopf nicht gefunden" allein ist Raten.
+       * The screenshot in the shelf — the loop makes it a picture message. Even with a BREAKDOWN
+       * plan: just then the image is the most valuable thing it has. "Button not found" plus an
+       * image with a cookie banner across the page is a diagnosis; "Button is not found" alone is
+       * guessing.
        */
       const bildErlaubt = bildschirmfotoErlaubt(e.url);
       if (e.bild && bildErlaubt) merkeBild(ctx.conversationId, `Bildschirmfoto von ${e.url ?? sitzung}`, e.bild);
@@ -779,12 +750,8 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
 }
 
 /*
- * Werkzeuge fremder MCP-Server.
- *
- * Der Name traegt die Zuordnung: mcp__<slug>__<tool>. Ein flacher Namensraum
- * waere ein Problem — zwei Server mit einem "search" wuerden sich sonst
- * gegenseitig ueberschreiben, und Lukas koennte nicht sagen, wessen Werkzeug
- * er gerade aufruft.
+ * The name is assigned to mcp__<slug>__<tool>. A flat namespace would be a problem — two servers
+ * with a search would overwrite each other, and Lukas couldn't tell whose tool he's calling.
  */
 function splitMcpToolName(name: string): { slug: string; tool: string } {
   const rest = name.slice(MCP_TOOL_PREFIX.length);
@@ -806,18 +773,12 @@ async function runMcpTool(name: string, input: Record<string, unknown>, conversa
 }
 
 /*
- * Der vollstaendige Katalog — und damit die Antwort auf einen berechtigten
- * Einwand.
- *
- * Der Deckel begrenzt, wie viele Werkzeugbeschreibungen bei JEDEM Modellaufruf
- * mitgeschickt werden. Das ist eine Frage der Tokenmenge, nicht der Erlaubnis:
- * 81 Beschreibungen sind rund 20.000 Token, bevor auch nur ein Wort Gespraech
- * dazukommt. Nur hiess "nicht mitgeschickt" bisher auch "nicht erreichbar" —
- * und DAS war die eigentliche Einschraenkung.
- *
- * Mit diesen beiden Werkzeugen ist sie weg: Lukas durchsucht den ganzen Katalog
- * und ruft danach jedes beliebige Werkzeug auf. Der Deckel bestimmt nur noch,
- * was ohne Nachschlagen griffbereit liegt.
+ * The full catalogue — and thus the response to a legitimate objection — the cover limits how many
+ * tool descriptions are sent to EVERY model call. This is a question of token quantity, not
+ * permission: 81 descriptions are around 20,000 tokens before even a word of conversation is added,
+ * only "not sent" was previously also "not reachable" - and THAT was the actual confinement. With
+ * these two tools, she's gone: Lukas searches the entire catalogue and then calls up any tool, and
+ * the cover only determines what's at hand without looking up.
  */
 export async function mcpFindTool(query: string): Promise<string> {
   const servers = (await activeServers()).filter((s) => s.enabled);
@@ -850,8 +811,8 @@ export async function mcpFindTool(query: string): Promise<string> {
     return `Nichts zu "${query}" gefunden. Insgesamt gibt es ${gesamt} Werkzeuge — ruf mcp_find_tool ohne Suchbegriff auf, um alle zu sehen.`;
   }
 
-  // Bei sehr vielen Treffern die Schemata weglassen, sonst sprengt die Antwort
-  // genau das Fenster, das der Deckel schuetzen soll.
+  // For many hits, leave out the schemes, otherwise the answer will blow the window that the cover
+  // is supposed to protect.
   const kurz = treffer.length > 25;
   const liste = kurz
     ? treffer.map((t) => t.split("\n").slice(0, 3).join("\n")).join("")
@@ -897,8 +858,8 @@ export async function mcpCallByName(
 }
 
 /**
- * Haengt jedem Werkzeug an, was die Policy dazu sagt — statt dass es jemand in
- * die Beschreibung schreibt und es dort veraltet.
+ * Apply to each tool what the policy says about it — instead of someone writing it in the
+ * description and obsolete it there.
  */
 export function mitPolicyHinweis(
   tools: OpenAI.Chat.Completions.ChatCompletionTool[],
@@ -913,23 +874,16 @@ export function mitPolicyHinweis(
 }
 
 /*
- * Lukas' vollstaendiger Werkzeugkasten: die fest eingebauten plus alles, was
- * ueber verbundene MCP-Server dazukommt.
- *
- * LUKAS_TOOLS bleibt bewusst statisch — daran haengt die Konsistenzpruefung
- * gegen seine Seele. Die MCP-Werkzeuge kommen erst hier dazu, weil sie sich
- * jederzeit aendern koennen, ohne dass jemand den Code anfasst.
+ * Lukas’s full toolbox: the permanently built-in plus everything that comes via connected MCP
+ * servers. LUKAS_TOOLS remains deliberately static — the consistency check against his soul. The MCP
+ * tools only come here because they can change at any time without anyone touching the code.
  */
 /*
- * Ein MCP-Schema so zurechtbiegen, dass OpenAI es annimmt.
- *
- * OpenAI verlangt fuer Funktionsparameter zwingend ein Objekt-Schema OHNE
- * oneOf/anyOf/allOf/enum/const/not auf oberster Ebene. MCP-Server halten sich
- * daran nicht — Higgsfields video_analysis_create hat genau so eine Variante
- * oben, und der ganze Aufruf scheiterte daraufhin mit HTTP 400. Schlimmer: es
- * riss den kompletten Zug mit, nicht nur dieses eine Werkzeug.
- *
- * Tiefer liegende Varianten bleiben unangetastet, die akzeptiert OpenAI.
+ * For functional parameters, OpenAI requires an object scheme WITHOUT
+ * oneOf/anyOf/allOf/enum/const/not at the top level. MCP servers don't stick to it — Higgsfield's
+ * video_analysis_create has just such a variant on top, and the whole call failed with HTTP 400.
+ * Worse, it took the whole train, not just this one tool. Lower-lying variants remain untouched,
+ * which accepts OpenAI.
  */
 function sanitizeToolSchema(schema: unknown): Record<string, unknown> {
   const empty = { type: "object", properties: {} };
@@ -948,7 +902,7 @@ function sanitizeToolSchema(schema: unknown): Record<string, unknown> {
  */
 export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
   const gewaehlt = waehleWerkzeuge(LUKAS_TOOLS, task);
-  // Gleiche Unterhaltung, gleicher Praefix: siehe stabilerWerkzeugsatz().
+  // Same entertainment, same prefix: see stable tool set().
   const namen = stabilerWerkzeugsatz(opts.stabilKey, gewaehlt.map(t => t.type === "function" ? t.function.name : "").filter(Boolean));
   const byName = new Map(LUKAS_TOOLS.filter(t => t.type === "function").map(t => [t.function.name, t] as const));
   const selected: OpenAI.Chat.Completions.ChatCompletionTool[] = namen.flatMap(n => { const t = byName.get(n); return t ? [t] : []; });
@@ -960,7 +914,7 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
     setMcpRiskTiers(servers);
   } catch (err) {
     setMcpRiskTiers([]);
-    logger.warn({ err }, "MCP-Katalog nicht verfuegbar; eigene Werkzeuge bleiben nutzbar");
+    logger.warn({ err }, "MCP catalogue not available; own tools remain usable");
     // Unknown external servers remain fail-closed in riskFor().
   }
   if (!discovered) return mitPolicyHinweis(selected);

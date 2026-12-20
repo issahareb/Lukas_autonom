@@ -1,15 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, was ins Gedaechtnis kommt und was nicht.
- *
- * Anlass: im Dashboard stand "Anna: ?" als Erinnerung. Ein Fragezeichen hilft
- * bei keiner Suche und schiebt echte Erinnerungen aus der Liste.
- *
- * Die WICHTIGERE Haelfte dieser Pruefung ist die andere Richtung: kurz allein
- * darf kein Grund sein, etwas wegzuwerfen. "Merge", "Nein." oder eine
- * Telefonnummer sind kurz und trotzdem entscheidend. Lieber eine belanglose
- * Erinnerung zu viel als eine wichtige verloren.
+ * Check what comes into your mind and what doesn't. Cause: the dashboard said "Anna: ?" as a
+ * reminder. A question mark doesn't help with any searches and pushes real memories off the list.
+ * The more important part of this exam is the other way: short alone must not be a reason to throw
+ * something away. "merge", "no" or a phone number are short and yet crucial.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -18,8 +13,8 @@ import { join } from "node:path";
 const dir = mkdtempSync(join(process.cwd(), ".memory-check-"));
 const out = join(dir, "mem.mjs");
 
-// Datenbank und Logger werden hier nicht gebraucht — geprueft wird die reine
-// Entscheidung, was erinnerungswert ist. Attrappen statt echter Verbindungen.
+// Database and logger are not needed here — it checks the pure decision of what is worth
+// remembering.
 const attrappe = join(dir, "attrappe.mjs");
 writeFileSync(
   attrappe,
@@ -28,9 +23,8 @@ writeFileSync(
     "export const logger = { warn() {}, info() {}, error() {} };\n",
 );
 
-// Auch den Logger abfangen: sonst zoege die Pruefung pino samt Worker-Threads
-// mit herein, nur um eine Regex zu testen. Relative Pfade kann `alias` nicht,
-// deshalb ein kleines Plugin.
+// Intercept the logger too: otherwise, check pino and worker threads in just to test a regex.
+// `alias` can't do relative paths, hence a small plugin.
 const attrappenPlugin = {
   name: "attrappen",
   setup(build) {
@@ -52,7 +46,7 @@ await build({
 const { istErinnerungswert } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-// Wegwerfen: traegt ohne Bezug keine Aussage.
+// Throw away: wears no statement without reference.
 const raus = [
   "?",
   "??",
@@ -74,7 +68,7 @@ const raus = [
   "   ",
 ];
 
-// Behalten: kurz, aber inhaltlich.
+// Keep: short, but in content.
 const drin = [
   "Merge",
   "Nein.",

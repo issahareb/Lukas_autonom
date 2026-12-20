@@ -1,39 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, dass eine Aktion mit Aussenwirkung nicht zweimal laeuft.
- *
- * Der Ablauf, gegen den das steht: die Mail geht raus, danach bricht die
- * Verbindung weg, der Werkzeugaufruf sieht aus wie gescheitert, der Agent
- * versucht es erneut. Der Empfaenger ist ein Dritter, und zurueckholen laesst
- * sich nichts.
- *
- * Vier Eigenschaften, und die letzte ist die, an der so etwas meistens
- * scheitert:
- *
- *  1. Zweimal dasselbe fuehrt EINMAL aus.
- *  2. Etwas anderes laeuft trotzdem — sonst waere der Schutz eine Sperre.
- *  3. Reserviert wird VOR der Arbeit, nicht danach. Faellt der Prozess mitten
- *     im Versand, darf der naechste Versuch nicht noch einmal schicken.
- *  4. Ohne Datenbank wird AUSGEFUEHRT statt blockiert. Eine doppelte Mail ist
- *     aergerlich; eine Mail, die wegen einer Datenbankstoerung gar nicht
- *     rausgeht, obwohl Anna sie freigegeben hat, ist schlimmer.
- *  5. NACH DEM FENSTER darf dieselbe Mail wieder raus.
- *
- * Punkt 5 fehlte hier, und genau deshalb rutschte ein Fehler durch: der
- * eindeutige Index geht ueber (art, fingerabdruck) OHNE Zeit. Der Lesepfad
- * beachtete das Fenster, der Schreibpfad konnte danach nie wieder einfuegen
- * — die Sperre galt nicht zehn Minuten, sondern fuer immer. Die Zusage
- * "zehn Minuten" bestand aus zwei Haelften, und nur die erste war geprueft.
- *
- * Die Attrappe unten bildet deshalb jetzt auch den FEHLERCODE nach (23505)
- * und `.returning()`. Ohne den Code wuerde hier ein anderer Fehler als
- * Konflikt durchgehen — und der Unterschied ist der ganze Punkt.
- *
- * Das Zusammenspiel mit dem echten Index, mit 23505 und mit der Frage, ob
- * ein bedingtes UPDATE wirklich genau einen Gewinner hat, steht in
- * bench/integration/postgres.mjs — gegen ein echtes Postgres. Hier unten
- * bestaetigt eine Attrappe meine Annahme; dort bestaetigt Postgres sie.
+ * Check that an action with external impact does not run twice. The process against which this is:
+ * the mail goes out, then the connection breaks off, the tool call looks like a failure, the agent
+ * tries again. The recipient is a third party, and nothing can be brought back. Four qualities, and
+ * the last one is the one that usually fails: 1. twice does the same thing once. 2. Something else
+ * runs anyway — otherwise the protection would be a barrier. 3. If the process is in the middle of
+ * the shipment, the next attempt must not be sent again. 4. A double mail is annoying; a mail that
+ * does not go out because of a database bug, even though Anna has released it, is worse. 5 AFTER THE
+ * window, the same mail can go out again. Point 5 was missing here, and that's why a mistake slipped
+ * through: the unique index goes over (art, fingerprint) WITHOUT time. The reading path paid
+ * attention to the window, the writing path could never insert again afterwards — the lock was not
+ * ten minutes, but forever. The promise "ten minutes" consisted of two half, and only the first one
+ * was tested, so the dummy below now also forms the error code (23505) and `.returning()`. Without
+ * the code, another error would go through as conflict here — and the difference is the whole point.
+ * The interaction with the real index, with 23505 and with the question of whether a conditional
+ * UPDATE really has exactly one winner, stands in bench/integration/postgres.mjs — against a real
+ * Postgres. Down here, a dummy confirms my assumption; there Postgres confirms it.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -44,9 +27,8 @@ const out = join(dir, "sperre.mjs");
 const attrappe = join(dir, "db.mjs");
 
 /*
- * Die Attrappe bildet den EINDEUTIGEN INDEX nach — darauf beruht der ganze
- * Mechanismus. Ohne ihn waere das hier ein Lesen-dann-Schreiben, und zwei
- * gleichzeitige Zuege wuerden beide durchkommen.
+ * The dummy replicates the ONLY INDEX — that's where the whole mechanism rests. Without it, this
+ * would be a reading-then-writing, and two simultaneous moves would both get through.
  */
 writeFileSync(
   attrappe,
@@ -120,7 +102,7 @@ const pruefe = (was, bedingung) => {
 
 const schluessel = (...t) => fingerabdruck(...t);
 
-// ── 1. Zweimal dasselbe → einmal ausgeführt ──────────────────────────────
+// 1st twice the same → once executed Strategie Strategie
 globalThis.__zeilen = [];
 {
   let gelaufen = 0;
@@ -134,39 +116,38 @@ globalThis.__zeilen = [];
     return "akzeptiert";
   });
 
-  pruefe("die erste Mail geht raus", eins.wiederholung === false && eins.ergebnis === "akzeptiert");
-  pruefe("die zweite wird als Wiederholung erkannt", zwei.wiederholung === true);
-  pruefe("und der Versand lief nur EINMAL", gelaufen === 1);
+  pruefe("The first mail goes out", eins.wiederholung === false && eins.ergebnis === "akzeptiert");
+  pruefe("The second is recognized as repetition.", zwei.wiederholung === true);
+  pruefe("and the shipment ran only once", gelaufen === 1);
   pruefe(
     "das Ergebnis von damals kommt zurück, nicht ein leeres 'ok'",
     zwei.ergebnis === "akzeptiert",
   );
 }
 
-// ── 2. Etwas anderes läuft weiterhin ─────────────────────────────────────
+// Edelstein —
 {
   let gelaufen = 0;
   const andere = await nurEinmal("email", schluessel("kunde@example.com", "Angebot", "Anderer Text."), async () => {
     gelaufen++;
     return "akzeptiert";
   });
-  pruefe("eine andere Mail geht trotzdem raus", andere.wiederholung === false && gelaufen === 1);
+  pruefe("Another email will come out anyway.", andere.wiederholung === false && gelaufen === 1);
 }
 
-// Und dieselbe Zeichenfolge unter anderer ART ist etwas anderes.
+// And the same string under another ART is something different.
 {
   let gelaufen = 0;
   const gleich = schluessel("a", "b", "c");
   await nurEinmal("email", gleich, async () => { gelaufen++; return "x"; });
   await nurEinmal("mcp", gleich, async () => { gelaufen++; return "x"; });
-  pruefe("derselbe Fingerabdruck unter anderer Art läuft eigenständig", gelaufen === 2);
+  pruefe("the same fingerprint is independently printed under another type", gelaufen === 2);
 }
 
-// ── 3. Reserviert wird VOR der Arbeit ────────────────────────────────────
+// Strategie Edelstein
 /*
- * Der Fall: der Prozess fällt mitten im Versand. Die Reservierung muss dann
- * schon stehen — sonst schickt der nächste Versuch ein zweites Mal. Lieber
- * eine Mail, die vielleicht nicht ankam, als zwei, die ankamen.
+ * The case is, the process falls in the middle of the shipment, the reservation has to be ready,
+ * otherwise the next attempt will send a second time.
  */
 globalThis.__zeilen = [];
 {
@@ -179,19 +160,19 @@ globalThis.__zeilen = [];
   } catch {
     geworfen = true;
   }
-  pruefe("ein Absturz im Versand wird durchgereicht", geworfen);
-  pruefe("aber die Reservierung steht bereits", globalThis.__zeilen.length === 1);
+  pruefe("a crash in the shipment is passed", geworfen);
+  pruefe("But the reservation is already", globalThis.__zeilen.length === 1);
 
   let nochmal = 0;
   const danach = await nurEinmal("email", abbruch, async () => {
     nochmal++;
     return "doch noch";
   });
-  pruefe("und der nächste Versuch schickt NICHT ein zweites Mal", nochmal === 0);
-  pruefe("er meldet es als Wiederholung", danach.wiederholung === true);
+  pruefe("and the next attempt does not send a second time", nochmal === 0);
+  pruefe("He reports it as a repetition.", danach.wiederholung === true);
 }
 
-// ── 4. Ohne Datenbank wird ausgeführt, nicht blockiert ───────────────────
+// Without a database, it runs, not blocks —
 globalThis.__zeilen = [];
 globalThis.__dbKaputt = true;
 {
@@ -200,22 +181,19 @@ globalThis.__dbKaputt = true;
     gelaufen++;
     return "akzeptiert";
   });
-  pruefe("bei kaputter Datenbank geht die Mail trotzdem raus", gelaufen === 1);
-  pruefe("und sie gilt nicht als Wiederholung", trotzdem.wiederholung === false);
+  pruefe("If the database is broken, the mail will still be out", gelaufen === 1);
+  pruefe("And it is not a repetition.", trotzdem.wiederholung === false);
 }
 globalThis.__dbKaputt = false;
 
-// ── 5. Nach dem Fenster darf dieselbe Mail wieder raus ───────────────────
+// After the window, the same mail may come out again ÷ — -
 /*
- * DIE ZUSAGE lautet "zehn Minuten", und sie hat zwei Hälften: sperren, und
- * wieder aufmachen. Nur die erste war geprüft — deshalb fiel nicht auf, dass
- * die zweite gar nicht existierte. Der eindeutige Index geht über (art,
- * fingerabdruck) OHNE Zeit; der Lesepfad beachtete das Fenster, der
- * Schreibpfad konnte danach nie wieder einfügen. Die Sperre galt für immer.
- *
- * Vorgespult wird durch Zurückdatieren der Zeile, nicht durch Warten: das ist
- * derselbe Zustand, den elf echte Minuten erzeugen — und ein Test, der elf
- * Minuten dauert, wird abgeschaltet.
+ * The train is "ten minutes," and it has two halves: lock, and open again. Only the first one was
+ * checked — so it didn't seem like the second one didn't exist. The unique index goes over (art,
+ * fingerprint) WITHOUT time; the reading path paid attention to the window, the writing path could
+ * never be inserted again afterwards. Pre-wound is by backdating the line, not by waiting: this is
+ * the same state that eleven real minutes produce — and a test that lasts eleven minutes is turned
+ * off.
  */
 globalThis.__zeilen = [];
 {
@@ -226,16 +204,16 @@ globalThis.__zeilen = [];
     gelaufen++;
     return "erste";
   });
-  pruefe("die erste geht raus", erste.wiederholung === false && gelaufen === 1);
+  pruefe("The first one goes out", erste.wiederholung === false && gelaufen === 1);
 
-  // Sofort noch einmal: muss blockiert bleiben.
+  // Immediately, again: must remain blocked.
   const sofort = await nurEinmal("email", spaeter, async () => {
     gelaufen++;
     return "zweite";
   });
-  pruefe("sofort danach bleibt sie gesperrt", sofort.wiederholung === true && gelaufen === 1);
+  pruefe("Immediately afterwards, it remains blocked", sofort.wiederholung === true && gelaufen === 1);
 
-  // Elf Minuten vorspulen.
+  // Fast forward for 11 minutes.
   for (const z of globalThis.__zeilen) z.createdAt = new Date(Date.now() - 11 * 60 * 1000);
 
   const danach = await nurEinmal("email", spaeter, async () => {
@@ -251,7 +229,7 @@ globalThis.__zeilen = [];
     globalThis.__zeilen.length === 1,
   );
 
-  // Und die übernommene Sperre gilt jetzt wieder ab jetzt.
+  // And the accepted ban is now again from now.
   const gleichDanach = await nurEinmal("email", spaeter, async () => {
     gelaufen++;
     return "drittes";
@@ -262,12 +240,11 @@ globalThis.__zeilen = [];
   );
 }
 
-// ── 6. Ein Schreibfehler ist KEIN Konflikt ───────────────────────────────
+// A clerical error is NOT a conflict ÷
 /*
- * Der Konfliktzweig fing vorher JEDEN Fehler. Eine abgerissene Verbindung
- * ging damit als "schon erledigt" durch und verschluckte die Mail still —
- * im Widerspruch zu Punkt 4, der genau das Gegenteil zusagt. Unterschieden
- * wird jetzt am SQLSTATE 23505.
+ * The conflict branch had caught EVERY error before, and a broken connection went through as
+ * "already done" and swallowed the mail quietly — in contradiction to point 4, which is exactly the
+ * opposite.
  */
 globalThis.__zeilen = [];
 globalThis.__dbSchreibKaputt = true;

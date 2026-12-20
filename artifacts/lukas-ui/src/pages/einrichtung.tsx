@@ -17,19 +17,13 @@ import "./einrichtung.css";
 import { URHEBER, URHEBER_ZEILE } from "@/lib/urheber";
 
 /*
- * Der Einrichtungsassistent. Erscheint beim ersten Start (solange das Profil
- * nicht als eingerichtet markiert ist) und laesst sich in den Einstellungen
- * erneut oeffnen.
- *
- * Bewegung ist hier Teil der Bedienung, nicht Dekoration:
- *  - Die Karte aendert ihre Hoehe fliessend (layout), der neue Schritt gleitet
- *    herein, waehrend der alte hinausgleitet — nie ein leerer Moment.
- *  - Lukas wandert vom grossen Begruessungsbild in die Kopfzeile und bleibt
- *    dort (gemeinsame layoutId) — man sieht, dass es derselbe ist.
- *  - Der Hauptknopf ist EIN Knopf ueber alle Schritte: er wechselt Ort,
- *    Breite und Text (Morph), statt zu verschwinden und neu aufzutauchen.
- *  - Der Fortschritt ist ein Balken, der federnd nachzieht.
- * Wer reduzierte Bewegung eingestellt hat, bekommt Ueberblendungen ohne Weg.
+ * The setup assistant. Appears on the first start (as long as the profile is not marked as set up)
+ * and can be opened again in the settings. Movement is part of the operation here, not decoration: -
+ * The map changes its height fluently (layout), the new step slides in, while the old one slides out
+ * - never an empty moment. - Lukas wanders from the big welcome picture into the header and stays
+ * there (common layoutId) - you can see that it is the same. - The main button is ONE button above
+ * all Steps: it changes location, breadth and text (morph), instead of disappearing and reappearing.
+ * - Progress is a bar that pulls in a springy manner.
  */
 type Schritt = "willkommen" | "name" | "art" | "ki" | "erinnerungen" | "firmenwissen" | "fertig";
 
@@ -50,8 +44,8 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
   const [knopf, setKnopf] = useState<KnopfZustand>("bereit");
   const [fehler, setFehler] = useState<string | null>(null);
   const ruhig = useReducedMotion();
-  // Der Erinnerungs-Import meldet, was der Hauptknopf gerade tun soll
-  // (aufteilen, uebernehmen) — sonst heisst er "Ueberspringen" bzw. "Weiter".
+  // The reminder import reports what the main button should do (split, take over) – otherwise it is
+  // called "Skippe" or "Next".
   const importSteuerung = useRef<ImportSteuerung>(null);
   const [importZustand, setImportZustand] = useState<ImportZustand>({ aktion: null, laedt: false });
 
@@ -71,12 +65,12 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
   const weiter = useCallback(() => geh(schritte[Math.min(index + 1, schritte.length - 1)]), [geh, schritte, index]);
   const zurueck = () => geh(schritte[Math.max(index - 1, 0)]);
 
-  // Profil zwischenspeichern, sobald Name und Art feststehen — so geht beim
-  // Neuladen nichts verloren und der Import kennt schon den Namen.
+  // Caching profile as soon as name and type are fixed – so nothing is lost when reloading and the
+  // import already knows the name.
   const zwischenspeichern = async () => {
     setKnopf("laedt"); setFehler(null);
     try { await api("/lukas/profil", { method: "PUT", body: profil }); weiter(); }
-    catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Speichern fehlgeschlagen")); setKnopf("bereit"); }
+    catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Saving failed")); setKnopf("bereit"); }
   };
 
   const abschliessen = async () => {
@@ -85,7 +79,7 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
       await api("/lukas/einrichtung/abschliessen", { body: profil });
       setKnopf("ok");
       onFertig({ vorname });
-    } catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Abschließen fehlgeschlagen")); setKnopf("bereit"); }
+    } catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Finishing failed")); setKnopf("bereit"); }
   };
 
   useEffect(() => {
@@ -102,18 +96,18 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => setProfil((s) => ({ ...s, [key]: e.target.value })),
   });
 
-  /* Was der eine Hauptknopf in diesem Schritt tut. */
+  /* What the one main button does in this step. */
   const haupt = ((): { text: string; tun: () => void; aus?: boolean; laedt?: boolean } => {
     switch (schritt) {
-      case "willkommen": return { text: t("Los geht's"), tun: weiter };
-      case "name": return { text: t("Weiter"), tun: weiter, aus: !(profil.name ?? "").trim() };
-      case "art": return { text: t("Weiter"), tun: () => void zwischenspeichern(), aus: !profil.art };
-      case "ki": return { text: kiVerbunden ? t("Weiter") : t("Später verbinden"), tun: weiter };
+      case "willkommen": return { text: t("Let's go"), tun: weiter };
+      case "name": return { text: t("Continue"), tun: weiter, aus: !(profil.name ?? "").trim() };
+      case "art": return { text: t("Continue"), tun: () => void zwischenspeichern(), aus: !profil.art };
+      case "ki": return { text: kiVerbunden ? t("Continue") : t("Connect later"), tun: weiter };
       case "erinnerungen": return importZustand.aktion
         ? { text: importZustand.aktion.text, tun: () => importSteuerung.current?.weiter(), aus: importZustand.aktion.aus, laedt: importZustand.laedt }
-        : { text: mitgebracht ? t("Weiter") : t("Überspringen"), tun: weiter };
-      case "firmenwissen": return { text: wissen ? t("Weiter") : t("Überspringen"), tun: weiter };
-      case "fertig": return { text: t("Zu Lukas"), tun: () => void abschliessen() };
+        : { text: mitgebracht ? t("Continue") : t("Skip"), tun: weiter };
+      case "firmenwissen": return { text: wissen ? t("Continue") : t("Skip"), tun: weiter };
+      case "fertig": return { text: t("Meet Lukas"), tun: () => void abschliessen() };
     }
   })();
 
@@ -122,7 +116,7 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
     da: { opacity: 1, x: 0, scale: 1, filter: "blur(0px)" },
     raus: (r: number) => ({ opacity: 0, x: ruhig ? 0 : r * -56, scale: ruhig ? 1 : 0.985, filter: ruhig ? "none" : "blur(8px)" }),
   };
-  const nummer = (n: number, optional = false) => optional ? t("Schritt {n} · optional", { n }) : t("Schritt {n}", { n });
+  const nummer = (n: number, optional = false) => optional ? t("Step {n} · optional", { n }) : t("Step {n}", { n });
   const willkommen = schritt === "willkommen";
 
   return (
@@ -133,7 +127,7 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
 
       <LayoutGroup id="einrichtung">
         <div className="einrichtung-rahmen">
-          <div className="einrichtung-fortschritt" role="progressbar" aria-valuemin={1} aria-valuemax={schritte.length} aria-valuenow={index + 1} aria-label={t("Fortschritt der Einrichtung")}>
+          <div className="einrichtung-fortschritt" role="progressbar" aria-valuemin={1} aria-valuemax={schritte.length} aria-valuenow={index + 1} aria-label={t("Setup progress")}>
             <motion.span className="einrichtung-fortschritt-balken" initial={false} animate={{ scaleX: (index + 1) / schritte.length }} transition={FEDER} />
           </div>
 
@@ -150,7 +144,7 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
                     {schritt === "ki" && nummer(3)}
                     {schritt === "erinnerungen" && nummer(4, true)}
                     {schritt === "firmenwissen" && nummer(5, true)}
-                    {schritt === "fertig" && t("Fertig")}
+                    {schritt === "fertig" && t("Done")}
                   </motion.p>
                 </AnimatePresence>
               </motion.div>
@@ -166,23 +160,23 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
                         initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
                         <LukasAvatar expression="happy" />
                       </motion.span>
-                      <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>{t("Hallo. Ich bin Lukas.")}</motion.h1>
+                      <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>{t("Hi. I'm Lukas.")}</motion.h1>
                       <motion.p className="einrichtung-text" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.45 }}>
-                        {t("Dein persönlicher Assistent. Ein paar kurze Fragen, damit ich mich auf dich einstellen kann — dauert keine zwei Minuten.")}
+                        {t("Your personal assistant. A few quick questions so I can get to know you — takes less than two minutes.")}
                       </motion.p>
                     </div>
                   )}
 
                   {schritt === "name" && (
                     <div className="einrichtung-form">
-                      <h2>{t("Wie heißt du?")}</h2>
-                      <p className="einrichtung-text">{t("So spreche ich dich an. Vor- und Nachname, wenn du magst.")}</p>
-                      <Input autoFocus className="einrichtung-gross" placeholder={t("Dein Name")} autoComplete="name" maxLength={80} {...feld("name")}
+                      <h2>{t("What's your name?")}</h2>
+                      <p className="einrichtung-text">{t("That's what I'll call you. First and last name, if you like.")}</p>
+                      <Input autoFocus className="einrichtung-gross" placeholder={t("Your name")} autoComplete="name" maxLength={80} {...feld("name")}
                         onKeyDown={(e) => { if (e.key === "Enter" && (profil.name ?? "").trim()) { e.preventDefault(); weiter(); } }} />
                       <AnimatePresence>
                         {vorname && (
                           <motion.p className="einrichtung-gruss" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                            {t("Freut mich, {name}.", { name: vorname })} <Sparkles size={15} aria-hidden="true" />
+                            {t("Nice to meet you, {name}.", { name: vorname })} <Sparkles size={15} aria-hidden="true" />
                           </motion.p>
                         )}
                       </AnimatePresence>
@@ -191,12 +185,12 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
 
                   {schritt === "art" && (
                     <div className="einrichtung-form">
-                      <h2>{t("Wie bist du unterwegs?")}</h2>
-                      <p className="einrichtung-text">{t("Damit ich weiß, wobei ich dir vor allem helfe.")}</p>
+                      <h2>{t("How do you work?")}</h2>
+                      <p className="einrichtung-text">{t("So I know what I'll mostly help you with.")}</p>
                       <div className="einrichtung-wahl">
                         {([
-                          ["selbststaendig", Briefcase, t("Selbstständig"), t("Kunden, Angebote, Akquise, Telefon, Website — ich arbeite für dein Geschäft mit.")],
-                          ["privat", User, t("Privatperson"), t("Alltag, Planung, Recherche, Lernen und eigene Projekte.")],
+                          ["selbststaendig", Briefcase, t("Self-employed"), t("Clients, quotes, sales, phone, website — I work for your business.")],
+                          ["privat", User, t("Personal"), t("Everyday life, planning, research, learning and your own projects.")],
                         ] as const).map(([id, Icon, titel, text]) => (
                           <motion.button key={id} type="button" className="einrichtung-option" aria-pressed={profil.art === id}
                             whileHover={{ y: -3 }} whileTap={{ scale: 0.98 }} onClick={() => setProfil((s) => ({ ...s, art: id }))}>
@@ -210,11 +204,11 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
                       <AnimatePresence initial={false}>
                         {profil.art === "selbststaendig" && (
                           <motion.div className="einrichtung-felder" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={FEDER}>
-                            <Input placeholder={t("Firma (optional)")} maxLength={120} {...feld("firma")} />
-                            <Input placeholder={t("Branche (z. B. Webdesign, Handwerk)")} maxLength={120} {...feld("branche")} />
+                            <Input placeholder={t("Company (optional)")} maxLength={120} {...feld("firma")} />
+                            <Input placeholder={t("Industry (e.g. web design, trades)")} maxLength={120} {...feld("branche")} />
                             <Input placeholder={t("Website (optional)")} inputMode="url" maxLength={200} {...feld("website")} />
-                            <Input placeholder={t("Ort (optional)")} maxLength={120} {...feld("ort")} />
-                            <Input placeholder={t("Kontakt-E-Mail für Anfragen (optional)")} type="email" maxLength={200} {...feld("kontaktEmail")} />
+                            <Input placeholder={t("City (optional)")} maxLength={120} {...feld("ort")} />
+                            <Input placeholder={t("Contact email for enquiries (optional)")} type="email" maxLength={200} {...feld("kontaktEmail")} />
                           </motion.div>
                         )}
                       </AnimatePresence>
@@ -223,17 +217,17 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
 
                   {schritt === "ki" && (
                     <div className="einrichtung-form">
-                      <h2>{t("Womit soll ich denken?")}</h2>
-                      <p className="einrichtung-text">{t("Verbinde eine KI — per Anmeldung, mit eigenem Schlüssel oder lokal auf deinem Rechner. Welches Modell welche Aufgabe übernimmt, wähle ich automatisch; ändern kannst du das jederzeit in den Einstellungen.")}</p>
+                      <h2>{t("What should I think with?")}</h2>
+                      <p className="einrichtung-text">{t("Connect an AI — by signing in, with your own key or locally on your computer. I pick which model handles which task automatically; you can change that any time in Settings.")}</p>
                       <KiVerbinden onVerbunden={setKiVerbunden} />
-                      {!kiVerbunden && <p className="einrichtung-hinweis">{t("Ohne verbundene KI kann ich noch nicht antworten.")}</p>}
+                      {!kiVerbunden && <p className="einrichtung-hinweis">{t("Without a connected AI I can't answer yet.")}</p>}
                     </div>
                   )}
 
                   {schritt === "erinnerungen" && (
                     <div className="einrichtung-form">
-                      <h2>{t("Erinnerungen mitbringen?")}</h2>
-                      <p className="einrichtung-text">{t("Nutzt du schon eine andere KI? Hol dir, was sie über dich weiß — dann muss ich nicht bei null anfangen. Du siehst vorher genau, was übernommen wird.")}</p>
+                      <h2>{t("Bring your memories?")}</h2>
+                      <p className="einrichtung-text">{t("Already using another AI? Bring over what it knows about you — then I don't start from zero. You'll see exactly what gets imported first.")}</p>
                       <ErinnerungsImport steuerung={importSteuerung} onZustand={setImportZustand} onAbschluss={weiter}
                         onFertig={(n) => setMitgebracht((m) => m + n)} />
                     </div>
@@ -241,8 +235,8 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
 
                   {schritt === "firmenwissen" && (
                     <div className="einrichtung-form">
-                      <h2>{profil.firma ? t("Was soll ich über {firma} wissen?", { firma: profil.firma }) : t("Was soll ich über dein Geschäft wissen?")}</h2>
-                      <p className="einrichtung-text">{t("Leistungen, Preise, Referenzen — damit beantworte ich Anfragen im Website-Chat und am Telefon. Du kannst das jederzeit im Menü Firmenwissen ergänzen oder mir im Chat sagen „Merk dir fürs Firmenwissen: …“.")}</p>
+                      <h2>{profil.firma ? t("What should I know about {firma}?", { firma: profil.firma }) : t("What should I know about your business?")}</h2>
+                      <p className="einrichtung-text">{t("Services, prices, references — I use this to answer enquiries in the website chat and on the phone. You can add more any time under Company knowledge, or tell me in chat “Remember for company knowledge: …”.")}</p>
                       <FirmenwissenImport startUrl={profil.website ?? ""} onFertig={(n) => setWissen((w) => w + n)} />
                     </div>
                   )}
@@ -252,18 +246,18 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
                       <motion.div className="einrichtung-erfolg" initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 220, damping: 12, delay: 0.1 }}>
                         <Check size={34} strokeWidth={3} />
                       </motion.div>
-                      <h2>{vorname ? t("Alles bereit, {name}.", { name: vorname }) : t("Alles bereit.")}</h2>
+                      <h2>{vorname ? t("All set, {name}.", { name: vorname }) : t("All set.")}</h2>
                       <ul className="einrichtung-zusammenfassung">
                         {[
-                          profil.art === "selbststaendig" ? `${t("Selbstständig")}${profil.firma ? ` · ${profil.firma}` : ""}` : t("Privat"),
-                          ...(mitgebracht > 0 ? [t("{n} Erinnerungen mitgebracht", { n: mitgebracht })] : []),
-                          ...(wissen > 0 ? [t("{n} Einträge Firmenwissen", { n: wissen })] : []),
+                          profil.art === "selbststaendig" ? `${t("Self-employed")}${profil.firma ? ` · ${profil.firma}` : ""}` : t("Personal #2"),
+                          ...(mitgebracht > 0 ? [t("{n} memories imported", { n: mitgebracht })] : []),
+                          ...(wissen > 0 ? [t("{n} company knowledge entries", { n: wissen })] : []),
                         ].map((text, i) => (
                           <motion.li key={text} initial={{ opacity: 0, y: 8, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ delay: 0.25 + i * 0.08 }}>{text}</motion.li>
                         ))}
                         <KiZeile />
                       </ul>
-                      <p className="einrichtung-text">{t("Frag mich einfach etwas. Telefon, Website-Chat und weitere Verbindungen richten wir zusammen ein, wenn du so weit bist.")}</p>
+                      <p className="einrichtung-text">{t("Just ask me anything. We'll set up phone, website chat and other connections together when you're ready.")}</p>
                     </div>
                   )}
                 </motion.div>
@@ -279,12 +273,12 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
                 {!willkommen && (
                   <motion.button key="zurueck" type="button" className="morph-knopf morph-knopf--leise" onClick={zurueck}
                     initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -8 }} layout="position">
-                    <ArrowLeft size={16} /> {t("Zurück")}
+                    <ArrowLeft size={16} /> {t("Back")}
                   </motion.button>
                 )}
               </AnimatePresence>
               <MorphKnopf layoutId="einrichtung-haupt" gross={willkommen || schritt === "fertig"} inhaltKey={haupt.text} label={haupt.text}
-                zustand={haupt.laedt ? "laedt" : knopf} disabled={haupt.aus} onClick={haupt.tun} okText={t("Los!")}>
+                zustand={haupt.laedt ? "laedt" : knopf} disabled={haupt.aus} onClick={haupt.tun} okText={t("Here we go!")}>
                 {haupt.text} <ArrowRight size={17} aria-hidden="true" />
               </MorphKnopf>
             </motion.div>
@@ -299,7 +293,7 @@ export default function Einrichtung({ stand, onFertig }: { stand: EinrichtungsSt
   );
 }
 
-/** Sprache oben rechts: erkannt aus dem System, umschaltbar. */
+/** Language at the top right: detected from the system, switchable. */
 function SprachWahlChip({ wahl, sprache, onWahl }: { wahl: SprachWahl; sprache: "de" | "en"; onWahl: (w: SprachWahl) => void }) {
   return (
     <div className="einrichtung-sprache" role="group" aria-label="Sprache / Language">
@@ -314,8 +308,9 @@ function SprachWahlChip({ wahl, sprache, onWahl }: { wahl: SprachWahl; sprache: 
   );
 }
 
-/* Welche KI Lukas nutzt: verbundener Anbieter und das automatisch gewaehlte
-   Modell. Aenderbar in den Einstellungen unter "Modellwahl". */
+/*
+ * Which AI Lukas uses: connected provider and the automatically selected model.
+ */
 type ModellStand = {
   anbieter: Array<{ id: string; name: string; verbunden: boolean }>;
   plaetze: Array<{ platz: string; gilt?: string; quelle?: string; aktiv?: string }>;
@@ -336,8 +331,8 @@ function KiZeile() {
   return (
     <motion.li initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }}>
       <KiLogo id={id === "local" ? "openrouter" : id} groesse={14} className="mr-1 inline align-[-2px]" />
-      {t("KI")}: {name} · {rest.join(":")}
-      {allgemein?.quelle === "automatisch" ? ` ${t("(automatisch gewählt, in den Einstellungen änderbar)")}` : ""}
+      {t("AI")}: {name} · {rest.join(":")}
+      {allgemein?.quelle === "automatisch" ? ` ${t("(chosen automatically, change it in Settings)")}` : ""}
     </motion.li>
   );
 }

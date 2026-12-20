@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Modellwahl aus dem Dashboard: Vorrang, Ersatz, Katalog.
- *
- * Teuer wird es, wenn das Dashboard ein Modell anzeigt, Lukas aber auf einem
- * anderen laeuft; wenn ein Betreiber ohne OpenAI beim Ausfall doch auf OpenAI
- * landet; oder wenn ein API-Schluessel im Katalog an die Oberflaeche geraet.
+ * Model selection from the dashboard: priority, replacement, catalogue. It becomes more expensive
+ * when the dashboard displays one model but Lukas runs on another; when an operator without OpenAI
+ * lands on OpenAI when it fails; or when an API key in the catalog is raised to the surface.
  */
 import assert from "node:assert/strict";
 import { build } from "esbuild";
@@ -70,7 +68,7 @@ try {
   delete process.env.LUKAS_CORE_MODEL;
 
   delete process.env.LUKAS_CROSS_PROVIDER;
-  ok("Standard bleibt beim Anbieter trotz abweichendem Hauptmodell", m.fallbackRoutes({
+  ok("Standard remains with the provider despite the deviating main model", m.fallbackRoutes({
     provider:"openai", model:"gpt-6.3-astra", profile:"reasoning", reason:"t"
   }).every(route=>route.provider==="openai"));
   process.env.LUKAS_CROSS_PROVIDER="true";
@@ -78,17 +76,17 @@ try {
   equal("Erster Ersatz ist das gewaehlte Hauptmodell", ersatz[0], "anthropic:claude-opus-5");
 
   delete process.env.ANTHROPIC_API_KEY;
-  ok("Nicht verbundener Anbieter wird ersetzt statt stumm zu scheitern", m.directRoute("code").provider === "openai");
+  ok("Unconnected provider is replaced instead of silently failing", m.directRoute("code").provider === "openai");
   delete process.env.LUKAS_CROSS_PROVIDER;
-  ok("anbieterVerbunden erkennt fehlenden Schluessel", !m.anbieterVerbunden("anthropic:claude-opus-5"));
-  ok("anbieterVerbunden erkennt OpenAI", m.anbieterVerbunden("openai:gpt-6.3-luna"));
+  ok("ProviderConnected detects missing key", !m.anbieterVerbunden("anthropic:claude-opus-5"));
+  ok("ProviderConnected recognizes OpenAI", m.anbieterVerbunden("openai:gpt-6.3-luna"));
 
   equal("Bereinigung: unbekannte Plaetze und Unsinn fallen weg",
     m.bereinigeModellWahl({ haupt: "claude ohne anbieter", fast: "google:gemini-3-pro", hack: "openai:x", code: 5 }),
     { fast: "google:gemini-3-pro" });
-  ok("Angabe ohne Anbieter ungueltig", !m.istModellSpec("gpt-6.3-luna"));
-  ok("Angabe mit Leerzeichen ungueltig", !m.istModellSpec("openai:gpt 6"));
-  ok("OpenRouter-ID mit Schraegstrich gueltig", m.istModellSpec("local:anthropic/claude-opus-5"));
+  ok("Unsubstantiated information", !m.istModellSpec("gpt-6.3-luna"));
+  ok("Unique space marking", !m.istModellSpec("openai:gpt 6"));
+  ok("OpenRouter ID with a stroke valid", m.istModellSpec("local:anthropic/claude-opus-5"));
 
   reset();
   process.env.OPENROUTER_API_KEY = "sk-or-GEHEIM";
@@ -100,7 +98,7 @@ try {
   equal("OpenRouter-Schluessel nicht an fremden Endpunkt", m.localApiKey(), undefined);
   delete process.env.LUKAS_LOCAL_BASE_URL;
 
-  // Katalog: live abgefragt, gefiltert, ohne Schluessel in der Antwort.
+  // Catalog: live queried, filtered, without key in the answer.
   process.env.ANTHROPIC_API_KEY = "sk-ant-GEHEIM";
   const urls = [];
   globalThis.fetch = async (url, init) => {
@@ -117,10 +115,10 @@ try {
   equal("OpenAI nur Chatmodelle", nach.openai.modelle.map((x) => x.id).sort(), ["gpt-6.3-astra", "gpt-6.3-luna"]);
   equal("Anthropic mit Anzeigenamen", nach.anthropic.modelle, [{ id: "claude-opus-5", name: "Claude Opus 5" }]);
   equal("OpenRouter als local", nach.local.name, "OpenRouter");
-  ok("Google ohne Schluessel nicht verbunden und nicht abgefragt", !nach.google.verbunden && !urls.some((x) => x.url.includes("googleapis")));
+  ok("Google without key not connected and not queried", !nach.google.verbunden && !urls.some((x) => x.url.includes("googleapis")));
   equal("Schluessel-Variable genannt", nach.google.schluessel, "GEMINI_API_KEY");
-  ok("Kein Schluesselwert im Katalog", !/GEHEIM/.test(JSON.stringify(katalog)));
-  ok("Anthropic-Schluessel nur im Header", urls.find((x) => x.url.includes("anthropic.com")).headers["x-api-key"] === "sk-ant-GEHEIM");
+  ok("No key value in the catalogue", !/GEHEIM/.test(JSON.stringify(katalog)));
+  ok("Anthropic keys only in the header", urls.find((x) => x.url.includes("anthropic.com")).headers["x-api-key"] === "sk-ant-GEHEIM");
 
   const vorher = urls.length;
   await m.modellKatalog();
@@ -128,14 +126,14 @@ try {
 
   globalThis.fetch = async () => new Response("nein", { status: 401 });
   const kaputt = await m.modellKatalog(true);
-  ok("Fehler je Anbieter statt Absturz", kaputt.find((a) => a.id === "openai").fehler && kaputt.find((a) => a.id === "openai").modelle.length === 2);
+  ok("Mistakes per provider instead of crash", kaputt.find((a) => a.id === "openai").fehler && kaputt.find((a) => a.id === "openai").modelle.length === 2);
 
   m.setzeModellWahl({ haupt: "anthropic:claude-opus-5" });
   const plaetze = m.modellPlaetze();
   equal("Plaetze: Haupt, sechs Profile, Stimme", plaetze.map((p) => p.platz), ["haupt", "fast", "general", "reasoning", "code", "vision", "long_context", "voice"]);
   equal("Platz zeigt aktive Route", plaetze.find((p) => p.platz === "general").aktiv, "anthropic:claude-opus-5");
 
-  // --- Automatische Wahl aus dem Live-Katalog ---
+  // --- Automatic choice from the live catalogue ---
   reset();
   const kat = (id, ids) => [{ id, verbunden: true, modelle: ids.map((x) => ({ id: x })) }];
   const oa = m.automatischeWahl(kat("openai", [
@@ -145,7 +143,7 @@ try {
   equal("Auto OpenAI fast: neuestes kleines", oa.fast, "openai:gpt-6.3-luna");
   equal("Auto OpenAI general: neuestes mittleres", oa.general, "openai:gpt-6.3-terra");
   equal("Auto OpenAI reasoning: neuestes stabiles grosses, keine Vorschau", oa.reasoning, "openai:gpt-6.3-sol");
-  ok("Auto nie Premium (Astra)", !Object.values(oa).some((v) => /astra/.test(v)));
+  ok("Car never Premium (Astra)", !Object.values(oa).some((v) => /astra/.test(v)));
   ok("Auto nie Embedding/Realtime", !Object.values(oa).some((v) => /embedding|realtime/.test(v)));
   const oa2 = m.automatischeWahl(kat("openai", ["gpt-6.3-sol", "gpt-6.3-sol-2026-11-01"]));
   equal("Stabiler Alias schlaegt datierten Schnappschuss", oa2.code, "openai:gpt-6.3-sol");
@@ -156,7 +154,7 @@ try {
   const go = m.automatischeWahl(kat("google", ["gemini-3.1-pro", "gemini-3.1-flash", "gemini-3.1-flash-lite", "gemini-2.5-pro", "gemini-3.2-pro-preview"]));
   equal("Auto Gemini fast", go.fast, "google:gemini-3.1-flash");
   equal("Auto Gemini reasoning: stabil vor Vorschau", go.reasoning, "google:gemini-3.1-pro");
-  ok("Gemini nicht als mini erkannt", m.stufe("gemini-3.1-pro") === "gross");
+  ok("Gemini not recognized as mini", m.stufe("gemini-3.1-pro") === "gross");
   equal("Ohne verbundenen Anbieter: nichts", m.automatischeWahl([{ id: "openai", verbunden: false, modelle: [] }]), {});
 
   m.setzeAutoWahl(oa);
@@ -177,17 +175,17 @@ try {
   await m.modellKatalog(true);
   equal("Ausfall laesst letzte Automatik stehen", m.profilAngabe("fast").spec, "openai:gpt-7-luna");
 
-  // --- Selbstbild: Lukas sieht, worauf er laeuft ---
+  // --- Self-image: Luke sees what he runs on ---
   reset();
   m.setzeAutoWahl({ general: "openai:gpt-7-terra" });
   process.env.ANTHROPIC_API_KEY = "sk-ant-GEHEIM";
   const bild = m.selbstbild({ provider: "openai", model: "gpt-7-terra", profile: "general" });
-  ok("Selbstbild nennt aktuelles Modell", bild.includes("Diese Antwort schreibst du mit openai:gpt-7-terra (Aufgabe: Allgemein)"));
-  ok("Selbstbild nennt Quelle der Wahl", /Allgemein: openai:gpt-7-terra \(automatisch/.test(bild));
-  ok("Selbstbild nennt verbundene Anbieter", bild.includes("OpenAI, Anthropic (Claude)"));
-  ok("Selbstbild ohne Schluessel", !/GEHEIM/.test(bild));
+  ok("Self-image calls current model", bild.includes("Diese Antwort schreibst du mit openai:gpt-7-terra (Aufgabe: Allgemein)"));
+  ok("Self-image calls source of choice", /Allgemein: openai:gpt-7-terra \(automatisch/.test(bild));
+  ok("Self-image calls connected providers", bild.includes("OpenAI, Anthropic (Claude)"));
+  ok("Self-image without a key", !/GEHEIM/.test(bild));
   m.setzeModellWahl({ haupt: "anthropic:claude-opus-5" });
-  ok("Selbstbild folgt Dashboard", m.selbstbild().includes("Allgemein: anthropic:claude-opus-5 (Hauptmodell aus dem Dashboard)"));
+  ok("Self-image follows Dashboard", m.selbstbild().includes("Allgemein: anthropic:claude-opus-5 (Hauptmodell aus dem Dashboard)"));
 
   console.log("OK — " + checks + " Modellwahl-Pruefungen: Vorrang Variable > Dashboard > Standard, Ersatz ohne OpenAI-Zwang, OpenRouter, Katalog ohne Schluessel.");
 } finally {

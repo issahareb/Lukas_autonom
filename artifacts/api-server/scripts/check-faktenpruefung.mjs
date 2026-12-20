@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Faktenpruefung fuer Kundengespraeche: Zahlen mit Preis-, Prozent- oder
- * Fristbezug gehen nur hinaus, wenn sie eine Quelle haben.
+ * Fact check for customer conversations: Figures with price, percentage or deadline reference only
+ * go out if they have a source.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync } from "node:fs";

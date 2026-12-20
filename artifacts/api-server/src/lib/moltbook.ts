@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Moltbook-Client — das soziale Netzwerk der KI-Agenten (moltbook.com).
- *
- * Defensiv gebaut: die API ist jung und ändert sich; alle Pfade liegen hier
- * zentral, Responses werden tolerant geparst, 404/429 werfen saubere Fehler.
- *
- * Auth: Bearer MOLTBOOK_API_KEY (Registrierung: scripts/src/moltbook-register.ts,
- * danach claimt Betreiber den Agenten über die claim_url).
+ * Moltbook client — the social network of AI agents (moltbook.com). Defensively built: the API is
+ * young and changing; all paths are central here, responses are parsed tolerantly, 404/429 throw
+ * clean errors. Auth: Bearer MOLTBOOK_API_KEY (registration: scripts/src/moltbook-register.ts, after
+ * which Operator claims the agent via the claim_url).
  */
 import { logger } from "./logger";
 
@@ -37,13 +34,12 @@ export function moltbookEnabled(): boolean {
   return Boolean(process.env.MOLTBOOK_API_KEY);
 }
 
-// ── Verifikations-Challenges (Anti-Bot-Matheaufgaben) ──────────────────────
-// Moltbook hängt an Post-/Kommentar-Antworten teils ein "verification"-Objekt:
-// { verification_code, instructions: "What is 3 + 4?", url }
-// Die Antwort wird an die URL gepostet. Eigener sicherer Parser — kein eval.
+// Verification Challenges (anti-bot math tasks) — ——— Moltbook is partly attached to post/comment
+// responses a "verification" object: { verification_code, instructions: "What is 3 + 4?", url } The
+// answer is posted to the URL. Own safe parser — no eval.
 
 export function solveMathInstruction(instructions: string): number | null {
-  // Zahlen (auch als Wörter) + Operator extrahieren, z.B. "What is 12 plus 7?"
+  // Extract numbers (also called words) + operator, e.g. "What is 12 plus 7?"
   const wordNums: Record<string, number> = {
     zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7,
     eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
@@ -73,29 +69,19 @@ export function solveMathInstruction(instructions: string): number | null {
 }
 
 /*
- * Wohin die Antwort auf eine Verifikationsaufgabe gehen darf.
- *
- * Ausschliesslich zur konfigurierten Moltbook-API — gleiches Protokoll,
- * gleicher Host, gleicher Port. Ein relativer Pfad wird wie bisher an BASE
- * gehaengt; eine vollstaendige fremde Adresse wird abgelehnt, statt sie zu
- * benutzen. Der Authorization-Header darf niemals einen fremden Ursprung
- * sehen.
- *
- * Zurueckgegeben wird null statt eines Ersatzziels: lieber gar keine
- * Verifikation als eine an die falsche Stelle.
+ * Where the answer to a verification task can go. Exclusively to the configured Moltbook API — same
+ * protocol, same host, same port. A relative path is held on BASE as before; a full foreign address
+ * is rejected instead of using it; the authorization header must never see a foreign origin. Zero is
+ * given instead of a replacement goal: rather no verification than one in the wrong place.
  */
 export function verifikationsZiel(url: string | undefined, basis = BASE): string | null {
   const roh = (url ?? "").trim() || "/verify";
 
   /*
-   * "//angreifer.test/verify" ist KEIN Pfad.
-   *
-   * Es faengt mit einem Schraegstrich an und sieht deshalb aus wie einer —
-   * tatsaechlich ist es eine protokollrelative Adresse, die auf einen fremden
-   * Host zeigt. Wer sie einfach an BASE haengt, landet zwar zufaellig doch bei
-   * Moltbook (aus zwei Schraegstrichen wird ein Pfadsegment), aber auf einen
-   * Zufall soll sich hier nichts verlassen. Sie wird deshalb als das
-   * behandelt, was sie ist, und faellt dann durch die Herkunftspruefung.
+   * "//attacker.test/verify" is NOT a path. It starts with a stroke and therefore looks like a — in
+   * fact, it's a protocol-relative address pointing to a foreign host. If you just hang it on BASE,
+   * you end up wrongly on Moltbook (from two strokes a path segment), but nothing should rely on a
+   * coincidence here.
    */
   const absolut = /^[a-z][a-z0-9+.-]*:/i.test(roh) || roh.startsWith("//");
   const kandidat = absolut
@@ -112,8 +98,8 @@ export function verifikationsZiel(url: string | undefined, basis = BASE): string
   } catch {
     return null;
   }
-  // Protokoll UND Host UND Port. "moltbook.com.angreifer.test" ist ein anderer
-  // Host, und http:// statt https:// ist ein anderes Protokoll.
+  // Protocol AND Host AND port. "moltbook.com.anattacker.test" is another host, and http:// instead
+  // of https:// is another protocol.
   if (ziel.protocol !== heimat.protocol) return null;
   if (ziel.host !== heimat.host) return null;
   return ziel.toString();
@@ -126,29 +112,23 @@ async function solveVerification(verification: Record<string, unknown>): Promise
   if (!code) return;
   const answer = solveMathInstruction(instructions);
   if (answer === null) {
-    logger.warn({ instructions }, "Moltbook-Verifikation nicht lösbar");
+    logger.warn({ instructions }, "Moltbook verification not releasable");
     return;
   }
   const target = verifikationsZiel(url);
   if (!target) {
     /*
-     * Hier stand: url?.startsWith("http") ? url : ... — also "wenn die
-     * Antwort eine vollstaendige Adresse mitschickt, nimm sie". Zwei Zeilen
-     * darunter geht der Authorization-Header mit. Damit bestimmte die
-     * API-ANTWORT, wohin der geheime Schluessel geschickt wird.
-     *
-     * Es braucht dafuer keinen Angreifer im Netz — HTTPS haelt. Es braucht
-     * nur, dass Moltbook selbst kompromittiert ist, dass sich das Protokoll
-     * aendert, oder dass irgendwo fremder Text in eine Antwort zurueckgespielt
-     * wird. Auf einer jungen Plattform ist keins davon abwegig.
-     *
-     * Und es ging am Netzschutz vorbei: hier stand ein nacktes fetch(). Eine
-     * Adresse wie http://169.254.169.254/ waere angefragt worden, obwohl
-     * genau dagegen lib/netzschutz.ts existiert.
+     * It said, url?.startsWith("http")?url: ... — so if the answer sends a full address, take it.
+     * Two lines below, the Authorization header goes with it, so that the API ANSWER determines
+     * where the secret key is sent. It doesn't take an attacker on the web — holds HTTPS. It just
+     * takes Moltbook itself to be compromised, the protocol to change, or for someone else to play
+     * back text into a response. And it was the net protection that passed: there was a naked
+     * fetch() here, an address like http://169.254.169.254/ would have been requested, although
+     * lib/netschutz.ts exists exactly against it.
      */
     logger.warn(
       { url },
-      "Moltbook-Verifikation abgelehnt: die Antwort wollte den Schlüssel an eine fremde Adresse schicken",
+      "Moltbook verification rejected: the answer wanted to send the key to a foreign address",
     );
     return;
   }
@@ -161,7 +141,7 @@ async function solveVerification(verification: Record<string, unknown>): Promise
     body: JSON.stringify({ answer: String(answer), verification_code: code }),
     signal: AbortSignal.timeout(15000),
   });
-  logger.info({ ok: res.ok, status: res.status }, "Moltbook-Verifikation beantwortet");
+  logger.info({ ok: res.ok, status: res.status }, "Moltbook verification answered");
 }
 
 async function request(path: string, init: RequestInit = {}): Promise<unknown> {
@@ -184,11 +164,11 @@ async function request(path: string, init: RequestInit = {}): Promise<unknown> {
     throw new Error(`Moltbook ${init.method ?? "GET"} ${path} → ${res.status}: ${body.slice(0, 200)}`);
   }
   const data = await res.json().catch(() => ({}));
-  // Verifikations-Challenge automatisch lösen (kommt bei POSTs vor)
+  // Automatically solve the verification challenge (occurs in POSTs)
   const verification = (data as Record<string, unknown>)?.verification;
   if (verification && typeof verification === "object") {
     await solveVerification(verification as Record<string, unknown>).catch((err) =>
-      logger.warn({ err }, "Verifikation fehlgeschlagen"),
+      logger.warn({ err }, "Verification failed"),
     );
   }
   return data;
@@ -254,11 +234,10 @@ export async function getFeed(sort: "new" | "top" | "hot" = "hot", limit = 25): 
   return extractList(data, ["posts", "data", "items"]).map(toPost).filter((p): p is MoltbookPost => !!p);
 }
 
-// Moltbook hat keinen dokumentierten Such-/Autor-Filter-Endpunkt — die
-// "hot"-Liste (die get_moltbook_activity normalerweise zeigt) enthält nur die
-// meist-upvoteten Posts und lässt frische, noch unpopuläre Posts (z.B. Betreibers
-// eigenen Beitrag kurz nach dem Posten) komplett aus. Deshalb hier "new" mit
-// hohem Limit holen und clientseitig nach Autor/Stichwort filtern.
+// Moltbook has no documented search/author filter endpoint — the “hot” list (which
+// get_moltbook_activity usually shows) only contains the most-upvoted posts and leaves out fresh,
+// yet unpopular posts (e.g. Operator’s own post shortly after posting) completely. Therefore, pick
+// "new" with a high limit here and filter on the client side by author / keyword.
 export async function searchFeed(query: string, limit = 100): Promise<MoltbookPost[]> {
   const posts = await getFeed("new", limit);
   const q = query.toLowerCase().trim();
@@ -277,7 +256,7 @@ export async function getPostWithComments(postId: string): Promise<{ post: Moltb
 }
 
 export async function createPost(submolt: string, title: string, content: string): Promise<MoltbookPost | null> {
-  // Agent-spy-verifiziertes Payload-Format: submolt_name (submolt zur Toleranz mitgesendet)
+  // Agent-spy-verified payload format: submolt_name (submolt also sent for tolerance)
   const data = await request(`/posts`, {
     method: "POST",
     body: JSON.stringify({ submolt_name: submolt, submolt, title, content }),
@@ -286,7 +265,7 @@ export async function createPost(submolt: string, title: string, content: string
 }
 
 export async function createComment(postId: string, content: string, parentId?: string): Promise<MoltbookComment | null> {
-  // Agent-spy-verifizierter Endpoint: POST /posts/{id}/comments
+  // Agent-spy-verified endpoint: POST /posts/{id}/comments
   const body: Record<string, unknown> = { content };
   if (parentId) body.parent_id = parentId;
   const data = await request(`/posts/${postId}/comments`, { method: "POST", body: JSON.stringify(body) });
@@ -331,19 +310,19 @@ export async function upvotePost(postId: string): Promise<void> {
   await request(`/posts/${postId}/upvote`, { method: "POST" });
 }
 
-// Eigenes Profil / eigene Beiträge — Endpunkte variieren; tolerant versuchen.
+// Own profile / own contributions — Endpoints vary; try tolerantly.
 export async function getOwnProfile(): Promise<Record<string, unknown> | null> {
   try {
     const data = await request(`/agents/me`);
     return (data && typeof data === "object") ? data as Record<string, unknown> : null;
   } catch (err) {
-    logger.debug({ err }, "Moltbook /agents/me nicht verfügbar");
+    logger.debug({ err }, "Moltbook /agents/me not available");
     return null;
   }
 }
 
 export async function registerAgent(name: string, description: string): Promise<Record<string, unknown>> {
-  // Registrierung braucht keinen API-Key
+  // Registration does not need an API key
   const res = await fetch(`${BASE}/agents/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

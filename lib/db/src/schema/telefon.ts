@@ -5,15 +5,11 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
 /*
- * Wer mit Lukas telefonieren darf.
- *
- * Ein Telefonanschluss ist offen: jede Nummer der Welt kann waehlen. Ohne
- * Liste bekaeme also jeder Fehlanrufer Betreibers privaten Agenten samt Gedaechtnis
- * ans Ohr. Deshalb entscheidet die Nummer des Anrufers, WELCHEN Lukas er
- * bekommt — nicht ob ueberhaupt jemand rangeht.
- *
- * In der Datenbank und nicht in einer Umgebungsvariablen, weil Betreiber Nummern im
- * Dashboard pflegen koennen soll, ohne neu zu deployen.
+ * If you're allowed to talk to Lukas, a phone line is open: any number in the world can choose, so
+ * without a list, any caller operator would have private agents and a merit in his ear. So the
+ * caller's number decides WHAT Luke he gets — not whether anyone is ranking at all — in the
+ * database, not in an environment variable, because operator should be able to maintain numbers in
+ * the dashboard without re-installing.
  */
 export const telefonNummern = pgTable(
   "lukas_telefon_nummern",
@@ -21,23 +17,20 @@ export const telefonNummern = pgTable(
     id: serial("id").primaryKey(),
 
     /*
-     * Nur Ziffern, ohne +, Leerzeichen oder Bindestriche.
-     *
-     * Dieselbe Normalisierung wie bei WhatsApp: SIP-Anbieter liefern dieselbe
-     * Nummer mal als "+4915112345678", mal als "004915112345678", mal als
-     * "sip:4915112345678@...". Verglichen wird deshalb nur die Ziffernfolge.
+     * Just digits, without +, spaces or hyphens. Same normalization as WhatsApp: SIP providers
+     * deliver the same number as "+4915112345678", as "004915113345678" and as
+     * "sip:4915114345678@...".
      */
     nummer: text("nummer").notNull(),
     name: text("name").notNull().default(""),
 
     /*
-     * privat = voller Zugang mit Gedaechtnis, Zielen, Tagebuch.
-     * oeffentlich = derselbe Lukas wie auf der Webseite, ohne alles Private.
-     * gesperrt = wird abgewiesen, bevor eine Sitzung entsteht.
+     * private = full access with merit, goals, diary. public = same Luke as on the website, without
+     * everything private. blocked = rejected before a session arises.
      */
     stufe: text("stufe").notNull().default("oeffentlich"),
 
-    /** Darf Lukas diese Nummer von sich aus anrufen? */
+    /** Can Luke call this number on his own? */
     darfAngerufenWerden: boolean("darf_angerufen_werden").notNull().default(false),
     aufnahmeZustimmung: boolean("aufnahme_zustimmung").notNull().default(false),
     aufnahmeQuelle: text("aufnahme_quelle").notNull().default(""),
@@ -51,27 +44,24 @@ export const telefonNummern = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
-    // Bei jedem eingehenden Anruf wird genau danach gesucht — und der Anrufer
-    // wartet in der Leitung, waehrend wir suchen.
+    // Every incoming call is searched for exactly that — and the caller is waiting on the line while
+    // we search.
     index("lukas_telefon_nummer_idx").on(t.nummer),
   ],
 );
 
 /*
- * Jeder Anruf, eingehend wie ausgehend.
- *
- * Bei einem offenen Anschluss ist das keine Statistik, sondern die einzige
- * Moeglichkeit zu sehen, WER angerufen hat — und ob jemand die Nummer
- * durchprobiert.
+ * Every call, incoming and outgoing, and when you're on open, that's not a statistic, it's the only
+ * way to see WHO called — and whether someone is trying the number.
  */
 export const telefonAnrufe = pgTable("lukas_telefon_anrufe", {
   id: serial("id").primaryKey(),
   richtung: text("richtung").notNull(), // eingehend | ausgehend
   nummer: text("nummer").notNull(),
-  /** angenommen | abgewiesen | fehlgeschlagen | gewaehlt */
+  /** Rejected | Failed | Rejected */
   ergebnis: text("ergebnis").notNull(),
   stufe: text("stufe").notNull().default("oeffentlich"),
-  /** Warum Lukas angerufen hat — nur bei ausgehenden Anrufen. */
+  /** Why Lukas called — only for outgoing calls. */
   anlass: text("anlass").notNull().default(""),
   detail: text("detail").notNull().default(""),
   kontextId: text("kontext_id").unique(),
@@ -82,7 +72,7 @@ export const telefonAnrufe = pgTable("lukas_telefon_anrufe", {
   liveBereit: boolean("live_bereit").notNull().default(false),
   conversationId: integer("conversation_id"),
   dauer: integer("dauer"),
-  /** Snapshot der vor dem Wählen hinterlegten Zustimmung. */
+  /** Snapshot of the consent filed before the vote. */
   aufnahmeZustimmung: boolean("aufnahme_zustimmung").notNull().default(false),
   aufnahmeQuelle: text("aufnahme_quelle").notNull().default(""),
   aufnahmeBestaetigtAm: timestamp("aufnahme_bestaetigt_am", { withTimezone: true }),

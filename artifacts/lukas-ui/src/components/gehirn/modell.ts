@@ -24,7 +24,7 @@ export type Raum = {
   grad: Uint32Array;
 };
 
-// Inhaltliche Bereiche, keine Behauptung über biologische Hirnareale.
+// Content areas, no claim about biological brain areas.
 export const BEREICHE = [
   { name: "Erinnerungen", farbe: "#78baff", mitte: [-76, 20, 0] },
   { name: "Wissen", farbe: "#9f99ff", mitte: [70, 28, -8] },
@@ -68,7 +68,7 @@ export function hash(s: string): number {
 }
 export function normalisiere(g: Gehirn): Gehirn {
   if (!g || !Array.isArray(g.knoten) || !Array.isArray(g.kanten))
-    throw new Error(translate("Ungültige Gedächtnisdaten."));
+    throw new Error(translate("Invalid memory data."));
   const ids = new Set<string>();
   const knoten = g.knoten
     .filter((k) => {

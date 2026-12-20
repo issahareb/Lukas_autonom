@@ -1,14 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Betreiberprofil und Firmenwissen: Lesen, Schreiben, Zwischenspeicher.
- *
- * Die Prompts der oeffentlichen Kanaele (Website-Chat, Telefon, WhatsApp)
- * werden synchron gebaut und muessen fuer den Prompt-Cache byte-gleich
- * bleiben, solange sich nichts aendert. Deshalb liegen Profil und
- * oeffentliches Firmenwissen hier im Arbeitsspeicher; jede Aenderung ueber
- * diese Datei laedt sofort neu, ein Takt alle 60 Sekunden faengt Aenderungen
- * anderer Instanzen ein.
+ * Operator profile and company knowledge: Read, write, cache. The prompts of the public canal
+ * (website chat, phone, WhatsApp) are built synchronously and must remain byte-like for the prompt
+ * cache, as long as nothing changes. Therefore, the profile and public company knowledge are stored
+ * in memory here; every change about this file loads immediately, one bar every 60 seconds, changes
+ * of other instances.
  */
 import { db, profilTable, firmenwissenTable } from "@workspace/db";
 import { asc, eq } from "drizzle-orm";
@@ -68,8 +65,8 @@ export async function ladeProfil(): Promise<ProfilStand | null> {
         : null,
     );
   } catch (err) {
-    // Vor der ersten Migration gibt es die Tabelle noch nicht: dann neutral.
-    logger.debug({ err }, "Profil nicht geladen");
+    // Before the first migration, the table does not yet exist: then neutral.
+    logger.debug({ err }, "Profile not loaded");
   }
   return profilJetzt();
 }
@@ -80,7 +77,7 @@ export async function ladeWissen(): Promise<WissensEintrag[]> {
       .orderBy(asc(firmenwissenTable.bereich), asc(firmenwissenTable.reihenfolge), asc(firmenwissenTable.id));
     setzeWissen(rows.map(zeile));
   } catch (err) {
-    logger.debug({ err }, "Firmenwissen nicht geladen");
+    logger.debug({ err }, "Company knowledge not loaded");
   }
   return wissenJetzt();
 }
@@ -88,7 +85,7 @@ export async function ladeWissen(): Promise<WissensEintrag[]> {
 let takt: NodeJS.Timeout | null = null;
 export async function starteProfilTakt(): Promise<void> {
   if (takt) return;
-  await wendeStartImportAn().catch((err) => logger.warn({ err }, "LUKAS_EINRICHTUNG_IMPORT nicht angewendet"));
+  await wendeStartImportAn().catch((err) => logger.warn({ err }, "LUKAS_COLLECTION_IMPORT not applied"));
   await Promise.all([ladeProfil(), ladeWissen(), ladeKiZugaenge()]);
   takt = setInterval(() => void Promise.all([ladeProfil(), ladeWissen(), ladeKiZugaenge()]), 60_000);
   takt.unref();
@@ -127,7 +124,7 @@ export async function speichereProfil(e: ProfilEingabe): Promise<ProfilStand | n
 
 /* ---------- Modellwahl ---------- */
 
-/** Speichert die Modellwahl aus dem Dashboard; ungueltige Angaben fallen weg. */
+/** Saves the model selection from the dashboard; unguaranteed information is omitted. */
 export async function speichereModellWahl(roh: unknown): Promise<ModellWahl> {
   const wahl = bereinigeModellWahl(roh);
   const werte = { modellwahl: wahl, updatedAt: new Date() };
@@ -197,16 +194,13 @@ export async function loescheWissen(id: number): Promise<boolean> {
   return r.length > 0;
 }
 
-/* ---------- Vorbelegung aus der Umgebung ---------- */
+/* - - -- - --- - Pre-occupation from the surroundings - */
 
 /*
- * LUKAS_EINRICHTUNG_IMPORT: JSON mit { profil?, firmenwissen? }.
- *
- * Fuer Betreiber, die ihre Installation als Konfiguration fuehren (Railway,
- * Docker): Profil und Firmenwissen kommen aus einer Variablen statt aus dem
- * Repo. Wird nur angewendet, solange es noch kein Profil bzw. kein
- * Firmenwissen gibt — eine Aenderung im Dashboard wird nie ueberschrieben.
- * Der Einrichtungsassistent erscheint trotzdem, bis er abgeschlossen ist.
+ * LUKAS_EINSCHUNG_IMPORT: JSON with {profile?, company knowledge? }. For operators who run their
+ * installation as a configuration (Railway, Docker): Profile and company knowledge come from a
+ * variable instead of from the repo. Only applied if there is no profile or company knowledge — a
+ * change in the dashboard is never overwritten.
  */
 export async function wendeStartImportAn(): Promise<void> {
   const roh = process.env.LUKAS_EINRICHTUNG_IMPORT?.trim();
@@ -215,13 +209,13 @@ export async function wendeStartImportAn(): Promise<void> {
   try {
     daten = JSON.parse(roh.startsWith("{") ? roh : Buffer.from(roh, "base64").toString("utf8"));
   } catch {
-    logger.warn("LUKAS_EINRICHTUNG_IMPORT ist kein gültiges JSON (auch nicht base64)");
+    logger.warn("LUKAS_EINSCHUNG_IMPORT is not a valid JSON (also not base64)");
     return;
   }
   const [hatProfil] = await db.select({ id: profilTable.id }).from(profilTable).limit(1);
   if (!hatProfil && daten.profil) {
     await speichereProfil({ ...daten.profil, eingerichtet: false });
-    logger.info("Profil aus LUKAS_EINRICHTUNG_IMPORT vorbelegt");
+    logger.info("Profile from LUKAS_EINRICHTUNG_IMPORT pre-occupied");
   }
   const [hatWissen] = await db.select({ id: firmenwissenTable.id }).from(firmenwissenTable).limit(1);
   if (!hatWissen && Array.isArray(daten.firmenwissen) && daten.firmenwissen.length) {
@@ -229,9 +223,9 @@ export async function wendeStartImportAn(): Promise<void> {
       try {
         await db.insert(firmenwissenTable).values(pruefeEintrag({ ...e, quelle: e.quelle ?? "import" }));
       } catch (err) {
-        logger.warn({ err, titel: e?.titel }, "Firmenwissen-Eintrag aus Import übersprungen");
+        logger.warn({ err, titel: e?.titel }, "Company knowledge entry skipped from import");
       }
     }
-    logger.info({ anzahl: daten.firmenwissen.length }, "Firmenwissen aus LUKAS_EINRICHTUNG_IMPORT vorbelegt");
+    logger.info({ anzahl: daten.firmenwissen.length }, "Company knowledge pre-established from LUKAS_EINRICHTUNG_IMPORT");
   }
 }

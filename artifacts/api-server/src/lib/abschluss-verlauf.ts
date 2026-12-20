@@ -30,20 +30,13 @@ export function abschlussNachrichten(verlauf: Nachricht[]): Nachricht[] {
 }
 
 /*
- * ABSCHLUSSRUNDE OHNE WERKZEUGE — DER VERLAUF MUSS DAZU PASSEN.
- *
- * Die Abschlussrunde schickt den bisherigen Verlauf ohne Werkzeugliste. Viele
- * Anbieter (Bedrock Converse, auch ueber LiteLLM) lehnen Werkzeugbloecke ohne
- * Werkzeugliste ab; der Proxy schreibt sie dann selbst als Text um, etwa
- * "[tool call tooluse_x: mcp_call({...})]". Das Modell sieht diese Zeilen als
- * Muster und setzt es fort: statt einer Antwort kommt ein weiterer
- * "Werkzeugaufruf" als Text, der nie ausgefuehrt wird. Im Benchmark stand genau
- * das als Endantwort da.
- *
- * Deshalb formulieren wir den Verlauf vor der Abschlussrunde selbst um, in
- * Worten, die nach Rueckblick klingen und nicht nach einem Format, das man
- * fortsetzen kann. Und was trotzdem nach einem Scheinaufruf aussieht, wird aus
- * der Antwort entfernt.
+ * CLOSURE WITHOUT WORKS — THE HISTORY MUST PACE. The closing round sends the previous course without
+ * a tool list. Many providers (Bedrock Converse, also via LiteLLM) reject toolbloecke without a tool
+ * list; the proxy then rewrites it itself as text, such as "[tool call tooluse_x: mcp_call({...})]".
+ * The model sees these lines as a pattern and continues it: instead of a response, another "tool
+ * call" comes as text that never runs, and the benchmark said that was the final answer. So we're
+ * going to rewrite the process before the closing round itself, in terms of words that sound like
+ * back-sight, not a format to continue, and what looks like a fake call is removed from the answer.
  */
 
 const ERGEBNIS_MAX = 2_000;
@@ -65,7 +58,7 @@ function kurz(s: string): string {
   return s.slice(0, 1400) + " … (" + (s.length - ERGEBNIS_MAX) + " Zeichen gekürzt) … " + s.slice(-600);
 }
 
-/** Werkzeugaufrufe und -ergebnisse als Rueckblick in Worten, ohne Aufruf-Syntax. */
+/** Tool calls and results as a backsight in words, without call syntax. */
 export function verlaufOhneWerkzeugBloecke(verlauf: Nachricht[]): Nachricht[] {
   const namen = new Map<string, string>();
   const raus: Nachricht[] = [];
@@ -94,8 +87,7 @@ export function verlaufOhneWerkzeugBloecke(verlauf: Nachricht[]): Nachricht[] {
 }
 
 /**
- * Entfernt Scheinaufrufe ("[tool call …]", "[tool result for …]") aus einer
- * Antwort. Ein nicht geschlossener Scheinaufruf reicht bis zum Ende.
+ * Removes "[tool call...]", "[tool result for...]")" from a response.
  */
 export function ohneScheinaufrufe(antwort: string): string {
   // Walk balanced brackets once. A later call must not consume intervening

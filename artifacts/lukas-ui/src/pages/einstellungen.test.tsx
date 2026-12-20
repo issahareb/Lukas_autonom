@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Einstellungen und der Einrichtungs-Gate davor.
- *
- * Teuer wird es, wenn der Gate bei einem Serverfehler eine leere Seite zeigt,
- * wenn Zuruecksetzen ohne das Bestaetigungswort geht, oder wenn ein
- * abgebrochener Export als "gesichert" angezeigt wird.
+ * It becomes more expensive if the gate shows a blank page in the event of a server error, if
+ * setting back without the confirmation word is possible, or if a cancelled export is displayed as
+ * "secured".
  */
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -37,14 +35,14 @@ function mitServer(extra: (r: Ruf) => { status?: number; body?: unknown } | unde
 const zeige = () => render(<EinrichtungsGate><Einstellungen /></EinrichtungsGate>);
 
 describe("EinrichtungsGate", () => {
-  it("zeigt beim ersten Start den Assistenten statt der App", async () => {
+  it("shows the assistant instead of the app at the first start", async () => {
     mitServer(undefined, false);
     render(<EinrichtungsGate><p>App</p></EinrichtungsGate>);
     expect(await screen.findByText("Hallo. Ich bin Lukas.")).toBeInTheDocument();
     expect(screen.queryByText("App")).not.toBeInTheDocument();
   });
 
-  it("lässt die App durch, wenn der Stand nicht geladen werden kann", async () => {
+  it("lets the app through if the stand cannot be loaded", async () => {
     serverAttrappe(() => ({ status: 500, body: {} }));
     render(<EinrichtungsGate><p>App</p></EinrichtungsGate>);
     expect(await screen.findByText("App")).toBeInTheDocument();
@@ -52,7 +50,7 @@ describe("EinrichtungsGate", () => {
 });
 
 describe("Einstellungen", () => {
-  it("lädt das Profil, speichert Änderungen und öffnet den Assistenten erneut", async () => {
+  it("loads the profile, saves changes and reopens the assistant", async () => {
     const rufe = mitServer();
     zeige();
     const name = await screen.findByLabelText("Name");
@@ -71,7 +69,7 @@ describe("Einstellungen", () => {
     expect(await screen.findByText("Hallo. Ich bin Lukas.")).toBeInTheDocument();
   });
 
-  it("zeigt den Fehler, wenn das Profil nicht gespeichert werden kann", async () => {
+  it("shows the error if the profile cannot be saved", async () => {
     mitServer((r) => (r.methode === "PUT" ? { status: 400, body: { error: "Name zu lang" } } : undefined));
     zeige();
     await waitFor(() => expect(screen.getByLabelText("Name")).toHaveValue("Anna Berg"));
@@ -79,7 +77,7 @@ describe("Einstellungen", () => {
     expect(await screen.findByText("Name zu lang")).toBeInTheDocument();
   });
 
-  it("lädt den Export herunter und meldet einen abgebrochenen", async () => {
+  it("Download the export and report a cancelled", async () => {
     mitServer((r) => (r.pfad === "/lukas/sicherung/export" ? { body: { format: "lukas-export" } } : undefined));
     const urlAnlegen = vi.fn(() => "blob:x");
     Object.assign(URL, { createObjectURL: urlAnlegen, revokeObjectURL: vi.fn() });
@@ -90,7 +88,7 @@ describe("Einstellungen", () => {
     expect(urlAnlegen).toHaveBeenCalled();
     expect(klick).toHaveBeenCalled();
 
-    // Ein abgeschnittener Export ist kein JSON und darf nicht als gesichert gelten.
+    // A cut-off export is not a JSON and must not be considered secure.
     vi.stubGlobal("fetch", async () => new Response("{abgeschnitten", { status: 200 }));
     klick.mockClear();
     await userEvent.click(screen.getByRole("button", { name: /Heruntergeladen/ }));
@@ -98,7 +96,7 @@ describe("Einstellungen", () => {
     expect(klick).not.toHaveBeenCalled();
   });
 
-  it("setzt erst nach dem Bestätigungswort zurück und zeigt, was betroffen ist", async () => {
+  it("resets only after the confirmation word and shows what is affected", async () => {
     const rufe = mitServer();
     zeige();
     await userEvent.click(await screen.findByRole("button", { name: /Zurücksetzen …/ }));
@@ -115,7 +113,7 @@ describe("Einstellungen", () => {
     expect(rufe.find((r) => r.pfad === "/lukas/sicherung/zuruecksetzen")?.body).toEqual({ bestaetigung: "ZURUECKSETZEN" });
   });
 
-  it("bricht das Zurücksetzen ab und meldet Serverfehler", async () => {
+  it("aborts the reset and reports server error", async () => {
     mitServer((r) => (r.pfad === "/lukas/sicherung/zuruecksetzen" ? { status: 500, body: { error: "Sperre aktiv" } } : undefined));
     zeige();
     await userEvent.click(await screen.findByRole("button", { name: /Zurücksetzen …/ }));
@@ -129,7 +127,7 @@ describe("Einstellungen", () => {
 });
 
 describe("TelefonAnleitung", () => {
-  it("erklärt die Schritte und öffnet den Chat mit vorbereitetem Prompt, ohne abzuschicken", async () => {
+  it("explains the steps and opens the chat with prepared prompt without sending", async () => {
     render(<TelefonAnleitung />);
     expect(screen.getByText("Servervariablen")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Mit Lukas einrichten/ }));
@@ -138,7 +136,7 @@ describe("TelefonAnleitung", () => {
     expect(window.location.pathname).toBe("/chat");
   });
 
-  it("lässt in der kompakten Form die Schritte weg", () => {
+  it("omits the steps in the compact form", () => {
     render(<TelefonAnleitung kompakt />);
     expect(screen.queryByText("Servervariablen")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Mit Lukas einrichten/ })).toBeInTheDocument();

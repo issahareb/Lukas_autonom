@@ -68,7 +68,7 @@ try{
   const controller=new AbortController();controller.abort();
   await assert.rejects(runToolBatch(calls,async()=>assert.fail('must not start'),{signal:controller.signal}),{name:'AbortError'});
 
-  // Schema wird erzwungen (Kennungen, Statuswerte, keine ungefragten Felder).
+  // Schema is enforced (identities, status values, no unrequested fields).
   const formular = [{type:"function",function:{name:"update_employee",parameters:{type:"object",
     properties:{employee_ref:{type:"string"},status:{type:"string",enum:["active","inactive"]},address:{type:"object",properties:{street:{type:"string"},city:{type:"string"}}},count:{type:"integer"},notify:{type:"boolean"}},
     required:["employee_ref"]}}}];

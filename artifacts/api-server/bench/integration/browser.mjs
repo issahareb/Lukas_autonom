@@ -1,23 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Der ECHTE Bedien-Schrittplan gegen eine ECHTE Seite in einem ECHTEN Browser.
- *
- * check-browser-bedienen.mjs faengt den SSH-Befehl ab und prueft, was
- * hinausgehen WUERDE. Das ist wertvoll — es beweist, dass das Passwort nicht
- * im Plan steht. Was es nicht beweist: dass der Schrittplan auf einer
- * wirklichen Seite funktioniert. Ob `ziel()` den Knopf ueber sichtbaren Text
- * findet, ob `fuelle()` die Platzhalter im Container ersetzt, ob ein
- * Cookie-Banner den Klick abfaengt, ob ein Fehlschlag als solcher berichtet
- * wird — davon weiss die Attrappe nichts.
- *
- * Deshalb hier: eine kleine Testseite mit Anmeldeformular, Cookie-Banner ueber
- * dem Knopf und einer roten Fehlermeldung bei falschem Passwort. Der Browser
- * fuehrt BROWSER_OPERATOR_SCRIPT aus — denselben Text, der auch auf dem
- * Droplet laeuft.
- *
- * Wird uebersprungen, wenn Playwright fehlt: der Benchmark darf die CI nicht
- * um einen Browser-Download verlaengern.
+ * The REAL control step plan versus a REAL page in a REAL browser. check-browser-beoperate.mjs
+ * checks what WILL go beyond. This is valuable — it proves that the password is not in the plan.
+ * What it does not prove: that the step plan works on a real page. Whether "target()" finds the
+ * button over visible text, whether "fuelle()" replaces the placeholders in the container, whether a
+ * cookie banner takes the click, whether a failure is reported as such - the dummy knows nothing
+ * about it. So here's a small test page with a login form, cookie banner above the button, and a red
+ * error message if the password is wrong. If Playwright is missing, the benchmark must not delay the
+ * CI by a browser download.
  */
 import { createServer } from "node:http";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -55,23 +46,17 @@ async function fuehreAus(skriptDatei, profil, planDatei) {
   return new Promise((fertig) => {
     const kind = spawn(process.execPath, [skriptDatei, profil, planDatei], {
       /*
-       * NODE_PATH, weil das Skript aus einem Temp-Verzeichnis laeuft und
-       * `require('playwright')` sonst ins Leere greift. Auf dem Droplet liegt
-       * es im Container neben seinen Abhaengigkeiten — hier muss der Pfad
-       * ausdruecklich mit.
+       * NODE_PATH, because the script runs from a temp directory and `require' ('playwright')'
+       * otherwise reaches into the void. On the droplet it lies in the container next to its
+       * dependencies — here the path has to be expressively along.
        */
       /*
-       * KEIN Ersatzwert fuer PLAYWRIGHT_BROWSERS_PATH.
-       *
-       * Hier stand `?? "/opt/pw-browsers"` — der Pfad EINER Umgebung. Auf dem
-       * CI-Laeufer gibt es ihn nicht: dort liegen die Browser nach
-       * `playwright install` unter ~/.cache/ms-playwright. Der erfundene
-       * Ersatzwert zeigte auf ein leeres Verzeichnis, Playwright fand nichts,
-       * und der Browser-Teil fiel um (3 von 12) — waehrend er lokal gruen war,
-       * weil es das Verzeichnis hier gibt.
-       *
-       * Ist die Variable gesetzt, wird sie durch `...process.env` ohnehin
-       * weitergereicht. Ist sie es nicht, soll Playwright selbst entscheiden.
+       * NO substitute for PLAYWRIGHT_BROWSERS_PATH. Here it said `?? "/opt/pw-browsers"? — the path
+       * of ONE environment. It does not exist on the CI runner: there the browsers are after
+       * `playwright install' under ~/.cache/ms-playwright. The invented replacement value pointed to
+       * an empty directory, Playwright found nothing, and the browser part fell by (3 out of 12) —
+       * while it was locally green because there is the directory here. If she is not, Playwright
+       * should decide for herself.
        */
       env: {
         ...process.env,
@@ -111,20 +96,17 @@ export async function lauf() {
   );
 
   /*
- * Das Arbeitsverzeichnis liegt INNERHALB des Projekts, nicht unter /tmp.
- *
- * Grund: `require("playwright")` im Skript laeuft ueber die normale
- * Aufloesung, die von der Datei aus nach oben sucht. Aus /tmp findet sie
- * node_modules nie — NODE_PATH hilft bei CJS nicht zuverlaessig. Auf dem
- * Droplet stellt sich die Frage nicht, dort liegt das Skript im Container
- * neben seinen Abhaengigkeiten.
- */
+   * The working directory is INTO the project, not under /tmp. reason: `require("playwright")` in
+   * the script runs through the normal solution, which searches up from the file. From /tmp it never
+   * finds node_modules — NODE_PATH does not help with CJS reliable. On the droplet, the question
+   * does not arise, there the script in the container is next to its dependencies.
+   */
 const dir = mkdtempSync(new URL("../../.browser-bench-", import.meta.url).pathname);
   const skript = join(dir, "bedienen.cjs");
-  // Das Skript legt sein Profil unter /browser/profile ab — hier umgebogen.
+  // The script will drop its profile under /browser/profile — bent over here.
   writeFileSync(skript, BROWSER_OPERATOR_SCRIPT.replace("'/browser/profile/'", JSON.stringify(join(dir, "profile") + "/")));
 
-  // ── 1. Anmeldung mit Platzhaltern, Banner im Weg ───────────────────────
+  // 1. Registration with wildcards, banners in the way
   const plan = join(dir, "plan.json");
   writeFileSync(
     plan,
@@ -153,7 +135,7 @@ const dir = mkdtempSync(new URL("../../.browser-bench-", import.meta.url).pathna
     !JSON.stringify({ t: ergebnis?.text, f: ergebnis?.felder, s: ergebnis?.schritte }).includes("richtig-geheim"));
   p("browser:bild", "ein Bildschirmfoto kommt zurück", typeof ergebnis?.bild === "string" && ergebnis.bild.length > 500);
 
-  // ── 2. Ein Fehlschlag muss als Fehlschlag berichtet werden ─────────────
+  // A failure must be reported as a failure
   const plan2 = join(dir, "plan2.json");
   writeFileSync(
     plan2,
@@ -170,11 +152,9 @@ const dir = mkdtempSync(new URL("../../.browser-bench-", import.meta.url).pathna
   } catch { /* leer */ }
   p("browser:fehler-gemeldet", "ein nicht gefundenes Element wird als Fehlschlag gemeldet", e2?.ok === false);
   /*
-   * Die bedienbaren Elemente werden HIER geprüft, nicht nach der Anmeldung:
-   * die Testseite entfernt das Formular, sobald man drin ist — dann ist eine
-   * leere Liste die richtige Antwort. Beim gescheiterten Lauf steht das
-   * Formular noch, und genau dort braucht Lukas die Liste, um den nächsten
-   * Schritt zu planen.
+   * The controllable elements are checked HERE, not after registration: the test page removes the
+   * form as soon as you are in it – then an empty list is the correct answer. In the failed run, the
+   * form is still available, and that is where Lukas needs the list to plan the next step.
    */
   p("browser:felder", "die bedienbaren Elemente werden gemeldet, solange es welche gibt",
     (e2?.felder ?? []).some((f) => /email|passwort|Anmelden|akzeptieren/i.test(f)),
@@ -183,10 +163,9 @@ const dir = mkdtempSync(new URL("../../.browser-bench-", import.meta.url).pathna
     (e2?.schritte ?? []).length === 2, `${(e2?.schritte ?? []).length} Schritte`);
 
   /*
-   * Der Fall, um den es beim Foto wirklich geht: die Seite hat einen
-   * "Passwort anzeigen"-Schalter. Damit steht der Klartext im DOM und wäre
-   * auf dem Bildschirmfoto zu lesen — der einzige Weg, auf dem das Passwort
-   * bisher noch hinausgehen konnte.
+   * The case that the photo is really about: the page has a "Show password" button, so the plain
+   * text is in the DOM and can be read on the screenshot — the only way the password could go
+   * beyond.
    */
   const plan3 = join(dir, "plan3.json");
   writeFileSync(
@@ -204,11 +183,10 @@ const dir = mkdtempSync(new URL("../../.browser-bench-", import.meta.url).pathna
     e3 = JSON.parse(roh3.trim().split("\n").filter((z) => z.trim().startsWith("{")).pop() ?? "{}");
   } catch { /* leer */ }
   /*
-   * Geprüft wird, was BEIM AUSLÖSEN im Feld stand — nicht, ob "richtig-geheim"
-   * in der JSON-Antwort auftaucht. Der erste Anlauf prüfte genau das, und die
-   * Gegenprobe biss nicht: das Passwort steckte ja nie in der Antwort, sondern
-   * im Bild, und das kann der Test nicht lesen. Die Rückmeldung aus dem DOM
-   * ist der einzige Wert, der die Zeile zum Leeren wirklich festhält.
+   * It checks what was in the field IN THE RELATED — not whether "right-secret" appears in the JSON
+   * answer. The first attempt checked that, and the counter-test did not bite: the password was
+   * never in the answer, but in the picture, and the test can not read that. The feedback from the
+   * DOM is the only value that really holds the line to empty.
    */
   p("browser:passwort-gefunden", "das sichtbar geschaltete Passwortfeld wird erkannt",
     (e3?.maskierung?.gefunden ?? 0) >= 1, JSON.stringify(e3?.maskierung ?? null));

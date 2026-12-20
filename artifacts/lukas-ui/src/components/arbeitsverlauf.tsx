@@ -6,16 +6,14 @@ import { ChevronRight, AlertTriangle } from "lucide-react";
 import { beschrifte, dauer, kernAus, SchrittDetails, type ToolStep } from "@/components/tool-steps";
 
 /*
- * Arbeitsverlauf einer Antwort — eine Zeile statt einer Wand aus Chips.
- *
- * Eingeklappt steht nur, was gerade passiert ("Durchsucht Code …") bzw. nach
- * getaner Arbeit "Gearbeitet für 1 min 12 s". Aufgeklappt folgt die Zeitleiste:
- * Gedanken (Denk-Zusammenfassung, Zwischenschritte) und Werkzeugschritte in
- * der Reihenfolge, in der sie passiert sind; ein Schritt oeffnet seine Details.
+ * The work history of a response — a line instead of a wall of chips — is folded down to what is
+ * happening ("Searched code ...") or after work has been done "Worked for 1 min 12 s". The timeline
+ * follows: thoughts (think summary, intermediate steps) and tool steps in the order in which they
+ * happened; one step opens its details.
  */
 export type VerlaufEintrag = { art: "gedanke"; text: string } | { art: "schritt"; schritt: ToolStep };
 
-/** Gespeicherte Schritte einer Antwort in Eintraege uebersetzen. */
+/** Translate saved steps of a response into inputs. */
 export function verlaufAusSchritten(steps: ToolStep[]): VerlaufEintrag[] {
   return steps.map((s) => (s.tool === "gedanke" || s.tool === "gedankengang"
     ? { art: "gedanke" as const, text: s.result }
@@ -38,7 +36,7 @@ export function Arbeitsverlauf({ eintraege, live = false, dauerMs, aktuellesWerk
   eintraege: VerlaufEintrag[];
   live?: boolean;
   dauerMs?: number;
-  /** Werkzeug, das gerade laeuft (noch ohne Ergebnis). */
+  /** Tool that is currently running (still without result). */
   aktuellesWerkzeug?: string | null;
 }) {
   const t = useT();
@@ -57,10 +55,10 @@ export function Arbeitsverlauf({ eintraege, live = false, dauerMs, aktuellesWerk
   const letzter = eintraege[eintraege.length - 1];
   const titel = live
     ? aktuellesWerkzeug ? `${beschrifte(aktuellesWerkzeug, t).label} …`
-      : letzter?.art === "gedanke" ? letzteZeile(letzter.text) || t("Denkt nach …")
-      : letzter?.art === "schritt" ? t("Denkt nach …")
-      : t("Denkt nach …")
-    : `${anzahlSchritte ? t("Gearbeitet") : t("Nachgedacht")}${dauerMs ? t(" für {v1}", { v1: zeitText(dauerMs) }) : ""}`;
+      : letzter?.art === "gedanke" ? letzteZeile(letzter.text) || t("Thinking …")
+      : letzter?.art === "schritt" ? t("Thinking …")
+      : t("Thinking …")
+    : `${anzahlSchritte ? t("Worked") : t("Thought")}${dauerMs ? t(" for {v1}", { v1: zeitText(dauerMs) }) : ""}`;
 
   return (
     <div className="arbeitsverlauf mb-2 min-w-0">
@@ -71,13 +69,13 @@ export function Arbeitsverlauf({ eintraege, live = false, dauerMs, aktuellesWerk
         onClick={() => setOffen((o) => !o)}
       >
         <span className={`truncate ${live ? "text-schimmer" : ""}`}>{titel}</span>
-        {!live && anzahlSchritte > 0 && <span className="arbeitsverlauf-zahl">· {anzahlSchritte} {anzahlSchritte === 1 ? t("Schritt") : t("Schritte")}</span>}
+        {!live && anzahlSchritte > 0 && <span className="arbeitsverlauf-zahl">· {anzahlSchritte} {anzahlSchritte === 1 ? t("step") : t("steps")}</span>}
         {!live && fehler > 0 && <span className="arbeitsverlauf-fehler"><AlertTriangle size={12} aria-hidden="true" /> {fehler}</span>}
         <ChevronRight size={14} className={`shrink-0 transition-transform duration-200 ${offen ? "rotate-90" : ""}`} aria-hidden="true" />
       </button>
 
       {offen && (
-        <ol ref={liste} className="arbeitsverlauf-liste" aria-label={t("Arbeitsschritte")}>
+        <ol ref={liste} className="arbeitsverlauf-liste" aria-label={t("Work steps")}>
           {eintraege.map((e, i) => e.art === "gedanke" ? (
             <li key={i} className="arbeitsverlauf-gedanke">{e.text.trim()}</li>
           ) : (
@@ -90,7 +88,7 @@ export function Arbeitsverlauf({ eintraege, live = false, dauerMs, aktuellesWerk
           {live && aktuellesWerkzeug && (
             <li className="arbeitsverlauf-schritt is-laeuft"><span className="text-schimmer">{beschrifte(aktuellesWerkzeug, t).label} …</span></li>
           )}
-          {!live && <li className="arbeitsverlauf-ende">{t("Fertig")}</li>}
+          {!live && <li className="arbeitsverlauf-ende">{t("Done")}</li>}
         </ol>
       )}
       <SchrittDetails schritt={details} onClose={() => setDetails(null)} />

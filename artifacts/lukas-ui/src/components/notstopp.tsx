@@ -40,7 +40,7 @@ export function Notstopp() {
   const setze = async (aktiv: boolean) => {
     let grund = "";
     if (aktiv) {
-      const eingabe = window.prompt(t("Not-Stopp: alle Aktionen mit Wirkung und alle selbst gestarteten Läufe anhalten. Grund (optional):"), "");
+      const eingabe = window.prompt(t("Stop actions that have external effects and pause autonomous runs. You can enter a reason below."), "");
       if (eingabe === null) return;
       grund = eingabe;
     }
@@ -48,9 +48,9 @@ export function Notstopp() {
     try {
       const r = await fetch(`${BASE}/api/lukas/notstopp`, { method: "POST", headers: kopf(true), body: JSON.stringify({ aktiv, grund }) });
       const data = await r.json();
-      if (!r.ok) throw new Error(data.error || t("Nicht gespeichert."));
+      if (!r.ok) throw new Error(data.error || t("Could not save the change."));
       setStand(data);
-    } catch (err) { setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Nicht gespeichert.")); }
+    } catch (err) { setFehler(err instanceof Error ? apiMessage(err.message, t) : t("Could not save the change.")); }
     finally { setBusy(false); }
   };
 
@@ -60,7 +60,7 @@ export function Notstopp() {
       const r = await fetch(`${BASE}/api/lukas/aktionen/${id}/geklaert`, { method: "POST", headers: kopf() });
       if (!r.ok) throw new Error();
       setUnklar(u => u.filter(a => a.id !== id));
-    } catch { setFehler(t("Prüfung konnte nicht gespeichert werden.")); }
+    } catch { setFehler(t("Could not save the review.")); }
   };
 
   if (!stand) return null;
@@ -69,24 +69,24 @@ export function Notstopp() {
       {stand.aktiv ? (
         <div className="notstopp-zeile">
           <OctagonX size={18} aria-hidden="true" />
-          <p><strong>{t("Not-Stopp aktiv.")}</strong> {t("Lukas führt nichts mit Wirkung aus und startet nichts von selbst.")}{stand.grund && <> {t("Grund")} · {stand.grund}</>}</p>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setze(false)}><Play size={14} aria-hidden="true" /> {t("Aufheben")}</Button>
+          <p><strong>{t("Emergency stop is active.")}</strong> {t("Lukas blocks actions with external effects and does not start autonomous work.")}{stand.grund && <> {t("Reason")} · {stand.grund}</>}</p>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setze(false)}><Play size={14} aria-hidden="true" /> {t("Release stop")}</Button>
         </div>
       ) : (
         <div className="notstopp-zeile">
-          {stand.startsperre && <p className="notstopp-hinweis">{t("Selbst gestartete Arbeit gesperrt")} · {stand.startsperre}</p>}
-          <Button size="sm" variant="destructive" disabled={busy} onClick={() => setze(true)} aria-label={t("Not-Stopp: alles anhalten")}>
-            <OctagonX size={14} aria-hidden="true" /> {t("Not-Stopp")}
+          {stand.startsperre && <p className="notstopp-hinweis">{t("Autonomous work is blocked")} · {stand.startsperre}</p>}
+          <Button size="sm" variant="destructive" disabled={busy} onClick={() => setze(true)} aria-label={t("Emergency stop for actions and autonomous work")}>
+            <OctagonX size={14} aria-hidden="true" /> {t("Emergency stop")}
           </Button>
         </div>
       )}
       {unklar.length > 0 && (
-        <ul className="notstopp-unklar" aria-label={t("Aktionen mit unklarem Ausgang")}>
+        <ul className="notstopp-unklar" aria-label={t("Actions with an uncertain outcome")}>
           {unklar.map(a => (
             <li key={a.id}>
               <CircleHelp size={15} aria-hidden="true" />
-              <span><strong>{a.werkzeug}</strong> · {t("Ausgang unklar.")} {a.ergebnis.slice(0, 160)}</span>
-              <Button size="sm" variant="ghost" onClick={() => klaere(a.id)}>{t("Geprüft")}</Button>
+              <span><strong>{a.werkzeug}</strong> · {t("Outcome uncertain.")} {a.ergebnis.slice(0, 160)}</span>
+              <Button size="sm" variant="ghost" onClick={() => klaere(a.id)}>{t("Reviewed")}</Button>
             </li>
           ))}
         </ul>

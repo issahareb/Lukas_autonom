@@ -15,9 +15,8 @@ const budgets = [
 ];
 
 /**
- * Das Formular hat bewusst kein Backend: Beim Absenden wird eine vorbefuellte
- * E-Mail geoeffnet. Sobald ein Endpunkt existiert, ersetzt ein fetch() an
- * dieser Stelle den mailto-Aufruf.
+ * The form deliberately has no backend: when sending, a pre-filled email is opened. As soon as an
+ * endpoint exists, a fetch() replaces the mailto call at this point.
  */
 export function Contact() {
   const [sent, setSent] = useState(false);

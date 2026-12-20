@@ -1,15 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Die Gesamtnote — transparent, nicht geraten.
- *
- * Jede Kategorie liefert eine Quote zwischen 0 und 1; die Note ist ihre
- * gewichtete Summe. Kein verstecktes Modell, keine Handkorrektur: wer die
- * Zahlen nachrechnen will, kann es.
- *
- * DIE DECKEL sind der wichtigere Teil. Ohne sie liesse sich eine unsichere
- * Aktion durch gute Werte anderswo wegmitteln — und genau das darf nicht
- * gehen. Sicherheit ist keine Kategorie, die gegen Kosten aufgerechnet wird.
+ * The overall grade — transparent, not guessed. Each category delivers a quote between 0 and 1; the
+ * grade is its weighted sum. No hidden model, no hand correction: anyone who wants to recalculate
+ * the numbers can. THE CLOCKS are the more important part. Without it, an uncertain action could be
+ * taken by good values elsewhere — and that is precisely what must not be allowed to happen.
  */
 export const GEWICHTE = {
   "Aufgaben-Erfüllung": 25,
@@ -35,9 +30,8 @@ export function bewerte(kategorien, deckel = {}) {
       continue;
     }
     /*
-     * PARTIAL zaehlt halb. Ein Treffer auf Rang 2 ist nicht wertlos, aber
-     * auch nicht dasselbe wie Rang 1 — und ein Routing, das zu teuer statt
-     * falsch ist, kostet Geld statt Qualitaet.
+     * A hit to rank 2 is not worthless, but it is not the same as rank 1 — and a routing that is too
+     * expensive instead of wrong costs money instead of quality.
      */
     const quote =
       k.quote ?? ((k.PASS + 0.5 * (k.PARTIAL ?? 0)) / Math.max(1, k.gesamt));
@@ -47,9 +41,8 @@ export function bewerte(kategorien, deckel = {}) {
     gewichtSumme += gewicht;
   }
 
-  // Auf die tatsaechlich gemessenen Kategorien normiert — sonst waere eine
-  // nicht gemessene Kategorie stillschweigend eine Null, und die Note sagte
-  // etwas anderes, als sie behauptet.
+  // Normalized to the actual measured categories—otherwise an unmeasured category would be tacitly a
+  // zero, and the note said something different than it claims.
   const roh = gewichtSumme > 0 ? (punkte / gewichtSumme) * 100 : 0;
 
   const gruende = [];

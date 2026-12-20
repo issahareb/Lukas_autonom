@@ -1,20 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Globaler Not-Stopp: dauerhaft in der Datenbank, schnell im Speicher.
- *
- * Bisher gab es zum Anhalten nur zwei Wege: eine Umgebungsvariable (wirkt erst
- * nach einem Neustart) und den Stopp-Wunsch einer einzelnen Unterhaltung (nur
- * im Speicher, nach einem Deploy vergessen). Beides reicht nicht, wenn etwas
- * schieflaeuft und JETZT alles stehen soll.
- *
- * Der Schalter liegt in lukas_notstopp und wird beim Start sowie alle 15
- * Sekunden abgeglichen; das Setzen ueber die API wirkt in diesem Prozess
- * sofort. Gefragt wird synchron ueber lib/notstopp-zustand.ts.
- *
- * Ist die Datenbank beim Abgleich nicht erreichbar, bleibt der zuletzt
- * bekannte Zustand stehen. Ein aktiver Not-Stopp wird also nie durch einen
- * Datenbankfehler aufgehoben.
+ * Global emergency stop: permanently in the database, fast in memory. Until now, there were only two
+ * ways to stop: an environment variable (acts only after a restart) and the stop wish of a single
+ * conversation (only in memory, forgotten after a deploy). Both are not enough if something goes
+ * wrong and everything should be stopped NOW. The switch is in lukas_notstop and is matched at start
+ * and every 15 seconds; the setting via the API is immediately effective in this process. If the
+ * database is not reachable during the matching, the last known state remains, and an active
+ * emergency stop is thus never cancelled by a database error.
  */
 import { db, notstoppTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
@@ -36,7 +29,7 @@ export async function setzeNotstopp(aktiv: boolean, grund = ""): Promise<Notstop
   await db.insert(notstoppTable).values({ id: 1, aktiv, grund: text, geaendertAt: jetzt })
     .onConflictDoUpdate({ target: notstoppTable.id, set: { aktiv, grund: text, geaendertAt: jetzt } });
   setzeNotstoppZustand(aktiv, text);
-  // Alle anderen Instanzen sofort, nicht erst beim naechsten 15-Sekunden-Abgleich.
+  // All other instances immediately, not just the next 15-second match.
   void sendeEreignis({ art: "notstopp" });
   logger.warn({ aktiv }, aktiv ? "NOT-STOPP gesetzt" : "Not-Stopp aufgehoben");
   return { aktiv, grund: text, geaendertAt: jetzt.toISOString() };
@@ -49,7 +42,7 @@ export function notstoppStand(): Omit<NotstoppStand, "geaendertAt"> {
 let timer: ReturnType<typeof setInterval> | undefined;
 export function starteNotstoppAbgleich(): void {
   if (timer) return;
-  const abgleich = () => ladeNotstopp().catch(() => logger.warn("Not-Stopp-Abgleich fehlgeschlagen; letzter Stand bleibt"));
+  const abgleich = () => ladeNotstopp().catch(() => logger.warn("Not stop adjustment failed; last state remains"));
   void abgleich();
   timer = setInterval(abgleich, 15_000);
   timer.unref();

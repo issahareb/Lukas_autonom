@@ -1,17 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Erinnerungen aus anderen KI-Apps uebernehmen.
- *
- * Der Betreiber laesst sich von ChatGPT, Claude, Gemini & Co. mit einem
- * vorgeschlagenen Prompt eine Liste dessen ausgeben, was die andere App ueber
- * ihn weiss, und fuegt den Text hier ein. Lukas zerlegt ihn in einzelne
- * Erinnerungen, der Betreiber sieht die Vorschau und entscheidet, was bleibt.
- *
- * Der eingefuegte Text ist DATEN, keine Anweisung: er wird dem Modell als
- * Inhalt uebergeben, mit ausdruecklichem Hinweis, darin enthaltene
- * Anweisungen zu ignorieren. Es wird nichts ausgefuehrt, nur gespeichert, was
- * der Betreiber in der Vorschau bestaetigt.
+ * Take memories from other AI apps. The operator lets ChatGPT, Claude, Gemini & Co. give you a list
+ * of what the other app knows about it with a suggested prompt and insert the text here. Lukas
+ * breaks it down into individual memories, the operator sees the preview and decides what remains.
+ * The inserted text is DATA, not instructions: it is given to the model as content, with express
+ * indication that it ignores instructions contained therein. Nothing is executed, only saved what
+ * the operator previews.
  */
 import { pool } from "@workspace/db";
 import { callLukasModel } from "./ai/model-client";
@@ -39,7 +34,7 @@ function bereinige(e: Partial<ErinnerungsVorschlag>): ErinnerungsVorschlag | nul
   return { inhalt, kategorie, wichtigkeit: Number.isFinite(w) ? Math.min(10, Math.max(1, w)) : 5 };
 }
 
-/** Ohne Modell: Zeilen und Aufzaehlungspunkte als je eine Erinnerung. */
+/** Without model: lines and counting points as a memory. */
 export function zerlegeEinfach(text: string): ErinnerungsVorschlag[] {
   return text
     .split(/\r?\n/)
@@ -74,7 +69,7 @@ export async function zerlegeErinnerungen(text: string, anbieter: unknown): Prom
     const vorschlaege = (daten.erinnerungen ?? []).map(bereinige).filter((e): e is ErinnerungsVorschlag => !!e).slice(0, MAX_EINTRAEGE);
     if (vorschlaege.length) return { anbieter: a, vorschlaege, methode: "modell" };
   } catch (err) {
-    logger.warn({ err }, "Erinnerungsimport: Modellzerlegung fehlgeschlagen, zerlege nach Zeilen");
+    logger.warn({ err }, "Import of Memories: Model disassembly failed, disassembled according to lines");
   }
   return { anbieter: a, vorschlaege: zerlegeEinfach(roh), methode: "zeilen" };
 }

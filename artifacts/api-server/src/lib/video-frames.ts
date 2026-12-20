@@ -12,40 +12,30 @@ import { logger } from "./logger";
 const execFileAsync = promisify(execFile);
 
 /*
- * Videos in Einzelbilder zerlegen, damit Lukas sie trotzdem "ansehen" kann.
- *
- * Hintergrund: die Chat-Completions-API hat keinen Video-Input — aber sie hat
- * Bild-Input. Statt ein Video also als "nicht auswertbar" abzulehnen, ziehen
- * wir gleichmaessig verteilte Frames heraus und schicken die als Bilder mit.
- * Das ist der uebliche Weg und deckt genau das ab, was man bei einem kurzen
- * Clip wissen will (was ist zu sehen, was passiert grob).
- *
- * Grenzen, die dabei ehrlich bleiben muessen: Ton wird NICHT ausgewertet, und
- * zwischen zwei Frames kann etwas passieren, das niemand sieht. Der Aufrufer
- * teilt dem Modell darum mit, dass es Standbilder sieht, kein Video.
+ * Breaking down videos into single images so Lukas can still "watch" them. Background: the Chat
+ * Completions API doesn't have video input — but it does have image input. So instead of rejecting a
+ * video as "unapplicable," we pull out equally distributed frames and send them as pictures, which
+ * is the usual way to cover exactly what you want to know about a short clip (what to see, what's
+ * roughly happening). Boundaries that have to be honest: sound is NOT evaluated, and between two
+ * frames something can happen that no one sees, so the caller tells the model that it sees still
+ * images, not video.
  */
 
 const MAX_FRAMES = 8;
-const FRAME_WIDTH = 768; // reicht fuer Vision, haelt die Tokenkosten im Rahmen
+const FRAME_WIDTH = 768; // is sufficient for vision, keeps the token costs within limits
 
 export type VideoFramesResult =
   | { ok: true; frames: string[]; durationSeconds: number | null } // Base64-JPEGs
   | { ok: false; reason: string };
 
 /*
- * Wo liegt ffmpeg?
- *
- * 'ffmpeg-static' exportiert keinen Code, sondern nur einen Pfad, den es aus
- * __dirname zusammenbaut. Im Build buendelt esbuild dieses Modul mit ein, und
- * __dirname zeigt danach auf dist/ statt auf node_modules/ffmpeg-static/ --
- * der Pfad zeigt also ins Leere, waehrend er lokal (ungebuendelt) stimmt.
- * Genau deshalb hat die Frame-Extraktion in der Produktion still versagt und
- * lokal funktioniert.
- *
- * build.mjs haelt 'ffmpeg-static' jetzt extern, damit der Pfad wieder stimmt.
- * Trotzdem wird hier geprueft statt vertraut, und es gibt zwei Auswege:
- * FFMPEG_BIN als expliziter Override und ein ffmpeg aus dem PATH. Eine falsche
- * Build-Einstellung soll Lukas nie wieder blind machen.
+ * Where is ffmpeg? 'ffmpeg-static' does not export any code, but only a path that it assembles from
+ * __dirname. In the build, esbuild also includes this module, and __dirname then points to dist/
+ * instead of node_modules/ffmpeg-static/ -- so the path points to the void, while it is local
+ * (unbuilt). That is why frame extraction has quietly failed in production and worked locally.
+ * build.mjs now keeps 'ffmpeg-static' externally so that the path is right again. Nevertheless, it
+ * is checked here instead of trusted, and there are two ways out: FFMPEG_BIN as an explicit override
+ * and a ffmpeg from the PATH.
  */
 let cachedBinary: string | null | undefined;
 
@@ -64,21 +54,20 @@ function resolveFfmpeg(): string | null {
   for (const candidate of [process.env.FFMPEG_BIN?.trim(), ffmpegPath]) {
     if (candidate && existsSync(candidate)) {
       cachedBinary = candidate;
-      logger.info({ ffmpeg: candidate }, "ffmpeg gefunden");
+      logger.info({ ffmpeg: candidate }, "ffmpeg found");
       return cachedBinary;
     }
   }
 
   cachedBinary = findOnPath("ffmpeg");
-  if (cachedBinary) logger.info({ ffmpeg: cachedBinary }, "ffmpeg aus PATH");
-  else logger.error({ ffmpegStaticPath: ffmpegPath }, "ffmpeg nirgends gefunden");
+  if (cachedBinary) logger.info({ ffmpeg: cachedBinary }, "ffmpeg from PATH");
+  else logger.error({ ffmpegStaticPath: ffmpegPath }, "ffmpeg nowhere found");
   return cachedBinary;
 }
 
 async function probeDuration(binary: string, file: string): Promise<number | null> {
-  // ffprobe ist in ffmpeg-static nicht enthalten — Dauer daher aus der
-  // ffmpeg-Ausgabe lesen. ffmpeg beendet sich hier mit Fehlercode (kein
-  // Output angegeben), das ist erwartet und kein Problem.
+  // ffprobe is not included in ffmpeg-static — therefore, read duration from the ffmpEG output.
+  // ffmpec ends here with error code (no output specified), this is expected and not a problem.
   try {
     await execFileAsync(binary, ["-i", file], { timeout: 20000 });
     return null;
@@ -113,8 +102,7 @@ export async function extractVideoFrames(
     await writeFile(input, Buffer.from(videoBase64, "base64"));
     const duration = await probeDuration(binary, input);
 
-    // Gleichmaessig ueber die Laufzeit verteilen. Ohne bekannte Dauer (z.B.
-    // kaputte Metadaten) auf 1 Frame/Sekunde zurueckfallen und hart deckeln.
+    // Without known duration (e.g. broken metadata) fall back to 1 frame/second and cap hard.
     const fps =
       duration && duration > 0
         ? Math.min(MAX_FRAMES / duration, 4)
@@ -145,11 +133,11 @@ export async function extractVideoFrames(
     }
     return { ok: true, frames, durationSeconds: duration };
   } catch (err) {
-    // Der Grund muss nach oben durchgereicht werden. Vorher landete er nur im
-    // Log, und Lukas musste im Chat raten, warum er nichts sieht.
+    // The reason has to be passed through to the top. Before that, he only ended up in the log, and
+    // Lukas had to guess in the chat why he does not see anything.
     const stderr = (err as { stderr?: string }).stderr ?? "";
     const detail = stderr.trim().split("\n").slice(-3).join(" ").slice(0, 400);
-    logger.warn({ err, filename, binary }, "Video-Frame-Extraktion fehlgeschlagen");
+    logger.warn({ err, filename, binary }, "Video frame extraction failed");
     return {
       ok: false,
       reason:

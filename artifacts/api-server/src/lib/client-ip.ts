@@ -4,23 +4,16 @@ import type { Request } from "express";
 import { isIP } from "node:net";
 
 /*
- * WER FRAGT WIRKLICH AN?
- *
- * Bisher galt der ERSTE Eintrag aus X-Forwarded-For. Den schreibt aber der
- * Absender selbst: `curl -H "X-Forwarded-For: 1.2.3.$RANDOM"` war fuer das
- * Rate-Limit jedes Mal ein neuer Besucher — die Modellkosten des oeffentlichen
- * Chats waren damit nach oben offen.
- *
- * Verlaesslich ist nur, was die Infrastruktur selbst setzt:
- *   - Railways Edge setzt X-Real-IP auf die Adresse, die sich mit IHR
- *     verbunden hat (docs.railway.com, Public Networking / Specs).
- *   - Steht Cloudflare davor (z. B. lukas.beispiel.de), ist das eine
- *     Cloudflare-Adresse. Nur DANN zaehlt CF-Connecting-IP — und nur dann,
- *     weil ein direkter Aufruf der Railway-Domain diesen Kopf selbst
- *     erfinden koennte.
+ * Who REALLY ASKS? So far, the FIRST entry from X-Forwarded-For was valid. The sender himself
+ * writes: `curl -H "X-Forwarded-For: 1.2.3.$RANDOM"" was a new visitor for the rate limit each time
+ * - the model costs of the public chat were open upwards. What is reliable is only what the
+ * infrastructure itself sets: - Railways Edge sets X-Real-IP on the address that has connected to
+ * IHR (docs.railway.com, Public Networking / Specs). - If Cloudflare stands in front of it (e.g.
+ * lukas.example.de), this is a Cloudflare address. Only THEN counts CF-Connecting-IP – and only
+ * then, because a direct call to the railway domain could invent this head itself.
  */
 
-// Veroeffentlichte Cloudflare-Bereiche (cloudflare.com/ips), Stand 2026.
+// Published Cloudflare areas (cloudflare.com/ips), as of 2026.
 const CLOUDFLARE_V4 = [
   "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
   "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
@@ -68,7 +61,7 @@ function kopf(req: Request, name: string): string {
   return (Array.isArray(v) ? v[0] : v ?? "").trim();
 }
 
-/** Die Adresse, die fuer Rate-Limits zaehlt. Nie aus frei beschreibbaren Koepfen allein. */
+/** The address that counts for rate limits, never from freely writable pens alone. */
 export function clientIp(req: Request): string {
   const edge = kopf(req, "x-real-ip") || req.socket?.remoteAddress?.replace(/^::ffff:/, "") || "";
   if (edge && istCloudflare(edge)) {
@@ -79,14 +72,10 @@ export function clientIp(req: Request): string {
 }
 
 /*
- * Begrenztes Gedaechtnis statt `clear()`.
- *
- * Vorher wurde die Tabelle bei 10.000 Eintraegen komplett geleert — wer genug
- * verschiedene Adressen vortaeuschte, setzte damit die Grenzen ALLER Besucher
- * zurueck. Jetzt fallen nur abgelaufene Eintraege raus. Ist die Tabelle dann
- * immer noch voll, teilen sich alle NEUEN Adressen einen gemeinsamen
- * Ueberlauf-Topf mit derselben Grenze: bestehende Grenzen bleiben stehen, und
- * eine Flut kostet hoechstens einen Topf voll Anfragen.
+ * Limited date instead of `clear(). Before that, the table was completely emptied at 10,000 intakes
+ * — if you flicked enough different addresses, you reset the limits of ALL visitors. Now, only
+ * expired intakes are dropped. If the table is still full, all NEW addresses share a common overflow
+ * pot with the same limit: existing borders remain, and a flood costs a pot full of requests.
  */
 export function erstelleRateLimiter(maxEintraege = 10_000) {
   const buckets = new Map<string, { count: number; resetAt: number }>();

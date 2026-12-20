@@ -5,12 +5,10 @@ import react from "@vitejs/plugin-react";
 import path from "path";
 
 /*
- * Eine eigene Konfiguration, nicht die von Vite mit einem Testblock daran.
- *
- * vite.config.ts laedt Replit-Plugins und Tailwind — im Test braucht das
- * niemand, und der Fehlerbildschirm-Overlay-Plugin haengt sich an ein
- * `window`, das es dort erst gibt, wenn jsdom hochgefahren ist. Zwei Dateien
- * sind hier ehrlicher als eine mit Bedingungen darin.
+ * A separate configuration, not that of Vite with a test block on it. vite.config.ts loads Replit
+ * plugins and Tailwind — nobody needs that in the test, and the error screen overlay plugin hangs on
+ * to a `window`, which only exists there when jsdom is booted up. Two files are more honest here
+ * than one with conditions in it.
  */
 export default defineConfig({
   plugins: [react()],
@@ -24,8 +22,7 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.tsx", "src/**/*.test.ts"],
     css: false,
-    // npm run test:abdeckung. Untergrenzen als Ratsche: sinkt die Abdeckung,
-    // wird die CI rot. Nur anheben, nie stillschweigend senken.
+    // Lower limits as ratchet: lower the cover, turns the CI red. Just raise, never silently lower.
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],

@@ -1,17 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Testabdeckung des Servers, gemessen statt geschaetzt.
- *
- * Fuehrt dieselbe Pruefkette aus wie `npm run typecheck` (ohne tsc), mit
- * V8-Abdeckung und dem Vorlader abdeckung-preload.mjs, und rechnet das
- * Ergebnis ueber die Sourcemaps auf artifacts/api-server/src zurueck.
- * Dateien, die keine Pruefung laedt, zaehlen mit 0 % (--all): eine Zahl, die
- * Ungetestetes verschweigt, waere wertlos.
- *
- * Schreibt bench/results/abdeckung-server.json und prueft eine Untergrenze
- * (Ratsche wie bei check-openapi: sinkt die Abdeckung, wird es rot).
- * DB-gestuetzte Pruefungen laufen nur mit ADMIN_DATABASE_URL.
+ * Test server coverage, measured instead of generated. Runs the same check chain as `npm run
+ * typecheck` (without tsc), with V8 coverage and the preloader Coverage-preload.mjs, and returns the
+ * result to artifacts/api-server/src via the source maps. Files that do not load any check, count
+ * with 0% (-- all): a number that conceals untested would be worthless. Writes
+ * bench/results/coverage server.json and checks a lower limit (ratchet as with check-openapi:
+ * decreases the cover, it becomes red). DB-protected tests run only with ADMIN_DATABASE_URL.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync, mkdirSync, existsSync } from "node:fs";
@@ -23,7 +18,7 @@ const hier = dirname(fileURLToPath(import.meta.url));
 const server = join(hier, "..");
 const wurzel = join(server, "../..");
 
-// Untergrenzen in Prozent. Nur anheben, nie senken ohne Begruendung im Commit.
+// Lower limits in percent. Just raise, never lower without a welcome in the commit.
 const MINDESTENS = { lines: Number(process.env.ABDECKUNG_MIN_ZEILEN ?? 70) };
 
 const arbeit = mkdtempSync(join(tmpdir(), "lukas-abdeckung-"));
@@ -60,13 +55,13 @@ for (const befehl of [...kette, ...zusatz]) {
   const r = spawnSync("node", [cwd === wurzel ? join("artifacts/api-server", pfad) : pfad], { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   if (r.status !== 0) {
     fehlgeschlagen.push(befehl);
-    // Ohne Ausgabe ist ein Fehlschlag hier nicht zu diagnostizieren.
+    // Without output, a failure cannot be diagnosed here.
     const aus = `${r.stdout ?? ""}\n${r.stderr ?? ""}`.trim().split("\n").slice(-25).join("\n");
     console.error(`--- ${befehl} (Status ${r.status}) ---\n${aus}`);
   }
 }
 
-// V8 kennt die Wegwerfpfade; die Kopien liegen in der Ablage.
+// V8 knows the disposable paths; the copies are in the storage.
 const zuordnung = new Map();
 const zf = join(ablage, "zuordnung.jsonl");
 if (existsSync(zf)) for (const z of readFileSync(zf, "utf8").trim().split("\n")) {
@@ -83,16 +78,16 @@ for (const datei of readdirSync(roh)) {
 }
 
 const bericht = join(arbeit, "bericht");
-// Ohne --include: c8 filtert sonst schon vor dem Zurueckrechnen und verwirft
-// die Buendel, weil sie nicht unter src/ liegen. Gefiltert wird danach selbst.
+// Without --include: c8 otherwise filters before the calculation and discards the bumps, because
+// they are not below src/.
 const c8 = spawnSync("npx", ["c8", "report",
   "--temp-directory", roh, "--reports-dir", bericht, "--reporter", "json-summary",
   "--all", "--src", "src", "--src", "../../lib/lukas-core/src", "--exclude", "**/*.d.ts",
   "--exclude-after-remap", "--allowExternal"], { cwd: server, encoding: "utf8" });
 if (c8.status !== 0) { console.error(c8.stderr); process.exit(1); }
 
-// Gezaehlt wird, was der persoenliche Lukas ausfuehrt: sein src und der
-// gemeinsame Kern, den er seit lib/lukas-core mitbringt.
+// It counts what the personal Luke explains: his src and the common core he brings since
+// lib/lukas-core.
 const quellen = join(server, "src") + "/";
 const kern = join(server, "../../lib/lukas-core/src") + "/";
 const roheSumme = JSON.parse(readFileSync(join(bericht, "coverage-summary.json"), "utf8"));
@@ -119,7 +114,7 @@ rmSync(arbeit, { recursive: true, force: true });
 
 console.log(`Server-Abdeckung: ${ergebnis.gesamt.lines} % Zeilen, ${ergebnis.gesamt.functions} % Funktionen, ` +
   `${ergebnis.dateien} Dateien, davon ${ergebnis.ohneAbdeckung} ohne jede Pruefung.`);
-if (fehlgeschlagen.length) { console.error("FEHLER — Pruefungen fehlgeschlagen:", fehlgeschlagen.join(", ")); process.exit(1); }
+if (fehlgeschlagen.length) { console.error("FAILURE — Tests failed:", fehlgeschlagen.join(", ")); process.exit(1); }
 if (ergebnis.gesamt.lines < MINDESTENS.lines) {
   console.error(`FEHLER — Zeilenabdeckung ${ergebnis.gesamt.lines} % unter der Untergrenze ${MINDESTENS.lines} %.`);
   process.exit(1);

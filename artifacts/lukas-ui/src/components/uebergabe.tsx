@@ -7,32 +7,25 @@ import type { Expression } from "@/lib/expression";
 import { useSprache } from "@/lib/i18n";
 
 /*
- * Die Uebergabe nach dem Einrichtungsassistenten.
- *
- * Lukas kommt nach vorn und wird gross, waehrend dahinter das Dashboard schon
- * laedt (es wird gleichzeitig gerendert, nur verdeckt). Drei kurze Bilder:
- *   1. Wellen — er "wacht auf" (Ringe laufen von ihm weg)
- *   2. Funken — Lichtpunkte ziehen in einer Spirale zu ihm hin
- *   3. Ein Satz, Wort fuer Wort: "Ich hab das Gefühl, wir werden eine
- *      produktive Zeit miteinander haben." Am Ende zwinkert er.
- * Dann fliegt sein Kopf an seinen Platz im Dashboard ([data-lukas-landeplatz]):
- * der Platz wird gemessen, Lukas gleitet und schrumpft genau dorthin, waehrend
- * die Flaeche hinter ihm ausblendet und das Dashboard erscheint. Der Kopf im
- * Dashboard bleibt bis zur Landung unsichtbar (html[data-lukas-ankunft]) und
- * uebernimmt dann nahtlos. Gibt es keinen sichtbaren Platz (schmaler
- * Bildschirm, Dashboard noch nicht da), schrumpft er wie bisher und blendet aus.
- * Klick, Enter oder Esc ueberspringen. Mit reduzierter Bewegung: nur der Satz,
- * dann Ueberblendung.
+ * The handover after the interior assistant. Lukas moves forward and grows, while the dashboard is
+ * already loading (it is rendered at the same time, only obscured). Three short images: 1. Waves —
+ * he "wakes up" (rings run away from him) 2. Sparks — Points of light pull towards him in a spiral 3
+ * A sentence, word for word: "I feel like we're going to have a productive time together." Then his
+ * head flies to its place in the dashboard ([data-lukas-landing site]): the place is measured, Lukas
+ * slides and shrinks right there, while the surface behind him fades out and the dashpad appears.
+ * The head in the dashboard remains invisible until it lands (html[data-lukas-arrival]) and then
+ * takes over seamlessly. If there is no visible space (narrow screen, dashboard not there yet), it
+ * shrinks as before and hides. With reduced movement: only the sentence, then fade.
  */
 const FLUG_MS = 1150;
 
 type Flug = { x: number; y: number; scale: number } | null;
 
-/** Wo landet Lukas? Mittelpunkt und Breite des Kopfes im Dashboard, relativ zum Kopf hier. */
+/** Where does Lukas land? Center and width of the head in the dashboard, relative to the head here. */
 function landeplatz(von: HTMLElement | null): Flug {
   const ziel = document.querySelector<HTMLElement>("[data-lukas-landeplatz] .lukas-avatar, [data-lukas-landeplatz]");
   if (!von || !ziel) return null;
-  // Mitte von der ruhenden Huelle (das Schweben des Kopfes faellt beim Abflug weg), Groesse vom Kopf.
+  // In the middle of the resting hull (the hovering of the head falls away when departure), large from the head.
   const huelle = (von.parentElement ?? von).getBoundingClientRect();
   const kopf = von.getBoundingClientRect();
   const a = { left: huelle.left + huelle.width / 2 - kopf.width / 2, top: huelle.top + huelle.height / 2 - kopf.height / 2, width: kopf.width, height: kopf.height };
@@ -56,15 +49,15 @@ export function Uebergabe({ vorname, onEnde }: { vorname?: string; onEnde: () =>
   const kopf = useRef<HTMLDivElement>(null);
   const [flug, setFlug] = useState<Flug>(null);
 
-  // Bis zur Landung bleibt der Kopf im Dashboard verborgen — es soll nur EINEN Lukas geben.
+  // Until landing, the head remains hidden in the dashboard – there should be only ONE Luke.
   useEffect(() => {
     document.documentElement.setAttribute("data-lukas-ankunft", "unterwegs");
     return () => document.documentElement.removeAttribute("data-lukas-ankunft");
   }, []);
 
   const satz = vorname
-    ? t("Ich hab das Gefühl, wir werden eine produktive Zeit miteinander haben, {name}.", { name: vorname })
-    : t("Ich hab das Gefühl, wir werden eine produktive Zeit miteinander haben.");
+    ? t("I have a feeling we're going to have a productive time together, {name}.", { name: vorname })
+    : t("I have a feeling we're going to have a productive time together.");
   const woerter = useMemo(() => satz.split(" "), [satz]);
 
   useEffect(() => {
@@ -82,7 +75,7 @@ export function Uebergabe({ vorname, onEnde }: { vorname?: string; onEnde: () =>
     setAusdruck("happy");
     const uhren: number[] = [];
     if (ziel) {
-      // Kurz vor dem Aufsetzen den echten Kopf einblenden, dann die Huelle entfernen.
+      // Just before putting on, blend in the real head, then remove the hulls.
       uhren.push(window.setTimeout(() => document.documentElement.setAttribute("data-lukas-ankunft", "gelandet"), FLUG_MS - 120));
       uhren.push(window.setTimeout(onEnde, FLUG_MS + 140));
     } else {
@@ -105,9 +98,9 @@ export function Uebergabe({ vorname, onEnde }: { vorname?: string; onEnde: () =>
   }), []);
 
   return (
-    <motion.div className={`uebergabe${gehen ? " uebergabe--geht" : ""}`} role="dialog" aria-label={t("Willkommen")} aria-live="polite"
+    <motion.div className={`uebergabe${gehen ? " uebergabe--geht" : ""}`} role="dialog" aria-label={t("Welcome")} aria-live="polite"
       initial={{ opacity: 1 }}
-      // Mit Landeplatz bleibt die Huelle stehen (nur ihr Grund blendet aus), sonst blendet alles aus.
+      // With landing site, the huelle stops (only its ground fades out), otherwise everything fades out.
       animate={gehen && !flug ? { opacity: 0 } : { opacity: 1 }}
       transition={{ duration: ruhig ? 0.4 : 0.8, ease: [0.4, 0, 0.2, 1] }}
       onClick={() => setPhase("gehen")}>
@@ -166,7 +159,7 @@ export function Uebergabe({ vorname, onEnde }: { vorname?: string; onEnde: () =>
           ))}
         </motion.p>
         <motion.p className="uebergabe-laedt" initial={{ opacity: 0 }} animate={{ opacity: phase === "kommen" || gehen ? 0 : 0.6 }} transition={{ delay: 0.6 }}>
-          {t("Dein Dashboard wird vorbereitet …")}
+          {t("Getting your dashboard ready …")}
         </motion.p>
       </div>
     </motion.div>

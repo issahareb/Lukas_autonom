@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Die Seite Firmenwissen: was Lukas Kunden ueber dein Geschaeft sagen darf.
- *
- * Teuer wird es, wenn "oeffentlich" falsch umgeschaltet wird (dann nennt der
- * Website-Chat interne Preise), wenn Bearbeiten einen neuen Eintrag anlegt
- * statt den alten zu aendern, oder wenn Loeschen ohne Rueckfrage passiert.
+ * The company knowledge page: what Lukas customers can say about your business. It becomes more
+ * expensive when "public" is switched incorrectly (then the website chat calls internal prices),
+ * when editing creates a new entry instead of changing the old one, or when deletion without
+ * question happens.
  */
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -25,7 +24,7 @@ function mitServer(liste = eintraege) {
 }
 
 describe("Firmenwissen", () => {
-  it("zeigt Einträge mit Bereich und Sichtbarkeit und filtert nach Bereich", async () => {
+  it("Shows entries with range and visibility and filters by range", async () => {
     mitServer();
     render(<Firmenwissen />);
     await screen.findByText("Website-Paket Start");
@@ -39,7 +38,7 @@ describe("Firmenwissen", () => {
     expect(screen.getByText("Noch kein Firmenwissen")).toBeInTheDocument();
   });
 
-  it("legt einen neuen Eintrag als Text an", async () => {
+  it("Creates a new entry as text", async () => {
     const rufe = mitServer([]);
     render(<Firmenwissen />);
     await screen.findByText("Noch kein Firmenwissen");
@@ -58,7 +57,7 @@ describe("Firmenwissen", () => {
     });
   });
 
-  it("bearbeitet den bestehenden Eintrag, statt einen neuen anzulegen, und zeigt Fehler", async () => {
+  it("edits the existing entry instead of creating a new one and shows errors", async () => {
     let fehlschlagen = true;
     const rufe = serverAttrappe((r) => {
       if (r.methode === "GET") return { body: { eintraege } };
@@ -83,11 +82,11 @@ describe("Firmenwissen", () => {
     expect(rufe.some((r) => r.methode === "POST")).toBe(false);
   });
 
-  it("schaltet die Sichtbarkeit um und löscht nur nach Rückfrage", async () => {
+  it("Switches the visibility and deletes only after query", async () => {
     const rufe = mitServer();
     render(<Firmenwissen />);
     await screen.findByText("Einkaufspreise");
-    // Nur der interne Eintrag (id 2) hat diesen Knopf.
+    // Only the internal entry (id 2) has this button.
     await userEvent.click(screen.getByRole("button", { name: "Öffentlich machen" }));
     await waitFor(() => expect(rufe.some((r) => r.methode === "PATCH")).toBe(true));
     expect(rufe.find((r) => r.methode === "PATCH")).toMatchObject({ pfad: "/lukas/firmenwissen/2", body: { oeffentlich: true } });
@@ -100,7 +99,7 @@ describe("Firmenwissen", () => {
     await waitFor(() => expect(rufe.find((r) => r.methode === "DELETE")?.pfad).toBe("/lukas/firmenwissen/1"));
   });
 
-  it("öffnet den Import und den Chat mit vorbereiteter Nachricht", async () => {
+  it("opens the import and chat with prepared message", async () => {
     mitServer();
     render(<Firmenwissen />);
     await screen.findByText("Website-Paket Start");
@@ -112,7 +111,7 @@ describe("Firmenwissen", () => {
     expect(window.location.pathname).toBe("/chat");
   });
 
-  it("sagt es, wenn das Firmenwissen nicht geladen werden kann", async () => {
+  it("says it if the company knowledge can not be loaded", async () => {
     serverAttrappe(() => ({ status: 500, body: {} }));
     render(<Firmenwissen />);
     expect(await screen.findByText("Das Firmenwissen konnte nicht geladen werden.")).toBeInTheDocument();

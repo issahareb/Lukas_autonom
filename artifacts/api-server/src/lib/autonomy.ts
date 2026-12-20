@@ -20,30 +20,20 @@ import { zielBilanzen, bilanzZeile } from "./ziel-bilanz";
 import { herzschlag, beiTaktAenderung, meldeHerzschlagQuelle } from "./betrieb";
 
 /*
- * Lukas arbeitet an Betreibers Zielen.
- *
- * Bis hierher gab es genau EINEN autonomen Ablauf: alle 45 Minuten Moltbook.
- * Damit war Moltbook nicht das, was Lukas am liebsten tut, sondern das
- * Einzige, was er von sich aus tun KONNTE. Betreibers berechtigter Einwand: er hat
- * Ziele, ein VPS, Websuche, eine Shell und zwanzig Werkzeuge — es kann nicht
- * sein, dass fuer jede Taetigkeit erst eine eigene Schleife programmiert wird.
- *
- * Deshalb ist hier NICHT "die Recherche-Schleife" oder "die YouTube-Schleife".
- * Hier steht eine einzige Schleife, die die aktiven Ziele liest und Lukas
- * fragen laesst: woran arbeite ich jetzt, und womit? Welche Werkzeuge er dafuer
- * nimmt, entscheidet er selbst — genau wie im Chat.
- *
- * Was das absichtlich NICHT aendert:
- *  - Das Policy-Gate. Autonome Zuege laufen durch dieselbe Pruefung wie alles
- *    andere. Ohne laufenden Nutzerzug greift die Bestaetigung-im-Chat nicht,
- *    also landen R2/R3-Aktionen als Freigabe im Dashboard und warten. Ein
- *    Agent, der nachts allein arbeitet, darf nicht mehr duerfen als einer, dem
- *    Betreiber zusieht — eher weniger.
- *  - Das Gedaechtnis. Jeder Lauf ist eine Episode; was er findet, legt er
- *    selbst ab.
+ * Lukas is working on Operators Goals. So far, there was exactly ONE autonomous process: every 45
+ * minutes Moltbook, so Moltbook was not what Lukas likes to do best, but the only thing he COULD do
+ * by himself. Operator's legitimate objection: it has targets, a VPS, web search, a shell and twenty
+ * tools — it's not acceptable that a loop of its own is programmed for every activity, so this is
+ * NOT "the research loop" or "the YouTube loop." Here's a single loop that reads the active goals
+ * and makes Lukas ask, what am I working on now, and what? What tools he uses for this, he decides
+ * himself — just like in chat. What does this intentionally NOT change: - The policy gate.
+ * Autonomous trains run through the same check as everything else. Without a continuous user train,
+ * the confirmation-in-chat does not work, so R2/R3 actions end up as approval in the dashboard and
+ * wait. An agent who works alone at night must not be allowed to do more than one who watches the
+ * operator — less so. — The merit. Every run is an episode; what he finds he puts down himself.
  */
 
-/** Herzschlag aus dem Dashboard (oder LUKAS_AUTONOMY_INTERVAL_MIN), siehe betrieb.ts. 0 = aus. */
+/** Heartbeat from the dashboard (or LUKAS_AUTONOMY_INTERVAL_MIN), see operation.ts. 0 = off. */
 function zyklusMs(): number {
   return herzschlag().minuten * 60 * 1000;
 }
@@ -52,7 +42,7 @@ function enabled(): boolean {
   return (process.env.LUKAS_AUTONOMY_ENABLED ?? "true").trim().toLowerCase() !== "false";
 }
 
-/** Was Lukas in diesem Lauf vor sich sieht. */
+/** What Luke sees in this run. */
 async function briefing(): Promise<GoalBrief | null> {
   if (plannedMode()) return plannedBrief();
   const goals = await db
@@ -64,7 +54,7 @@ async function briefing(): Promise<GoalBrief | null> {
 
   if (goals.length === 0) return null;
 
-  // Zielbilanz: Aufwand je Ziel, damit Lukas Nutzen und Kosten abwaegt.
+  // Target balance: effort per target, so that Lukas weighs benefits and costs.
   const bilanzen = await zielBilanzen(goals.map((g) => g.id)).catch(() => new Map());
 
   const list = goals
@@ -80,20 +70,12 @@ async function briefing(): Promise<GoalBrief | null> {
     .join("\n\n");
 
   /*
-   * Freigaben.
-   *
-   * Zwei Faelle, die Lukas beide kennen muss:
-   *
-   *  wartend  Eine Aktion liegt bei Betreiber und kommt frueher oder spaeter. Ohne
-   *           diesen Hinweis fordert Lukas dieselbe Freigabe im naechsten Lauf
-   *           erneut an — oder er bleibt daran haengen, statt weiterzuarbeiten.
-   *
-   *  erteilt  Und das war eine echte Luecke: eine erteilte Freigabe wurde von
-   *           NIEMANDEM aufgegriffen. Sie lag als "allowed" in der Tabelle, bis
-   *           Lukas zufaellig denselben Aufruf wiederholte. Betreiber klickt also
-   *           "Erlauben" und nichts passiert. Weil die Freigabe am Hash der
-   *           exakten Argumente haengt, genuegt eine identische Wiederholung —
-   *           er muss nur wissen, dass sie bereitliegt.
+   * Two cases that Lukas must both know: waiting An action is with the operator and comes sooner or
+   * later. Without this hint, Lukas requests the same permission again in the next run — or he keeps
+   * on hanging on instead of continuing to work. It was all-lowed in the table until Lukas repeated
+   * the same call, so the operator clicks Allow and nothing happens. Because approval is based on
+   * the hash of the exact arguments, an identical repetition is enough — he just needs to know that
+   * it is ready.
    */
   const jetzt = new Date();
   const offen = await db
@@ -121,20 +103,16 @@ async function briefing(): Promise<GoalBrief | null> {
       : "",
   ].join("");
 
-  // Hat Betreiber auf eine Meldung geantwortet? Das ist der Grund, warum Lukas
-  // gewartet hat — es gehoert an den Anfang seines Laufs, nicht ans Ende.
+  // Did Operator respond to a message? That's why Lukas waited — it belongs to the beginning of his
+  // run, not the end.
   const antworten = await neueAntworten();
 
   /*
-   * Was heute anders laeuft als sonst.
-   *
-   * Hier und nicht im allgemeinen Systemprompt: im Chat sitzt Betreiber davor und
-   * sieht das Dashboard. Allein arbeitet Lukas gegen Werkzeuge, die schon den
-   * ganzen Tag scheitern koennen, ohne dass es ihm jemand sagt — er wuerde es
-   * jedes Mal aufs Neue herausfinden.
-   *
-   * Das Melden laeuft daneben, nicht davor: es haengt an der Datenbank, und
-   * ein autonomer Lauf soll nicht ausfallen, weil eine Ueberwachung klemmt.
+   * What is different today than usual. Here and not in the general system prompt: in the chat
+   * operator sits in front of it and sees the dashboard. Lukas alone works against tools that can
+   * fail all day without anyone telling him – he would find out every time. The reporting runs
+   * alongside, not in front of: it is hanging on the database, and an autonomous barrel should not
+   * fail because a monitoring jams.
    */
   const [kennzahlen] = await Promise.all([
     kennzahlenHinweis(),
@@ -214,75 +192,64 @@ Wichtig, damit das hier nicht zur Beschäftigungstherapie wird:
 }
 
 /**
- * nurBeiUnterbrechung: die Nachpruefung nach einem Neustart. Sie setzt nur
- * eine abgerissene Arbeit fort und startet sonst keinen zusaetzlichen Lauf.
+ * Interruption only: the re-check after a restart, it only continues a work that has been torn off
+ * and does not start an additional run.
  */
 export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = false): Promise<void> {
   if (backgroundPaused() && !(event && goalEventsOnly())) return;
   /*
-   * Erst nachsehen, ob es etwas zu tun gibt — das kostet vier kleine Abfragen
-   * und kein Token. Ohne diese Frage lief alle 30 Minuten ein voller Lauf,
-   * auch wenn sich seit dem letzten nichts geaendert hatte.
+   * First, see if there's anything to do — that costs four little queries and no token — and without
+   * that question, every 30 minutes, it ran full run, even if nothing had changed since the last
+   * one.
    */
   /*
-   * Erst das Geld, dann der Anlass.
-   *
-   * Das Tagesbudget wird VOR allem anderen geprueft: ein Lauf, der ohnehin
-   * nicht laufen darf, soll nicht vorher noch Ziele und Tagebuch aus der
-   * Datenbank holen. Und die Reihenfolge sagt etwas — die Kostengrenze ist
-   * kein Sonderfall am Ende, sondern die erste Frage.
-   *
-   * Betreibers eigene Anfragen laufen weiter; gebremst wird genau das, was ohne
-   * Aufsicht Geld ausgibt.
+   * First the money, then the occasion. The daily budget is checked before everything else: a run,
+   * which is not allowed to run anyway, should not first get goals and diary from the database. And
+   * the order says something — the cost limit is not a special case at the end, but the first
+   * question. Operators' own requests continue; it slows down exactly what spends money without
+   * supervision.
    */
   const tor = await budgetTor({ istBetreiber: false });
   if (!tor.weiter) {
-    logger.warn({ grund: tor.grund }, "Autonomie: Tagesbudget erreicht");
+    logger.warn({ grund: tor.grund }, "Autonomy: daily budget reached");
     return;
   }
 
   /*
-   * VOR der Anlass-Pruefung: abgerissene Laeufe aufraeumen.
-   *
-   * Die Reihenfolge ist nicht beliebig. Wird der Lauf gleich uebersprungen,
-   * weil sich nichts bewegt hat, bliebe die abgerissene Episode sonst weiter
-   * offen — moeglicherweise Stunden, bis zufaellig ein Lauf durchkommt. Und
-   * die Unterbrechung selbst IST eine Bewegung: dass Arbeit abgeschnitten
-   * wurde, ist ein Grund zu laufen, auch wenn sich sonst nichts geaendert hat.
-   *
-   * Das hier laeuft bereits unter mitSperre("autonomie") — solange irgendwo
-   * ein Lauf arbeitet, kommt es gar nicht dran. Zusammen mit der
-   * Altersgrenze in run-recovery.ts sind das zwei Riegel gegen den
-   * Fall, dass ein noch laufender Zug faelschlich abgeschlossen wird.
+   * BEFORE the start test: clean up torn runs. The order is not arbitrary. If the run is skipped
+   * right away because nothing has moved, the torn episode would otherwise remain open — possibly
+   * hours until a run comes through. And the interruption itself IS a movement: that work has been
+   * cut off is a reason to run, even if nothing else has changed. This is already under lock
+   * ("autonomy") — as long as a run is working somewhere, it doesn't come to it. Together with the
+   * age limit in run-recovery.ts, these are two bars against the case that a still running train is
+   * completed incorrectly.
    */
   const abgebrochen = await closeInterruptedRuns();
   const unterbrechung = recoveryNotice(abgebrochen);
   if (nurBeiUnterbrechung && !unterbrechung) {
-    logger.info("Autonomie: Nachprüfung ohne abgerissenen Lauf — nichts zu tun");
+    logger.info("Autonomy: check without a demolished barrel — nothing to do");
     return;
   }
 
   const grund = await anlass();
   if (!grund.starten && !unterbrechung) {
-    logger.info({ grund: grund.grund }, "Autonomie: übersprungen");
+    logger.info({ grund: grund.grund }, "Autonomy: skipped");
     return;
   }
 
   const brief = await briefing();
   if (!brief) {
-    logger.info("Autonomie: keine aktiven Ziele — nichts zu tun");
+    logger.info("Autonomy: no active goals — nothing to do");
     return;
   }
   logger.info(
     { grund: unterbrechung ? "unterbrochene Arbeit" : grund.grund },
-    "Autonomie: Lauf startet",
+    "Autonomy: Starting the Run",
   );
 
   /*
-   * Der Hinweis steht GANZ OBEN im Auftrag, nicht am Ende. Er ist das
-   * Wichtigste, was Lukas in diesem Lauf wissen muss: dass Arbeit von ihm
-   * angefangen und nie abgeschlossen wurde. Unten haette er zwischen Zielen
-   * und Freigaben gestanden und waere untergegangen.
+   * It's the most important thing Lukas needs to know in this run: that work was started by him and
+   * never completed, and that he would have been between goals and approvals and gone under.
    */
   const auftrag = unterbrechung && !brief.plan ? `${unterbrechung}\n\n${brief.text}` : brief.text;
 
@@ -299,31 +266,29 @@ export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = fals
       history: [{ role: "user", content: routine ? auftrag+"\n"+routine : auftrag }],
       onModelUsed: review ? name=>authors.add(name):undefined,
       /*
-       * Checkpoint je Werkzeugschritt — immer, nicht nur mit Aufsicht. Reisst der
-       * Lauf ab (Neustart), weiss der naechste Lauf, was schon passiert ist,
-       * statt nur "es steht nirgends".
+       * Checkpoint per tool step — always, not just with supervision. If the run leaves (restart),
+       * the next run knows what has already happened, instead of just "it's nowhere".
        */
       onToolStep: async ({tool,ok,result})=>{
         if (review) addReviewStep(evidence, { tool, ok });
         await recordCheckpoint(episode.id,++schritt,tool,ok,result);
       },
       userText: auftrag,
-      // Ziele und Tagebuch stehen oben im Auftrag — nicht noch einmal.
+      // Goals and diary are at the top of the order – not again.
       ohneZieleUndTagebuch: true,
     }));
 
     const summary = (result || "").trim();
-    logger.info({ laenge: summary.length }, "Autonomer Lauf abgeschlossen");
+    logger.info({ laenge: summary.length }, "Autonomous run completed");
     if (review) {
       await submitReview(episode.id,brief.reviewTask,summary,[...authors],JSON.stringify(evidence));
-      void processReview().catch(()=>logger.warn("Prüfung wird nachgeholt"));
+      void processReview().catch(()=>logger.warn("The test is completed"));
     } else await closeEpisode(episode.id, summary.slice(0, 2000) || "Lauf ohne Ergebnis");
   } catch (err) {
-    logger.warn({ err }, "Autonomer Lauf fehlgeschlagen");
+    logger.warn({ err }, "Autonomous run failed");
     await closeEpisode(episode.id, `Fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`);
   } finally {
-    // Auch nach einem Fehlschlag: sonst laeuft dieselbe kaputte Sache im
-    // Halbstundentakt weiter.
+    // Even after a failure: otherwise the same broken thing continues in half-hour intervals.
     await laufNotiert();
   }
 }
@@ -334,7 +299,7 @@ let naechsterHerzschlagAm: number | null = null;
 let letzterHerzschlagAm: number | null = null;
 let taktAbmelden: (() => void) | undefined;
 
-/** Fuer das Dashboard: wann der naechste Herzschlag faellig ist (null = keiner geplant). */
+/** For the dashboard: when the next heartbeat is due (zero = none planned). */
 export function herzschlagStand(): { naechster: string | null; letzter: string | null } {
   return {
     naechster: naechsterHerzschlagAm ? new Date(naechsterHerzschlagAm).toISOString() : null,
@@ -343,9 +308,9 @@ export function herzschlagStand(): { naechster: string | null; letzter: string |
 }
 
 /*
- * Selbst nachplanender Takt statt setInterval: so wirkt eine Aenderung des
- * Herzschlags im Dashboard sofort, ohne Neustart. Ein Herzschlag von 0 haelt
- * nur den Takt an — Dauerauftraege und Rueckfragen laufen weiter.
+ * Even the scheduled beat instead of the setInterval: so a change of the heartbeat in the dashboard
+ * immediately, without restart. A heartbeat of 0 only keeps the beat — continuous applications and
+ * back questions continue.
  */
 function planeHerzschlag(lauf: () => void, abJetztMs?: number): void {
   if (timer) clearTimeout(timer);
@@ -353,7 +318,7 @@ function planeHerzschlag(lauf: () => void, abJetztMs?: number): void {
   naechsterHerzschlagAm = null;
   const ms = abJetztMs ?? zyklusMs();
   if (ms <= 0) {
-    logger.info("Herzschlag aus — Lukas wacht nur noch bei Daueraufträgen auf");
+    logger.info("Heartbeat out — Lukas only wakes up on standing orders");
     return;
   }
   naechsterHerzschlagAm = Date.now() + ms;
@@ -369,7 +334,7 @@ let startupTimer: ReturnType<typeof setTimeout> | null = null;
 let nachpruefTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function startAutonomy(): void {
-  // Startentscheidung nach Konfiguration; Not-Stopp/Startsperre greifen bei jeder Ausfuehrung.
+  // Start decision by configuration; emergency stop/start lock will be effective at each execution.
   if (goalEventsKonfiguriert()) {
     if (!endReviews) {
       endReviews=startReviews(async () => (await mitSperre("autonomie",async () => {
@@ -381,23 +346,22 @@ export function startAutonomy(): void {
     return;
   }
   if (pauseKonfiguriert()) {
-    logger.info("startAutonomy: pausiert (LUKAS_BACKGROUND_PAUSED=true)");
+    logger.info("startAutonomy: paused (LUKAS_BACKGROUND_PAUSED=true)");
     return;
   }
   if (timer || startupTimer) return;
   if (!enabled()) {
-    logger.info("Autonomie deaktiviert (LUKAS_AUTONOMY_ENABLED=false)");
+    logger.info("Autonomy deactivated (LUKAS_AUTONOMY_ENABLED=false)");
     return;
   }
   /*
-   * Unter Sperre. Ein Lauf darf bis zu 25 Minuten dauern, der Takt betraegt
-   * 30 — das reicht nicht als Abstand. Ueberholt ein Lauf seinen Takt, wird
-   * der naechste ausgelassen statt danebengestellt: zwei Laeufe an denselben
-   * Zielen schreiben sich gegenseitig den Fortschritt um.
+   * One run can last up to 25 minutes, the bar is 30 — that's not enough as a distance. If one run
+   * overtakes its bar, the next run is omitted instead of being sideways: two runs on the same goals
+   * rewrite each other's progress.
    */
   const safeRun = () => {
     mitSperre("autonomie", runAutonomyCycle).catch((err) =>
-      logger.warn({ err }, "Autonomie-Zyklus abgestürzt"),
+      logger.warn({ err }, "Autonomy Cycle Crashed"),
     );
   };
   if (supervised()) {
@@ -406,15 +370,14 @@ export function startAutonomy(): void {
       return true;
     })) === true);
   }
-  // Nicht sofort beim Start: erst soll das Deployment stehen.
+  // Not immediately at the start: first the deployment should be.
   startupTimer = setTimeout(() => {
     startupTimer = null;
     /*
-     * Ohne Aufsicht trotzdem auf Ereignisse hoeren: neues/geaendertes Ziel,
-     * erteilte Freigabe, beantwortete Rueckfrage wecken Lukas innerhalb von
-     * Sekunden statt erst beim naechsten Herzschlag. Der Lauf selbst prueft
-     * weiter anlass() — was er durch eigene Arbeit ausloest, verpufft dort
-     * kostenlos (Momentaufnahme nach dem Lauf).
+     * Without supervision, however, listen to events: new/changed target, granted approval, answered
+     * back question wake Lukas within seconds instead of the next heartbeat. The run itself
+     * continues to check the occasion() – what it does through its own work, fizzles out there free
+     * of charge (moment recording after the run).
      */
     if (!endReviews) {
       endReviews = startReviews(async () => (await mitSperre("autonomie", async () => {
@@ -422,33 +385,32 @@ export function startAutonomy(): void {
         return true;
       })) === true, { nurWecken: true });
     }
-    // Vor dem ersten eigenen Lauf: ist ein Lauf des alten Prozesses noch zu
-    // jung, um als abgerissen zu gelten, genau dann nachpruefen, wenn er es
-    // ist — statt erst im naechsten regulaeren Takt (Stunden spaeter).
+    // Before the first own run: a run of the old process is still too young to be considered to be
+    // torn off, check exactly when it is – instead of only in the next regular beat (hours later).
     void delayUntilRecoveryCheck().then((ms) => {
       if (ms === null) return;
       nachpruefTimer = setTimeout(() => {
         nachpruefTimer = null;
         mitSperre("autonomie", () => runAutonomyCycle(false, true)).catch((err) =>
-          logger.warn({ err }, "Autonomie-Nachprüfung abgestürzt"),
+          logger.warn({ err }, "Autonomy verification crashed"),
         );
       }, ms);
       nachpruefTimer.unref?.();
-      logger.info({ minuten: Math.round(ms / 60000) }, "Autonomie: Nachprüfung auf abgerissene Arbeit geplant");
+      logger.info({ minuten: Math.round(ms / 60000) }, "Autonomy: Review of Work Planned for Cracked Down");
     }).finally(safeRun);
   }, 3 * 60 * 1000);
   startupTimer.unref?.();
   planeHerzschlag(safeRun);
-  // Herzschlag im Dashboard geaendert: ab jetzt im neuen Takt. Wurde er
-  // verkuerzt und waere der naechste Schlag nach altem Takt spaeter, gilt der neue.
+  // Heartbeat changed in dashboard: now in the new beat. If it was shortened and the next beat would
+  // be later after old beat, the new one applies.
   taktAbmelden = beiTaktAenderung(() => {
     if (!timer && !naechsterHerzschlagAm && zyklusMs() <= 0) return;
     const rest = naechsterHerzschlagAm ? naechsterHerzschlagAm - Date.now() : Infinity;
     const neu = zyklusMs();
     planeHerzschlag(safeRun, neu > 0 ? Math.min(Math.max(rest, 60_000), neu) : 0);
-    logger.info({ minuten: neu / 60000 }, "Herzschlag geändert");
+    logger.info({ minuten: neu / 60000 }, "Heartbeat changed");
   });
-  logger.info({ minuten: zyklusMs() / 60000 }, "Autonomie gestartet");
+  logger.info({ minuten: zyklusMs() / 60000 }, "Autonomy started");
 }
 
 export function stopAutonomy(): void {

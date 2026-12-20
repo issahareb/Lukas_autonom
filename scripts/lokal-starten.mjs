@@ -1,16 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * `npm run start:lokal` — Lukas ohne eigenen Datenbankserver starten.
- *
- * Ist DATABASE_URL gesetzt, aendert sich nichts: Schema einspielen, Server
- * starten, wie `start:deploy`. Fehlt sie, startet hier PGlite (echtes
- * Postgres als WebAssembly, lib/db/pglite.mjs) mit einem Datenordner auf der
- * Platte, und Lukas laeuft dagegen — derselbe Deploy-Weg, derselbe Code.
- *
- * Datenordner: LUKAS_DATENORDNER, sonst .lukas-daten/postgres im Projekt.
- * Ein Prozess: LUKAS_ROLLE (web/worker) ergibt mit PGlite keinen Sinn und
- * wird ignoriert; fuer mehrere Instanzen braucht es echtes Postgres.
+ * `npm run start:local` — launch Lukas without its own database server. If DATABASE_URL is set,
+ * nothing changes: Install scheme, start server, like `start:deploy`. If it is missing, PGlite (real
+ * Postgres as WebAssembly, lib/db/pglite.mjs) starts with a data folder on the disk, and Lukas runs
+ * against it — the same deployment path, the same code. One process: LUKAS_ROLLE (web/worker) makes
+ * no sense with PGlite and is ignored; for several instances, real Postgres is needed.
  */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -21,8 +16,8 @@ const WURZEL = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const env = { ...process.env };
 let pglite = null;
 
-// Direkt mit node statt ueber npm: so kommt ein SIGINT/SIGTERM beim Server
-// an (npm und sh reichen es nicht zuverlaessig weiter).
+// Directly with node instead of via npm: a SIGINT/SIGTERM arrives at the server (npm and sh do not
+// reliably pass it on).
 const lauf = (skript, ordner) => new Promise((ok) => {
   const kind = spawn(process.execPath, ["--enable-source-maps", skript], { cwd: join(WURZEL, ordner), env, stdio: "inherit" });
   const weiter = (sig) => kind.kill(sig);

@@ -5,28 +5,26 @@ import { AnimatePresence, motion, type HTMLMotionProps } from "framer-motion";
 import { Check, Loader2 } from "lucide-react";
 
 /*
- * Ein Knopf, der seine Form wechselt statt zu springen.
- *
- * Breite und Inhalt gleiten (layout + Ueberblendung): "Weiter" wird zu
- * "Prüfe …" mit Kreisel und dann zu einem grünen Haken, ohne dass der Knopf
- * zuckt oder die Zeile darunter hüpft. Mit layoutId kann derselbe Knopf über
- * Schritte hinweg wandern (Einrichtungsassistent).
+ * A button that changes shape instead of jumping. Glide width and content (layout + fade):
+ * "Continue" becomes "checks ..." with gyroscope and then a green hook without the button twitching
+ * or the line bouncing underneath. With layoutId, the same button can wander over steps (Facilities
+ * Assistant).
  */
 export type KnopfZustand = "bereit" | "laedt" | "ok";
 
 type Props = Omit<HTMLMotionProps<"button">, "children"> & {
   zustand?: KnopfZustand;
-  /** Inhalt im Zustand "bereit" (Text, optional mit Symbol). */
+  /** Content in the "ready" state (text, optionally with symbol). */
   children: ReactNode;
   laedtText?: ReactNode;
   okText?: ReactNode;
   variante?: "haupt" | "leise" | "umriss";
   gross?: boolean;
-  /** Schluessel fuer die Ueberblendung des Inhalts (z. B. der Text selbst). */
+  /** Key for fading the content (e.g. the text itself). */
   inhaltKey?: string;
   /**
-   * Stabiler Name fuer Screenreader. Waehrend der Ueberblendung stehen kurz
-   * alter und neuer Text im Knopf — vorgelesen wird nur der aktuelle.
+   * Stable name for screen reader. During the fade, old and new text are briefly in the button —
+   * only the current one is read out.
    */
   label?: string;
 };

@@ -1,14 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, dass Lukas NICHT eingegrenzt wird — und trotzdem nicht im Kreis
- * laeuft.
- *
- * Vorher stand da eine Zahl: nach 8 (spaeter 12) Werkzeugrunden war Schluss,
- * egal wie gut es lief. Braucht er 15 Seiten oder 20 Befehle, soll er 15 Seiten
- * und 20 Befehle machen. Die Pruefung haelt beide Richtungen fest, denn beide
- * sind leicht kaputtzumachen: eine zu strenge Wiederholungserkennung wuerde
- * ihn wieder bremsen, eine fehlende liesse ihn ewig laufen.
+ * Check that Lukas is NOT confined — and yet not running in circles. Before that, there was a
+ * number: after 8 (later 12) rounds of tools, no matter how well it went, he has to do 15 pages or
+ * 20 commands, he has 15 pages and 20 commands. The test holds both directions, because both are
+ * easy to break: too strict a repetition detection would brake him again, a missing one would let
+ * him run forever.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -37,7 +34,7 @@ const pruefe = (was, bedingung) => {
   }
 };
 
-// 1. Echte Arbeit wird nicht gebremst: 40 VERSCHIEDENE Aufrufe, kein Hinweis.
+// Real work is not slowed down: 40 different calls, no indication.
 {
   const s = new Arbeitsschleife();
   let hinweise = 0;
@@ -48,12 +45,12 @@ const pruefe = (was, bedingung) => {
       { name: "browse_page", arguments: JSON.stringify({ url: `https://x.test/seite/${i}` }) },
     ]).length;
   }
-  // Bei 40 Runden faellt genau eine Standortbestimmung an (Runde 25).
-  pruefe("40 verschiedene Aufrufe erzeugen keine Wiederholungswarnung", hinweise <= 1);
-  pruefe("nach 40 Runden darf er weitermachen", s.darfWeiter());
+  // With 40 rounds, exactly one location determination is made (round 25).
+  pruefe("40 different calls do not generate a repeat warning", hinweise <= 1);
+  pruefe("After 40 rounds he can continue", s.darfWeiter());
 }
 
-// 2. 20 Befehle hintereinander sind Arbeit, keine Schleife.
+// 20 commands in a row are work, not a loop.
 {
   const s = new Arbeitsschleife();
   let warnungen = 0;
@@ -64,10 +61,10 @@ const pruefe = (was, bedingung) => {
     ]);
     warnungen += h.filter((x) => x.content.includes("denselben Argumenten")).length;
   }
-  pruefe("20 unterschiedliche Befehle lösen keine Warnung aus", warnungen === 0);
+  pruefe("20 different commands do not trigger a warning", warnungen === 0);
 }
 
-// 3. Dreimal exakt dasselbe: genau EIN Hinweis, und er nennt beide Auswege.
+// Three times exactly the same: exactly ONE clue, and he gives both ways out.
 {
   const s = new Arbeitsschleife();
   const gleich = { name: "fetch_url", arguments: JSON.stringify({ url: "https://x.test" }) };
@@ -77,8 +74,8 @@ const pruefe = (was, bedingung) => {
     texte.push(...s.hinweise([gleich]).map((h) => h.content));
   }
   const warnungen = texte.filter((t) => t.includes("denselben Argumenten"));
-  pruefe("Wiederholung wird gemeldet", warnungen.length === 1);
-  pruefe("und nicht bei jeder weiteren Runde erneut", warnungen.length < 2);
+  pruefe("Repetition is reported", warnungen.length === 1);
+  pruefe("and not again every round", warnungen.length < 2);
   pruefe(
     "der Hinweis erlaubt ausdrücklich das Weitermachen",
     warnungen[0]?.includes("Weitermachen ist ausdrücklich erlaubt"),
@@ -87,64 +84,62 @@ const pruefe = (was, bedingung) => {
     "und bietet das ehrliche Aufgeben als Alternative",
     warnungen[0]?.includes("nicht weiterkommst"),
   );
-  pruefe("er wird trotzdem nicht gestoppt", s.darfWeiter());
+  pruefe("It is not stopped, however.", s.darfWeiter());
 }
 
-// 4. Die Notbremse liegt so hoch, dass normale Arbeit sie nie sieht.
-pruefe("Notbremse deutlich über jeder normalen Arbeit", NOTBREMSE >= 100);
+// The emergency brake is so high that normal work never sees it.
+pruefe("Emergency brake clearly above any normal work", NOTBREMSE >= 100);
 {
   const s = new Arbeitsschleife();
   while (s.darfWeiter()) s.naechsteRunde();
   pruefe("Notbremse greift irgendwann", s.notbremseGriff());
-  pruefe("und zwar erst bei NOTBREMSE", s.rundenZahl === NOTBREMSE);
+  pruefe("Only at Emergency Brake", s.rundenZahl === NOTBREMSE);
 }
 
 
-// ── Budget je Zug ─────────────────────────────────────────────────────────
-// Vorher gab es keins: 200 Runden konnten zehn Minuten oder drei Stunden sein,
-// ein paar tausend Tokens oder eine Million.
+// Budget per move Strategie Strategie – — • – none before: 200 rounds could be ten minutes or three
+// hours, a few thousand tokens or a million.
 {
   process.env.LUKAS_TURN_TOKEN_BUDGET = "10000";
-  process.env.LUKAS_TURN_MAX_MINUTEN = "10000"; // Zeit hier bewusst kein Faktor
+  process.env.LUKAS_TURN_MAX_MINUTEN = "10000"; // Time here consciously no factor
   const s = new Arbeitsschleife();
 
   s.naechsteRunde();
   s.verbucht({ rein: 4000, raus: 500 });
-  pruefe("unter dem Budget läuft er ohne Bemerkung weiter", s.hinweise([]).length === 0);
-  pruefe("und darf weiter", s.darfWeiter());
-  pruefe("der Abbruchgrund ist leer", s.abbruchGrund() === null);
+  pruefe("under budget continues without notice", s.hinweise([]).length === 0);
+  pruefe("and may continue", s.darfWeiter());
+  pruefe("the reason for termination is empty", s.abbruchGrund() === null);
 
   s.naechsteRunde();
   s.verbucht({ rein: 6000, raus: 500 });
   const warnung = s.hinweise([]).map((h) => h.content).join(" ");
-  pruefe("bei aufgebrauchtem Budget bekommt er einen Hinweis", /Budget/.test(warnung));
-  pruefe("und wird nicht abgeschnitten, sondern soll zum Ende kommen", /zum Ende/.test(warnung));
-  pruefe("er darf trotzdem noch fertig werden", s.darfWeiter());
-  pruefe("der Hinweis kommt nur einmal", !/Budget/.test(s.hinweise([]).map((h) => h.content).join(" ")));
+  pruefe("When the budget is exhausted, he gets a hint", /Budget/.test(warnung));
+  pruefe("And it is not cut off, but to come to an end.", /zum Ende/.test(warnung));
+  pruefe("It may still be finished.", s.darfWeiter());
+  pruefe("The hint comes only once", !/Budget/.test(s.hinweise([]).map((h) => h.content).join(" ")));
 
-  // Erst deutlich darüber ist Schluss — sonst wirft man weg, was er schon hat.
+  // Only clearly about it is over – otherwise you throw away what he already has.
   s.verbucht({ rein: 6000, raus: 0 });
-  pruefe("bei 150 % ist Schluss", !s.darfWeiter());
-  pruefe("und der Grund steht fest", /Budget/.test(s.abbruchGrund() ?? ""));
-  pruefe("mit der echten Zahl darin", /17\.000|17000/.test(s.abbruchGrund() ?? ""));
+  pruefe("150 % is the end", !s.darfWeiter());
+  pruefe("and the reason is fixed", /Budget/.test(s.abbruchGrund() ?? ""));
+  pruefe("with the real number in it", /17\.000|17000/.test(s.abbruchGrund() ?? ""));
 
   delete process.env.LUKAS_TURN_TOKEN_BUDGET;
   delete process.env.LUKAS_TURN_MAX_MINUTEN;
 }
 
-// Die Zeitgrenze wirkt genauso, auch ohne einen einzigen Token.
+// The time limit works the same, even without a single token.
 {
   process.env.LUKAS_TURN_MAX_MINUTEN = "0.0001"; // ~6 ms
   const s = new Arbeitsschleife();
   await new Promise((r) => setTimeout(r, 30));
-  pruefe("nach der Zeitgrenze ist ebenfalls Schluss", !s.darfWeiter());
-  pruefe("und es steht dran, dass es die Zeit war", /min/.test(s.abbruchGrund() ?? ""));
+  pruefe("After the time limit is also ended", !s.darfWeiter());
+  pruefe("And it says it was the time", /min/.test(s.abbruchGrund() ?? ""));
   delete process.env.LUKAS_TURN_MAX_MINUTEN;
 }
 
-// ── Ähnliche Aufrufe ──────────────────────────────────────────────────────
-// Dieselbe Frage in anderen Worten ist formal nie derselbe Aufruf — und lief
-// deshalb an der Wiederholungssperre vorbei.
+// Similar calls Strategie Strategie — — ——— In other words, the same question is never formally the
+// same call —and therefore passed the repetition lock.
 {
   const s = new Arbeitsschleife();
   const suchen = ["foo bar", "foo bar latest", "latest foo bar", "foo bar neueste"];
@@ -156,14 +151,14 @@ pruefe("Notbremse deutlich über jeder normalen Arbeit", NOTBREMSE >= 100);
     );
   }
   const aehnlich = texte.filter((t) => t.includes("sehr ähnlich"));
-  pruefe("vier Umformulierungen derselben Suche werden bemerkt", aehnlich.length === 1);
+  pruefe("Four rewordings of the same search are noticed", aehnlich.length === 1);
   // The offline evaluator counts exact and near-duplicate warnings separately.
   pruefe("near-duplicate warning remains recognizable to the offline evaluator",
     aehnlich[0]?.includes("sehr ähnlich aufgerufen"));
-  pruefe("und er wird auf einen anderen Weg geschickt", /Werkzeug oder die Quelle/.test(aehnlich[0] ?? ""));
+  pruefe("And he is sent to another way.", /Werkzeug oder die Quelle/.test(aehnlich[0] ?? ""));
 }
 
-// Gegenrichtung, und die ist wichtiger: echte Arbeit darf nicht so aussehen.
+// The opposite direction, and this is more important: real work must not look like this.
 {
   const s = new Arbeitsschleife();
   let texte = [];

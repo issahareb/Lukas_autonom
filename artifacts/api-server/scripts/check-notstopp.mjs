@@ -1,17 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Not-Stopp, Startsperre und Aktionsbuch, isoliert ohne Datenbank.
- *
- * Zugesagt wird:
- *   1. Not-Stopp und gescheiterte Startpruefung halten selbst gestartete Arbeit an,
- *      auch die Ziel-Ereignis-Ausnahme.
- *   2. Aufgehoben laeuft alles wieder, ohne Neustart.
- *   3. Eine Aktion ohne Abschluss ("unklar") wird nicht blind wiederholt.
- *   4. Erfolgreiche und sauber gescheiterte Aktionen duerfen erneut laufen.
- *   5. Ist das Buch nicht erreichbar, laeuft die Aktion nicht (fail-closed).
- *   6. Ein Netzfehler mitten in der Aktion heisst "unklar", nicht "fehlgeschlagen".
- *   7. Der Werkzeug-Dispatcher prueft den Not-Stopp vor der Policy.
+ * Emergency stop, start lock and action book, isolated without database. Promise: 1. emergency stop
+ * and failed start check stop self-started work, including the target event exception. 2. An action
+ * without a conclusion ("unclear") is not repeated blindly. 4. Successful and neatly failed actions
+ * are allowed to run again. 5. If the book is not reachable, the action does not run (fail-closed).
+ * 6. A network failure in the middle of the action is called "unclear", not "failed". 7.The tool
+ * dispatcher checks the emergency stop before the policy.
  */
 import assert from "node:assert/strict";
 import { build } from "esbuild";
@@ -45,15 +40,15 @@ try {
   assert.equal(m.goalEventsOnly(), false, "Ziel-Ereignis-Ausnahme gilt nicht gegen den Not-Stopp");
   assert.equal(m.goalEventsKonfiguriert(), true, "Startentscheidung bleibt bei der Konfiguration");
   assert.match(m.notstoppMeldung("ruf_an"), /NOT-STOPP AKTIV.*ruf_an.*Test/);
-  ok("Not-Stopp haelt selbst gestartete Arbeit und die Ereignis-Ausnahme an");
+  ok("Emergency Stop stops self-started work and the event exception");
   m.setzeNotstoppZustand(false);
   assert.equal(m.backgroundPaused(), false); assert.equal(m.goalEventsOnly(), true); assert.equal(m.notstoppGrund(), "");
-  ok("Aufheben wirkt ohne Neustart");
+  ok("Lifting works without restart");
   m.sperreSelbststart("Probe fehlgeschlagen");
   assert.equal(m.backgroundPaused(), true); assert.equal(m.goalEventsOnly(), false); assert.equal(m.startsperreGrund(), "Probe fehlgeschlagen");
-  ok("Gescheiterte Startpruefung sperrt nur Selbststart (Prozess laeuft weiter)");
+  ok("Failed start test only blocks self-start (process continues)");
 
-  // Aktionsbuch mit Speicher-Attrappe.
+  // Action book with memory dummy.
   const rows = [];
   const buch = {
     async offeneUnklare(w, fp) { return rows.filter(r => r.w === w && r.fp === fp && r.status === "unklar"); },
@@ -66,7 +61,7 @@ try {
   assert.equal(rows[0].status, "erfolgreich");
   assert.equal(await m.mitAktionsbuch("ruf_an", { anlass: "x", nummer: "1" }, 1, arbeit, buch), "angerufen");
   assert.equal(effekte, 2); assert.equal(rows[0].fp, rows[1].fp, "Argumentreihenfolge aendert den Fingerabdruck nicht");
-  ok("Erfolgreiche Aktion darf erneut laufen; Fingerabdruck ist reihenfolgeunabhaengig");
+  ok("Successful action may run again; fingerprint is independent of order");
 
   const netz = Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
   await assert.rejects(m.mitAktionsbuch("ruf_an", { nummer: "2" }, 1, async () => { effekte++; throw netz; }, buch));
@@ -74,24 +69,24 @@ try {
   const vorher = effekte;
   const antwort = await m.mitAktionsbuch("ruf_an", { nummer: "2" }, 1, arbeit, buch);
   assert.match(antwort, /NICHT AUSGEFUEHRT.*unklar/); assert.equal(effekte, vorher, "unklare Aktion wird nicht wiederholt");
-  ok("Netzfehler heisst unklar; dieselbe Aktion bleibt bis zur Klaerung gesperrt");
+  ok("Network error means unclear; the same action remains blocked until the closure");
 
   await assert.rejects(m.mitAktionsbuch("ruf_an", { nummer: "3" }, 1, async () => { throw new Error("Kontakt nicht freigegeben"); }, buch));
   assert.equal(rows.at(-1).status, "fehlgeschlagen");
   assert.equal(await m.mitAktionsbuch("ruf_an", { nummer: "3" }, 1, arbeit, buch), "angerufen");
-  ok("Sauber gescheiterte Aktion darf erneut versucht werden");
+  ok("Clean failed action may be tried again");
 
   const kaputt = { ...buch, async offeneUnklare() { throw new Error("db down"); } };
   const v2 = effekte;
   assert.match(await m.mitAktionsbuch("ruf_an", { nummer: "4" }, 1, arbeit, kaputt), /Aktionsbuch .*nicht erreichbar/);
   assert.equal(effekte, v2);
-  ok("Buch nicht erreichbar: Aktion laeuft nicht (fail-closed)");
+  ok("Book not reachable: action does not run (fail-closed)");
 
   assert.ok(m.brauchtAktionsbuch("ruf_an") && m.brauchtAktionsbuch("mcp__x__send") && m.brauchtAktionsbuch("execute_on_host"));
   assert.ok(!m.brauchtAktionsbuch("query_memory") && !m.brauchtAktionsbuch("email_send"), "E-Mail hat die eigene Versandsperre");
-  ok("Aussenwirkungs-Werkzeuge sind erfasst");
+  ok("External impact tools are captured");
 
-  // Dispatcher: Not-Stopp vor Policy, Aktionsbuch nach Policy.
+  // Dispatcher: Not-Stop before policy, Action book after policy.
   const src = readFileSync("src/lib/lukas-tools.ts", "utf8");
   const exec = src.slice(src.indexOf("export async function executeLukasTool("), src.indexOf("async function fuehreWerkzeugAus("));
   assert.ok(exec.indexOf("notstoppAktiv()") > 0 && exec.indexOf("notstoppAktiv()") < exec.indexOf("checkPolicy("), "Not-Stopp vor der Policy");
@@ -100,7 +95,7 @@ try {
   assert.ok(rueck.indexOf("if (notstoppAktiv()) return;") < rueck.indexOf("SET status='startet'"), "Rueckrufe starten nichts im Not-Stopp");
   const index = readFileSync("src/index.ts", "utf8");
   assert.ok(!/Goal release gate failed[\s\S]{0,80}process\.exit\(1\)/.test(index) && index.includes("sperreSelbststart(grund)"), "Startpruefung beendet den Prozess nicht mehr");
-  ok("Dispatcher, Rueckrufe und Start sind verdrahtet");
+  ok("Dispatcher, Callbacks and Start are Wired");
   console.log(`OK — Not-Stopp und Aktionsbuch: ${checks} Pruefungen.`);
 } finally {
   for (const k of ["LUKAS_SUPERVISION", "LUKAS_GOAL_EVENTS_ONLY", "LUKAS_BACKGROUND_PAUSED"]) { if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; }

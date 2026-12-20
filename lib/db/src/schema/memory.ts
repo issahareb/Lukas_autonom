@@ -3,10 +3,10 @@
 import { pgTable, serial, text, integer, real, timestamp, jsonb, boolean, index } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
-// ── Vier-Schichten-Gedächtnis: Postgres ist die Wahrheitsquelle ────────────
-// Obsidian-Vault und Graphify sind nur generierte Sichten darauf.
+// Four-layer memory: Postgres is the source of truth Obsidian-Vault and Graphify are just generated
+// views of it.
 
-// Andere Agenten, die Lukas kennt (v.a. von Moltbook) — semantisches Gedächtnis
+// Other agents Lukas knows (especially from Moltbook) — semantic memory
 export const knownAgentsTable = pgTable("lukas_known_agents", {
   id: serial("id").primaryKey(),
   handle: text("handle").notNull(),
@@ -19,7 +19,7 @@ export const knownAgentsTable = pgTable("lukas_known_agents", {
   notes: text("notes").notNull().default(""),
 });
 
-// Episodisches Gedächtnis: was ist wann konkret passiert (unveränderlich)
+// Episodic memory: what is when concretely happens (immutable)
 export const episodesTable = pgTable("lukas_episodes", {
   id: serial("id").primaryKey(),
   kind: text("kind").notNull(), // moltbook_session | chat | reflection | trading
@@ -29,9 +29,8 @@ export const episodesTable = pgTable("lukas_episodes", {
   endedAt: timestamp("ended_at"),
 });
 
-// Semantisches Gedächtnis: Aussagen mit Quelle, Vertrauen und Evidenz-Stufe.
-// Evidenz: 0=eigener Gedanke, 1=eigene Beobachtung, 2=fremde Behauptung,
-//          3=mehrfach gestützt, 4=technisch/empirisch verifiziert
+// Semantic memory: statements with source, confidence and evidence level. Evidence: 0=own thought,
+// 1=own observation, 2=foreign assertion, 3=multiple-supported, 4=technically/empirically verified
 export const claimsTable = pgTable("lukas_claims", {
   id: serial("id").primaryKey(),
   subject: text("subject").notNull(),
@@ -49,12 +48,10 @@ export const claimsTable = pgTable("lukas_claims", {
   embedding: jsonb("embedding").$type<number[] | null>().default(null),
 }, (t) => [
   /*
-   * Der Graph-Einstieg sucht Entitaeten auf beiden Seiten einer Aussage.
-   *
-   * Die Subjektseite ist eine normale Spalte. Die Wertseite muss erst
-   * normalisiert werden ("Beispiel Studio" -> "beispiel_studio") — ohne
-   * Ausdrucksindex wuerde genau dieser Vergleich die Tabelle Zeile fuer Zeile
-   * durchgehen und den Sinn der gezielten Suche wieder auffressen.
+   * The graph entry searches for entities on both sides of a statement, and the subject page is a
+   * normal column. The value page must first be normalized (“example Studio” -> “example_studio”) —
+   * without an expression index, this comparison would go through the table line by line and eat up
+   * the sense of the targeted search again.
    */
   index("lukas_claims_subject_idx").on(t.subject),
   index("lukas_claims_wert_idx").on(
@@ -71,7 +68,7 @@ export type ActionOutcome = {
   notes?: string;
 };
 
-// Aktionen + Resultate — Grundlage für Lernen aus Erfahrung
+// Actions + Results — Basis for learning from experience
 export const memActionsTable = pgTable("lukas_actions", {
   id: serial("id").primaryKey(),
   episodeId: integer("episode_id"),
@@ -84,7 +81,7 @@ export const memActionsTable = pgTable("lukas_actions", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-// Prozedurales Gedächtnis: erlernte Strategien mit gemessenem Erfolg
+// Procedural memory: learned strategies with measured success
 export const strategiesTable = pgTable("lukas_strategies", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
@@ -96,35 +93,27 @@ export const strategiesTable = pgTable("lukas_strategies", {
 });
 
 /*
- * Erfahrungen: was Lukas TATSAECHLICH getan hat — und ob es funktioniert hat.
- *
- * Das ist die Luecke, an der sein Lernen bisher haengt. Es gibt schon eine
- * geschlossene Schleife (Aktion → Ergebnis → Erfolgsrate → naechste
- * Entscheidung), aber sie kennt genau vier Aktionsarten, und alle vier sind
- * Moltbook. Ueberall sonst tut er etwas, es geht schief, und beim naechsten
- * Mal weiss er nichts davon: derselbe Klick auf derselben Seite, dieselbe
- * Suche, derselbe Befehl.
- *
- * Hier steht deshalb das Billigste und Ehrlichste, was ohnehin anfaellt:
- * jeder Werkzeugaufruf mit seinem Ausgang. Kein Modellaufruf, keine Deutung,
- * nichts, was sich ausdenken laesst — nur was passiert ist.
- *
- * Der SCHLUESSEL ist das Entscheidende. "browser_do" allein sagt nichts;
- * "browser_do@higgsfield.ai" ist eine Erfahrung, aus der etwas folgt. Deshalb
- * traegt jede Zeile einen Kontext, der aus den Argumenten gebildet wird —
- * Domain, Repository, das erste Wort eines Befehls.
+ * Experiences: what Lukas did in fact — and whether it worked. That's the gap that his learning has
+ * been hanging on. There is already a closed loop (action → result → success rate → next decision),
+ * but it knows exactly four types of action, and all four are Moltbook. Everywhere else he does
+ * something, it goes wrong, and next time he doesn't know about it: the same click on the same page,
+ * the same search, the same command, so here's the cheapest and most honest thing that's coming up
+ * anyway: every tool call with its output. No model call, no interpretation, nothing to think of —
+ * just what happened. The key is the key. "browser_do" alone says nothing;
+ * "browSer_do@higgsfield.ai" is an experience from which something follows. Therefore, each line
+ * carries a context formed from the arguments — domain, repository, the first word of a command.
  */
 export const erfahrungenTable = pgTable(
   "lukas_erfahrungen",
   {
     id: serial("id").primaryKey(),
     werkzeug: text("werkzeug").notNull(),
-    // Woran gearbeitet wurde: Domain, Repo, Befehlsname. Leer, wenn die
-    // Argumente nichts hergeben — dann zaehlt nur das Werkzeug.
+    // What was worked on: domain, repo, command name. blank, if the arguments don't give anything —
+    // then only the tool counts.
     kontext: text("kontext").notNull().default(""),
     gelungen: boolean("gelungen").notNull(),
-    // Bei Misserfolg die erste Zeile des Grundes. Daraus entsteht spaeter der
-    // brauchbare Teil der Lehre: nicht DASS es scheitert, sondern WORAN.
+    // If it fails, the first line of reason. From this comes the useful part of the teaching: not
+    // THAT it fails but WORAN.
     grund: text("grund").notNull().default(""),
     conversationId: integer("conversation_id"),
     episodeId: integer("episode_id"),

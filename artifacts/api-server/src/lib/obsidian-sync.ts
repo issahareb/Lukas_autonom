@@ -1,20 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Obsidian-Sync — schreibt den Gehirn-Snapshot als Vault auf die Platte.
- *
- * Die Datenbank ist die Wahrheit; der Vault wird bei jeder Konsolidierung
- * komplett neu geschrieben (kein Rueckkanal).
- *
- * Frueher stand der komplette Vault-Aufbau hier drin — und er kannte nur die
- * Haelfte von Lukas: Agenten, Episoden, Claims, Strategien, Tagebuch. Seine
- * Erinnerungen, Ziele, Gefuehle, sein Team und die offenen Meldungen fehlten,
- * also fehlten auch alle Verbindungen dorthin. Gebaut wird der Graph deshalb
- * jetzt in gehirn.ts, an EINER Stelle, und hier wird er nur noch abgelegt.
- * Denselben Vault laedt Betreiber im Dashboard als ZIP herunter.
- *
- * Den Ordner memory-vault/ in Obsidian als Vault oeffnen — Graph-Ansicht zeigt
- * ueber die [[Wikilinks]] das Beziehungsnetz, Gehirn.canvas die gelegte Karte.
+ * Obsidian sync — writes the brain snapshot on the disk as a vault. The database is the truth; the
+ * vault is completely rewritten on each consolidation (not a back channel). It used to be the
+ * complete vault setup in here — and he only knew the half of Lukas: agents, episodes, claims,
+ * strategies, diary. His memories, goals, feelings, his team and the open messages were missing, so
+ * all connections to that were missing. So now the graph is built in brain.ts, ONE place, and it's
+ * just being put down here. Open the memory-vault/ folder in Obsidian as a Vault — Graph view shows
+ * the relationship network via the wikilinks, Brain.canvas shows the map placed.
  */
 import { mkdir, writeFile, rm } from "node:fs/promises";
 import path from "node:path";
@@ -36,7 +29,7 @@ export async function syncObsidianVault(): Promise<string> {
 
   logger.info(
     { dir: VAULT_DIR, knoten: gehirn.zahlen.knoten, kanten: gehirn.zahlen.kanten },
-    "Obsidian-Vault generiert",
+    "Obsidian Vault Generated",
   );
   return VAULT_DIR;
 }

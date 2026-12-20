@@ -104,7 +104,15 @@ for (const file of files) {
   });
   if (candidate) production.filesWithCandidateComments++;
 }
-const missing = calls.filter(([, , key]) => !dict.has(key)).map(([file, n]) => [file, n]);
+const sourceKeys = new Set(dict.keys());
+for (const [original, english] of dict) {
+  if (english === original) continue;
+  let key = english;
+  let variant = 1;
+  while (sourceKeys.has(key)) key = english + " #" + ++variant;
+  sourceKeys.add(key);
+}
+const missing = calls.filter(([, , key]) => !sourceKeys.has(key)).map(([file, n]) => [file, n]);
 for (const [file, line, wire] of apiErrors) {
   if (!dict.has(aliases.get(wire) ?? wire)) missing.push([file, line]);
 }

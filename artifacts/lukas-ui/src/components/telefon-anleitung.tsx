@@ -8,12 +8,10 @@ import { Button } from "@/components/ui/button";
 import { queueChat } from "@/lib/chat-draft";
 
 /*
- * Telefonie ist in jeder Installation eingebaut — aber jeder bringt seinen
- * eigenen Anbieter, seine eigene Nummer und seine eigenen Schluessel mit.
- * Nichts davon steht im Code; alles kommt aus Servervariablen.
- *
- * Diese Karte erklaert kurz, was noetig ist, und oeffnet auf Wunsch einen
- * Chat, in dem Lukas Schritt fuer Schritt durch die Einrichtung fuehrt.
+ * Telephony is built into every installation — but everyone brings their own provider, their own
+ * number, and their own keys — none of that is in the code; it all comes from server variables. This
+ * card briefly explains what is necessary and opens a chat on request, in which Lukas leads step by
+ * step through the establishment.
  */
 export const TELEFON_EINRICHTEN_PROMPT = `Hilf mir, deine Telefonie einzurichten, damit du Anrufe annehmen und selbst anrufen kannst. Führe mich bitte Schritt für Schritt — immer nur einen Schritt, dann wartest du, bis ich sage, dass es geklappt hat:
 
@@ -42,13 +40,13 @@ export function TelefonAnleitung({ kompakt = false }: { kompakt?: boolean }) {
     <motion.section
       className="card-soft rounded-3xl p-5"
       initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ type: "spring", stiffness: 260, damping: 26 }}
-      aria-label={t("Telefonie einrichten")}
+      aria-label={t("Set up phone calls")}
     >
       <div className="flex items-start gap-3">
         <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--hd-lime-soft)] text-[color:var(--hd-olive)]"><PhoneCall className="size-5" aria-hidden="true" /></span>
         <div className="min-w-0">
-          <h2 className="font-semibold">{t("Telefonie anbinden")}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{t("Lukas kann Anrufe annehmen, Anfragen aufnehmen und selbst anrufen. Dafür nutzt du deinen eigenen Anbieter und deine eigene Nummer — eingerichtet in etwa 20 Minuten.")}</p>
+          <h2 className="font-semibold">{t("Connect phone service")}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t("Lukas can take calls, record inquiries and place calls. Set up your own provider and number in about 20 minutes.")}</p>
         </div>
       </div>
       {!kompakt && (
@@ -63,9 +61,9 @@ export function TelefonAnleitung({ kompakt = false }: { kompakt?: boolean }) {
         </ol>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button onClick={mitLukas} className="gap-2"><MessageSquare className="size-4" /> {t("Mit Lukas einrichten")}</Button>
+        <Button onClick={mitLukas} className="gap-2"><MessageSquare className="size-4" /> {t("Set up with Lukas")}</Button>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">{t("Öffnet einen Chat mit vorbereiteter Nachricht. Du schickst sie ab, Lukas führt dich Schritt für Schritt.")}</p>
+      <p className="mt-2 text-xs text-muted-foreground">{t("Opens a chat with a draft message. Send it for step-by-step guidance from Lukas.")}</p>
     </motion.section>
   );
 }

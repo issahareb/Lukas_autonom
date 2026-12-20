@@ -1,20 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Die Fehlergrenze.
- *
- * Sie ist eine Zusage: EINE kaputte Seite kostet nicht die ganze Anwendung.
- * Eine Zusage, die nie geprueft wurde, ist eine Behauptung — und diese hier
- * ist besonders leicht falsch, weil sie im Normalbetrieb nie ausloest. Man
- * merkt erst am schwarzen Bildschirm, dass sie nicht funktioniert.
- *
- * Geprueft wird deshalb genau das, was im Ernstfall passieren muss:
- *   1. Im Normalfall ist sie unsichtbar.
- *   2. Wirft ein Kind, steht eine Meldung da — und die Anwendung DRUMHERUM
- *      steht noch (das ist der eigentliche Punkt).
- *   3. Beim Seitenwechsel gibt sie den Platz wieder frei. Ohne das waere die
- *      Anwendung nach einem Fehler bis zum Neuladen unbenutzbar — fast so
- *      schlimm wie das, wogegen sie hilft.
+ * The error limit. It's a promise: A broken page doesn't cost the whole application. A promise that
+ * has never been tested is a statement — and this one is particularly easily wrong because it never
+ * goes out in normal operation. You only notice on the black screen that it does not work, so the
+ * test is exactly what has to happen in an emergency: 1. If a child throws a message, it will still
+ * show the DRUMHERUM application (this is the point). Without that, the application would be
+ * unusable after an error until reloading — almost as bad as what it helps against.
  */
 import { render, screen } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -26,15 +18,14 @@ function Stolpert({ wirft }: { wirft: boolean }) {
 }
 
 /*
- * React schreibt bei einem gefangenen Fehler von sich aus in die Konsole, und
- * componentDidCatch tut es auch. Beides ist hier erwuenscht und wuerde die
- * Testausgabe nur zumuellen — deshalb stillgelegt, aber nur hier.
+ * React writes to the console on its own, and componentDidCatch does, both of which are desired
+ * here, and would only be the test output for the same reason — therefore shut down, but only here.
  */
 beforeAll(() => vi.spyOn(console, "error").mockImplementation(() => {}));
 afterAll(() => vi.restoreAllMocks());
 
 describe("Fehlergrenze", () => {
-  it("haelt sich raus, solange nichts schiefgeht", () => {
+  it("Stay out as long as nothing goes wrong", () => {
     render(
       <Fehlergrenze>
         <Stolpert wirft={false} />
@@ -44,7 +35,7 @@ describe("Fehlergrenze", () => {
     expect(screen.queryByText(/gestolpert/)).toBeNull();
   });
 
-  it("faengt den Fehler und laesst stehen, was drumherum steht", () => {
+  it("Take the error and leave what is around it.", () => {
     render(
       <div>
         <nav>Menü</nav>
@@ -54,13 +45,13 @@ describe("Fehlergrenze", () => {
       </div>,
     );
     expect(screen.getByText(/gestolpert/)).toBeInTheDocument();
-    // Das ist der ganze Zweck: ohne Grenze waere auch das Menue weg.
+    // That is the whole purpose: without borders, the menu would also be gone.
     expect(screen.getByText("Menü")).toBeInTheDocument();
-    // Und die Meldung steht da, statt still verschluckt zu werden.
+    // And the message is there instead of being swallowed silently.
     expect(screen.getByText("unerwartete Antwort vom Server")).toBeInTheDocument();
   });
 
-  it("gibt beim Seitenwechsel wieder frei", () => {
+  it("Releases again when changing sides", () => {
     const { rerender } = render(
       <Fehlergrenze schluessel="/telefon">
         <Stolpert wirft={true} />

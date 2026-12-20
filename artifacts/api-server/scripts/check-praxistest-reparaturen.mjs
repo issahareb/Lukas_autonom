@@ -117,5 +117,5 @@ try {
   assert.ok(firstCalls[0].kontext.schemaBytes > firstCalls[0].kontext.schemaZeichen, "UTF-8 bytes are measured after serialization");
   assert.ok(!JSON.stringify(rows.aufrufe).includes("fixture_ä"), "schema contents are not persisted in telemetry");
   assert.ok(!JSON.stringify(rows.aufrufe).includes('"hi"'), "no prompt contents in telemetry");
-  console.log("OK — Praxistest-Reparaturen: Projektfilter, begrenzter Kontext, Folgefrage, gezielte Werkzeuge, Zugangssperre, stabile Modellwahl und dauerhafte Auftrags-/Unteragentenmessung.");
+  console.log("OK — Practical test repairs: project filter, limited context, follow-up question, targeted tools, access block, stable model selection and permanent order/subagent measurement.");
 } finally { rmSync(dir, { recursive: true, force: true }); }

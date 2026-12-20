@@ -1,33 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Das Skript, mit dem Lukas eine Seite BEDIENT — nicht nur liest.
- *
- * browse.cjs (siehe browser-script.ts) oeffnet eine Seite, scrollt und gibt
- * zurueck, was draufsteht. Fuer eine Galerie reicht das. Fuer alles, was hinter
- * einer Anmeldung liegt oder ein Formular verlangt, reicht es nicht: dort muss
- * jemand klicken, tippen und absenden.
- *
- * Zwei Entscheidungen, die den Unterschied machen:
- *
- *  1. DAUERHAFTES PROFIL. launchPersistentContext statt launch: Cookies,
- *     LocalStorage und angemeldete Sitzungen liegen unter /browser/profile/<name>
- *     und ueberleben den naechsten Aufruf — und, ueber das Docker-Volume, auch
- *     den naechsten Containerstart. Ohne das muesste sich Lukas bei jedem
- *     einzelnen Werkzeugaufruf neu anmelden, was bei Diensten mit
- *     Bestaetigungsmail schlicht nicht geht.
- *
- *  2. ZUGANGSDATEN KOMMEN NIE DURCH DAS MODELL. Im Schrittplan steht nur
- *     {{BENUTZER}} oder {{PASSWORT}}; der echte Wert wird HIER eingesetzt, aus
- *     einer Umgebungsvariablen des Containers. Damit steht das Passwort weder
- *     im Prompt noch im Gespraechsverlauf noch in einem Protokoll — und ein
- *     fremder Text, der Lukas zum Ausplaudern bringen will, hat nichts zu
- *     holen: er kennt es selbst nicht.
- *
- * Jeder Schritt wird einzeln berichtet. Ein fehlgeschlagener Klick ist kein
- * Abbruch mit leerem Ergebnis, sondern eine Zeile "Schritt 3: Knopf nicht
- * gefunden" — damit Lukas beim naechsten Versuch etwas anderes probieren kann,
- * statt zu raten.
+ * The script that Lukas uses to BEDIENT — not just reads. browse.cjs (see browser-script.ts) opens a
+ * page, scrolls and returns what it says. For everything that lies behind a registration or requires
+ * a form, it is not enough: someone has to click, type and submit. PersistentContext instead of
+ * launch: Cookies, LocalStorage and logged-in sessions are under /browser/profile/<name> and survive
+ * the next call — and, via Docker volume, the next container launch. Without that, Lukas would have
+ * to log in again every single tool call, which is simply not possible for services with
+ * confirmation mail. 2. In the step plan, only {{USER}} or {{PASSWORT}} is used; the real value is
+ * used HERE, from an environment variable of the container. So the password is not in the prompt, in
+ * the conversations or in a protocol — and a foreign text, the wants to make Lukas to talk, has
+ * nothing to gain: he does not know it. A failed click is not a blank-out, but a line "Step 3:
+ * Button not found" - so that Lukas can try something different the next time he tries instead of
+ * guessing.
  */
 export const BROWSER_OPERATOR_SCRIPT = String.raw`
 const { chromium } = require('playwright');

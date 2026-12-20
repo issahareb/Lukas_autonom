@@ -1,20 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, was passiert, wenn Lukas bei seiner eigenen Arbeit etwas von Anna
- * braucht.
- *
- * Eine Meldung hat einen ZUSTAND — sie ist offen, bis Anna geantwortet hat.
- * Daran haengen drei Dinge, die alle leicht kaputtzumachen sind:
- *
- *  1. Keine Wiederholung. Der autonome Lauf startet immer wieder neu; ohne
- *     Sperre landet dieselbe offene Frage bei jedem Durchlauf erneut im Tab.
- *     Nach einem Tag waeren das 48 identische Eintraege, und danach liest sie
- *     niemand mehr.
- *  2. Die Gegenrichtung: eine ANDERE Sache muss sofort durchkommen. Eine
- *     Sperre, die alles blockiert, waere dasselbe wie keine Meldung.
- *  3. Die Antwort muss bei Lukas ankommen. Sonst ist der Tab eine Sackgasse:
- *     er fragt, Anna antwortet, und er erfaehrt es nie.
+ * Check what happens when Lukas needs something from Anna in his own work. A message has a STATE —
+ * it's open until Anna answers. There are three things on it that are all easy to break: 1. The
+ * autonomous run starts again and again; without a lock, the same open question ends up in the tab
+ * every run. After one day, that would be 48 identical entries, and then nobody reads it anymore. A
+ * block that blocks everything would be the same as no message. 3. The answer must reach Lukas.
+ * Otherwise, the tab is a dead end: he asks, Anna answers, and he never experiences it.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -24,9 +16,8 @@ const dir = mkdtempSync(join(process.cwd(), ".melde-check-"));
 const out = join(dir, "melden.mjs");
 
 /*
- * Eine Attrappe mit einer echten kleinen Tabelle im Speicher. Gegen eine
- * Attrappe, die nur "ok" sagt, koennte man die Zustandslogik gar nicht pruefen
- * — und genau die ist hier der Inhalt.
+ * A dummy with a real little table in memory, and a dummy that says "ok" just doesn't really have
+ * the ability to check the state logic — and that's the contents of that.
  */
 const attrappe = join(dir, "attrappe.mjs");
 writeFileSync(
@@ -126,53 +117,52 @@ const pruefe = (was, bedingung) => {
   }
 };
 
-// 1. Die erste Meldung landet im Tab und ist offen.
+// The first message lands in the tab and is open.
 const erste = await meldeDichBeimBetreiber({
   betreff: "Higgsfield-Zugang fehlt",
   text: "Ich komme an die Projektseite nicht ran, dort ist eine Anmeldung nötig.",
 });
-pruefe("die Meldung wird angelegt", globalThis.__tabelle.length === 1);
-pruefe("und ist offen", globalThis.__tabelle[0].status === "offen");
-pruefe("die Zahl der offenen stimmt", (await offeneAnzahl()) === 1);
-pruefe("er erfährt, wo sie liegt", erste.includes("Meldungen"));
-pruefe("und dass er weiterarbeiten soll", erste.includes("weiter"));
+pruefe("the message is created", globalThis.__tabelle.length === 1);
+pruefe("and is open", globalThis.__tabelle[0].status === "offen");
+pruefe("The number of open voices", (await offeneAnzahl()) === 1);
+pruefe("He knows where she is.", erste.includes("Meldungen"));
+pruefe("and that he should continue working", erste.includes("weiter"));
 
-// 2. Dieselbe Sache noch einmal, solange sie offen ist: nichts Neues.
+// The same thing again, as long as it is open: nothing new.
 const zweite = await meldeDichBeimBetreiber({
   betreff: "Higgsfield-Zugang fehlt",
   text: "Immer noch das gleiche Problem.",
 });
-pruefe("keine zweite Meldung zur selben Sache", globalThis.__tabelle.length === 1);
-pruefe("und er erfährt, warum nicht", zweite.includes("schon offen"));
+pruefe("No second report on the same matter", globalThis.__tabelle.length === 1);
+pruefe("And he learns why not", zweite.includes("schon offen"));
 
-// 3. Eine ANDERE Sache muss sofort durchkommen.
+// Another thing must get through immediately.
 await meldeDichBeimBetreiber({
   betreff: "Sollen die alten Moltbook-Einträge weg?",
   text: "Sie machen die Übersicht unlesbar.",
 });
-pruefe("eine andere Sache kommt durch", globalThis.__tabelle.length === 2);
-pruefe("dann sind zwei offen", (await offeneAnzahl()) === 2);
+pruefe("Another thing comes through", globalThis.__tabelle.length === 2);
+pruefe("Then two are open", (await offeneAnzahl()) === 2);
 
-// 4. Anna antwortet — die Meldung ist erledigt.
+// Anna answers — the message is done.
 await beantworteMeldung(1, "Nimm meinen Higgsfield-Account, Zugang liegt im Passwortmanager.");
-pruefe("die Meldung ist erledigt", globalThis.__tabelle[0].status === "erledigt");
-pruefe("nur noch eine offen", (await offeneAnzahl()) === 1);
+pruefe("the message is completed", globalThis.__tabelle[0].status === "erledigt");
+pruefe("Only one more open", (await offeneAnzahl()) === 1);
 
-// 5. Und die Antwort kommt bei Lukas an — genau EINMAL.
+// And the answer comes to Luke — exactly ONCE.
 const antwort = await neueAntworten();
-pruefe("die Antwort erreicht ihn", antwort.includes("Passwortmanager"));
-pruefe("mit dem Betreff dazu", antwort.includes("Higgsfield-Zugang fehlt"));
-pruefe("und seiner ursprünglichen Frage", antwort.includes("Anmeldung nötig"));
+pruefe("The answer reaches him", antwort.includes("Passwortmanager"));
+pruefe("with the subject of this", antwort.includes("Higgsfield-Zugang fehlt"));
+pruefe("and his original question", antwort.includes("Anmeldung nötig"));
 
 const nochmal = await neueAntworten();
-pruefe("beim zweiten Mal nicht erneut", nochmal === "");
+pruefe("Not again the second time", nochmal === "");
 
-// 6. Ist die Sache erledigt, darf er sie wieder melden — sie könnte ja
-//    weiterhin klemmen.
+// If the matter is done, he may report it again – it could still pinch.
 await meldeDichBeimBetreiber({ betreff: "Higgsfield-Zugang fehlt", text: "Der Zugang geht nicht." });
-pruefe("nach der Antwort ist eine neue Meldung möglich", globalThis.__tabelle.length === 3);
+pruefe("after reply, a new message is possible", globalThis.__tabelle.length === 3);
 
-// 7. Ohne Inhalt gibt es keine Meldung.
+// Without content, there is no message.
 for (const leer of [
   { betreff: "", text: "irgendwas" },
   { betreff: "irgendwas", text: "" },
@@ -186,7 +176,7 @@ for (const leer of [
   }
   pruefe(`leere Meldung wird abgelehnt (${JSON.stringify(leer)})`, geworfen);
 }
-pruefe("und nichts wurde angelegt", globalThis.__tabelle.length === 3);
+pruefe("and nothing was created", globalThis.__tabelle.length === 3);
 
 if (fehler > 0) process.exit(1);
-console.log("OK — Meldungen: kein Doppel, andere Sachen kommen durch, Antworten erreichen Lukas.");
+console.log("OK — messages: no double, other things come through, answers reach Lukas.");

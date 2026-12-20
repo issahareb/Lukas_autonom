@@ -33,22 +33,20 @@ export type LukasModelResult = {
   finishReason: string | null;
   route: ModelRoute;
   /*
-   * Was dieser eine Aufruf gekostet hat. Bisher wanderte das nur in die
-   * Gesamtstatistik — die weiss aber nicht, welcher Zug dahintersteckt. Fuer
-   * ein Budget PRO ZUG muss die Arbeitsschleife es sehen.
+   * So far, it's only been in the overall statistics — but it doesn't know which train is behind it.
+   * For a budget PRO TRAG, the work loop has to see it.
    */
   usage?: { rein: number; raus: number; cacheRead?: number; cacheWrite?: number; measured?: boolean };
   /*
-   * Der Denkweg eines Reasoning-Modells (OpenRouter: reasoning_details). Wer
-   * ihn mit der Antwort zurueck in den Verlauf legt, laesst das Modell in der
-   * naechsten Runde weiterdenken statt von vorn anzufangen. Ohne ihn erzeugte
-   * DeepSeek im SWE-Bench rund fuenfmal so viele Denk-Tokens wie Agenten, die
-   * ihn behalten.
+   * The thinking path of a reasoning model (OpenRouter: reasoning_details) puts it back into the
+   * process with the answer, lets the model think ahead in the next round instead of starting over.
+   * Without him, DeepSeek generated around five times as many think tokens in the SWE benchmark as
+   * agents who keep it.
    */
   reasoningDetails?: unknown[];
-  /** Vom Anbieter gemeldete Kosten dieses Aufrufs in USD (OpenRouter usage.cost). */
+  /** Cost of this call reported by the provider in USD (OpenRouter usage.cost). */
   kostenUsd?: number;
-  /** Die harte Fenstergrenze hat fuer diesen Aufruf alte Nachrichten weggelassen. */
+  /** The hard window boundary has omitted old messages for this call. */
   kontextVoll?: boolean;
   /** Tool images explicitly marked as unavailable in this request. */
   ausgelasseneWerkzeugbilder?: number;
@@ -56,11 +54,11 @@ export type LukasModelResult = {
 
 type CallInput = {
   /*
-   * Eigener Anbieterschluessel (Enterprise: pro Kunde). Dann strikt nur dieser
-   * Anbieter, kein Fallback, keine Speicherung beim Anbieter (store: false).
+   * Own provider lock (Enterprise: per customer) Then strictly only this provider, no fallback, no
+   * storage with the provider (store: false).
    */
   providerKey?: string;
-  /** Strikte Anbietertrennung, besonders fuer On-Premises-Kunden. */
+  /** Strict separation of providers, especially for on-premises customers. */
   allowFallback?: boolean;
   dataCategory?: "enterprise" | "enterprise-review";
   quelle?: VerbrauchsQuelle;
@@ -69,27 +67,24 @@ type CallInput = {
   tools?: OpenAI.Chat.Completions.ChatCompletionTool[];
   maxTokens?: number;
   /*
-   * Lenkt gleichartige Anfragen auf dieselbe Maschine, damit der Cache
-   * ueberhaupt greifen kann. Pro Unterhaltung, nicht pro Aufruf: die Runden
-   * EINES Zuges teilen sich den Praefix.
+   * Directs similar requests to the same machine so that the cache can reach at all. per
+   * conversation, not per call: the rounds of ONE turn share the prefix.
    */
   cacheKey?: string;
   /** Cancels a disconnected voice session or an expired delegation. */
   signal?: AbortSignal;
   /**
-   * Hebt die Denktiefe an (nie ab) — z. B. nach wiederholt gescheiterten Runden.
-   * "xhigh" kennt nur OpenRouter (Benchmark-Protokoll); der OpenAI-Weg bleibt
-   * dabei bei seiner hoechsten Stufe "high".
+   * Raises the depth of thought (never) — e.g. after repeatedly failed laps. xhigh only knows
+   * OpenRouter (benchmark protocol); the OpenAI path remains at its highest level "high".
    */
   effort?: "low" | "medium" | "high" | "xhigh";
   /**
-   * Kontextstufe dieser Aufgabe (kontext-stufe.ts): groesseres Fenster und
-   * weniger Kuerzung alter Werkzeugausgaben. Ohne Angabe Stufe 0.
+   * Context-level.ts: larger window and less tailoring of old tool outputs.
    */
   kontext?: Pick<KontextEinstellung, "faktor" | "geschont" | "abZeichen">;
   /**
-   * Token fuer Token mitlesen (Chat): Antworttext und, wo der Anbieter ihn
-   * liefert, der Denkweg. Ohne onDelta bleibt es beim Einzelaufruf (strom.ts).
+   * Reading token by token (chat): Answer text and, where the provider delivers it, the way of
+   * thinking. Without onDelta, the single call (strom.ts) remains.
    */
   onDelta?: OnDelta;
 };
@@ -173,7 +168,7 @@ export function markiereLetzteNachricht(messages: any[]): void {
   if (!letzte || !Array.isArray(letzte.content)) return;
   for (let i = letzte.content.length - 1; i >= 0; i--) {
     const block = letzte.content[i];
-    // Leere Textbloecke lehnt Anthropic ab — eine Marke daran waere ein Fehler.
+    // Blank textbloecke rejects Anthropic — a brand on it would be a mistake.
     if (block?.type === "text" && !String(block.text ?? "").trim()) continue;
     if (block && typeof block === "object") { block.cache_control = { type: "ephemeral" }; return; }
   }
@@ -231,11 +226,10 @@ function toAnthropicMessages(
 }
 
 /*
- * OpenAI Function Tools akzeptieren an der Wurzel nur ein Objekt-Schema.
- * Fremde MCP-Server (u.a. Higgsfield) liefern teilweise oneOf/anyOf/allOf etc.
- * direkt oben. Ein einziges solches Tool wuerde sonst den gesamten Request mit
- * HTTP 400 ablehnen. Deshalb wird DIREKT an der Provider-Grenze nochmals
- * normalisiert, unabhaengig davon, woher das Tool stammt.
+ * OpenAI Function Tools accept only one object scheme at the root. Foreign MCP servers (including
+ * Higgsfield) sometimes deliver oneOf/anyOf/allOf etc. directly at the top. Therefore, DIRECT
+ * normalization is carried out again at the provider border, regardless of where the tool comes
+ * from.
  */
 function sanitizeOpenAIToolSchema(schema: unknown): Record<string, unknown> {
   const empty: Record<string, unknown> = { type: "object", properties: {} };
@@ -244,8 +238,8 @@ function sanitizeOpenAIToolSchema(schema: unknown): Record<string, unknown> {
   const source = schema as Record<string, unknown>;
   let base: Record<string, unknown> = { ...source };
 
-  // Wenn das eigentliche Objekt in genau einer Variante steckt, behalten wir
-  // dessen Felder statt sie beim Entfernen von oneOf/anyOf/allOf zu verlieren.
+  // If the actual object is in exactly one variant, we keep its fields instead of losing them when
+  // removing oneOf/anyOf/allOf.
   for (const key of ["oneOf", "anyOf", "allOf"] as const) {
     const variants = source[key];
     if (Array.isArray(variants)) {
@@ -272,9 +266,9 @@ function toResponsesTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[] | 
       name: String(tool.function.name),
       description: String(tool.function.description ?? ""),
       parameters: sanitizeOpenAIToolSchema(tool.function.parameters),
-      // Viele Lukas/MCP-Schemas haben optionale Felder und sind nicht im
-      // strict-JSON-Schema-Subset formuliert. Validierung macht weiterhin das
-      // Tool selbst; wichtig ist hier, dass OpenAI den Werkzeugkasten annimmt.
+      // Many Lukas/MCP schemes have optional fields and are not formulated in the strict JSON scheme
+      // subset. Validation is still done by the tool itself; it is important here that OpenAI
+      // accepts the toolbox.
       strict: false,
     }));
 }
@@ -311,13 +305,10 @@ function toResponsesContent(content: unknown): any {
 function toResponsesInput(
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
   /*
-   * Ohne Werkzeuge im Aufruf duerfen auch keine Werkzeug-Elemente in den
-   * Verlauf. Die Responses-API weist function_call/function_call_output
-   * zurueck, wenn im selben Aufruf keine Werkzeuge definiert sind — und ein
-   * abgewiesener Aufruf heisst hier: keine Antwort.
-   *
-   * Zweite Sicherung neben dem Filter im voice-renderer: dass ein Aufrufer
-   * dieselbe Falle noch einmal baut, soll nicht wieder eine Antwort kosten.
+   * Without tools in the call, no tool elements are allowed to go into history.The responses API
+   * rejects function_call/function_call_output if no tools are defined in the same call — and a
+   * rejected call here means no response. Second backup next to the filter in the voice renderer:
+   * that a caller builds the same trap again, should not cost a response again.
    */
   mitWerkzeugen = true,
 ): any[] {
@@ -363,7 +354,7 @@ function toResponsesInput(
       continue;
     }
 
-    // Unbekannte Chat-Rollen nicht still verlieren.
+    // Unknown chat roles do not silently lose.
     out.push({ role: "user", content: toResponsesContent(message.content) });
   }
 
@@ -371,12 +362,9 @@ function toResponsesInput(
 }
 
 /*
- * Tokenverbrauch pro Modell, seit dem Start des Servers.
- *
- * Im Speicher und bewusst schlicht: es geht darum, ueberhaupt eine Zahl zu
- * haben. Wer wissen will, wohin die Credits gehen, sieht hier, WELCHES Modell
- * wie viel verbraucht — und das ist die Frage, die zaehlt, denn zwischen
- * luna und sol liegt ein Vielfaches.
+ * In memory and deliberately, simple: it's about having a number at all. Who wants to know where the
+ * credits go, see here which model how much is consumed – and that is the question that counts,
+ * because between luna and sol lies a multiple.
  */
 const verbrauch = new Map<
   string,
@@ -423,23 +411,20 @@ export function merkeVerbrauch(model: string, usage: any, provider = "unbekannt"
   );
 
   /*
-   * Zusaetzlich dauerhaft, pro Tag. Die Map oben ist nach jedem Neustart leer
-   * — und Railway startet bei jeder Variablenaenderung neu. Ohne die Zeile
-   * hier faengt jedes Tagesbudget staendig wieder bei null an.
-   *
-   * Bewusst ohne await: die Buchhaltung darf den Zug nicht aufhalten und
-   * schon gar nicht kippen.
+   * The map at the top is empty after every restart — and Railway restarts every variable change,
+   * and without the line here, every daily budget starts again from zero. Consciously without
+   * expectation: the accounting must not stop the train and certainly not tip it.
    */
   /*
-   * Das dauerhafte Tagesbudget gehoert dem Produkt, nicht dem Kern: es haengt
-   * sich ueber setzeTagesbudgetHaken() ein (der persoenliche Lukas laedt
-   * dabei @workspace/db erst beim ersten Aufruf, siehe dessen Shim).
+   * The permanent daily budget belongs to the product, not the core: it hangs over
+   * setTagesbudgetHken() (the personal Lukas only invites @workspace/db on the first call, see his
+   * shim).
    */
   const tagesbuchung = tagesbudgetHaken();
   if (tagesbuchung) {
     const failed = () => {
       reportGap();
-      logger.warn("Tagesverbrauch nicht gebucht");
+      logger.warn("Daily consumption not booked");
     };
     try {
       verbrauchSchreiben(tagesbuchung({
@@ -449,8 +434,7 @@ export function merkeVerbrauch(model: string, usage: any, provider = "unbekannt"
     } catch { failed(); }
   }
 
-  // Fuer das Budget zaehlt der ganze Eingang, auch der gecachte Teil: guenstiger
-  // heisst nicht kostenlos.
+  // For the budget counts the whole entrance, also the cached part: cheaper does not mean free.
   return {
     rein: total, raus: ausgabe, cacheRead: cacheLesen ?? 0,
     cacheWrite: cacheSchreiben ?? 0, measured: true,
@@ -474,25 +458,21 @@ export function verbrauchsUebersicht(): Array<{
 }
 
 /*
- * Ausgabegrenzen pro Profil. Sie kosten nichts, solange sie nicht ausgeschoepft
- * werden: bezahlt wird, was das Modell schreibt, nicht die Grenze.
- *
- * Frueher lagen general/vision bei 4096. Fuer einen Agenten, der Dateien
- * schreibt, ist das zu knapp: ein Werkzeugaufruf mit einer groesseren Datei
- * (Bericht, SVG, Skript) wurde mitten im JSON abgeschnitten und war damit
- * unbrauchbar. Deshalb hoeher — und wer trotzdem an die Grenze stoesst,
- * bekommt einmal automatisch Nachschlag (siehe callLukasModel).
+ * They cost nothing unless they're scooped up: they pay what the model writes, not the limit. For an
+ * agent who writes files, this is too scarce: a tool call with a larger file (report, SVG, script)
+ * was cut off in the middle of the JSON and was therefore unusable. Therefore, higher – and whoever
+ * nevertheless pushes to the border, gets automatically lookup once (see callLukasModel).
  */
 const OUTPUT_LIMITS: Record<ModelRoute["profile"], number> = {
   fast: 4096, general: 16384, vision: 16384, reasoning: 32000, code: 32000, long_context: 32000,
 };
 
-/** Abgeschnitten wegen Ausgabegrenze — egal welcher Anbieter es meldet. */
+/** Cut off due to the issue limit – no matter which provider reports it. */
 const ABGESCHNITTEN = new Set(["length", "max_tokens", "max_output_tokens"]);
 export function istAbgeschnitten(result: { finishReason: string | null }): boolean {
   return ABGESCHNITTEN.has(String(result.finishReason ?? ""));
 }
-/** Grenze fuer den einen Nachschlag: deutlich mehr, aber gedeckelt. */
+/** Limit for one lookup: significantly more, but capped. */
 export function nachschlagGrenze(bisher: number): number {
   const deckel = positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG) ?? 64000;
   return Math.min(Math.max(bisher * 4, 32000), deckel);
@@ -513,7 +493,7 @@ function rejectsStreaming(raw: string): boolean {
     || /\b(?:unsupported|unknown|unrecognized|does not support|doesn't support|cannot use)\s+(?:(?:field|parameter|option|argument)[: ]+)?["']?stream(?:ing|_options)?\b/i.test(message);
 }
 
-/** Responses-API: leer und "incomplete" wegen max_output_tokens. */
+/** Responses API: blank and "incomplete" due to max_output_tokens. */
 export class AusgabeAbgeschnitten extends Error {
   constructor(message: string) { super(message); this.name = "AusgabeAbgeschnitten"; }
 }
@@ -538,31 +518,26 @@ export function reasoningEffort(route: ModelRoute, anheben?: string): string | u
 }
 async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   /*
-   * Lukas ist ein Tool-Agent. Die 5.6-Reasoning-Modelle unterstuetzen Function
-   * Tools nicht zusammen mit reasoning_effort auf /v1/chat/completions. Die
-   * Responses API ist der vorgesehene Pfad fuer genau diese Kombination.
+   * Lukas is a tool agent, and the 5.6 reasoning models do not support Function Tools along with
+   * reasoning_effort on /v1/chat/completions, and the Responses API is the path for that
+   * combination.
    */
   const request: any = {
     model: input.route.model,
     /*
-     * Bei den Reasoning-Modellen zaehlen die Denk-Tokens mit. 8192 waren fuer
-     * chat.completions ein sinnvoller Deckel fuer die reine Antwort; hier
-     * teilen sich Denken und Antwort dasselbe Budget. Deshalb hoeher, und per
-     * Variable nachstellbar.
+     * In the reasoning models, the think tokens are counted. 8192 were a useful cover for the pure
+     * answer for chat.completions; here, think and answer share the same budget.
      */
     max_output_tokens: outputLimit(input),
   };
   /*
-   * OpenAI cached Praefixe ab etwa 1024 Token von selbst — aber nur, wenn
-   * gleichartige Anfragen auf derselben Maschine landen. Der Schluessel lenkt
-   * sie dorthin. Ohne ihn ist der Treffer Zufall, gerade wenn parallel noch
-   * ein autonomer Lauf unterwegs ist.
-   *
-   * Pro Unterhaltung, nicht pro Aufruf: die Runden EINES Zuges teilen sich den
-   * Praefix, und genau die sollen sich treffen.
+   * OpenAI cached Praefixe from about 1024 tokens by itself — but only if similar requests land on
+   * the same machine. The key directs them there. Without it, the hit is coincidence, especially if
+   * there is still an autonomous run in parallel. Per conversation, not per call: the rounds of ONE
+   * turn share the prefix, and they are exactly what they are supposed to meet.
    */
-  // Ohne eigenen Schluessel wenigstens nach Kanal trennen: Telefon, Supervision und
-  // Reflexion haben verschiedene Praefixe und sollen sich nicht gegenseitig verdraengen.
+  // Without a key of their own, at least by channel: telephone, supervision and reflection have
+  // different prefixes and should not move each other.
   request.prompt_cache_key = input.cacheKey ?? `lukas-${input.quelle ?? "sonstige"}`;
   if (input.providerKey) request.store = false;
   const effort = reasoningEffort(input.route, input.effort);
@@ -570,11 +545,11 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
 
   const tools = toResponsesTools(input.tools);
   if (tools.length) request.tools = tools;
-  // Der Verlauf richtet sich danach, ob dieser Aufruf ueberhaupt Werkzeuge hat.
+  // The process depends on whether this call has tools at all.
   request.input = toResponsesInput(input.messages, tools.length > 0);
   merkeToolSchema(tools);
 
-  // Das SDK nur fuer Kundenschluessel laden: sonst reicht der Plattformclient.
+  // Loading the SDK only for customer locks: otherwise the platform client is sufficient.
   const client = input.providerKey ? new (await import("openai")).default({
     apiKey: input.providerKey, baseURL: "https://api.openai.com/v1", maxRetries: 0,
     fetch: (url, init) => fetch(url, { ...init, redirect: "error" }),
@@ -598,27 +573,20 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   }
 
   /*
-   * Was der Aufruf gekostet hat — und zwar sichtbar.
-   *
-   * Der Verbrauch wurde bisher NIRGENDS erfasst. Weder Betreiber noch Lukas konnten
-   * sehen, wohin die Credits gehen; man merkte es erst an der Rechnung. Genau
-   * dieselbe Blindheit wie beim Fehlerprotokoll.
-   *
-   * Die Zahlen kommen ohnehin in jeder Antwort mit, sie wurden nur weggeworfen.
+   * What the call cost — and it was visible. It was recorded NOW. Neither operator nor Lukas could
+   * see where the credits were going; it was only noticed on the bill, exactly the same blindness as
+   * the error log. The numbers come in every answer anyway, they were just thrown away.
    */
   const verbraucht = merkeVerbrauch(input.route.model, response.usage, input.route.provider, input.quelle);
 
   const content = String(response.output_text ?? "");
 
   /*
-   * Leere Antwort ohne Werkzeugaufruf ist kein Ergebnis, sondern ein Ausfall.
-   *
-   * Bei der Responses-API zaehlen die Denk-Tokens der 5.6-Modelle gegen
-   * max_output_tokens. Reicht das Budget nicht, kommt status "incomplete"
-   * zurueck — mit leerem Text und ohne Werkzeug. Stillschweigend
-   * durchgereicht landet das im Chat als leere Antwort, ohne dass irgendwo
-   * steht, warum. Deshalb hier mit dem echten Grund abbrechen — der landet im
-   * Log und in der Diagnose, statt als Raetsel im Chat.
+   * Empty response without tool call is not a result, but a failure. In the responses API, the think
+   * tokens of the 5.6 models count against max_output_tokens. If the budget is not enough, status
+   * "incomplete" comes back — with empty text and no tool. And then, if you're silently passed
+   * through, it ends up in the chat as an empty answer, without saying why, so stop here for the
+   * real reason — that ends up on the log and the diagnosis, instead of Raetsel in the chat.
    */
   if (!content && toolCalls.length === 0) {
     const grund = response.incomplete_details?.reason ?? response.status ?? "unbekannt";
@@ -631,7 +599,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   return {
     content,
     toolCalls,
-    // "incomplete" hat Vorrang: ein halber Werkzeugaufruf ist kein fertiger.
+    // "incomplete" takes precedence: a half-tool call is not a finished one.
     finishReason: response.status === "incomplete" ? (response.incomplete_details?.reason === "max_output_tokens" ? "max_output_tokens" : "incomplete") : toolCalls.length ? "tool_calls" : String(response.status ?? "stop"),
     route: input.route,
     usage: verbraucht,
@@ -639,11 +607,9 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
 }
 
 /*
- * Responses-API mit stream:true. Mit Denkstufe wird die Zusammenfassung des
- * Denkwegs angefordert (summary "auto"); verlangt OpenAI dafuer eine
- * verifizierte Organisation, geht es ohne weiter. Scheitert der Stream, bevor
- * etwas angekommen ist (z. B. ein Proxy ohne Streaming), folgt einmal der
- * normale Einzelaufruf.
+ * Responses API with stream:true. with Think Level, the summary of the Think Path is requested
+ * (summary "auto"); if OpenAI requires a verified organization, it goes without further. a proxy
+ * without streaming), follows once the normal individual call.
  */
 let ohneDenkZusammenfassung = false;
 async function openaiStrom(client: any, request: any, optionen: any, input: CallInput): Promise<any> {
@@ -681,7 +647,7 @@ async function openaiStrom(client: any, request: any, optionen: any, input: Call
       ohneDenkZusammenfassung = true;
       return openaiStrom(client, request, optionen, input);
     }
-    logger.warn({ err, model: request.model }, "Stream nicht moeglich — Einzelaufruf");
+    logger.warn({ err, model: request.model }, "Stream not possible — single call");
     return client.responses.create(request, optionen);
   }
 }
@@ -695,45 +661,28 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
   }));
 
   /*
-   * Prompt-Caching.
-   *
-   * Anthropic rendert in der Reihenfolge tools -> system -> messages. Eine
-   * Cache-Marke am ENDE des System-Prompts deckt damit beides ab: die
-   * Werkzeugliste und die Seele — zusammen rund 11.600 Token, die bei jeder
-   * einzelnen Runde eines Zuges byte-gleich wieder rausgehen.
-   *
-   * Ohne das zahlt ein Zug mit zehn Werkzeugrunden diesen Block zehnmal voll.
-   * Genau das hat die Rechnung getrieben.
-   *
-   * Es MUSS explizit angefordert werden — anders als bei OpenAI passiert hier
-   * ohne cache_control nichts. Unter etwa 1024 Token greift es nicht, was hier
-   * nie der Fall ist.
+   * Prompt-Caching. Anthropic renders in order tools -> system -> messages. A cache mark at the end
+   * of the system prompt covers both: the tool list and the soul — together, around 11,600 tokens
+   * that go byte-equal on each turn of a turn. This is exactly what the calculation has driven. It
+   * MUST be explicitly requested – unlike OpenAI, nothing happens here without cache_control. It
+   * does not work under about 1024 tokens, which is never the case here.
    */
   /*
-   * ZWEI Cache-Marken statt einer.
-   *
-   * Anthropic vergleicht Praefixe nur an gesetzten Marken. Eine einzige am
-   * Ende des gesamten System-Prompts hiess: der gespeicherte Block endet auf
-   * Gefuehlszustand, Erinnerungen und Budget — auf lauter Dinge, die sich
-   * zwischen zwei Nachrichten aendern. Damit traf er innerhalb eines Zuges
-   * (der Prompt wird einmal gebaut) und zwischen zwei Nachrichten NIE, obwohl
-   * die ersten rund 11.600 Token byte-gleich waren.
-   *
-   * Jetzt: eine Marke nach dem stabilen Teil (Werkzeuge, Seele,
-   * Kontinuitaet), eine am Ende. Aendert sich der wechselnde Teil, faellt nur
-   * dessen Treffer aus — der stabile Block wird weiterhin gelesen statt
-   * bezahlt.
-   *
-   * Gibt es keine Trennmarke (Untermitarbeiter, oeffentlicher Prompt, ein
-   * uebergebener System-Text), bleibt es bei EINEM Block mit einer Marke. Das
-   * ist genau das alte Verhalten und fuer kurze Prompts auch das richtige.
+   * TWO cache brands instead of one. Anthropic compares prefixes only on set brands. A single one at
+   * the end of the entire system prompt said: the stored block ends in the state of mind, reminders
+   * and budget — all things that change between two messages. So he never hit within a turn (the
+   * prompt is built once) and between two messages, although the first ones were about 11,600 tokens
+   * byte-equal. Now: one brand after the stable part (tool, soul, continuity), one at the end. If
+   * the changing part changes, only the hits occur — the stable block is still read instead of paid.
+   * If there is no separator mark (sub-employee, public prompt, a handed system text), it remains
+   * ONE block with a mark. This is exactly the old behavior and for short prompts also the right
+   * one.
    */
   const systemBloecke_ = systemBloecke(converted.system);
   /*
-   * DRITTE Marke: auf der letzten Nachricht. Ohne sie wird bei Anthropic nur
-   * der System-Prompt gecacht — der Verlauf und alle bisherigen Werkzeugrunden
-   * eines Zuges gingen in JEDER Runde voll bezahlt raus. Mit ihr liest Runde
-   * n+1 alles bis Runde n aus dem Cache. (Erlaubt sind vier Marken.)
+   * Third stamp: on the last message. Without it, Anthropic only gets the system prompt — the
+   * history and all previous tool rounds of a train went out in EVERY round fully paid. With her,
+   * round n+1 reads everything up to round n from the cache. (Four stamps are allowed.)
    */
   markiereLetzteNachricht(converted.messages);
 
@@ -789,21 +738,13 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
 }
 
 /*
- * Ein lokales oder selbst gehostetes Modell.
- *
- * Bewusst die OpenAI-Schnittstelle: Ollama, llama.cpp, vLLM, LM Studio und
- * praktisch jeder Anbieter offener Modelle sprechen sie. Damit ist das hier
- * KEINE Anbindung an ein bestimmtes Modell, sondern an alle, die so erreichbar
- * sind — Wechsel kostet eine Umgebungsvariable, keinen Code.
- *
- * Absichtlich nicht ueber die Responses-API: die kennt nur OpenAI. Lokale
- * Server koennen /v1/chat/completions, und Werkzeugaufrufe gehen dort genauso.
- *
- * Zwei Dinge, die im Betrieb zaehlen:
- *  - Ein grosszuegiges Zeitlimit. Ein Modell auf einer CPU rechnet minutenlang;
- *    mit dem Standardlimit waere jeder zweite Aufruf ein Zeitfehler.
- *  - Ein Schluessel ist optional. Die meisten lokalen Server haben keinen, und
- *    einen leeren Authorization-Header mitzuschicken bringt manche zum Stolpern.
+ * A local or self-hosted model. Consciously, the OpenAI interface: Ollama, llama.cpp, vLLM, LM
+ * Studio and virtually every open model provider speaks to them. So this is NOT a connection to a
+ * specific model, but to all those that are so accessible — change costs an environment variable,
+ * not code. Local servers can use /v1/chat/completions, and tool calls can do the same, and two
+ * things that count in the operation: - A large time limit. A model on a CPU runs for minutes; with
+ * the default limit, every second call would be a time error. - A key is optional. Most local
+ * servers don't have one, and sending an empty authorization header makes some people stumble.
  */
 async function callLocal(input: CallInput): Promise<LukasModelResult> {
   const base = localBaseUrl();
@@ -820,8 +761,8 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
     stream: Boolean(input.onDelta),
     ...(input.onDelta ? { stream_options: { include_usage: true } } : {}),
   };
-  // OpenRouter nutzt reasoning.effort. Andere kompatible Server lehnen
-  // unbekannte Felder teils ab und behalten deshalb ihren bisherigen Vertrag.
+  // OpenRouter uses reasoning.effort. Other compatible servers reject unknown fields in part and
+  // therefore keep their previous contract.
   if (input.effort && new URL(base).origin === "https://openrouter.ai") {
     body.reasoning = { effort: input.effort };
   }
@@ -863,7 +804,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   const choice = data.choices?.[0];
   const toolCalls: LukasToolCall[] = [];
   for (const tc of choice?.message?.tool_calls ?? []) {
-    // Manche Server lassen "type" weg — der Name entscheidet, nicht das Feld.
+    // Some servers leave out "type" — the name decides, not the field.
     const name = String(tc?.function?.name ?? "");
     if (!name) continue;
     toolCalls.push({
@@ -936,7 +877,7 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
   };
 }
 
-/** Gestreamtes chat/completions in die Form der Einzelantwort bringen. */
+/** Bring streamed chat/completions into the form of single answer. */
 function chatStromAlsAntwort(s: Awaited<ReturnType<typeof leseChatStrom>>): any {
   return {
     id: s.id, model: s.model, usage: s.usage,
@@ -951,11 +892,11 @@ function chatStromAlsAntwort(s: Awaited<ReturnType<typeof leseChatStrom>>): any 
   };
 }
 
-/** Kontext, Profilgrenzen, Provider und Buchhaltung fuer alle Kanaele. */
+/** Context, profile limits, provider and accounting for all canals. */
 export async function callLukasModel(input: CallInput): Promise<LukasModelResult> {
   if (!hatAktivenAuftrag()) return mitVerbrauchsAuftrag(input.quelle ?? "sonstige", undefined, () => callLukasModel(input));
   input.signal?.throwIfAborted();
-  // Platzhalter wie {{BETREIBER}} gehen nie offen an einen Anbieter.
+  // Placeholders like {{CONTROL}} never openly go to a provider.
   const media = medienFuerRoute(input.route, input.messages);
   const gefiltert = filtereAufruf(media.messages, input.tools);
   input = { ...input, messages: gefiltert.messages, tools: gefiltert.tools };
@@ -971,18 +912,18 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     ? [input.route]
     : [input.route, ...fallbackRoutes(input.route).filter(r => !media.hasMedia || !nurTextModell(r))];
   let lastError: unknown = new Error("Kein konfiguriertes, erreichbares Modell fuer " + input.route.profile);
-  // Der Fehler des eigentlichen Modells zaehlt: scheitert danach nur der
-  // Ersatz (etwa weil er nicht eingerichtet ist), verdeckt das sonst die Ursache.
+  // The error of the actual model counts: then only the replacement (for example, because it is not
+  // set up), otherwise the cause is hidden.
   let primaryError: unknown;
   let versuche = 0;
-  // Hat der Aufrufer selbst eine Grenze gesetzt, bleibt es dabei (kein Nachschlag).
+  // If the caller himself sets a limit, it remains (no lookup).
   const ownLimit = positiveInteger(input.maxTokens) ?? positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS);
   const retryCap = process.env.LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG?.trim();
   for (const route of routes) {
     input.signal?.throwIfAborted();
     checkRoute(route, input.dataCategory ?? input.quelle ?? "sonstige", route.provider === "local" ? localBaseUrl() : undefined);
     if (!input.providerKey && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
-    // Ein Ersatzmodell beginnt von vorn: angezeigter Teiltext wird verworfen.
+    // A replacement model starts from the beginning: the displayed partial text is discarded.
     if (versuche++ > 0) {
       logger.info({ from: input.route.provider, to: route.provider, model: route.model }, "Modellersatz");
       sicher(input.onDelta)({ art: "neu" });
@@ -995,7 +936,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       input.signal?.throwIfAborted();
     }
     const rufe = (p: CallInput, phase: string) =>
-      // Der Kundenschluessel gehoert nicht in die Messung.
+      // The customer locket does not belong to the measurement.
       messeModellAufruf({ ...p, providerKey: undefined } as CallInput, phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
         : route.provider === "google" ? await callGoogle(p)
         : route.provider === "local" ? await callLocal(p)
@@ -1018,7 +959,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
         retrying = true;
         await reserveModelAttempt(route, increased);
         input.signal?.throwIfAborted();
-        logger.warn({ ...route, previous, increased }, "Ausgabe abgeschnitten, einmalige Wiederholung");
+        logger.warn({ ...route, previous, increased }, "Cut-off output, one-time repetition");
         sicher(input.onDelta)({ art: "neu" });
         result = await rufe({ ...prepared, maxTokens: increased }, "nachschlag");
         input.signal?.throwIfAborted();
@@ -1041,7 +982,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       const unavailable = isModelUnavailable(err);
       if (unavailable) markModelBroken(route, err);
       logger.warn({ err, ...route }, "Lukas provider call failed");
-      // Auth-/Budget-/Rate-Limit-/Payloadfehler loest ein Modellwechsel nicht.
+      // Auth/budget/rate limit/payload error does not solve a model change.
       if (route.provider === "openai" && !unavailable) throw primaryError ?? err;
     }
   }
@@ -1058,7 +999,7 @@ export function isModelBroken(model: string, provider = "openai"): boolean {
 }
 function markModelBroken(route: ModelRoute, err: unknown): void {
   brokenModels.set(route.provider + ":" + route.model, Date.now() + BROKEN_TTL_MS);
-  logger.warn({ ...route, err }, "Modell eine Stunde uebersprungen; profiltreuer Ersatz wird versucht");
+  logger.warn({ ...route, err }, "Model skipped an hour; profile-faithful replacement is tried");
 }
 function isModelUnavailable(err: unknown): boolean {
   const e = err as { status?: number; code?: string; error?: { code?: string }; message?: string };

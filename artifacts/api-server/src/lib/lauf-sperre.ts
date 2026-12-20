@@ -1,47 +1,30 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Eine Sperre, die verhindert, dass derselbe Hintergrundlauf zweimal
- * gleichzeitig laeuft.
- *
- * Das Problem ist konkret, nicht theoretisch. Seit die feste Rundenzahl weg
- * ist, darf ein Zug bis zu 25 Minuten arbeiten (LUKAS_TURN_MAX_MINUTEN) — und
- * die Uhr laeuft erst ab dem ersten Modellaufruf, nicht ab dem Zyklusbeginn.
- * Steht der Takt eng, ueberholt ein Lauf, der in eine langsame Antwort
- * geraet, seinen eigenen Zyklus. Dann arbeiten zwei Laeufe an denselben
- * Zielen, oeffnen zwei Episoden, verbrauchen doppelt Tokens und schreiben
- * sich gegenseitig den Fortschritt um.
- *
- * Der Abstand ist derzeit weit genug, dass das aus dem Takt allein nicht mehr
- * folgt (LUKAS_AUTONOMY_INTERVAL_MIN). Das entwertet die Sperre nicht: der
- * Takt ist eine Einstellung, und die beiden Faelle unten haengen gar nicht an
- * ihm.
- *
- * WARUM NICHT EINFACH EIN FLAG IM PROZESS. Ein `let laeuft = false` deckt den
- * haeufigsten Fall ab und genau den nicht, der weh tut: waehrend eines
- * Deployments laufen kurzzeitig zwei Instanzen (die alte raeumt noch auf, die
- * neue startet schon), und jede haette ihr eigenes Flag. Dasselbe, sobald
- * jemand die Instanzzahl auf zwei stellt.
- *
- * WARUM NICHT EINE ZEILE IN EINER TABELLE. Weil sie haengenbleibt. Wird der
- * Prozess mitten im Lauf abgeschossen — bei Railway passiert genau das bei
- * jedem Deployment —, steht "laeuft" in der Tabelle und niemand raeumt es weg;
- * ab dann laeuft die Autonomie nie wieder an, und zwar lautlos. Ein Advisory
- * Lock haengt an der Datenbank-VERBINDUNG: faellt der Prozess, faellt die
- * Verbindung, und Postgres gibt die Sperre von selbst frei.
- *
- * Eigene Verbindung, nicht die aus dem Pool: die Sperre wird bis zu 25 Minuten
- * gehalten. Aus dem gemeinsamen Pool waere das eine Verbindung weniger fuer
- * Betreibers Chat — vier solche Laeufe, und der Pool ist halb blockiert, waehrend
- * im Dashboard nichts mehr geht.
+ * A barrier that prevents the same background run from running twice at the same time. Since the
+ * fixed lap number is gone, a train can work up to 25 minutes (LUKAS_TURN_MAX_MINUTEN) – and the
+ * clock runs only from the first model call, not from the beginning of the cycle. If the bar is
+ * tight, a run that is razed into a slow response overtakes its own cycle, and then two runs work on
+ * the same goals, open two episodes, use up double tokens and rewrite each other's progress. The
+ * distance is currently wide enough that it does not follow from the bar alone
+ * (LUKAS_AUTONOMY_INTERVAL_MIN). This does not devalue the lock: the bar is a setting, and the two
+ * cases below do not cling to it at all. A `let runs = false` covers the most common case and does
+ * not exactly the one that hurts: during a deployment, two instances run for a short time (the old
+ * one is still running, the new one is already starting), and each one has its own flag. Same thing,
+ * if someone sets the instance number to two, why not a target in a table, because it stays. If the
+ * process is shot down in the middle of the run — Railway is exactly what happens with every
+ * deployment — it says "runs" in the table and nobody roams it away; then autonomy never starts
+ * again, silently. An advisory lock is attached to the database link: the process is closed, the
+ * connection is closed, and Postgres releases the lock on its own. From the common pool, this would
+ * be one less connection for operators chat — four such runs, and the pool is half blocked, while
+ * nothing works in the dashboard.
  */
 import pg from "pg";
 import { logger } from "./logger";
 
 /*
- * Feste Zahlen statt Namen: Advisory Locks kennen nur Zahlen. Sie sind
- * beliebig, muessen aber ueber Deployments hinweg STABIL bleiben — zwei
- * Versionen mit unterschiedlichen Zahlen wuerden sich nicht sehen.
+ * Fixed numbers instead of names: Advisory locks only know numbers. They're arbitrary, but they have
+ * to stay stable across deployments — two versions with different numbers wouldn't see each other.
  */
 export const SPERREN = {
   autonomie: 815_001,
@@ -54,25 +37,21 @@ export const SPERREN = {
 export type SperrName = keyof typeof SPERREN;
 
 /**
- * Fuehrt `arbeit` aus, wenn die Sperre frei ist. Laeuft der Vorgang anderswo
- * schon, passiert NICHTS und es kommt `null` zurueck — der ausgelassene Takt
- * ist kein Fehler, sondern der Zweck.
- *
- * Ist die Datenbank nicht erreichbar, wird ebenfalls ausgelassen. Ein
- * Hintergrundlauf, der ohne Datenbank startet, koennte weder Ziele lesen noch
- * sein Ergebnis ablegen; ihn trotzdem loszuschicken hiesse, Tokens fuer ein
- * Ergebnis auszugeben, das nirgends ankommt.
+ * Do work when the lock is free. If the process is already running elsewhere, NOTHING happens and it
+ * comes back zero — the omitted bar is not an error, but the purpose. If the database is not
+ * reachable, it is also omitted. A background run that starts without a database could neither read
+ * targets nor drop its result; sending it out anyway would mean issuing tokens for an outcome that
+ * doesn’t arrive anywhere.
  */
 /*
- * Dazu eine Sperre im Prozess: auf PGlite (lib/db/pglite.mjs) teilen sich alle
- * Verbindungen eine Sitzung, dort wuerde das Advisory Lock denselben Lauf im
- * selben Prozess ein zweites Mal durchlassen.
+ * A lock in the process: on PGlite (lib/db/pglite.mjs) all connections share one session, where the
+ * Advisory Lock would pass the same run in the same process a second time.
  */
 const laufendeSperren = new Set<SperrName>();
 
 export async function mitSperre<T>(name: SperrName, arbeit: () => Promise<T>): Promise<T | null> {
   if (laufendeSperren.has(name)) {
-    logger.info({ sperre: name }, "Läuft bereits — dieser Takt wird ausgelassen");
+    logger.info({ sperre: name }, "Already running — this beat is omitted");
     return null;
   }
   laufendeSperren.add(name);
@@ -84,15 +63,15 @@ async function mitDbSperre<T>(name: SperrName, arbeit: () => Promise<T>): Promis
   const client = new pg.Client({
     connectionString: process.env.DATABASE_URL,
     connectionTimeoutMillis: 10_000,
-    // Ohne das laeuft die Verbindung bei manchen Anbietern in einen
-    // stillen Timeout und die Sperre waere weg, waehrend der Lauf weiterlaeuft.
+    // Without this, the connection runs in a silent timeout for some providers and the lock would be
+    // gone while the run continues.
     keepAlive: true,
   });
 
   try {
     await client.connect();
   } catch (err) {
-    logger.warn({ err, sperre: name }, "Sperre: keine Datenbankverbindung — Lauf ausgelassen");
+    logger.warn({ err, sperre: name }, "Lock: no database connection — Run left out");
     await client.end().catch(() => {});
     return null;
   }
@@ -105,7 +84,7 @@ async function mitDbSperre<T>(name: SperrName, arbeit: () => Promise<T>): Promis
     );
     gehalten = rows[0]?.ok === true;
     if (!gehalten) {
-      logger.info({ sperre: name }, "Läuft bereits — dieser Takt wird ausgelassen");
+      logger.info({ sperre: name }, "Already running — this beat is omitted");
       return null;
     }
     return await arbeit();
@@ -113,7 +92,7 @@ async function mitDbSperre<T>(name: SperrName, arbeit: () => Promise<T>): Promis
     if (gehalten) {
       await client.query("SELECT pg_advisory_unlock($1)", [schluessel]).catch(() => {});
     }
-    // Auch wenn das Entsperren scheitert: mit der Verbindung faellt die Sperre.
+    // Even if the unlocking fails: with the connection, the lock fails.
     await client.end().catch(() => {});
   }
 }

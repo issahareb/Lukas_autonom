@@ -1,33 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft zwei Dinge, die man erst merkt, wenn sie fehlen — und dann teuer.
- *
- * 1. DIE SPERRE. Zwei Laeufe duerfen nie gleichzeitig an denselben Zielen
- *    arbeiten — sonst schreiben sie sich gegenseitig den Fortschritt um.
- *    Dass sich das ueberhaupt ueberschneiden kann, hat drei Gruende, und nur
- *    der erste haengt am Takt: ein Zug darf bis zu 25 Minuten arbeiten
- *    (LUKAS_TURN_MAX_MINUTEN), gemessen ab dem ersten Modellaufruf — steht
- *    der Takt eng, ueberholt ein langsamer Lauf seinen eigenen Zyklus. Der
- *    Abstand ist derzeit weit (LUKAS_AUTONOMY_INTERVAL_MIN), aber das ist
- *    eine Einstellung, kein Gesetz. Die beiden anderen Gruende bleiben davon
- *    ohnehin unberuehrt: waehrend eines Deployments laufen kurz zwei
- *    Instanzen, und die Instanzzahl kann jemand hochsetzen.
- *    Geprueft wird deshalb: der zweite Lauf laeuft NICHT an,
- *    die Sperre wird danach wieder freigegeben, und ohne Datenbank passiert
- *    gar nichts (statt blind loszulaufen und Tokens fuer ein Ergebnis
- *    auszugeben, das nirgends abgelegt werden kann).
- *
- * 2. DER ABSCHIED. Railway schickt bei jedem Deployment ein SIGTERM. Ohne
- *    Behandlung endet Node auf der Stelle — mitten in einer Chat-Antwort,
- *    mitten in einem Datenbankschreibvorgang. Geprueft wird die REIHENFOLGE,
- *    denn daran haengt alles: erst krankmelden, dann Taktgeber aus, dann keine
- *    neuen Verbindungen, und die Datenbank ganz zuletzt.
- *
- * Attrappen sind hier pg und die Datenbank — beides steht in einer Pruefung
- * nicht zur Verfuegung. Die Attrappe fuer pg_try_advisory_lock bildet nach,
- * was Postgres zusagt: die Sperre gehoert einer VERBINDUNG, und mit der
- * Verbindung faellt sie.
+ * Check two things that you don't notice until they're missing — and then expensive. 1 SPERRE. Two
+ * runs are never allowed to work on the same goals at the same time — otherwise they rewrite each
+ * other's progress. The fact that this can overlap at all has three reasons, and only the first one
+ * is hanging on the clock: a train can work up to 25 minutes (LUKAS_TURN_MAX_MINUTEN), measured from
+ * the first model call – if the clock is tight, a slow run overtakes its own cycle. The distance is
+ * currently wide (LUKAS_AUTONOMY_INTERVAL_MIN), but this is one setting, not a law, and the other
+ * two reasons are unaffected anyway: during a deployment, two instances run briefly, and someone can
+ * step up the instance number. The check is therefore: the second run does NOT start, the block is
+ * released again afterwards, and without a database nothing happens (instead of running blind and
+ * issuing tokens for a result that can not be filed anywhere). Railway sends a SIGTERM every
+ * deployment. Without treatment, Node ends on the spot — in the middle of a chat response, in the
+ * middle in a database write operation. The row question is checked, because everything depends on
+ * it: first report health, then clocks, then no new connections, and the database last. The dummy
+ * for pg_try_advisory_lock replicates what Postgres is saying: the lock belongs to a connection, and
+ * it is connected.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -116,7 +104,7 @@ const pruefe = (was, bedingung) => {
   }
 };
 
-// ── 1. Zwei Läufe gleichzeitig — nur einer kommt durch ───────────────────
+// 1. Two runs at once — only one runs through — •
 {
   let gelaufen = 0;
   let freigeben;
@@ -127,7 +115,7 @@ const pruefe = (was, bedingung) => {
     await haengt;
     return "fertig";
   });
-  // Kurz warten, damit der erste die Sperre wirklich hat.
+  // Wait for the first one to have the lock.
   await new Promise((r) => setTimeout(r, 10));
 
   const zweiter = await mitSperre("autonomie", async () => {
@@ -135,43 +123,40 @@ const pruefe = (was, bedingung) => {
     return "auch fertig";
   });
 
-  pruefe("der zweite Lauf startet gar nicht erst", gelaufen === 1);
-  pruefe("und meldet das als 'nichts getan', nicht als Fehler", zweiter === null);
+  pruefe("The second run does not start", gelaufen === 1);
+  pruefe("The competing run returns null without throwing", zweiter === null);
 
   freigeben();
-  pruefe("der erste läuft ungestört zu Ende", (await erster) === "fertig");
-  pruefe("danach ist die Sperre wieder frei", globalThis.__gesperrt.size === 0);
+  pruefe("The first one runs undisturbed to the end", (await erster) === "fertig");
+  pruefe("Then the lock is free again.", globalThis.__gesperrt.size === 0);
   /*
-   * Ausdrücklich entsperrt, nicht nur die Verbindung weggeworfen. Bei einer
-   * direkten Verbindung liefe beides aufs Gleiche hinaus — Postgres gibt die
-   * Sperren einer geschlossenen Verbindung selbst frei. Sitzt aber ein
-   * Verbindungs-Pooler dazwischen (PgBouncer im Transaktionsmodus, bei
-   * gehosteten Datenbanken die Regel), wird die Sitzung NICHT beendet, sondern
-   * dem Nächsten weitergereicht — samt Sperre. Dann hinge die Autonomie für
-   * immer, und zwar lautlos.
+   * Expressly unlocked, not just discarded, but a direct connection would be the same — Postgres
+   * releases the locks of a closed connection itself. But if there is a connection pooler in between
+   * (PgBouncer in transaction mode, the rule in hosted databases), the session is NOT terminated,
+   * but passed on to the next one — with the lock.
    */
   pruefe(
     "die Sperre wird ausdrücklich freigegeben, nicht nur die Verbindung weggeworfen",
     globalThis.__sql.some((q) => q.includes("pg_advisory_unlock")),
   );
-  pruefe("und die Verbindung ist zurückgegeben", globalThis.__verbindungen === 0);
+  pruefe("and the connection is returned", globalThis.__verbindungen === 0);
 }
 
-// ── 2. Verschiedene Läufe behindern sich NICHT ───────────────────────────
-// Die Gegenrichtung: eine Sperre, die alles bremst, waere schlimmer als keine.
+// Different runs do NOT hinder each other • — The opposite direction: a lock that brakes everything
+// would be worse than none.
 {
   let freigeben;
   const haengt = new Promise((r) => (freigeben = r));
   const autonom = mitSperre("autonomie", () => haengt);
   await new Promise((r) => setTimeout(r, 10));
   const moltbook = await mitSperre("moltbook", async () => "läuft");
-  pruefe("Moltbook läuft, während die Autonomie arbeitet", moltbook === "läuft");
-  pruefe("die Schlüssel sind verschieden", SPERREN.autonomie !== SPERREN.moltbook);
+  pruefe("Moltbook is running while autonomy is working", moltbook === "läuft");
+  pruefe("The keys are different", SPERREN.autonomie !== SPERREN.moltbook);
   freigeben();
   await autonom;
 }
 
-// ── 3. Ein Fehler im Lauf gibt die Sperre trotzdem frei ──────────────────
+// A run error still releases the lock konzept struktur Strategie
 {
   let geworfen = null;
   try {
@@ -181,12 +166,12 @@ const pruefe = (was, bedingung) => {
   } catch (err) {
     geworfen = err;
   }
-  pruefe("ein Absturz im Lauf wird durchgereicht", geworfen?.message === "mitten drin abgestürzt");
-  pruefe("aber die Sperre bleibt NICHT hängen", globalThis.__gesperrt.size === 0);
-  pruefe("und die Verbindung auch nicht", globalThis.__verbindungen === 0);
+  pruefe("A crash in the barrel is passed", geworfen?.message === "mitten drin abgestürzt");
+  pruefe("But the lock does not hang", globalThis.__gesperrt.size === 0);
+  pruefe("And neither does the connection", globalThis.__verbindungen === 0);
 }
 
-// ── 4. Ohne Datenbank wird ausgelassen statt blind losgelaufen ───────────
+// Without a database, you go missing instead of blindly
 {
   globalThis.__dbKaputt = true;
   let gelaufen = 0;
@@ -195,17 +180,17 @@ const pruefe = (was, bedingung) => {
     return "x";
   });
   globalThis.__dbKaputt = false;
-  pruefe("ohne Datenbank startet kein Lauf", gelaufen === 0);
-  pruefe("und es kommt sauber null zurück", ergebnis === null);
+  pruefe("Without a database, no run starts", gelaufen === 0);
+  pruefe("and it comes back clean zero", ergebnis === null);
 }
 
-// ── 5. Der Abschied — die Reihenfolge ist der ganze Punkt ────────────────
+// The farewell — the order is the whole point — •
 {
   const ablauf = [];
   const server = {
     close(fertig) {
       ablauf.push("keine neuen Verbindungen");
-      // Als wären alle Anfragen gleich durch.
+      // As if all the requests were the same.
       setTimeout(fertig, 5);
     },
     closeIdleConnections() {
@@ -223,7 +208,7 @@ const pruefe = (was, bedingung) => {
     ablauf.push("Ende");
   };
 
-  pruefe("vor dem Signal ist alles normal", istImAbschied() === false);
+  pruefe("Before the signal, everything is normal", istImAbschied() === false);
 
   let sprachVerbindungenZu;
   const sprachEnde = new Promise((resolve) => { sprachVerbindungenZu = resolve; });
@@ -237,7 +222,7 @@ const pruefe = (was, bedingung) => {
   );
 
   process.emit("SIGTERM");
-  pruefe("ab dem Signal meldet sich der Server krank", istImAbschied() === true);
+  pruefe("from the signal, the server reports sick", istImAbschied() === true);
   pruefe(
     "und zwar BEVOR irgendetwas abgebaut wird — sonst laufen noch Anfragen herein",
     ablauf.indexOf("Taktgeber aus") === 0,
@@ -248,12 +233,12 @@ const pruefe = (was, bedingung) => {
   );
 
   await new Promise((r) => setTimeout(r, 15));
-  pruefe("Live-Verbindungen werden vor dem Pool-Ende abgewartet", globalThis.__pool.beendet === 0);
-  pruefe("kein Prozessende während Live noch schließt", beendetMit === null);
+  pruefe("Live connections are awaited before the pool end", globalThis.__pool.beendet === 0);
+  pruefe("No end of the process during live or closes", beendetMit === null);
   sprachVerbindungenZu();
   await new Promise((r) => setTimeout(r, 40));
-  pruefe("die Datenbank wird zuletzt geschlossen", globalThis.__pool.beendet === 1);
-  pruefe("und der Prozess endet sauber", beendetMit === 0);
+  pruefe("The database is closed last", globalThis.__pool.beendet === 1);
+  pruefe("and the process ends cleanly", beendetMit === 0);
   pruefe(
     "die Notbremse blieb ungenutzt — es ging ja rechtzeitig zu Ende",
     !ablauf.includes("alle getrennt"),
@@ -264,5 +249,5 @@ const pruefe = (was, bedingung) => {
 
 if (fehler > 0) process.exit(1);
 console.log(
-  "OK — Betrieb: kein Lauf doppelt, keine Sperre hängt, und beim Herunterfahren geht die Reihenfolge auf.",
+  "OK — Operation: no barrel double, no lock hangs, and when shut down, the order goes up.",
 );

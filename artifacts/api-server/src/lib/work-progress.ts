@@ -109,9 +109,8 @@ export async function finishWorkStep(call: Call, result: string, failed: boolean
 }
 
 /*
- * Zusaetzlich eine Sperre im Prozess. Auf echtem Postgres ist sie doppelt
- * gemoppelt; auf PGlite (lib/db/pglite.mjs) teilen sich alle Verbindungen eine
- * Sitzung, dort schliesst das Advisory Lock zwei Zuege im selben Prozess nicht aus.
+ * On real Postgres it is double-mapped; on PGlite (lib/db/pglite.mjs) all connections share one
+ * session, where the Advisory Lock does not exclude two trains in the same process.
  */
 const laufendeScopes = new Set<string>();
 
@@ -162,7 +161,7 @@ async function mitDbSperre<T>(scope: string, task: string, fn: () => Promise<T>)
         return result;
       } catch (error) {
         journal.status = "interrupted";
-        await save().catch(() => logger.warn("Arbeitsjournal nach Unterbrechung nicht aktualisierbar"));
+        await save().catch(() => logger.warn("Working journal not updatable after interruption"));
         throw error;
       }
     });

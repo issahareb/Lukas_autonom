@@ -55,7 +55,7 @@ type ManagedSession = {
   phone?: TelefonGespraech;
   phoneMemory?: PhoneMemory;
   phoneEnquiry?: PhoneEnquiry;
-  /** Nur bei Kundengespraechen: markiert gesprochene Zahlen ohne Quelle fuer den Tagesbericht. */
+  /** Only for customer conversations: marked spoken numbers without source for the daily report. */
   faktenpruefung?: ReturnType<typeof faktenBeobachter>;
   phoneSpeechObserved?: boolean;
   outputAudio?: LiveOutputAudio;
@@ -246,7 +246,7 @@ async function apiRequest(
   });
   if (!response.ok) {
     const diagnostic = liveApiFailure(path, response.status, await response.json().catch(() => undefined), connection, body);
-    logger.warn(diagnostic, "OpenAI Live HTTP-Anfrage abgewiesen");
+    logger.warn(diagnostic, "OpenAI Live HTTP Request Rejected");
     throw new LiveSessionError(`OpenAI Live ${diagnostic.operation}: HTTP ${response.status} (Code ${diagnostic.code}, Parameter ${diagnostic.param}).`);
   }
   return response;
@@ -333,7 +333,7 @@ function commentary(state: ManagedSession, delegationId: string | null, text: st
     const timer = setTimeout(() => {
       state.commentaryAcks.delete(eventId);
       if (!state.ended && !state.closing) logger.warn({ sessionId: state.id, delegationId,
-        waitedMs: Date.now() - sentAt }, "Live-Antwort ohne Zustellbestätigung");
+        waitedMs: Date.now() - sentAt }, "Live response without delivery confirmation");
     }, 10_000);
     timer.unref();
     state.commentaryAcks.set(eventId, { delegationId, sentAt, timer });
@@ -411,7 +411,7 @@ async function drainWork(state: ManagedSession) {
       const progress = [8_000, 30_000].map(delay => {
         const timer = setTimeout(() => workNotice(state), delay); timer.unref(); return timer;
       });
-      logger.info({ sessionId: state.id, delegationId: work.id, queued: state.queue.length }, "Live-Auftrag begonnen");
+      logger.info({ sessionId: state.id, delegationId: work.id, queued: state.queue.length }, "Live order started");
       state.history = retainHistory([...state.history, ...work.messages]);
       try {
         signal.throwIfAborted();
@@ -451,7 +451,7 @@ async function drainWork(state: ManagedSession) {
         state.history = retainHistory([...state.history, { role: "assistant", content: answer.slice(0, 12_000) }]);
         commentary(state, work.id, answer || "Die Bearbeitung hat noch kein bestätigtes Ergebnis geliefert.");
         logger.info({ sessionId: state.id, delegationId: work.id, elapsedMs: Date.now() - startedAt },
-          "Live-Auftrag: Ergebnis an Sprachmodell gesendet");
+          "Live order: Result sent to voice model");
       } catch (error) {
         if (state.ended || state.controller.signal.aborted) return;
         if (deadline.signal.aborted && deadline.signal.reason?.message === "Von dir gestoppt") {
@@ -460,7 +460,7 @@ async function drainWork(state: ManagedSession) {
         }
         logger.warn({ sessionId: state.id, delegationId: work.id, elapsedMs: Date.now() - startedAt,
           errorName: error instanceof Error ? error.name : "Error" },
-          "Live-Delegation fehlgeschlagen");
+          "Live delegation failed");
         const failure = (deadline.signal.aborted ? "Das Zeitlimit der Bearbeitung wurde erreicht. " : "") +
           "Der Auftrag konnte nicht vollständig abgeschlossen werden. Bereits begonnene Aktionen können trotzdem ausgeführt worden sein; behaupte keinen Erfolg und wiederhole sie nicht ohne vorherige Statusprüfung.";
         state.history = retainHistory([...state.history, { role: "assistant", content: failure }]);
@@ -481,7 +481,7 @@ function persistUsage(state: ManagedSession, endeBestaetigt = false) {
     sekunden: state.usageReported ? state.usageSeconds : null,
     gestartetAt: new Date(state.createdAt), beendet: endeBestaetigt };
   verbrauchSchreiben(import("../live-verbrauch").then(m => m.speichereLiveVerbrauch(input))
-    .catch(err => logger.warn({ err }, "Live-Verbrauch nicht gespeichert")));
+    .catch(err => logger.warn({ err }, "Live consumption not stored")));
 }
 
 function observe(state: ManagedSession, event: Json) {
@@ -513,7 +513,7 @@ function observe(state: ManagedSession, event: Json) {
     if (pending) {
       clearTimeout(pending.timer); state.commentaryAcks.delete(eventId);
       logger.info({ sessionId: state.id, delegationId: pending.delegationId,
-        acknowledgmentDelayMs: Date.now() - pending.sentAt }, "Live-Antwort: Kontext zugestellt, Wiedergabe unbestätigt");
+        acknowledgmentDelayMs: Date.now() - pending.sentAt }, "Live response: Context delivered, playback unconfirmed");
     }
     return;
   }
@@ -522,7 +522,7 @@ function observe(state: ManagedSession, event: Json) {
       0, { error: event.error }, state.connection);
     // Only allowlisted machine fields; no provider message or user content.
     logger.warn({ sessionId: state.id, code: diagnostic.code,
-      errorType: diagnostic.errorType, param: diagnostic.param }, "GPT-Live-Protokollfehler");
+      errorType: diagnostic.errorType, param: diagnostic.param }, "GPT Live Protocol Error");
     void terminateSession(state, "provider_error").catch(() => {}); return;
   }
   if (event.type === "session.instructions.appended") {
@@ -535,7 +535,7 @@ function observe(state: ManagedSession, event: Json) {
       logger.info({ sessionId: state.id, phase: "phone_greeting_accepted",
         acceptedAfterMs: state.phoneStartup.greetingAcceptedMs,
         acknowledgmentDelayMs: state.phoneStartup.greetingSentMs === null ? null :
-          Math.max(0, state.phoneStartup.greetingAcceptedMs! - state.phoneStartup.greetingSentMs) }, "Telefon-Sprachstart");
+          Math.max(0, state.phoneStartup.greetingAcceptedMs! - state.phoneStartup.greetingSentMs) }, "Telephone voice start");
     }
     return;
   }
@@ -644,19 +644,19 @@ async function attachSideband(state: ManagedSession): Promise<void> {
       opened = true; openedAt = Date.now(); clearTimeout(timeout);
       const recoveredAfterAttempts = state.reconnectAttempts;
       logger.info({ sessionId: state.id, transport: state.transport, generation,
-        recoveredAfterAttempts, reconnects: state.reconnects }, "GPT-Live-Steuerverbindung verbunden");
+        recoveredAfterAttempts, reconnects: state.reconnects }, "GPT-Live control link connected");
       resolve();
     });
     socket.addEventListener("message", (message) => {
       if (failed || state.ended || generation !== state.socketGeneration || typeof message.data !== "string" || message.data.length > 1_000_000) return;
       try { const event = object(JSON.parse(message.data)); if (event) observe(state, event); }
-      catch { logger.warn({ sessionId: state.id }, "Ungültiges GPT-Live-Ereignis"); }
+      catch { logger.warn({ sessionId: state.id }, "Invalid GPT Live Event"); }
     });
     socket.addEventListener("error", () => {
       if (state.ended || generation !== state.socketGeneration) return;
       // Error objects and close reason text may contain provider/user data.
       logger.warn({ sessionId: state.id, transport: state.transport, generation,
-        opened, reconnectAttempts: state.reconnectAttempts }, "GPT-Live-Steuerverbindung Fehler");
+        opened, reconnectAttempts: state.reconnectAttempts }, "GPT-Live control link error");
       if (!opened) fail();
       else { try { socket.close(); } catch {} }
     });
@@ -667,7 +667,7 @@ async function attachSideband(state: ManagedSession): Promise<void> {
         logger.info({ sessionId: state.id, transport: state.transport, generation,
           code, wasClean: typeof event.wasClean === "boolean" ? event.wasClean : null,
           closing: Boolean(state.closing), reconnectAttempts: state.reconnectAttempts },
-          "GPT-Live-Steuerverbindung geschlossen");
+          "GPT-Live control connection closed");
       }
       if (!opened) { fail(); return; }
       if (!state.ended && !state.closing && generation === state.socketGeneration) {
@@ -688,7 +688,7 @@ function scheduleReconnect(state: ManagedSession) {
   state.reconnects++;
   logger.info({ sessionId: state.id, transport: state.transport,
     attempt: state.reconnectAttempts, delayMs: delay, reconnects: state.reconnects },
-    "GPT-Live-Steuerverbindung wird wiederhergestellt");
+    "GPT-Live control connection is restored");
   state.reconnectTimer = setTimeout(() => {
     state.reconnectTimer = undefined;
     void attachSideband(state).catch(() => scheduleReconnect(state));
@@ -703,7 +703,7 @@ function finishSession(state: ManagedSession, reason: string) {
     if (state.options.onTelefonEnd) {
       const write = Promise.resolve().then(() => state.options.onTelefonEnd!(reason));
       phoneMemoryWrites.add(write);
-      void write.catch(() => logger.error({ phase: "status_write_failed" }, "Telefon-Endstatus nicht gespeichert"))
+      void write.catch(() => logger.error({ phase: "status_write_failed" }, "Phone end status not saved"))
         .finally(() => phoneMemoryWrites.delete(write));
     }
   }
@@ -714,7 +714,7 @@ function finishSession(state: ManagedSession, reason: string) {
   if (state.phoneEnquiry) {
     const write = state.phoneEnquiry.close();
     phoneMemoryWrites.add(write);
-    void write.catch(() => logger.error({ phase: "enquiry_final_write_failed" }, "Telefonanfrage nicht abschließend gespeichert"))
+    void write.catch(() => logger.error({ phase: "enquiry_final_write_failed" }, "Telephone request not finally stored"))
       .finally(() => phoneMemoryWrites.delete(write));
   }
   persistUsage(state, reason !== "provider_expiry_after_unconfirmed_close");
@@ -725,7 +725,7 @@ function finishSession(state: ManagedSession, reason: string) {
   if (state.phoneMemory) {
     const write = state.phoneMemory.close(reason !== "provider_expiry_after_unconfirmed_close" && !reason.includes("failed"));
     phoneMemoryWrites.add(write);
-    void write.catch(() => logger.error({ phase: "final_write_failed" }, "Telefon-Gedächtnis nicht gespeichert"))
+    void write.catch(() => logger.error({ phase: "final_write_failed" }, "Phone memory not stored"))
       .finally(() => phoneMemoryWrites.delete(write));
   }
   state.queue = []; state.transcript = []; state.history = [];
@@ -741,7 +741,7 @@ function finishSession(state: ManagedSession, reason: string) {
     providerCloseReason: state.providerCloseReason ?? null,
     reconnects: state.reconnects,
     ...(state.outputAudio ? { reflectedOutput: state.outputAudio.summary() } : {}),
-    ...(state.phoneStartup ? { phoneStartup: state.phoneStartup } : {}) }, "GPT-Live-Sitzung beendet");
+    ...(state.phoneStartup ? { phoneStartup: state.phoneStartup } : {}) }, "GPT Live Session Ended");
 }
 /** WebRTC has no REST hangup. Wait for session.closed, attaching again if needed. */
 async function closeWebRtc(state: ManagedSession): Promise<boolean> {
@@ -807,7 +807,7 @@ function terminateSession(state: ManagedSession, reason: string): Promise<void> 
     if (confirmed || state.ended) { finishSession(state, reason); return; }
     // Keep ownership and retry cleanup. Never pretend that a timed-out request
     // proves a paid remote session has ended.
-    logger.warn({ sessionId: state.id }, "GPT-Live-Schließung unbestätigt; erneuter Versuch folgt");
+    logger.warn({ sessionId: state.id }, "GPT Live Closure Unconfirmed; Re-attempt to re-engage");
     state.closing = undefined;
     state.reconnectTimer = setTimeout(() => {
       state.reconnectTimer = undefined;
@@ -872,7 +872,7 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
         try {
           const { preparePhoneMemory } = await import("./telefon-memory");
           phoneMemory = await preparePhoneMemory(options.sessionId, options.telefonPeer, options.visibility);
-        } catch { logger.warn({ phase: "lookup_failed" }, "Telefon-Gedächtnis nicht geladen"); }
+        } catch { logger.warn({ phase: "lookup_failed" }, "Phone memory not loaded"); }
       }
       const ownerSession = ownerPhoneTools(options);
       const businessReception = options.telefonBusiness && !ownerSession;
@@ -888,7 +888,7 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
               thinking(state, "Interner Speicherstatus, keine Gesprächsantwort. Nicht unaufgefordert vorlesen, nicht wiederholen und keine laufende Frage oder Delegation unterbrechen. Nur bei einer relevanten Frage zur Speicherung oder beim Abschluss einer tatsächlichen Kundenanfrage verwenden: " + message);
               lastEnquiryNotice = message;
             });
-        } catch { logger.error({ phase: "enquiry_prepare_failed" }, "Telefonanfragen-Speicher nicht verfügbar"); }
+        } catch { logger.error({ phase: "enquiry_prepare_failed" }, "Phone request memory not available"); }
       }
       const acceptSession = sessionConfig(config, false, [...telefonStartInput(options.initialCommentary), ...(phoneMemory?.input ?? [])], ownerSession ? "\n\n" + OWNER_PHONE_INSTRUCTIONS : businessReception ? "\n\n" + telefonGeschaeftPrompt() + "\n" + telefonRueckrufKontext(options.telefonPeer?.nummer ?? "") + (!phoneEnquiry ? anfragenspeicherFehlt() : "") : "");
       await apiRequest(connection, "/live/sessions/" + encodeURIComponent(options.sessionId) + "/accept", {
@@ -898,11 +898,11 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
       });
       accepted = true; rememberAcceptedSip(options.sessionId);
       state = startManaged(options.sessionId, options, connection, config, "sip");
-      logger.info({ ownerTools: state.options.allowTools === true, businessReception: Boolean(businessReception) }, "Telefon-Zugriffsmodus gesetzt");
+      logger.info({ ownerTools: state.options.allowTools === true, businessReception: Boolean(businessReception) }, "Telephone access mode set");
       state.phoneMemory = phoneMemory;
       state.phoneEnquiry = phoneEnquiry;
       if (businessReception) {
-        // Quelle ist alles, was Lukas fuer dieses Gespraech mitbekommen hat (Anweisungen, Firmenwissen, Gedaechtnis).
+        // The source is everything Lukas has heard for this conversation (instructions, company knowledge, merit).
         state.faktenpruefung = faktenBeobachter([JSON.stringify(acceptSession)], (fund) => {
           void import("../tagesbericht").then(({ merkeFund }) => merkeFund("telefon", fund, false)).catch(() => {});
         });
@@ -924,12 +924,12 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
             content: "Beginne jetzt sofort auf Deutsch. Warte nicht darauf, dass der Anrufer zuerst spricht. Begrüße den Gesprächspartner genau einmal in einem kurzen Satz gemäß dem aktuellen Gesprächsauftrag. Danach mache eine Pause und höre zu. Falls der Gesprächspartner bereits spricht, höre ihm zu und antworte anschließend, ohne die Begrüßung zu wiederholen." });
           if (delivered) markPhoneStartup(phoneState, "greetingSentMs");
           logger.info({ sessionId: phoneState.id, phase: "phone_greeting", delivered,
-            sentAfterMs: phoneState.phoneStartup?.greetingSentMs ?? null }, "Telefon-Sprachstart");
+            sentAfterMs: phoneState.phoneStartup?.greetingSentMs ?? null }, "Telephone voice start");
         }, 2500);
         phoneState.phoneGreetingTimer.unref();
       }
       logger.info({ sessionId: state.id, phase: "phone_ready", startupContext: Boolean(options.initialCommentary?.trim()),
-        speechAlreadyObserved: Boolean(state.phoneSpeechObserved) }, "Telefon-Sprachstart");
+        speechAlreadyObserved: Boolean(state.phoneSpeechObserved) }, "Telephone voice start");
       if (options.telefonKontextId) {
         const pending = pendingPhoneHints.get(options.telefonKontextId);
         pendingPhoneHints.delete(options.telefonKontextId);

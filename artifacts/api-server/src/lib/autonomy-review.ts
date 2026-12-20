@@ -77,12 +77,9 @@ export async function submitReview(
   if (!r.rowCount) throw Error("Episode already finalized");
 }
 /*
- * Deterministische Vorpruefung — vor jedem bezahlten Pruefaufruf.
- *
- * Ein Bericht "Ziel vorangebracht" ohne einen einzigen erfolgreichen
- * Arbeitsschritt ist nicht pruefwuerdig, sondern widerlegt: Gefuehle,
- * Mimik, Status und Tagebuch sind keine Arbeit am Ziel. Dafuer braucht es
- * kein Modell. Gibt null zurueck, wenn das Modell urteilen soll.
+ * Deterministic pre-examination — before every paid review call. A goal-advanced report without a
+ * single successful work step is not testable, but refuted: feelings, facial expressions, status and
+ * diary are not work on the goal. It doesn't need a model. Returns zero if the model is to judge.
  */
 const KEINE_ARBEIT = new Set(["feel", "set_expression", "set_status", "write_diary", "melde_dich_beim_betreiber", "frage_betreiber", "query_memory", "skill_lesen", "lies_ergebnis"]);
 type ReviewStep = { tool: string; ok: boolean };
@@ -189,7 +186,7 @@ export async function processReview() {
       `WITH failed AS (DELETE FROM lukas_review_queue WHERE episode=$1 RETURNING episode) UPDATE lukas_episodes SET summary='Ungeprüft. Keine automatische Wiederholung.' WHERE id IN (SELECT episode FROM failed)`,
       [job.episode],
     );
-    logger.warn("Autonomieprüfung nicht abgeschlossen");
+    logger.warn("Autonomy check not completed");
   }
 }
 export async function claimWake() {
@@ -200,11 +197,10 @@ export async function claimWake() {
   ).rowCount;
 }
 /**
- * Ereignis-Arbeiter: Ziel angelegt/geaendert, Freigabe erteilt, Rueckfrage
- * beantwortet → DB-Trigger → NOTIFY → Lauf (gedrosselt auf hoechstens alle
- * 5 Minuten, claimWake). Mit Aufsicht arbeitet er zusaetzlich die Pruefungen
- * ab; ohne (`nurWecken`) weckt er nur — damit Lukas auf solche Anlaesse nicht
- * bis zum naechsten Herzschlag (Standard 4,5 h) wartet.
+ * Event Worker: Target created/changed, approval granted, back question answered → DB trigger →
+ * NOTIFY → run (throttled to maximum every 5 minutes, claimWake). With supervision, he also
+ * completes the examinations; without (‘only arousing’) he only wakes up – so that Lukas does not
+ * wait for such an application until the next heartbeat (standard 4.5 h).
  */
 export function startReviews(run: () => Promise<boolean>, opts: { nurWecken?: boolean } = {}) {
   let stopped = false,
@@ -231,7 +227,7 @@ export function startReviews(run: () => Promise<boolean>, opts: { nurWecken?: bo
         }
       }
     } catch {
-      logger.warn("Autonomieprüfung oder Ereignisverarbeitung unterbrochen");
+      logger.warn("Autonomy check or event processing interrupted");
     } finally {
       busy = false;
     }
@@ -268,7 +264,7 @@ export function startReviews(run: () => Promise<boolean>, opts: { nurWecken?: bo
     } catch {
       close();
     }
-  })().catch(() => logger.warn("Ereigniswarteschlange nicht verfügbar"));
+  })().catch(() => logger.warn("Event queue not available"));
   return () => {
     stopped = true;
     clearInterval(timer);

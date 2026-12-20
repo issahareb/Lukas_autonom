@@ -1,23 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Die Verwaltung der Zugangsdaten.
- *
- * Der Kern ist eine Asymmetrie, und die ist der ganze Sinn der Sache:
- *
- *   HINEIN kommt etwas ueber das Dashboard — nur Betreiber, nur schreibend.
- *   HERAUS kommt es ausschliesslich in den Browser-Container, als
- *   Umgebungsvariable, im Moment der Anmeldung.
- *
- * Es gibt keinen dritten Weg. Kein Werkzeug von Lukas liest hier, keine Route
- * gibt einen Wert zurueck, keine Ansicht zeigt ihn. Wer den API-Token hat,
- * kann Zugaenge ANLEGEN und LOESCHEN — aber nicht auslesen. Das ist der
- * Unterschied zwischen "Lukas hat Zugriff auf meine Konten" und "wer Lukas
- * uebernimmt, hat meine Passwoerter".
- *
- * UMGEBUNGSVARIABLEN BLEIBEN GUELTIG, als Rueckfall. Wer LUKAS_WEB_X_USER
- * schon gesetzt hat, soll nichts umbauen muessen. Die Datenbank hat Vorrang:
- * sie ist der Ort, an dem man etwas aendern kann, ohne neu zu deployen.
+ * The core is asymmetry, and that's the whole point of it: something comes IN through the dashboard
+ * — operator only, writing only. HEREFORE it comes exclusively into the browser container, as an
+ * environment variable, at the moment of logging in. There is no third way. No tool from Lukas reads
+ * here, no route returns a value, no view shows it. If you have the API token, you can TAKE PLACE
+ * and READ PLACE — but not read it out. That's the difference between "Lukas has access to my
+ * accounts" and "whoever takes over Lukas has my passwords." If you have already set
+ * LUKAS_WEB_X_USER, you should not have to rebuild anything. The database has priority: it is the
+ * place where you can change something without re-deploying.
  */
 import { db } from "@workspace/db";
 import { zugaenge, type Zugang } from "@workspace/db";
@@ -25,7 +16,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { entschluessele, verschluessele } from "./tresor";
 import { logger } from "./logger";
 
-/** Wie ein Feldname aussehen darf: das, was auch als {{PLATZHALTER}} taugt. */
+/** What a field name may look like: that which is also suitable as {{Place Holder}}. */
 const FELD_MUSTER = /^[A-Z][A-Z0-9_]{0,31}$/;
 
 export function normalisiereSitzung(roh: string): string {
@@ -41,12 +32,9 @@ export type ZugangsUebersicht = {
 };
 
 /**
- * Was es gibt — NIE, was drinsteht.
- *
- * Diese Funktion ist die, die man beim Erweitern versehentlich kaputt macht:
- * ein `...row` beim Zusammenbauen, und der Kryptotext steht in der
- * API-Antwort. Deshalb werden die Felder einzeln aufgezaehlt statt
- * ausgebreitet, und deshalb hat sie einen eigenen Test.
+ * What there is — NEVER what it says. This feature is the one that you accidentally break when you
+ * expand: a `...row` when you assemble, and the cryptotext is in the API response. Therefore, the
+ * fields are listed individually instead of spread out, and therefore it has its own test.
  */
 export async function listeZugaenge(): Promise<ZugangsUebersicht[]> {
   const rows = await db.select().from(zugaenge).orderBy(asc(zugaenge.sitzung), asc(zugaenge.feld));
@@ -78,20 +66,13 @@ export async function setzeZugang(opts: {
   }
   if (!wert) throw new Error("Ein leerer Wert ist kein Zugang.");
   /*
-   * Fail closed — und zwar an EINER Stelle.
-   *
-   * Hier stand vorher ein eigener Waechter, der vorab prueft, ob ein
-   * Schluessel da ist. Er war ueberfluessig: verschluessele() wirft von sich
-   * aus, und zwar mit dem genaueren Grund ("nicht gesetzt" gegenueber "zu
-   * kurz" — zwei voellig verschiedene Handgriffe). Zwei Waechter fuer
-   * dieselbe Sache sind keine doppelte Sicherheit, sondern eine Stelle, an
-   * der spaeter jemand den falschen anfasst und glaubt, der andere fange es
-   * schon ab. Die Gegenprobe hat genau das gezeigt: den Vorab-Waechter
-   * herauszunehmen aenderte nichts.
-   *
-   * Es gibt also keinen Weg an der Verschluesselung vorbei — nicht weil hier
-   * jemand fragt, sondern weil das Speichern ohne sie gar nicht erst einen
-   * Wert erzeugt.
+   * Fail closed — ONE place. Here was a separate guard who checks in advance if there is a key. He
+   * was superfluous: lockessele() ejects itself, and this with the more precise reason ("not set"
+   * versus "too short" - two completely different handles). Two guards for the same thing are not a
+   * double security, but a place where later someone touches the wrong one and thinks the other is
+   * already catching it. The counter-test showed exactly that: taking out the pre-guard changed
+   * nothing. So there's no way around the lockup — not because somebody's asking here, but because
+   * without it, storing doesn't create value.
    */
   const geheim = verschluessele(wert);
   const jetzt = new Date();
@@ -105,8 +86,8 @@ export async function setzeZugang(opts: {
     })
     .returning();
 
-  // Absichtlich ohne Wert und ohne Kryptotext: das hier landet im Protokoll.
-  logger.info({ sitzung, feld }, "Zugang hinterlegt");
+  // Intentionally without value and without cryptotext: this lands in the protocol.
+  logger.info({ sitzung, feld }, "Access provided");
 
   return {
     sitzung: row.sitzung,
@@ -127,39 +108,33 @@ export async function loescheZugang(sitzung: string, feld: string): Promise<bool
       ),
     )
     .returning();
-  if (rows.length > 0) logger.info({ sitzung, feld }, "Zugang gelöscht");
+  if (rows.length > 0) logger.info({ sitzung, feld }, "Access deleted");
   return rows.length > 0;
 }
 
 /*
- * Der einzige Weg nach draussen.
- *
- * Wird ausschliesslich von browser_do aufgerufen, unmittelbar bevor der
- * Container startet. Das Ergebnis geht als Umgebungsvariable dorthin und
- * kommt nie in einen Modellaufruf zurueck.
- *
- * Ein Wert, der sich nicht entschluesseln laesst, wird UEBERGANGEN statt
- * durchgereicht: nach einem Schluesselwechsel steht sonst Muell im
- * Anmeldeformular, und fuenf Fehlversuche sperren ein Konto. Fehlt das Feld,
- * meldet browser_do das ehrlich — das ist die bessere Nachricht.
+ * The only way to go outside. Called exclusively by browser_do just before the container starts. The
+ * result goes there as an environment variable and never comes back to a model call. A value that
+ * cannot be unlocked is passed through instead of UEBERGANGEN: after a key change, Muell is usually
+ * in the registration form, and five failed attempts block an account.
  */
 export async function zugangFuer(sitzung: string): Promise<Record<string, string>> {
   const name = normalisiereSitzung(sitzung);
   const werte: Record<string, string> = {};
 
-  // 1. Umgebung — der alte Weg, bleibt gültig.
+  // Environment — the old way, remains valid.
   const schluessel = name.toUpperCase().replace(/[^A-Z0-9]/g, "_");
   const benutzer = process.env[`LUKAS_WEB_${schluessel}_USER`]?.trim();
   const passwort = process.env[`LUKAS_WEB_${schluessel}_PASS`]?.trim();
   if (benutzer) werte.BENUTZER = benutzer;
   if (passwort) werte.PASSWORT = passwort;
 
-  // 2. Datenbank — hat Vorrang, weil sie ohne Deployment änderbar ist.
+  // Database — has priority because it can be changed without deployment.
   let rows: Zugang[] = [];
   try {
     rows = await db.select().from(zugaenge).where(eq(zugaenge.sitzung, name));
   } catch (err) {
-    logger.warn({ err, sitzung: name }, "Zugänge nicht lesbar — nur Umgebung");
+    logger.warn({ err, sitzung: name }, "Accesses not legible — only surroundings");
     return werte;
   }
 
@@ -169,7 +144,7 @@ export async function zugangFuer(sitzung: string): Promise<Record<string, string
       werte[r.feld] = entschluessele(r.geheim);
       benutzt.push(r.feld);
     } catch (err) {
-      logger.warn({ sitzung: name, feld: r.feld }, "Zugang nicht entschlüsselbar — übergangen");
+      logger.warn({ sitzung: name, feld: r.feld }, "Access not decryptable — passed over");
     }
   }
 
@@ -185,11 +160,9 @@ export async function zugangFuer(sitzung: string): Promise<Record<string, string
 }
 
 /**
- * Welche Felder es für eine Sitzung gibt — die Namen, nie die Werte.
- *
- * Dafür da, dass Lukas eine ehrliche Antwort bekommt statt zu raten: "für
- * higgsfield liegen BENUTZER und PASSWORT bereit" ist etwas anderes als ein
- * fehlgeschlagener Anmeldeversuch, den er sich selbst erklären muss.
+ * What fields there are for a session — the names, never the values. The fact that Lukas gets an
+ * honest answer instead of guessing: "for higgsfield, USERS and PASSWORT are ready" is something
+ * other than a failed registration attempt, which he has to explain to himself.
  */
 export async function verfuegbareFelder(sitzung: string): Promise<string[]> {
   return Object.keys(await zugangFuer(sitzung)).sort();

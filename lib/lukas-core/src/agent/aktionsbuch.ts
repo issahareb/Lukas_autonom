@@ -1,18 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Aktionsbuch, gemeinsamer Kern fuer Lukas und Enterprise.
- *
- * Jede Aktion mit Aussenwirkung wird vorher reserviert und nachher
- * abgeschlossen. Eine Reservierung ohne Abschluss heisst "unklar": dieselbe
- * Aktion (gleiches Werkzeug, gleiche Argumente) laeuft dann nicht blind noch
- * einmal, bis ein Mensch sie als geklaert markiert. Ist das Buch nicht
- * erreichbar, laeuft die Aktion nicht (fail-closed).
- *
- * Hier steht nur, was nicht vom Speicher abhaengt. Lukas bucht in
- * lukas_aktionen (artifacts/api-server/src/lib/aktionsbuch.ts), Enterprise
- * in seiner eigenen Datenbank (services/enterprise). Beide geben ihr Buch
- * als `Buch` hinein; die Regeln sind dieselben.
+ * Action book, common core for Lukas and Enterprise. Every action with external impact is reserved
+ * beforehand and completed afterwards. A reservation without a conclusion means "unclear": the same
+ * action (same tool, same arguments) does not run blindly until a person marks it as cleared. Here
+ * it says only what is not dependent on memory. Lukas scripts in lukas_actions
+ * (artifacts/api-server/src/lib/Aktionsbuch.ts), Enterprise in his own database
+ * (services/enterprise), both of which enter their book as a `book'; the rules are the same.
  */
 import { createHash } from "node:crypto";
 
@@ -20,20 +14,20 @@ export type AktionsStatus = "erfolgreich" | "fehlgeschlagen" | "unklar";
 
 export type Buch = {
   offeneUnklare(werkzeug: string, fp: string): Promise<{ id: number }[]>;
-  /** null: eine identische Aktion ist reserviert oder unklar. */
+  /** zero: an identical action is reserved or unclear. */
   reserviere(werkzeug: string, fp: string, kontext: number | string | undefined): Promise<number | null>;
   schliesse(id: number, status: AktionsStatus, ergebnis: string): Promise<void>;
 };
 
 export type AktionsbuchOptionen = {
-  /** Wer unklare Aktionen klaert; erscheint in der Antwort an das Modell. */
+  /** Who clears unclear actions; appears in the answer to the model. */
   klaerer?: string;
-  /** Wo die Klaerung passiert. */
+  /** Where the clarification happens. */
   ort?: string;
   log?: { error(obj: unknown, msg: string): void; warn(obj: unknown, msg: string): void };
 };
 
-/** Werkzeugergebnis als Misserfolg erkennen (Text oder JSON mit status). */
+/** Recognize tool result as failure (text or JSON with status). */
 export function istMisserfolg(ergebnis: string): boolean {
   const text = ergebnis.trim();
   try {
@@ -46,7 +40,7 @@ export function istMisserfolg(ergebnis: string): boolean {
   return /^(Fehler:|Error:|NICHT AUSGEF(?:Ü|UE)HRT\b|Die Seite liess sich nicht bedienen|Abgebrochen —|Für die Sitzung)|nicht zugestellt|fehlgeschlagen|konnte nicht|Kein Anruf gestartet|nicht zum Anrufen freigegeben|Zum Anrufen fehlen|Anbieterantwort fehlt/i.test(text.slice(0, 500));
 }
 
-/** Schluessel unabhaengig von der Reihenfolge der Argumente. */
+/** Key independent of the order of arguments. */
 export function stabil(wert: unknown): string {
   if (Array.isArray(wert)) return `[${wert.map(stabil).join(",")}]`;
   if (wert && typeof wert === "object") {
@@ -55,12 +49,12 @@ export function stabil(wert: unknown): string {
   return JSON.stringify(wert ?? null);
 }
 
-/** Gleiche Berechnung wie versandsperre.fingerabdruck: bestehende Eintraege bleiben gueltig. */
+/** Same calculation as shippingblocke.fingerprint: existing entries remain valid. */
 export function aktionsFingerabdruck(werkzeug: string, input: unknown): string {
   return createHash("sha256").update([werkzeug, stabil(input)].map(String).join(" ")).digest("hex").slice(0, 32);
 }
 
-/** Fehler, bei denen die Aktion beim Gegenueber trotzdem angekommen sein kann. */
+/** Errors in which the action may have arrived at the opposite party. */
 export function wirkungUnklar(err: unknown): boolean {
   const e = err as { name?: string; code?: string; message?: string } | null;
   const text = `${e?.name ?? ""} ${e?.code ?? ""} ${e?.message ?? String(err)}`;

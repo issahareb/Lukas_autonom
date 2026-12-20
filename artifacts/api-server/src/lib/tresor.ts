@@ -1,43 +1,26 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Verschluesseln und entschluesseln — fuer Geheimnisse, die ruhen.
- *
- * WARUM UEBERHAUPT. Ein Passwort, das im Klartext in Postgres steht, steht
- * damit auch im naechsten Backup, im Abzug fuer eine Fehlersuche und in jedem
- * Werkzeug, das jemand mal an die Datenbank haengt. Es ist dann nicht mehr
- * "in der Datenbank", sondern an fuenf Orten, von denen man drei vergessen
- * hat.
- *
- * WARUM GCM UND NICHT CBC. Nicht wegen der Geschwindigkeit: GCM merkt, wenn
- * jemand am Kryptotext gedreht hat, und wirft. Bei CBC bekaeme man klaglos
- * Muell zurueck — der dann als Passwort in ein fremdes Anmeldeformular
- * getippt wird. Ein falsches Passwort ist ein gescheiterter Anmeldeversuch;
- * fuenf davon sind ein gesperrtes Konto.
- *
- * WARUM EIGENER IV JE WERT. Zweimal dasselbe Passwort unter demselben
- * Schluessel ergaebe zweimal denselben Kryptotext. Man wuesste dann ohne
- * jeden Schluessel, dass Betreiber fuer zwei Dienste dasselbe Passwort benutzt —
- * und genau das ist die Information, die einen Einbruch von einem zum
- * naechsten Konto traegt.
- *
- * WAS PASSIERT, WENN DER SCHLUESSEL FEHLT: es wird GEWORFEN. Nie ein
- * Rueckfall auf Klartext, nie ein stilles "dann eben unverschluesselt". Eine
- * Verschluesselung, die sich bei fehlender Konfiguration selbst abschaltet,
- * ist keine — sie ist ein Etikett.
+ * Lock and unlock — for secrets that are dormant. WHY OCCASIC. A password that is in plain text in
+ * Postgres is also in the next backup, in the trigger for a troubleshooting and in every tool that
+ * someone has hanged on the database. It's not "in the database" anymore, but in five places, three
+ * of which you've forgotten. WHY GCM AND NOT CBC. Not because of the speed: GCM notices when someone
+ * has turned on the cryptotext, and throws. With CBC, you can claim that Muell is returned — who is
+ * then typed as a password into a third-party registration form. A wrong password is a failed login
+ * attempt; five of them are a blocked account. WHY OWN IV EVERY VALUE. Twice the same password under
+ * the same key, twice the same cryptotext. You would know without any key that the operator uses the
+ * same password for two services — and that's exactly the information that carries a break from one
+ * account to the next. Never a backlash on plain text, never a silent "then just unclosed", a
+ * lock-up that shuts itself off in the absence of configuration is not a label.
  */
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
 
 const ALGO = "aes-256-gcm";
 
 /*
- * Ein fester Salt fuer die Ableitung.
- *
- * Salt gegen Rainbow Tables braucht man, wenn viele Geheimnisse mit
- * demselben Verfahren gespeichert werden. Hier wird EIN Schluessel EINMAL
- * abgeleitet, aus einem Wert, den nur Betreiber kennt. Ein zufaelliger Salt
- * muesste dann irgendwo liegen und mitwandern — mehr bewegliche Teile fuer
- * keinen Gewinn. Die Kosten von scrypt tragen die Sicherheit, nicht der Salt.
+ * A fixed salt for derivation. Salt against Rainbow Tables is needed if many secrets are stored
+ * using the same procedure, where ONE key is derived ONCE from a value that only operator knows. And
+ * then a flawed salt would have to lie somewhere and migrate — more moving parts for no profit.
  */
 const SALT = "lukas-tresor-v1";
 
@@ -45,13 +28,10 @@ let zwischengespeichert: Buffer | null = null;
 let ausWert: string | null = null;
 
 /**
- * Der Schluessel aus der Umgebung.
- *
- * Zwei Formen werden angenommen: 32 Bytes als Hex oder base64 werden direkt
- * benutzt, alles andere gilt als Passphrase und wird mit scrypt abgeleitet.
- * Der Grund fuer die zweite Form ist schlicht: Betreiber wird eine Passphrase
- * eintippen, keine 64 Hexzeichen — und eine Passphrase, die abgelehnt wird,
- * fuehrt dazu, dass jemand "geheim123" als Hex faelscht.
+ * Two shapes are assumed: 32 bytes as hex or base64 are used directly, everything else is considered
+ * passphrase and is derived with scrypt. The reason for the second form is simple: Operator will
+ * type in a passphrase, not 64 witch characters — and a passphrace that is rejected will cause
+ * someone to fumble "secret 123" as a hex.
  */
 function schluessel(): Buffer {
   const roh = process.env.LUKAS_TRESOR_SCHLUESSEL?.trim();
@@ -79,7 +59,7 @@ function schluessel(): Buffer {
   return key;
 }
 
-/** Ob überhaupt verschlüsselt werden kann — für die Oberfläche, nicht als Tor. */
+/** Whether it can be encrypted at all — for the surface, not as a gate. */
 export function tresorBereit(): boolean {
   try {
     schluessel();
@@ -90,7 +70,7 @@ export function tresorBereit(): boolean {
 }
 
 export function verschluessele(klartext: string): string {
-  const iv = randomBytes(12); // 96 Bit — die für GCM vorgesehene Länge.
+  const iv = randomBytes(12); // 96 bits — the length foreseen for GCM.
   const c = createCipheriv(ALGO, schluessel(), iv);
   const daten = Buffer.concat([c.update(klartext, "utf8"), c.final()]);
   return [
@@ -101,10 +81,8 @@ export function verschluessele(klartext: string): string {
 }
 
 /**
- * Zurück in Klartext — oder ein Fehler. Nie etwas dazwischen.
- *
- * Der Fehlertext nennt bewusst weder Feld noch Sitzung noch irgendeinen Teil
- * des Werts: er landet in Protokollen, und ein Protokoll ist kein Tresor.
+ * Back to plain text — or an error. Never in between. The error text deliberately doesn't mention a
+ * field, a session, or any part of the value: it ends up in logs, and a log is not a safe.
  */
 export function entschluessele(gespeichert: string): string {
   const teile = gespeichert.split(":");
@@ -113,7 +91,7 @@ export function entschluessele(gespeichert: string): string {
 
   const d = createDecipheriv(ALGO, schluessel(), Buffer.from(ivB64, "base64url"));
   d.setAuthTag(Buffer.from(tagB64, "base64url"));
-  // final() wirft, wenn der Schluessel falsch ist ODER jemand am Kryptotext
-  // gedreht hat. Beides soll scheitern, nicht Muell liefern.
+  // final() throws if the key is wrong OR someone has turned the cryptotext, both fail, not Muell
+  // deliver.
   return Buffer.concat([d.update(Buffer.from(datenB64, "base64url")), d.final()]).toString("utf8");
 }

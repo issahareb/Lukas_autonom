@@ -1,13 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Firmenwissen nachtraeglich einlesen: aus eingefuegtem Text, einer Datei
- * (Text, Markdown, JSON — der Browser liest sie und schickt den Inhalt) oder
- * einer Webseite.
- *
- * Wie beim Erinnerungsimport ist der Inhalt DATEN: das Modell gliedert ihn
- * nur in Eintraege (Titel, Inhalt, Bereich), es fuehrt nichts aus. Der
- * Betreiber sieht die Vorschau und speichert, was bleiben soll.
+ * Read in company knowledge afterwards: from pasted text, a file (text, markdown, JSON — the browser
+ * reads it and sends the content) or a website. Like the memory import, the content is DATA: the
+ * model only divides it into entries (title, content, area), it does nothing.
  */
 import { callLukasModel } from "./ai/model-client";
 import { directRoute } from "./ai/model-router";
@@ -28,7 +24,7 @@ function bereinige(e: Partial<WissensVorschlag>): WissensVorschlag | null {
   return { titel, inhalt, bereich };
 }
 
-/** Ohne Modell: an Markdown-Ueberschriften teilen, sonst ein einziger Eintrag. */
+/** Without model: Share Markdown headlines, otherwise a single entry. */
 export function gliedereEinfach(text: string, titel = "Importiertes Wissen"): WissensVorschlag[] {
   const teile = text.split(/\n(?=#{1,3}\s)/);
   const liste = teile.length > 1
@@ -64,16 +60,16 @@ export async function gliedereFirmenwissen(text: string, titel?: string): Promis
     const vorschlaege = (daten.eintraege ?? []).map(bereinige).filter((e): e is WissensVorschlag => !!e).slice(0, MAX_EINTRAEGE);
     if (vorschlaege.length) return { vorschlaege, methode: "modell" };
   } catch (err) {
-    logger.warn({ err }, "Firmenwissen-Import: Gliederung durch das Modell fehlgeschlagen");
+    logger.warn({ err }, "Company knowledge import: structure failed by the model");
   }
   return { vorschlaege: gliedereEinfach(roh, titel), methode: "abschnitte" };
 }
 
-/** Eine Webseite als Text holen — ueber den abgesicherten Abruf (keine internen Ziele). */
+/** Get a website as text — via secure retrieval (no internal goals). */
 export async function leseSeiteFuerWissen(url: string): Promise<string> {
   let u: URL;
   const roh = url.trim();
-  // Ein anderes Schema (ftp://, file://, javascript:) wird abgelehnt, nicht mit https:// davor "repariert".
+  // Another scheme (ftp://, file://, javascript:) is rejected, not with https:// before "fixed".
   if (/^[a-z][a-z0-9+.-]*:/i.test(roh) && !/^https?:\/\//i.test(roh) && !/^[^:/]+:\d+(\/|$)/.test(roh)) {
     throw new Error("Nur http- und https-Adressen.");
   }

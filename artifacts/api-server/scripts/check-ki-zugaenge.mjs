@@ -1,12 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * KI verbinden (lib/ki-zugaenge.ts): Platzhalter und vertauschte Schluessel
- * werden abgefangen, bevor irgendetwas gespeichert wird; gespeichert wird nur
- * verschluesselt und nur nach erfolgreicher Pruefung beim Anbieter; eine
- * Variable beim Hoster gewinnt; Trennen entfernt nur, was wir gesetzt haben.
- *
- * Datenbank und Netz sind Attrappen — geprueft wird der echte Ablauf.
+ * Connect AI (lib/ki-zugaenge.ts): placeholders and exchanged keys are intercepted before anything
+ * is stored; stored is only locked up and only after successful verification at the provider; a
+ * variable wins at the hoster; disconnect only removes what we have set. Database and network are
+ * dummies – the real process is checked.
  */
 import assert from "node:assert/strict";
 import { build } from "esbuild";
@@ -58,7 +56,7 @@ const wirft = async (f, muster, text) => {
   n++; console.log("  OK", text);
 };
 
-// --- Reine Pruefungen ---
+// --- Pure exams ---
 for (const p of ["sk-xxxxxxxxxxxx", "your_api_key_here", "changeme", "sk-ant-xxxxxxxx", "••••••••", "kurz"]) ok(m.istPlatzhalter(p), `Platzhalter erkannt: ${p}`);
 ok(!m.istPlatzhalter("sk-proj-Abc123Def456Ghi789"), "Echter Schlüssel ist kein Platzhalter");
 ok(m.falscherAnbieter("openai", "sk-ant-api03-abcdef") === "anthropic", "Anthropic-Schlüssel im OpenAI-Feld erkannt");

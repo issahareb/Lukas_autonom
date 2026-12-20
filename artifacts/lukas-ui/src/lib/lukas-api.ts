@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { t as translate } from "@/lib/i18n";
 /*
- * Kleiner gemeinsamer Abrufhelfer fuer die privaten Endpunkte. Der Token
- * liegt dort, wo AuthGate ihn ablegt.
+ * Small common call-up helper for the private endpoints. The token is located where AuthGate puts
+ * it.
  */
 export const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -54,18 +54,18 @@ export type WissensEintrag = WissensVorschlag & {
 };
 export type ErinnerungsVorschlag = { inhalt: string; kategorie: string; wichtigkeit: number };
 
-/** Liest eine Textdatei im Browser — der Server bekommt nur den Inhalt. */
+/** Read a text file in the browser — the server only gets the content. */
 export function leseDatei(datei: File, maxBytes = 25 * 1024 * 1024): Promise<string> {
-  if (datei.size > maxBytes) return Promise.reject(new Error(translate("Die Datei ist zu groß (höchstens {v1} MB).", { v1: Math.round(maxBytes / 1024 / 1024) })));
+  if (datei.size > maxBytes) return Promise.reject(new Error(translate("The file is too large (maximum {v1} MB).", { v1: Math.round(maxBytes / 1024 / 1024) })));
   return datei.text();
 }
 
-/** Laedt den kompletten Export herunter (mit Token, deshalb ueber fetch statt Link). */
+/** Downloads the complete export (with token, therefore via fetch instead of link). */
 export async function ladeExportHerunter(): Promise<void> {
   const res = await fetch(`${BASE}/api/lukas/sicherung/export`, { headers: authHeaders() });
-  if (!res.ok) throw new Error(translate("Export fehlgeschlagen (HTTP {v1})", { v1: res.status }));
+  if (!res.ok) throw new Error(translate("Export failed (HTTP {v1})", { v1: res.status }));
   const blob = await res.blob();
-  // Ein abgebrochener Export endet als ungueltiges JSON — lieber laut scheitern.
+  // A cancelled export ends up as an unguilty JSON — preferring to fail loudly.
   JSON.parse(await blob.text());
   const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "lukas-export.json";
   const url = URL.createObjectURL(blob);

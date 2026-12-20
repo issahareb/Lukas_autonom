@@ -28,8 +28,8 @@ export async function preparePhoneEnquiry(sessionId: string, nummer: string, kon
           zusammenfassung: "Keine Äußerung des Gesprächspartners erfasst. Das Anliegen ist unbekannt.",
           name: "", unternehmen: "", leistungen: "", wuensche: "", website: "", zeitrahmen: "", budget: "", rueckruf: "", email: "", offeneFragen: "Anliegen unbekannt." });
       }
-      // Eigener Schluessel pro Anruf: Revisionen desselben Gespraechs teilen den Praefix
-      // (Anweisung + bisheriges Transkript) und sollen beim Provider im Cache treffen.
+      // Own key per call: Revisions of the same conversation share the prefix (instruction +
+      // previous transcript) and should meet the provider in the cache.
       const result = await callLukasModel({ quelle: "telefon", route: directRoute("fast"), cacheKey: `lukas-telefon-notiz-${sessionId}`,
         messages: [{ role: "system", content: EXTRACTION }, { role: "user", content: transcript }],
         tools: [], maxTokens: 2200, signal: AbortSignal.timeout(25000) });
@@ -48,7 +48,7 @@ export async function preparePhoneEnquiry(sessionId: string, nummer: string, kon
     },
     async failed(complete) {
       await pool.query(`UPDATE lukas_telefon_anfragen SET auswertung='fehler', beendet_am=CASE WHEN $2 THEN now() ELSE beendet_am END, updated_at=now() WHERE session_id=$1`, [sessionId, complete]);
-      logger.warn({ phase: "enquiry_summary_failed" }, "Telefonanfrage: Auswertung fehlgeschlagen; Anrufmetadaten bleiben sichtbar");
+      logger.warn({ phase: "enquiry_summary_failed" }, "Telephone request: evaluation failed; call metadata remains visible");
     },
     async finish() {
       // Fixed, owner-authorized destination. Callers/model cannot change recipient or trigger arbitrary email.
@@ -59,7 +59,7 @@ export async function preparePhoneEnquiry(sessionId: string, nummer: string, kon
       if (!row) return;
       try {
         const fields = JSON.parse(row.details) as Record<string, string>;
-        // Fester Empfaenger, nie vom Modell oder Anrufer: LUKAS_ANFRAGEN_EMAIL, sonst die Kontaktadresse im Profil.
+        // Fixed recipient, never from the model or caller: LUKAS_ANFRAGEN_EMAIL, otherwise the contact address in the profile.
         const empfaenger = process.env.LUKAS_ANFRAGEN_EMAIL?.trim() || profilJetzt()?.kontaktEmail?.trim();
         if (!empfaenger) throw new Error("Keine Empfängeradresse für Anfragen eingerichtet");
         const dashboard = process.env.LUKAS_PUBLIC_URL?.trim().replace(/\/$/, "");
@@ -70,7 +70,7 @@ export async function preparePhoneEnquiry(sessionId: string, nummer: string, kon
         await pool.query("UPDATE lukas_telefon_anfragen SET email_status='akzeptiert', updated_at=now() WHERE session_id=$1", [sessionId]);
       } catch {
         await pool.query("UPDATE lukas_telefon_anfragen SET email_status='fehler', updated_at=now() WHERE session_id=$1", [sessionId]);
-        logger.warn({ phase: "enquiry_mail_failed" }, "Telefonanfrage im Dashboard gespeichert; E-Mail nicht bestätigt");
+        logger.warn({ phase: "enquiry_mail_failed" }, "Phone request saved in dashboard; email not confirmed");
       }
     },
   }, acknowledge);

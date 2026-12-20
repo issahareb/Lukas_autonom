@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Firmenwissen einlesen: Webseite, Datei oder Text → Vorschau → speichern.
- *
- * Teuer wird es, wenn abgewaehlte Eintraege trotzdem gespeichert werden,
- * wenn die Quelle falsch mitgeschickt wird (dann weiss niemand mehr, woher
- * ein Preis stammt), oder wenn eine zu grosse Datei still abgeschnitten wird.
+ * Read in company knowledge: website, file or text → preview → save. It becomes expensive if
+ * selected entries are still stored, if the source is sent incorrectly (then no one knows where a
+ * price comes from), or if a file that is too large is cut off silently.
  */
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -19,7 +17,7 @@ const vorschlaege = [
 ];
 
 describe("FirmenwissenImport", () => {
-  it("liest Text ein und speichert nur die angehakten Einträge", async () => {
+  it("reads text and saves only the hooked entries", async () => {
     const rufe = serverAttrappe((r) => {
       if (r.pfad === "/lukas/firmenwissen/import/vorschau") return { body: { vorschlaege } };
       if (r.pfad === "/lukas/firmenwissen/import") return { body: { gespeichert: 1, fehler: ["Über uns: doppelt"] } };
@@ -45,7 +43,7 @@ describe("FirmenwissenImport", () => {
     expect(fertig).toHaveBeenCalledWith(1);
   });
 
-  it("startet mit der Webseite, wenn eine Adresse bekannt ist, und schickt sie als Quelle mit", async () => {
+  it("starts with the website when an address is known and sends it as a source", async () => {
     const rufe = serverAttrappe((r) => {
       if (r.pfad.endsWith("/vorschau")) return { body: { vorschlaege: vorschlaege.slice(0, 1) } };
       return { body: { gespeichert: 1, fehler: [] } };
@@ -59,7 +57,7 @@ describe("FirmenwissenImport", () => {
     expect(rufe[1].body).toMatchObject({ quelle: "url", quelleDetail: "https://beispiel.de" });
   });
 
-  it("liest eine Datei im Browser und lehnt zu große ab", async () => {
+  it("Reads a file in the browser and rejects too large", async () => {
     const rufe = serverAttrappe((r) => (r.pfad.endsWith("/vorschau") ? { body: { vorschlaege } } : undefined));
     const { container } = render(<FirmenwissenImport />);
     await userEvent.click(screen.getByRole("tab", { name: /Datei/ }));
@@ -79,7 +77,7 @@ describe("FirmenwissenImport", () => {
     expect(screen.getByRole("button", { name: /Einlesen/ })).toBeInTheDocument();
   });
 
-  it("zeigt den Fehler des Servers, statt still nichts zu tun", async () => {
+  it("shows the error of the server instead of silently doing nothing", async () => {
     serverAttrappe(() => ({ status: 400, body: { error: "Nur http- und https-Adressen" } }));
     render(<FirmenwissenImport startUrl="ftp://alt.de" />);
     await userEvent.click(screen.getByRole("button", { name: /Einlesen/ }));

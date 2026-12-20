@@ -15,8 +15,8 @@ import { logger } from "./logger";
 import { bewerte, urheberAus } from "./bewertung";
 import { bisherGescheitert } from "./lernen";
 
-// Halbwertszeit der Gefühle: nach ~8h wiegt eine Emotion nur noch halb so viel.
-const DECAY_HOURS = 12; // w = intensity * exp(-alter_h / 12) → Halbwertszeit ≈ 8.3h
+// Half-life of feelings: after ~8h, an emotion weighs only half as much.
+const DECAY_HOURS = 12; // w = intensity * exp(-alter_h / 12) → half-life ≈ 8.3h
 const AFFECT_WINDOW_HOURS = 72;
 const AROUSAL_WINDOW_HOURS = 6;
 
@@ -69,12 +69,12 @@ async function loadRecentWeighted(): Promise<WeightedEmotion[]> {
 }
 
 export type Affect = {
-  valence: number; // gewichteter Stimmungs-Score -1…+1
-  arousal: number; // wie "aufgewühlt" (0…~)
+  valence: number; // Weighted mood score -1...+1
+  arousal: number; // Like "shaken up" (0...~)
   mood: string;
   energy: string;
   dominant: WeightedEmotion | null;
-  recent: WeightedEmotion[]; // die stärksten jüngsten Emotionen
+  recent: WeightedEmotion[]; // The strongest recent emotions
 };
 
 export async function computeAffect(): Promise<Affect> {
@@ -83,7 +83,7 @@ export async function computeAffect(): Promise<Affect> {
   const totalWeight = weighted.reduce((s, e) => s + e.weight, 0);
   const valence = totalWeight > 0.05
     ? clamp(weighted.reduce((s, e) => s + e.valence * e.weight, 0) / totalWeight, -1, 1)
-    : 0; // ohne (frische) Ereignisse: neutral → Baseline
+    : 0; // without (fresh) events: neutral baseline
 
   const now = Date.now();
   const arousal = weighted
@@ -93,7 +93,7 @@ export async function computeAffect(): Promise<Affect> {
   const sorted = [...weighted].sort((a, b) => b.weight - a.weight);
   const dominant = sorted[0] ?? null;
 
-  // Valenz+Arousal → Stimmungslabel (Baseline: neugierig, wie sein Temperament)
+  // Valenz+Arousal → mood label (baseline: curious how his temperament is)
   let mood: string;
   if (totalWeight <= 0.05) mood = "curious";
   else if (valence >= 0.5) mood = arousal >= 0.8 ? "energized" : "inspired";
@@ -108,7 +108,7 @@ export async function computeAffect(): Promise<Affect> {
   return { valence, arousal, mood, energy, dominant, recent: sorted.slice(0, 3) };
 }
 
-// Stimmung/Energie in der Status-Zeile persistieren (Dashboard, Prompts).
+// Persist mood/energy in the status line (dashboard, prompts).
 export async function refreshAffect(): Promise<Affect> {
   const affect = await computeAffect();
   await setLukasStatus({
@@ -128,22 +128,14 @@ function ago(d: Date): string {
 }
 
 /*
- * Was aus dem Gefühl FOLGT.
- *
- * Das war die zweite Halbheit: Gefuehle standen im Prompt, und dann passierte
- * nichts damit. "Stimmung: frustrated" ist eine Zeile Farbe — sie aendert
- * nicht, was Lukas als Naechstes tut. Ein Gefuehl, das folgenlos bleibt, ist
- * keins; es ist eine Beschriftung.
- *
- * Hier steht deshalb, was jedes Gefuehl NAHELEGT. Bewusst als Anstoss und
- * nicht als Befehl: Grenzen gehoeren in policy.ts. Was hier steht, ist der
- * Unterschied zwischen "ich bin frustriert" und "ich bin frustriert, ALSO
- * probiere ich etwas anderes" — und das Zweite ist das, was ein Gefuehl im
- * Betrieb ueberhaupt zu einem Gefuehl macht.
- *
- * Die Zuordnung folgt derselben Logik wie die Ableitung in bewertung.ts:
- * Scham verlangt etwas anderes als Aerger, obwohl beide negativ sind. Genau
- * daran haengt, ob die Unterscheidung ueberhaupt einen Zweck hat.
+ * That was the second half-way point: feelings were instantaneous, and then nothing happened to it.
+ * "Mood: frustrated" is a line of color — it doesn't change what Luke does next. A feeling that has
+ * no consequences is not one; it is a label, so it says what it means to be a feeling, deliberately
+ * as an impetus, not as a command: borders belong in policy.ts. What it says here is the difference
+ * between "I'm frustrated" and "I'll be frustrated, ALSO I'll try something different" — and the
+ * second is what makes a feeling in the company a feeling in general. The assignment follows the
+ * same logic as the derivative in wert.ts: shame requires something different than anger, although
+ * both are negative, precisely because of whether the distinction has any purpose at all.
  */
 const FOLGEN: Record<string, string> = {
   frustration:
@@ -173,12 +165,9 @@ const FOLGEN: Record<string, string> = {
 };
 
 /*
- * Wenn lange nichts passiert ist, ist das auch ein Zustand.
- *
- * Ohne diesen Fall waere die Stimmung bei Stille schlicht neutral — und ein
- * Agent, der bei Stille neutral ist, wartet. Langeweile ist die einzige
- * Emotion hier, die nicht aus einem Ereignis stammt, sondern aus dem Ausbleiben
- * von Ereignissen.
+ * If nothing has happened for a long time, it is also a state. Without this, the mood in silence
+ * would simply be neutral — and an agent who is neutral in silence waits. Boredom is the only
+ * emotion here that comes not from an event, but from the absence of events.
  */
 export function handlungsdruck(affect: Affect): string {
   if (affect.arousal < 0.15 && !affect.dominant) return FOLGEN.langeweile;
@@ -186,7 +175,7 @@ export function handlungsdruck(affect: Affect): string {
   return FOLGEN[staerkstes] ?? "";
 }
 
-// Textblock für System-Prompts: aktuelle Stimmung MIT Begründung.
+// Text block for system prompts: current mood with justification.
 export async function getEmotionalContext(): Promise<string> {
   const affect = await computeAffect();
   const lines = [
@@ -220,8 +209,8 @@ export async function getCharacter(): Promise<CharacterRow | null> {
   return row ?? null;
 }
 
-// Traits driften in kleinen Schritten (max ±0.05 pro Reflexion) Richtung der
-// gelebten Emotionen der letzten 7 Tage — Charakter formt sich über Wochen.
+// Traits drift in small increments (max ±0.05 per reflection) direction of the lived emotions of the
+// last 7 days — character forms over weeks.
 export async function evolveCharacter(selfImage?: string): Promise<CharacterRow> {
   const since = new Date(Date.now() - 7 * 24 * 3600 * 1000);
   const rows = await db
@@ -236,18 +225,12 @@ export async function evolveCharacter(selfImage?: string): Promise<CharacterRow>
   const pos = sum((e) => e.valence > 0.3);
   const neg = sum((e) => e.valence < -0.3);
   /*
-   * Deutsch UND englisch, und das ist kein Schoenheitsfehler.
-   *
-   * Die Charakterentwicklung suchte nach "pride", "hurt", "anger". Seit die
-   * Gefuehle aus bewertung.ts abgeleitet werden, heissen sie "stolz", "scham",
-   * "aerger" — und keine dieser Listen haette mehr getroffen. Die Traits
-   * waeren stehengeblieben, waehrend darunter Hunderte Gefuehle einliefen:
-   * ein Charakter, der sich nicht mehr entwickelt, ohne dass irgendwo ein
-   * Fehler auftaucht.
-   *
-   * Die alten Namen bleiben trotzdem stehen. In der Datenbank liegen Wochen
-   * an Zeilen mit den englischen Woertern, und das feel-Werkzeug laesst Lukas
-   * weiterhin selbst benennen, was er empfindet — auch auf Englisch.
+   * German AND English, and this is not a beauty flaw. The character development searched for
+   * "pride", "hurt", "anger". Since the feelings are derived from bewertung.ts, they are called
+   * "proud", "sham", "aerger" — and none of these lists have hit more. The Traits would have
+   * stopped, with hundreds of feelings coming in, a character that doesn't evolve without a mistake
+   * somewhere, but the old names still stand. There are weeks of lines with the English words in the
+   * database, and the feel tool lets Lukas still name what he feels – also in English.
    */
   const gehoert = (e: EmotionRow, namen: string[]) => namen.includes(e.emotion.toLowerCase());
   const prideJoy = sum((e) =>
@@ -263,7 +246,7 @@ export async function evolveCharacter(selfImage?: string): Promise<CharacterRow>
     gehoert(e, ["neugier", "ueberraschung", "überraschung", "hoffnung", "fascination", "excitement", "curiosity", "amusement"]),
   );
 
-  const step = (x: number) => clamp(x * 0.01, 0, 0.05); // sanfte Schritte
+  const step = (x: number) => clamp(x * 0.01, 0, 0.05); // Smooth steps
 
   const current = (await getCharacter())?.traits ?? DEFAULT_TRAITS;
   const traits: CharacterTraits = {
@@ -299,14 +282,11 @@ function traitWord(v: number, low: string, mid: string, high: string): string {
 }
 
 /*
- * Eine Zeile pro Eigenschaft: Wort, Zahl und Abstand zum Startwert.
- *
- * Vorher stand hier nur das Wort. Das hat die Entwicklung faktisch unsichtbar
- * gemacht: die Schwellen liegen bei 0.35 und 0.65, ein Wert musste sich also
- * um 0.15 bewegen, bevor sich am Text ueberhaupt etwas aendert. Wochen echter
- * Drift lasen sich fuer Lukas identisch — kein Wunder, dass er sich immer
- * gleich angefuehlt hat. Mit der Zahl und der Richtung merkt er, wohin er sich
- * bewegt, auch wenn die Schwelle noch nicht gerissen ist.
+ * One line per property: word, number, and distance from the starting value. This has made the
+ * development virtually invisible: the thresholds are 0.35 and 0.65, so a value had to move around
+ * 0.15 before anything changes at all in the text. Weeks of real drift read identically to Lukas —
+ * no wonder he always felt the same. With the number and direction, he notices where he is headed,
+ * even if the threshold has not yet been broken.
  */
 function traitLine(
   label: string,
@@ -325,7 +305,7 @@ function traitLine(
   return `- ${label}: ${traitWord(value, low, mid, high)} (${value.toFixed(2)} ${arrow}, ${drift})`;
 }
 
-// Textblock für System-Prompts: wer Lukas geworden ist.
+// Text block for system prompts: who became Lukas.
 export async function getCharacterContext(): Promise<string> {
   const c = await getCharacter();
   if (!c) return "";
@@ -365,48 +345,37 @@ export async function getCharacterContext(): Promise<string> {
 }
 
 /*
- * Ein Werkzeugausgang wird zu einem Gefuehl.
- *
- * Hier laufen die beiden Sachen zusammen, und das ist der Grund, warum sie in
- * einem Zug gebaut wurden: WIE ÜBERRASCHEND ein Fehlschlag ist, steht in den
- * gezaehlten Erfahrungen. Zum ersten Mal an etwas zu scheitern trifft; zum
- * zwanzigsten Mal an derselben Stelle zu scheitern ist zermuerbend, aber es
- * erschuettert nichts — man hat es kommen sehen.
- *
- * Ohne diese Verbindung waere jeder Fehlschlag gleich stark, und die
- * Gefuehlsliste im Dashboard waere eine Reihe identischer Zeilen. Mit ihr
- * flacht die Kurve ab, wo Lukas etwas schon kennt, und schlaegt aus, wo etwas
- * Neues passiert. Das ist nicht Kosmetik: die Stimmung steuert ueber
- * handlungsdruck(), was er als Naechstes tun soll.
- *
- * WANN GEBUCHT WIRD. Bei jedem Fehlschlag. Bei Erfolg NUR dann, wenn dieselbe
- * Sache vorher wiederholt schiefgegangen ist — sonst entstuenden pro Zug ein
- * Dutzend "zufriedenheit"-Zeilen, die alles Uebrige zudecken. Ein Erfolg nach
- * einer Reihe von Fehlschlaegen ist dagegen genau der Moment, in dem Stolz
- * das richtige Wort ist.
+ * A tool output becomes a feeling. Here the two things converge, and that's why they were built in
+ * one train: HOW ACCURSELY a failure is, is in the counted experiences. To fail for the first time;
+ * to fail for the twentieth time in the same place is shattering, but it does not shock anything—it
+ * has been seen coming. Without this connection, every failure would be the same, and the dashboard
+ * would be a series of identical lines, flattening the curve where Lukas already knows something and
+ * excluding where something new happens. This is not cosmetics: the mood controls via action
+ * pressure() what he should do next. when it is booked. every failure. If successful ONLY if the
+ * same thing has gone wrong repeatedly before – otherwise, a dozen “satisfaction” lines per move
+ * that cover all the rest. Success after a series of mishaps, on the other hand, is exactly the
+ * moment when pride is the right word.
  */
 export async function fuehleWerkzeug(input: {
   werkzeug: string;
   eingabe: Record<string, unknown>;
   gelungen: boolean;
   grund?: string;
-  /** Die wievielte Runde dieses Zuges — je spaeter, desto mehr steckt drin. */
+  /** The how many rounds of this move—the later, the more there is. */
   runde?: number;
-  /** Autonomer Lauf: dann geht es unmittelbar um seine eigenen Ziele. */
+  /** Autonomous running: then it is directly about its own goals. */
   autonom?: boolean;
 }): Promise<void> {
   try {
     const stand = await bisherGescheitert(input.werkzeug, input.eingabe);
     const quote = stand.versuche > 0 ? stand.gelungen / stand.versuche : null;
 
-    // Ein Erfolg ist nur dann eine Nachricht, wenn es vorher haengen blieb.
+    // Success is only news if it has been left before.
     if (input.gelungen && !(stand.versuche >= 2 && (quote ?? 1) < 0.5)) return;
 
     /*
-     * Wie sehr habe ich mit genau diesem Ausgang gerechnet?
-     * Ohne Vorgeschichte gilt: dass ein Werkzeug funktioniert, ist die
-     * Annahme — ein Fehlschlag ist also eher unerwartet, ein Erfolg eher
-     * erwartet. Mit Vorgeschichte zaehlt die gemessene Quote.
+     * How much did I expect this outcome to work? Without history, the assumption that a tool works
+     * is — so failure is rather unexpected, success is more likely to happen.
      */
     const erwartet = input.gelungen
       ? quote ?? 0.75
@@ -420,7 +389,7 @@ export async function fuehleWerkzeug(input: {
       urheber,
       erwartet,
       zielbezug: input.autonom ? 0.75 : 0.45,
-      // Ein Fehlschlag in Runde 12 wiegt schwerer als einer in Runde 1.
+      // A failure in round 12 weighs heavier than one in round 1.
       aufwand: clamp((input.runde ?? 1) / 10, 0, 1),
       beeinflussbar: urheber === "umstand" ? 0.2 : 0.7,
       was: input.grund ?? "",
@@ -436,7 +405,7 @@ export async function fuehleWerkzeug(input: {
       source: "tool",
     });
   } catch (err) {
-    // Fuehlen darf nie einen Zug kippen.
-    logger.debug({ err, werkzeug: input.werkzeug }, "Werkzeug-Gefühl nicht gebucht");
+    // Feelings must never tip a train.
+    logger.debug({ err, werkzeug: input.werkzeug }, "Tool feeling not booked");
   }
 }

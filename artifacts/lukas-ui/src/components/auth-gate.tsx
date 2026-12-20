@@ -70,7 +70,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           <CardHeader className="items-center text-center">
             <TerminalSquare className="w-8 h-8 text-foreground mb-2" />
             <CardTitle className="text-2xl">Lukas</CardTitle>
-            <CardDescription>{t("Zugangscode eingeben, um fortzufahren")}</CardDescription>
+            <CardDescription>{t("Enter your access code to continue")}</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="mb-4"><LanguageSelect /></div>
@@ -79,7 +79,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                 <Input
                   type={reveal ? "text" : "password"}
                   autoFocus
-                  placeholder={t("Zugangscode")}
+                  placeholder={t("Access code")}
                   value={tokenInput}
                   onChange={(e) => setTokenInput(e.target.value)}
                   autoComplete="off"
@@ -93,14 +93,14 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={() => setReveal((v) => !v)}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  aria-label={reveal ? t("Zugangscode verbergen") : t("Zugangscode anzeigen")}
+                  aria-label={reveal ? t("Hide access code") : t("Show access code")}
                   data-testid="button-toggle-reveal-token"
                 >
                   {reveal ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
               {tokenInput && (
-                <p className="text-xs text-muted-foreground">{tokenInput.length} {t("Zeichen eingegeben")}</p>
+                <p className="text-xs text-muted-foreground">{tokenInput.length} {t("characters entered")}</p>
               )}
               {error && (
                 <Alert variant="destructive">
@@ -108,7 +108,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                 </Alert>
               )}
               <Button type="submit" className="w-full" disabled={submitting || !tokenInput.trim()}>
-                {submitting ? t("Prüfe…") : t("Anmelden")}
+                {submitting ? t("Checking…") : t("Sign in")}
               </Button>
             </form>
           </CardContent>

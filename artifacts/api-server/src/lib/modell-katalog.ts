@@ -1,16 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Modellkatalog fuer die Modellwahl im Dashboard.
- *
- * Welche Anbieter verbunden sind, ergibt sich allein aus den API-Schluesseln
- * beim Hoster (Railway-Variablen). Welche Modelle es gibt, fragt Lukas live
- * beim Anbieter ab, statt eine Liste im Code zu pflegen: neue Modelle wie
- * GPT-6.3 oder Claude Fable erscheinen so ohne Update. Die Antworten werden
- * zehn Minuten zwischengespeichert.
- *
- * Schluessel verlassen den Server nie; das Dashboard sieht nur, OB einer
- * gesetzt ist und wie die Variable heisst.
+ * The model catalog for the model selection in the dashboard. which providers are connected is
+ * determined solely by the API keys in the hoster (railway variables). Lukas asks which models are
+ * available live from the provider instead of maintaining a list in the code: new models such as
+ * GPT-6.3 or Claude Fable appear without an update. Keys never leave the server; the dashboard only
+ * sees if one is set and what the variable is called.
  */
 import {
   OPENROUTER_BASE_URL, directRoute, localApiKey, localBaseUrl, profilAngabe, stimmAngabe,
@@ -21,27 +16,27 @@ import { automatischeWahl, setzeAutoWahl, autoWahlJetzt, type AutoWahl } from ".
 import { premiumKandidaten, setzePremiumKandidaten, beiModellWechsel } from "../../../../lib/lukas-core/src/modell/eskalation";
 import { logger } from "./logger";
 
-// Jeder Modellwechsel durch die Premium-Eskalation steht auch im Server-Log.
-beiModellWechsel((w) => logger.info({ modellWechsel: w }, "Modellwechsel durch Eskalation"));
+// Every model change due to the premium escalation is also in the server log.
+beiModellWechsel((w) => logger.info({ modellWechsel: w }, "Model change through escalation"));
 
 export type KatalogModell = { id: string; name: string };
 export type KatalogAnbieter = {
   id: LukasProvider;
   name: string;
   verbunden: boolean;
-  /** Name der Variable, in die der Schluessel gehoert (nie der Wert). */
+  /** Name of the variable in which the key belongs (never the value). */
   schluessel: string;
   modelle: KatalogModell[];
   fehler?: string;
 };
 export type KatalogPlatz = {
   platz: WahlPlatz;
-  /** Gewaehlte Angabe im Dashboard, falls vorhanden. */
+  /** Selected information in the dashboard, if available. */
   gewaehlt?: string;
-  /** Angabe, die gerade gilt, und woher sie kommt. */
+  /** A statement that is valid and where it comes from. */
   gilt?: string;
   quelle?: ModellQuelle;
-  /** Tatsaechlich genutzte Route nach Ersatzregeln (Anbieter nicht verbunden). */
+  /** Actually used route according to substitute rules (provider not connected). */
   aktiv?: string;
 };
 
@@ -61,7 +56,7 @@ function openaiBase(): string {
   return (env("AI_INTEGRATIONS_OPENAI_BASE_URL") ?? "https://api.openai.com/v1").replace(/\/+$/, "");
 }
 
-// Chatfaehige Modelle; Bild-, Audio-, Embedding- und Moderationsmodelle passen nicht in die Rollen.
+// Chat-able models; image, audio, embedding and moderation models do not fit into the roles.
 const OPENAI_NICHT_CHAT = /(embedding|tts|whisper|transcribe|audio|realtime|dall-e|image|moderation|search|davinci|babbage|-live|computer-use)/i;
 
 async function holeJson(url: string, headers: Record<string, string>): Promise<any> {
@@ -117,11 +112,11 @@ function anbieterListe(): Array<Omit<KatalogAnbieter, "modelle">> {
   ];
 }
 
-/** Alle Anbieter mit Verbindungsstatus und, falls verbunden, ihren Modellen. */
+/** All providers with connection status and, if connected, their models. */
 export async function modellKatalog(neu = false): Promise<KatalogAnbieter[]> {
   const katalog = await ladeKatalog(neu);
-  // Jede frische Liste aktualisiert die automatische Wahl. Leere Listen
-  // (Anbieter gerade nicht erreichbar) lassen die bisherige Wahl stehen.
+  // Every fresh list updates the automatic choice. Empty lists (providers not available at the
+  // moment) leave the previous choice.
   const auto = automatischeWahl(katalog);
   if (Object.keys(auto).length) setzeAutoWahl(auto);
   const premium = premiumKandidaten(katalog);
@@ -129,16 +124,16 @@ export async function modellKatalog(neu = false): Promise<KatalogAnbieter[]> {
   return katalog;
 }
 
-/** Automatisch gewaehlte Modelle (je Aufgabe), wie sie gerade gelten. */
+/** Automatically selected models (per task) as they apply. */
 export function automatischGewaehlt(): AutoWahl {
   return autoWahlJetzt();
 }
 
 let autoTakt: NodeJS.Timeout | null = null;
-/** Beim Start und danach alle sechs Stunden: Katalog laden, Automatik neu waehlen. */
+/** At the start and every six hours thereafter: loading the catalogue, re-choose the automatic system. */
 export function starteAutoWahl(): void {
   if (autoTakt) return;
-  const lauf = () => void modellKatalog(true).catch((err) => logger.warn({ err }, "Automatische Modellwahl fehlgeschlagen"));
+  const lauf = () => void modellKatalog(true).catch((err) => logger.warn({ err }, "Automatic model selection failed"));
   lauf();
   autoTakt = setInterval(lauf, 6 * 60 * 60_000);
   autoTakt.unref();
@@ -155,7 +150,7 @@ async function ladeKatalog(neu: boolean): Promise<KatalogAnbieter[]> {
       cache.set(schluesselKennung, { bis: Date.now() + CACHE_MS, modelle });
       return { ...a, modelle };
     } catch (err) {
-      logger.warn({ err, anbieter: a.id }, "Modellliste nicht geladen");
+      logger.warn({ err, anbieter: a.id }, "Model list not loaded");
       return { ...a, modelle: treffer?.modelle ?? [], fehler: "Modellliste nicht abrufbar. Schlüssel prüfen." };
     }
   }));
@@ -163,7 +158,7 @@ async function ladeKatalog(neu: boolean): Promise<KatalogAnbieter[]> {
 
 const PROFILE: ModelProfile[] = ["fast", "general", "reasoning", "code", "vision", "long_context"];
 
-/** Was je Platz gewaehlt ist, was gilt und was tatsaechlich laeuft. */
+/** What is the place, what is valid and what is actually going on. */
 export function modellPlaetze(wahl: ModellWahl = modellWahlJetzt()): KatalogPlatz[] {
   const plaetze: KatalogPlatz[] = [{ platz: "haupt", gewaehlt: wahl.haupt }];
   for (const p of PROFILE) {
@@ -176,13 +171,13 @@ export function modellPlaetze(wahl: ModellWahl = modellWahlJetzt()): KatalogPlat
   return plaetze;
 }
 
-/** Ist der Anbieter einer Angabe verbunden? Sonst wuerde die Wahl still ersetzt. */
+/** If the provider of a claim is connected, the choice would be quietly replaced. */
 export function anbieterVerbunden(spec: string): boolean {
   const id = spec.split(":")[0] as LukasProvider;
   return anbieterListe().some((a) => a.id === id && a.verbunden);
 }
 
-/** Namen der verbundenen Anbieter (fuer das Selbstbild im Prompt). */
+/** Names of the connected providers (for self-image in the prompt). */
 export function verbundeneAnbieter(): string[] {
   return anbieterListe().filter((a) => a.verbunden).map((a) => a.name);
 }

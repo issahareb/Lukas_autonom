@@ -28,8 +28,8 @@ function server(start: BetriebAntwort) {
   });
 }
 
-describe("Premium-Schalter", () => {
-  it("ist standardmäßig aus und speichert das Einschalten", async () => {
+describe("Premium switches", () => {
+  it("is off by default and saves the power on", async () => {
     const rufe = server(stand());
     render(<PremiumSchalter />);
     const schalter = await screen.findByRole("switch", { name: /Premium-Modelle wechseln/ });
@@ -41,7 +41,7 @@ describe("Premium-Schalter", () => {
     expect(await screen.findByText(/Würde wechseln auf: openai:gpt-6.3-astra/)).toBeInTheDocument();
   });
 
-  it("Anbieterwechsel ist aus, eigener Schalter, und die letzten Wechsel stehen darunter", async () => {
+  it("Change of provider is off, own switch, and the last changes are under it", async () => {
     const wechsel = [{ zeit: new Date().toISOString(), von: "local:llama-4", nach: "openai:gpt-6.3-astra", grund: "2 Runden in Folge gescheitert", anbieterGewechselt: true }];
     const rufe = server(stand({ premiumErlaubt: true }, { modellWechsel: wechsel }));
     render(<PremiumSchalter />);
@@ -55,7 +55,7 @@ describe("Premium-Schalter", () => {
     await waitFor(() => expect(fremd).toHaveAttribute("aria-checked", "true"));
   });
 
-  it("ohne Premium-Freigabe gibt es keinen Anbieter-Schalter", async () => {
+  it("Without premium approval, there is no provider switch", async () => {
     server(stand());
     render(<PremiumSchalter />);
     await screen.findByRole("switch", { name: /Premium-Modelle wechseln/ });
@@ -64,7 +64,7 @@ describe("Premium-Schalter", () => {
 });
 
 describe("Herzschlag", () => {
-  it("zeigt den aktiven Takt und speichert einen neuen", async () => {
+  it("shows the active clock and saves a new clock", async () => {
     const rufe = server(stand());
     render(<HerzschlagEinstellung />);
     expect(await screen.findByRole("radio", { name: "4½ h" })).toHaveAttribute("aria-checked", "true");
@@ -75,21 +75,21 @@ describe("Herzschlag", () => {
     expect(screen.getByText("Automatische Aufwachpunkte")).toBeInTheDocument();
   });
 
-  it("„Nur bei Anlass“ setzt den Ruhetakt auf 0", async () => {
+  it("‘Only on occasion’ sets the rest period to 0", async () => {
     const rufe = server(stand());
     render(<HerzschlagEinstellung />);
     await userEvent.click(await screen.findByRole("radio", { name: "Nur bei Anlass" }));
     await waitFor(() => expect(rufe.some((r) => r.methode === "PUT" && (r.body as { ruhetaktMin?: number }).ruhetaktMin === 0)).toBe(true));
   });
 
-  it("sperrt die Auswahl, wenn der Hoster den Takt per Variable festlegt", async () => {
+  it("locks the selection if the hoster sets the clock by variable", async () => {
     server(stand({}, { herzschlag: { minuten: 45, quelle: "variable" } }));
     render(<HerzschlagEinstellung />);
     expect(await screen.findByText(/LUKAS_AUTONOMY_INTERVAL_MIN/)).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "45 min" })).toBeDisabled();
   });
 
-  it("erscheint auf Englisch, wenn die Sprache Englisch ist", async () => {
+  it("Appears in English if the language is English", async () => {
     server(stand());
     render(<SprachProvider start="en"><HerzschlagEinstellung /></SprachProvider>);
     expect(await screen.findByText("Heartbeat")).toBeInTheDocument();

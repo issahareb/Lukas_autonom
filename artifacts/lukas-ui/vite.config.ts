@@ -6,7 +6,7 @@ import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
 
-// PORT/BASE_PATH kommen auf Replit aus der Umgebung; lokal gelten Defaults.
+// PORT/BASE_PATH come on Replit from the surrounding area; local defaults apply.
 const port = Number(process.env.PORT) > 0 ? Number(process.env.PORT) : 5173;
 const basePath = process.env.BASE_PATH ?? "/";
 

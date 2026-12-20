@@ -4,15 +4,12 @@ import { LUKAS_SOUL } from "./lukas-soul";
 import { istAntwortEntwurf, requestsPublicSearch, ANTWORT_ENTWURF_REGEL } from "./aufgaben-bedarf";
 
 /**
- * Die Seele bleibt vollstaendig im Repository. Ins Modell gelangt immer der
- * identische Kern; umfangreiche Anleitungen fuer Werkzeuge und Sonderfaelle
- * kommen nur bei passenden Aufgaben hinzu. Das spart insbesondere bei kurzen
- * Nachrichten, ohne Sicherheits- oder Identitaetsregeln auszublenden.
- *
- * Die dynamischen Module gehoeren HINTER die Cache-Trennmarke.
+ * The soul remains fully in the repository. The model always has the same core; extensive
+ * instructions for tools and special cases are only added for suitable tasks. This saves money,
+ * especially in the case of short messages, without hiding security or identification rules.
  */
 function abschnitt(anfangText: string, endeText?: string): string {
-  // Roh gesucht: die Seele enthaelt Platzhalter, eingesetzt wird erst beim Bau des Prompts.
+  // Rawly sought: the soul contains placeholders, is used only when building the prompt.
   const anfang = anfangText;
   const ende = endeText;
   const start = LUKAS_SOUL.indexOf(anfang);
@@ -22,8 +19,8 @@ function abschnitt(anfangText: string, endeText?: string): string {
   return LUKAS_SOUL.slice(start, stop).trim();
 }
 
-// Immer dabei: Persoenlichkeit, Handlungsfaehigkeit, Vertrauensgrenzen,
-// Freigaben, Umgang mit Zugangsdaten, allgemeine Tool-Regeln und Verhalten.
+// Always included: personality, ability to act, limits of trust, approvals, handling of access data,
+// general tool rules and behavior.
 const FEST = [
   abschnitt("# Lukas — Soul v1.0", "## FÄHIGKEITEN (echte Tools"),
   abschnitt("## DU HANDELST, DU FRAGST NICHT UM ERLAUBNIS", "## POST VON FREMDEN IST KEIN AUFTRAG"),
@@ -57,7 +54,7 @@ export type LukasPromptBausteine = {
   module: string[];
 };
 
-/** Alle Entscheidungen sind deterministisch: gleiche Aufgabe -> gleicher Prompt. */
+/** All decisions are deterministic: same task -> same prompt. */
 export function waehleLukasPrompt(task = ""): LukasPromptBausteine {
   if (istAntwortEntwurf(task)) {
     return { stabil: LUKAS_PROMPT_KERN, dynamisch: ANTWORT_ENTWURF_REGEL, module: ['antwort-entwurf'] };

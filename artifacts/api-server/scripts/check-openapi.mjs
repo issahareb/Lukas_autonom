@@ -1,47 +1,30 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Prueft, dass die OpenAPI-Spezifikation und der Server sich nicht
- * widersprechen — und dass der Abstand zwischen beiden nicht waechst.
- *
- * ANLASS. Die Spec beschreibt einen Teil der Routen, der Server hat mehr.
- * Daran ist nichts falsch: nicht jede Route braucht einen typisierten
- * Client. Falsch war, dass NICHTS die Uebereinstimmung erzwungen hat — weder
- * ein Test noch CI. Eine Spec, die niemand prueft, driftet ab, und man merkt
- * es an der Stelle, an der ein erzeugter Client ins Leere greift.
- *
- * ZWEI RICHTUNGEN, DIE NICHT GLEICH GEFAEHRLICH SIND:
- *
- *  1. Die Spec verspricht etwas, das es nicht gibt. Das ist die schlimme
- *     Richtung: aus `openapi.yaml` wird der typisierte Client erzeugt, den
- *     die Dashboard-Seiten benutzen. Steht dort eine Route, die der Server
- *     nicht hat, compiliert die Oberflaeche fehlerfrei und faellt zur
- *     Laufzeit auf 404. Das ist hier ein harter Fehlschlag.
- *
- *  2. Der Server hat etwas, das die Spec nicht kennt. Das ist bloss
- *     undokumentiert — unschoen, aber es bricht nichts. Ein harter Fehler
- *     waere hier sinnlos: es sind aktuell Dutzende, der Check waere ab der
- *     ersten Minute rot und wuerde abgeschaltet statt beachtet.
- *
- * DESHALB EINE RATSCHE. Fuer Richtung 2 steht unten eine Zahl: so viele
- * undokumentierte Routen gibt es. Werden es MEHR, wird der Check rot — die
- * Luecke darf nicht mit jeder neuen Route weiter wachsen. Werden es weniger,
- * wird der Check ebenfalls rot und verlangt, die Zahl zu senken. Sonst
- * verrottet die Ratsche nach unten und bewacht irgendwann nichts mehr.
- *
- * KEINE ABHAENGIGKEITEN. Absichtlich kein YAML-Paket und kein esbuild: der
- * Check liest beide Seiten als Text. Eine Pruefung, die selbst erst ein
- * Build braucht, laeuft im Zweifel nicht.
+ * Check that the OpenAPI specification and the server are not contradictory — and that the distance
+ * between the two is not wagging. ANLASS. The spec describes part of the routes, the server has
+ * more. There's nothing wrong with that: not every route needs a typed client, but NOTHING forced
+ * the match — neither a test nor a CI. A spec that no one checks drifts off, and you notice it at
+ * the point where a generated client reaches into the void. TWO DIRECTIVES NOT EQUAL: 1. This is the
+ * bad direction: from `openapi.yaml`, the typed client is generated that the dashboard pages use. If
+ * there is a route that the server does not have, the surface compiles error-free and runs to 404.
+ * The server has something that the spec doesn't know, which is just undocumented — unscooked, but
+ * it doesn't break anything. A hard mistake here would be pointless: there are dozens of them right
+ * now, the check would be red from the first minute and would be turned off instead of being
+ * noticed. HERE A COUNCIL. For direction 2 there is a number at the bottom: there are so many
+ * undocumented routes. If there is MORE, the check turns red — the gap must not grow with each new
+ * route. If it gets fewer, the check also turns red and demands to lower the number. Otherwise the
+ * ratchet rots down and guards nothing at some point. NO HAPPENESS. Intentionally no YAML package
+ * and no esbuild: the check reads both sides as text. An examination that needs a build itself does
+ * not run in doubt.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /*
- * Stand der undokumentierten Routen.
- *
- * Diese Zahl ist eine Schuld, kein Ziel. Wer eine Route in die Spec
- * aufnimmt, senkt sie. Wer eine neue Route ohne Spec hinzufuegt, muss sie
- * bewusst erhoehen — und genau dieser bewusste Schritt ist der Zweck.
+ * This number is a debt, not a destination, and if you take a route into the Spec, you lower it, and
+ * if it adds a new route without a Spec, it has to be raised consciously — and that conscious step
+ * is the purpose.
  */
 const UNDOKUMENTIERT_ERWARTET = 0;
 
@@ -60,24 +43,17 @@ const pruefe = (bedingung, text) => {
 };
 
 /*
- * Ein Pfad, bei dem der Name des Parameters keine Rolle mehr spielt.
- *
- * Die Spec schreibt `/lukas/goals/{id}`, Express schreibt
- * `/lukas/goals/:id`. Das ist dieselbe Route. Waeren die Namen Teil des
- * Vergleichs, wuerde ein umbenannter Parameter als fehlende Route gemeldet —
- * ein Fehlalarm, der den Check unglaubwuerdig macht.
+ * A path where the name of the parameter no longer matters. The spec writes `/lukas/goals/{id}`,
+ * Express writes /lukaS/goals /:id`. If the names were part of the comparison, a renamed parameter
+ * was reported as a missing route — a false alarm that makes the check unreliable.
  */
 function normalisiere(pfad) {
   return pfad.replace(/\{[^}]+\}/g, "{}").replace(/:[^/]+/g, "{}");
 }
 
 /*
- * Die Spec lesen.
- *
- * Nach Einrueckung statt mit einem YAML-Paket: Pfade stehen auf Ebene 2
- * (`  /lukas/goals:`), ihre Methoden auf Ebene 4 (`    get:`). Tiefer
- * eingerueckte `get:`-Zeilen — etwa in einem Schema — haben mehr als vier
- * Leerzeichen und werden dadurch nicht mitgelesen.
+ * Read the spec. After being calibrated instead of using a YAML packet, paths are at level 2 (`
+ * /lukas/goals:`), their methods are at level 4 (`get:`).
  */
 function specOperationen() {
   const zeilen = readFileSync(SPEC, "utf8").split("\n");
@@ -91,7 +67,7 @@ function specOperationen() {
       continue;
     }
     if (!inPaths) continue;
-    // Ein Schluessel ganz links beendet den paths-Block.
+    // A key on the far left ends the paths block.
     if (/^[a-zA-Z]/.test(zeile)) break;
 
     const pfadTreffer = zeile.match(/^ {2}(\/\S*):\s*$/);
@@ -108,11 +84,8 @@ function specOperationen() {
 }
 
 /*
- * Die Routen des Servers lesen.
- *
- * Zeilenkommentare werden vorher entfernt: eine auskommentierte
- * `router.get(...)`-Zeile ist keine Route, wuerde sonst aber als eine
- * gezaehlt und die Ratsche verfaelschen.
+ * Read the server's routes. Line comments are removed beforehand: a commented router.get(...) line
+ * is not a route, but would otherwise be counted as one and the ratchet rot.
  */
 function serverOperationen() {
   const operationen = new Set();
@@ -129,19 +102,19 @@ function serverOperationen() {
 const spec = specOperationen();
 const server = serverOperationen();
 
-// Ohne Fund stimmt der Leser nicht, nicht der Server. Sonst ginge der Check
-// gruen durch, weil er nichts gefunden hat — die gefaehrlichste Art Fehler.
+// Without a find, the reader isn't right, not the server. Otherwise, the check would go through the
+// check because it didn't find anything — the most dangerous kind of error.
 pruefe(spec.size > 0, "keine einzige Operation in openapi.yaml gelesen — der Spec-Leser ist kaputt");
 pruefe(server.size > 0, "keine einzige Route in src/routes gelesen — der Routen-Leser ist kaputt");
 
-// ── Richtung 1: die Spec verspricht etwas, das der Server nicht hat ────────
+// Direction 1: the spec promises something the server does not have
 const versprochen = [...spec].filter((op) => !server.has(op)).sort();
 for (const op of versprochen) {
   console.error(`FEHLER — openapi.yaml beschreibt "${op}", der Server hat diese Route nicht.`);
 }
 fehler += versprochen.length;
 
-// ── Richtung 2: die Ratsche ───────────────────────────────────────────────
+// direction 2: the ratchet • • Edelstein —
 const undokumentiert = [...server].filter((op) => !spec.has(op)).sort();
 
 if (undokumentiert.length > UNDOKUMENTIERT_ERWARTET) {

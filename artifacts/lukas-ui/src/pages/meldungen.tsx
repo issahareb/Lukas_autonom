@@ -31,15 +31,11 @@ function authHeaders(): Record<string, string> {
 }
 
 /*
- * Was Lukas vom Betreiber braucht.
- *
- * Bewusst eine eigene Seite und kein Chat-Verlauf: eine Meldung hat einen
- * Zustand. Sie ist OFFEN, bis der Betreiber geantwortet hat — und genau das soll man
- * sehen, ohne zu suchen. Im Chat ginge sie zwischen den Nachrichten unter.
- *
- * Die Antwort ist Pflicht und nicht Zierde: sie geht an Lukas zurueck und ist
- * der Grund, warum er wieder weiterarbeiten kann. Deshalb steht das Feld direkt
- * an der offenen Meldung und nicht hinter einem Klick.
+ * What Luke needs from the operator. Consciously, a page of his own and no chat history: a message
+ * has a state. It's OPEN until the operator responds — and that's what you want to see without
+ * searching. In the chat, it would go down between messages. The answer is obligatory and not
+ * decorative: it goes back to Lukas and is the reason why he can continue working again, so the
+ * field is right on the open message and not behind a click.
  */
 export default function Meldungen() {
   const { t, locale } = useSprache();
@@ -55,19 +51,19 @@ export default function Meldungen() {
     fetch(`${BASE}/api/lukas/meldungen`, { headers: authHeaders() })
       .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
       .then((d: Meldung[]) => { setRows(Array.isArray(d) ? d : []); setFehler(""); })
-      .catch(() => setFehler(t("Meldungen konnten nicht aktualisiert werden.")))
+      .catch(() => setFehler(t("Could not refresh notifications.")))
       .finally(() => setLaedt(false));
   }, []);
 
   useEffect(() => {
     laden();
-    // Er meldet sich auch, während man hinsieht — alle 30 Sekunden nachfassen.
+    // He also reports while you look — every 30 seconds.
     const t = setInterval(laden, 30000);
     return () => clearInterval(t);
   }, [laden]);
 
   const antworten = async (id: number, erledigen = false) => {
-    const antwort = erledigen ? t("Als erledigt bestätigt.") : (entwuerfe[id] ?? "").trim();
+    const antwort = erledigen ? t("Marked as resolved.") : (entwuerfe[id] ?? "").trim();
     if (!antwort) return;
     setSendet(id);
     try {
@@ -80,7 +76,7 @@ export default function Meldungen() {
       setEntwuerfe((v) => ({ ...v, [id]: "" }));
       laden();
       void aktualisiereWartet();
-    } catch { setFehler(t("Antwort konnte nicht gespeichert werden. Dein Entwurf bleibt erhalten.")); } finally {
+    } catch { setFehler(t("Could not save your reply. Your draft is still here.")); } finally {
       setSendet(null);
     }
   };
@@ -92,7 +88,7 @@ export default function Meldungen() {
       if (!r.ok) throw new Error();
       laden();
       void aktualisiereWartet();
-    } catch { setFehler(t("Meldung konnte nicht bestätigt werden.")); }
+    } catch { setFehler(t("Could not acknowledge the notification.")); }
     finally { setSendet(null); }
   };
   const zusammenfassen = async (id: number) => {
@@ -102,7 +98,7 @@ export default function Meldungen() {
       if (!r.ok) throw new Error();
       laden();
       void aktualisiereWartet();
-    } catch { setFehler(t("Meldungen konnten nicht zusammengefasst werden.")); }
+    } catch { setFehler(t("Could not merge notifications.")); }
     finally { setSendet(null); }
   };
   const offen = rows.filter((m) => m.status === "offen");
@@ -113,31 +109,31 @@ export default function Meldungen() {
   return (
     <Seite
       icon={Inbox}
-      titel={t("Meldungen")}
-      unterzeile={t("Was Lukas von dir braucht, um weiterzuarbeiten.")}
+      titel={t("Notifications")}
+      unterzeile={t("What Lukas needs from you to continue.")}
       aktionen={
         <Chip ton={offen.length > 0 ? "warnung" : "neutral"}>
-          {offen.length > 0 ? t("{v1} offen", { v1: offen.length }) : t("nichts offen")}
+          {offen.length > 0 ? t("{v1} pending", { v1: offen.length }) : t("nothing pending")}
         </Chip>
       }
     >
       <div className="space-y-9">
         {laedt && <Laedt />}
         {fehler && <p role="alert" className="text-sm text-[color:var(--warn)]">{fehler}</p>}
-        {alt.length > 0 && <div className="card-soft rounded-3xl p-4 text-sm space-y-2"><p>{alt.length} {t("ältere Meldung(en) ohne aktuelle Bestätigung. Sie bleiben offen, gelten aber nicht automatisch als aktuelle Störung.")}</p><button onClick={() => setAlteZeigen(v => !v)} className="underline">{alteZeigen ? t("Ältere Meldungen einklappen") : t("Ältere Meldungen prüfen")}</button></div>}
+        {alt.length > 0 && <div className="card-soft rounded-3xl p-4 text-sm space-y-2"><p>{alt.length} {t("older notification(s) awaiting confirmation. They stay open until reviewed. Their current impact is unknown.")}</p><button onClick={() => setAlteZeigen(v => !v)} className="underline">{alteZeigen ? t("Collapse older notifications") : t("Review older notifications")}</button></div>}
 
         {!laedt && !fehler && rows.length === 0 && (
           <Leer
             icon={Inbox}
-            titel={t("Lukas hat sich noch nicht gemeldet")}
-            hinweis={t("Hier landet, was er von dir braucht, um weiterzukommen — eine Entscheidung, ein Zugang, eine Antwort.")}
+            titel={t("No notifications from Lukas yet")}
+            hinweis={t("Requests for decisions, access or answers will appear here.")}
           />
         )}
 
         {offen.length > 0 && (
           <section className="space-y-3">
             <h2 className="px-1 text-[11px] tracking-wide text-muted-foreground">
-              {t("Wartet auf dich (")}{offen.length})
+              {t("Waiting for you (")}{offen.length})
             </h2>
             <AnimatePresence initial={false}>
             {sichtbar.map((m, i) => (
@@ -156,7 +152,7 @@ export default function Meldungen() {
                     {m.dringend && (
                       <AlertTriangle
                         className="w-4 h-4 text-[color:var(--warn)] shrink-0 mt-1"
-                        aria-label={t("dringend")}
+                        aria-label={t("urgent")}
                       />
                     )}
                     {/* Kein truncate: der Betreff ist die wichtigste Zeile der
@@ -168,17 +164,17 @@ export default function Meldungen() {
                   </div>
                 </div>
 
-                {m.veraltet && <p className="text-xs text-[color:var(--warn)]">{t("Aktualität ungeprüft")}</p>}
-                {m.geprueftAt && <p className="text-xs text-muted-foreground">{t("Von dir bestätigt:")} {new Date(m.geprueftAt).toLocaleString(locale)}</p>}
-                <div className="flex flex-wrap gap-3 text-sm"><button disabled={sendet === m.id} onClick={() => bestaetigen(m.id)} className="rounded-full border px-3 py-2">{t("Weiterhin aktuell")}</button><button disabled={sendet === m.id} onClick={() => antworten(m.id, true)} className="rounded-full border px-3 py-2">{t("Als erledigt markieren")}</button></div>
-                {offen.length > 1 && <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{t("Doppelte Meldung zuordnen")}</summary><div className="mt-2 space-y-2"><p className="text-xs text-muted-foreground">{t("Der Inhalt wird an die gewählte Meldung angehängt; das Anliegen bleibt dort offen.")}</p><select aria-label={t("Zusammenführen: {v1}", { v1: m.betreff })} className="w-full rounded-xl border bg-background p-2" value={mergeZiele[m.id] ?? ""} onChange={e => setMergeZiele(v => ({ ...v, [m.id]: e.target.value }))}><option value="">{t("Offene Zielmeldung wählen")}</option>{offen.filter(z => z.id !== m.id).map(z => <option value={z.id} key={z.id}>{z.betreff}</option>)}</select><button disabled={!mergeZiele[m.id] || sendet === m.id} onClick={() => zusammenfassen(m.id)} className="rounded-full border px-3 py-2 disabled:opacity-40">{t("In gewählte Meldung zusammenführen")}</button></div></details>}
+                {m.veraltet && <p className="text-xs text-[color:var(--warn)]">{t("Needs confirmation")}</p>}
+                {m.geprueftAt && <p className="text-xs text-muted-foreground">{t("Confirmed by you #2")} {new Date(m.geprueftAt).toLocaleString(locale)}</p>}
+                <div className="flex flex-wrap gap-3 text-sm"><button disabled={sendet === m.id} onClick={() => bestaetigen(m.id)} className="rounded-full border px-3 py-2">{t("Still relevant")}</button><button disabled={sendet === m.id} onClick={() => antworten(m.id, true)} className="rounded-full border px-3 py-2">{t("Mark resolved")}</button></div>
+                {offen.length > 1 && <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{t("Link duplicate notification")}</summary><div className="mt-2 space-y-2"><p className="text-xs text-muted-foreground">{t("The content will be added to the selected notification, which will stay open.")}</p><select aria-label={t("Merge into {v1}", { v1: m.betreff })} className="w-full rounded-xl border bg-background p-2" value={mergeZiele[m.id] ?? ""} onChange={e => setMergeZiele(v => ({ ...v, [m.id]: e.target.value }))}><option value="">{t("Choose an open notification")}</option>{offen.filter(z => z.id !== m.id).map(z => <option value={z.id} key={z.id}>{z.betreff}</option>)}</select><button disabled={!mergeZiele[m.id] || sendet === m.id} onClick={() => zusammenfassen(m.id)} className="rounded-full border px-3 py-2 disabled:opacity-40">{t("Merge into selected notification")}</button></div></details>}
                 <p className="text-sm leading-relaxed whitespace-pre-wrap text-pretty">{m.text}</p>
 
                 <div className="space-y-2 pt-1">
                   <Textarea
                     value={entwuerfe[m.id] ?? ""}
                     onChange={(e) => setEntwuerfe((v) => ({ ...v, [m.id]: e.target.value }))}
-                    placeholder={t("Deine Antwort — ein Satz reicht meistens.")}
+                    placeholder={t("Your reply. One sentence is usually enough.")}
                     className="min-h-[80px] resize-none rounded-2xl border-0 bg-muted/60 text-sm"
                   />
                   <div className="flex justify-end">
@@ -193,7 +189,7 @@ export default function Meldungen() {
                       ) : (
                         <Send className="h-4 w-4" />
                       )}
-                      {t("Antworten")}
+                      {t("Reply")}
                     </button>
                   </div>
                 </div>
@@ -205,7 +201,7 @@ export default function Meldungen() {
 
         {erledigt.length > 0 && (
           <section className="space-y-3">
-            <h2 className="px-1 text-[11px] tracking-wide text-muted-foreground">{t("Erledigt")}</h2>
+            <h2 className="px-1 text-[11px] tracking-wide text-muted-foreground">{t("Completed")}</h2>
             {erledigt.map((m) => (
               <div key={m.id} className="card-soft space-y-2 rounded-3xl p-4 opacity-80">
                 <div className="flex items-start justify-between gap-3">
@@ -222,7 +218,7 @@ export default function Meldungen() {
                 <p className="text-sm text-muted-foreground whitespace-pre-wrap">{m.text}</p>
                 {m.antwort && (
                   <div className="rounded-2xl bg-primary/10 px-3.5 py-2.5 text-sm whitespace-pre-wrap">
-                    <span className="text-xs text-muted-foreground block mb-0.5">{m.antwort.startsWith("Zusammengeführt in Meldung #") ? t("Zusammenführung") : t("Deine Antwort")}</span>
+                    <span className="text-xs text-muted-foreground block mb-0.5">{m.antwort.startsWith("Zusammengeführt in Meldung #") ? t("Merge") : t("Your reply")}</span>
                     {m.antwort}
                   </div>
                 )}
