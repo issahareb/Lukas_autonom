@@ -38,6 +38,7 @@ export const isLinkFromEmail = () => false;
 globalThis.__zeilen = [];
 let id = 100;
 export const db = {
+  transaction: fn => fn({ ...db, execute: async () => ({}) }),
   select: () => ({ from: () => {
     const bau = (bed) => ({
       where: (b) => bau(b),

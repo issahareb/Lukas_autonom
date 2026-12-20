@@ -83,7 +83,7 @@ try {
   ok("Book not reachable: action does not run (fail-closed)");
 
   assert.ok(m.brauchtAktionsbuch("ruf_an") && m.brauchtAktionsbuch("mcp__x__send") && m.brauchtAktionsbuch("execute_on_host"));
-  assert.ok(!m.brauchtAktionsbuch("query_memory") && !m.brauchtAktionsbuch("email_send"), "Email has its own shipping block");
+  assert.ok(!m.brauchtAktionsbuch("query_memory") && m.brauchtAktionsbuch("email_send"), "Email uses the ledger and its delivery lock");
   ok("External impact tools are captured");
 
   // Dispatcher: Not-Stop before policy, Action book after policy.

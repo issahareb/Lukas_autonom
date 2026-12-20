@@ -653,10 +653,17 @@ export async function checkPolicy(
       message: localizedCopy.checkPolicyAuthorisationHasAlreadyBeenUsed,
     };
   }
-  const row =
-    pending ??
-    (
-      await db
+  const row = pending ?? await db.transaction(async tx => {
+    // Two processes may have missed the same pending row. Lock the complete
+    // scope + payload hash, then read in a fresh READ COMMITTED statement.
+    // Never use a request discovered here to authorize the current turn.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"approval:" + hash}, 0))`);
+    const [existing] = await tx.select().from(approvals)
+      .where(and(eq(approvals.argumentsHash, hash), eq(approvals.status, "pending"),
+        gt(approvals.expiresAt, new Date())))
+      .limit(1);
+    if (existing) return existing;
+    const [created] = await tx
         .insert(approvals)
         .values({
           conversationId: conversationId ?? null,
@@ -667,8 +674,9 @@ export async function checkPolicy(
           status: "pending",
           expiresAt: new Date(now.getTime() + APPROVAL_TTL_MINUTES * 60 * 1000),
         })
-        .returning()
-    )[0];
+        .returning();
+    return created;
+  }, { isolationLevel: "read committed" });
 
   logger.info({ tool, tier, approvalId: row.id }, "Authorisation requested");
 

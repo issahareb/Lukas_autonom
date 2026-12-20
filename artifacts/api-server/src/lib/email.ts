@@ -162,6 +162,12 @@ export function userConfirmedSend(rawMessage: string): boolean {
   return SEND_TRIGGER_WORDS.some((re) => re.test(rawMessage));
 }
 
+export function checkEmailSetup(): void {
+  requireEmailEnv();
+  const { host, port } = smtpSettings();
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) throw Error("Invalid SMTP configuration");
+}
+
 export async function sendEmail(to: string, subject: string, body: string): Promise<string> {
   const { user, pass } = requireEmailEnv();
   const { host, port, secure } = smtpSettings();

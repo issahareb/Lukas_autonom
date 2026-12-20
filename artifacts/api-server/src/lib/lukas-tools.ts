@@ -14,7 +14,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { setLukasStatus } from "./lukas-status";
 import { recordEmotion } from "./emotion-engine";
 import { queryRows } from "./vps-db";
-import { searchEmails, readEmail, sendEmail } from "./email";
+import { searchEmails, readEmail, sendEmail, checkEmailSetup } from "./email";
 import { executeCommand, resetSandbox, executeOnHost } from "./code-sandbox";
 import { githubRequest, resolveGithubOwner, ownRepoRef } from "./github";
 import { createProposal, getProposal } from "./proposals";
@@ -715,13 +715,19 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       const an = String(input.to);
       const subjectValue = String(input.subject);
       const bodyValue = String(input.body);
-      const delivery = await onlyOnce("email", fingerprint(an, subjectValue, bodyValue), () =>
-        sendEmail(an, subjectValue, bodyValue),
-      );
-      return delivery.wiederholung
-        ? localizedCopy.runToolImplementationMailWasRecentlySentNot(`${an}`) +
-            (delivery.ergebnis ? localizedCopy.runToolImplementationTime(`${delivery.ergebnis}`) : "")
-        : String(delivery.ergebnis);
+      checkEmailSetup();
+      const unknown = JSON.stringify({ status: "uncertain", reason: "Check SMTP acceptance before any resend." });
+      try {
+        const delivery = await onlyOnce("email", fingerprint(an, subjectValue, bodyValue), () =>
+          sendEmail(an, subjectValue, bodyValue),
+        );
+        if (delivery.uncertain) return unknown;
+        if (delivery.wiederholung) return JSON.stringify({ status: "blocked", reason: "Duplicate. No new email was sent." });
+        return String(delivery.ergebnis);
+      } catch (error) {
+        if ((error as {code?:string})?.code === "EDELIVERYUNKNOWN") return unknown;
+        throw error;
+      }
     }
     case "execute_command": {
       if (!ctx.conversationId) throw new Error(localizedCopy.runToolImplementationNoConversationIdAvailableSandbox);

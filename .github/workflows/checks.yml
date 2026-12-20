@@ -123,6 +123,9 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: |
           node artifacts/api-server/scripts/check-source-marks.mjs
+          node artifacts/api-server/bench/regression/approval-sql.mjs
+          node artifacts/api-server/bench/regression/delivery-sql.mjs
+          node artifacts/api-server/bench/agency/run.mjs
           node artifacts/api-server/scripts/check-team-budget.mjs
           node artifacts/api-server/scripts/check-goal-planner.mjs
           node artifacts/api-server/scripts/check-memory-robustness.mjs

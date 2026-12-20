@@ -59,6 +59,7 @@ const anwenden = (zeile, werte) => {
 };
 
 export const db = {
+  transaction: fn => fn({ ...db, execute: async () => ({}) }),
   update: () => ({ set: (w) => ({ where: (b) => ({ returning: async () => {
     const t = globalThis.__zeilen.filter(b); for (const z of t) anwenden(z, w); return t; } }) }) }),
   select: () => ({ from: () => ({ where: (b) => ({

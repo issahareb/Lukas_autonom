@@ -19,11 +19,12 @@ import { db, pool, aktionenTable as actionsTable } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { mitAktionsbuch as mitBuch, type Buch } from "@workspace/lukas-core/agent/action-ledger";
 import { logger } from "./logger";
+import { deliveryKey } from "./delivery-key";
 // The rules are at the common core; here only the book in lukas_Aktions.
 export { stabil, wirkungUnklar, type Buch } from "@workspace/lukas-core/agent/action-ledger";
 
 /** Tools whose effect lands outside of Lukas' own database. */
-const WITH_EXTERNAL_EFFECT = new Set(["ruf_an", "telefon_hinweis", "browser_do", "execute_on_host", "mcp_call"]);
+const WITH_EXTERNAL_EFFECT = new Set(["email_send", "ruf_an", "telefon_hinweis", "browser_do", "execute_on_host", "mcp_call"]);
 function needsActionLedger(tool: string): boolean {
   return WITH_EXTERNAL_EFFECT.has(tool) || tool.startsWith("mcp__");
 }
@@ -72,6 +73,16 @@ async function withActionLedger(
   tool: string, input: Record<string, unknown>, conversation: number | undefined,
   work: () => Promise<string>, book: Buch = sqlBook,
 ): Promise<string> {
+  if (tool === "email_send") {
+    // The operator must be able to resolve even a pre-upgrade SMTP reservation.
+    const key = deliveryKey(input.to, input.subject, input.body);
+    const linked: Buch = {
+      offeneUnklare: () => book.offeneUnklare(tool, key),
+      reserviere: () => book.reserviere(tool, key, conversation),
+      schliesse: (id, status, result) => book.schliesse(id, status, result),
+    };
+    return mitBuch(tool, input, conversation, work, linked, { log: logger });
+  }
   return mitBuch(tool, input, conversation, work, book, { log: logger });
 }
 
@@ -92,9 +103,16 @@ async function listActions(status?: string, limit = 50) {
 }
 
 async function clarifyAction(id: number): Promise<boolean> {
-  const r = await db.update(actionsTable).set({ status: "geklaert", updatedAt: new Date() })
-    .where(and(eq(actionsTable.id, id), eq(actionsTable.status, "unklar"))).returning({ id: actionsTable.id });
-  return r.length === 1;
+  // Review only closes the hold. It never credits a delivery, approves, or dispatches.
+  const result = await pool.query(`WITH reviewed AS (
+    UPDATE lukas_aktionen SET status='geklaert', updated_at=now()
+    WHERE id=$1 AND status='unklar' RETURNING werkzeug, fingerabdruck
+  ), released AS (
+    UPDATE lukas_versand d SET erledigt=true, ergebnis='reviewed', created_at=now()
+    FROM reviewed a WHERE a.werkzeug='email_send' AND d.art='email'
+    AND d.fingerabdruck=a.fingerabdruck AND NOT d.erledigt
+  ) SELECT 1 FROM reviewed`, [id]);
+  return result.rowCount === 1;
 }
 
 // Preserve the existing module API for consumers.
