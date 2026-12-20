@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libMcpImagesMessages as localizedCopy } from "../locales/de";
 import { bildschirmfotoErlaubt as screenshotAllowed, merkeBild as recordImage } from "./image-storage";
+import { rasterInfo } from "@workspace/lukas-core/agent/raster";
 import { protectWorkspaceText } from "./workspace-safety";
 import { contextAnchors } from "@workspace/lukas-core/model/context-facts";
 import { workspaceFailureHint, WorkspaceExitError } from "./workspace-tools";
@@ -45,35 +46,9 @@ function boundedImage(data: unknown, type: unknown): data is string {
     bytes.toString("base64") !== data
   )
     return false;
-  const fits = (w: number, h: number) =>
-    w > 0 && h > 0 && w <= 4096 && h <= 4096 && w * h <= 8_000_000;
-  if (type === "image/png") {
-    return (
-      bytes.subarray(0, 16).toString("hex") ===
-        "89504e470d0a1a0a0000000d49484452" &&
-      bytes.subarray(-12).toString("hex") === "0000000049454e44ae426082" &&
-      fits(bytes.readUInt32BE(16), bytes.readUInt32BE(20))
-    );
-  }
-  if (
-    bytes.readUInt16BE() !== 0xffd8 ||
-    bytes.readUInt16BE(bytes.length - 2) !== 0xffd9
-  )
-    return false;
-  for (let i = 2; i + 10 < bytes.length;) {
-    if (bytes[i] !== 0xff) return false;
-    const marker = bytes[i + 1],
-      length = bytes.readUInt16BE(i + 2);
-    if (marker === 0xda || length < 2 || i + 2 + length > bytes.length)
-      return false;
-    if (marker === 0xc0 || marker === 0xc2)
-      return (
-        length >= 11 &&
-        fits(bytes.readUInt16BE(i + 7), bytes.readUInt16BE(i + 5))
-      );
-    i += 2 + length;
-  }
-  return false;
+  const meta = rasterInfo(bytes);
+  return meta?.type === type && meta.width <= 4096 && meta.height <= 4096 &&
+    meta.width * meta.height <= 8_000_000;
 }
 
 type Part = { type?: string; text?: string; data?: string; mimeType?: string };

@@ -66,7 +66,7 @@ try {
   assert.ok(!api.nurTextModell({...local("my-alias"),provider:"openai"}));
   const png = {
     type: "image", mimeType: "image/png",
-    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
   };
   const host = "https://example.test/mcp";
   process.env.LUKAS_MCP_IMAGE_TOOLS = JSON.stringify([[host, "read"]]);

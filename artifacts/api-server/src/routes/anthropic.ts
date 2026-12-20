@@ -18,7 +18,7 @@ import { Router } from "express";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { conversations, messages, attachments as attachmentsTable } from "@workspace/db";
-import { eq, desc, asc, and, isNull } from "drizzle-orm";
+import { eq, desc, asc, and, isNull, inArray } from "drizzle-orm";
 import { allLukasTools, executeLukasTool } from "../lib/lukas-tools";
 import { ownerCallGrantFromMessage } from "../lib/owner-call-grant";
 import { nimmBilder as takeImages, entwerteAlteBilder as invalidateOldImages } from "../lib/image-storage";
@@ -290,9 +290,16 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
   let heartbeat: ReturnType<typeof setInterval> | null = null;
   let runningId: number | null = null;
   try {
-    const convId = parseInt(req.params.id);
-    const { content } = req.body;
-    if (!content) return void res.status(400).json({ error: "content required" });
+    const convId = Number(req.params.id);
+    const { content, attachmentIds } = req.body ?? {};
+    if (!Number.isSafeInteger(convId) || convId < 1 || convId > 2147483647 || String(convId) !== req.params.id ||
+        typeof content !== "string" || !content.trim()) return void res.status(400).json({ error: "Invalid conversation or message." });
+    if (attachmentIds !== undefined && (!Array.isArray(attachmentIds) || attachmentIds.length > 25 ||
+        attachmentIds.some((id: unknown) => typeof id !== "number" || !Number.isSafeInteger(id) || id < 1 || id > 2147483647) ||
+        new Set(attachmentIds).size !== attachmentIds.length)) {
+      return void res.status(400).json({ error: "Invalid attachment selection." });
+    }
+    const selected: number[] = attachmentIds ?? [];
     try { markJob(String(content), req.body.fallstudie); }
     catch { jobStatus("abgebrochen"); return void res.status(400).json({ error: localizedCopy.invalidCaseStudySeriesCase }); }
     res.setHeader("X-Lukas-Auftrag", currentJobId() ?? "");
@@ -302,6 +309,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const [conv] = await db.select().from(conversations).where(eq(conversations.id, convId));
     if (!conv) return void res.status(404).json({ error: "Conversation not found" });
 
+    const pending = and(eq(attachmentsTable.conversationId, convId), isNull(attachmentsTable.messageId));
+    // An older text-only client must never consume drafts from another tab.
+    if (attachmentIds === undefined && (await db.select({ id: attachmentsTable.id }).from(attachmentsTable).where(pending).limit(1)).length) {
+      return void res.status(409).json({ error: "Select the files to send or send an empty attachmentIds list." });
+    }
     return await withWorkProgress(`conversation:${convId}`, String(content), async () => {
     // From here he works – regardless of whether the line holds.
     runningId = convId;
@@ -337,20 +349,26 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       if (!res.writableEnded) res.write(": ping\n\n");
     }, 10000);
 
-    const [userMessage] = await db
-      .insert(messages)
-      .values({ conversationId: convId, role: "user", content })
-      .returning();
-    // HTTP headers only acknowledge the stream; this acknowledges persisted input.
+    const saveMessage = async (target: Pick<typeof db, "insert">) => {
+      const [row] = await target.insert(messages)
+        .values({ conversationId: convId, role: "user", content }).returning();
+      return row;
+    };
+    const { userMessage, pendingAttachments } = selected.length
+      ? await db.transaction(async tx => {
+          const userMessage = await saveMessage(tx);
+          const linked = await tx.update(attachmentsTable).set({ messageId: userMessage.id })
+            .where(and(pending, inArray(attachmentsTable.id, selected))).returning();
+          if (linked.length !== selected.length)
+            throw Error("Some files are no longer available. Review your selection before sending.");
+          const byId = new Map(linked.map(file => [file.id, file]));
+          return { userMessage, pendingAttachments: selected.map(id => byId.get(id)!) };
+        })
+      : { userMessage: await saveMessage(db), pendingAttachments: [] };
+    // Acknowledge only after the selected files and message have committed together.
     if (!res.writableEnded) res.write(`data: ${JSON.stringify({ savedMessageId: userMessage.id })}\n\n`);
     markCurrentInput(userMessage.id, operatorName(), String(content));
     rememberUserMessage(String(content), "dashboard");
-
-    const pendingAttachments = await db
-      .update(attachmentsTable)
-      .set({ messageId: userMessage.id })
-      .where(and(eq(attachmentsTable.conversationId, convId), isNull(attachmentsTable.messageId)))
-      .returning();
 
     const history = await db
       .select()

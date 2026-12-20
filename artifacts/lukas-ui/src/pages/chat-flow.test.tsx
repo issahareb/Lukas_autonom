@@ -24,6 +24,8 @@ beforeEach(()=>{
   const prior=readHandoff();if(prior)clearHandoff(prior.id);
   sessionStorage.clear();state.messages=[];state.create.mockReset().mockResolvedValue({id:55});state.invalidate.mockReset();sent=[];
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
+    if(String(url).endsWith('/attachments/51') && init?.method==='POST')return Response.json([{id:88,filename:'note.txt',mimeType:'text/plain',sizeBytes:4,kind:'text'}]);
+    if(String(url).endsWith('/attachments/51'))return Response.json([{id:12,filename:'other.txt',mimeType:'text/plain',sizeBytes:34,kind:'text',messageId:null}]);
     if(String(url).endsWith('/messages')){
       sent.push({url:String(url),content:JSON.parse(String(init?.body)).content});
       const next = state.messages.length + 1;
@@ -70,6 +72,19 @@ describe("Real chat site: navigation and input",()=>{
     expect(posts[0].url).toBe('/api/anthropic/conversations/51/messages/8/feedback');
     expect(JSON.parse(posts[0].body)).toEqual({gut:false,notiz:'Shop kostet 1490'});
     expect(screen.getByRole('button',{name:'Gute Antwort'})).toBeDisabled();
+  });
+  it.each([true,false])("sends the visible attachment IDs only, including an explicit empty list (file %s)",async selected=>{
+    const user=userEvent.setup();
+    const {container}=render(<Chat/>);
+    await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));
+    if(selected){
+      await user.upload(container.querySelector<HTMLInputElement>('input[type=file]')!,new File(['Test'],'note.txt',{type:'text/plain'}));
+      expect(await screen.findByText('note.txt')).toBeVisible();
+    }
+    await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Read this{enter}');
+    await waitFor(()=>expect(sent).toHaveLength(1));
+    const post=vi.mocked(fetch).mock.calls.find(([url])=>String(url).endsWith('/messages'))!;
+    expect(JSON.parse(String(post[1]?.body))).toEqual({content:'Read this',attachmentIds:selected?[88]:[]});
   });
   it("receive separate drafts at the exchange of conversations",async()=>{
     const user=userEvent.setup();render(<Chat/>);

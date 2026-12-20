@@ -781,6 +781,13 @@ export interface AnthropicConversationInput {
 
 export interface AnthropicMessageInput {
   content: string;
+  /**
+     * The exact pending attachments selected in this conversation, in display order. Send an empty array for text only. If omitted while files are pending, the server asks for a selection.
+     * @maxItems 25
+     * @items.minimum 1
+     * @items.maximum 2147483647
+     */
+  attachmentIds?: number[];
 }
 
 export interface AnthropicConversationWithMessages {
