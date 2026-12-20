@@ -290,6 +290,51 @@ if (!mode || mode === "--smoke") {
     }
   }
 
+  const leaseOwner = async (task, id) => {
+    const { rows } = await q(
+      task === "personal"
+        ? "SELECT prozess AS owner FROM lukas_aktionen WHERE unterhaltung=$1"
+        : "SELECT process AS owner FROM enterprise_actions WHERE payload->>'name'=$1",
+      [task === "personal" ? id : "Case " + id],
+    );
+    return rows[0]?.owner;
+  };
+
+  // Wait for this specific session to disconnect, never for a desired status
+  // or notification count. A leaked lock fails the test within five seconds.
+  async function awaitLeaseEnd(owner) {
+    if (!owner) return;
+    assert.match(owner, /^v2:/);
+    const c = await connect();
+    try {
+      await c.query("BEGIN");
+      await c.query("SET LOCAL statement_timeout = '5s'");
+      await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 73))", [owner]);
+      await c.query("COMMIT");
+    } finally {
+      c.release(true);
+    }
+  }
+
+  // A killed client and its PostgreSQL backend exit independently. Reproduce
+  // a backend that is still cleaning up on the first post-exit query.
+  async function delayedBackend(owner, at, variant) {
+    if (at !== "handed" || variant !== "overlap+racing") return;
+    const c = await connect();
+    try {
+      await c.query("BEGIN");
+      assert.match(owner, /^v2:/);
+      await c.query("SET LOCAL statement_timeout = '5s'");
+      await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 73))", [owner]);
+      assert.deepEqual(await sweep(), [0,0], "Claimed before the lease ended");
+      // Delay release in the test backend only. Synchronize by lock, not by time.
+      return { done: c.query("SELECT pg_sleep(0.20)").then(()=>c.query("COMMIT")).finally(()=>c.release(true)) };
+    } catch (e) {
+      c.release(true);
+      throw e;
+    }
+  }
+
   async function supervise() {
     await q(
       "CREATE TABLE enterprise_users(id text PRIMARY KEY); INSERT INTO enterprise_users VALUES('owner')",
@@ -313,6 +358,9 @@ if (!mode || mode === "--smoke") {
             [id],
           );
           await crash(task, at, id, variant);
+          const owner = await leaseOwner(task, id);
+          const delay = await delayedBackend(owner, at, variant);
+          await Promise.all([awaitLeaseEnd(owner), delay?.done]);
           const sweeps = variant.includes("racing")
             ? await Promise.all([sweep(), sweep()])
             : [await sweep()];
