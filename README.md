@@ -104,7 +104,8 @@ LUKAS_DOMAIN=app.example.org \
   context window can adapt to the task. [How usage is managed](docs/prompt-optimization.md)
 - **Learn from feedback.** A knowledge graph connects facts. Past versions remain
   available when a fact changes. Repeated workflows can become [skill drafts](docs/engineering/SKILL-EVIDENCE.md).
-  The operator controls trials. Negative feedback can return a skill to draft.
+  The operator starts a trial. New learned procedures stay out of prompts during evaluation.
+  [Review the evidence](docs/engineering/VERIFIED-ANSWERS.md) or restore the previous release from Skills.
   The [emotion engine](artifacts/api-server/src/lib/emotion-engine.ts) turns events such as repeated failures into guidance for the next step.
 - **Check customer commitments.** Connect WhatsApp, email, SMS, website chat or
   [telephony](docs/TELNYX.md). The [number check](artifacts/api-server/src/lib/fact-check.ts)
