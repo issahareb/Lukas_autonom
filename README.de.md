@@ -125,11 +125,16 @@ LUKAS_DOMAIN=app.example.org \
 - **[Private Entwicklung](docs/engineering/RAILWAY-DEVELOPMENT.md).** Optionale Railway-Sandboxes für Prototypen mit Testdaten. Der Betrieb wird separat berechnet. Geprüfte Versionen lassen sich als ZIP herunterladen.
 
 - **Im Team arbeiten.** [Enterprise](services/enterprise/README.de.md) läuft pro Organisation
-  getrennt mit Rollen und Dokumentenrechten. **Im Enterprise-Pilotbetrieb**
-  gelten reguläre Konten einschließlich des Inhabers 14 Tage und Testschlüssel
-  48 Stunden ab erster Nutzung. Für Personal gilt diese Frist nicht. Standardmäßig
+  getrennt mit Rollen und Dokumentenrechten. [Enterprise Compose](compose.enterprise.yaml)
+  startet den Dienst mit eigener Datenbank. Neue reguläre Konten sind unbefristet.
+  Demokonten gelten 14 Tage oder bei Testschlüsseln 48 Stunden ab erster Nutzung. Standardmäßig
   sind 40 Aufträge pro Tag, 10 pro Person und 3 gleichzeitig möglich. Das
   Kontolimit ist optional.
+
+- **Enterprise ausprobieren.** [Beispielfirma erkunden](https://lukas-enterprise-demo-production.up.railway.app/demo) oder
+  [eigene Testdaten nutzen](https://lukas-enterprise-demo-production.up.railway.app/demo/own). Beide Browserdemos werden beim
+  Neuladen zurückgesetzt. Nur bestätigte Modellanfragen verursachen Anbieterkosten.
+  Für echte Konten gibt es die [Installationsanleitung](services/enterprise/README.de.md#docker-compose).
 
 [Funktionen und Quellcode](docs/operations/README.de.md#funktionen) · [Architektur](docs/ARCHITECTURE.de.md) · [Sicherheitsmodell](docs/SECURITY-MODEL.de.md) · [Dokumentation](docs/README.md)
 
@@ -250,10 +255,10 @@ braucht es 3 komplette Läufe mit festen Einstellungen. Echte Läufe erfordern e
 - **Datenschutz.** Beim Selbsthosting betreibst du die Anwendung selbst. Externe
   Anbieter können Anfragen, Dokumente und Browserbilder erhalten. Mit
   `LUKAS_BROWSER_BILDER=aus` stoppst du die Bilder. Seitentext kann den Server weiterhin verlassen.
-- **Fremdinhalte.** Für zuordenbare Chats und Aufträge speichert PostgreSQL
-  eine befristete Markierung über Neustarts hinweg. Standardmäßig brauchen bestimmte
-  Aktionen dann 30 Minuten lang eine zusätzliche Freigabe. In anderen Kontexten
-  greift nur der Arbeitsspeicher. Eine lückenlose Herkunftshistorie fehlt.
+- **Fremdinhalte.** PostgreSQL speichert pro zuordenbarem Chat oder Auftrag
+  eine Schutzmarkierung über Neustarts hinweg. Andere Kontexte teilen eine
+  Schutzmarkierung. Bestimmte Aktionen erfordern standardmäßig 30 Minuten lang
+  eine zusätzliche Freigabe. Eine lückenlose Herkunftshistorie fehlt.
 - **Kosten.** Der tägliche Token-Stopp für autonome Arbeit ist standardmäßig aus.
   Richte vor unbeaufsichtigten Aufträgen [Ausgabengrenzen](docs/operations/README.de.md#vor-der-anbieterwahl)
   und Limits beim Anbieter ein. Modell- und Hostingkosten fallen getrennt an.

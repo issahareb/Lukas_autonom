@@ -18,6 +18,12 @@ import { createDevelopmentService, enterpriseDeveloper, enterpriseTurn, maxModel
 import { schema as actionsSchema, createActions, KINDS, kindForAgent } from "./actions.mjs";
 if (process.env.ENTERPRISE_ISOLATED_DB !== "true" || !process.env.DATABASE_URL)
   throw Error("Dedicated enterprise database required");
+// Deployment configuration only. Request headers cannot opt a visitor into a demo.
+const mode = process.env.ENTERPRISE_MODE;
+if (mode && !["standard", "demo"].includes(mode)) throw Error("Invalid ENTERPRISE_MODE");
+const demo = mode === "demo" ||
+  process.env.RAILWAY_SERVICE_NAME === "lukas-enterprise-demo" ||
+  process.env.RAILWAY_PUBLIC_DOMAIN === "lukas-enterprise-demo-production.up.railway.app";
 const capacity = accountLimit(process.env.ENTERPRISE_ACCOUNT_LIMIT);
 const changeAccount = accountChanges(transaction, capacity);
 const pool = new pg.Pool({
@@ -128,13 +134,13 @@ await q(identitySchema);
 if (sso) {
   // The account has a random, never issued key; login is only via the assigned Entra object ID.
   await q(
-    "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at,entra_id) VALUES('owner','Geschäftsführung','owner',$1,$2,now()+interval '14 days',$3) ON CONFLICT(id) DO UPDATE SET agents=EXCLUDED.agents, entra_id=EXCLUDED.entra_id",
-    [hash(crypto.randomBytes(32).toString("base64url")), AGENT_IDS, entraCfg.owner],
+    "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at,entra_id) VALUES('owner','Geschäftsführung','owner',$1,$2,CASE WHEN $4 THEN now()+interval '14 days' ELSE 'infinity'::timestamptz END,$3) ON CONFLICT(id) DO UPDATE SET agents=EXCLUDED.agents, entra_id=EXCLUDED.entra_id",
+    [hash(crypto.randomBytes(32).toString("base64url")), AGENT_IDS, entraCfg.owner, demo],
   );
 } else {
   await q(
-    "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at) VALUES('owner','Geschäftsführung','owner',$1,$2,now()+interval '14 days') ON CONFLICT(id) DO UPDATE SET token_hash=EXCLUDED.token_hash, agents=EXCLUDED.agents, expires_at=CASE WHEN enterprise_users.token_hash<>EXCLUDED.token_hash THEN EXCLUDED.expires_at ELSE enterprise_users.expires_at END",
-    [hash(bootstrap), AGENT_IDS],
+    "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at) VALUES('owner','Geschäftsführung','owner',$1,$2,CASE WHEN $3 THEN now()+interval '14 days' ELSE 'infinity'::timestamptz END) ON CONFLICT(id) DO UPDATE SET token_hash=EXCLUDED.token_hash, agents=EXCLUDED.agents, expires_at=CASE WHEN enterprise_users.token_hash<>EXCLUDED.token_hash THEN EXCLUDED.expires_at ELSE enterprise_users.expires_at END",
+    [hash(bootstrap), AGENT_IDS, demo],
   );
   // Key login: Entra sessions from a previous operation do not apply.
   await q("DELETE FROM enterprise_sessions");
@@ -239,6 +245,14 @@ const json = (res, status, data) => {
   res.end(JSON.stringify(data));
 };
 const html = readFileSync(new URL("./index.html", import.meta.url));
+const demoFiles = new Map();
+if (demo) {
+  const page = readFileSync(new URL("./demo.html", import.meta.url));
+  for (const route of ["/demo", "/demo/own"]) demoFiles.set(route, ["text/html", page]);
+  for (const [file, type] of [["demo.js", "text/javascript"], ["demo.css", "text/css"]]) {
+    demoFiles.set("/" + file, [type, readFileSync(new URL("./" + file, import.meta.url))]);
+  }
+}
 const files = new Map(
   ["language.js", "providers.js", "workspace.js", "workspace.css", "operations.js"].map(
     (name) => ["/" + name, readFileSync(new URL("./" + name, import.meta.url))],
@@ -752,9 +766,23 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         ok: true,
         sso,
+        demo,
         runtime: "lukas",
         configuredModels: models.length,
       });
+    }
+    if (demo && req.method === "GET" && demoFiles.has(path)) {
+      const [type, content] = demoFiles.get(path);
+      // The sample never makes a network request. Only the private lab can contact providers.
+      const targets = path === "/demo/own" ? "https://api.x.ai https://api.openai.com" : "'none'";
+      res.writeHead(200, {
+        "content-type": type + "; charset=utf-8",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-security-policy": `default-src 'none'; script-src 'self'; style-src 'self'; connect-src ${targets}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      });
+      return res.end(content);
     }
     if (path === "/licenses.txt" && req.method === "GET") {
       const notices = readFileSync(new URL("./dist/licenses.txt", import.meta.url));
@@ -995,7 +1023,7 @@ const server = http.createServer(async (req, res) => {
       const users = managesPeople(user)
         ? (
             await q(
-              "SELECT id,name,role,agents,active,slack_id,expires_at,trial_48h,activated_at,entra_id FROM enterprise_users ORDER BY name",
+              "SELECT id,name,role,agents,active,slack_id,expires_at,expires_at='infinity'::timestamptz AS permanent,trial_48h,activated_at,entra_id FROM enterprise_users ORDER BY name",
             )
           ).rows
         : [];
@@ -1028,6 +1056,7 @@ const server = http.createServer(async (req, res) => {
       const actionList = await actions.list(user);
       return json(res, 200, {
         user,
+        demo,
         actions: actionList,
         development: enterpriseDeveloper(user),
         agents: user.agents.map((x) => ({ id: x, ...AGENTS[x] })),
@@ -1106,7 +1135,7 @@ const server = http.createServer(async (req, res) => {
         uid = id();
       await changeAccount(async (c) => {
         await c.query(
-          "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at,trial_48h,entra_id) VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN '-infinity'::timestamptz ELSE now()+interval '14 days' END,$6,$7)",
+          "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at,trial_48h,entra_id) VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN '-infinity'::timestamptz WHEN $8 THEN now()+interval '14 days' ELSE 'infinity'::timestamptz END,$6,$7)",
           [
             uid,
             p.name.trim(),
@@ -1116,6 +1145,7 @@ const server = http.createServer(async (req, res) => {
             // 48 hours from the first registration there is only with key.
             !sso && p.trial48h === true,
             entraId,
+            demo,
           ],
         );
       });
@@ -1128,6 +1158,22 @@ const server = http.createServer(async (req, res) => {
         return json(res, 403, { error: "Nur Geschäftsführung oder Admin" });
       const p = JSON.parse(await body(req, 16000));
       if (typeof p.id !== "string") throw Error("Invalid profile");
+      if (p.removeExpiry === true) {
+        // Explicit upgrade of a single still-valid legacy account. Never revive access.
+        if (demo || !ownerOnly(user))
+          return json(res, 403, { error: "Friständerung nicht erlaubt" });
+        const changed = await changeAccount(async (c) => {
+          const result = await c.query(
+            "UPDATE enterprise_users SET expires_at='infinity' WHERE id=$1 AND active AND NOT trial_48h AND isfinite(expires_at) AND expires_at>clock_timestamp()",
+            [p.id],
+          );
+          if (!result.rowCount) return false;
+          await c.query("INSERT INTO enterprise_events(user_id,agent,event) VALUES($1,'admin',$2)",
+            [user.id, "expiry_removed:" + p.id]);
+          return true;
+        });
+        return changed ? json(res, 200, { ok: true }) : json(res, 409, { error: "Keine änderbare Frist" });
+      }
       const slackId = p.slackId || null;
       if (slackId && !/^[UW][A-Z0-9]{5,30}$/.test(slackId))
         throw Error("Invalid Slack ID");

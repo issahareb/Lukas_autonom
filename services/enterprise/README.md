@@ -2,14 +2,63 @@
 
 [Deutsch](README.de.md) · [Local test procedure](../../docs/engineering/INDEPENDENT-REVIEW.md) · [Shared core](../../lib/lukas-core/README.en.md)
 
-Enterprise supports time-limited team pilots. Regular accounts, including the
-owner, expire 14 days after creation. Optional trial keys allow 48 hours from
-first use. These limits apply to Enterprise only.
+Enterprise runs in standard mode by default. New regular accounts, including
+the owner and Microsoft Entra users, have no automatic expiry. Demo installations
+set a 14-day term. Explicit trial keys last 48 hours from first use.
 
 Run one installation with its own PostgreSQL
 database per organization. It shares the model client and usage accounting with
 the personal agent. Keep the two installations' databases, keys and private
 knowledge separate. Start a demonstration with synthetic documents.
+
+## Try Enterprise
+
+- [Nordlicht Studio](https://lukas-enterprise-demo-production.up.railway.app/demo) is a guided, offline simulation. Start the Hotel Fjord
+  example, compare the quote with the documents, submit a draft and approve or reject it.
+  The staff, group messages and agent replies are fictional. Approval enables a download.
+- [Your own workspace](https://lukas-enterprise-demo-production.up.railway.app/demo/own) starts with empty knowledge. Paste public or
+  redacted text or add TXT, Markdown and CSV files up to 24 KB each. Try local
+  search, or supply a temporary restricted xAI or OpenAI key and a compatible
+  chat model ID. Check the exact excerpts before confirming each paid request.
+  The browser contacts the provider directly. Browser restrictions or unsupported
+  model parameters can prevent replies. The provider's data policy applies.
+
+Both demos are anonymous. Reloading clears tab state, including any key. Neither
+connects to the Enterprise database, invites real employees or sends messages.
+For persistent accounts, real agent execution, permissions and integrations,
+sign in at the root of a **separate installation** with its own keys and test data.
+
+## Docker Compose
+
+Install Docker Desktop on macOS or Windows (Linux containers) or Docker Engine
+with Compose v2.24.4 or newer on Linux. In the repository root, start the
+[standard stack](../../compose.enterprise.yaml) and view the owner key privately.
+
+```sh
+docker compose -f compose.enterprise.yaml up --build --wait
+docker compose -f compose.enterprise.yaml exec enterprise cat /keys/owner
+```
+
+Open [Enterprise](http://127.0.0.1:8081) and sign in. The first build downloads
+dependencies. No provider is configured by default. Set model and provider options
+in a private `.env.enterprise` in the repository root and repeat the start command.
+Use `docker compose -f compose.enterprise.yaml down` to stop. Keep the database,
+database-key and enterprise-keys volumes together. Back up the database and
+securely retain the keys separately. Never share the output of the key command.
+
+For an isolated [demo](../../compose.demo.yaml), run the following command and
+open the [sample](http://127.0.0.1:8082/demo) or [empty lab](http://127.0.0.1:8082/demo/own).
+
+```sh
+docker compose -p lukas-enterprise-demo -f compose.enterprise.yaml -f compose.demo.yaml up --build --wait
+```
+
+Use the same project and both files with `exec enterprise cat /keys/owner`
+to sign in at [the demo root](http://127.0.0.1:8082) or `down` to stop it.
+The overlay ignores `.env.enterprise`. Never reuse a standard project or its
+volumes for a demo. Both stacks publish only to loopback. Personal uses
+[its own Compose file](../../docker-compose.yml). External services, HTTPS,
+SSO and live models need separate configuration.
 
 ## Private development
 
@@ -77,14 +126,19 @@ An **admin** manages employee accounts within the admin's own agent grants.
 An **employee** uses assigned agents and sees their own jobs. Review document
 grants independently of job access.
 
-For a short trial the owner can issue a 48-hour key from Team. An optional
+On a dedicated demo installation with key sign-in the owner can issue a 48-hour key from Team. An optional
 `ENTERPRISE_TRIAL_SHA256` supplies the hash of a separately generated key at
 startup. Only the first successful authenticated `GET /api/state` starts the
 trial. Signing out, reactivating the account or restarting the server does
 not extend it. Expiration blocks access and leaves stored data in place.
-The 14-day term applies to both key and Entra accounts. Restarting with the
-same credentials does not extend it. Rotating the bootstrap key in key mode
-resets the owner's term. Plan for access expiry before starting a pilot.
+`ENTERPRISE_MODE=demo` enables the public browser demos and the 14-day term
+for new key and Entra accounts. The hosted Railway service named
+`lukas-enterprise-demo` or using its default public domain always uses demo mode.
+Restarting preserves existing expiry dates. In key mode a bootstrap key change
+resets the owner's term. In standard mode the owner can select **Team → Remove
+expiry** for each still-active legacy account. This cannot revive expired or
+disabled accounts or convert trial keys. Explicit trial API requests and
+`ENTERPRISE_TRIAL_SHA256` still create time-limited trials in standard mode.
 
 For Microsoft Entra ID register a web redirect to
 `https://<host>/oidc/callback`. Set `ENTERPRISE_ENTRA_TENANT`,

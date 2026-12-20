@@ -3,6 +3,23 @@
 // German source labels double as keys. Keep user documents, model answers,
 // identifiers and input values out of the translation path.
 const enterpriseEnglish = {
+  "L.U.K.A.S. ENTERPRISE": "L.U.K.A.S. ENTERPRISE",
+  "Enterprise": "Enterprise",
+  "Persönlicher Zugang": "Personal access",
+  "Enterprise ausprobieren": "Try Enterprise",
+  "Ohne Anmeldung testen. Beim Neuladen wird die Demo zurückgesetzt. Modellanfragen sind optional und kostenpflichtig.": "Try without signing in. Reloading resets the demo. Optional model requests incur charges.",
+  "Beispielfirma öffnen": "Open sample company",
+  "Mit eigenen Daten testen": "Try your own data",
+  "Rechte und Slack-Identitäten werden serverseitig kontrolliert.": "The server verifies permissions and Slack identities.",
+  "Gültig bis ": "Access until ",
+  "Friständerung nicht erlaubt": "Changing expiry is not allowed",
+  "Keine änderbare Frist": "No eligible expiry date",
+  "Frist aufheben": "Remove expiry",
+  "Soll {name} dauerhaft Zugriff erhalten?": "Allow ongoing access for {name}?",
+  "Ohne Ablaufdatum": "No expiry date",
+  "Konto anlegen": "Create account",
+  "Persönlicher Zugangsschlüssel: ": "Personal access key: ",
+  " · Demo": " · Demo",
   "Abmelden": "Sign out",
   "Ein Team.": "One team.",
   "Gemeinsames Wissen.": "Shared knowledge.",
@@ -442,7 +459,7 @@ const enterpriseEnglish = {
   "Mitarbeiterkonto": "Employee",
   "Admin": "Admin",
   "Version {version} bearbeiten": "Edit version {version}",
-  "Testbetrieb: {gesamt} Aufträge pro Tag insgesamt, {eigene} pro Benutzer, bis zu {runden} Modellrunden pro Auftrag. Jeder Gruppenbeitrag zählt als eigener Auftrag. Die Verbindung zu externen Diensten prüfst Du unter Plugins.": "The evaluation allows {gesamt} tasks per day across all users, {eigene} per person and up to {runden} model rounds per task. Each group contribution counts as one task. Test external connections under Plugins."
+  "Limits: {gesamt} Aufträge pro Tag insgesamt, {eigene} pro Benutzer, bis zu {runden} Modellrunden pro Auftrag. Jeder Gruppenbeitrag zählt als eigener Auftrag. Die Verbindung zu externen Diensten prüfst Du unter Plugins.": "Limits: {gesamt} tasks per day across all users, {eigene} per person and up to {runden} model rounds per task. Each group contribution counts as one task. Test external connections under Plugins."
 };
 const languageChoice = (() => {
   try {

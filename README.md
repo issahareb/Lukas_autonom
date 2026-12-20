@@ -121,10 +121,16 @@ LUKAS_DOMAIN=app.example.org \
 - **[Private development](docs/engineering/RAILWAY-DEVELOPMENT.md).** Test prototypes with synthetic data in optional Railway Sandboxes. Review browser evidence and download the accepted revision. Railway bills sandbox use separately.
 
 - **Work with a team.** [Enterprise](services/enterprise/README.en.md) runs separately for each
-  organization with roles and document permissions. **Enterprise pilot access**
-  lasts 14 days for regular accounts, including the owner, or 48 hours from
-  first use for trial keys. Personal has no such expiry. Defaults allow 40 jobs
+  organization with roles and document permissions. [Enterprise Compose](compose.enterprise.yaml)
+  starts the service and its own database. New regular accounts have no expiry.
+  Demo accounts last 14 days or 48 hours from first use for trial keys.
+  Defaults allow 40 jobs
   per day, 10 per person and 3 concurrent jobs. The account cap is optional.
+
+- **Try Enterprise.** [Explore the sample company](https://lukas-enterprise-demo-production.up.railway.app/demo) or
+  [bring your own test data](https://lukas-enterprise-demo-production.up.railway.app/demo/own). Both browser demos reset on
+  reload. Only confirmed model requests incur provider charges. For real accounts,
+  use the [dedicated workspace guide](services/enterprise/README.en.md#docker-compose).
 
 [Feature and code map](docs/operations/README.md#capabilities) · [Architecture](docs/ARCHITECTURE.md) · [Security model](docs/SECURITY-MODEL.md) · [Documentation](docs/README.md)
 
@@ -239,9 +245,9 @@ A `verified_mini_50` pilot covers Python only. A complete comparison needs
 - **Privacy.** Self-hosting keeps the application under your control. External
   providers can receive prompts, documents and browser screenshots. Set
   `LUKAS_BROWSER_BILDER=aus` to stop screenshots. Page text can still leave the host.
-- **Untrusted content.** For identifiable chats and jobs, PostgreSQL keeps a
-  time-limited marker across restarts. By default, selected actions require
-  extra approval for 30 minutes. Some contexts have only in-memory protection.
+- **Untrusted content.** PostgreSQL keeps a marker across restarts for each
+  identifiable chat or job. Unidentified contexts share a protective marker.
+  Selected actions require extra approval for 30 minutes by default.
   Stored information has no universal record of origin.
 - **Spending.** The daily autonomous token stop defaults to off.
   Configure [spending controls](docs/operations/README.md#before-connecting-a-provider)

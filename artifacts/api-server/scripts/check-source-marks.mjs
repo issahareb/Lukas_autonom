@@ -26,7 +26,7 @@ if(!mode){
   try{
     exec(["lib/db/deploy.mjs"]);
     for(const phase of ["save","check","expired","failure"])exec(["--import","tsx",self,phase]);
-    console.log("PASS PostgreSQL source marks: 11 channels, restart, job scope, expiry, consent isolation, dashboard dispatcher scope, cleanup and DB failure");
+    console.log("PASS PostgreSQL source marks: 11 channels, restart, anonymous and job scopes, expiry, consent isolation, dashboard dispatcher scope, cleanup and DB failure");
   }finally{
     await admin.query("DROP DATABASE "+dbName+" WITH (FORCE)");
     await admin.end();
@@ -44,11 +44,21 @@ if(!mode){
         await markExternalContent(n+1,name);
       }
       await markExternalContent(-4711,"email_read","worker-order");
+      await markExternalContent(undefined,"email_read");
+      await markExternalContent(-700,"web_search");
       await query("INSERT INTO lukas_conversations(id,title) VALUES (99,'clean')");
       await markExternalContent(99,"query_memory");
-      assert.equal((await query("SELECT count(*)::int AS n FROM lukas_source_marks")).rows[0].n,channels.length+1);
+      assert.equal((await query("SELECT count(*)::int AS n FROM lukas_source_marks")).rows[0].n,channels.length+2);
     }else if(mode==="check"){
       assert.equal(hatExternalContent(1),false);
+      assert.equal(hatExternalContent(undefined),false);
+      const unassigned=await checkPolicy("create_subagent",goal);
+      const transient=await checkPolicy("create_subagent",goal,-701);
+      assert.equal(unassigned.allow,false);
+      assert.equal(transient.allow,false);
+      assert.ok(unassigned.approvalId && transient.approvalId);
+      assert.notEqual(unassigned.approvalId,transient.approvalId);
+      assert.equal((await checkPolicy("create_subagent",goal,undefined,undefined,"clean-job")).allow,true);
       for(const [n] of channels.entries()){
         const check=await checkPolicy("execute_on_host",{command:"test-only"},n+1);
         assert.equal(check.allow,false);
@@ -117,6 +127,7 @@ if(!mode){
       await query("DELETE FROM lukas_conversations WHERE id=2");
       assert.equal((await query("SELECT 1 FROM lukas_source_marks WHERE conversation_id=2")).rowCount,0);
     }else if(mode==="expired"){
+      assert.equal((await checkPolicy("create_subagent",goal)).allow,true);
       assert.equal((await checkPolicy("create_subagent",goal,1)).allow,true);
       await Promise.all([markExternalContent(1,"web_search"),markExternalContent(1,"email_read")]);
       assert.equal((await query("SELECT 1 FROM lukas_source_marks WHERE conversation_id=1")).rowCount,1);
@@ -125,6 +136,8 @@ if(!mode){
       assert.equal((await checkPolicy("create_subagent",goal,1)).allow,false);
       await query("ALTER TABLE lukas_source_marks RENAME TO inaccessible_marks");
       await assert.rejects(checkPolicy("create_subagent",goal,1));
+      await assert.rejects(checkPolicy("create_subagent",goal));
+      await assert.rejects(markExternalContent(undefined,"email_read"));
       await assert.rejects(markExternalContent(1,"email_read"));
     }
   }finally{await pool.end();}

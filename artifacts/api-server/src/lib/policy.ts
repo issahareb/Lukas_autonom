@@ -194,6 +194,12 @@ function durableSourceScope(conversationId?: number | null, progressKey?: string
   return null;
 }
 
+// An unidentified reader may trigger extra scrutiny for other unidentified
+// contexts. Never use this shared fallback to bind or redeem an approval.
+function sourceMarkerScope(conversationId?: number | null, progressKey?: string) {
+  return durableSourceScope(conversationId, progressKey) ?? "unattributed";
+}
+
 /** Await this before releasing untrusted contents, including on cache hits.
  * The application clock only drives the additional short-lived process cache.
  * The durable marker uses database time across workers. */
@@ -204,8 +210,7 @@ async function markExternalContent(conversationId: number | null | undefined, to
     const limitValue = Date.now() - FREMD_MINUTES * 60_000;
     for (const [k, t] of externalContentSince) if (t < limitValue) externalContentSince.delete(k);
   }
-  const scope = durableSourceScope(conversationId, progressKey);
-  if (!scope) return;
+  const scope = sourceMarkerScope(conversationId, progressKey);
   const chat = conversationId && conversationId > 0 ? conversationId : null;
   await db.execute(sql`
     INSERT INTO lukas_source_marks(scope, conversation_id, last_read)
@@ -219,8 +224,7 @@ async function requiresSourceApproval(tool: string, id?: number, progressKey?: s
   if (!FREMD_MINUTES || !EXTERNAL_CONTENT_GOALS.has(tool) || basisTier(tool) !== "R1" ||
       (tool === "execute_command" && isIsolatedBackend())) return false;
   if (hatExternalContent(id)) return true;
-  const scope = durableSourceScope(id, progressKey);
-  if (!scope) return false;
+  const scope = sourceMarkerScope(id, progressKey);
   // Authorisation must never use a stale negative cache. Let storage errors
   // interrupt the action instead of silently assuming the context is clean.
   const marker = await db.execute(sql`

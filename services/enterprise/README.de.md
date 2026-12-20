@@ -4,7 +4,35 @@
 
 Diese isolierte Instanz verwendet den vorhandenen L.U.K.A.S.-Modellclient, das Modellrouting, die Provider-Auswahl und die Verbrauchsmessung. Die private Erinnerung des persönlichen Lukas bleibt getrennt. Datenquellen werden lesend genutzt. ClickUp-Aufgaben benötigen eine ausdrückliche Freigabe. Der Dienst liegt in `main` (`services/enterprise`), baut auf `@workspace/lukas-core` auf und wird als eigener Railway-Dienst mit eigener Datenbank betrieben. Pro Organisation ist eine eigene Installation vorgesehen.
 
-**Pilotbetrieb mit befristetem Zugang.** Reguläre Konten einschließlich des Inhabers laufen 14 Tage nach Anlage ab. Dies gilt auch mit Microsoft Entra ID. Ein Neustart mit unveränderten Zugangsdaten verlängert die Frist nicht. Im Schlüsselbetrieb setzt ein Wechsel des Bootstrap-Schlüssels die Frist des Inhabers neu. Optionale Testschlüssel gelten 48 Stunden ab der ersten erfolgreichen Abfrage von `GET /api/state`. Diese Fristen betreffen nur Enterprise.
+**Reguläre Installation.** Neue Konten einschließlich Inhaber und Entra-Nutzer sind unbefristet. Bisherige Fristen bleiben beim Neustart erhalten. Unter **Team → Frist aufheben** kann der Inhaber jedes noch gültige reguläre Konto einzeln umstellen. Dies gilt nicht für deaktivierte oder abgelaufene Konten, Testschlüssel oder Demo-Installationen. Ein Wechsel des Bootstrap-Schlüssels setzt im Schlüsselbetrieb die Frist des Inhabers entsprechend dem Modus neu.
+
+**Demo.** `ENTERPRISE_MODE=demo` aktiviert die öffentlichen Browserdemos und die Laufzeit von 14 Tagen für neue reguläre Konten. Der Railway-Dienst `lukas-enterprise-demo` und seine Standarddomain laufen als Demo. Explizite Testschlüssel per API oder `ENTERPRISE_TRIAL_SHA256` gelten in beiden Modi 48 Stunden ab dem ersten erfolgreichen `GET /api/state`.
+
+## Enterprise ausprobieren
+
+- [Nordlicht Studio](https://lukas-enterprise-demo-production.up.railway.app/demo) simuliert eine Firma mit Team, Agenten und Gruppen. Probiere das Hotelangebot aus und prüfe es anhand der Dokumente. Die Freigabe bietet den Entwurf zum Download an. Es erfolgt kein Versand.
+- [Eigene Testdaten](https://lukas-enterprise-demo-production.up.railway.app/demo/own) erlaubt öffentliche oder anonymisierte Texte, TXT-, Markdown- und CSV-Dateien bis 24 KB. Die lokale Suche benötigt keinen Schlüssel. Optional kannst du einen beschränkten Testschlüssel für xAI oder OpenAI und eine kompatible Modell-ID eintragen. Du prüfst die Auszüge vor jeder kostenpflichtigen Anfrage. Der Browser kontaktiert den Anbieter direkt. Browserbeschränkungen oder Modellparameter können Antworten verhindern. Die Datenschutzregeln des Anbieters gelten.
+
+Neuladen leert beide Testbereiche einschließlich des Schlüssels. Beide funktionieren ohne Anmeldung und ohne Zugriff auf die Enterprise-Datenbank. Für echte Konten, Zusammenarbeit, Agentenausführung und Integrationen nutze eine getrennte Installation mit eigenen Testdaten.
+
+## Docker Compose
+
+Verwende Docker Desktop auf Windows (Linux-Container) oder macOS, auf Linux die Docker Engine mit Compose ab v2.24.4. Starte die [reguläre Installation](../../compose.enterprise.yaml) im Hauptverzeichnis des Repositorys und lies den Inhaberschlüssel privat aus.
+
+```sh
+docker compose -f compose.enterprise.yaml up --build --wait
+docker compose -f compose.enterprise.yaml exec enterprise cat /keys/owner
+```
+
+Öffne [Enterprise](http://127.0.0.1:8081). Für Modelle und Anbieter kannst du eine private Datei `.env.enterprise` erstellen und den Startbefehl wiederholen. Standardmäßig ist kein Anbieter aktiv. Mit `docker compose -f compose.enterprise.yaml down` stoppst du die Installation. Bewahre alle drei Volumes auf und sichere Datenbank und Schlüssel getrennt. Teile die Schlüsselausgabe nie.
+
+Für die [isolierte Demo](../../compose.demo.yaml) mit [Beispielfirma](http://127.0.0.1:8082/demo) oder [eigenen Daten](http://127.0.0.1:8082/demo/own) gilt folgender Befehl.
+
+```sh
+docker compose -p lukas-enterprise-demo -f compose.enterprise.yaml -f compose.demo.yaml up --build --wait
+```
+
+Ersetze für den Inhaberschlüssel der [Demo-Anmeldung](http://127.0.0.1:8082) den Teil `up --build --wait` durch `exec enterprise cat /keys/owner` und zum Stoppen durch `down`. Die Demo ignoriert `.env.enterprise`. Verwende nie das reguläre Projekt oder seine Volumes für eine Demo. Beide Dienste sind nur lokal erreichbar. [Personal](../../docker-compose.yml) läuft separat. HTTPS, externe Dienste, SSO und Modelle müssen gesondert eingerichtet werden.
 
 ## Private Entwicklung
 
@@ -33,7 +61,7 @@ den geprüften Durchsatz aus.
 - **Mitarbeiter**: arbeitet mit den freigegebenen Agenten und sieht nur eigene Aufträge.
 
 ## Geführte Demo
-Pro Interessent eine eigene Instanz mit eigener Datenbank und nur Testdokumenten. Als Geschäftsführung anmelden (Bootstrap-Schlüssel), unter „Team & Berechtigungen“ ein Mitarbeiterkonto mit 48-Stunden-Laufzeit anlegen und den angezeigten Schlüssel privat weitergeben. Vor jedem Termin einmal selbst mit dem Mitarbeiterschlüssel anmelden und einen Auftrag durchklicken. Ohne Schlüssel ist keine Anmeldung möglich; das ist gewollt.
+Pro Interessent eine eigene Demo-Instanz mit eigener Datenbank und nur Testdokumenten. Als Geschäftsführung anmelden (Bootstrap-Schlüssel), unter „Team & Berechtigungen“ ein Mitarbeiterkonto mit 48-Stunden-Laufzeit anlegen und den angezeigten Schlüssel privat weitergeben. Verwende einen gesonderten Testnutzer zur Vorbereitung, damit die Laufzeit des Gastschlüssels noch nicht beginnt.
 
 ## Inbetriebnahme
 Node 22+, eigene leere PostgreSQL-Datenbank. Niemals die produktive L.U.K.A.S.-Datenbank verwenden. Grundkonfiguration über Umgebungsvariablen. Persönliche Verbindungen werden unter Plugins eingerichtet.
@@ -74,7 +102,7 @@ Owner anmelden; persönliche Mitarbeiterkonten anlegen; Wissensrechte und Agente
 Obsidian: manuell im Web importieren oder `ENTERPRISE_URL=... ENTERPRISE_OWNER_TOKEN=... node services/enterprise/import-vault.mjs /pfad/zum/vault`. Importiert echte Markdown-Dateien als getrennte Quellen, standardmäßig nur für Owner. Kein automatischer Löschabgleich.
 
 ## Grenzen
-Evaluation, kein vollständiges IAM: persönliche zufällige Schlüssel oder Entra-Anmeldung ohne Gruppenabgleich (Konten werden einzeln zugeordnet), 48 Stunden ab erster Anmeldung oder 14 Tage ab Anlage, optionales Kontolimit, eine Organisation, eine explizit freigegebene Mailbox je Nutzer, als einzige Schreibaktion das Anlegen einer ClickUp-Aufgabe nach Freigabe (siehe Freigaben), begrenzte Quellenabfragen und Modellrunden. Skills werden als persönliche Textanweisungen installiert. API-Zugänge und Slack-Installation sind notwendige Voraussetzungen für echte externe Integrationstests. Mac-Dauerbetrieb muss auf der Zielhardware getestet werden. Kein Zugriff auf produktive Konten oder private Erinnerungen. Der Gesamtverbrauch pro Aufgabe wird anhand der Provider-Nutzung erfasst, unbekannte Usage bleibt null. Dokumentänderungen verwerfen davon abhängige Kontexte. Rechteentzug betrifft den jeweiligen Benutzer.
+Grenzen der Kontoverwaltung und Integrationen umfassen persönliche zufällige Schlüssel oder Entra-Anmeldung ohne Gruppenabgleich (Konten werden einzeln zugeordnet), optionales Kontolimit, eine Organisation, eine explizit freigegebene Mailbox je Nutzer, als einzige Schreibaktion das Anlegen einer ClickUp-Aufgabe nach Freigabe (siehe Freigaben), begrenzte Quellenabfragen und Modellrunden. Skills werden als persönliche Textanweisungen installiert. API-Zugänge und Slack-Installation sind notwendige Voraussetzungen für echte externe Integrationstests. Mac-Dauerbetrieb muss auf der Zielhardware getestet werden. Kein Zugriff auf produktive Konten oder private Erinnerungen. Der Gesamtverbrauch pro Aufgabe wird anhand der Provider-Nutzung erfasst, unbekannte Usage bleibt null. Dokumentänderungen verwerfen davon abhängige Kontexte. Rechteentzug betrifft den jeweiligen Benutzer.
 
 ## Gruppen, Skills und Integrationen
 

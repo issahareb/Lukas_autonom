@@ -54,7 +54,7 @@ export async function isolatedFixture() {
     const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
     try { await exited; } finally { clearTimeout(timer); child = undefined; }
   }
-  async function start({ limit, invite, development = false } = {}) {
+  async function start({ limit, invite, development = false, demo = false } = {}) {
     await stop();
     const port = await freePort();
     base = "http://127.0.0.1:" + port;
@@ -63,6 +63,7 @@ export async function isolatedFixture() {
       env: {
         PATH: process.env.PATH, NODE_ENV: "production", PORT: String(port), DATABASE_URL: url.href,
         ENTERPRISE_BIND_HOST: "127.0.0.1", ENTERPRISE_ISOLATED_DB: "true",
+        ENTERPRISE_MODE: demo ? "demo" : "standard",
         ENTERPRISE_QA_CHILD: "true", ENTERPRISE_QA_SCHEMA: ns,
         ENTERPRISE_BOOTSTRAP_TOKEN: owner, ENTERPRISE_PLUGIN_KEY: key,
         ENTERPRISE_ALLOWED_MODELS: "local:fixture", LUKAS_LOCAL_BASE_URL: "http://127.0.0.1:1/v1",
