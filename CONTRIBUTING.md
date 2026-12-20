@@ -48,8 +48,9 @@ commands, values and links in the same order. Localize the wording and number
 format. Match the destination section when translating an anchor.
 
 Run `python3 -I -S -B scripts/check_docs.py` from the repository root.
-This is the same offline check used in CI. It checks structure, local links
-and selected figures against [published records](docs/benchmarks/README.md).
+This is the same offline check used in CI. It checks structure, local links,
+result labels and selected figures against [published records](docs/benchmarks/README.md).
+If you rename a table row or column, update the label pair in `scripts/check_docs.py`.
 It cannot assess translation quality, external link availability or the
 independence of a study. Read both versions before merging. For a new result
 include its denominator, protocol, evidence location and limitations in both.

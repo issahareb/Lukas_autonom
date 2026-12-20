@@ -110,7 +110,7 @@ def compare_pair(english, german):
         en_nums = numbers(LINK.sub(r"\1", left))
         de_nums = numbers(LINK.sub(r"\1", right), german=True)
         require(en_nums == de_nums, f"{hint}: numbers {en_nums} vs {de_nums}")
-    return english.read_text(encoding="utf-8")
+    return "\n\n".join(en), "\n\n".join(de)
 
 
 def rows(path):
@@ -118,26 +118,46 @@ def rows(path):
         return list(csv.DictReader(stream))
 
 
-def check_table(text, name, expected):
+def check_table(pair, name, headers, expected):
+    """Match each score to its row and column in both languages."""
     marker = f"<!-- results:{name} -->\n"
-    require(text.count(marker) == 1, f"Expected one {name} table")
-    table = text.split(marker)[1].split("\n\n")[0].splitlines()
-    actual = [[cell.strip(" *") for cell in row.strip("|").split("|")]
-              for row in table[2:]]
-    require(expected == actual, f"{name}: expected {expected}, found {actual}")
+    for language, text in enumerate(pair):
+        hint = f"{name} ({'DE' if language else 'EN'})"
+        require(text.count(marker) == 1, f"Expected one {hint} table")
+        lines = text.split(marker)[1].split("\n\n")[0].splitlines()
+        require(len(lines) == len(expected) + 2, f"{hint}: unexpected table length")
+        cells = [[value.strip() for value in line.removeprefix("|").removesuffix("|").split("|")]
+                 for line in lines]
+        require(all(len(row) == 3 for row in cells), f"{hint}: expected three columns")
+        require(cells[0] == headers[language].split("|"), f"{hint}: check column names")
+        require(all(re.fullmatch(r":?-{3,}:?", sep) for sep in cells[1]),
+                f"{hint}: invalid Markdown separator")
+        for (label, *values), (names, *scores) in zip(cells[2:], expected, strict=True):
+            require(label == names[language], f"{hint}: expected {names[language]}, got {label}")
+            for cell, score in zip(values, scores, strict=True):
+                value = cell[2:-2] if cell.startswith("**") and cell.endswith("**") else cell
+                require(NUMBER.fullmatch(value) and numbers(value, german=bool(language)) == [score],
+                        f"{hint}: {label} expected {score}, got {cell}")
 
 
-def check_figures(text):
+def check_figures(text, german):
     """Compare to computed results even if both translations drift in the same way."""
+    pair = (text, german)
     fixed = rows(CLAW / "results.csv")
     solved = [sum(row[key] == "1" for row in fixed)
               for key in ("initial", "reviewed", "technical")]
-    labels = ("Original grader", "Patch recheck", "With extra cases")
-    check_table(text, "claw", [[label, f"{n}/{len(fixed)}", f"{n / len(fixed):.1%}"]
-                               for label, n in zip(labels, solved, strict=True)])
+    labels = [("Original grader", "Ursprüngliche Bewertung"),
+              ("Patch recheck", "Unveränderte Patches nachgeprüft"),
+              ("With extra cases", "Ergänzende Auswertung")]
+    check_table(pair, "claw",
+                ("Scoring of the same run|Solved|Rate", "Auswertung desselben Laufs|Gelöst|Quote"),
+                [(label, f"{n}/{len(fixed)}", f"{n / len(fixed):.1%}")
+                 for label, n in zip(labels, solved, strict=True)])
     # The earlier run has no task records. Guard the two published summaries only.
-    check_table(text, "adaptive", [["First pass", "278/350", "79.4%"],
-                                   ["After 16 credit-related retries", "289/350", "82.6%"]])
+    check_table(pair, "adaptive", ("Stage|Solved|Rate", "Stand|Gelöst|Quote"), [
+        (("First pass", "Erster Durchgang"), "278/350", "79.4%"),
+        (("After 16 credit-related retries", "Nach 16 neuen Versuchen"), "289/350", "82.6%"),
+    ])
     prices = {"uncached_input": "0.30", "cached_input": "0.006", "output": "1.20"}
     formula = sum(Decimal(rate) * sum(int(row[key]) for row in fixed)
                   for key, rate in prices.items()) / 1_000_000
@@ -159,14 +179,16 @@ def check_figures(text):
 
     primary = summarize([x for x in decisions if x["group"] in {"branch", "update"}])
     all_cases = summarize(decisions)
-    check_table(text, "grok", [[label, *(f"{x['passed']}/{x['n']}" for x in (a, b))]
-                               for label, a, b in zip(("Grok", "Prefetch", "L.U.K.A.S."),
-                                                      known, all_cases, strict=True)])
+    arms = [("Grok", "Grok"), ("Prefetch", "Vorabruf"), ("L.U.K.A.S.", "L.U.K.A.S.")]
+    check_table(pair, "grok", ("Correct|Run 1|Run 2", "Richtig|Lauf 1|Lauf 2"),
+                [(label, f"{a['passed']}/{a['n']}", f"{b['passed']}/{b['n']}")
+                 for label, a, b in zip(arms, known, all_cases, strict=True)])
     section = text.split("<!-- results:grok -->")[1].split("\n#")[0]
     detail = section.split("\n\n", 1)[1]
     hits = [f"{x['passed']}/{x['n']}" for x in primary]
     require(hits[0] == hits[2] and re.findall(r"\d+/\d+", detail) == hits[:2],
             f"Expected Grok subset scores {hits}")
+
     def saving(group, control, digits=1):
         baseline = group[control]
         ratio = group[2]["ticks"] * baseline["passed"] / (baseline["ticks"] * group[2]["passed"])
@@ -201,7 +223,7 @@ def main():
         subprocess.run([sys.executable, "-I", "-S", "-B", str(folder / "verify.py")],
                        check=True, stdout=subprocess.DEVNULL, cwd=folder)
         print(f"PASS  {folder.name} offline check")
-    check_figures(root)
+    check_figures(*root)
     print("PASS  README figures agree with the records. Independent replication is still open.")
 
 
