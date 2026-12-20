@@ -271,6 +271,7 @@ const enterpriseEnglish = {
   "E-Mail": "Email",
   "Company Brain · intern": "Company Brain · internal",
   "Nicht verbunden": "Disconnected",
+  "Erneut verbinden, um den freigegebenen Server und das Werkzeug zu bestätigen": "Reconnect to confirm the approved server and tool",
   "Geprüft am ": "Checked on ",
   "Bereit für /lukas help": "Ready for /lukas help",
   "Konfiguriert · Prüfung offen": "Configured · check pending",

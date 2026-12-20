@@ -98,7 +98,7 @@ LUKAS_DOMAIN=app.example.org \
 - **Coordinate specialists.** Personal can draw on [more than 40 tools](artifacts/api-server/src/lib/lukas-tool-catalog.ts)
   and [9 built-in roles](artifacts/api-server/src/lib/subagent-profiles.ts), from
   research to code review. [MCP](artifacts/api-server/src/lib/mcp.ts) can connect additional tools.
-  Availability depends on permissions and configuration.
+  [Review connector permissions](docs/engineering/CONNECTOR-CONTRACTS.md) before granting tools.
 - **Choose a model for each task.** [Model routing](docs/model-routing.md)
   supports hosted providers and local endpoints. Reasoning effort and the
   context window can adapt to the task. [How usage is managed](docs/prompt-optimization.md)

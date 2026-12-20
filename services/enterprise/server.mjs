@@ -461,6 +461,11 @@ async function run(
           tool: a.tool,
           query: search,
           config,
+          authorize: async () => {
+            const current = await getUser(user.id);
+            return allowed(current, agent) && group.every(k => allowed(current, k))
+              && (await policy()) === version;
+          },
         });
         if ((await policy()) !== version) throw Error("Rechte geändert");
         if (["search_knowledge", "search_mcp"].includes(a.tool))

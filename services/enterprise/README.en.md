@@ -187,6 +187,8 @@ group synchronization are outside this build.
 - Internal MCP search requires both MCP and Company Brain access. Review any
   additional servers in `ENTERPRISE_MCP_SERVERS` separately. Group chat passes
   earlier contributions to later participants. Check membership and scope.
+  Reconnect external MCP credentials that predate endpoint binding or refer
+  to a changed server. See [connector permissions and migration](../../docs/engineering/CONNECTOR-CONTRACTS.md).
 
 ## Recovery and review
 

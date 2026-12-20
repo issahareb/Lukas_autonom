@@ -411,6 +411,7 @@ const selectedSkill = (k) =>
 function connectionLabel(k) {
   const v = state.plugins[k];
   if (v?.blocked && !v.local) return uiText("Disabled by your organization");
+  if (v?.reconnect) return uiText("Reconnect to confirm the approved server and tool");
   if (v?.local) return uiText("Company Brain · internal");
   if (!v?.configured) return uiText("Disconnected");
   if (v.verified)
@@ -983,6 +984,8 @@ function renderPlugins() {
         "p",
         uiText("Internal MCP search uses only documents you can access."),
       );
+    if (k === "mcp" && status.reconnect && state.writable)
+      button(box, uiText("Disconnect"), () => submit("disconnect"), true);
     if (k === "mcp" && !state.mcpServers.length) {
       add(
         box,

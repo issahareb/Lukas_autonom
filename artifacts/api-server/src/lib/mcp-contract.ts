@@ -19,12 +19,22 @@ export type ConnectorReview = Readonly<{
   riskTier: "R1" | "R2" | "R3";
 }>;
 
+// Applies only to Personal MCP. Model, browser and other service traffic
+// are governed separately. Unknown settings are never treated as permission.
+export function mcpNetworkMode(): "standard" | "local" | "off" {
+  const mode = process.env.LUKAS_MCP_ACCESS ?? "standard";
+  return mode === "standard" || mode === "local" ? mode : "off";
+}
+
 export function permittedEndpoint(slug: string, value: string): boolean {
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(slug) || slug.includes("__")) return false;
   try {
     const url = new URL(value);
     if (url.username || url.password || url.hash) return false;
-    const local = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+    const mode = mcpNetworkMode();
+    const loopback = ["127.0.0.1", "[::1]"].includes(url.hostname);
+    if (mode === "off" || (mode === "local" && !loopback)) return false;
+    const local = loopback || url.hostname === "localhost";
     if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") {
       return slug === "workspace" && url.href === value && isWorkspaceEndpoint(url);
     }

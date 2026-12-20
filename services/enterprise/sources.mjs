@@ -5,6 +5,7 @@ import { searchMcp, localMcp } from "./mcp.mjs";
 // Read-only enterprise connectors. Credentials are supplied by the operator,
 // never by the model, and no production Lukas tools or credentials are loaded.
 import { ImapFlow } from "imapflow";
+import { beforeRequest } from "./connector-contract.mjs";
 import { simpleParser } from "mailparser";
 
 export const AGENTS = Object.freeze({
@@ -79,7 +80,7 @@ export function graphConfigured(env, kind) {
 
 // The owner can bind a single mailbox and a dedicated SharePoint list. No
 // model-supplied path, filter, nextLink, header or identity goes to Graph.
-async function graphSource(env, kind, query) {
+async function graphSource(env, kind, query, authorize) {
   const guid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
   const tenant = env.ENTERPRISE_GRAPH_TENANT;
   const mail = kind === "mail";
@@ -90,6 +91,8 @@ async function graphSource(env, kind, query) {
   if (!guid.test(tenant) || !guid.test(env.ENTERPRISE_GRAPH_CLIENT) ||
       (mail ? !guid.test(mailbox) : (!guid.test(list) || !/^[a-z0-9-]+\.sharepoint\.com$/i.test(host)
           || !guid.test(collection) || !guid.test(web) || extra.length))) throw Error("Ungültige Microsoft-Konfiguration");
+  const operation = mail ? "outlook" : "sharepoint";
+  await beforeRequest(operation, authorize);
   const res = await fetch("https://login.microsoftonline.com/" + tenant + "/oauth2/v2.0/token", {
     method:"POST", redirect:"error", signal:AbortSignal.timeout(10000),
     body:new URLSearchParams({client_id:env.ENTERPRISE_GRAPH_CLIENT,client_secret:env.ENTERPRISE_GRAPH_SECRET,
@@ -100,7 +103,9 @@ async function graphSource(env, kind, query) {
   if (typeof token !== "string" || !token) throw Error("Microsoft-Anmeldung fehlgeschlagen");
   const path = mail ? "users/" + mailbox + "/mailFolders/inbox/messages?$top=50&$select=id,subject,receivedDateTime,bodyPreview&$orderby=receivedDateTime%20desc"
     : "sites/" + site + "/lists/" + list + "/items?$top=50&$expand=fields($select=Title,Status,DueDate)";
+  await beforeRequest(operation, authorize);
   const data = await requestJson("https://graph.microsoft.com/v1.0/" + path, {Authorization:"Bearer " + token});
+  await beforeRequest(operation, authorize);
   if (!Array.isArray(data.value)) throw Error("Microsoft-Antwort unvollständig");
   const records = data.value.slice(0,50).map(item => mail ?
     {id:"outlook:"+text(item.id,300),subject:text(item.subject,250),date:text(item.receivedDateTime,50),preview:text(item.bodyPreview,500)} :
@@ -168,7 +173,8 @@ function ranked(records, query, limit = 5) {
     .slice(0, limit)
     .map((x) => x.r);
 }
-async function searchMail(query, env) {
+async function searchMail(query, env, authorize) {
+  await beforeRequest("inbox", authorize);
   if (!connectionStatus(env).mail)
     return { status: "not_connected", records: [] };
   const client = new ImapFlow({
@@ -190,7 +196,9 @@ async function searchMail(query, env) {
   try {
     await client.connect();
     connected = true;
+    await beforeRequest("inbox", authorize);
     lock = await client.getMailboxLock("INBOX", { readOnly: true });
+    await beforeRequest("inbox", authorize);
     const count = client.mailbox?.exists ?? 0;
     if (!count) return { status: "connected", records: [] };
     const matches = await client.search(
@@ -203,6 +211,7 @@ async function searchMail(query, env) {
     const out = [];
     for (const uid of selected) {
       // Envelope and a bounded preview only; no attachment or write action.
+      await beforeRequest("inbox", authorize);
       const msg = await client.fetchOne(
         uid,
         { envelope: true, source: { start: 0, maxLength: 16000 } },
@@ -225,6 +234,7 @@ async function searchMail(query, env) {
         body,
       });
     }
+    await beforeRequest("inbox", authorize);
     return { status: "connected", records: out };
   } finally {
     lock?.release();
@@ -232,19 +242,21 @@ async function searchMail(query, env) {
     else client.close();
   }
 }
-async function searchProjects(query, env) {
+async function searchProjects(query, env, authorize) {
   if (!connectionStatus(env).project)
     return { status: "not_connected", records: [] };
   const out = [];
   for (const id of ids(env.ENTERPRISE_CLICKUP_LIST_IDS).slice(0, 5)) {
     if (!/^[0-9]+$/.test(id))
       throw Error("Ungültige konfigurierte ClickUp-Liste");
+    await beforeRequest("tasks", authorize);
     const data = await requestJson(
       "https://api.clickup.com/api/v2/list/" +
         id +
         "/task?include_closed=true&page=0",
       { Authorization: env.ENTERPRISE_CLICKUP_TOKEN },
     );
+    await beforeRequest("tasks", authorize);
     for (const t of (data.tasks ?? []).slice(0, 100))
       out.push({
         id: "clickup:" + text(t.id, 100),
@@ -261,15 +273,17 @@ async function searchProjects(query, env) {
     scope: "Konfigurierte Listen, jeweils erste Seite",
   };
 }
-async function searchMeetings(query, env) {
+async function searchMeetings(query, env, authorize) {
   if (!connectionStatus(env).meeting)
     return { status: "not_connected", records: [] };
   const permitted = ids(env.ENTERPRISE_FATHOM_MEETING_IDS);
   const out = [];
+  await beforeRequest("recordings", authorize);
   const data = await requestJson(
     "https://api.fathom.ai/external/v1/meetings?include_summary=true&include_action_items=true",
     { "X-Api-Key": env.ENTERPRISE_FATHOM_KEY },
   );
+  await beforeRequest("recordings", authorize);
   for (const m of data.items ?? []) {
     if (!permitted.includes(String(m.recording_id))) continue;
     out.push({
@@ -339,6 +353,7 @@ export async function executeSource({
   tool,
   query,
   config = {},
+  authorize,
 }) {
   if (!allowed(user, agent) || AGENTS[agent].tool !== tool)
     throw Error("Zugriff verweigert");
@@ -346,7 +361,8 @@ export async function executeSource({
     throw Error("Ungültige Suchanfrage");
   switch (tool) {
     case "search_mcp": {
-      if (config.name) return searchMcp(config, query);
+      if (config.name) return searchMcp(config, query, authorize);
+      await beforeRequest("localMcp", authorize);
       if (!allowed(user, "knowledge")) throw Error("Keine Wissensfreigabe");
       return localMcp(
         (term) =>
@@ -356,38 +372,41 @@ export async function executeSource({
             agent: "knowledge",
             tool: "search_knowledge",
             query: term,
+            authorize,
           }),
         query,
       );
     }
     case "search_knowledge": {
       // Authorisation BEFORE retrieval; no unfiltered document content in model prompts.
+      await beforeRequest("documents", authorize);
       const records = await searchDocuments(pool, user, query);
+      await beforeRequest("documents", authorize);
       return { status: "connected", records: records.map(r => ({ ...r, id: "doc:" + r.id })) };
     }
     case "search_mail":
       if (graphConfigured(config, "mail")) {
         if (user.id !== "owner" || user.role !== "owner") throw Error("Zugriff verweigert");
-        return graphSource(config, "mail", query);
+        return graphSource(config, "mail", query, authorize);
       }
-      return searchMail(query, config);
+      return searchMail(query, config, authorize);
     case "search_projects":
       if (graphConfigured(config, "project")) {
         if (user.id !== "owner" || user.role !== "owner") throw Error("Zugriff verweigert");
-        return graphSource(config, "project", query);
+        return graphSource(config, "project", query, authorize);
       }
-      return searchProjects(query, config);
+      return searchProjects(query, config, authorize);
     case "search_meetings":
-      return searchMeetings(query, config);
+      return searchMeetings(query, config, authorize);
     default:
       throw Error("Zugriff verweigert");
   }
 }
 
-export async function probeSource(kind, config) {
-  if (kind === "project") await searchProjects("", config);
+export async function probeSource(kind, config, authorize) {
+  if (kind === "project") await searchProjects("", config, authorize);
   else if (kind === "meeting") {
-    const r = await searchMeetings("", config);
+    const r = await searchMeetings("", config, authorize);
     if (!r.records.length) throw Error("No permitted meeting found");
   } else throw Error("Unknown source");
 }

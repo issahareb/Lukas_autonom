@@ -146,6 +146,27 @@ try {
     assert.equal((await q("SELECT decided_by FROM enterprise_actions WHERE id=$1",[id])).rows[0].decided_by,owner.id);
     assert.equal(clickup.length,0);
   });
+  await check("Revocation between reservation and dispatch prevents the external write", async () => {
+    clickup = [];
+    answerValue = () => ({ status: 200, body: { id: "should-not-exist" } });
+    const {id} = await actions.propose(mia,"project","clickup_task",{list_id:"111",name:"Revoked"},config);
+    const grant = access();
+    const seen = [];
+    grant.authorize = async (client, agent) => {
+      assert.equal(agent, "project");
+      const row = (await client.query("SELECT status FROM enterprise_actions WHERE id=$1", [id])).rows[0];
+      seen.push(row.status);
+      return row.status === "vorgeschlagen";
+    };
+    const response = await actions.decide(mia, id, true, grant);
+    assert.equal(clickup.length, 0);
+    assert.equal(response.status, 403);
+    assert.deepEqual(seen, ["vorgeschlagen", "reserviert"]);
+    const stored = (await q("SELECT status, dispatch_phase, receipt FROM enterprise_actions WHERE id=$1", [id])).rows[0];
+    assert.equal(stored.status, "fehlgeschlagen");
+    assert.equal(stored.dispatch_phase, "reserved");
+    assert.equal(stored.receipt, null);
+  });
   await check("Proposal, execution attempt and provider identity are distinct", async () => {
     answerValue = () => ({ status: 200, body: { id: "ct1" } });
     const {id} = await actions.propose(mia,"project","clickup_task",{list_id:"111",name:"IDs"},config);

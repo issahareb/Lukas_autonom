@@ -52,6 +52,8 @@ function proposalHash(intent, principal, agent, kind, payload) {
 const text = (v, max) => (typeof v === "string" ? v.trim() : "").slice(0, max);
 
 /** Suggestion tools per agent. */
+import { permit } from "./connector-contract.mjs";
+
 export const KINDS = {
   clickup_task: {
     agent: "project",
@@ -73,6 +75,7 @@ export const KINDS = {
     },
     /** Check and normalize; throw at anything that doesn’t fit. */
     validate(args, config) {
+      permit("createTask");
       const lists = String(config.ENTERPRISE_CLICKUP_LIST_IDS || "")
         .split(",").map((x) => x.trim()).filter(Boolean);
       if (!args || typeof args !== "object" || Array.isArray(args)) throw Error("Ungültige Aktion");
@@ -94,6 +97,8 @@ export const KINDS = {
     },
     summary: (p) => `ClickUp-Aufgabe „${p.name}“ in Liste ${p.list_id}` + (p.due_date ? `, fällig ${p.due_date}` : ""),
     async execute(p, config, fetcher = fetch) {
+      permit("createTask");
+      p = KINDS.clickup_task.validate(p, config);
       if (!config.ENTERPRISE_CLICKUP_TOKEN) throw Error("ClickUp ist nicht verbunden");
       const r = await fetcher("https://api.clickup.com/api/v2/list/" + p.list_id + "/task", {
         method: "POST",
@@ -246,14 +251,32 @@ export function createActions({ q, connect, core, fetcher }) {
         row.kind, payload, id,
         async () => {
           lease.assertLive();
-          const marked = await q(
-            `UPDATE enterprise_actions SET dispatch_phase='handed_off', updated_at=now()
-             WHERE id=$1 AND status='reserviert' AND process=$2 AND attempt_id=$3 AND intent_id=$4
-               AND payload_hash=$5 AND user_id=$6 AND payload=$7::jsonb AND agent=$8 AND kind=$9
-               AND dispatch_phase='reserved' AND created_at>clock_timestamp()-interval '24 hours'`,
-            [id,lease.owner,attempt,row.intent_id,row.payload_hash,row.user_id,JSON.stringify(payload),row.agent,row.kind],
-          );
-          if (marked.rowCount !== 1) throw Error("Dispatch reservation changed or expired");
+          // Close the gap between reservation and provider handoff. Hold the
+          // user's current grant and policy revision only through the marker.
+          const c = await connect();
+          let discard = false;
+          try {
+            await c.query("BEGIN");
+            if (!(await checkAccess(c, row.agent))) {
+              await c.query("ROLLBACK");
+              return JSON.stringify({ status: "blocked", reason: "Access revoked before dispatch" });
+            }
+            lease.assertLive();
+            const marked = await c.query(
+              `UPDATE enterprise_actions SET dispatch_phase='handed_off', updated_at=now()
+               WHERE id=$1 AND status='reserviert' AND process=$2 AND attempt_id=$3 AND intent_id=$4
+                 AND payload_hash=$5 AND user_id=$6 AND payload=$7::jsonb AND agent=$8 AND kind=$9
+                 AND dispatch_phase='reserved' AND created_at>clock_timestamp()-interval '24 hours'`,
+              [id,lease.owner,attempt,row.intent_id,row.payload_hash,row.user_id,JSON.stringify(payload),row.agent,row.kind],
+            );
+            if (marked.rowCount !== 1) throw Error("Dispatch reservation changed or expired");
+            await c.query("COMMIT");
+          } catch (e) {
+            try { await c.query("ROLLBACK"); } catch { discard = true; }
+            throw e;
+          } finally {
+            c.release(discard);
+          }
           lease.assertLive();
           return k.execute(payload, config, fetcher);
         },

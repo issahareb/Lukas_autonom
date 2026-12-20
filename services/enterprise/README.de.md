@@ -137,6 +137,8 @@ Für OAuth-pflichtige Postfächer ist ein separater OAuth-Adapter erforderlich. 
 
 ### MCP
 
+Bestehende externe MCP-Zugänge ohne Bindung an das geprüfte Ziel und solche mit geändertem Ziel erfordern eine erneute Verbindung. [Berechtigungen und Umstellung](../../docs/engineering/CONNECTOR-CONTRACTS.md)
+
 Der interne MCP-Server über InMemoryTransport durchsucht ausschließlich freigegebene Dokumente, wenn sowohl MCP als auch Company Brain freigegeben sind. Zusätzliche externe Suchwerkzeuge als JSON-Liste in ENTERPRISE_MCP_SERVERS konfigurieren, etwa [{"name":"Katalog","url":"https://example.org/mcp","tool":"search","argument":"query"}]. Nur vorab geprüfte HTTPS-Endpunkte und tatsächliche Lesefunktionen auswählen. Eine Serverannotation allein ist keine Sicherheitsgarantie. Erst dann persönlichen Zugriffstoken unter Plugins hinterlegen. Streamable HTTP, Bearer-Authentifizierung und ein Lesewerkzeug mit genau einem erforderlichen Textparameter werden unterstützt. Keine automatische Werkzeugfreigabe. Beim Trennen einer externen Verbindung ist die interne Suche wieder verfügbar, sofern freigegeben.
 
 ### Betrieb und Prüfung

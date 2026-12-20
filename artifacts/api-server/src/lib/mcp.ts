@@ -10,7 +10,7 @@ import { mcpServers, type McpServer, type McpToolSpec } from "@workspace/db";
 import { eq, inArray } from "drizzle-orm";
 import { notstoppTable as emergencyStopTable } from "@workspace/db";
 import {
-  allowedTools, MAX_CATALOG, permittedEndpoint, reviewTool, rotateGrant,
+  allowedTools, MAX_CATALOG, mcpNetworkMode, permittedEndpoint, reviewTool, rotateGrant,
   validCatalog, type ConnectorReview,
 } from "./mcp-contract";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -202,8 +202,10 @@ async function connect(row: McpServer, authorizationCode?: string, review?: Conn
   signal?.throwIfAborted();
   if (!permittedEndpoint(row.slug, row.url)) throw Error("MCP destination unavailable");
   const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
-  if (isolated && authorizationCode) throw Error("Invalid isolated workspace registration");
-  const provider = isolated ? undefined : new DbOAuthProvider(row.id, row.name);
+  const mode = mcpNetworkMode();
+  const restricted = isolated || mode !== "standard";
+  if (restricted && authorizationCode) throw Error("OAuth unavailable for restricted MCP");
+  const provider = restricted ? undefined : new DbOAuthProvider(row.id, row.name);
   const url = new URL(row.url);
   const bridge = isolated ? workspaceFetch(url, signal) : undefined;
   const attempt = async (kind: "http" | "sse") => {
@@ -214,7 +216,9 @@ async function connect(row: McpServer, authorizationCode?: string, review?: Conn
       // carry a tool request to an OAuth or redirect destination.
       const rpc = typeof init?.body === "string" && init.body.startsWith("{")
         ? JSON.parse(init.body) : null;
-      if (isolated || rpc?.jsonrpc === "2.0") {
+      if (mode !== mcpNetworkMode() || !permittedEndpoint(row.slug, row.url))
+        throw Error("MCP access changed");
+      if (restricted || rpc?.jsonrpc === "2.0") {
         if (endpoint.origin !== url.origin || (kind === "http" && endpoint.href !== url.href))
           throw Error("Unexpected MCP transport destination");
       } else if (endpoint.origin !== url.origin && endpoint.protocol !== "https:") {
@@ -246,7 +250,7 @@ async function connect(row: McpServer, authorizationCode?: string, review?: Conn
   } catch (err) {
     // Registration is necessary: do not misinterpret as a transport problem, but give it unchanged
     // upwards.
-    if (isolated || signal?.aborted || err instanceof AuthorizationRequired || err instanceof UnauthorizedError) throw err;
+    if (restricted || signal?.aborted || err instanceof AuthorizationRequired || err instanceof UnauthorizedError) throw err;
     // Only a transport mismatch warrants legacy SSE. Authentication, rate
     // limits and timeouts do not become valid requests on another transport.
     if (!/\b40[45]\b/.test(String(err))) throw err;

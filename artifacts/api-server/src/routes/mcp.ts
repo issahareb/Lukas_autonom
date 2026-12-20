@@ -19,6 +19,12 @@ import { logger } from "../lib/logger";
 
 const router = Router();
 
+function registrationId(input: unknown): number {
+  if (typeof input !== "string" || !/^[1-9]\d{0,9}$/.test(input)) return NaN;
+  const id = Number(input);
+  return id <= 2_147_483_647 ? id : NaN;
+}
+
 /*
  * Tokens NEVER go to the browser. The dashboard needs status and tool list — access_token and
  * client_secret have lost nothing there, even behind the API authentication.
@@ -97,7 +103,7 @@ router.post("/lukas/mcp", async (req, res) => {
  * operator there.
  */
 router.post("/lukas/mcp/:id/connect", async (req, res) => {
-  const id = Number.parseInt(String(req.params.id), 10);
+  const id = registrationId(req.params.id);
   if (!Number.isInteger(id)) return void res.status(400).json({ error: localizedCopy.invalidId });
 
   try {
@@ -181,7 +187,7 @@ const PatchBody = z.object({
 }).strict();
 
 router.patch("/lukas/mcp/:id", async (req, res) => {
-  const id = Number.parseInt(String(req.params.id), 10);
+  const id = registrationId(req.params.id);
   const parsed = PatchBody.safeParse(req.body ?? {});
   if (!Number.isInteger(id) || !parsed.success) {
     return void res.status(400).json({ error: localizedCopy.invalidityEntry });
@@ -220,7 +226,7 @@ router.patch("/lukas/mcp/:id", async (req, res) => {
 });
 
 router.delete("/lukas/mcp/:id", async (req, res) => {
-  const id = Number.parseInt(String(req.params.id), 10);
+  const id = registrationId(req.params.id);
   if (!Number.isInteger(id)) return void res.status(400).json({ error: localizedCopy.invalidId });
   try {
     await db.delete(mcpServers).where(eq(mcpServers.id, id));

@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export const sources = [
+  "access-policy.mjs", "connector-contract.mjs",
   "server.mjs", "account-capacity.mjs", "isolated-fixture.mjs", "isolation.test.mjs",
   "dist/enterprise-runtime.mjs", "workspace.mjs", "identity.mjs", "actions.mjs",
   "dist/knowledge.mjs", "flow-worker.mjs", "mcp.mjs", "models.mjs", "operations.mjs",

@@ -113,6 +113,102 @@ if (!process.argv[2]) {
       assert.deepEqual(names,tools.map(t=>t.name));
       assert.match(await mcpFindTool("optional"),/sample__optional/);
     });
+    await check("local MCP mode rejects remote discovery and direct dispatch before any request",async()=>{
+      await fresh();
+      process.env.LUKAS_MCP_ACCESS="local";
+      try {
+        await denied(()=>connectAndListTools(id));
+        await denied(()=>invoke(id,"lookup",{}));
+        assert.deepEqual(await activeServers(),[]);
+        assert.equal(inits,0);
+      } finally {delete process.env.LUKAS_MCP_ACCESS;}
+    });
+    await check("off and unknown MCP modes deny loopback and remote calls",async()=>{
+      await fresh();
+      const {permittedEndpoint}=await import("../../src/lib/mcp-contract.ts");
+      try {
+        for (const mode of ["off","disabled-typo",""]) {
+          process.env.LUKAS_MCP_ACCESS=mode;
+          assert.equal(permittedEndpoint("sample","https://127.0.0.1/mcp"),false);
+          await denied(()=>invoke(id,"lookup",{}));
+          assert.equal(inits,0);
+        }
+      } finally {delete process.env.LUKAS_MCP_ACCESS;}
+    });
+    await check("local MCP accepts numeric loopback without DNS and refuses embedded credentials",async()=>{
+      await fresh();
+      const {permittedEndpoint}=await import("../../src/lib/mcp-contract.ts");
+      process.env.LUKAS_MCP_ACCESS="local";
+      try {
+        for (const host of ["127.0.0.1","[::1]"])
+          assert.equal(permittedEndpoint("sample","http://"+host+":7979/mcp"),true);
+        for (const host of ["localhost","127.0.0.1.invalid","127.0.0.1@outside.invalid","user@127.0.0.1","10.0.0.10"])
+          assert.equal(permittedEndpoint("sample","https://"+host+":7979/mcp"),false);
+      } finally {delete process.env.LUKAS_MCP_ACCESS;}
+    });
+    await check("a network mode change during a handshake is effective before dispatch", async()=>{
+      await fresh();
+      try {
+        next=async()=>{process.env.LUKAS_MCP_ACCESS="local";};
+        await denied(()=>invoke(id,"lookup",{}));
+        assert.equal(inits,1);
+      } finally {delete process.env.LUKAS_MCP_ACCESS;}
+    });
+    await check("a numeric local registration reads without sending stored OAuth material or following challenges",async()=>{
+      await fresh();
+      const {createServer}=await import("node:http");
+      const {once}=await import("node:events");
+      const tokens=[],requests=[];
+      let challenge=false;
+      const bridge=createServer(async(req,res)=>{
+        requests.push(req.url);
+        if (req.headers.authorization) tokens.push("present");
+        if (challenge || req.url!=="/mcp") {
+          res.writeHead(401,{"www-authenticate":'Bearer resource_metadata="https://blocked.invalid/resource"'});
+          res.end();
+          return;
+        }
+        let body="";
+        for await(const part of req) body+=part;
+        if(!body){res.writeHead(405);res.end();return;}
+        const response=await original(target,{method:"POST",body,redirect:"error"});
+        res.writeHead(response.status,{"content-type":"application/json"});
+        res.end(await response.text());
+      });
+      const original=globalThis.fetch;
+      bridge.listen(0,"127.0.0.1");
+      await once(bridge,"listening");
+      const endpoint="http://127.0.0.1:"+bridge.address().port+"/mcp";
+      let unexpected=0,local;
+      globalThis.fetch=async (url,init)=>{
+        if(String(url)!==endpoint){unexpected++;throw Error("outside fixture");}
+        return localFetch(url,init);
+      };
+      process.env.LUKAS_MCP_ACCESS="local";
+      try {
+        local=await insert("numeric");
+        await q("UPDATE lukas_mcp_servers SET url=$1,tokens=$2 WHERE id=$3",
+          [endpoint,JSON.stringify({access_token:"fixture",token_type:"bearer"}),local]);
+        assert.match(await invoke(local,"lookup",{}),/OK fixture/);
+        assert.deepEqual(calls,["lookup"]);
+        assert.deepEqual(tokens,[]);
+        assert.deepEqual((await activeServers()).map(s=>s.id),[local]);
+        challenge=true;
+        const before=requests.length;
+        await assert.rejects(()=>connectAndListTools(local));
+        assert.equal(requests.length,before+1);
+        assert.equal(unexpected,0);
+        assert.deepEqual(tokens,[]);
+        await assert.rejects(()=>connectAndListTools(local,"fixture"));
+        assert.equal(requests.length,before+1);
+      } finally {
+        if (local) await q("DELETE FROM lukas_mcp_servers WHERE id=$1",[local]);
+        globalThis.fetch=original;
+        delete process.env.LUKAS_MCP_ACCESS;
+        bridge.closeAllConnections();
+        await new Promise(resolve=>bridge.close(resolve));
+      }
+    });
     await check("an isolated task cannot select an unrelated external service directly",async()=>{
       await fresh();
       process.env.LUKAS_ISOLATED_WORKSPACE="workspace";
@@ -149,6 +245,17 @@ if (!process.argv[2]) {
       const grant=async(names,revision,status=200)=>request("/"+id,"PATCH",{
         access:{version:1,tools:names,revision:revision??(await card()).accessRevision},
       },status);
+      await check("partial IDs cannot connect, modify or remove a different registration",async()=>{
+        await fresh();
+        for(const partial of [id+"-other",id+".1","0"+id,"0","2147483648"]){
+          const path="/"+partial;
+          await request(path+"/connect","POST",{},400);
+          await request(path,"PATCH",{enabled:false},400);
+          await request(path,"DELETE",undefined,400);
+        }
+        assert.equal((await card()).enabled,true);
+        assert.equal(inits,0);
+      });
       await check("new remote connectors wait for an operator grant and access cannot be activated by the display picker",async()=>{
         await fresh();
         const created=await request("","POST",{name:"Independent",url:target},201);
