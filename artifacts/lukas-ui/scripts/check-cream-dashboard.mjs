@@ -140,6 +140,9 @@ try{
     try{
       await p.goto(base+'/firmenwissen');
       await p.locator('.knowledge-entry').first().waitFor({timeout:8000});
+      const heading=p.getByRole('heading',{level:1,name:'Firmenwissen',exact:true});
+      assert.equal(await heading.count(),1);
+      assert.ok(await heading.isVisible());
       await p.evaluate(()=>document.fonts.ready);
       const filter=p.locator('.knowledge-filter select');
       const tabs=p.locator('.knowledge-tabs');

@@ -39,14 +39,8 @@
 }
 
 @media (max-width: 767px) {
-  /* The app bar already names this view. Keep the semantic heading for navigation. */
-  [data-page="/firmenwissen"] .seitenkopf-titel {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
+  /* The mobile app bar supplies the visible h1 for this route. */
+  [data-page="/firmenwissen"] .seitenkopf-titel { display: none; }
   [data-page="/firmenwissen"] .seitenkopf {
     position: relative;
     display: flex;

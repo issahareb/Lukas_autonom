@@ -156,7 +156,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <button type="button" className="app-menu-toggle" aria-label={t("Open menu")} aria-expanded={more} aria-haspopup="dialog" onClick={openMenu}><Menu size={22} /></button>
         <Link href="/" className="app-mobile-brand">
           <LukasAvatar className="app-brand-image" />
-          <span className="app-mobile-titel">{location === "/chat" || location === "/" ? "Lukas" : title}</span>
+          {location === "/firmenwissen"
+            ? <h1 className="app-mobile-titel">{title}</h1>
+            : <span className="app-mobile-titel">{location === "/chat" || location === "/" ? "Lukas" : title}</span>}
         </Link>
         <button type="button" className="app-menu-toggle" aria-label={t("Search")} onClick={() => setPalette(true)}><Search size={20} /></button>
       </header>
