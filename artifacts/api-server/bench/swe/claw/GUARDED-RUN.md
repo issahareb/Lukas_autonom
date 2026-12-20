@@ -174,6 +174,37 @@ the frozen grading specifications and any remaining partial logs, evaluation
 scripts, applied patches and recovery receipts. Supply the original plan
 digest from preparation to validate the archive against the intended run.
 
+### When only the runner process died
+
+A host restart can leave a stopped workspace. A killed parent process can
+leave the isolated container running after the worker has already exited.
+The default recovery command refuses a running container.
+
+For this second case, preserve a snapshot and confirm the operator has
+exclusive control of the dedicated worker host. If the original worker
+finished cleanly and only the original idle container remains, the operator
+can opt in to collection during recovery.
+
+```bash
+"$CLAW_PYTHON" -I -B "$CLAW_ADAPTER/fixed.py" recover "$RUN_ID" --split "$SPLIT" \
+  --plan-sha256 "$PLAN_SHA256" --collect-idle
+```
+
+The check binds the original task, base commit, run, container ID, image,
+prompt, transcript, usage and successful worker exit. Docker must confirm
+the original network-isolated, unmounted workspace. Only its original
+`tail -f /dev/null` process may be running. A second PID, active exec,
+changed identity or unavailable process information blocks collection.
+The guard checks these conditions before and after each original Git
+collection command. They are point-in-time checks. Keep other operators
+and processes out of the workspace.
+
+This uses the original collector, which stages files in the disposable Git
+index. It neither starts a model nor stops the live container. It records
+`idle_collection: true` in the capture and manifest. Recovery can perform
+the first grade. Preserve the verified archive before operator cleanup.
+The option applies only to recovery of runs prepared with this protocol.
+
 If a task or grade may still be running, a log is truncated, an artifact
 is missing or a verdict conflicts, preserve all originals and
 investigate. Count unscored slots in the denominator and disclose the status.

@@ -4,9 +4,11 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from fixed import act, choose, use_inference, allowed_env, available, confirm_image
-from sealed_patch import Problem
+from sealed_patch import Problem, encode
 
 
 class Control(unittest.TestCase):
@@ -134,6 +136,53 @@ class Control(unittest.TestCase):
                        dict(Config={"Volumes": {"/testbed": {}}})):
             with self.assertRaises(Problem):
                 confirm_image(base, dict(base, **change))
+
+
+class IdleCollection(unittest.TestCase):
+    def setUp(self):
+        self.name = "lukas-task-" + "7"*32
+        self.cid = "a"*64
+        self.image = "sha256:" + "1"*64
+        self.info = dict(
+            Id=self.cid, Name="/" + self.name, Image=self.image, Mounts=[], ExecIDs=None,
+            Path="tail", Args=["-f", "/dev/null"], HostConfig=dict(NetworkMode="none", Privileged=False),
+            State=dict(Running=True, Status="running", Pid=917, Paused=False, Restarting=False,
+                       Dead=False, OOMKilled=False),
+        )
+
+    def verify(self, *, first=None, last=None, top=b"PID\n  917\n"):
+        from guarded_infer import require_idle
+        def docker(cmd, **kwargs):
+            if cmd == ["docker", "container", "inspect", self.name]:
+                return SimpleNamespace(stdout=encode([next(frames)]))
+            self.assertEqual(cmd, ["docker", "top", self.cid, "-eo", "pid"])
+            return SimpleNamespace(stdout=top)
+        frames = iter([first or self.info, last or self.info])
+        with patch("guarded_infer.subprocess.run", side_effect=docker):
+            require_idle(self.name, self.image, self.cid)
+
+    def test_only_the_original_keeper_is_running(self):
+        self.verify()
+        for value in (b"", b"PID", b"PID\n916", b"PID\n917\n1220", b"PID\n917\n917",
+                      b"PID\n917 command", b"PID\n0", b"PID\n917\nwarning"):
+            with self.subTest(top=value), self.assertRaises(Problem):
+                self.verify(top=value)
+
+    def test_busy_or_ambiguous_workspace_stays_untouched(self):
+        for replacement in [
+            dict(Id="b"*64), dict(Name="/unrelated"), dict(Image="sha256:" + "2"*64),
+            dict(ExecIDs=["in-flight"]), dict(Path="custom"), dict(Args=["-f", "/other"]),
+            dict(Mounts=[{"Name": "shared"}]), dict(HostConfig=dict(NetworkMode="bridge", Privileged=False)),
+            dict(HostConfig=dict(NetworkMode="none", Privileged=True)),
+        ] + [dict(State=dict(self.info["State"], **change)) for change in (
+                dict(Running=False), dict(Paused=True), dict(Restarting=True), dict(Dead=True),
+                dict(OOMKilled=True), dict(Pid=0), dict(Pid=True), dict(Status="exited"))]:
+            with self.subTest(change=replacement), self.assertRaises(Problem):
+                self.verify(first=dict(self.info, **replacement))
+            with self.subTest(change=replacement), self.assertRaises(Problem):
+                self.verify(last=dict(self.info, **replacement))
+        with self.assertRaises(Problem):
+            self.verify(last=dict(self.info, State=dict(self.info["State"], Pid=918)))
 
 
 if __name__ == "__main__":

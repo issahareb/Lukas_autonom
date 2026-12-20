@@ -112,6 +112,21 @@ def empty_status(iid):
     return {"instance_id": iid, "status": "not_started", "missing": []}
 
 
+def verify_worker_usage(files, worker, result, agent=None):
+    transcript = [row for row in lines(files["lukas/transcript.jsonl"]) if "model" in row]
+    require(transcript and all(r.get("model") == MODEL and r.get("requestedEffort") == EFFORT
+                for r in transcript), "Transcript drift")
+    receipts = lines(files["lukas/usage.jsonl"])
+    usage = account(receipts)
+    require(len(receipts) >= len(transcript) and {r["turn"] for r in receipts} == {r["runde"] for r in transcript},
+            "Incomplete attempt trace")
+    if agent is not None:
+        compare_totals(agent["usage"], usage)
+    for reading in (result["usage"], worker["usage"]):
+        compare_totals(reading, usage)
+    return usage
+
+
 def verify_work(iid, run, state, prediction, files, synthetic, submission_record=None):
     """Compare the upstream records, durable independent capture and exact model receipts."""
     get = lambda key: parse(files[key])
@@ -160,19 +175,10 @@ def verify_work(iid, run, state, prediction, files, synthetic, submission_record
     else:
         require(bound and (original is None or original["state"] in ("running", "failed")
                            or meta is None), "Missing agent record")
-    transcript = [row for row in lines(files["lukas/transcript.jsonl"]) if "model" in row]
-    require(transcript and all(r.get("model") == MODEL and r.get("requestedEffort") == EFFORT
-                for r in transcript), "Transcript drift")
-    receipts = lines(files["lukas/usage.jsonl"])
-    usage = account(receipts)
-    require(len(receipts) >= len(transcript) and {r["turn"] for r in receipts} == {r["runde"] for r in transcript},
-            "Incomplete attempt trace")
-    if agent is not None:
-        compare_totals(agent["usage"], usage)
-    for reading in (result["usage"], worker["usage"]):
-        compare_totals(reading, usage)
+    usage = verify_worker_usage(files, worker, result, agent)
     return dict(usage=usage, finish=result["finish"], patch_sha256=sha(files["git.patch"]),
-                empty=proof["empty"], git_recoveries=proof["recovered_commands"], base=base)
+                empty=proof["empty"], git_recoveries=proof["recovered_commands"], base=base,
+                **({"idle_collection": True} if proof.get("idle_collection") is True else {}))
 
 
 def confirm_grade_inputs(iid, plan, files, reports):

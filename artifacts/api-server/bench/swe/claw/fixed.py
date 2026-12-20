@@ -3,6 +3,7 @@
 """A guarded, serial Claw-SWE run. No model is reachable from prepare, status or recover."""
 import argparse
 import fcntl
+from functools import partial
 import os
 from pathlib import Path
 import re
@@ -15,8 +16,8 @@ if __name__ == "__main__":
 from first_pass import bind_submission, verification
 from grader_probe import DATASETS
 from host_capacity import GIB, available, inspect_capacity, local_daemon
-from guarded_infer import MODEL, EFFORT, TIMEOUT, TURNS, container_state, control, run_once
-from pilot import LOCK, SPLITS, account, audit, compare_totals, grade, inspect_task, ledger, lines, selected
+from guarded_infer import MODEL, EFFORT, TIMEOUT, TURNS, container_state, control, require_idle, run_once
+from pilot import LOCK, SPLITS, account, audit, compare_totals, grade, inspect_task, ledger, lines, selected, verify_worker_usage
 from sealed_patch import Problem, capture, checkpoint, encode, parse, read_bytes, read_json, require, safe_write, sha
 
 HERE = Path(__file__).resolve().parent
@@ -184,8 +185,24 @@ def confirm_empty(worker):
             "An incident prevented reliable patch collection. No repeat permitted.")
 
 
-def collect_only(task, contract):
-    """Only a stopped, identity-checked instance with a recorded worker exit is eligible."""
+def completed_workspace(task, contract, source, run):
+    """No live filesystem access without the original successful exit and its independent records."""
+    iid, base = contract["instance_id"], contract["base_commit"]
+    worker = read_json(task / "worker.json", task)
+    result = read_json(task / "lukas/result.json", task)
+    dispatch = read_json(task / "dispatch.json", task)
+    confirm_empty(worker)
+    require(source["run_id"] == dispatch["run_id"] == run and
+            source["model"] == MODEL and source["effort"] == result["reasoningEffort"] == EFFORT and
+            dispatch["base_commit"] == base and dispatch["instance_id"] == iid and
+            dispatch["prompt_sha256"] == contract["rendered_sha256"] == sha(read_bytes(task / "prompt.txt", task)) and
+            result["finish"] == "stop", "Cannot confirm the original worker exit")
+    verify_worker_usage({k: read_bytes(task / k, task)
+                         for k in ("lukas/usage.jsonl", "lukas/transcript.jsonl")}, worker, result)
+
+
+def collect_only(task, contract, *, idle_run=None):
+    """Use a stopped container by default. An idle keeper requires explicit consent."""
     from claw_swebench.patch import clean_patch, is_empty_patch
     from claw_swebench.workspace import SWEBenchWorkspace
     source = read_json(task / "intent.json", task)
@@ -195,15 +212,29 @@ def collect_only(task, contract):
             and source["base_commit"] == contract["base_commit"] and image == contract["image_id"],
             "Unexpected workspace identity")
     cid, running = container_state(name, image, owner)
-    require(not running and owner == cid and (task / "worker.json").is_file(), "Cannot inspect a running attempt")
+    require(owner == cid and (task / "worker.json").is_file(), "Cannot confirm worker identity")
     proxy = type("Collector", (), {"container_name": cid})()
-    execute = lambda cmd, timeout=300: SWEBenchWorkspace.run_in_container(proxy, cmd, timeout=timeout)
-    control("start", name, image, owner)
+
+    def execute(cmd, timeout=300):
+        if running:
+            require_idle(name, image, owner)
+        result = SWEBenchWorkspace.run_in_container(proxy, cmd, timeout=timeout)
+        if running:
+            require_idle(name, image, owner)
+        return result
+
+    if running:
+        require(idle_run, "A running workspace needs explicit idle collection and a confirmed worker exit")
+        completed_workspace(task, contract, source, idle_run)
+        require_idle(name, image, owner)
+    else:
+        control("start", name, image, owner)
     try:
         capture(task, contract["instance_id"], contract["base_commit"], SWEBenchWorkspace.get_git_diff,
-                execute, clean_patch, is_empty_patch)
+                execute, clean_patch, is_empty_patch, idle_collection=running)
     finally:
-        control("stop", name, image, owner)
+        if not running:
+            control("stop", name, image, owner)
 
 
 def load_inputs(split, ids):
@@ -383,7 +414,10 @@ def main():
     parser.add_argument("--split", choices=SPLITS, default="verified")
     parser.add_argument("--max-new", type=int, default=0, help="Positive bound for new paid tasks, continue only")
     parser.add_argument("--plan-sha256")
+    parser.add_argument("--collect-idle", action="store_true",
+                        help="Recover only. Also collect from confirmed idle keepers after a clean worker exit.")
     args = parser.parse_args()
+    require(not args.collect_idle or args.action == "recover", "Idle collection requires recover")
     require(sys.flags.isolated and not sys.flags.optimize, "Use python -I -B")
     require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,80}", args.run) and args.run != "synthetic-pilot",
             "Invalid run identifier")
@@ -424,6 +458,7 @@ def main():
         records = load_inputs(args.split, ids) if args.action == "continue" else {}
         if args.action == "continue":
             check_inputs(plan, records, specdir, python, work)
+        collector = partial(collect_only, idle_run=args.run) if args.collect_idle else collect_only
         new = 0
         for iid in ids:
             task = dict(plan["tasks"][iid], split=args.split)
@@ -437,7 +472,8 @@ def main():
                 break
             try:
                 new += int(execute_task(action=args.action, root=root, work=work, python=python, run=args.run,
-                    specdir=specdir, selection=ids, instance=record, task=task, key=worker.get("LUKAS_LOCAL_API_KEY")))
+                    specdir=specdir, selection=ids, instance=record, task=task,
+                    key=worker.get("LUKAS_LOCAL_API_KEY"), collector=collector))
                 check_slot(root, work, plan, iid)
             except (OSError, ValueError, subprocess.SubprocessError):
                 print("Paused at", iid, "without repeating the task.", file=sys.stderr)

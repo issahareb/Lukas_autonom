@@ -19,6 +19,45 @@ def receipt(*, number=0, **changes):
 
 
 class Controls(unittest.TestCase):
+    def test_idle_collection_needs_the_first_worker_result_and_matching_usage(self):
+        from fixed import completed_workspace
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            (folder / "lukas").mkdir()
+            keys = dict(instance_id="id", run_id="run", base_commit="d"*40)
+            contract = dict(instance_id="id", base_commit=keys["base_commit"], rendered_sha256=sha(b"issue"))
+            intent = dict(keys, model=MODEL, effort="xhigh")
+            usage = account([receipt()])
+            dispatch = dict(keys, prompt_sha256=sha(b"issue"))
+            result = dict(finish="stop", usage=usage, reasoningEffort="xhigh")
+            worker = dict(finish="stop", usage=usage, success=True, exit_code=0, timeout=False)
+            (folder / "prompt.txt").write_bytes(b"issue")
+            records = {
+                "worker.json": worker, "dispatch.json": dispatch, "lukas/result.json": result,
+                "lukas/transcript.jsonl": dict(runde=0, model=MODEL, requestedEffort="xhigh"),
+                "lukas/usage.jsonl": receipt(),
+            }
+            for key, value in records.items():
+                (folder / key).write_bytes(encode(value))
+            completed_workspace(folder, contract, intent, "run")
+            for key, replacement in [
+                ("worker.json", dict(worker, success=False)),
+                ("worker.json", dict(worker, timeout=True)),
+                ("dispatch.json", dict(dispatch, run_id="another")),
+                ("dispatch.json", dict(dispatch, prompt_sha256=sha(b"different"))),
+                ("lukas/result.json", dict(result, reasoningEffort="medium")),
+                ("lukas/transcript.jsonl", dict(records["lukas/transcript.jsonl"], runde=3)),
+                ("lukas/usage.jsonl", receipt(output=11)),
+            ]:
+                with self.subTest(key=key):
+                    (folder / key).write_bytes(encode(replacement))
+                    with self.assertRaises(Problem):
+                        completed_workspace(folder, contract, intent, "run")
+                    (folder / key).write_bytes(encode(records[key]))
+            (folder / "lukas/usage.jsonl").unlink()
+            with self.assertRaises(Problem):
+                completed_workspace(folder, contract, intent, "run")
+
     def test_partial_worker_error_remains_visible_without_a_submission(self):
         from pilot import inspect_task
         with tempfile.TemporaryDirectory() as name:
