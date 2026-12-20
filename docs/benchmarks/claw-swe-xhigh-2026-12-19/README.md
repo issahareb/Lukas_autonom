@@ -12,6 +12,14 @@
 
 The original run produced 347 reports and three empty patch files without reports. Those three count as zero in the first two rows. The last row is a separate interpretation. None of the original reports were edited. The task table records missing original reports as blank cells.
 
+## Development environment and independent validation
+
+I develop and maintain L.U.K.A.S. entirely from an iPhone 13 Pro Max. I have no laptop, desktop computer or server of my own. I use cloud environments and rented virtual servers for all builds, tests and benchmark runs.
+
+Working this way makes it harder for me to monitor long runs, recover from interruptions and preserve every patch and test log. I lost the individual records from the earlier adaptive run when the rented server was deleted. For this fixed `xhigh` run, I saved checkpoints every five results and retained the original records, including the three empty patches. The [grading notes](#what-changed-after-grading) describe the specific technical failures I could verify.
+
+As an independent developer with limited resources, I would greatly appreciate an [independent evaluation](https://github.com/TokenRhythm/claw-swe-bench/issues/5) of the tested adapter under the standard Claw-SWE-Bench protocol. A fresh run on separate infrastructure with per-task results would help establish how reproducible these scores are.
+
 ## Protocol
 
 - [L.U.K.A.S. adapter at the tested commit](https://github.com/issahareb/Lukas_autonom/tree/c2a9ed513d899c1352addc60a2becd89e8883625/artifacts/api-server/bench/swe/claw) · [Current adapter on main](https://github.com/issahareb/Lukas_autonom/tree/main/artifacts/api-server/bench/swe/claw)

@@ -23,6 +23,17 @@ Only aggregate results survive. The published comparisons average three fixed
 `xhigh` runs, so these numbers establish no rank.
 [Results and costs](#how-it-is-tested) · [Run the adapter](artifacts/api-server/bench/swe/claw/README.md) · [Independent evaluation request](https://github.com/TokenRhythm/claw-swe-bench/issues/5)
 
+**Why I’m asking for independent validation.** I’m an independent developer
+with limited resources. My iPhone 13 Pro Max is the only device I use to
+develop and maintain L.U.K.A.S. I have no laptop, desktop computer or server
+of my own. I use cloud environments and rented virtual servers for builds,
+tests and benchmarks.
+
+This makes it harder for me to monitor long runs, recover from interruptions
+and keep a complete record of each attempt. I’d be grateful if an independent
+team could run the adapter under the standard Claw-SWE-Bench protocol and
+publish the per-task results so others can check them.
+
 **Grok 4.7 · Run 1.** With two known records, L.U.K.A.S. saved **28.0% per
 correct decision** against Grok using tools. Each passed **196/200** trials
 (100 synthetic cases tested twice). Calls fell from 600 to 200. With the

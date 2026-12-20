@@ -18,6 +18,18 @@ Nur Summen blieben erhalten. Die Rangliste mittelt drei Läufe mit festem
 `xhigh`. Daraus lässt sich hier kein Rang ableiten.
 [Ergebnisse und Kosten](#wie-hier-geprüft-wird) · [Adapter einrichten](artifacts/api-server/bench/swe/claw/README.md) · [Unabhängige Auswertung angefragt](https://github.com/TokenRhythm/claw-swe-bench/issues/5)
 
+**Warum ich um eine unabhängige Prüfung bitte.** Ich entwickle und betreue
+L.U.K.A.S. ausschließlich von meinem iPhone 13 Pro Max aus. Ich arbeite
+unabhängig und mit begrenzten Mitteln. Ich habe weder einen Laptop noch
+einen Desktop-PC oder eigene Server. Für Builds, Tests und Benchmarks nutze
+ich Cloud-Umgebungen und gemietete virtuelle Server.
+
+Das erschwert es mir, lange Läufe zu überwachen, sie nach Unterbrechungen
+fortzusetzen und alle Einzelergebnisse zu sichern. Ich wäre einem unabhängigen
+Team sehr dankbar, wenn es den Adapter nach dem Standardverfahren von
+Claw-SWE-Bench testen und die Ergebnisse pro Aufgabe veröffentlichen würde.
+Hier ist mein [Bericht zum Lauf mit festem `xhigh`](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md).
+
 **Geschäftsfälle mit Grok 4.7.** L.U.K.A.S. holte Fall und Regel vor dem
 Modellaufruf und sparte so **28,0 % Modellkosten pro richtiger Entscheidung**.
 Beide Varianten lösten **196 von 200** Durchgängen richtig (100 synthetische
