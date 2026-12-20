@@ -28,9 +28,13 @@ class Workflow(unittest.TestCase):
         self.root.mkdir()
         self.task = self.root / iid
         self.work = base / "work"
+        self.work.mkdir()
+        self.spec = self.work / (iid + ".json")
+        safe_write(self.spec, b"frozen specification")
         self.report = self.work / "logs/run_evaluation/a" / MODEL.replace("/", "__") / iid
         self.contract = dict(instance_id=iid, base_commit=REF, image_id="sha256:" + "1"*64,
-                             script_sha256=sha(b"original"), split="verified")
+                             script_sha256=sha(b"original"), spec_sha256=sha(b"frozen specification"),
+                             split="verified")
         self.sent, self.graded, self.restored = 0, 0, 0
         self.outage = False
         self.unknown = False
@@ -84,6 +88,13 @@ class Workflow(unittest.TestCase):
             instance=dict(instance_id=self.iid, base_commit=REF), task=self.contract,
             key="synthetic-only" if action=="continue" else None, invoke=self.invoke,
             collector=self.capture, call_grader=self.grade)
+
+    def test_changed_spec_halts_before_request_or_grade(self):
+        self.spec.write_bytes(b"unexpected change")
+        with self.assertRaisesRegex(Problem, "specification changed"):
+            self.advance("continue")
+        self.assertEqual((self.sent, self.graded, self.restored), (0, 0, 0))
+        self.assertFalse(self.task.exists())
 
     def test_no_second_attempt_even_for_unresolved(self):
         self.assertTrue(self.advance("continue"))
