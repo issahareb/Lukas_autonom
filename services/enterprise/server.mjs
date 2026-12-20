@@ -31,6 +31,10 @@ const pool = new pg.Pool({
   connectionTimeoutMillis: 10000,
   max: 8,
 });
+// A recovered copy may contain stale sessions, pending jobs and applied
+// writes with lost acknowledgements. Never start the app on that copy.
+if ((await pool.query("SELECT to_regclass('public.enterprise_recovery_hold') IS NOT NULL AS held")).rows[0].held)
+  throw Error("Recovery copy is offline. Review the recovery procedure before cutover.");
 let models = [
   ...new Set(
     [

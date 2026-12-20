@@ -253,6 +253,7 @@ jobs:
             sudo apt-get install -y -qq postgresql-client-16
           fi
           ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres ENTERPRISE_PG_BIN=/usr/lib/postgresql/16/bin node services/enterprise/backup.test.mjs
+          ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres ENTERPRISE_PG_BIN=/usr/lib/postgresql/16/bin node artifacts/api-server/bench/regression/archive-recovery.mjs --expanded
 
       - name: Phone memory on PostgreSQL
         env:

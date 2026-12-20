@@ -160,7 +160,8 @@ about model quality, peak concurrency, public exposure or real customer data.
 ## Recovery
 
 The [backup utility](../../services/enterprise/backup.mjs) is run by the
-operator. It supports `create`, `list`, `verify` and `drill`. Keep encrypted
+operator. It supports `create`, `list`, `verify`, `drill` and
+[offline recovery after database loss](OFFLINE-RECOVERY.md). Keep encrypted
 copies off the host and keys in a separate secret store. A backup schedule
 and a tested disaster recovery plan remain the operator's responsibility.
 

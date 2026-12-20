@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync, readdirSync, copyFileSync, chmodSync, rmSync } from "node:fs";
+import { renameSync, symlinkSync, mkdtempSync, readFileSync, writeFileSync, readdirSync, copyFileSync, chmodSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
@@ -71,7 +71,12 @@ try {
     assert.match(run(["create"], { ENTERPRISE_ISOLATED_DB: "" }).stderr, /Backup configuration required/);
   });
   let first;
-  await check("Security is encrypted and in the catalog", async () => {
+  await check("Changing the spelling of a shared key does not make it independent", async () => {
+    const shared = "a".repeat(64);
+    assert.match(run(["create"], { ENTERPRISE_BACKUP_KEY:shared, ENTERPRISE_PLUGIN_KEY:shared.toUpperCase() }).stderr,
+      /Backup configuration required/);
+  });
+  await check("Archive is encrypted and in the catalog", async () => {
     first = okRun(["create"]);
     assert.match(first, /^[a-f0-9-]{36}$/);
     const bytes = readFileSync(join(dir, first + ".lukas"));
@@ -90,6 +95,15 @@ try {
     assert.ok(row.verified_at && row.restored_at);
     const left = (await admin.query("SELECT count(*)::int n FROM pg_database WHERE datname LIKE 'lukas_drill_%'")).rows[0].n;
     assert.equal(left, 0, "Wegwerf-Datenbank entfernt");
+  });
+  await check("Symlinked archive entries cannot stand in for the original file", async () => {
+    const path = join(dir, first + ".lukas");
+    const actual = join(dir, "stored-archive");
+    renameSync(path, actual);
+    try {
+      symlinkSync(actual, path);
+      assert.notEqual(run(["verify", first]).status, 0);
+    } finally { renameSync(actual, path); }
   });
   await check("Changed file is noticeable", async () => {
     const f = join(dir, first + ".lukas");

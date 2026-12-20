@@ -108,6 +108,7 @@ Die Ausführung läuft über das Aktionsbuch aus dem gemeinsamen Kern (`lib/luka
 - `create` legt eine Sicherung an, `verify <id>` entschlüsselt und prüft sie mit `pg_restore --list`, `drill <id>` spielt sie in eine Wegwerf-Datenbank zurück und zählt Konten, Dokumente und Audit, `list` zeigt den Katalog.
 - Täglich zum Beispiel per cron: `15 3 * * * node services/enterprise/backup.mjs create`, wöchentlich `drill` auf die neueste ID. Die Geschäftsführung sieht unter Mission Control, wann zuletzt gesichert, geprüft und zurückgespielt wurde; älter als 26 Stunden wird rot.
 - Ohne Schlüssel ist keine Sicherung lesbar. Wer den Schlüssel verliert, verliert die Sicherungen.
+- Bei vollständigem Verlust der Quelldatenbank ermöglicht [die Offline-Wiederherstellung](../../docs/engineering/OFFLINE-RECOVERY.md) eine getrennte, gesperrte Prüfkopie.
 
 Start: `npm ci --include=dev`, `node services/enterprise/build.mjs`, `npm run db:deploy`, `node services/enterprise/server.mjs`. Railway verwendet den separaten Dockerfile. Mac mini: dieselben Befehle mit eigenem PostgreSQL, optional lokalem OpenAI-kompatiblen Modellserver und `launchd` für den Prozess. TLS über Reverse-Proxy bzw. privaten VPN-Zugang, Backups, Firewall und Neustarttests gehören zur Übergabe. On-prem-Modellpfade müssen explizit in die Allowlist; kein stiller Provider-Fallback.
 
