@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { privateKnowledgeAllowed, cleanKnowledge } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { db } from "@workspace/db";
 import { memoriesTable } from "@workspace/db";
 import { logger } from "./logger";
@@ -48,7 +49,8 @@ export async function rememberConversationMessage(
   role: ConversationRole,
   source: ConversationSource = "dashboard",
 ): Promise<void> {
-  const text = content.trim();
+  if (!privateKnowledgeAllowed()) return;
+  const text = cleanKnowledge(content.trim());
   if (!text) return;
   // Lukas’s own answers remain in it — they always carry content.
   if (role === "user" && !isMemorability(text)) return;

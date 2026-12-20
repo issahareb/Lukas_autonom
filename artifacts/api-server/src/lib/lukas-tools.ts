@@ -9,8 +9,8 @@ import { webSearch } from "./web-search";
 import { waehleWerkzeuge as chooseTools, stabilerWerkzeugsatz as stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
-import { memoriesTable, goalsTable, diaryTable } from "@workspace/db";
-import { and, eq, isNull } from "drizzle-orm";
+import { goalsTable, diaryTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
 import { setLukasStatus } from "./lukas-status";
 import { recordEmotion } from "./emotion-engine";
 import { queryRows } from "./vps-db";
@@ -467,24 +467,12 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       return localizedCopy.runToolImplementationCompanyKnowledgeStored(`${e.id}`, `${e.titel}`, `${e.bereich}`, `${e.oeffentlich ? localizedCopy.publicScope : localizedCopy.internalScope}`);
     }
     case "save_memory": {
-      const [row] = await db
-        .insert(memoriesTable)
-        .values({
-          content: String(input.content),
-          category: typeof input.category === "string" ? input.category : "personal",
-          importance: typeof input.importance === "number" ? input.importance : 5,
-          tags: Array.isArray(input.tags) ? input.tags.map(String) : [],
-        })
-        .returning();
-      // Versioning: the replaced memory no longer applies from now on, but remains readable.
-      const replaced = Number(input.ersetzt);
-      if (Number.isInteger(replaced) && replaced > 0 && replaced !== row.id) {
-        const old = await db.update(memoriesTable).set({ gueltigBis: new Date(), ersetztDurch: row.id })
-          .where(and(eq(memoriesTable.id, replaced), isNull(memoriesTable.gueltigBis))).returning({ id: memoriesTable.id });
-        return old.length ? localizedCopy.runToolImplementationMemorySavedNoLongerApplies(`${row.id}`, `${replaced}`)
-          : localizedCopy.runToolImplementationRememberingSavedWasNotAnymore(`${row.id}`, `${replaced}`);
-      }
-      return localizedCopy.runToolImplementationRememberingSaved(`${row.id}`);
+      const { publishMemory } = await import("./memory-revisions");
+      const { hasRecentExternalSource } = await import("./policy");
+      const saved = await publishMemory(input, await hasRecentExternalSource(ctx.conversationId,ctx.progressKey));
+      return saved.replaced
+        ? localizedCopy.runToolImplementationMemorySavedNoLongerApplies(String(saved.id),String(saved.replaced))
+        : localizedCopy.runToolImplementationRememberingSaved(String(saved.id));
     }
     case "lies_ergebnis": {
       const { liesAusschnitt: liesExcerpt } = await import("./ai/result-store");

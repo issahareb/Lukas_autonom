@@ -208,6 +208,11 @@ async function markExternalContent(conversationId: number | null | undefined, to
 async function requiresSourceApproval(tool: string, id?: number, progressKey?: string) {
   if (!FREMD_MINUTES || !EXTERNAL_CONTENT_GOALS.has(tool) || basisTier(tool) !== "R1" ||
       (tool === "execute_command" && isIsolatedBackend())) return false;
+  return hasRecentExternalSource(id,progressKey);
+}
+
+export async function hasRecentExternalSource(id?: number, progressKey?: string) {
+  if (!FREMD_MINUTES) return false;
   if (hatExternalContent(id)) return true;
   const scope = sourceMarkerScope(id, progressKey);
   // Authorisation must never use a stale negative cache. Let storage errors

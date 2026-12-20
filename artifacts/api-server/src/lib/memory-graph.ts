@@ -188,7 +188,7 @@ async function entryNodes(question: string): Promise<string[]> {
   return candidates.filter((k) => existing.has(k)).slice(0, 4);
 }
 
-type GraphHits = { text: string; score: number; claimId: number; kontext?: string; observedAt?: Date };
+type GraphHits = { text: string; score: number; claimId: number; kontext?: string; observedAt?: Date; sources: Claim[] };
 
 const descriptive = new Set(["ist", "branche", "typ", "kategorie"]);
 
@@ -214,12 +214,13 @@ export function verifiedNeighbour(edge: GraphEdge, graph: Neighborhood): GraphEd
 
 /** Keep a neighbour's descriptive attributes with their actual connecting
  * claim. Following an owner's other projects is not descriptive context. */
-function graphContext(edgeValue: GraphEdge, neighborhood: Neighborhood): string | undefined {
+function graphContext(edgeValue: GraphEdge, neighborhood: Neighborhood, sources?: Claim[]): string | undefined {
   if (edgeValue.schritt !== 2 || !descriptive.has(edgeValue.praedikat)) return;
   const connection = neighborhood.kanten.find(k => k.schritt === 1 &&
     (k.von === edgeValue.von || k.nach === edgeValue.von));
   if (!connection) return;
   const c = connection.claim;
+  sources?.push(c);
   return `${c.subject.replace(/_/g, " ")} → ${c.predicate.replace(/_/g, " ")}: "${c.value}" ` +
     `(Status ${c.status}, Vertrauen ${(c.confidence * 100).toFixed(0)}%)`;
 }
@@ -254,6 +255,7 @@ async function graphHits(
       const c = k.claim;
       const info = initial.length < 60 && adjacent.length < 40 ? verifiedNeighbour(k, neighborhood)?.claim : undefined;
       if (info) attached.add(info.id);
+      const sources = info ? [c,info] : [c];
       const direction = k.schritt === 1 ? "" : localizedCopy.directionHitsAbout(`${k.von}`);
       const status =
         c.status === "verified" ? "verifiziert"
@@ -263,10 +265,11 @@ async function graphHits(
         : "unbelegt";
       return {
         claimId: c.id,
+        sources,
         observedAt: c.observedAt,
         kontext: info
           ? `[Quelle #${info.id}, ${info.observedAt.toISOString()}] ${info.subject.replace(/_/g," ")} → ${info.predicate}: ${JSON.stringify(info.value)} (verifiziert, Vertrauen ${(info.confidence * 100).toFixed(0)}%)`
-          : graphContext(k, neighborhood),
+          : graphContext(k, neighborhood, sources),
         text:
           `[Graph${direction}] ${c.subject.replace(/_/g, " ")} → ` +
           `${c.predicate.replace(/_/g, " ")}: "${c.value}" ` +

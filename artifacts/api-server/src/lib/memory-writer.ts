@@ -19,7 +19,8 @@ import {
   type MemAction,
   type ActionOutcome,
 } from "@workspace/db";
-import { and, eq, desc } from "drizzle-orm";
+import { and, eq, desc, ne, sql } from "drizzle-orm";
+import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { logger } from "./logger";
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -108,85 +109,55 @@ export async function upsertClaim(input: ClaimInput): Promise<Claim> {
   const level = clamp(Math.round(input.evidenceLevel ?? 2), 0, 2);
   const confidence = clamp(input.confidence ?? (level >= 2 ? 0.35 : 0.5), 0, 1);
 
-  const [existing] = await db
-    .select()
-    .from(claimsTable)
-    .where(and(eq(claimsTable.subject, subject), eq(claimsTable.predicate, predicate)))
-    .orderBy(desc(claimsTable.observedAt))
-    .limit(1);
+  if (!privateKnowledgeAllowed()) throw Error("Personal knowledge unavailable in this task.");
+  if (!subject || !predicate || !value || [input.subject,input.predicate,input.value,input.sourceType,sourceId ?? ""]
+      .some(text=>cleanKnowledge(text)!==text)) throw Error("Invalid or sensitive claim.");
+  return db.transaction(async tx => {
+    // The pair may not exist yet. Serialize its first observation as well as
+    // later revisions without locking other subjects or unrelated predicates.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify([subject,predicate])}, 87))`);
+    const sameFact=and(eq(claimsTable.subject,subject),eq(claimsTable.predicate,predicate));
+    const [withdrawn] = await tx.select().from(claimsTable).where(and(sameFact,
+      eq(claimsTable.status,"retracted"),sql`lower(btrim(${claimsTable.value})) = lower(${value})`)).limit(1);
+    // A late observation is never authority to reinstate a withdrawn value.
+    if (withdrawn) return withdrawn;
+    const [existing] = await tx.select().from(claimsTable)
+      .where(and(sameFact,ne(claimsTable.status,"retracted")))
+      .orderBy(desc(claimsTable.observedAt),desc(claimsTable.id)).limit(1).for("update");
 
-  if (!existing) {
-    const [row] = await db
-      .insert(claimsTable)
-      .values({
-        subject,
-        predicate,
-        value,
-        confidence,
-        evidenceLevel: level,
-        sourceType: input.sourceType,
-        sourceId,
-        episodeId: input.episodeId ?? null,
-      })
-      .returning();
+    const sameValue = existing && existing.value.trim().toLowerCase()===value.toLowerCase();
+    if (sameValue) {
+      // Only a second distinct source raises the evidence level. This does
+      // not prove independent authorship. Never upgrade a conflict or demote
+      // an explicit verification on replay.
+      const original=existing.sourceId?.trim();
+      const corroborates = existing.status==="unverified" && existing.corroborations===1 &&
+        !!original && !!sourceId && original!==sourceId;
+      const [row]=await tx.update(claimsTable).set({
+        ...(corroborates ? {corroborations:2, confidence:Math.max(existing.confidence,Math.min(0.9,existing.confidence+0.15)),
+          evidenceLevel:Math.max(existing.evidenceLevel,3),status:"corroborated"} : {}),
+        observedAt:sql`clock_timestamp()`,
+      }).where(eq(claimsTable.id,existing.id)).returning();
+      return row;
+    }
+    if (existing) {
+      await tx.update(claimsTable).set({status:"contradicted",confidence:clamp(existing.confidence-0.2,0.05,1)})
+        .where(eq(claimsTable.id,existing.id));
+    }
+    const [row]=await tx.insert(claimsTable).values({
+      subject,predicate,value,confidence:existing?clamp(confidence-0.1,0.05,1):confidence,
+      evidenceLevel:level,sourceType:input.sourceType,sourceId,episodeId:input.episodeId??null,
+      observedAt:sql`clock_timestamp()`,status:existing?"contradicted":"unverified",
+    }).returning();
+    if (existing) logger.info({claimId:row.id},"Contradictory claims marked");
     return row;
-  }
-
-  const sameValue = existing.value.trim().toLowerCase() === value.toLowerCase();
-
-  if (sameValue) {
-    // The schema retains only the original ID. Cap the boost at one:
-    // a third observation could just repeat the second source.
-    const original = existing.sourceId?.trim();
-    const corroborates = existing.status === "unverified" &&
-      existing.corroborations === 1 && !!original && !!sourceId && original !== sourceId;
-    const [row] = await db
-      .update(claimsTable)
-      .set({
-        ...(corroborates ? {
-          corroborations: 2,
-          confidence: Math.max(existing.confidence, Math.min(0.9, existing.confidence + 0.15)),
-          evidenceLevel: Math.max(existing.evidenceLevel, 3),
-          status: "corroborated",
-        } : {}),
-        observedAt: new Date(),
-      })
-      .where(and(eq(claimsTable.id, existing.id), eq(claimsTable.status, existing.status)))
-      .returning();
-    // A concurrent verification or contradiction takes precedence.
-    if (row) return row;
-    const [latest] = await db.select().from(claimsTable).where(eq(claimsTable.id, existing.id));
-    if (!latest) throw new Error("Claim removed during update");
-    return latest;
-  }
-
-  // Contradiction: Mark old claim, create new ones as contradicted suspect
-  await db
-    .update(claimsTable)
-    .set({ status: "contradicted", confidence: clamp(existing.confidence - 0.2, 0.05, 1) })
-    .where(eq(claimsTable.id, existing.id));
-
-  const [row] = await db
-    .insert(claimsTable)
-    .values({
-      subject,
-      predicate,
-      value,
-      confidence: clamp(confidence - 0.1, 0.05, 1),
-      evidenceLevel: level,
-      sourceType: input.sourceType,
-      sourceId,
-      episodeId: input.episodeId ?? null,
-      status: "contradicted",
-    })
-    .returning();
-  logger.info({ subject, predicate }, "Contradictory claims marked");
-  return row;
+  });
 }
 
 // Explicit verification (e.g. technically tested) — only way to Level 4
 export async function verifyClaim(claimId: number, note?: string): Promise<void> {
-  await db
+  if (!privateKnowledgeAllowed()) throw Error("Knowledge verification unavailable in this task.");
+  const changed=await db
     .update(claimsTable)
     .set({
       evidenceLevel: 4,
@@ -194,8 +165,8 @@ export async function verifyClaim(claimId: number, note?: string): Promise<void>
       confidence: 0.95,
       lastVerifiedAt: new Date(),
     })
-    .where(eq(claimsTable.id, claimId));
-  if (note) logger.info({ claimId, note }, "Claim verified");
+    .where(and(eq(claimsTable.id, claimId),ne(claimsTable.status,"retracted"))).returning({id:claimsTable.id});
+  if (changed.length && note) logger.info({ claimId, note }, "Claim verified");
 }
 
 // Claim human readable AND honestly formulate (never as a fact if unfilled)

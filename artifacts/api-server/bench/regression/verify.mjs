@@ -25,6 +25,9 @@ if (process.argv[2]) {
 }
 const count=checkCases(reference.passing,cases);
 assert.ok(count>=181);
+// The historical query metric counts ORM calls only. With the new raw-SQL
+// counter, the pinned 6247020 fixture uses four ORM + three pool calls.
+assert.ok(observations.memory["All database calls per offline case"]<=7);
 for (const [group, values] of Object.entries(reference.observations)) {
   for (const [key,expected] of Object.entries(values)) {
     const actual=observations[group][key];

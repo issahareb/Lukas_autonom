@@ -35,7 +35,9 @@ import { betreiberName as operatorName } from "./operator";
  * the detour via the memorial is the most convenient way to put something under Lukas in the long
  * term.
  */
-const EXTERNAL_ORIGIN = new Set(["moltbook"]);
+import { externalMemoryOrigins as EXTERNAL_ORIGIN } from "./memory-revisions";
+import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
+import { EvidenceWindow, claimRevision } from "./memory-snapshot";
 
 const VOYAGE_MODEL = "voyage-3.5-lite";
 
@@ -51,7 +53,7 @@ async function embed(texts: string[], background = false): Promise<number[][] | 
   const key = process.env.VOYAGE_API_KEY;
   if (!key || texts.length === 0) return null;
   try {
-    const input = texts.slice(0, 128);
+    const input = texts.slice(0, 128).map(cleanKnowledge);
     await reserveDirectAttempt("voyage", VOYAGE_MODEL, input.length, "memory", background);
     const res = await fetch("https://api.voyageai.com/v1/embeddings", {
       redirect: "error",
@@ -93,7 +95,7 @@ function cosine(a: number[], b: number[]): number {
 }
 
 export async function embedNewRows(): Promise<number> {
-  if (!process.env.VOYAGE_API_KEY) return 0;
+  if (!privateKnowledgeAllowed() || !process.env.VOYAGE_API_KEY) return 0;
   let count = 0;
 
   const newMemories = await db
@@ -212,15 +214,24 @@ async function memoryCandidates(query: string) {
 async function fullTextCandidates(query: string, limitValue = 40): Promise<{ memories: number[]; claims: number[] }> {
   if (!queryWords(query).length) return { memories: [], claims: [] };
   try {
-    const [m, c] = await Promise.all([
-      pool.query<{ id: number }>(`SELECT id FROM lukas_memories
-        WHERE gueltig_bis IS NULL AND to_tsvector('german', content) @@ websearch_to_tsquery('german', $1)
-        ORDER BY ts_rank_cd(to_tsvector('german', content), websearch_to_tsquery('german', $1)) DESC LIMIT $2`, [oderEnquiry(query), limitValue]),
-      pool.query<{ id: number }>(`SELECT id FROM lukas_claims
-        WHERE to_tsvector('german', subject || ' ' || predicate || ' ' || value) @@ websearch_to_tsquery('german', $1)
-        ORDER BY ts_rank_cd(to_tsvector('german', subject || ' ' || predicate || ' ' || value), websearch_to_tsquery('german', $1)) DESC LIMIT $2`, [oderEnquiry(query), limitValue]),
-    ]);
-    return { memories: m.rows.map(r => r.id), claims: c.rows.map(r => r.id) };
+    // Keep independent rank limits in the same round trip. The final query
+    // budget can then be spent checking for retractions before publication.
+    const { rows } = await pool.query<{ id:number; kind:string }>(`
+      (SELECT 'memory' AS kind, id, ts_rank_cd(to_tsvector('german', content), websearch_to_tsquery('german', $1)) AS rank
+       FROM lukas_memories
+       WHERE gueltig_bis IS NULL AND ersetzt_durch IS NULL
+         AND to_tsvector('german', content) @@ websearch_to_tsquery('german', $1)
+       ORDER BY rank DESC, id DESC LIMIT $2)
+      UNION ALL
+      (SELECT 'claim', id, ts_rank_cd(to_tsvector('german', subject || ' ' || predicate || ' ' || value), websearch_to_tsquery('german', $1)) AS rank
+       FROM lukas_claims WHERE status<>'retracted'
+         AND to_tsvector('german', subject || ' ' || predicate || ' ' || value) @@ websearch_to_tsquery('german', $1)
+       ORDER BY rank DESC, id DESC LIMIT $2)
+      ORDER BY kind, rank DESC, id DESC`,[oderEnquiry(query),limitValue]);
+    return {
+      memories:rows.filter(r=>r.kind==="memory").map(r=>r.id),
+      claims:rows.filter(r=>r.kind==="claim").map(r=>r.id),
+    };
   } catch (err) {
     logger.warn({ err: err instanceof Error ? err.message : "unbekannt" }, "Full text search not available; search runs without");
     return { memories: [], claims: [] };
@@ -244,7 +255,7 @@ const ENG = { memories: 150, claims: 80, episodes: 50 };
 
 export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[]> {
   const q = query.trim();
-  if (!q) return [];
+  if (!q || !privateKnowledgeAllowed() || !Number.isSafeInteger(limit) || limit<=0) return [];
 
   /*
    * First, the graph: two indexed queries that enter the named thing and go one or two edges, and
@@ -292,7 +303,8 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     return lex;
   };
 
-  const hits: MemoryHit[] = [];
+  const evidence = new EvidenceWindow();
+  const {hits} = evidence;
   const consistent = identityConstraint(q);
   const terms = queryWords(q);
 
@@ -305,28 +317,29 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     // its explicit connecting claim, without importing unrelated projects.
     const text = t.kontext ? localizedCopy.searchMemoryConnectionNotEquation(`${t.text}`, `${t.kontext}`) : t.text;
     if (!relevantEnough(q, text)) continue;
-    hits.push({ kind: "graph", id: t.claimId, text, score: 1 + t.score, observedAt: t.observedAt });
+    evidence.add({ kind: "graph", id: t.claimId, text, score: 1 + t.score, observedAt: t.observedAt },...t.sources.map(claimRevision));
   }
 
   // Memories and episodes at the beginning: they too must fit the question.
   for (const m of graphMemories) {
     if (isCurrentCopy(m.category, m.content)) continue;
     if ((m as { gueltigBis?: Date | null }).gueltigBis || !relevantEnough(q, m.content)) continue;
-    hits.push({
+    evidence.add({
       kind: "memory",
       id: m.id,
+      observedAt: m.createdAt,
       text: `[Erinnerung|${m.category}${EXTERNAL_ORIGIN.has(m.category) ? localizedCopy.searchMemoryFreedomSourceUnconfirmed : ""}] ${m.content}`,
       score: 0.95 * (m.importance / 10),
-    });
+    }, {table:"memory", id:m.id, fields:[m.category,m.content]});
   }
   for (const e of graphEpisodes) {
     if (!e.summary || !relevantEnough(q, e.summary)) continue;
-    hits.push({
+    evidence.add({
       kind: "episode",
       id: e.id,
       text: `[Episode ${e.startedAt.toISOString().slice(0, 10)}] ${e.kind}: ${e.summary}`,
       score: 0.85,
-    });
+    }, {table:"episode", id:e.id, fields:[e.kind,e.summary]});
   }
 
   /*
@@ -381,13 +394,14 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     if (imFullText.has(m.id) && rel > 0) rel = Math.max(rel, 0.25);
     if (rel < 0.18) continue;
     rel *= 1 + 0.6 * (fusion.get(m.id) ?? 0);
-    hits.push({
+    evidence.add({
       kind: "memory",
       id: m.id,
+      observedAt: m.createdAt,
       text: `[Erinnerung|${m.category}${EXTERNAL_ORIGIN.has(m.category) ? localizedCopy.searchMemoryFreedomSourceUnconfirmed : ""}] ${m.content}`,
       score: rel * 0.9 * (m.importance / 10) * memoryWeight(m.content,
         (Date.now() - m.createdAt.getTime()) / 86400000, complete),
-    });
+    }, {table:"memory", id:m.id, fields:[m.category,m.content]});
   }
 
   for (const c of claims) {
@@ -395,7 +409,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     let rel = relevance(`${c.subject} ${c.predicate} ${c.value}`, c.embedding);
     if (imClaimFullText.has(c.id) && rel > 0) rel = Math.max(rel, 0.25);
     if (rel < 0.18) continue;
-    hits.push({
+    evidence.add({
       kind: "claim",
       id: c.id,
       observedAt: c.observedAt,
@@ -405,19 +419,19 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
         (0.5 + c.confidence / 2) *
         claimSourceFactor(c) *
         Math.max(0.3, recency(c.observedAt)),
-    });
+    }, claimRevision(c));
   }
 
   for (const e of episodes) {
     const text = `${e.kind}: ${e.summary}`;
     const rel = relevance(text, null);
     if (rel < 0.18 || !e.summary) continue;
-    hits.push({
+    evidence.add({
       kind: "episode",
       id: e.id,
       text: `[Episode ${e.startedAt.toISOString().slice(0, 10)}] ${text}`,
       score: rel * 0.7 * Math.max(0.2, recency(e.startedAt)),
-    });
+    }, {table:"episode", id:e.id, fields:[e.kind,e.summary]});
   }
 
   // The dashboard archives the same utterance in two tables. Only suppress a
@@ -433,14 +447,14 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
       const copy = speaker + ": " + m.content.trim();
       if (copy.length <= 4000 && consistent(m.content)) dashboardCopies.add(m.role + "\n" + copy);
     }
-    hits.push({
+    evidence.add({
       kind: "conversation",
       id: m.id,
       text: `[Original-Chat ${m.createdAt.toISOString()}|${speaker}] ${m.content}`,
       // Original sources get a high source factor; age lowers them only a little because an old
       // exact set is important for memory questions.
       score: rel * 0.95 * Math.max(0.55, recency(m.createdAt)),
-    });
+    }, {table:"conversation",id:m.id,fields:[m.conversationId,m.role,m.content]});
   }
 
   const mirrors = new Set<number>();
@@ -471,7 +485,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
       seen.add(key);
       return true;
     });
-  return prioritizeReferences(q, ranked).slice(0, limit);
+  return evidence.current(prioritizeReferences(q, ranked),limit);
 }
 
 export async function memoryContextFor(query: string, limit = 6): Promise<string> {
