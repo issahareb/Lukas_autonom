@@ -17,7 +17,7 @@ import { gleicherToken as sameToken } from "../middlewares/safeguards";
 import { recordDebugEvent } from "../lib/debug-log";
 import { createLiveWebRtcSession, closeLiveSession } from "../lib/ai/live-session";
 import { erstelleRateLimiter as createRateLimiter } from "../lib/client-ip";
-import { websiteChatPrompt, angebotAbschnitt as offerSection, KONTAKTKARTE_TOOL as CONTACT_CARD_TOOL, bereinigeKontaktkarte as cleanContactCard } from "../lib/sales";
+import { currentSalesPrompt, KONTAKTKARTE_TOOL as CONTACT_CARD_TOOL, bereinigeKontaktkarte as cleanContactCard } from "../lib/sales";
 import { faktenFilter as factsFilter } from "../lib/fact-check";
 import { merkeFund as recordFund, zaehleAntwort as countAnswer } from "../lib/daily-report";
 
@@ -163,7 +163,8 @@ router.post("/public/chat", async (req, res) => {
       return void res.status(400).json({ error: "last message must be from user" });
     }
 
-    const systemPrompt = salesChat ? websiteChatPrompt() : await buildPublicSystemPrompt();
+    const offer = salesChat ? await currentSalesPrompt() : undefined;
+    const systemPrompt = offer?.prompt ?? await buildPublicSystemPrompt();
     const model = salesChat ? SALES_CHAT_MODEL : PUBLIC_MODEL;
     const sourceValue = "portfolio" as const;
 
@@ -210,7 +211,7 @@ router.post("/public/chat", async (req, res) => {
     // In the sales chat, only the company knowledge counts as a source, not the guide: its example
     // numbers ("5 minutes") are no promises.
     const filter = factsFilter(
-      [salesChat ? offerSection("web") : systemPrompt, ...convo.filter((m) => m.role === "user").map((m) => String(m.content))],
+      [offer?.offer ?? systemPrompt, ...convo.filter((m) => m.role === "user").map((m) => String(m.content))],
       (fund) => recordFund("web", fund, true),
     );
     let full = "";

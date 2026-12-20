@@ -22,8 +22,7 @@ function requesterName(): string {
 }
 
 /** Company knowledge for visitors and callers, or an honest indication that it is missing. */
-function offerSection(channel: "web" | "telefon"): string {
-  const knowledge = publicKnowledge(channel);
+function offerSection(channel: "web" | "telefon",knowledge=publicKnowledge(channel)): string {
   if (knowledge) return localizedCopy.offerSectionFreefiedKnowledgeOnlyThatApplies(`${requesterName().toUpperCase()}`, `${knowledge}`);
   return localizedCopy.offerSectionNoCompanyKnowledgeHasBeen;
 }
@@ -43,13 +42,20 @@ function chatRules(): string {
 }
 
 /** Systemprompt of website chat. Stable as long as profile and company knowledge remain the same (prompt cache). */
-export function websiteChatPrompt(): string {
-  return withOperator(`${chatRules()}\n\n${authorHint()}\n\n${SALES_METHODOLOGY}\n\n${offerSection("web")}`);
+export function websiteChatPrompt(offer=offerSection("web")): string {
+  return withOperator(`${chatRules()}\n\n${authorHint()}\n\n${SALES_METHODOLOGY}\n\n${offer}`);
+}
+
+/** Use one immutable snapshot for both generation and the facts filter. */
+export async function currentSalesPrompt(){
+  const {customerKnowledge}=await import("./customer-knowledge");
+  const offer=offerSection("web",await customerKnowledge("web"));
+  return {prompt:websiteChatPrompt(offer),offer};
 }
 
 /** Distribution part for incoming business calls (attended to the telephone business prompt). */
-function phoneSales(): string {
-  return withOperator(localizedCopy.phoneSalesDistributionTelefonPhoneSameSales(`${SALES_METHODOLOGY}`, `${offerSection("telefon")}`));
+function phoneSales(knowledge?:string): string {
+  return withOperator(localizedCopy.phoneSalesDistributionTelefonPhoneSameSales(`${SALES_METHODOLOGY}`, `${offerSection("telefon",knowledge)}`));
 }
 
 /*

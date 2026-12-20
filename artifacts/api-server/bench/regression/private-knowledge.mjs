@@ -152,6 +152,78 @@ if (!process.argv[2]) {
         isPrivate(30);
       },
     );
+    const { buildPublicSystemPrompt } =
+      await import("../../src/lib/public-prompt.ts");
+    const { telefonGeschaeftPrompt: phone } =
+      await import("../../src/lib/business-phone.ts");
+    const sales = await import("../../src/lib/sales.ts");
+    for (const [channel, prepare] of [
+      ["web", () => buildPublicSystemPrompt("web")],
+      ["whatsapp", () => buildPublicSystemPrompt("whatsapp")],
+      ["phone", () => phone()],
+      [
+        "sales",
+        async () =>
+          sales.currentSalesPrompt
+            ? (await sales.currentSalesPrompt()).prompt
+            : sales.websiteChatPrompt(),
+      ],
+    ])
+      await check(
+        "a remote revocation is respected on the next " + channel + " prompt",
+        async () => {
+          const record = await create({
+            titel: "Hours",
+            inhalt: "FRESH-" + channel,
+            oeffentlich: true,
+            bereich: "angebot",
+          });
+          assert.ok(
+            (await prepare()).includes(record.inhalt),
+            "approved entry missing",
+          );
+          // Deliberately leave this process's profile cache stale.
+          await q(
+            "UPDATE lukas_firmenwissen SET oeffentlich=false WHERE id=$1",
+            [record.id],
+          );
+          assert.ok(
+            !(await prepare()).includes(record.inhalt),
+            "retired content leaked via " + channel,
+          );
+        },
+      );
+    await check(
+      "public memory reads ignore deleted, superseded or expired facts",
+      async () => {
+        await q(
+          "INSERT INTO lukas_memories(content,category,gueltig_bis,ersetzt_durch) VALUES ('Current fact','public',NULL,NULL), ('Withdrawn price','public',now(),NULL),('Old terms','public',NULL,101)",
+        );
+        const prompt = await buildPublicSystemPrompt();
+        assert.ok(prompt.includes("Current fact"));
+        assert.doesNotMatch(prompt, /Withdrawn price|Old terms/);
+      },
+    );
+    await check(
+      "a read failure must never reuse the last public snapshot",
+      async () => {
+        await create({
+          titel: "Hours",
+          inhalt: "CLOCKED-OUT",
+          oeffentlich: true,
+        });
+        await q(
+          "ALTER TABLE lukas_firmenwissen RENAME TO fixture_disconnected",
+        );
+        try {
+          assert.ok(!(await phone()).includes("CLOCKED-OUT"));
+        } finally {
+          await q(
+            "ALTER TABLE fixture_disconnected RENAME TO lukas_firmenwissen",
+          );
+        }
+      },
+    );
   } finally {
     await pool.end();
   }

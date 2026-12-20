@@ -257,7 +257,7 @@ async function takeAn(callId: string, fromNumber: string, context?: PhoneContext
     onTelefonEnd: saveEnd,
     telefonBusiness: !outgoing && ownerContactId === undefined,
     // Build the private backend prompt only when the first task needs it.
-    instructions: async () => (await instructionsForAgent(tier, name, trigger, context?.aufnahme === true, context?.mithoeren === true, ownerContactId !== undefined)) + "\n\n" + await inboundHistory + (!outgoing && ownerContactId === undefined ? "\n\n" + phoneBusinessPrompt() + "\n" + phoneCallbackContext(normalize(fromNumber)) : ""),
+    instructions: async () => (await instructionsForAgent(tier, name, trigger, context?.aufnahme === true, context?.mithoeren === true, ownerContactId !== undefined)) + "\n\n" + await inboundHistory + (!outgoing && ownerContactId === undefined ? "\n\n" + await phoneBusinessPrompt() + "\n" + phoneCallbackContext(normalize(fromNumber)) : ""),
     visibility: tier === "privat" ? "private" : "public",
     initialCommentary: withOperator((outgoing
       ? localizedCopy.initialCommentaryTakeCalledYourselfGreetingsBriefly(`${name || localizedCopy.otherParty}`, `${(trigger || localizedCopy.scheduledCallback).slice(0, 1000)}`)
