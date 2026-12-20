@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { fileOnlyWorkspace, WorkspaceExitError, workspaceSchema } from "./workspace-tools";
 import type OpenAI from "openai";
 import { istAntwortEntwurf, requestsPublicSearch } from "./aufgaben-bedarf";
 
@@ -136,5 +137,18 @@ export function gesperrteWerkzeugNamen(name: string, error: unknown): Set<string
 
 export function werkzeugeNachFehler(tools: OpenAI.Chat.Completions.ChatCompletionTool[], name: string, error: unknown) {
   const blocked = gesperrteWerkzeugNamen(name, error);
+  if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" && name === "mcp_call" &&
+      error instanceof WorkspaceExitError && !("status" in error) && blocked.has(name)) {
+    // The failed subprocess is denied for the rest of the turn. Keep independent
+    // file operations, with the original policy and only the known file schema.
+    return tools.flatMap((t): OpenAI.Chat.Completions.ChatCompletionTool[] => {
+      if (t.type !== "function" || t.function.name !== name) return [t];
+      const parameters = fileOnlyWorkspace(t.function.parameters);
+      if (!parameters) return [];
+      return [{...t, function: {...t.function, parameters,
+        description: (t.function.description ?? "").replace(workspaceSchema.description,
+          "Command access denied for this turn. Do not retry. Independent files only: read_file, write_file, view_image. Use path and, for writes, content.")}}];
+    });
+  }
   return tools.filter(t => t.type !== "function" || !blocked.has(t.function.name));
 }

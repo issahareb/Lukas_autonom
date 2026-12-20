@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { currentPlan } from "@workspace/lukas-core/verbrauch/goal-budget";
+import { checkWorkspaceCall, workspaceFeedback, workspaceSchema, workspaceSchemas, workspaceTools } from "./workspace-tools";
 import { webSearch } from "./web-search";
 import { waehleWerkzeuge, stabilerWerkzeugsatz } from "./werkzeug-auswahl";
 import type OpenAI from "openai";
@@ -287,12 +288,15 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
   return disclaimer + data.items.slice(0, 15).map((it) => `- ${it.path}`).join("\n");
 }
 
+// An isolated workspace has one registered MCP server. The flag is set
+// by the host for the lifetime of a dedicated worker, never from chat.
 type WerkzeugKontext = { rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
   ctx: WerkzeugKontext = {},
 ): Promise<string> {
+  if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") checkWorkspaceCall(name, input);
   // Resolve a discovered built-in to its canonical tool, then apply THAT
   // tool's unchanged policy (including raw owner message and call grants).
   if (name === "mcp_call" && input.tool !== "mcp_call" && LUKAS_TOOLS.some(t => t.type === "function" && t.function.name === input.tool)) {
@@ -615,13 +619,15 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       return await fixError(String(input.fehler ?? ""), typeof input.kontext === "string" ? input.kontext : undefined);
     case "mcp_find_tool":
       return await mcpFindTool(typeof input.query === "string" ? input.query : "");
-    case "mcp_call":
-      return await mcpCallByName(
+    case "mcp_call": {
+      const output = await mcpCallByName(
         String(input.tool ?? ""),
         (input.args ?? {}) as Record<string, unknown>,
         typeof input.server === "string" ? input.server : undefined,
         ctx.conversationId,
       );
+      return process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" ? workspaceFeedback(input.tool, output) : output;
+    }
     case "list_subagents":
       return await subagentUebersicht();
     case "create_subagent":
@@ -827,14 +833,18 @@ export async function mcpFindTool(query: string): Promise<string> {
   const treffer: string[] = [];
   const words = suche.split(/\s+/).filter(Boolean);
   const matches = (text: string) => !words.length || words.some(w => text.toLowerCase().includes(w));
-  for (const t of LUKAS_TOOLS) {
+  const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
+  const internal = isolated ? [] : LUKAS_TOOLS;
+  for (const t of internal) {
     if (t.type !== "function" || !matches(t.function.name + " " + t.function.description)) continue;
     treffer.push(`\n■ ${t.function.name} [intern]\n${t.function.description}\nSchema: ${JSON.stringify(t.function.parameters)}`);
   }
-  let gesamt = LUKAS_TOOLS.length;
+  let gesamt = internal.length;
 
   for (const server of servers) {
+    if (isolated && server.slug !== "workspace") continue;
     for (const tool of server.tools) {
+      if (isolated && !workspaceTools.has(tool.name)) continue;
       gesamt++;
       const text = `${tool.name} ${tool.description ?? ""}`.toLowerCase();
       if (!matches(text)) continue;
@@ -947,7 +957,10 @@ function sanitizeToolSchema(schema: unknown): Record<string, unknown> {
  * MCP policy tiers are refreshed independently of schema selection.
  */
 export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
-  const gewaehlt = waehleWerkzeuge(LUKAS_TOOLS, task);
+  const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
+  const gewaehlt = isolated
+    ? LUKAS_TOOLS.filter(t => t.type === "function" && workspaceSchemas.has(t.function.name))
+    : waehleWerkzeuge(LUKAS_TOOLS, task);
   // Gleiche Unterhaltung, gleicher Praefix: siehe stabilerWerkzeugsatz().
   const namen = stabilerWerkzeugsatz(opts.stabilKey, gewaehlt.map(t => t.type === "function" ? t.function.name : "").filter(Boolean));
   const byName = new Map(LUKAS_TOOLS.filter(t => t.type === "function").map(t => [t.function.name, t] as const));
@@ -963,6 +976,12 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
     logger.warn({ err }, "MCP-Katalog nicht verfuegbar; eigene Werkzeuge bleiben nutzbar");
     // Unknown external servers remain fail-closed in riskFor().
   }
+  // Keep the advertised schemas stable. Discovery still returns the exact
+  // workspace parameter schemas for calls through mcp_call.
+  if (isolated) return mitPolicyHinweis(gewaehlt.map(t =>
+    t.type === "function" && t.function.name === "mcp_call"
+      ? { ...t, function: { ...t.function, ...workspaceSchema } } : t
+  ));
   if (!discovered) return mitPolicyHinweis(selected);
   const wanted = new Set(discovered.slice(0, 8));
   const extra: OpenAI.Chat.Completions.ChatCompletionTool[] = [];

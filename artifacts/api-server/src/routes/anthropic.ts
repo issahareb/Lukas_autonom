@@ -8,6 +8,7 @@ import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch,
 import { istMisserfolg } from "../lib/werkzeug-ergebnis";
 import { eskalierteRoute } from "../../../../lib/lukas-core/src/modell/eskalation";
 import { aktuellerAuftragId, markiereAuftrag, mitVerbrauchsAuftrag, auftragsStatus } from "../lib/verbrauch-auftrag";
+import { protectWorkspaceText } from "../lib/workspace-safety";
 import { zugangsFehler, werkzeugeNachFehler, gesperrteWerkzeugNamen, discoveredToolNames, mergeDiscoveredTools } from "../lib/werkzeug-auswahl";
 import { Router } from "express";
 import type OpenAI from "openai";
@@ -826,6 +827,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
      * Lieber ehrlich sagen, dass nichts herauskam.
      */
     if (bildFehlt && fullResponse) fullResponse = BILD_HINWEIS + "\n\n" + fullResponse;
+    fullResponse = protectWorkspaceText(fullResponse);
     const antwort =
       fullResponse ||
       "Ich habe für diese Nachricht keine Antwort zustande gebracht. Das ist ein Fehler auf " +

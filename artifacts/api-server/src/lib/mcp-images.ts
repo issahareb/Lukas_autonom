@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { protectWorkspaceText } from "./workspace-safety";
+import { WorkspaceExitError } from "./workspace-tools";
 import { bildschirmfotoErlaubt, merkeBild } from "./bildablage";
 
 // Pin the destination and tool together. A server rename or replacement
@@ -97,8 +99,13 @@ export function mcpOutput(
       .trim() || "(leere Antwort)";
   // Make truncation explicit before the result enters the history, including
   // on the first read. Keep the end of diagnostics and pagination metadata.
-  const capped = limitToolText(text);
-  if (result.isError) throw Error("FEHLER vom MCP-Server: " + capped);
+  const capped = limitToolText(protectWorkspaceText(text));
+  if (result.isError) {
+    const message = "FEHLER vom MCP-Server: " + capped;
+    if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" && tool === "exec" && /^\[exit -?[1-9]\d*\]\r?\n/.test(capped))
+      throw new WorkspaceExitError(message);
+    throw Error(message);
+  }
   return capped;
 }
 
