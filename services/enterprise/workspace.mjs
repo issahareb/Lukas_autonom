@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { ohneGeheimnisse as withoutSecrets } from "./dist/wissen.mjs";
+import { ohneGeheimnisse as withoutSecrets } from "./dist/knowledge.mjs";
 import yaml from "js-yaml";
 import crypto from "node:crypto";
 import { AGENT_IDS } from "./sources.mjs";

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { lexicalRelevance, sucheFreigegeben as searchApproved } from "./dist/wissen.mjs";
+import { lexicalRelevance, sucheFreigegeben as searchApproved } from "./dist/knowledge.mjs";
 import { searchMcp, localMcp } from "./mcp.mjs";
 // Read-only enterprise connectors. Credentials are supplied by the operator,
 // never by the model, and no production Lukas tools or credentials are loaded.

@@ -17,7 +17,7 @@ async function buildAll() {
   await rm(distDir, { recursive: true, force: true });
 
   await esbuild({
-    entryPoints: ["enterprise-runtime", "wissen"].map(name => path.resolve(service, "runtime", name + ".ts")),
+    entryPoints: ["enterprise-runtime", "knowledge"].map(name => path.resolve(service, "runtime", name + ".ts")),
     platform: "node",
     bundle: true,
     format: "esm",
