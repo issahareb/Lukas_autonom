@@ -51,9 +51,14 @@ terminal is never proof that a task was not dispatched.
 On a dedicated Linux host, select the same local Docker socket for the CLI and the Python SDK. The default is `unix:///var/run/docker.sock`. For a rootless engine set `DOCKER_HOST` to its absolute `unix:///...` socket after verifying the daemon. A named remote context cannot establish local capacity. The operator must be able to read free space for the actual Docker data directory, adapter and grading volumes. Do not loosen permissions to run a check.
 
 From the installed or pristine pinned checkout use these read-only commands. Omit `--split` to inventory both lists at once.
+Use the grading environment for the full check. The `--verify-grader`
+option compares its pinned harness, local Docker engine and SDK view of
+every paired image with the CLI. This prints only digests and counts.
+An initial inventory without that flag can find missing images before
+the grader is installed. Always repeat it with the flag before preparation.
 
 ```bash
-"$CLAW_PYTHON" -I -B "$CLAW_ADAPTER/host_check.py" \
+"$SWEBENCH_VENV/bin/python" -I -B "$CLAW_ADAPTER/host_check.py" --verify-grader \
   --bench "$CLAW_BENCH" --work "$SWEBENCH_WORK_DIR"
 ```
 
@@ -99,6 +104,21 @@ set of target tests without executing a test. The adapter checks every input
 record and rendered prompt before admitting a new worker. It checks the current
 specification's bytes again just before dispatch. A frozen file changed after
 preparation blocks the run even if it belongs to a later task.
+
+The grading interpreter now checks the Docker API it will actually use.
+During preparation and again before a batch, it pings its engine, compares
+its identity with the CLI, verifies every image ID and checks for reserved
+evaluation names, including stopped containers. Only digests go into the
+plan. Changes to the engine, grading Python version or Docker client stack
+block admission. Keep the same host and virtual environment for the run.
+
+Before each later worker, the grader rechecks that slot. It repeats the
+handshake on the client used for grading. If setup fails after an answer
+was sealed, restore the original runtime and use `recover` with the same
+plan. The grader creates `grading.json` only at handoff. Once that marker
+exists, a missing or ambiguous result requires evidence review. Never
+delete a marker or replace a first result to advance the cursor. These
+checks do not start a container or prove that Docker will remain available.
 
 After each task the runner applies the final archive checks to that slot.
 An inconsistent transcript, model request, reasoning level, cost receipt or

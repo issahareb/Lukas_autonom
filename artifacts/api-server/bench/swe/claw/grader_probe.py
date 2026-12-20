@@ -136,14 +136,61 @@ def frozen_spec(folder, iid, contract, factory):
     return spec
 
 
-def check_specs(folder, tasks, digest, factory):
+def check_specs(folder, tasks, digest, factory, *, selected=None):
     """Deserialize the entire split using the installed grader without running a test."""
     require(isinstance(tasks, dict) and 0 < len(tasks) <= 300, "Missing or unexpected grading tasks")
     for iid, task in tasks.items():
         require(re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", iid) and task["grader"] == digest,
                 "Invalid task or changed grader")
-        frozen_spec(folder, iid, task, factory)
+        spec = frozen_spec(folder, iid, task, factory)
+        if selected is not None:
+            selected[iid] = spec
     return sha(encode(tasks))
+
+
+def daemon_key(info):
+    """Compare the SDK and CLI without writing daemon details to the run folder."""
+    fields = ("ID", "ServerVersion", "Architecture", "OSType", "DockerRootDir")
+    require(isinstance(info, dict) and all(isinstance(info.get(k), str) and info[k].strip() for k in fields),
+            "Incomplete Docker daemon identity")
+    return sha(encode({k: info[k] for k in fields}))
+
+
+def runtime_key(client, expected_daemon):
+    require(client.ping() is True, "Docker is unavailable to the grader")
+    daemon = daemon_key(client.info())
+    require(daemon == expected_daemon, "The CLI and grader point to different Docker engines")
+    software = {pkg: importlib.metadata.version(pkg) for pkg in ("docker", "requests", "urllib3")}
+    return sha(encode([daemon, sys.version.split()[0], software]))
+
+
+def runtime_receipt(client, job, specs):
+    """Read-only admission through the grader's Docker client. Never pull, run or remove."""
+    runtime = runtime_key(client, job["daemon"])
+    run = job["run"]
+    require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}", run), "Bad run identifier")
+    names = {spec.get_instance_container_name(run) for spec in specs.values()}
+    require(len(names) == len(specs) > 0, "Duplicate or missing evaluation container names")
+    # Include stopped containers. Their names are still reserved by Docker.
+    for existing in client.containers.list(all=True, sparse=True):
+        aliases = existing.attrs.get("Names")
+        require(isinstance(aliases, list) and aliases and all(isinstance(n, str) and n for n in aliases),
+                "Could not verify available evaluation container names")
+        require(names.isdisjoint(n.lstrip("/") for n in aliases), "Evaluation container name already in use")
+    images = {}
+    for iid, spec in specs.items():
+        image = client.images.get(spec.instance_image_key).id
+        require(isinstance(image, str) and re.fullmatch(r"sha256:[a-f0-9]{64}", image),
+                "Grader did not return an immutable image ID")
+        images[iid] = image
+    return {"runtime": runtime, "images": sha(encode(images))}
+
+
+def confirm_runtime(receipt, tasks, expected):
+    require(isinstance(expected, str) and re.fullmatch(r"[a-f0-9]{64}", expected)
+            and receipt["runtime"] == expected, "The grading runtime changed after preparation")
+    require(receipt["images"] == sha(encode({iid: task["image_id"] for iid, task in tasks.items()})),
+            "Docker SDK image IDs differ from the frozen CLI images")
 
 
 def evaluate_once(job, spec):
@@ -163,7 +210,14 @@ def evaluate_once(job, spec):
             "Wrong prediction")
     client = docker.from_env()
     try:
-        require(client.images.get(spec.instance_image_key).id == task["image_id"], "Grader image tag changed")
+        receipt = runtime_receipt(client, job, {spec.instance_id: spec})
+        confirm_runtime(receipt, {spec.instance_id: task}, job["runtime"])
+        marker = Path(job["marker"])
+        require(marker.is_absolute() and marker.name == "grading.json" and marker.parent.name == spec.instance_id,
+                "Unexpected first-grading marker")
+        # A failed client handshake is not a first attempt. Seal only after
+        # setup succeeds, immediately before handing off to the real grader.
+        safe_write(marker, encode(task))
         run_instance(test_spec=spec, pred=prediction, rm_image=False, force_rebuild=False,
                      client=client, run_id=run, timeout=1800, rewrite_reports=False)
     finally:
@@ -187,10 +241,12 @@ def main():
         from swebench.harness.run_evaluation import run_instance
         from swebench.harness.grading import get_eval_report
         require(callable(get_eval_report) and callable(run_instance), "Missing grader entry point")
-        result["checked"] = check_specs(folder, job["tasks"], digest, TestSpec)
+        selected = {}
+        result["checked"] = check_specs(folder, job["tasks"], digest, TestSpec, selected=selected)
     elif args.mode == "prepare":
         specs = select_instances(job["split"], job["ids"])
         result["tasks"] = {iid: freeze_spec(folder, row, spec) for iid, (row, spec) in specs.items()}
+        selected = {iid: spec for iid, (_, spec) in specs.items()}
     else:
         from swebench.harness.test_spec.test_spec import TestSpec
         from swebench.harness.grading import get_eval_report
@@ -203,6 +259,13 @@ def main():
             evaluate_once(job, spec)
         if expected.get("evidence_version") == 2:
             verify_report(Path(job["directory"]), expected, spec, job["prediction"], get_eval_report)
+    if args.mode in ("prepare", "check"):
+        import docker
+        client = docker.from_env()
+        try:
+            result.update(runtime_receipt(client, job, selected))
+        finally:
+            client.close()
     print("LUKAS-GRADER " + encode(result).decode().strip())
 
 

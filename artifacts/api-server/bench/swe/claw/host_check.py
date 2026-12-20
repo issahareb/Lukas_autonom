@@ -12,6 +12,7 @@ if __name__ == "__main__":
     sys.path.insert(0,str(Path(__file__).resolve().parent))
 
 from fixed import allowed_env, docker
+from grader_probe import daemon_key, grader_digest, runtime_key
 from host_capacity import capacity_report
 from pilot import LOCK, SPLITS, selected
 from sealed_patch import Problem, encode, parse, read_bytes, require, sha
@@ -23,7 +24,7 @@ def image_names(iid):
             "swebench/sweb.eval.x86_64."+iid.replace("__","_1776_")+":latest")
 
 
-def inventory(raw, lists):
+def inventory(raw, lists, *, matched=None):
     """Report only the pinned split counts. Never export unrelated image names."""
     all_tasks = [key for ids in lists.values() for key in ids]
     require(len(all_tasks)==len(set(all_tasks)), "Overlapping task lists")
@@ -55,11 +56,30 @@ def inventory(raw, lists):
             else:
                 stats["missing_both"]+=1
         stats["bindings_sha256"]=sha(encode(bindings))
+        if matched is not None:
+            matched[split] = bindings
         result[split]=stats
     return result
 
 
-def inspect(bench, work, splits, read_docker=docker, resources=None):
+def grader_inventory(info, pairs):
+    """Use only the grading interpreter's read APIs. Do not fetch any image or dataset."""
+    import docker as sdk
+    harness = grader_digest()
+    client = sdk.from_env()
+    try:
+        runtime = runtime_key(client, daemon_key(info))
+        digests = {}
+        for split, expected in pairs.items():
+            images = {iid: client.images.get(image_names(iid)[1]).id for iid in expected}
+            require(images == expected, "The SDK resolves different grader images")
+            digests[split] = sha(encode(images))
+        return dict(harness=harness, runtime=runtime, bindings=digests)
+    finally:
+        client.close()
+
+
+def inspect(bench, work, splits, read_docker=docker, resources=None, *, verify_grader=False):
     config="claw_swebench/config.py"
     supported = {LOCK[k][config] for k in ("sha256","installed")}
     require(sha(read_bytes(bench/config,bench)) in supported,"Changed upstream configuration")
@@ -77,11 +97,19 @@ def inspect(bench, work, splits, read_docker=docker, resources=None):
         report["blockers"].append("Unable to read effective runner and Docker limits")
     try:
         raw = read_docker("image","ls","--no-trunc","--format","{{.Repository}}:{{.Tag}} {{.ID}}")
-        report["images"]=inventory(raw,pinned)
+        pairs = {}
+        report["images"]=inventory(raw,pinned,matched=pairs)
         if any(s["paired"]!=s["expected"] for s in report["images"].values()):
             report["blockers"].append("Missing or conflicting image aliases")
     except (OSError,ValueError,TypeError,KeyError,Problem,subprocess.SubprocessError):
         report["blockers"].append("Unable to verify selected image aliases")
+    if verify_grader and report["images"] is not None:
+        try:
+            info = parse(read_docker("info", "--format", "{{json .}}"))
+            report["grader"] = grader_inventory(info, pairs)
+        except Exception:
+            # Docker SDK exceptions can carry host paths and daemon responses.
+            report["blockers"].append("Unable to verify the grading environment or SDK image bindings")
     if not report["blockers"]:
         report["status"]="PREPARE_ONLY"
     return report
@@ -92,6 +120,8 @@ def main():
     parser.add_argument("--bench",required=True,type=Path)
     parser.add_argument("--work",required=True,type=Path)
     parser.add_argument("--split",choices=tuple(SPLITS))
+    parser.add_argument("--verify-grader", action="store_true",
+                        help="Run in the grading venv to compare its SDK with the Docker CLI")
     args=parser.parse_args()
     require(sys.flags.isolated and not sys.flags.optimize, "Use python -I -B")
     clean = allowed_env(os.environ)
@@ -99,7 +129,7 @@ def main():
     os.environ.update(clean)
     bench,work=args.bench.resolve(strict=True),args.work.resolve(strict=True)
     require(bench.is_dir() and work.is_dir() and bench!=work, "Use separate directories")
-    result=inspect(bench,work,[args.split] if args.split else SPLITS)
+    result=inspect(bench,work,[args.split] if args.split else SPLITS,verify_grader=args.verify_grader)
     sys.stdout.buffer.write(encode(result))
     return 0 if result["status"]=="PREPARE_ONLY" else 2
 

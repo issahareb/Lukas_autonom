@@ -14,7 +14,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from first_pass import bind_submission, verification
-from grader_probe import DATASETS
+from grader_probe import DATASETS, confirm_runtime, daemon_key
 from host_capacity import GIB, available, inspect_capacity, local_daemon
 from guarded_infer import MODEL, EFFORT, TIMEOUT, TURNS, container_state, control, require_idle, run_once
 from pilot import LOCK, SPLITS, account, audit, compare_totals, grade, inspect_task, ledger, lines, selected, verify_worker_usage
@@ -145,6 +145,8 @@ def upstream(bench):
 
 
 def grader(python, work, mode, job):
+    if mode in ("prepare", "check", "grade"):
+        job = dict(job, daemon=daemon_key(parse(docker("info", "--format", "{{json .}}"))))
     raw = run_command([str(python), "-I", "-B", str(HERE / "grader_probe.py"), mode],
                       job=job, cwd=work, timeout=3600 if mode == "prepare" else 2400)
     reports = [parse(line[13:]) for line in raw.splitlines() if line.startswith(b"LUKAS-GRADER ")]
@@ -261,14 +263,19 @@ def check_spec_bytes(specdir, task):
     require(sha(read_bytes(path, specdir)) == task["spec_sha256"], "Grading specification changed before dispatch")
 
 
+def check_runtime(plan, tasks, specdir, python, work):
+    result = grader(python, work, "check", {"specs": str(specdir), "tasks": tasks, "run": plan["run"]})
+    require(result["checked"] == sha(encode(tasks)), "Incomplete grader preflight")
+    confirm_runtime(result, tasks, plan["runtime"])
+
+
 def check_inputs(plan, records, specdir, python, work):
     """Check all prompts and offline grader inputs before the first billable attempt."""
     from claw_swebench.prompt import build_prompt
     for iid, task in plan["tasks"].items():
         validate_instance(records[iid], task)
         require(sha(build_prompt(records[iid]).encode()) == task["rendered_sha256"], "Rendered prompt drift")
-    result = grader(python, work, "check", {"specs":str(specdir), "tasks":plan["tasks"]})
-    require(result["checked"] == sha(encode(plan["tasks"])), "Incomplete grader preflight")
+    check_runtime(plan, plan["tasks"], specdir, python, work)
 
 
 def check_slot(root, work, plan, iid):
@@ -292,7 +299,8 @@ def prepare(bench, work, python, root, common, specdir, records):
     capacity(bench, work)
     specdir.mkdir(mode=0o700, exist_ok=True)
     require(not specdir.is_symlink(), "Invalid grading directory")
-    result = grader(python, work, "prepare", {"specs": str(specdir), "ids": common["ids"], "split": common["split"]})
+    result = grader(python, work, "prepare", {"specs": str(specdir), "ids": common["ids"],
+                                             "split": common["split"], "run": common["run"]})
     for iid in common["ids"]:
         task = result["tasks"][iid]
         validate_instance(records[iid], task)
@@ -301,14 +309,15 @@ def prepare(bench, work, python, root, common, specdir, records):
         task["evidence_version"] = 2
         from claw_swebench.prompt import build_prompt
         task["rendered_sha256"] = sha(build_prompt(records[iid]).encode())
-    plan = {**common, "tasks": result["tasks"]}
+    confirm_runtime(result, result["tasks"], result["runtime"])
+    plan = {**common, "tasks": result["tasks"], "runtime": result["runtime"]}
     safe_write(contract_path, encode(plan))
     print("Preflight passed. No model calls. Prepared", len(plan["ids"]), "tasks.")
     print("Frozen plan SHA-256", sha(encode(plan)))
 
 
 def execute_task(*, action, root, work, python, run, specdir, selection, instance, task, key,
-                 invoke=run_once, collector=collect_only, call_grader=grader):
+                 runtime=None, invoke=run_once, collector=collect_only, call_grader=grader):
     iid = task["instance_id"]
     folder = root / iid
     report = work / "logs/run_evaluation" / run / MODEL.replace("/", "__") / iid
@@ -360,7 +369,7 @@ def execute_task(*, action, root, work, python, run, specdir, selection, instanc
         # while the agent was working. The sealed patch remains gradeable.
         capacity(root, work)
         require(check_image(iid, task, probe=False) == task["image_id"], "Changed grading image")
-        safe_write(folder / "grading.json", encode(job["expected"]))
+        job.update(runtime=runtime, marker=str(folder / "grading.json"))
         try:
             call_grader(python, work, "grade", job)
         except (Problem, subprocess.TimeoutExpired):
@@ -466,14 +475,19 @@ def main():
             if args.action == "continue":
                 validate_instance(record, task)
             report = work / "logs/run_evaluation" / args.run / MODEL.replace("/", "__") / iid
-            if choose(root / iid, report) == "new" and new >= args.max_new:
-                if args.action == "recover":
-                    continue
-                break
+            if choose(root / iid, report) == "new":
+                if new >= args.max_new:
+                    if args.action == "recover":
+                        continue
+                    break
+                # The full check covers the first slot. Recovery or grading
+                # an earlier one can take long enough to lose SDK access.
+                if iid != ids[0]:
+                    check_runtime(plan, {iid: plan["tasks"][iid]}, specdir, python, work)
             try:
                 new += int(execute_task(action=args.action, root=root, work=work, python=python, run=args.run,
                     specdir=specdir, selection=ids, instance=record, task=task,
-                    key=worker.get("LUKAS_LOCAL_API_KEY"), collector=collector))
+                    key=worker.get("LUKAS_LOCAL_API_KEY"), runtime=plan["runtime"], collector=collector))
                 check_slot(root, work, plan, iid)
             except (OSError, ValueError, subprocess.SubprocessError):
                 print("Paused at", iid, "without repeating the task.", file=sys.stderr)
