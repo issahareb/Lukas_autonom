@@ -267,6 +267,7 @@ jobs:
         run: |
           node bench/check-runner-status.mjs
           node --test bench/comparison.test.mjs
+          node --test bench/integration/integration.test.mjs
           node --test bench/regression/*.test.mjs
           node bench/regression/verify.mjs
           npm run bench
@@ -301,6 +302,7 @@ jobs:
       - name: Integration with PostgreSQL and a browser
         working-directory: artifacts/api-server
         env:
+          BENCH_ENGINE: postgres
           BENCH_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: npm run bench:integration
 
@@ -308,6 +310,8 @@ jobs:
 
       - name: Integration with embedded PGlite
         working-directory: artifacts/api-server
+        env:
+          BENCH_ENGINE: pglite
         run: |
           node ../../lib/db/pglite.mjs > "$RUNNER_TEMP/pglite.url" &
           for i in $(seq 1 30); do [ -s "$RUNNER_TEMP/pglite.url" ] && break; sleep 1; done
