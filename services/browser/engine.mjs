@@ -80,8 +80,11 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       });
       await configureContext(state.context);
       state.context.on('page', page => { page.on('dialog', dialog => dialog.dismiss().catch(() => {})); });
-      state.page = state.context.pages()[0] || await state.context.newPage();
-      state.page.on('dialog', dialog => dialog.dismiss().catch(() => {}));
+      // A persistent Chromium profile can restore a stale tab before routing is ready.
+      // Keep profile storage, then reopen the saved URL through the normal guarded path.
+      const startupPages = state.context.pages();
+      state.page = await state.context.newPage();
+      await Promise.all(startupPages.map(page => page.close()));
       state.lastFile = resolve(dataDir, 'profiles', key, 'last-url.json');
       try { state.lastUrl = JSON.parse(await readFile(state.lastFile, 'utf8')); } catch {}
       state.busy = false;

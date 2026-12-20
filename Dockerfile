@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh | bash
 #
 # At first startup Lukas creates missing LUKAS_API_TOKEN and LUKAS_TRESOR_SCHLUESSEL
-# values in /data/geheimnisse.json. Persist the data volume.
+# values in /daten/geheimnisse.json. Persist the data volume.
 # DATABASE_URL — AI providers and models are then selected in the dashboard.
 
 FROM node:22-bookworm-slim AS build
