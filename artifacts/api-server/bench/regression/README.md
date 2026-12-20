@@ -45,6 +45,12 @@ local call reports an error. For rollback, first pause dispatches, drain active
 workers and reconcile open actions. Keep the delivery and action tables. Older
 releases may retry unconfirmed messages or misclassify live workers.
 
+## Comparing different agents
+
+Use the [paired protocol](../paired/README.md) for a predeclared comparison
+across systems. This offline behavior reference checks changes within L.U.K.A.S.
+It cannot establish a ranking against another product.
+
 ## Cost reconciliation
 
 The signed usage export includes per-period `reconciliation` totals. The normal
