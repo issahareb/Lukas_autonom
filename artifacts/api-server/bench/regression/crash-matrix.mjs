@@ -30,6 +30,7 @@ const points = {
     "review",
     "authorized",
     "reserved",
+    "precommit",
     "handed",
     "effect",
     "response",
@@ -59,6 +60,7 @@ const oracle = {
     pending,
     pending,
     pending,
+    failed,
     failed,
     unknown,
     unknown,
@@ -202,11 +204,28 @@ if (!mode || mode === "--smoke") {
 
   async function enterpriseRequest() {
     const actions = createActions({
-      connect,
+      async connect() {
+        const client = await connect();
+        if (cut !== "precommit") return client;
+        // Hold the real database transaction after the write but before
+        // COMMIT. A killed client must roll back this handoff marker.
+        return new Proxy(client, {
+          get(target, key) {
+            if (key === "query") return async (sql, ...args) => {
+              const result = await target.query(sql, ...args);
+              if (typeof sql === "string" && sql.includes("SET dispatch_phase='handed_off'")) {
+                assert.equal(result.rowCount, 1);
+                await pause("precommit");
+              }
+              return result;
+            };
+            const value=Reflect.get(target,key);
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        });
+      },
       core,
       q: async (sql, args) => {
-        if (sql.includes("SET dispatch_phase='handed_off'"))
-          await pause("reserved");
         if (sql.includes("SET status=$2, result=")) await pause("closing");
         const result = await q(sql, args);
         if (sql.includes("SET status=$2, result=")) await pause("closed");
@@ -239,8 +258,16 @@ if (!mode || mode === "--smoke") {
         await pause("review");
         return config;
       },
-      authorize: async () => {
-        await pause("authorized");
+      authorize: async (client) => {
+        const current = (await client.query(
+          "SELECT status,dispatch_phase FROM enterprise_actions WHERE id=$1", [row.id],
+        )).rows[0];
+        if (current.status === pending) await pause("authorized");
+        else {
+          assert.equal(current.status, "reserviert");
+          assert.equal(current.dispatch_phase, "reserved");
+          await pause("reserved");
+        }
         return true;
       },
     });
@@ -377,7 +404,7 @@ if (!mode || mode === "--smoke") {
           const effects = (
             await q("SELECT * FROM fixture_effects WHERE sequence=$1", [id])
           ).rowCount;
-          assert.equal(effects, index >= 5 ? 1 : 0, label);
+          assert.equal(effects, index >= stages.indexOf("effect") ? 1 : 0, label);
           if (expected === success) {
             assert.equal(effects, 1, label);
             confirmed++;
@@ -414,7 +441,7 @@ if (!mode || mode === "--smoke") {
       }
       console.log("PASS", variant, id, "cumulative process exits");
     }
-    assert.equal(id, service === "smoke" ? 20 : 100);
+    assert.equal(id, service === "smoke" ? 21 : 105);
     console.log(
       JSON.stringify({
         processExits: id,

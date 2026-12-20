@@ -81,4 +81,4 @@ node artifacts/api-server/bench/regression/resume-actions.mjs
 node artifacts/api-server/bench/regression/crash-matrix.mjs
 ```
 
-The full matrix stops a child with SIGKILL at ten barriers per service under five recovery schedules. A separate worker inspects a deliberately non-idempotent synthetic target and the persisted decisions. CI runs the 20-case concurrent subset with `--smoke`. These internal checks use no provider accounts.
+The full matrix stops a child with SIGKILL at ten Personal and eleven Enterprise barriers under five recovery schedules. One additional Enterprise stop occurs after the handoff marker is written inside its transaction but before commit. A separate worker inspects a deliberately non-idempotent synthetic target and the persisted decisions. CI runs the 21-case concurrent subset with `--smoke`. These internal checks use no provider accounts.
