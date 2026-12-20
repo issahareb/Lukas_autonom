@@ -47,13 +47,12 @@ def confirm_output(directory, expected, spec, prediction):
     return output
 
 
-def recover_report(directory, expected, spec, prediction, evaluate):
-    dest = directory / "report.json"
-    require(not dest.exists() and not dest.is_symlink(), "An existing verdict is immutable")
+def parse_output(directory, expected, spec, prediction, evaluate):
     output = confirm_output(directory, expected, spec, prediction)
     # Use the same entry point as swebench.harness.run_evaluation's rewrite_reports branch.
     # An immutable copy keeps the parser and the receipt tied to the same bytes.
-    with tempfile.TemporaryDirectory() as name:
+    # Use the grading volume whose capacity the guard checked before execution.
+    with tempfile.TemporaryDirectory(dir=directory) as name:
         log = Path(name) / "test_output.txt"
         safe_write(log, output)
         report = evaluate(test_spec=spec, prediction=prediction, test_log_path=log, include_tests_status=True)
@@ -62,6 +61,28 @@ def recover_report(directory, expected, spec, prediction, evaluate):
     require(type(row.get("resolved")) is bool and row.get("patch_successfully_applied") is True,
             "No conclusive grade in saved output")
     require(output == confirm_output(directory, expected, spec, prediction), "Log changed while parsing")
+    return output, report
+
+
+def verify_report(directory, expected, spec, prediction, evaluate):
+    """Compare the existing report with another parse of the original output. No container."""
+    from first_pass import verification
+    output, official = parse_output(directory, expected, spec, prediction, evaluate)
+    files = {k:read_bytes(directory / k, directory) for k in ("report.json", "patch.diff", "eval.sh", "test_output.txt")}
+    require(encode(parse(files["report.json"])) == encode(official) and files["test_output.txt"] == output,
+            "The original report differs from the pinned parser or test log")
+    path = directory / "verified.json"
+    receipt = encode(verification(expected, files))
+    if path.exists() or path.is_symlink():
+        require(read_bytes(path, directory) == receipt, "Grader verification changed")
+    else:
+        safe_write(path, receipt)
+
+
+def recover_report(directory, expected, spec, prediction, evaluate):
+    dest = directory / "report.json"
+    require(not dest.exists() and not dest.is_symlink(), "An existing verdict is immutable")
+    output, report = parse_output(directory, expected, spec, prediction, evaluate)
     receipt = {"operation": "parse_existing_output", "instance_id": spec.instance_id,
                "output_sha256": sha(output), "report_sha256": sha(encode(report)),
                "patch_sha256": expected["patch_sha256"], "script_sha256": expected["script_sha256"]}
@@ -141,7 +162,7 @@ def evaluate_once(job, spec):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["prepare", "grade", "recover"])
+    parser.add_argument("mode", choices=["prepare", "grade", "recover", "verify"])
     args = parser.parse_args()
     require(not sys.flags.optimize and sys.flags.isolated, "Use python -I -B without optimization")
     os.umask(0o077)
@@ -162,8 +183,10 @@ def main():
         spec = frozen_spec(folder, expected["instance_id"], expected, TestSpec)
         if args.mode == "recover":
             recover_report(Path(job["directory"]), expected, spec, job["prediction"], get_eval_report)
-        else:
+        elif args.mode == "grade":
             evaluate_once(job, spec)
+        if expected.get("evidence_version") == 2:
+            verify_report(Path(job["directory"]), expected, spec, job["prediction"], get_eval_report)
     print("LUKAS-GRADER " + encode(result).decode().strip())
 
 

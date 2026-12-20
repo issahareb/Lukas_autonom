@@ -39,6 +39,28 @@ class Recovery(unittest.TestCase):
     def recover(self):
         return recover_report(self.directory, self.stamp, SPEC, self.prediction, self.evaluate)
 
+    def test_confirm_the_original_verdict_before_sealing_and_on_each_resume(self):
+        from grader_probe import verify_report
+        from sealed_patch import encode
+        p = self.directory / "report.json"
+        source = {IID: {"resolved": False, "patch_successfully_applied": True}}
+        p.write_bytes(encode({IID:dict(source[IID], resolved=True)}))
+        def verify():
+            verify_report(self.directory, self.stamp, SPEC, self.prediction, self.evaluate)
+        with self.assertRaises(Problem):
+            verify()
+        receipt = self.directory / "verified.json"
+        self.assertFalse(receipt.exists())
+        p.write_bytes(encode(source))
+        verify()
+        first = receipt.read_bytes()
+        verify()
+        self.assertEqual(receipt.read_bytes(), first)
+        p.write_bytes(b"  " + encode(source))
+        with self.assertRaises(Problem):
+            verify()
+        self.assertEqual(receipt.read_bytes(), first)
+
     def test_select_and_pin_the_complete_grader_configuration(self):
         from dataclasses import make_dataclass
         from grader_probe import freeze_spec, frozen_spec
@@ -52,6 +74,14 @@ class Recovery(unittest.TestCase):
         (self.directory / (IID + ".json")).write_bytes(b"{}")
         with self.assertRaises(Problem):
             frozen_spec(self.directory, IID, contract, Spec)
+
+    def test_parser_scratch_uses_the_checked_evidence_filesystem(self):
+        # /tmp may have a smaller quota than the mounted grading volume.
+        from unittest.mock import patch
+        with patch.object(tempfile, "tempdir", str(self.directory / "missing-temp-volume")):
+            self.recover()
+        self.assertFalse(read_json(self.directory / "report.json")[IID]["resolved"])
+        self.assertFalse(any(p.is_dir() for p in self.directory.iterdir()))
 
     def test_only_parse_output_and_preserve_unresolved_verdict(self):
         self.recover()
