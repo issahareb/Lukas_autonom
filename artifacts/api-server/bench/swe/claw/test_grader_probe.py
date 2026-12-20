@@ -39,6 +39,28 @@ class Recovery(unittest.TestCase):
     def recover(self):
         return recover_report(self.directory, self.stamp, SPEC, self.prediction, self.evaluate)
 
+    def test_confirm_the_original_verdict_before_sealing_and_on_each_resume(self):
+        from grader_probe import verify_report
+        from sealed_patch import encode
+        p = self.directory / "report.json"
+        source = {IID: {"resolved": False, "patch_successfully_applied": True}}
+        p.write_bytes(encode({IID:dict(source[IID], resolved=True)}))
+        def verify():
+            verify_report(self.directory, self.stamp, SPEC, self.prediction, self.evaluate)
+        with self.assertRaises(Problem):
+            verify()
+        receipt = self.directory / "verified.json"
+        self.assertFalse(receipt.exists())
+        p.write_bytes(encode(source))
+        verify()
+        first = receipt.read_bytes()
+        verify()
+        self.assertEqual(receipt.read_bytes(), first)
+        p.write_bytes(b"  " + encode(source))
+        with self.assertRaises(Problem):
+            verify()
+        self.assertEqual(receipt.read_bytes(), first)
+
     def test_select_and_pin_the_complete_grader_configuration(self):
         from dataclasses import make_dataclass
         from grader_probe import freeze_spec, frozen_spec

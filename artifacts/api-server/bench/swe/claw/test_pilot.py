@@ -8,7 +8,7 @@ from zipfile import ZipFile
 
 from guarded_infer import MODEL
 from sealed_patch import Problem, encode, sha
-from pilot import account, ledger, check_archive, grade, snapshot, empty_status
+from pilot import LOCK, account, ledger, check_archive, grade, snapshot, empty_status
 
 
 def receipt(*, number=0, **changes):
@@ -19,6 +19,89 @@ def receipt(*, number=0, **changes):
 
 
 class Controls(unittest.TestCase):
+    def test_partial_worker_error_remains_visible_without_a_submission(self):
+        from pilot import inspect_task
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name) / "id"
+            (folder / "lukas").mkdir(parents=True)
+            usage = receipt(status="error", input=None, output=None, costUsd=None)
+            (folder / "lukas/usage.jsonl").write_bytes(encode(usage))
+            (folder / "worker.json").write_bytes(encode(dict(finish="billing_blocked", usage=account([usage]))))
+            report = inspect_task("id", "run", folder, Path(name) / "logs", None, None, False, lambda *_:None)
+            self.assertEqual(report["status"], "incomplete")
+            self.assertEqual(report["incident"], "billing_blocked")
+            self.assertEqual(report["usage"]["unpriced"], 1)
+            self.assertNotIn("costUsd", report["usage"])
+
+    def test_interrupted_orchestrator_keeps_the_first_submission(self):
+        from pilot import inspect_task
+        from first_pass import bind_submission, verification
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name)
+            folder = path / "id"
+            (folder / "lukas").mkdir(parents=True)
+            test = dict(instance_id="id", base_commit="d"*40, grader=LOCK["graderHarnessTree"],
+                        image_id="sha256:" + "f"*64, script_sha256=sha(b"script"), evidence_version=2, rendered_sha256=sha(b"sample"))
+            contract = dict(test, split="verified")
+            plan = dict(tasks={"id":test}, split="verified")
+            grade = dict(contract, patch_sha256=sha(b"delta"))
+            usage = account([receipt()])
+            keys = dict(instance_id="id", run_id="run", base_commit="d"*40)
+            proof = dict(instance_id="id", base_commit="d"*40, version=1, raw="delta", cleaned="delta",
+                         empty=False, recovered_commands=1)
+            proof["digest"] = sha(encode(proof))
+            files = {
+                "intent.json":encode(dict(keys, model=MODEL, effort="xhigh", image=test["image_id"], synthetic=False)),
+                "dispatch.json":encode(dict(keys, prompt_sha256=sha(b"sample"))),
+                "container.json":encode({"id":"1"*64}),
+                "prompt.txt":b"sample", "capture.json":encode(proof),
+                "worker.json":encode(dict(finish="stop", usage=usage, success=True, exit_code=0, timeout=False)),
+                "lukas/transcript.jsonl":encode(dict(runde=0, model=MODEL, requestedEffort="xhigh")),
+                "lukas/result.json":encode(dict(finish="stop", usage=usage, reasoningEffort="xhigh")),
+                "lukas/usage.jsonl":encode(receipt()),
+            }
+            logs = path / "logs" / MODEL.replace("/", "__") / "id"
+            logs.mkdir(parents=True)
+            reports = {"patch.diff":b"delta", "eval.sh":b"script", "test_output.txt":b"output",
+                       "report.json":encode({"id":{"resolved":False, "patch_successfully_applied":True}})}
+            reports["verified.json"] = encode(verification(grade, reports))
+            for key, raw in reports.items():
+                (logs / key).write_bytes(raw)
+            for key, raw in files.items():
+                (folder / key).write_bytes(raw)
+            for state in (None, dict(run_id="run", instance_id="id", model=MODEL, state="running")):
+                if state:
+                    (folder / "metadata.json").write_bytes(encode(state))
+                record = bind_submission("id", "run", contract, folder, state, None)
+                (folder / "grading.json").write_bytes(encode(grade))
+                self.assertEqual(record["prediction"]["model_patch"], "delta")
+                def verify():
+                    return inspect_task("id", "run", folder, path / "logs", state, None, False, lambda *_:None, plan)
+                result = verify()
+                self.assertEqual(result["status"], "unresolved")
+                self.assertEqual(result["missing"], [])
+                self.assertIn("prediction", result["recovered"])
+                self.assertIn("git.patch", result["recovered"])
+                self.assertFalse((folder / "git.patch").exists())
+                for key in ["capture.json", "worker.json", "lukas/transcript.jsonl", "prompt.txt"]:
+                    (folder / key).write_bytes(b"{}")
+                    with self.assertRaises((Problem, KeyError)):
+                        verify()
+                    (folder / key).write_bytes(files[key])
+                for key in reports:
+                    (logs / key).write_bytes(b"{}")
+                    with self.assertRaises((Problem, KeyError)):
+                        verify()
+                    (logs / key).write_bytes(reports[key])
+                (folder / "git.patch").write_bytes(b"incorrect")
+                with self.assertRaises(Problem):
+                    verify()
+                (folder / "git.patch").unlink()
+                with self.assertRaises(Problem):
+                    bind_submission("id", "run", contract, folder, state, dict(instance_id="id", model_patch="other"))
+                (folder / "submission.json").unlink()
+                (folder / "grading.json").unlink()
+
     def test_real_reports_match_the_frozen_inputs_and_recovery(self):
         import pilot
         task = {"instance_id": "id", "base_commit": "a"*40, "image_id": "sha256:" + "5"*64,

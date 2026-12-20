@@ -15,6 +15,7 @@ import re
 import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, BadZipFile
 
+from first_pass import INPUTS, submission, verification
 from guarded_infer import MODEL, EFFORT
 from sealed_patch import Problem, encode, parse, read_bytes, read_json, require, sha
 
@@ -22,9 +23,11 @@ HERE = Path(__file__).resolve().parent
 LOCK = read_json(HERE / "upstream.lock.json")
 SPLITS = {"verified": ("config/verified_mini_50.txt", 50),
           "multilingual": ("config/multilingual_300_instances.txt", 300)}
+INCIDENTS = ("timeout", "access_blocked", "billing_blocked", "patch_error",
+             "evidence_error", "model_error", "process_error", "invalid_result")
 TASK_FILES = ("intent.json", "dispatch.json", "container.json", "grading.json", "prompt.txt", "worker.json",
               "capture.json", "git.patch", "git.patch.raw", "metadata.json", "lukas/usage.jsonl",
-              "lukas/result.json", "lukas/transcript.jsonl", ".synthetic")
+              "lukas/result.json", "lukas/transcript.jsonl", "submission.json", ".synthetic")
 
 
 def selected(bench, split):
@@ -109,36 +112,54 @@ def empty_status(iid):
     return {"instance_id": iid, "status": "not_started", "missing": []}
 
 
-def verify_work(iid, run, state, prediction, files, synthetic):
+def verify_work(iid, run, state, prediction, files, synthetic, submission_record=None):
     """Compare the upstream records, durable independent capture and exact model receipts."""
     get = lambda key: parse(files[key])
     intent, dispatch, proof = get("intent.json"), get("dispatch.json"), get("capture.json")
-    worker, result, meta = get("worker.json"), get("lukas/result.json"), get("metadata.json")
+    worker, result, meta = get("worker.json"), get("lukas/result.json"), None
+    if "metadata.json" in files:
+        meta = get("metadata.json")
+    bound = submission_record is not None
+    original = state if state is not None else meta
+    if bound:
+        prediction = submission_record["prediction"]
     require(isinstance(proof, dict) and all(isinstance(obj, dict)
-            for obj in (intent, dispatch, worker, result, state, prediction, meta)), "Missing task object")
+            for obj in (intent, dispatch, worker, result, prediction)), "Missing task object")
+    require(bound or (state is not None and meta is not None), "Missing upstream records")
     digest = proof.pop("digest", None)
     require(digest == sha(encode(proof)) and proof.get("version") == 1, "Invalid stored collection")
-    for row in (intent, dispatch, state, meta):
-        require(row.get("instance_id") == iid and row.get("run_id") == run, "Wrong task or run")
+    for record in (intent, dispatch, state, meta):
+        if record is not None:
+            require(record.get("instance_id") == iid and record.get("run_id") == run, "Wrong task or run")
     base = intent["base_commit"]
     require(proof["instance_id"] == iid and dispatch["base_commit"] == proof["base_commit"] == base
             and re.fullmatch(r"[a-f0-9]{40}", base), "Base revision mismatch")
     require(dispatch["prompt_sha256"] == sha(files["prompt.txt"]) and files["prompt.txt"].strip(), "Prompt changed")
     require(intent["synthetic"] is synthetic and (".synthetic" in files) == synthetic
             and intent["effort"] == EFFORT and result["reasoningEffort"] == EFFORT
-            and intent["model"] == state["model"] == meta["model"] == prediction["model_name_or_path"] == MODEL,
+            and intent["model"] == prediction["model_name_or_path"] == MODEL
+            and all(record["model"] == MODEL for record in (state, meta) if record is not None),
             "Mixed run type, model or effort")
-    require(state["state"] in ("patch_collected", "timeout", "failed") and
-            all(meta.get(k) == v for k, v in state.items()), "Inconsistent state")
+    if not bound:
+        require(state["state"] in ("patch_collected", "timeout", "failed") and
+                all(meta.get(k) == v for k, v in state.items()) and meta["patch_empty"] is proof["empty"],
+                "Inconsistent state")
     require(prediction["instance_id"] == iid and prediction["model_patch"] == proof["cleaned"]
-            and meta["patch_empty"] is proof["empty"] and type(proof["empty"]) is bool and
-            files["git.patch"] == (b"" if proof["empty"] else proof["cleaned"].encode()),
+            and type(proof["empty"]) is bool and files["git.patch"] == (b"" if proof["empty"] else proof["cleaned"].encode()),
             "Patch, prediction and collection differ")
-    if proof["cleaned"] != proof["raw"]:
+    if proof["cleaned"] != proof["raw"] and (not bound or "git.patch.raw" in files):
         require(files["git.patch.raw"] == proof["raw"].encode(), "Missing or modified raw patch")
-    require(worker["exit_code"] == meta["agent"]["exit_code"] == 0 and
-            worker["finish"] == result["finish"] == meta["agent"]["finish_reason"] and
-            worker["success"] is meta["agent"]["success"] is (result["finish"] == "stop"), "Exit disagreement")
+    require(type(worker["exit_code"]) is int and worker["exit_code"] == 0 and
+            worker["finish"] == result["finish"] and
+            worker["success"] is (result["finish"] == "stop"), "Exit disagreement")
+    agent = meta.get("agent") if meta else None
+    if agent is not None:
+        require(type(agent["exit_code"]) is int and agent["exit_code"] == worker["exit_code"] and
+                agent["finish_reason"] == worker["finish"] and agent["success"] is worker["success"],
+                "Agent record changed")
+    else:
+        require(bound and (original is None or original["state"] in ("running", "failed")
+                           or meta is None), "Missing agent record")
     transcript = [row for row in lines(files["lukas/transcript.jsonl"]) if "model" in row]
     require(transcript and all(r.get("model") == MODEL and r.get("requestedEffort") == EFFORT
                 for r in transcript), "Transcript drift")
@@ -146,7 +167,9 @@ def verify_work(iid, run, state, prediction, files, synthetic):
     usage = account(receipts)
     require(len(receipts) >= len(transcript) and {r["turn"] for r in receipts} == {r["runde"] for r in transcript},
             "Incomplete attempt trace")
-    for reading in (meta["agent"]["usage"], result["usage"], worker["usage"]):
+    if agent is not None:
+        compare_totals(agent["usage"], usage)
+    for reading in (result["usage"], worker["usage"]):
         compare_totals(reading, usage)
     return dict(usage=usage, finish=result["finish"], patch_sha256=sha(files["git.patch"]),
                 empty=proof["empty"], git_recoveries=proof["recovered_commands"], base=base)
@@ -162,6 +185,8 @@ def confirm_grade_inputs(iid, plan, files, reports):
     expected = dict(task, split=plan["split"], patch_sha256=sha(files["git.patch"]))
     require(parse(files["grading.json"]) == expected and reports["patch.diff"] == files["git.patch"] and
             sha(reports["eval.sh"]) == task["script_sha256"], "Graded patch or script changed")
+    if task.get("evidence_version") == 2:
+        require(reports["verified.json"] == encode(verification(expected, reports)), "Grader receipt changed")
     if "recovery.json" in reports:
         require(parse(reports["recovery.json"]) == dict(operation="parse_existing_output", instance_id=iid,
                 output_sha256=sha(reports["test_output.txt"]), report_sha256=sha(reports["report.json"]),
@@ -183,12 +208,29 @@ def inspect_task(iid, run, task, reports, state, prediction, synthetic, add, pla
               "git.patch", "metadata.json", "lukas/usage.jsonl", "lukas/result.json", "lukas/transcript.jsonl"]
     if not synthetic:
         needed.append("container.json")
+    receipt = None
+    attempted = not synthetic and plan is not None and plan["tasks"][iid].get("evidence_version") == 2
+    if attempted and "submission.json" in files:
+        task_contract = dict(plan["tasks"][iid], split=plan["split"])
+        receipt = submission(iid, run, task_contract, files, state, prediction)
+        require(files["submission.json"] == encode(receipt), "First submission evidence changed")
+        if receipt["missing_or_unfinished"]:
+            row["recovered"] = receipt["missing_or_unfinished"]
+        # Provide the parser with the sealed bytes in memory. Keep the upstream files unchanged.
+        if "git.patch" not in files:
+            files["git.patch"] = (b"" if parse(files["capture.json"])["empty"]
+                                  else receipt["prediction"]["model_patch"].encode())
     missing = row["missing"]
-    missing.extend(k for k in needed if k not in files)
-    if state is None:
-        missing.append("state")
-    if prediction is None:
-        missing.append("prediction")
+    if receipt is None:
+        missing.extend(k for k in needed if k not in files)
+        if state is None:
+            missing.append("state")
+        if prediction is None:
+            missing.append("prediction")
+        if attempted:
+            missing.append("submission.json")
+    else:
+        missing.extend(k for k in INPUTS if k not in files)
     candidates = list(reports.glob("*/" + iid))
     require(len(candidates) <= 1, "Multiple grading attempts")
     graded = {}
@@ -196,14 +238,14 @@ def inspect_task(iid, run, task, reports, state, prediction, synthetic, add, pla
         directory = candidates[0]
         require(directory.parent.name == ("synthetic" if synthetic else MODEL.replace("/", "__"))
                 and directory.is_dir() and not directory.is_symlink(), "Foreign report model")
-        for key in ("report.json", "test_output.txt", "eval.sh", "patch.diff", "recovery.json", "run_instance.log"):
+        for key in ("report.json", "test_output.txt", "eval.sh", "patch.diff", "recovery.json", "verified.json", "run_instance.log"):
             source = directory / key
             if source.exists() or source.is_symlink():
                 graded[key] = read_bytes(source, reports)
                 add("reports/" + iid + "/" + key, graded[key])
     verdict, output = graded.get("report.json"), graded.get("test_output.txt")
     if not missing:
-        row.update(verify_work(iid, run, state, prediction, files, synthetic))
+        row.update(verify_work(iid, run, state, prediction, files, synthetic, receipt))
         if row["empty"]:
             worker = parse(files["worker.json"])
             require(worker["success"] is True and worker["finish"] == "stop" and worker["timeout"] is False
@@ -217,11 +259,18 @@ def inspect_task(iid, run, task, reports, state, prediction, synthetic, add, pla
                 require(plan is not None, "Missing contract")
                 confirm_grade_inputs(iid, plan, files, graded)
             row["status"] = grade(parse(verdict), iid, output, synthetic)
-        if row["finish"] in ("timeout", "access_blocked", "billing_blocked", "patch_error",
-                             "evidence_error", "model_error", "process_error"):
+        if row["finish"] in INCIDENTS:
             row["incident"] = row["finish"]
     elif files or state or prediction or graded:
         row["status"] = "incomplete"
+        if "worker.json" in files:
+            worker = parse(files["worker.json"])
+            if worker.get("finish") in INCIDENTS:
+                row["incident"] = worker["finish"]
+                if "lukas/usage.jsonl" in files:
+                    costs = account(lines(files["lukas/usage.jsonl"]))
+                    compare_totals(worker["usage"], costs)
+                    row["usage"] = costs
     if row["status"] == "empty_patch":
         require(not graded and "grading.json" not in files, "Unexpected grading attempt for empty patch")
         return row
@@ -297,6 +346,7 @@ def audit(bench, work, run, split, synthetic, add, plan_sha256=None):
     all_costs = [r["usage"] for r in tasks if "usage" in r]
     result = dict(version=2, purpose="synthetic" if synthetic else "private_run_diagnostics",
                   run=run, split=split, expected=len(ids), graded=finished, accounted=accounted, status=summary, issues=issues,
+                  recoveredSubmissions=sum("recovered" in row for row in tasks),
                   complete=not issues and accounted == len(ids) and all("incident" not in row for row in tasks),
                   knownCostUsd=math.fsum(item["knownCostUsd"] for item in all_costs),
                   costComplete=len(all_costs) == len(ids) and not any(u["unpriced"] or u["unmeasured"] for u in all_costs),
@@ -394,6 +444,8 @@ def main():
             result = audit(opts.bench, opts.work, opts.run, opts.split, opts.synthetic, lambda *_: None, opts.plan_sha256)
         print(encode({k: v for k, v in result.items() if k not in ("tasks", "files")}).decode().strip())
         for row in result["tasks"]:
+            if row.get("recovered"):
+                print(row["instance_id"], "sealed capture used for", ", ".join(row["recovered"]))
             if row["status"] not in ("resolved", "unresolved") or row.get("incident"):
                 print(row["instance_id"], row["status"], row.get("incident", ""), ", ".join(row.get("missing", [])))
         if not result["complete"] or not result["costComplete"]:
