@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { checkRoute } from "../model/route-policy";
-import { assertSpendingPolicy, SpendingDenied } from "./spend-policy";
-import { reserveModelAttempt } from "./reservation";
+import { checkRoute } from "../model/route-policy.ts";
+import { assertSpendingPolicy, SpendingDenied } from "./spend-policy.ts";
+import { reserveModelAttempt } from "./reservation.ts";
 
 type Service =
   | "openai"

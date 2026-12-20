@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { modelRoutePolicyMessages as localizedCopy } from "../locales/de.ts";
-import { parseStrictJson } from "../agent/strict-json";
+import { parseStrictJson } from "../agent/strict-json.ts";
 
 // Only trusted application code assigns a category. User prompts cannot relax it.
 export function checkRoute(route: {model: string; provider: string}, category: string, base?: string) {
