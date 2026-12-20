@@ -35,6 +35,12 @@ async function fixture(viewport,fail=[],locale='de-DE'){
     if(path==='/api/healthz'||path==='/api/readyz')data={status:'ok'};
     else if(path==='/api/lukas/status')data=status;
     else if(path==='/api/lukas/dashboard')data={status,recentDiary:[],recentMemories:[],activeGoals:[],mediaJobs:[],recentEmotions:[],character:null};
+    else if(path==='/api/lukas/firmenwissen')data={eintraege:Array.from({length:21},(_,i)=>({
+      id:i+1,bereich:i<12?'angebot':i<17?'firma':'telefon',quelle:'url',oeffentlich:i%2===0,
+      titel:i===1?'Beispiel'.repeat(14):'Angebote und Leistungen für eine Beispielanfrage',
+      inhalt:i===1?'https://example.org/'+'a'.repeat(95):'Webentwicklung und Suchmaschinenoptimierung für ein regionales Unternehmen.',
+      createdAt:stamp,updatedAt:stamp,
+    }))};
     else if(path==='/api/lukas/memories'){
       if(method==='POST'){data={...req.postDataJSON(),id:++next,createdAt:stamp};memories.push(data);}
       else data=memories.filter(m=>!u.searchParams.get('search')||m.content.includes(u.searchParams.get('search')));
@@ -128,6 +134,43 @@ try{
       }
     }finally{await f.context.close();}});
   }
+  for(const width of [320,428,1440])await check(`${width}px /firmenwissen`,async()=>{
+    const f=await fixture({width,height:844});
+    const p=f.page;
+    try{
+      await p.goto(base+'/firmenwissen');
+      await p.locator('.knowledge-entry').first().waitFor({timeout:8000});
+      await p.evaluate(()=>document.fonts.ready);
+      const filter=p.locator('.knowledge-filter select');
+      const tabs=p.locator('.knowledge-tabs');
+      assert.equal(await filter.isVisible(),width<768);
+      assert.equal(await tabs.isVisible(),width>=768);
+      if(width<768){
+        assert.match(await filter.locator('option:checked').innerText(),/21/);
+        await filter.selectOption('angebot');
+      }else await tabs.getByRole('tab',{name:/Angebot/}).click();
+      await p.waitForFunction(()=>document.querySelectorAll('.knowledge-entry').length===12);
+      assert.deepEqual(await p.evaluate(()=>{
+        const selectors=['.app-scroll','.workspace-page','.knowledge-entry','.knowledge-actions',
+          '.segmente--bereich','.segmente--bereich a','.knowledge-tabs button','.seitenkopf-aktionen button'];
+        return [...document.querySelectorAll(selectors.join(','))].filter(el=>el.clientWidth>0 &&
+          (el.scrollWidth>el.clientWidth+2||el.getBoundingClientRect().right>innerWidth+2)).map(el=>el.className);
+      }),[],'Company knowledge must fit the viewport, including long titles and counts');
+      if(shots)await p.screenshot({path:resolve(shots,`firmenwissen-${width}.png`)});
+      for(const index of [11,9]){
+        await p.locator('.knowledge-actions').nth(index).getByRole('button',{name:'Bearbeiten'}).click();
+        await p.waitForFunction(()=>{
+          const field=document.querySelector('.workspace-content input[maxlength="200"]');
+          const scroller=document.querySelector('.app-scroll').getBoundingClientRect();
+          if(!field||document.activeElement!==field)return false;
+          const box=field.getBoundingClientRect();
+          return box.top>=scroller.top&&box.bottom<=scroller.bottom;
+        },null,{timeout:4000});
+      }
+      assert.deepEqual(f.errors,[]);
+      assert.deepEqual(f.writes,[]);
+    }finally{await f.context.close()}
+  });
 }finally{
   await browser?.close();await new Promise(r=>server.close(r));
   await writeFile(output,JSON.stringify({mode:'isolated-browser-fixtures',production:false,modelCalls:0,results,unexpectedApiPaths:[...unexpected]},null,2));
