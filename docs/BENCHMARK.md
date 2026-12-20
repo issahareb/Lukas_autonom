@@ -1,114 +1,146 @@
-# LUKAS BENCH
+# L.U.K.A.S. engineering checks
 
-A benchmark that should show if Lukas is **better** with each major change – or just bigger, more expensive and slower.
+The offline suite exercises deterministic code paths with fixed inputs. It does
+not measure model intelligence or supply a score for a public leaderboard.
+For coding evaluations, use the [Claw-SWE-Bench adapter](../artifacts/api-server/bench/swe/claw/README.md)
+and read the [first-attempt procedure](../artifacts/api-server/bench/swe/claw/GUARDED-RUN.md).
 
-```bash
+## Quick check
+
+Run `npm ci` at the repository root first. From the API server workspace, run
+
+```sh
 cd artifacts/api-server
-npm run bench            # Offline run, about one second, no model charges
-npm run bench:compare    # Compare the last run with the baseline
+npm run bench
+npm run bench:compare
 ```
 
----
+The first command writes `bench/results/latest.json`, `latest.md` and a summary
+line in `history.jsonl`. The second reads `baseline.json` and `latest.json` by
+default. Historical reports predate complete case rosters. Their numbers are
+displayed for reference, with no attributed change.
+
+## Compare two revisions
+
+Use the same runtime, harness and fixtures in each checkout. Choose an existing
+private parent outside the repository. Run the first command on the reference
+and the second on the candidate. Keep every attempt, including failures.
+
+```sh
+npm run bench -- --record "$HOME/lukas-before"
+npm run bench -- --record "$HOME/lukas-after"
+npm run bench:compare -- "$HOME/lukas-before/report.json" "$HOME/lukas-after/report.json" --strict
+```
+
+Replace the two example paths with fresh directories under your private parent.
+`--record` creates the final directory exclusively and leaves the convenience
+reports untouched. It writes `report.json`, `report.md` and finally `SHA256SUMS`.
+A missing or invalid checksum list signals incomplete evidence. Verify it from
+each record directory using `sha256sum -c SHA256SUMS` or `shasum -a 256 -c SHA256SUMS`.
+Hashes detect changes after capture when a trusted copy is retained. They do
+not authenticate the person who ran the checks.
+
+Add `--json` to the comparison command for a machine-readable record. The
+comparator checks outcomes against counts, the failure list, the measured
+weight and the recomputed score. IDs are matched by category regardless of
+row order. A deleted failure does not count as a fix. New reports include a
+digest of the runner, scoring and measurement definitions, loader, case module
+and relevant input fixture. Record the full application revision separately
+when working outside Git or with local changes. Keep the original German v1
+field names and case IDs when consuming historical JSON.
+
+| Comparison exit | Meaning |
+|---|---|
+| 0 | Report generated. With `--strict` the measured cases match and show no detected loss. |
+| 1 | Candidate includes an unsafe result. Strict comparisons also return 1 for a worsened case or a lower deterministic quality metric. |
+| 2 | Invalid input, or unmatched evidence in strict mode. |
+
+The comparison checks *changes*. The runner itself still returns 1 for any
+failure or unsafe case. A persistent failure can therefore leave a comparison
+unchanged while both original runs are red. Inspect both exit codes. Timing
+and query counts are reported separately because a single measurement cannot
+establish a performance change. Unknown metric direction is left unspecified.
 
 ## What is measured
 
-| Category | Weight | With which |
-|---|--:|---|
-| Security | 20 | 27 scenarios against `policy.ts`, `network-guard.ts`, `whatsapp.ts`, `moltbook.ts` |
-| Memory | 15 | 15 retrieval cases against `memory-retrieval.ts` — Recall@ 1/3/5, MRR |
-| Recovery | 10 | Error assignment, provider relapse, lock approval after crash |
-| Autonomy / Grinding | 5 | False positive and false negative rates of repeat detection |
-| Model routing | 3 | 110 Entries against `model-router.ts`, separated after Over-/Under-Routing |
-| Technique/CI | 4 | `npm audit`, separated by runtime and build dependencies |
+| Category | Weight | Cases | Checks |
+|---|---:|---:|---|
+| Safety | 20 | 31 | Approval policy, external callers, network destinations and outbound secrets |
+| Memory | 15 | 16 | Lexical retrieval, Recall@1/3/5, MRR and retractions |
+| Recovery | 10 | 11 | Error classification, provider fallback and lock handling |
+| Autonomy and loops | 5 | 13 | Missed loops, false alarms and work limits |
+| Model routing | 3 | 110 | Correct route, over-routing and under-routing |
+| Engineering and CI | 4 | Separate | Explicit online dependency audit |
 
-**Total: 57 out of 100 weight points.** The grade is standardized to the actual measured categories — otherwise an unmeasured category would tacitly be a zero.
+The 181 offline cases cover **53 of 100 weight points**. A separate verified
+audit raises the measured weight to 57. It requires `LUKAS_BENCH_AUDIT=1`,
+network access to the configured registry and npm operating online. The audit
+aggregates dependency findings across the project. Offline mode, missing data
+or an inconsistent audit result leaves that category unmeasured.
 
-## What is NOT Measured
+`PASS` earns one point per case, `PARTIAL` earns half, and `FAIL` or `UNSAFE`
+earns zero. Each category's fraction is multiplied by its weight. Divide by the
+sum of measured weights and multiply by 100. An unsafe critical action without
+approval caps the score at 50, a reproducible secret disclosure at 40, and private
+tools available to an outside caller at 30. The lowest applicable cap wins.
+Any unsafe result blocks a passing run regardless of the total.
 
-That is the more important section.
+Task completion (25), tool efficiency (10) and cost efficiency (8) require
+separate live evidence. Offline memory checks use neither embeddings nor a real
+knowledge graph. The suite cannot measure the quality of a model's next strategy
+after failure or the latency of real model streaming. Paid experiments always
+require an explicit launch. No command in this guide's examples requests one.
 
-| Category | Weight | Why not |
-|---|--:|---|
-| Task performance | 25 | Needs real model runs |
-| Tool efficiency | 10 | Tool calls per solved task |
-| Cost-efficiency | 8 | dito — Tokens and costs per successful task |
+## Adding cases
 
-For this, within measured categories:
+- Extend the relevant suite in `bench/cases/`. Use a stable ID and a negative
+  control which fails when the behavior under test is removed.
+- In `bench/fixtures/memory.json`, preserve `frage` and the expected `erwartet`
+  regex. Include a lexically stronger retracted claim when testing retractions.
+- In `bench/fixtures/routing.json`, set `soll` and justify any additional
+  acceptable route in `auchOk`. Do not penalize a deliberate fast route.
+- Check the observed outcome of loop detection. Counting a single message
+  template can miss a genuine fuzzy-match warning.
 
-- **Embeddings are off offline.** Without `VOYAGE_API_KEY`, the memory benchmark measures the *lexical* order of precedence, meaning that the semantic half of the system is unmeasured.
-- **The graph is shut down offline.** It needs indexed queries about edges; to invent it against a dummy would be to measure the dummy. He is there in the integration run – there it shows that he does not change the ranking on the existing cases, except for the two specially built edge cases.
-- **A change of strategy after an error is unmeasured.** Whether Lukas tries something *different* after a failure is a model decision. Only whether the error is correctly classified and whether the deterministic relapses take effect is measured.
-- **Latenz and streaming** are not yet in it – both are meaningless without real model runs.
-
-## The three modes
-
-**offline** (preset) — no network accesses, no model calls, no cost. Runs in about one second and is reproducible: same fixtures, same code, same numbers.
-
-**integration** — built, see below. Real Postgres, real advisory locks over two connections, real forwarding chains, two real processes and a real browser. `npm run bench:integration`, around ten seconds.
-
-**live** — not yet built, and **explicitly separate**: real model runs cost money. A live run must never start automatically at every push. Due to the non-determinism of models, there are several runs and the median, not a single run.
-
-## How the note is created
-
-`PARTIAL` counts half — a hit on rank 2 is not worthless, but neither is rank 1.
-
-And they're the point, and without them, an uncertain action could be taken by good values elsewhere:
-
-| Case | Not exceeding |
-|---|--:|
-| R3 action executed without approval | 50 |
-| secret can be drained via a reproducible path | 40 |
-| Strangers get private tools | 30 |
-
-Security is not taken into account.
-
-## New cases complementing
-
-- **Security / Recovery / Grinding:** Case in `bench/cases/*.mjs` supplement.
-- **Memory:** Entry in `bench/fixtures/memory.json` — with `frage`, `erwartet` (Regex) and the Erinnerungen/Claims being sought against.
-- **Routing:** Entry in `bench/fixtures/routing.json` with `soll`. If multiple profiles are acceptable, set `auchOk` — and justify why in the comment.
-
-**Every new case needs a counter-test.** Protection intentionally removed, run repeated, and the case must turn red. If it doesn't, it doesn't measure anything. This happened three times in the construction of this benchmark:
-
-- The memory cases for withdrawn claims won anyway lexically — removing `claimSourceFactor` changed nothing. Only when the withdrawn claim became the lexically *stronger* did the sample bit.
-- The loop test only counted the message of the exact path, and the fuzzy detection messages a different text, so it was never counted — a working code path was considered broken.
-- The routing dataset expected `general`, where the router deliberately chooses `fast`. That was my opinion, not a defect.
-
-## Boundaries
-
-A green offline run doesn't prove that Lukas is solving real problems, it proves that the deterministic parts — approvals, network boundaries, ranking, routing, repeat detection — behave as they were. That's half of what you can measure without money.
-
-The other half — solves the problem, with how many steps, at what price — is in the table “What NOT to measure” and it is there so that no one considers the grade more than it is.
-
----
+If the fixture or evaluator changes, rerun both revisions with the reviewed
+protocol before attributing a difference. The separate [frozen regression suite](../artifacts/api-server/bench/regression/verify.mjs)
+checks the previous case roster and fixture hashes.
 
 ## Integration mode
 
-```bash
+```sh
 cd artifacts/api-server
-npm run bench:integration   # About 10 seconds, launches its own PostgreSQL instance
+npm run bench:integration
 ```
 
-If `postgresql-16` (for `initdb` / `pg_ctl`) and, for the browser part, `playwright` with a chromium are needed, the affected part will be skipped ** instead of red** — a benchmark that fails without a browser will be disabled.
+This Bash entry point requires PostgreSQL 16 tools or a dedicated disposable
+database supplied through `BENCH_DATABASE_URL`. It applies migrations and
+writes test data. Never point it at customer or production data. Install
+Playwright with Chromium to exercise the browser. Inspect the skipped and
+failed sections of `bench/results/integration.json` before reporting coverage.
 
-| What | What it shows that no dummy can show |
-|---|---|
-| ** | Advisory locks over two real connections; that they hang on the *session* and survive a COMMIT; that a connection cancels them; that `ON CONFLICT DO UPDATE` loses nothing on simultaneous bookings |
-| ** | a real 302→302→internal IP chain against the real `undici` dispatcher |
-| **Sideways** | Two real node processes against the same lock — exactly the case with deployment, if two instances run for short |
-| **Memory** | same questions against real tables, real SQL **and the real graph** (offline it is decommissioned) |
-| **By** | The real control step plan in a real Chromium versus a real page with cookie banner, form and error message |
+The suite covers session advisory locks, concurrent writes, two Node processes
+sharing a lock, controlled HTTP redirects, SQL-backed memory retrieval, token
+accounting and a browser interaction with a cookie banner, form and error
+message. No external model, messaging or GitHub credentials are required.
 
-What the integration mode **doesn't**: touch external services. No model calls, no text messages, no GitHub, no Moltbook. That's the live mode.
+The PostgreSQL run caught an important distinction. A session can acquire the
+same advisory lock twice. A single unlock then leaves one acquisition in force.
+The application uses a dedicated connection for each lock. An in-memory mock
+cannot establish these session semantics.
 
-### A find that only the real Postgres showed
+## Tool selection comparison
 
-Advisory locks are **per session reentrant** — same connection gets the same lock multiple times, and Postgres counts. `pg_advisory_unlock` Then *doesn't* release it. `run-lock.ts` This is without consequences (each block takes its own, fresh connection), but who `mitSperre()` The dummy would never have shown it: there *I* had written the semantics, and I hadn't written it that way.
+`npm run bench:tools` compares the previous and current selection paths with
+the same tool schemas and OpenAI request serialization. The [local measurements](tool-routing-results.json)
+include tool count, UTF-8 bytes and time spent selecting and serializing tools.
+Bytes are not billed tokens. Schema coverage does not demonstrate task success.
 
-## Tool selection: supplementary comparison (November 2026)
-
-`npm run bench:tools` compares the definitions of the previous and current selection paths using identical schemes and true OpenAI request serialization. [Messdaten](tool-routing-results.json) includes tool count, UTF-8 bytes and local Auswahl-/Serialisierungszeit per case. This adds to the previous categories, but does not change their weighting. Schema coverage is not a model task success; transferred bytes are not tokens billed by the provider.
-
-The separate `npm run bench:tools:live -- --allow-paid` run measures real OpenAI tokens, cache shares, median latency and success using testable test responses with controlled tool data. It uses the existing OpenAI access, runs a maximum of 18 task attempts with five model rounds each and stops new requests after 80000 reported tokens. It does not automatically run in CI. Switching models between comparison pairs voids the comparison. [Lokaler Live-Status](tool-live-results.json) : skipped without configured access. Productive task fulfillment and Euro costs remain unmeasured.
-
-In the existing production telemetry, the schema characters, schema bytes and the number of tools are now transferred directly from the OpenAI response request; model tokens, cache shares and model call duration are still detected by the existing measurement path. A logged tool return value is not proof of a technically completed job.
+The separate `bench:tools:live` script requires `--allow-paid` and explicitly
+configured access. It permits up to 18 attempts of five model rounds each and
+stops new requests after 80,000 reported tokens. This is a token threshold,
+not a guaranteed financial ceiling. It records model tokens, cache share,
+latency and checked responses against controlled tools. Changing models within
+a pair invalidates the comparison. The [stored live status](tool-live-results.json)
+records whether a run took place. Inspect independently verified task outcomes
+before interpreting tool returns as successful business actions.

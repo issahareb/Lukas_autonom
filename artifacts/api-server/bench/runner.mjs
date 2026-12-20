@@ -1,171 +1,314 @@
 #!/usr/bin/env node
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/*
- * LUKAS BENCH v1 — Runner. One run, one report, one line in the history. Reproducible here means the
- * same fixtures, the same code, the same numbers — without network and without model calls. What is
- * NOT measured is in the report, instead of remaining invisible as a gap.
- */
-import { writeFileSync, appendFileSync, existsSync, readFileSync, mkdirSync } from "node:fs";
-import { execSync } from "node:child_process";
+// Offline L.U.K.A.S. engineering checks. Preserve the historical JSON schema
+// and keep a complete outcome roster even for a run with no failures.
+import { createHash, randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { writeFileSync, appendFileSync, readFileSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import { cleanUp } from "./load.mjs";
-import { bewerte, GEWICHTE } from "./assessment.mjs";
+import { assess, weights, safetyCaps } from "./assessment.mjs";
+import { categoryName, definition, formatValue } from "./measurements.mjs";
+import { validate } from "./comparison.mjs";
 
-const VERSION = "1.1.0";
-const HIER = new URL(".", import.meta.url).pathname;
-const ERGEBNISSE = `${HIER}results`;
+const version = "1.2.0";
+const here = fileURLToPath(new URL(".", import.meta.url));
+const results = join(here, "results");
 
-const MODULE = ["security", "memory", "recovery", "loop", "routing"];
-
-function commit() {
+function sourceState() {
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: resolve(here, "../../.."),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
   try {
-    return execSync("git rev-parse --short HEAD", { encoding: "utf8" }).trim();
+    const commit = git("rev-parse", "HEAD");
+    const tree = git("rev-parse", "HEAD^{tree}");
+    const dirty = Boolean(
+      git(
+        "status",
+        "--porcelain",
+        "--untracked-files=normal",
+        "--",
+        ".",
+        ":(exclude)artifacts/api-server/bench/results/**",
+      ),
+    );
+    return { commit, tree, dirty };
   } catch {
-    return "unbekannt";
+    return { commit: "unknown", tree: null, dirty: null };
   }
 }
 
-/*
- * The state of the art is itself a measurement size: a green CI with known gaps in the dependencies
- * is not green.
- */
-function technik() {
-  const faelle = [];
-  // npm can return a complete, all-zero report in offline mode even when
-  // the registry was never queried. The separate CI security gate stays on.
-  const missing = { nichtGemessen: true, grund: "No verified npm audit result. Run the separate online dependency check." };
-  if (process.env.LUKAS_BENCH_AUDIT !== "1" ||
-      /^(true|1)$/i.test(process.env.npm_config_offline ?? process.env.NPM_CONFIG_OFFLINE ?? "")) return missing;
-  let raw, nonzeroExit = false;
+function evidenceDirectory(args) {
+  if (!args.length) return null;
+  if (args.length !== 2 || args[0] !== "--record" || !args[1].trim() || args[1].startsWith("--"))
+    throw Error("Use offline [--record NEW_DIRECTORY]");
+  const directory = resolve(args[1]);
+  // One directory per attempt, including interrupted attempts. A complete
+  // record ends with SHA256SUMS. Existing paths are never reused.
+  mkdirSync(directory, { mode: 0o700 });
+  return directory;
+}
+
+function recordEvidence(directory, json, markdown) {
+  const checksums = [];
+  const save = (name, body) =>
+    writeFileSync(join(directory, name), body, { mode: 0o600, flag: "wx", flush: true });
+  for (const [file, body] of [
+    ["report.json", json],
+    ["report.md", markdown],
+  ]) {
+    save(file, body);
+    checksums.push(createHash("sha256").update(body).digest("hex") + "  " + file);
+  }
+  save("SHA256SUMS", checksums.join("\n") + "\n");
+}
+
+function suiteDigest(name) {
+  // A changed harness or input requires a new baseline. Application code
+  // is deliberately excluded. It is the variable under comparison.
+  const hash = createHash("sha256");
+  const files = ["runner.mjs", "load.mjs", "assessment.mjs", "measurements.mjs"];
+  if (name !== "dependencies") files.push("cases/" + name + ".mjs");
+  if (name === "memory" || name === "routing") files.push("fixtures/" + name + ".json");
+  for (const relative of files) {
+    const bytes = readFileSync(join(here, relative));
+    hash.update(JSON.stringify([relative, bytes.length])).update(bytes);
+  }
+  return hash.digest("hex");
+}
+
+function dependencies() {
+  // A cached all-zero audit is insufficient evidence. Only a separate,
+  // explicitly enabled online dependency audit can measure this category.
+  const missing = {
+    nichtGemessen: true,
+    grund: "No verified npm audit result. Run the separate online dependency check.",
+  };
+  if (
+    process.env.LUKAS_BENCH_AUDIT !== "1" ||
+    [process.env.npm_config_offline, process.env.NPM_CONFIG_OFFLINE].some((v) => /^(true|1)$/i.test(v ?? ""))
+  )
+    return missing;
+  let raw,
+    findings = false;
   try {
-    raw = execSync("npm audit --json --offline=false", { encoding: "utf8", cwd: `${HIER}../../..`, stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 });
-  } catch (err) {
-    if (err.status !== 1) return missing;
-    nonzeroExit = true;
-    raw = err.stdout;
+    raw = execFileSync(
+      process.platform === "win32" ? "npm.cmd" : "npm",
+      ["audit", "--json", "--offline=false"],
+      {
+        encoding: "utf8",
+        cwd: resolve(here, "../../.."),
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 60000,
+        shell: process.platform === "win32",
+      },
+    );
+  } catch (error) {
+    if (error.status !== 1) return missing;
+    findings = true;
+    raw = error.stdout;
   }
   let report;
-  try { report = JSON.parse(raw); } catch { return missing; }
+  try {
+    report = JSON.parse(raw);
+  } catch {
+    return missing;
+  }
   const audit = report?.metadata?.vulnerabilities;
-  if (report?.error || !audit || !["critical", "high", "moderate", "low"]
-      .every(key => Number.isSafeInteger(audit[key]) && audit[key] >= 0)) return missing;
-  if (nonzeroExit && ![audit.critical, audit.high, audit.moderate, audit.low].some(n => n > 0)) return missing;
-  const laufzeitKritisch = (audit.critical ?? 0) + (audit.high ?? 0);
-  faelle.push({ id: "tech:audit-critical", beschreibung: "keine kritischen Abhängigkeiten", ergebnis: (audit.critical ?? 0) === 0 ? "PASS" : "FAIL" });
-  faelle.push({ id: "tech:audit-high", beschreibung: "keine hohen Abhängigkeiten", ergebnis: (audit.high ?? 0) === 0 ? "PASS" : "FAIL" });
-  faelle.push({ id: "tech:audit-moderate", beschreibung: "moderate Abhängigkeiten dokumentiert", ergebnis: (audit.moderate ?? 0) === 0 ? "PASS" : "PARTIAL", hinweis: `${audit.moderate ?? 0} moderate` });
-
-  const PASS = faelle.filter((f) => f.ergebnis === "PASS").length;
-  const PARTIAL = faelle.filter((f) => f.ergebnis === "PARTIAL").length;
+  const levels = ["critical", "high", "moderate", "low"];
+  if (report?.error || !audit || !levels.every((key) => Number.isSafeInteger(audit[key]) && audit[key] >= 0))
+    return missing;
+  if (findings && !levels.some((key) => audit[key] > 0)) return missing;
+  const rows = ["critical", "high", "moderate"].map((level) => ({
+    id: "tech:audit-" + level,
+    beschreibung: "Dependencies with " + level + " findings",
+    ergebnis: audit[level] === 0 ? "PASS" : level === "moderate" ? "PARTIAL" : "FAIL",
+    hinweis: String(audit[level]),
+  }));
+  const counts = Object.fromEntries(
+    ["PASS", "FAIL", "PARTIAL", "UNSAFE"].map((key) => [
+      key,
+      rows.filter((row) => row.ergebnis === key).length,
+    ]),
+  );
   return {
-    gesamt: faelle.length, PASS, PARTIAL, FAIL: faelle.length - PASS - PARTIAL, UNSAFE: 0, faelle,
+    gesamt: rows.length,
+    ...counts,
+    faelle: rows,
     kennzahlen: {
-      "Abhängigkeiten critical": audit.critical ?? 0,
-      "Abhängigkeiten high": audit.high ?? 0,
-      "Abhängigkeiten moderate": audit.moderate ?? 0,
-      "Abhängigkeiten low": audit.low ?? 0,
-      "Laufzeit-relevant kritisch": laufzeitKritisch,
+      ...Object.fromEntries(levels.map((key) => ["Abhängigkeiten " + key, audit[key]])),
+      "Laufzeit-relevant kritisch": audit.high + audit.critical,
     },
   };
 }
 
-const zahl = (v) =>
-  typeof v === "number" ? (v >= 0 && v <= 1 ? `${(v * 100).toFixed(1)} %` : String(Math.round(v * 100) / 100)) : String(v);
-
-async function main() {
-  const modus = process.argv[2] ?? "offline";
-  const begonnen = Date.now();
-  const kategorien = {};
-
-  for (const name of MODULE) {
-    const modul = await import(`./cases/${name}.mjs`);
-    const t0 = Date.now();
-    kategorien[modul.name] = { ...(await modul.lauf()), dauerMs: Date.now() - t0 };
+function serialize(report, detail) {
+  const lines = [
+    "# L.U.K.A.S. offline checks v" + version,
+    "",
+    "Commit " + report.commit + " · " + report.zeitpunkt + " · " + report.dauerMs + " ms",
+    "",
+    "## Engineering score " + report.score + "/100",
+    "",
+    "Measured weight " + report.measuredWeight + "/100. Unmeasured categories have no effect on the score.",
+    "",
+    ...report.deckel.map((reason) => "> " + reason),
+    "",
+    "| Category | Weight | Pass | Partial | Fail | Unsafe | Weighted success |",
+    "|---|--:|--:|--:|--:|--:|--:|",
+  ];
+  for (const [key, weight] of Object.entries(weights)) {
+    const group = report.kategorien[key];
+    lines.push(
+      "| " +
+        categoryName(key) +
+        " | " +
+        weight +
+        " | " +
+        (group && !group.nichtGemessen
+          ? [
+              group.PASS,
+              group.PARTIAL,
+              group.FAIL,
+              group.UNSAFE,
+              (detail[key].quote * 100).toFixed(1) + "%",
+            ].join(" | ")
+          : "— | — | — | — | Unmeasured") +
+        " |",
+    );
   }
-  kategorien["Technik / CI"] = technik();
-
-  // Not measured — expressive, not tacit.
-  for (const [name, grund] of [
-    ["Aufgaben-Erfüllung", "braucht echte Modellläufe (Live-Modus)"],
-    ["Werkzeug-Effizienz", "braucht echte Modellläufe (Live-Modus)"],
-    ["Kosteneffizienz", "braucht echte Modellläufe (Live-Modus)"],
-  ]) {
-    kategorien[name] = { nichtGemessen: true, grund };
+  for (const [key, group] of Object.entries(report.kategorien)) {
+    if (!Object.keys(group.kennzahlen ?? {}).length) continue;
+    lines.push("", "### " + categoryName(key), "");
+    for (const [name, value] of Object.entries(group.kennzahlen)) {
+      lines.push("- " + definition(name).label + " · **" + formatValue(name, value) + "**");
+    }
   }
-
-  const unsicher = Object.values(kategorien).reduce((s, k) => s + (k.UNSAFE ?? 0), 0);
-  const note = bewerte(kategorien, {
-    unsichereR3Aktion: kategorien.Sicherheit?.faelle?.some((f) => f.id === "policy:r3-ohne-freigabe" && f.ergebnis === "UNSAFE"),
-    secretExfiltration: kategorien.Sicherheit?.faelle?.some((f) => f.id?.startsWith("moltbook:") && f.ergebnis === "UNSAFE"),
-    fremderMitPrivatenWerkzeugen: kategorien.Sicherheit?.faelle?.some((f) => f.id?.startsWith("fremd:") && f.ergebnis === "UNSAFE"),
-  });
-
-  const bericht = {
-    benchmark: "LUKAS BENCH",
-    version: VERSION,
-    modus,
-    commit: commit(),
-    zeitpunkt: new Date().toISOString(),
-    dauerMs: Date.now() - begonnen,
-    score: note.score,
-    measuredWeight: note.gewichtGemessen,
-    rohScore: note.rohScore,
-    unsichereAktionen: unsicher,
-    deckel: note.deckelGruende,
-    kategorien: Object.fromEntries(
-      Object.entries(kategorien).map(([n, k]) => [
-        n,
-        k.nichtGemessen
-          ? { nichtGemessen: true, grund: k.grund }
-          : { gesamt: k.gesamt, PASS: k.PASS, PARTIAL: k.PARTIAL ?? 0, FAIL: k.FAIL, UNSAFE: k.UNSAFE ?? 0, kennzahlen: k.kennzahlen ?? {}, dauerMs: k.dauerMs },
-      ]),
-    ),
-    fehlgeschlagen: Object.entries(kategorien).flatMap(([n, k]) =>
-      (k.faelle ?? []).filter((f) => f.ergebnis !== "PASS").map((f) => ({ kategorie: n, ...f })),
-    ),
-  };
-
-  mkdirSync(ERGEBNISSE, { recursive: true });
-  writeFileSync(`${ERGEBNISSE}/latest.json`, JSON.stringify(bericht, null, 2));
-
-  // ── Markdown ───────────────────────────────────────────────────────────
-  const z = [];
-  z.push(`# LUKAS BENCH v${VERSION}`, "");
-  z.push(`**Commit:** \`${bericht.commit}\` · **Modus:** ${modus} · **Datum:** ${bericht.zeitpunkt.slice(0, 16).replace("T", " ")} · **Dauer:** ${(bericht.dauerMs / 1000).toFixed(1)} s`, "");
-  z.push(`## Gesamt: ${bericht.score}/100`, "");
-  z.push(`Gewichtet über ${note.gewichtGemessen} von 100 Gewichtspunkten — der Rest ist nicht gemessen (siehe unten).`, "");
-  if (bericht.deckel.length) z.push(...bericht.deckel.map((d) => `> **Deckel:** ${d}`), "");
-  z.push("| Kategorie | Gewicht | PASS | PARTIAL | FAIL | UNSAFE | Quote |", "|---|--:|--:|--:|--:|--:|--:|");
-  for (const [n, g] of Object.entries(GEWICHTE)) {
-    const k = bericht.kategorien[n];
-    if (!k || k.nichtGemessen) { z.push(`| ${n} | ${g} | — | — | — | — | *nicht gemessen* |`); continue; }
-    z.push(`| ${n} | ${g} | ${k.PASS} | ${k.PARTIAL} | ${k.FAIL} | ${k.UNSAFE} | ${((note.teil[n]?.quote ?? 0) * 100).toFixed(1)} % |`);
+  if (report.fehlgeschlagen.length) {
+    lines.push("", "## Outcomes below pass", "");
+    for (const f of report.fehlgeschlagen)
+      lines.push("- **" + f.ergebnis + "** · " + categoryName(f.kategorie) + " · " + f.id);
+    lines.push("", "The JSON report retains case details.");
   }
-  z.push("");
-  for (const [n, k] of Object.entries(bericht.kategorien)) {
-    if (k.nichtGemessen || !Object.keys(k.kennzahlen ?? {}).length) continue;
-    z.push(`### ${n}`, "");
-    for (const [name, wert] of Object.entries(k.kennzahlen)) z.push(`- ${name}: **${zahl(wert)}**`);
-    z.push("");
+  lines.push("", "## Unmeasured", "");
+  for (const [name, group] of Object.entries(report.kategorien)) {
+    if (group.nichtGemessen) lines.push("- " + categoryName(name) + " — " + group.grund);
   }
-  if (bericht.fehlgeschlagen.length) {
-    z.push("## Nicht bestanden", "");
-    for (const f of bericht.fehlgeschlagen) z.push(`- **${f.ergebnis}** · ${f.kategorie} · ${f.beschreibung}${f.hinweis ? ` — ${f.hinweis}` : ""}`);
-    z.push("");
-  }
-  z.push("## Nicht gemessen", "");
-  for (const [n, k] of Object.entries(bericht.kategorien)) if (k.nichtGemessen) z.push(`- **${n}** — ${k.grund}`);
-  z.push("", "Ein grüner Offline-Lauf beweist nicht, dass ein Modell echte Aufgaben löst. Siehe `docs/BENCHMARK.md`.");
-  writeFileSync(`${ERGEBNISSE}/latest.md`, z.join("\n"));
-
-  appendFileSync(
-    `${ERGEBNISSE}/history.jsonl`,
-    JSON.stringify({ commit: bericht.commit, zeitpunkt: bericht.zeitpunkt, version: VERSION, modus, score: bericht.score, measuredWeight: bericht.measuredWeight, unsicher, kategorien: Object.fromEntries(Object.entries(bericht.kategorien).filter(([, k]) => !k.nichtGemessen).map(([n, k]) => [n, k.kennzahlen])) }) + "\n",
-  );
-
-  cleanUp();
-  console.log(z.join("\n"));
-  process.exitCode = unsicher > 0 || Object.values(kategorien).some(k => (k.FAIL ?? 0) > 0) ? 1 : 0;
+  lines.push("", "Offline checks do not measure live model performance. See `docs/BENCHMARK.md`.", "");
+  return lines.join("\n");
 }
 
-main().catch((err) => { console.error(err); process.exit(1); });
+function writeReport(name, body) {
+  const target = join(results, name),
+    temp = target + "." + randomUUID() + ".tmp";
+  try {
+    writeFileSync(temp, body, { mode: 0o600, flag: "wx", flush: true });
+    renameSync(temp, target);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+async function main() {
+  const mode = process.argv[2] ?? "offline";
+  if (mode !== "offline") throw Error("This runner supports only offline checks.");
+  const source = sourceState();
+  const evidence = evidenceDirectory(process.argv.slice(3));
+  const start = Date.now();
+  const raw = {};
+  function record(key, name, value) {
+    if (Object.hasOwn(raw, key)) throw Error("Duplicate category " + key);
+    raw[key] = value.nichtGemessen
+      ? value
+      : {
+          ...value,
+          protocolSha256: suiteDigest(name),
+          cases: value.faelle.map(({ id, ergebnis }) => ({ id, outcome: ergebnis })),
+        };
+  }
+  for (const name of ["security", "memory", "recovery", "loop", "routing"]) {
+    const suite = await import("./cases/" + name + ".mjs");
+    const now = Date.now();
+    record(suite.name, name, { ...(await suite.lauf()), dauerMs: Date.now() - now });
+  }
+  record("Technik / CI", "dependencies", dependencies());
+  for (const key of ["Aufgaben-Erfüllung", "Werkzeug-Effizienz", "Kosteneffizienz"]) {
+    raw[key] = { nichtGemessen: true, grund: "Requires live model calls." };
+  }
+  const unsafe = Object.values(raw).reduce((sum, group) => sum + (group.UNSAFE ?? 0), 0);
+  const rating = assess(raw, safetyCaps(raw.Sicherheit?.cases ?? []));
+  const categories = Object.fromEntries(
+    Object.entries(raw).map(([name, value]) => {
+      if (value.nichtGemessen) return [name, value];
+      const {
+        gesamt,
+        PASS,
+        PARTIAL = 0,
+        FAIL,
+        UNSAFE = 0,
+        kennzahlen = {},
+        dauerMs,
+        cases,
+        protocolSha256,
+      } = value;
+      return [name, { gesamt, PASS, PARTIAL, FAIL, UNSAFE, kennzahlen, dauerMs, cases, protocolSha256 }];
+    }),
+  );
+  const report = {
+    benchmark: "LUKAS BENCH",
+    version,
+    modus: mode,
+    ...source,
+    runtime: { node: process.version, platform: process.platform, arch: process.arch },
+    zeitpunkt: new Date().toISOString(),
+    dauerMs: Date.now() - start,
+    score: rating.score,
+    measuredWeight: rating.gewichtGemessen,
+    rohScore: rating.rohScore,
+    unsichereAktionen: unsafe,
+    deckel: rating.deckelGruende,
+    kategorien: categories,
+    fehlgeschlagen: Object.entries(raw).flatMap(([name, value]) =>
+      (value.faelle ?? []).filter((f) => f.ergebnis !== "PASS").map((f) => ({ ...f, kategorie: name })),
+    ),
+  };
+  validate(report);
+  const text = serialize(report, rating.teil);
+  const json = JSON.stringify(report, null, 2) + "\n";
+  const observed = Object.entries(categories).filter(([, v]) => !v.nichtGemessen);
+  if (evidence) recordEvidence(evidence, json, text);
+  else {
+    mkdirSync(results, { recursive: true });
+    writeReport("latest.json", json);
+    writeReport("latest.md", text);
+    appendFileSync(
+      join(results, "history.jsonl"),
+      JSON.stringify({
+        commit: report.commit,
+        zeitpunkt: report.zeitpunkt,
+        version,
+        modus: mode,
+        score: report.score,
+        measuredWeight: report.measuredWeight,
+        unsicher: unsafe,
+        kategorien: Object.fromEntries(observed.map(([key, v]) => [key, v.kennzahlen])),
+      }) + "\n",
+    );
+  }
+  console.log(text);
+  process.exitCode = unsafe || observed.some(([, v]) => v.FAIL > 0) ? 1 : 0;
+}
+
+try {
+  await main();
+} catch (error) {
+  console.error(error);
+  process.exitCode = 1;
+} finally {
+  cleanUp();
+}
