@@ -6,6 +6,14 @@
 
 ## Installation
 
+- **Windows** · Führe `wsl --install` bei Bedarf in PowerShell mit Administratorrechten aus. Starte den Rechner neu, wenn Windows dazu auffordert. Aktiviere in Docker Desktop unter *Settings → Resources → WSL Integration* deine Linux-Distribution. Führe die weiteren Befehle in Ubuntu in deinem Linux-Heimverzeichnis aus. [Anleitung für WSL 2](https://docs.docker.com/desktop/features/wsl/)
+- **macOS** · Wähle [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) passend zu Apple Silicon oder Intel. Warte, bis Docker läuft. Verwende im Terminal für das Skript ausdrücklich `bash install.sh`, auch bei Zsh als Standardshell.
+- **Linux** · Verwende Bash mit `curl` und [Docker Engine](https://docs.docker.com/engine/install/) mit Compose. Falls Docker fehlt, kann der Installer das Installationsskript von Docker ausführen.
+
+Prüfe in der gewählten Shell `docker info` und `docker compose version`.
+Öffne nach dem Start auf demselben Rechner `http://127.0.0.1:8080` im Browser.
+Für den dauerhaften Betrieb müssen Rechner und Docker aktiv bleiben.
+
 Der [Schnellstart](../../README.de.md#betrieb) verwendet das [Installationsskript](../../install.sh).
 Es benötigt Docker Compose v2. Das Installationsverzeichnis ist standardmäßig
 `$HOME/lukas` oder für root `/opt/lukas`. Die Sprache folgt deinem System.

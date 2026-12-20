@@ -17,10 +17,14 @@ Entwickelt von [Issa Hareb](#unabhängige-prüfung) mit einem iPhone 13 Pro Max 
 
 ## Betrieb
 
-**Personal unter Linux.** Nutze einen privaten Rechner mit Bash und `curl`.
-Das [Installationsskript](install.sh) kann Docker unter Linux installieren
-und benötigt Docker Compose v2. Starte unter macOS zuerst Docker Desktop.
-Unter Windows nutze [WSL 2 mit Docker-Integration](https://docs.docker.com/desktop/features/wsl/).
+**Personal läuft auf Windows, macOS und Linux mit Docker.** Wähle dein System
+und führe die Befehle unten im angegebenen Terminal aus.
+
+- **Windows** · Richte [WSL 2](https://learn.microsoft.com/windows/wsl/install) und [Docker Desktop](https://docs.docker.com/desktop/features/wsl/) ein. Aktiviere die WSL-Integration für Ubuntu und öffne das Ubuntu-Terminal.
+- **macOS** · Installiere [Docker Desktop für Mac](https://docs.docker.com/desktop/setup/install/mac-install/), starte die App und öffne Terminal.
+- **Linux oder VPS** · Öffne eine Bash-Shell. Das [Installationsskript](install.sh) kann Docker bei Bedarf installieren.
+
+Alle Varianten benötigen Bash, `curl` und Docker Compose v2.
 [Enterprise wird separat eingerichtet](services/enterprise/README.md).
 
 ### Herunterladen und installieren

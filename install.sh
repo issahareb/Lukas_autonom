@@ -70,6 +70,10 @@ esac
 if ! command -v docker >/dev/null 2>&1; then
   case "$(uname -s)" in
     Linux)
+      if [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ] || grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then
+        fehler "Start Docker Desktop and enable WSL integration for this distribution. See https://docs.docker.com/desktop/features/wsl/" \
+               "Starte Docker Desktop und aktiviere die WSL-Integration für diese Distribution. Siehe https://docs.docker.com/desktop/features/wsl/"
+      fi
       info "Docker is missing. Installing it from get.docker.com." "Docker fehlt – wird über get.docker.com installiert"
       curl -fsSL https://get.docker.com | $SUDO sh \
         || fehler "Docker installation failed. Install Docker Engine and try again." "Docker-Installation fehlgeschlagen. Docker Engine installieren und erneut versuchen."
@@ -92,10 +96,12 @@ setze() { # Schlüssel in .env setzen/ersetzen
   if grep -q "^$1=" .env; then sed -i.bak "s#^$1=.*#$1=$2#" .env && rm -f .env.bak; else echo "$1=$2" >> .env; fi
 }
 
-PROFIL=()
 [ -n "$DOMAIN" ] || DOMAIN="$(lies LUKAS_DOMAIN)"
-[ -n "$DOMAIN" ] && PROFIL=(--profile https)
-compose() { $DOCKER compose "${PROFIL[@]}" "$@"; }
+# Bash 3.2 on macOS treats an empty array as unset under nounset.
+compose() {
+  if [ -n "$DOMAIN" ]; then set -- --profile https "$@"; fi
+  $DOCKER compose "$@"
+}
 
 laeuft() { [ -f docker-compose.yml ] && [ -n "$(compose ps -q datenbank 2>/dev/null)" ]; }
 

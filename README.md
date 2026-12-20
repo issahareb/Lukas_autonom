@@ -16,10 +16,14 @@ Built by [Issa Hareb](#independent-review) using an iPhone 13 Pro Max and rented
 
 ## Running it
 
-**Personal on Linux.** Use a private machine with Bash and `curl`. The
-[installer](install.sh) can install Docker on Linux and needs Docker Compose v2.
-On macOS start Docker Desktop first. On Windows use
-[WSL 2 with Docker integration](https://docs.docker.com/desktop/features/wsl/).
+**Personal runs in Docker on Windows, macOS and Linux.** Choose your system,
+then run the commands below in the indicated terminal.
+
+- **Windows** · Set up [WSL 2](https://learn.microsoft.com/windows/wsl/install) and [Docker Desktop](https://docs.docker.com/desktop/features/wsl/). Enable WSL integration for Ubuntu and open the Ubuntu terminal.
+- **macOS** · Install [Docker Desktop for Mac](https://docs.docker.com/desktop/setup/install/mac-install/), start the app and open Terminal.
+- **Linux or VPS** · Open a Bash shell. The [installer](install.sh) can install Docker if needed.
+
+All three paths require Bash, `curl` and Docker Compose v2.
 [Enterprise has its own setup](services/enterprise/README.en.md).
 
 ### Download and install

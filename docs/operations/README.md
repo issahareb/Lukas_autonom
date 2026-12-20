@@ -6,6 +6,14 @@ English · [Deutsch](README.de.md) · [Project home](../../README.md) · [Docume
 
 ## Installation
 
+- **Windows** · If needed, run `wsl --install` in an administrator PowerShell window. Restart when prompted. In Docker Desktop go to *Settings → Resources → WSL Integration* and enable your distribution. Run the remaining commands in Ubuntu from your Linux home directory. [WSL 2 instructions](https://docs.docker.com/desktop/features/wsl/)
+- **macOS** · Select [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) for Apple Silicon or Intel. Wait until Docker is running. In Terminal use `bash install.sh` explicitly even if your default shell is Zsh.
+- **Linux** · Use Bash with `curl` and [Docker Engine](https://docs.docker.com/engine/install/) with Compose. If Docker is missing, the installer can run Docker’s installation script.
+
+Check `docker info` and `docker compose version` in the chosen shell.
+After startup open `http://127.0.0.1:8080` in a browser on the same machine.
+Keep the host and Docker running for continuous operation.
+
 The [quick start](../../README.md#running-it) uses the [installer](../../install.sh).
 It requires Docker Compose v2. The default installation folder is `$HOME/lukas`
 or `/opt/lukas` for root. The installer uses your locale. To force a language,
