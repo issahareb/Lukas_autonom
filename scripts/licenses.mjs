@@ -71,8 +71,9 @@ export function licenseFor(name, entry, licenseText) {
   return entry.license;
 }
 
-function source() {
-  const custom = process.env.LUKAS_SOURCE_URL;
+export function source(env = process.env) {
+  const custom = env.LUKAS_SOURCE_URL;
+  const strict = env.LUKAS_REQUIRE_PINNED_SOURCE === "1";
   if (custom) {
     const url = new URL(custom);
     assert(
@@ -83,22 +84,38 @@ function source() {
         !url.hash,
       "Use a public HTTPS source URL without credentials or temporary tokens",
     );
+    if (strict && url.hostname === "github.com") {
+      assert(
+        /^\/[^/]+\/[^/]+\/(?:tree\/[0-9a-f]{40}\/?|archive\/[0-9a-f]{40}\.(?:tar\.gz|zip))$/.test(url.pathname),
+        "Use an immutable GitHub tree or archive with the full commit SHA",
+      );
+    }
     return url.href;
   }
-  let revision =
-    process.env.SOURCE_COMMIT ||
-    process.env.RAILWAY_GIT_COMMIT_SHA ||
-    process.env.GITHUB_SHA;
-  if (!revision && existsSync(join(root, ".git"))) {
+  const railway = !env.SOURCE_COMMIT && env.RAILWAY_GIT_COMMIT_SHA;
+  let revision = env.SOURCE_COMMIT || railway || env.GITHUB_SHA;
+  // Never publish the name of a private fork or point its users to upstream.
+  if (railway && (env.RAILWAY_GIT_REPO_OWNER || env.RAILWAY_GIT_REPO_NAME)) {
+    assert(
+      env.RAILWAY_GIT_REPO_OWNER?.toLowerCase() === "issahareb" &&
+        env.RAILWAY_GIT_REPO_NAME?.toLowerCase() === "lukas_autonom",
+      "Set LUKAS_SOURCE_URL for a different Railway repository",
+    );
+  }
+  if (!revision && !strict && existsSync(join(root, ".git"))) {
     revision = execFileSync("git", ["rev-parse", "HEAD"], {
       cwd: root,
       encoding: "utf8",
     }).trim();
   }
-  return (
-    "https://github.com/issahareb/Lukas_autonom/tree/" +
-    (/^[a-f0-9]{40}$/.test(revision || "") ? revision : "main")
-  );
+  if (revision || strict) {
+    assert.match(
+      revision || "",
+      /^[a-f0-9]{40}$/,
+      "Supply a full SOURCE_COMMIT or a matching LUKAS_SOURCE_URL",
+    );
+  }
+  return "https://github.com/issahareb/Lukas_autonom/tree/" + (revision || "main");
 }
 
 const supplied =

@@ -47,7 +47,6 @@ documentTitle.textContent = "Abmelden";
 doc.body.append(documentTitle);
 await Promise.resolve();
 assert.equal(documentTitle.textContent, "Abmelden");
-window.close();
 
 const invariant = new Set([
   "L.U.K.A.S.", "ENTERPRISE", "L.U.K.A.S. ENTERPRISE · PRIVATE EVALUATION", "Auto", "DE", "EN",
@@ -60,6 +59,11 @@ const check = key => {
 const german = setup("invalid", ["de-CH"]);
 const shell = german.window.document;
 assert.equal(german.uiLocale, "de-DE");
+for (const area of ["#login", "#workspace"]) {
+  const link = area + ' a[href="/licenses.txt"]';
+  assert.equal(doc.querySelector(link).textContent, "Source code and licenses");
+  assert.equal(shell.querySelector(link).textContent, "Quellcode und Lizenzen");
+}
 assert.equal(shell.getElementById("language").value, "auto");
 assert.equal(shell.getElementById("signin").textContent, "Anmelden");
 const walker = shell.createTreeWalker(shell.body, german.window.NodeFilter.SHOW_TEXT);
@@ -69,6 +73,7 @@ while (walker.nextNode()) {
 }
 for (const attr of ["placeholder","aria-label","title","alt"])
   for (const node of shell.querySelectorAll("[" + attr + "]")) check(node.getAttribute(attr));
+window.close();
 german.window.close();
 
 // Slack sends its own authentication errors to the callback client.

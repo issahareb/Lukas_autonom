@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { withHeader } from "./check-spdx.mjs";
-import { licenseFor } from "./licenses.mjs";
+import { licenseFor, source } from "./licenses.mjs";
 
 const packages = JSON.parse(
   readFileSync(new URL("../package-lock.json", import.meta.url)),
@@ -54,4 +54,28 @@ test("reject unknown terms, non-registry archives and missing evidence", () => {
   assert.throws(() =>
     licenseFor("ssh2", { ...item("ssh2"), integrity: react.integrity }),
   );
+});
+
+test("Railway and Docker builds link the exact revision and preserve custom sources", () => {
+  const sha = "a".repeat(40);
+  const base = "https://github.com/issahareb/Lukas_autonom/tree/";
+  const railway = {
+    RAILWAY_GIT_COMMIT_SHA: sha,
+    RAILWAY_GIT_REPO_OWNER: "IssaHareb",
+    RAILWAY_GIT_REPO_NAME: "Lukas_autonom",
+    GITHUB_SHA: "c".repeat(40),
+  };
+  assert.equal(source(railway), base + sha);
+  assert.equal(source({ ...railway, SOURCE_COMMIT: "b".repeat(40) }), base + "b".repeat(40));
+  const fork = { ...railway, RAILWAY_GIT_REPO_OWNER: "other" };
+  assert.throws(() => source(fork), /LUKAS_SOURCE_URL/);
+  const url = "https://example.org/source/v2.tar.gz";
+  assert.equal(source({ ...fork, LUKAS_SOURCE_URL: url }), url);
+  assert.throws(() => source({ RAILWAY_GIT_COMMIT_SHA: "bad" }));
+  const strict = { LUKAS_REQUIRE_PINNED_SOURCE: "1" };
+  assert.throws(() => source(strict));
+  assert.equal(source({ ...strict, LUKAS_SOURCE_URL: base + sha }), base + sha);
+  for (const unsafe of [base + "main", url + "?token=x", "https://u:p@example.org/code", "http://example.org/code"]) {
+    assert.throws(() => source({ ...strict, LUKAS_SOURCE_URL: unsafe }));
+  }
 });
