@@ -14,7 +14,7 @@ import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { AGENTS, AGENT_IDS, allowed, graphConfigured, executeSource } from "./sources.mjs";
-import { createDevelopmentService, enterpriseDeveloper, enterpriseTurn, maxModelRounds, mitAktionsbuch as withActionLedger, aktionsFingerabdruck as actionFingerprint } from "./dist/enterprise-runtime.mjs";
+import { createDevelopmentService, createActionLease, enterpriseDeveloper, enterpriseTurn, maxModelRounds, mitAktionsbuch as withActionLedger, aktionsFingerabdruck as actionFingerprint } from "./dist/enterprise-runtime.mjs";
 import { schema as actionsSchema, createActions, KINDS, kindForAgent } from "./actions.mjs";
 if (process.env.ENTERPRISE_ISOLATED_DB !== "true" || !process.env.DATABASE_URL)
   throw Error("Dedicated enterprise database required");
@@ -150,7 +150,7 @@ await q(actionsSchema);
 const actions = createActions({
   q,
   connect: () => pool.connect(),
-  core: { mitAktionsbuch: withActionLedger, aktionsFingerabdruck: actionFingerprint },
+  core: { createActionLease, mitAktionsbuch: withActionLedger, aktionsFingerabdruck: actionFingerprint },
 });
 {
   const n = await actions.orphaned();
@@ -1286,7 +1286,13 @@ const server = http.createServer(async (req, res) => {
 });
 server.requestTimeout = 90000;
 server.headersTimeout = 15000;
-setInterval(() => {
+let checkingActions = false;
+const maintenance = setInterval(() => {
+  if (!checkingActions) {
+    checkingActions = true;
+    actions.orphaned().catch(() => console.warn("Could not check interrupted actions"))
+      .finally(() => { checkingActions = false; });
+  }
   q(
     "DELETE FROM enterprise_slack_receipts WHERE created_at<now()-interval '24 hours'",
   ).catch(() => {});
@@ -1298,6 +1304,7 @@ let closing = false;
 function closeServer() {
   if (closing) return;
   closing = true;
+  clearInterval(maintenance);
   const stopped = development.stop();
   if (process.env.LUKAS_LAB_ENABLED === "true") {
     // The durable lease covers interrupted cleanup if the host kills us sooner.

@@ -4,6 +4,7 @@ import { usageReservationMessages as localizedCopy } from "../locales/de.ts";
 import { planCharge } from "./goal-budget.ts";
 import type { ModelRoute } from "../model/model-router";
 import { debitDelegationHold } from "./delegation-budget";
+import { holdReceipt, type CaptureHold } from "./hold-receipt.ts";
 
 export type AttemptLimit = { account: string; maximumMicros: number };
 
@@ -12,11 +13,11 @@ export type AttemptLimit = { account: string; maximumMicros: number };
  * Reserve the entire approved per-request worst case, including on ambiguous
  * failures. Never trust a model, response or caller to refund this money.
  */
-export async function reserveModelAttempt(route: ModelRoute, maxOutput: number, limit?: AttemptLimit): Promise<void> {
+export async function reserveModelAttempt(route: ModelRoute, maxOutput: number, limit?: AttemptLimit, capture?: CaptureHold): Promise<void> {
   const account = process.env.LUKAS_SPEND_ACCOUNT ?? limit?.account;
   if (limit && (!account || account !== limit.account || !Number.isSafeInteger(limit.maximumMicros) || limit.maximumMicros <= 0))
     throw Error("Invalid per-attempt limit");
-  if (!limit && await debitDelegationHold(route, maxOutput)) return;
+  if (!limit && await debitDelegationHold(route, maxOutput, capture)) return;
   const plan = planCharge(false);
   // A concurrent route price change must never raise the approved amount.
   const ceiling = limit ? " AND r.maximum_microusd <= $" + (5 + plan.params.length) + "::bigint" : "";
@@ -37,8 +38,10 @@ export async function reserveModelAttempt(route: ModelRoute, maxOutput: number, 
        RETURNING a.id, r.maximum_microusd
      )
      INSERT INTO lukas_spend_attempts(account_id, provider, model, reserved_microusd${plan.column})
-     SELECT id, $2, $3, maximum_microusd${plan.charge} FROM debit`,
+     SELECT id, $2, $3, maximum_microusd${plan.charge} FROM debit
+     RETURNING id::text, reserved_microusd::text`,
     [account, route.provider, route.model, maxOutput, ...plan.params, ...(limit ? [limit.maximumMicros] : [])],
   );
   if (result.rowCount !== 1) throw Error(localizedCopy.reserveModelAttemptModelCallBlockedWithoutSufficient);
+  capture?.(holdReceipt(account, result.rows[0]));
 }

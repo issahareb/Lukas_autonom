@@ -106,6 +106,7 @@ export const kindForAgent = (agent) => Object.entries(KINDS).find(([, k]) => k.a
  * @param core     Runtime action ledger and fingerprint functions
  */
 export function createActions({ q, connect, core, fetcher }) {
+  const leases = core.createActionLease(PROCESS,connect);
   async function propose(user, agent, kind, args, config) {
     const k = KINDS[kind];
     if (!k || k.agent !== agent) throw Error("Aktion nicht erlaubt");
@@ -122,7 +123,7 @@ export function createActions({ q, connect, core, fetcher }) {
   }
 
   /** Book about enterprise_actions: reserves exactly the released proposal. */
-  const book = (actionId) => ({
+  const book = (actionId,lease) => ({
     async offeneUnklare(kind, fp) {
       return (await q(
         "SELECT id FROM enterprise_actions WHERE kind=$1 AND fingerprint=$2 AND status='unklar' LIMIT 1", [kind, fp],
@@ -139,7 +140,7 @@ export function createActions({ q, connect, core, fetcher }) {
            WHERE id=$1 AND status='vorgeschlagen'
              AND NOT EXISTS (SELECT 1 FROM enterprise_actions WHERE kind=$4 AND fingerprint=$2 AND status IN ('reserviert','unklar'))
            RETURNING id`,
-          [actionId, fp, PROCESS, kind],
+          [actionId, fp, lease.owner, kind],
         );
         await c.query("COMMIT");
         return r.rows[0] ? Number(r.rows[0].id) : null;
@@ -151,10 +152,11 @@ export function createActions({ q, connect, core, fetcher }) {
       }
     },
     async schliesse(id, status, resultValue) {
-      await q(
-        "UPDATE enterprise_actions SET status=$2, result=$3, updated_at=now() WHERE id=$1 AND status='reserviert'",
-        [id, status, String(resultValue).slice(0, 2000)],
+      const saved = await q(
+        "UPDATE enterprise_actions SET status=$2, result=$3, updated_at=now() WHERE id=$1 AND status='reserviert' AND process=$4",
+        [id, status, String(resultValue).slice(0, 2000), lease.owner],
       );
+      if (saved.rowCount !== 1) throw Error("Action no longer owned by this session");
     },
   });
 
@@ -185,12 +187,12 @@ export function createActions({ q, connect, core, fetcher }) {
     await q("UPDATE enterprise_actions SET decided_by=$2, decided_at=now() WHERE id=$1", [id, user.id]);
     let out;
     try {
-      out = await core.mitAktionsbuch(
+      out = await leases.run(lease=>core.mitAktionsbuch(
         row.kind, payload, id,
-        () => k.execute(payload, config, fetcher),
-        book(id),
+        () => { lease.assertLive(); return k.execute(payload, config, fetcher); },
+        book(id,lease),
         { klaerer: "der Geschäftsführung", ort: "unter Freigaben" },
-      );
+      ));
     } catch (e) {
       // The book has already recorded the outcome (unclear or failed).
       out = "Fehler bei der Ausführung: " + String(e?.name ?? "Fehler");
@@ -215,11 +217,14 @@ export function createActions({ q, connect, core, fetcher }) {
     )).rows.map((r) => ({ ...r, id: Number(r.id), summary: KINDS[r.kind]?.summary(r.payload) ?? r.kind }));
   }
 
-  /** At start: Reservations of previous processes are unclear. */
+  /** Skip active peers and drain pre-lease deployments before escalating. */
   async function orphaned() {
     return (await q(
-      "UPDATE enterprise_actions SET status='unklar', result='Prozess wurde während der Aktion beendet. Stand in ClickUp prüfen.', updated_at=now() WHERE status='reserviert' AND process<>$1",
-      [PROCESS],
+      `UPDATE enterprise_actions SET status='unklar', result='Prozess wurde während der Aktion beendet. Stand in ClickUp prüfen.', updated_at=now()
+       WHERE status='reserviert' AND ($1::text IS NULL OR process IS DISTINCT FROM $1) AND
+       CASE WHEN process LIKE 'v2:%' THEN pg_try_advisory_xact_lock(hashtextextended(process, 73))
+            ELSE updated_at < now() - interval '1 hour' END`,
+      [leases.activeOwner()],
     )).rowCount;
   }
 

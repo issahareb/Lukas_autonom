@@ -123,6 +123,10 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: |
           node artifacts/api-server/scripts/check-source-marks.mjs
+          node artifacts/api-server/bench/regression/approval-sql.mjs
+          node artifacts/api-server/bench/regression/delivery-sql.mjs
+          node artifacts/api-server/bench/regression/live-actions.mjs
+          node artifacts/api-server/bench/agency/run.mjs
           node artifacts/api-server/scripts/check-team-budget.mjs
           node artifacts/api-server/scripts/check-goal-planner.mjs
           node artifacts/api-server/scripts/check-memory-robustness.mjs
@@ -134,7 +138,10 @@ jobs:
       - name: Usage accounting on PostgreSQL
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
-        run: node artifacts/api-server/scripts/check-usage-case-study-sql.mjs
+        run: |
+          node --import tsx artifacts/api-server/bench/regression/requests.mjs
+          node artifacts/api-server/bench/regression/requests-sql.mjs
+          node artifacts/api-server/scripts/check-usage-case-study-sql.mjs
 
       - name: Skill learning on PostgreSQL
         env:
@@ -209,6 +216,8 @@ jobs:
         working-directory: artifacts/api-server
         run: |
           node bench/check-runner-status.mjs
+          node --test bench/regression/*.test.mjs
+          node bench/regression/verify.mjs
           npm run bench
 
       # Use a disposable PostgreSQL service, two processes and a real browser.

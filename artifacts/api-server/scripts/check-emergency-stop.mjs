@@ -81,9 +81,12 @@ try {
   assert.match(await m.mitAktionsbuch("ruf_an", { nummer: "4" }, 1, work, broken), /Aktionsbuch .*nicht erreichbar/);
   assert.equal(effects, v2);
   ok("Book not reachable: action does not run (fail-closed)");
+  const missingAck = { ...book, async schliesse() { throw Error("database lost"); } };
+  const claim = await m.mitAktionsbuch("mcp_call", { tool: "order" }, 1, work, missingAck);
+  assert.equal(JSON.parse(claim).status,"uncertain","Never turn a failed durable acknowledgement into success");
 
   assert.ok(m.brauchtAktionsbuch("ruf_an") && m.brauchtAktionsbuch("mcp__x__send") && m.brauchtAktionsbuch("execute_on_host"));
-  assert.ok(!m.brauchtAktionsbuch("query_memory") && !m.brauchtAktionsbuch("email_send"), "Email has its own shipping block");
+  assert.ok(!m.brauchtAktionsbuch("query_memory") && m.brauchtAktionsbuch("email_send"), "Email uses the ledger and its delivery lock");
   ok("External impact tools are captured");
 
   // Dispatcher: Not-Stop before policy, Action book after policy.

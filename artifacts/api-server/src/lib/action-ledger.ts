@@ -19,11 +19,20 @@ import { db, pool, aktionenTable as actionsTable } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { mitAktionsbuch as mitBuch, type Buch } from "@workspace/lukas-core/agent/action-ledger";
 import { logger } from "./logger";
+import { deliveryKey } from "./delivery-key";
+import { createActionLease, type ActionLease } from "@workspace/lukas-core/agent/action-lease";
 // The rules are at the common core; here only the book in lukas_Aktions.
 export { stabil, wirkungUnklar, type Buch } from "@workspace/lukas-core/agent/action-ledger";
 
 /** Tools whose effect lands outside of Lukas' own database. */
-const WITH_EXTERNAL_EFFECT = new Set(["ruf_an", "telefon_hinweis", "browser_do", "execute_on_host", "mcp_call"]);
+const WITH_EXTERNAL_EFFECT = new Set([
+  "email_send",
+  "ruf_an",
+  "telefon_hinweis",
+  "browser_do",
+  "execute_on_host",
+  "mcp_call",
+]);
 function needsActionLedger(tool: string): boolean {
   return WITH_EXTERNAL_EFFECT.has(tool) || tool.startsWith("mcp__");
 }
@@ -31,70 +40,151 @@ function needsActionLedger(tool: string): boolean {
 /** New per process start: open reservations of earlier processes are unclear. */
 const PROCESS = randomUUID();
 
-const sqlBook: Buch = {
-  async offeneUnklare(tool, fp) {
-    return db.select({ id: actionsTable.id }).from(actionsTable)
-      .where(and(eq(actionsTable.werkzeug, tool), eq(actionsTable.fingerabdruck, fp), inArray(actionsTable.status, ["unklar"])))
-      .orderBy(desc(actionsTable.id)).limit(1);
-  },
-  async reserviere(tool, fp, conversation) {
-    // The precheck is only advisory. Serialize the authoritative check and
-    // reservation across instances, then release the connection before dispatch.
-    const client = await pool.connect();
-    let discard = false;
-    try {
-      await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
-      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["aktion:" + fp]);
-      const result = await client.query<{ id: number }>(
-        `INSERT INTO lukas_aktionen (werkzeug, fingerabdruck, status, unterhaltung, prozess)
+const leases = createActionLease(PROCESS, async () => {
+  // Keep the sole connection available on small installations.
+  if (Number(process.env.DATABASE_POOL_MAX ?? 20) > 1) return pool.connect();
+  const { default: pg } = await import("pg");
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10_000 });
+  await client.connect();
+  return Object.assign(client, {
+    release() {
+      void client.end().catch(() => {});
+    },
+  });
+});
+
+function sqlBook(lease: ActionLease): Buch {
+  return {
+    async offeneUnklare(tool, fp) {
+      return db
+        .select({ id: actionsTable.id })
+        .from(actionsTable)
+        .where(
+          and(
+            eq(actionsTable.werkzeug, tool),
+            eq(actionsTable.fingerabdruck, fp),
+            inArray(actionsTable.status, ["unklar"]),
+          ),
+        )
+        .orderBy(desc(actionsTable.id))
+        .limit(1);
+    },
+    async reserviere(tool, fp, conversation) {
+      // The precheck is only advisory. Serialize the authoritative check and
+      // reservation across instances, then release the connection before dispatch.
+      const client = await pool.connect();
+      let discard = false;
+      try {
+        await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["aktion:" + fp]);
+        const result = await client.query<{ id: number }>(
+          `INSERT INTO lukas_aktionen (werkzeug, fingerabdruck, status, unterhaltung, prozess)
          SELECT $1,$2,'reserviert',$3,$4
          WHERE NOT EXISTS (SELECT 1 FROM lukas_aktionen WHERE werkzeug=$1 AND fingerabdruck=$2
                            AND status IN ('reserviert','unklar'))
          RETURNING id`,
-        [tool, fp, conversation ?? null, PROCESS],
-      );
-      await client.query("COMMIT");
-      return result.rows[0]?.id ?? null;
-    } catch (error) {
-      try { await client.query("ROLLBACK"); } catch { discard = true; }
-      throw error;
-    } finally {
-      client.release(discard);
-    }
-  },
-  async schliesse(id, status, resultValue) {
-    await db.update(actionsTable).set({ status, ergebnis: resultValue.slice(0, 2000), updatedAt: new Date() })
-      .where(and(eq(actionsTable.id, id), eq(actionsTable.status, "reserviert")));
-  },
-};
+          [tool, fp, conversation ?? null, lease.owner],
+        );
+        await client.query("COMMIT");
+        return result.rows[0]?.id ?? null;
+      } catch (error) {
+        try {
+          await client.query("ROLLBACK");
+        } catch {
+          discard = true;
+        }
+        throw error;
+      } finally {
+        client.release(discard);
+      }
+    },
+    async schliesse(id, status, resultValue) {
+      const updated = await db
+        .update(actionsTable)
+        .set({ status, ergebnis: resultValue.slice(0, 2000), updatedAt: new Date() })
+        .where(
+          and(
+            eq(actionsTable.id, id),
+            eq(actionsTable.prozess, lease.owner),
+            eq(actionsTable.status, "reserviert"),
+          ),
+        )
+        .returning({ id: actionsTable.id });
+      if (updated.length !== 1) throw Error("Action no longer owned by this session");
+    },
+  };
+}
 
 async function withActionLedger(
-  tool: string, input: Record<string, unknown>, conversation: number | undefined,
-  work: () => Promise<string>, book: Buch = sqlBook,
+  tool: string,
+  input: Record<string, unknown>,
+  conversation: number | undefined,
+  work: () => Promise<string>,
+  book?: Buch,
 ): Promise<string> {
+  if (!book)
+    return leases.run((lease) =>
+      withActionLedger(
+        tool,
+        input,
+        conversation,
+        async () => {
+          lease.assertLive();
+          return work();
+        },
+        sqlBook(lease),
+      ),
+    );
+  if (tool === "email_send") {
+    // The operator must be able to resolve even a pre-upgrade SMTP reservation.
+    const key = deliveryKey(input.to, input.subject, input.body);
+    const linked: Buch = {
+      offeneUnklare: () => book.offeneUnklare(tool, key),
+      reserviere: () => book.reserviere(tool, key, conversation),
+      schliesse: (id, status, result) => book.schliesse(id, status, result),
+    };
+    return mitBuch(tool, input, conversation, work, linked, { log: logger });
+  }
   return mitBuch(tool, input, conversation, work, book, { log: logger });
 }
 
-/** At start: what left an earlier process open is unclear — and Operator experiences it. */
+/** A rolling deploy may outlive the startup sweep. Mark and notify exactly once. */
 async function markOrphanedActions(): Promise<number> {
-  const r = await pool.query(`WITH verwaist AS (
+  const r = await pool.query(
+    `WITH verwaist AS (
       UPDATE lukas_aktionen SET status='unklar', ergebnis='Prozess wurde waehrend der Aktion beendet. Stand beim Gegenueber pruefen.', updated_at=now()
-      WHERE status='reserviert' AND prozess <> $1 RETURNING id, werkzeug)
+      WHERE status='reserviert' AND ($1::text IS NULL OR prozess IS DISTINCT FROM $1) AND
+        CASE WHEN prozess LIKE 'v2:%' THEN pg_try_advisory_xact_lock(hashtextextended(prozess, 73))
+             ELSE updated_at < now() - interval '1 hour' END RETURNING id, werkzeug)
     INSERT INTO lukas_meldungen (betreff, text, dringend)
       SELECT 'Aktion ' || id || ' unklar', 'Die Aktion ' || werkzeug || ' wurde unterbrochen. Bitte Stand pruefen und im Dashboard als geklaert markieren.', true FROM verwaist
-    RETURNING betreff`, [PROCESS]);
+    RETURNING betreff`,
+    [leases.activeOwner()],
+  );
   return r.rowCount ?? 0;
 }
 
 async function listActions(status?: string, limit = 50) {
   const q = db.select().from(actionsTable);
-  return (status ? q.where(eq(actionsTable.status, status)) : q).orderBy(desc(actionsTable.id)).limit(Math.min(Math.max(limit, 1), 200));
+  return (status ? q.where(eq(actionsTable.status, status)) : q)
+    .orderBy(desc(actionsTable.id))
+    .limit(Math.min(Math.max(limit, 1), 200));
 }
 
 async function clarifyAction(id: number): Promise<boolean> {
-  const r = await db.update(actionsTable).set({ status: "geklaert", updatedAt: new Date() })
-    .where(and(eq(actionsTable.id, id), eq(actionsTable.status, "unklar"))).returning({ id: actionsTable.id });
-  return r.length === 1;
+  // Review only closes the hold. It never credits a delivery, approves, or dispatches.
+  const result = await pool.query(
+    `WITH reviewed AS (
+    UPDATE lukas_aktionen SET status='geklaert', updated_at=now()
+    WHERE id=$1 AND status='unklar' RETURNING werkzeug, fingerabdruck
+  ), released AS (
+    UPDATE lukas_versand d SET erledigt=true, ergebnis='reviewed', created_at=now()
+    FROM reviewed a WHERE a.werkzeug='email_send' AND d.art='email'
+    AND d.fingerabdruck=a.fingerabdruck AND NOT d.erledigt
+  ) SELECT 1 FROM reviewed`,
+    [id],
+  );
+  return result.rowCount === 1;
 }
 
 // Preserve the existing module API for consumers.

@@ -4,9 +4,10 @@ import { libUsageAnalysisMessages as localizedCopy } from "../locales/de";
 import { createHash } from 'node:crypto';
 import { METHODIK as METHODOLOGY } from './usage-methodology';
 import { verbrauchsZeitraum as usagePeriod } from './usage-period';
+import { matchRequests, reconcileRequests, storedRequests } from "@workspace/lukas-core/usage/reconcile";
 type Measurement = { version: number; revision: string | null; aufgabenart: string; promptHash?: string; fallstudie?: { serie: string; fall: string; abnahme: string } };
 type Job = { id: string; rootId: string; parentId: string | null; quelle: string; status: string; gestartetAt: Date; beendetAt: Date | null; messung: Measurement | null };
-type Call = { id: string; rootId: string; auftragId: string; provider: string; model: string; quelle: string; phase: string; status: string; eingabe: number | null; ausgabe: number | null; cacheLesen: number | null; cacheSchreiben: number | null; dauerMs: number; gestartetAt: Date; nachweis: { version: number; profil?: string; nurBeleg?: boolean } | null; kontext?: unknown };
+type Call = { id: string; rootId: string; auftragId: string; provider: string; model: string; quelle: string; phase: string; status: string; eingabe: number | null; ausgabe: number | null; cacheLesen: number | null; cacheSchreiben: number | null; dauerMs: number; gestartetAt: Date; nachweis: { version: number; profil?: string; nurBeleg?: boolean; requestId?: string; accountRef?: string; usage?: Record<string,unknown>; heldMicros?: number } | null; kontext?: unknown };
 type Review = { id: string; rootId: string; ergebnis: string; beleg: string; pruefer: string; erstelltAt: Date };
 function receiptSerialisation(value: unknown): string {
   return JSON.stringify(value,(_key,v)=>v && typeof v==='object' && !Array.isArray(v)
@@ -24,7 +25,11 @@ const totalValue = (c: Call) => (c.eingabe ?? 0) + (c.ausgabe ?? 0) + (c.cacheLe
  * Retain the individual partial records; never silently treat them as free. */
 export function measuredUsage(calls: readonly Call[]) {
   let total = 0, missing = 0;
+  const seen = new Set<string>();
   for (const call of calls) {
+    const key = receiptSerialisation(call);
+    if (seen.has(key)) continue;
+    seen.add(key);
     if (callMeasured(call)) total += totalValue(call);
     else missing++;
   }
@@ -44,8 +49,15 @@ export function byRoot<T extends {rootId: string}>(rows: readonly T[]) {
   return index;
 }
 const median = (xs: number[]) => { const a = [...xs].sort((a,b)=>a-b); return a.length ? (a[Math.floor((a.length-1)/2)] + a[Math.floor(a.length/2)]) / 2 : null; };
-function valuesUsageOff(jobs: Job[], callsValue: Call[], reviews: Review[], sourceValue: string, until: string, now = new Date()) {
+function valuesUsageOff(jobs: Job[], rawCalls: Call[], reviews: Review[], sourceValue: string, until: string, now = new Date()) {
   const z = usagePeriod({von: sourceValue,bis: until},now);
+  const inWindow = rawCalls.filter(c => c.gestartetAt >= z.seit && c.gestartetAt < z.bisExklusiv);
+  const reconciliation = reconcileRequests(storedRequests(inWindow));
+  const {retained, conflicts} = matchRequests(storedRequests(rawCalls));
+  // Keep the original raw rows in the signed export. Do not rank any run
+  // with conflicting ownership or costs as cheaper on the legacy screen.
+  const callsValue = retained.map(index=>conflicts.has(index) ?
+    {...rawCalls[index],eingabe:null,ausgabe:null,cacheLesen:null,cacheSchreiben:null} : rawCalls[index]);
   const calls = callsValue.filter(c => c.gestartetAt >= z.seit && c.gestartetAt < z.bisExklusiv);
   const roots = jobs.filter(a => !a.parentId && a.gestartetAt >= z.seit && a.gestartetAt < z.bisExklusiv);
   const jobsById = new Map(jobs.map(a => [a.id,a]));
@@ -94,7 +106,7 @@ function valuesUsageOff(jobs: Job[], callsValue: Call[], reviews: Review[], sour
       erfolgsquote: checked ? confirmed/checked : null, medianDauerMs: median(as.map(a=>a.dauerMs).filter((x): x is number=>x!==null)),
       modelle: [...new Set(as.flatMap(a=>a.modelle))].sort(), auftragIds: as.map(a=>a.id).sort() };
   });
-  return { zeitraum: z, bereiche: [...rows.values()].sort((a,b)=>b.gesamt-a.gesamt), gruppen: groupsValue, auftraege: details,
+  return { zeitraum: z, reconciliation, bereiche: [...rows.values()].sort((a,b)=>b.gesamt-a.gesamt), gruppen: groupsValue, auftraege: details,
     abdeckung: { aufrufe: calls.length, gemessen: calls.filter(callMeasured).length, ohneMesswert: calls.filter(c=>!callMeasured(c)).length,
       ohneAuftrag: calls.filter(c=>!jobsById.has(c.auftragId)).length, ohneNachweis: calls.filter(c=>c.nachweis?.version!==2).length,
       nurBeleg: calls.filter(c=>c.nachweis?.nurBeleg).length, auftraege: roots.length, abgenommen: details.filter(a=>a.abnahme).length,

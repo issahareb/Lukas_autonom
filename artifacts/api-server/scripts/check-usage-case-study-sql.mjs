@@ -51,6 +51,8 @@ try{
  assert.equal((await m.ladeNotstopp()).aktiv,false);await m.setzeNotstopp(true,'sql');assert.equal((await m.ladeNotstopp()).grund,'sql');await m.setzeNotstopp(false);assert.equal((await m.ladeNotstopp()).aktiv,false);
  assert.equal(await m.mitAktionsbuch('ruf_an',{nummer:'1'},42,async()=>'ok'),'ok');
  await client.query("INSERT INTO lukas_aktionen(werkzeug,fingerabdruck,status,prozess) VALUES('ruf_an','alt','reserviert','frueherer-prozess')");
+ assert.equal(await m.markiereVerwaisteAktionen(),0,"Do not flag a recent legacy reservation during rolling upgrades");
+ await client.query("UPDATE lukas_aktionen SET updated_at=now()-interval '2 hours' WHERE prozess='frueherer-prozess'");
  assert.equal(await m.markiereVerwaisteAktionen(),1);assert.equal((await m.listeAktionen('unklar')).length,1);
  const uncertainId=(await m.listeAktionen('unklar'))[0].id;assert.equal(await m.klaereAktion(uncertainId),true);assert.equal(await m.klaereAktion(uncertainId),false);
  assert.equal((await client.query("SELECT count(*)::int n FROM lukas_aktionen WHERE status='erfolgreich'")).rows[0].n,1);

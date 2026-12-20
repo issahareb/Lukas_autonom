@@ -66,6 +66,7 @@ export const recordEmotion = async () => {};
 export const queryRows = async () => [];
 export const searchEmails = async () => []; export const readEmail = async () => "";
 export const sendEmail = async () => "";
+export const checkEmailSetup = () => {};
 /* The send guard has its own idempotency tests. */
 export const nurEinmal = async (art, schluessel, arbeit) => ({ wiederholung: false, ergebnis: await arbeit() });
 /* This test needs no credentials or browser actions. */

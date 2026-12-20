@@ -83,8 +83,19 @@ await Promise.race([
 ]);
 // Other instances: Reload emergency stop immediately, apply stop a conversation here.
 startInstanceBus({ notstopp: () => loadEmergencyStop(), stopp: (id) => stopConversationWork(id) });
-void markOrphanedActions().then(n => { if (n) logger.warn({ anzahl: n }, "Interrupted actions marked as unclear"); })
-  .catch(() => logger.warn("Action book not auditable at start"));
+let sweepingActions = false;
+async function recoverActions() {
+  if (sweepingActions) return;
+  sweepingActions = true;
+  try {
+    const count = await markOrphanedActions();
+    if (count) logger.warn({ count }, "Interrupted actions marked as unclear");
+  } catch {
+    logger.warn("Action ledger could not be checked");
+  } finally { sweepingActions = false; }
+}
+void recoverActions();
+const actionRecovery = setInterval(recoverActions, 5 * 60_000).unref();
 const bind = process.env.LUKAS_DATENBANK === "pglite" ? { port, host: "127.0.0.1" } : { port };
 const server = app.listen(bind, (err) => {
   if (err) {
@@ -209,6 +220,7 @@ const server = app.listen(bind, (err) => {
   const stopMonitor = startPhoneMonitor(server);
   setFarewellOne(server, () => {
     const developmentStopped = development.stop();
+    clearInterval(actionRecovery);
     stopUsageArchive();
     stopMonitor();
     stopAutonomy();

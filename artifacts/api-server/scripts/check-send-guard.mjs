@@ -1,23 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/*
- * Check that an action with external impact does not run twice. The process against which this is:
- * the mail goes out, then the connection breaks off, the tool call looks like a failure, the agent
- * tries again. The recipient is a third party, and nothing can be brought back. Four qualities, and
- * the last one is the one that usually fails: 1. twice does the same thing once. 2. Something else
- * runs anyway — otherwise the protection would be a barrier. 3. If the process is in the middle of
- * the shipment, the next attempt must not be sent again. 4. A double mail is annoying; a mail that
- * does not go out because of a database bug, even though Anna has released it, is worse. 5 AFTER THE
- * window, the same mail can go out again. Point 5 was missing here, and that's why a mistake slipped
- * through: the unique index goes over (art, fingerprint) WITHOUT time. The reading path paid
- * attention to the window, the writing path could never insert again afterwards — the lock was not
- * ten minutes, but forever. The promise "ten minutes" consisted of two half, and only the first one
- * was tested, so the dummy below now also forms the error code (23505) and `.returning()`. Without
- * the code, another error would go through as conflict here — and the difference is the whole point.
- * The interaction with the real index, with 23505 and with the question of whether a conditional
- * UPDATE really has exactly one winner, stands in bench/integration/postgres.mjs — against a real
- * Postgres. Down here, a dummy confirms my assumption; there Postgres confirms it.
- */
+// A delivery requires a durable reservation. Only a completed reservation
+// may age out. The real database race runs in bench/regression/delivery-sql.mjs.
+import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -168,17 +153,13 @@ globalThis.__zeilen = [];
   check("He reports it as a repetition.", afterwards.wiederholung === true);
 }
 
-// Without a database, it runs, not blocks —
+// The previous behavior silently sent without a reservation on either outage.
 globalThis.__zeilen = [];
 globalThis.__dbKaputt = true;
 {
   let ran = 0;
-  const anyway = await onlyOnce("email", key("x", "y", "z"), async () => {
-    ran++;
-    return "akzeptiert";
-  });
-  check("If the database is broken, the mail will still be out", ran === 1);
-  check("And it is not a repetition.", anyway.wiederholung === false);
+  await assert.rejects(onlyOnce("email",key("x","y","z"),async()=>{ ran++; return "accepted"; }));
+  check("A read outage stops delivery before the external effect",ran === 0);
 }
 globalThis.__dbKaputt = false;
 
@@ -236,29 +217,14 @@ globalThis.__zeilen = [];
   );
 }
 
-// A clerical error is NOT a conflict ÷
-/*
- * The conflict branch had caught EVERY error before, and a broken connection went through as
- * "already done" and swallowed the mail quietly — in contradiction to point 4, which is exactly the
- * opposite.
- */
 globalThis.__zeilen = [];
 globalThis.__dbSchreibKaputt = true;
 {
   let ran = 0;
-  const anyway = await onlyOnce("email", key("stoerung", "x", "y"), async () => {
-    ran++;
-    return "akzeptiert";
-  });
-  check(
-    "a write disorder does not block, it lets through",
-    ran === 1 && anyway.wiederholung === false,
-  );
+  await assert.rejects(onlyOnce("email",key("write","x","y"),async()=>{ ran++; return "accepted"; }));
+  check("A write outage stops delivery before the external effect",ran === 0);
 }
 globalThis.__dbSchreibKaputt = false;
 
 if (errorValue > 0) process.exit(1);
-console.log(
-  "OK — Versandsperre: einmal ausgeführt, Anderes läuft weiter, reserviert vor der Arbeit, " +
-    "ohne DB nicht blockiert, und nach dem Fenster wieder offen.",
-);
+console.log("PASS delivery reservation, duplicates, storage failure, interruption and confirmed expiry.");

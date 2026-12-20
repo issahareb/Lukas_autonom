@@ -1,0 +1,79 @@
+# Offline behavior reference
+
+From `artifacts/api-server` run `node --test bench/regression/*.test.mjs`, then
+`node bench/regression/verify.mjs`. For an optional private JSONL with one row per
+attempt, append a **new** file path. Rows contain only identifiers and verdicts.
+A null provider request ID means no model was involved.
+
+The reference is the intersection of two identical clean captures (all 181
+cases passed both times) on [6247020](https://github.com/issahareb/Lukas_autonom/tree/6247020f5ae409f9c5920da944e8b1308b086168).
+The captures matched byte for byte after excluding elapsed milliseconds.
+`manifest.json` pins the inputs and Git objects. To reproduce, use a detached
+checkout of that revision, install its locked dependencies and copy only this
+directory into its bench directory. Run the same verifier there. The additional
+lease tests require a candidate with that implementation. Fixture changes
+need a reviewed migration that also runs the prior fixtures against the candidate.
+Do not regenerate expected outcomes from a candidate that failed verification.
+
+The check requires every prior case to pass individually, rejects duplicates, and
+guards ranking, contamination, routing and memory query counts separately. The test
+process drops provider configuration and blocks non-loopback Node TCP connections.
+Run trusted repository code in isolation. This guard is not an OS sandbox.
+Use a new process for each replay. SQL, restart and browser checks run separately.
+
+An offline smoke result measures deterministic behavior only. It cannot establish
+the quality of generated answers or the absence of dependency advisories. Since
+runner 1.1.0, a missing audit is unmeasured and excluded from measured weight.
+The dedicated online CI audit remains independent. Only an explicit
+`LUKAS_BENCH_AUDIT=1` outside npm offline mode requests a registry report.
+
+## Overlapping deployments
+
+Run `node artifacts/api-server/bench/regression/live-actions.mjs` from the root
+with the same disposable local PostgreSQL setup as the [agency tests](../agency/README.md).
+One process holds nested Personal and Enterprise reservations while a second
+starts recovery twice. Also run the agency restart test to check the opposite
+case, where a worker actually dies.
+
+While dispatches overlap, one extra PostgreSQL session per ledger holds a
+session advisory lock. Deploy behind a direct or session-pooled connection.
+Transaction pooling cannot guarantee session ownership. Keep sufficient pool
+capacity. Draining a legacy worker allows a one-hour grace period. A periodic
+check escalates abandoned reservations to operator review without retrying.
+If a connection dies during dispatch, review the provider record even if the
+local call reports an error. For rollback, first pause dispatches, drain active
+workers and reconcile open actions. Keep the delivery and action tables. Older
+releases may retry unconfirmed messages or misclassify live workers.
+
+## Cost reconciliation
+
+The signed usage export includes per-period `reconciliation` totals. The normal
+receipt path records one internal attempt ID before inference, a provider
+request ID when exposed, and the budget account reference, hold ID and maximum
+when available. Provider response object IDs stay separate. Historical rows
+without these fields remain readable. Storage is additive in the existing JSON
+column. No model content, keys or provider headers are copied into these fields.
+
+To inspect a **private** file from the repository root, run
+`node --import tsx artifacts/api-server/bench/regression/costs.mjs path/to/charges.json`.
+Use a JSON object with the following fields.
+
+- `calls` contains the selected raw usage rows from `quellen.aufrufe`. Select a
+  consistent task population and verify the source digest before analysis.
+- Optional `invoices` contains operator-verified entries with `currency` equal to
+  `USD`, `billedMicros` in integer millionths of a dollar, `account` equal to the
+  receipt's opaque account reference, `route` equal to `JSON.stringify([provider,model])`,
+  the actual provider `requestId` and the corresponding local `attemptId`.
+- Optional `rates` sets one `perMillionMicros` object per `route`, with integer
+  micro-USD rates per million `fresh`, `read`, `write` and `output` tokens.
+- Optional `extras` follows the `RequestCharge` interface in
+  [reconcile.ts](../../../../lib/lukas-core/src/usage/reconcile.ts). Include
+  separately metered tools, helpers, judges, and infrastructure when available.
+
+The CLI reports aggregates only and never modifies a hold. Unknown totals are
+null. Infrastructure stays separate. Provider-reported prices are rounded to
+the nearest micro-USD per request, independently of invoice totals. A missing
+request ID, unknown bill, disputed attribution or open hold blocks eligibility.
+Eligibility is only an accounting prerequisite. Comparisons also require
+matched tasks, verified quality, complete coverage and uncertainty estimates.
+The old token comparisons are observations about tokens, not invoice savings.

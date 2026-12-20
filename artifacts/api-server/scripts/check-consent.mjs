@@ -191,6 +191,7 @@ export const and = (...b) => (z) => b.every((f) => f(z));
 export const desc = () => () => true;
 export const sql = () => ({});
 export const db = {
+  transaction: fn => fn({ ...db, execute: async () => ({}) }),
   update: () => ({
     set: (werte) => ({
       where: (b) => ({

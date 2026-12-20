@@ -19,6 +19,8 @@ import { verdichteWerkzeugErgebnisse as compactToolResults } from "./compact";
 import { CACHE_TRENNER as CACHE_SEPARATOR, ohneTrenner as withoutSeparator, systemBloecke as systemBlocks } from "./cache-marker";
 import { checkRoute } from "./route-policy";
 import { reserveModelAttempt } from "../usage/reservation";
+import type { HoldReceipt } from "../usage/hold-receipt.ts";
+import { requestIdFrom, safeRequestId } from "../usage/reconcile.ts";
 import { missingUsageHook, tagesbudgetHaken as dailyBudgetHooks } from "../hooks";
 import { leseAnthropicStrom as readAnthropicStream, leseChatStrom as readChatStream, sicher as safe, type OnDelta } from "./stream";
 
@@ -563,7 +565,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   };
   const response: any = input.onDelta
     ? await openaiStream(client, request, options, input)
-    : await client.responses.create(request, options);
+    : await responsesRequest(client, request, options);
   recordProviderReceipt({ responseId: response.id, gemeldetesModell: response.model });
   const toolCalls: LukasToolCall[] = [];
   for (const item of response.output ?? []) {
@@ -615,13 +617,29 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
  * without streaming), follows once the normal individual call.
  */
 let withoutReasoningSummary = false;
+async function responsesRequest(client: any, request: any, options: any) {
+  try {
+    const pending = client.responses.create(request, options);
+    if (typeof pending?.withResponse === "function") {
+      const { data, response } = await pending.withResponse();
+      recordProviderReceipt({ requestId: requestIdFrom(response?.headers) });
+      return data;
+    }
+    const result = await pending;
+    recordProviderReceipt({ requestId: safeRequestId(result?._request_id) });
+    return result;
+  } catch (error) {
+    recordProviderReceipt({ requestId: safeRequestId((error as {request_id?: unknown})?.request_id) });
+    throw error;
+  }
+}
 async function openaiStream(client: any, request: any, options: any, input: CallInput): Promise<any> {
   const report = safe(input.onDelta);
   const withSummary = Boolean(request.reasoning) && !withoutReasoningSummary;
   const enquiry = { ...request, stream: true, ...(withSummary ? { reasoning: { ...request.reasoning, summary: "auto" } } : {}) };
   let started = false;
   try {
-    const streamValue: any = await client.responses.create(enquiry, options);
+    const streamValue: any = await responsesRequest(client, enquiry, options);
     let done: any;
     for await (const e of streamValue) {
       started = true;
@@ -651,7 +669,7 @@ async function openaiStream(client: any, request: any, options: any, input: Call
       return openaiStream(client, request, options, input);
     }
     logger.warn({ err, model: request.model }, "Stream not possible — single call");
-    return client.responses.create(request, options);
+    return responsesRequest(client, request, options);
   }
 }
 
@@ -713,6 +731,7 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
     signal: modelRequestSignal(input, 180000),
   });
 
+  recordProviderReceipt({ requestId: requestIdFrom(response.headers) });
   if (!response.ok) throw new Error(`Anthropic ${response.status}: ${(await response.text()).slice(0, 1000)}`);
   const data = (input.onDelta
     ? await readAnthropicStream(response.body, safe(input.onDelta))
@@ -782,6 +801,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
     signal: modelRequestSignal(input, Number(process.env.LUKAS_LOCAL_TIMEOUT_MS ?? 300000)),
   });
 
+  recordProviderReceipt({ requestId: requestIdFrom(response.headers) });
   let data: any;
   if (input.onDelta && response.ok) {
     data = chatStreamAlsAnswer(await readChatStream(response.body, safe(input.onDelta)));
@@ -850,6 +870,7 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
     signal: modelRequestSignal(input, 180000),
   });
 
+  recordProviderReceipt({ requestId: requestIdFrom(response.headers) });
   if (!response.ok) {
     const raw = await response.text();
     if (!input.attemptLimit && process.env.LUKAS_SPEND_ACCOUNT === undefined && input.onDelta && response.status === 400 &&
@@ -933,14 +954,15 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     }
     const prepared = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? end : clean };
     // Refusal must not trigger fallback. Each permitted fallback pays its own reservation.
+    let hold: HoldReceipt | undefined;
     if (input.attemptLimit || process.env.LUKAS_SPEND_ACCOUNT !== undefined) {
       prepared.maxTokens = outputLimit(prepared);
-      await reserveModelAttempt(route, prepared.maxTokens, input.attemptLimit);
+      await reserveModelAttempt(route, prepared.maxTokens, input.attemptLimit, receipt => { hold = receipt; });
       input.signal?.throwIfAborted();
     }
     const calls = (p: CallInput, phase: string) =>
       // The customer locket does not belong to the measurement.
-      measureModelCall({ ...p, providerKey: undefined } as CallInput, phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
+      measureModelCall({ ...p, providerKey: undefined, hold } as CallInput & {hold?: HoldReceipt}, phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
         : route.provider === "google" ? await callGoogle(p)
         : route.provider === "local" ? await callLocal(p)
         : await callOpenAI(p));
@@ -960,7 +982,8 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       // Empty responses and partial responses share one retry, including failures.
       if (!result || (canRetry && isTruncated(result))) {
         retrying = true;
-        await reserveModelAttempt(route, increased);
+        hold = undefined;
+        await reserveModelAttempt(route, increased, undefined, receipt => { hold = receipt; });
         input.signal?.throwIfAborted();
         logger.warn({ ...route, previous, increased }, "Cut-off output, one-time repetition");
         safe(input.onDelta)({ art: "neu" });

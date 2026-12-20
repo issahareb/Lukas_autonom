@@ -19,7 +19,7 @@ export const verbrauchAufrufe = pgTable("lukas_verbrauch_aufrufe", {
   kontext: jsonb("kontext").$type<{ systemZeichen: number; verlaufZeichen: number; ergebnisZeichen: number; schemaZeichen: number; schemaBytes?: number; schemaFormat?: "openai-responses"; werkzeuge: number }>().notNull(),
   dauerMs: integer("dauer_ms").notNull(),
   gestartetAt: timestamp("gestartet_at", { withTimezone: true }).defaultNow().notNull(),
-  nachweis: jsonb("nachweis").$type<{ version: number; revision: string | null; profil?: string; responseId?: string; gemeldetesModell?: string; usage?: Record<string, unknown>; nurBeleg?: boolean }>(),
+  nachweis: jsonb("nachweis").$type<{ version: number; revision: string | null; profil?: string; accountRef?: string; spendAttemptId?: string; heldMicros?: number; requestId?: string; responseId?: string; gemeldetesModell?: string; usage?: Record<string, unknown>; nurBeleg?: boolean }>(),
 }, t => [index("lukas_verbrauch_aufrufe_root_idx").on(t.rootId), index("lukas_verbrauch_aufrufe_start_idx").on(t.gestartetAt)]);
 
 // Append-only human/test-runner acceptance. A model-created answer is not a verified result.
