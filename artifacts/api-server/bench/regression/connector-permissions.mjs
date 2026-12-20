@@ -210,27 +210,60 @@ if (!process.argv[2]) {
       await check("isolated workspace still registers and exercises all four tools on loopback",async()=>{
         await fresh();
         process.env.LUKAS_ISOLATED_WORKSPACE="workspace";
+        const {createServer}=await import("node:http");
+        const {once}=await import("node:events");
         const original=globalThis.fetch;
-        const endpoint="http://127.0.0.1:38007/mcp";
         const registered=["exec","read_file","write_file","view_image"];
         const before=tools.slice();
+        const png={type:"image",mimeType:"image/png",data:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="};
+        const bridge=createServer(async(req,res)=>{
+          assert.equal(req.url,"/mcp");
+          assert.equal(req.headers.authorization,undefined);
+          if(req.method!=="POST"){res.writeHead(405);res.end();return;}
+          const pieces=[];
+          for await (const data of req) pieces.push(data);
+          const body=Buffer.concat(pieces).toString();
+          const msg=JSON.parse(body);
+          if(msg.method==="tools/call"){
+            const name=msg.params.name;
+            calls.push(name);
+            const text={exec:"[exit 0]\nOK",read_file:"test",write_file:"4 bytes written: /work/result.txt"};
+            const content=[name==="view_image"?png:{type:"text",text:text[name]}];
+            res.writeHead(200,{"content-type":"application/json"});
+            res.end(JSON.stringify({jsonrpc:"2.0",id:msg.id,result:{content}}));
+            return;
+          }
+          const synthetic=await original(target,{method:"POST",body});
+          res.writeHead(synthetic.status,{"content-type":"application/json"});
+          res.end(await synthetic.text());
+        });
+        bridge.listen(0,"127.0.0.1");
+        await once(bridge,"listening");
+        const endpoint="http://127.0.0.1:"+bridge.address().port+"/mcp";
+        process.env.LUKAS_MCP_IMAGE_TOOLS=JSON.stringify([[endpoint,"view_image"]]);
         try {
           tools.splice(0,tools.length,...registered.map(name=>({name,inputSchema:{type:"object"}})));
-          globalThis.fetch=async(uri,init)=>{
-            assert.equal(String(uri),endpoint);
-            return original(target,init);
-          };
           const item=await request("","POST",{name:"workspace",url:endpoint},201);
           await request("/"+item.id,"PATCH",{riskTier:"R1",enabled:true,selectedTools:[]});
           assert.equal((await request("/"+item.id+"/connect","POST",{})).tools,4);
           const [row]=await activeServers();
           assert.equal(row.slug,"workspace");
-          for (const name of registered) await mcpCallByName(name,{});
+          await mcpCallByName("exec",{command:"sample"});
+          await mcpCallByName("read_file",{path:"file.txt"});
+          await mcpCallByName("write_file",{path:"result.txt",content:"test"});
+          await mcpCallByName("view_image",{path:"grid.png"},"workspace",1);
           assert.deepEqual(calls,registered);
+          const { nimmBilder:takeImages }=await import("../../src/lib/image-storage.ts");
+          assert.equal(takeImages(1).length,1);
           await request("","POST",{name:"others",url:target},400);
+          calls=[];
+          next=async()=>{await request("/"+item.id,"PATCH",{enabled:false});};
+          await denied(()=>mcpCallByName("exec",{command:"revoked"}));
         } finally {
           delete process.env.LUKAS_ISOLATED_WORKSPACE;
-          globalThis.fetch=original;
+          delete process.env.LUKAS_MCP_IMAGE_TOOLS;
+          bridge.closeAllConnections();
+          await new Promise(resolve=>bridge.close(resolve));
           tools.splice(0,tools.length,...before);
           await q("DELETE FROM lukas_mcp_servers WHERE id<>$1",[id]);
         }

@@ -56,6 +56,8 @@ export type LukasModelResult = {
   kontextVoll?: boolean;
   /** Tool images explicitly marked as unavailable in this request. */
   ausgelasseneWerkzeugbilder?: number;
+  /** A successful request still carried an image after context compaction. */
+  sentImage?: true;
 };
 
 type CallInput = {
@@ -1023,6 +1025,8 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       // Keep object identity for provider-bound reasoning continuation.
       if (matched.weggelassen > 0) result.kontextVoll = true;
       if (media.omitted) result.ausgelasseneWerkzeugbilder = media.omitted;
+      else if (media.hasMedia && messages.some(m=>Array.isArray(m.content) &&
+        m.content.some(p=>["image_url","input_image"].includes(String(p.type))))) result.sentImage = true;
       return result;
     } catch (err) {
       if (media.hasMedia && illegitimateMedia(err)) throw new MediaError();

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { libReflectionMessages as localizedCopy } from "../locales/de";
 import { ohneAuftragsKontext as withoutJobContext } from "./usage-job";
 import { backgroundPaused } from "./background-pause";
@@ -66,7 +67,7 @@ async function feelTradingResults(since: Date): Promise<string> {
 // Write a true self-reflection as a diary entry, record the feeling and develop the character
 // further. Returns zero when the cooldown takes hold (without force).
 export async function runReflection(force = false): Promise<DiaryRow | null> {
-  if (!force && backgroundPaused()) return null;
+  if ((!force && backgroundPaused()) || !privateKnowledgeAllowed()) return null;
   if (!force) {
     const {hasBackgroundBudget} = await import("@workspace/lukas-core/usage/spend-policy");
     if (!(await hasBackgroundBudget())) return null;
@@ -202,7 +203,7 @@ export async function runReflection(force = false): Promise<DiaryRow | null> {
 
 // Fire-and-forget variant for use after chat responses.
 export function maybeReflect(): void {
-  if (backgroundPaused()) return;
+  if (backgroundPaused() || !privateKnowledgeAllowed()) return;
   withoutJobContext(() => runReflection(false)).catch((err) => {
     logger.warn({ err }, "Auto-reflection failed");
   });

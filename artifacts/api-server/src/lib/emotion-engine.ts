@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { libEmotionEngineMessages as localizedCopy } from "../locales/de";
 import { db } from "@workspace/db";
 import {
@@ -367,6 +368,7 @@ async function feelTool(input: {
   /** Autonomous running: then it is directly about its own goals. */
   autonom?: boolean;
 }): Promise<void> {
+  if (!privateKnowledgeAllowed()) return;
   try {
     const stand = await previousFailed(input.werkzeug, input.eingabe);
     const quote = stand.versuche > 0 ? stand.gelungen / stand.versuche : null;

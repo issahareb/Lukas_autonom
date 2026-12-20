@@ -413,7 +413,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
   if (name.startsWith(MCP_TOOL_PREFIX) || name === "mcp_call") {
     if (!connector) throw Error("MCP target not authorized");
     const args = name === "mcp_call" ? (input.args ?? {}) as Record<string, unknown> : input;
-    const output = await callMcpTool(connector.serverId,connector.tool,args,ctx.conversationId,connector);
+    const output = await callMcpTool(connector.serverId,connector.tool,args,ctx.conversationId,connector,ctx.signal);
     return process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" ? workspaceFeedback(input.tool, output) : output;
   }
 
@@ -955,9 +955,10 @@ export async function mcpCallByName(
   args: Record<string, unknown>,
   slug?: string,
   conversationId?: number,
+  signal?: AbortSignal,
 ): Promise<string> {
   const target=await resolveConnector(toolName,slug);
-  return callMcpTool(target.serverId,target.tool,args,conversationId,target);
+  return callMcpTool(target.serverId,target.tool,args,conversationId,target,signal);
 }
 
 /**

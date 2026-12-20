@@ -6,7 +6,8 @@ import { observeFile } from "./workspace-evidence";
 import { rasterInfo } from "@workspace/lukas-core/agent/raster";
 import { protectWorkspaceText } from "./workspace-safety";
 import { contextAnchors } from "@workspace/lukas-core/model/context-facts";
-import { workspaceFailureHint, WorkspaceExitError } from "./workspace-tools";
+import { workspaceFailureHint, WorkspaceExitError, workspaceTools } from "./workspace-tools";
+import { isWorkspaceEndpoint } from "./workspace-endpoint";
 
 // Pin the destination and tool together. A server rename or replacement
 // must never silently expand the data the model provider can receive.
@@ -16,7 +17,8 @@ function allowed(url: string, tool: string): boolean {
     const rules = JSON.parse(process.env.LUKAS_MCP_IMAGE_TOOLS ?? "[]");
     const endpoint = new URL(url);
     return (
-      endpoint.protocol === "https:" &&
+      (endpoint.protocol === "https:" ||
+        (tool === "view_image" && endpoint.href === url && isWorkspaceEndpoint(endpoint))) &&
       !endpoint.username &&
       !endpoint.password &&
       !endpoint.search &&
@@ -53,6 +55,45 @@ function boundedImage(data: unknown, type: unknown): data is string {
 }
 
 type Part = { type?: string; text?: string; data?: string; mimeType?: string };
+// The dedicated stateless bridge has a fixed wire format. A generic MCP
+// success envelope alone does not establish a write or a command result.
+// Ordinary MCP integrations can use other formats.
+export function checkWorkspaceReceipt(
+  tool: string, args: Record<string, unknown>, content: unknown,
+  endpoint: string, conversationId?: number,
+): void {
+  if (!Array.isArray(content) || content.length !== 1)
+    throw Error("Incomplete workspace receipt. Verify state before retrying.");
+  const part = content[0] as Part | null;
+  const text = part?.type === "text" && typeof part.text === "string" ? part.text : "";
+  // Preserve a diagnostic from a bridge that signals failure as plain text.
+  if (/^\[error(?: -?\d+)?\](?:\s|$)/i.test(text)) return;
+  if (tool === "view_image") {
+    if (part?.type !== "image" || !boundedImage(part.data, part.mimeType) ||
+        conversationId === undefined || !allowed(endpoint, tool))
+      throw Error("No permitted workspace image. Check the image policy, PNG/JPEG format, dimensions and file size. Do not claim a visual inspection.");
+    return;
+  }
+  if (tool === "exec" && /^\[exit (?:0|-?[1-9]\d*)\](?:\r?\n|$)/.test(text)) return;
+  if (tool === "read_file" && text) {
+    if (!text.startsWith("[bytes ")) return;
+    const page = /^\[bytes (\d+)\.\.(\d+), exclusive\]\n([\s\S]*)\n\[(end|next_offset=\d+)\]$/.exec(text);
+    if (page) {
+      const [,start,end,body,next] = page;
+      if (Number(start) === (args.offset ?? 0) && Number.isSafeInteger(Number(end)) &&
+          Number(end) - Number(start) === Buffer.byteLength(body) &&
+          (next === "end" || (body.length > 0 && next === "next_offset=" + end))) return;
+    }
+  }
+  if (tool === "write_file" && typeof args.content === "string" && typeof args.path === "string" && args.path) {
+    const prefix = Buffer.byteLength(args.content) + " bytes written: ";
+    const target = text.slice(prefix.length);
+    if (text.startsWith(prefix) && (target === args.path ||
+        (!args.path.startsWith("/") && target.startsWith("/") && target.endsWith("/" + args.path)))) return;
+  }
+  throw Error("Workspace " + tool + " receipt missing or mismatched. Outcome unconfirmed. Verify state before retrying.");
+}
+
 export function mcpOutput(
   result: { content?: unknown; isError?: unknown },
   url: string,
@@ -83,9 +124,19 @@ export function mcpOutput(
   const safe = protectWorkspaceText(text);
   const capped = limitToolText(safe) + (safe === text ? "" :
     "\n[Potential credentials redacted. Do not share the material. Warn the user without quoting values and recommend rotation if genuine.]");
-  if (result.isError) {
+  // Some loopback bridges return failures in a successful JSON-RPC
+  // envelope. Parse only the header of a single text reply at that exact
+  // endpoint. A file body, embedded diagnostic or ordinary remote tool
+  // must never be treated as protocol metadata.
+  const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
+  const localHeader = isolated && workspaceTools.has(tool) && parts.length === 1 &&
+    parts[0]?.type === "text" && typeof parts[0].text === "string" && URL.canParse(url) &&
+    isWorkspaceEndpoint(new URL(url)) ? parts[0].text : "";
+  const nonzero = /^\[exit -?[1-9]\d*\](?:\r?\n|$)/;
+  if (result.isError || /^\[error(?: -?\d+)?\](?:\s|$)/i.test(localHeader) ||
+      (tool === "exec" && nonzero.test(localHeader))) {
     const message = localizedCopy.mcpOutputErrorMcpServer + capped;
-    if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" && tool === "exec" && /^\[exit -?[1-9]\d*\]\r?\n/.test(capped))
+    if (isolated && tool === "exec" && nonzero.test(capped))
       throw new WorkspaceExitError(message + workspaceFailureHint(capped));
     throw Error(message);
   }

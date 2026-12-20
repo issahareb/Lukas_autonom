@@ -22,7 +22,7 @@ import { eq, desc, asc, and, isNull, inArray } from "drizzle-orm";
 import { allLukasTools, executeLukasTool } from "../lib/lukas-tools";
 import { ownerCallGrantFromMessage } from "../lib/owner-call-grant";
 import { nimmBilder as takeImages, entwerteAlteBilder as invalidateOldImages } from "../lib/image-storage";
-import { BILD_HINWEIS as IMAGE_HINT, toolImageWithSources as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
+import { withImageOmission, nurTextModell as onlyTextModel, toolImageWithSources as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
 import { merkeErfahrung as recordExperience, merkeBewertung as recordRating } from "../lib/learning";
 import { abnahmeAusChatBewertung as reviewOffChatRating } from "../lib/usage-case-study";
 import { fuehleWerkzeug as feelTool } from "../lib/emotion-engine";
@@ -449,7 +449,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
     const answerStream=createVerifiedStream(receiptBook,delta=>send({delta}));
     const reasoningStream=createVerifiedStream(receiptBook,denken=>send({denken}));
-    const onDelta = (d: StreamDelta) => {
+    const streamDeltas = (d: StreamDelta) => {
       // A secret may span arbitrary delta boundaries. Only emit the masked
       // complete answer in isolated mode. Progress and done events remain.
       if (isolated) return;
@@ -458,7 +458,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       else if (d.text) answerStream.append(d.text);
     };
     const thoughtsStore = (intermediateText?: string) => {
-      if (isolated) return;
+      if (isolated || (imageMissing && !sentImage)) return;
       const text = [roundsThoughts.join("").trim(), intermediateText?.trim() ?? ""].filter(Boolean).join("\n\n");
       roundsThoughts = [];
       if (text) {
@@ -477,6 +477,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     // eyes, even if the operator himself has not taken anything.
     let imagesSeen = false;
     let imageMissing = false;
+    let sentImage = false;
     const failedAttempts = new FailedAttempts();
     let offeredTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}` });
     while (loop.darfWeiter() && !stoppedValue()) {
@@ -501,6 +502,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         }
       }
       const roundsRoute = premium ?? route;
+      // Do not stream a direct sight claim before the omission guard runs.
+      const onDelta = imagesSeen && onlyTextModel(roundsRoute) ? undefined : streamDeltas;
 
       // Only a long result due for compaction needs a task-local reader.
       offeredTools = await ensureResultReader(offeredTools, blockedTools, convo, allLukasTools);
@@ -533,6 +536,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       }
       const used = result.route ?? roundsRoute;
       if (result.ausgelasseneWerkzeugbilder) imageMissing = true;
+      if (result.sentImage) sentImage = true;
       send({ modell: `${used.provider}:${used.model}` });
 
       loop.verbucht(result.usage);
@@ -631,7 +635,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         try {
           const child=childResultSlot(receiptBook, async()=>!stopTools() &&
             await latestInput(convId,userMessage.id,String(content)) && !stopTools());
-          const staged = await executeLukasTool(toolCall.name, input, {
+          const run = (signal?:AbortSignal) => executeLukasTool(toolCall.name, input, {
+            signal,
             child,
             workStep,
             receiptBook,
@@ -641,6 +646,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
             conversationId: convId,
             ownerCallGrant,
           });
+          const staged = isolated && toolCall.name === "mcp_call"
+            ? await withChatCancellation(convId,run,loop.remainingMs())
+            : await run();
+          if (staged === undefined)
+            throw Error("Workspace command interrupted. Outcome unknown. Verify before repeating.");
           const toolResult=await child.publish(staged,output=>finishWorkStep(toolCall,output));
           outcomes.push({ name: toolCall.name, ergebnis: String(toolResult) });
           message = { role: "tool", tool_call_id: toolCall.id, content: checked.hinweis ? `${toolResult}\n\n${checked.hinweis}` : toolResult };
@@ -768,7 +778,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         await db.insert(messages).values({
           conversationId: convId,
           role: "assistant",
-          content: localizedCopy.saveStoppedTurnStop(checkFinalAnswer(draft,outcomes,"",receiptBook)),
+          content: localizedCopy.saveStoppedTurnStop(checkFinalAnswer(
+            imageMissing ? withImageOmission(draft, sentImage) : draft,outcomes,"",receiptBook)),
           steps: stepsValue.length ? stepsValue : null,
         });
       }
@@ -816,6 +827,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         } else {
           loop.verbucht(last.usage);
           if (last.ausgelasseneWerkzeugbilder) imageMissing = true;
+          if (last.sentImage) sentImage = true;
           interrupted = stoppedAnswer(last);
           if (!interrupted && !last.toolCalls.length) completion = withoutPseudoCalls(last.content || "");
         }
@@ -854,7 +866,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
      * answer — without any indication that anything had happened at all. I'd rather say honestly
      * that nothing came out.
      */
-    if (imageMissing && fullResponse) fullResponse = IMAGE_HINT + "\n\n" + fullResponse;
+    if (imageMissing && fullResponse) fullResponse = withImageOmission(fullResponse, sentImage);
     fullResponse = protectWorkspaceText(fullResponse);
     const answer =
       fullResponse ||

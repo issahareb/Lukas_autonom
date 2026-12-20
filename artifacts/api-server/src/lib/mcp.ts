@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libMcpMessages as localizedCopy } from "../locales/de";
 import { evidenceVersion, revokeWorkspaceEvidence } from "./workspace-evidence";
-import { mcpOutput } from "./mcp-images";
+import { checkWorkspaceReceipt, mcpOutput } from "./mcp-images";
+import { workspaceFetch, workspaceWaitMs } from "./workspace-transport";
 import crypto from "node:crypto";
 import { db } from "@workspace/db";
 import { mcpServers, type McpServer, type McpToolSpec } from "@workspace/db";
@@ -197,11 +198,14 @@ async function verifyRegistration(
  * First, streamable HTTP (the current transport), if a failure SSE (the older one) is not reliable
  * anywhere, so try instead of guessing and leave the user with a meaningless error message.
  */
-async function connect(row: McpServer, authorizationCode?: string, review?: ConnectorReview): Promise<Client> {
+async function connect(row: McpServer, authorizationCode?: string, review?: ConnectorReview, signal?: AbortSignal): Promise<Client> {
+  signal?.throwIfAborted();
   if (!permittedEndpoint(row.slug, row.url)) throw Error("MCP destination unavailable");
   const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
+  if (isolated && authorizationCode) throw Error("Invalid isolated workspace registration");
   const provider = isolated ? undefined : new DbOAuthProvider(row.id, row.name);
   const url = new URL(row.url);
+  const bridge = isolated ? workspaceFetch(url, signal) : undefined;
   const attempt = async (kind: "http" | "sse") => {
     const client = new Client({ name: "lukas", version: "1.0.0" });
     const checkedFetch = async (target: URL | string, init?: RequestInit) => {
@@ -221,6 +225,8 @@ async function connect(row: McpServer, authorizationCode?: string, review?: Conn
           throw Error("Unexpected MCP operation");
         await verifyRegistration(row.id, review.tool, review);
       }
+      signal?.throwIfAborted();
+      if (bridge) return bridge(target, init);
       return fetch(target, {...init, redirect:"error"});
     };
     const options={authProvider:provider,fetch:checkedFetch};
@@ -230,7 +236,7 @@ async function connect(row: McpServer, authorizationCode?: string, review?: Conn
         : new SSEClientTransport(url, options);
     try {
       if (authorizationCode) await transport.finishAuth(authorizationCode);
-      await client.connect(transport, { timeout: 15000 });
+      await client.connect(transport, { signal, timeout: 15000 });
       return client;
     } catch (err) { await client.close().catch(() => {}); throw err; }
   };
@@ -240,7 +246,7 @@ async function connect(row: McpServer, authorizationCode?: string, review?: Conn
   } catch (err) {
     // Registration is necessary: do not misinterpret as a transport problem, but give it unchanged
     // upwards.
-    if (err instanceof AuthorizationRequired || err instanceof UnauthorizedError) throw err;
+    if (isolated || signal?.aborted || err instanceof AuthorizationRequired || err instanceof UnauthorizedError) throw err;
     // Only a transport mismatch warrants legacy SSE. Authentication, rate
     // limits and timeouts do not become valid requests on another transport.
     if (!/\b40[45]\b/.test(String(err))) throw err;
@@ -336,7 +342,9 @@ export async function callMcpTool(
   args: Record<string, unknown>,
   conversationId?: number,
   expected?: ConnectorReview,
+  signal?: AbortSignal,
 ): Promise<string> {
+  signal?.throwIfAborted();
   const {row,review} = await verifyRegistration(serverId,toolName,expected);
   const contract=purchaseContract(process.env.LUKAS_PURCHASE_ADAPTER);
   if (contract?.server===row.slug && (toolName===contract.tool || toolName===contract.statusTool))
@@ -351,13 +359,19 @@ export async function callMcpTool(
     const model = payload && typeof payload === "object" && "model" in payload ? payload.model : undefined;
     await reserveDirectAttempt("higgsfield", typeof model === "string" ? model : "", 1, "studio");
   }
-  const client = await connect(row, undefined, review);
+  const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
+  const timeout = isolated ? workspaceWaitMs(toolName, adaptedArgs.timeout) : undefined;
+  const client = await connect(row, undefined, review, signal);
   try {
+    signal?.throwIfAborted();
     const path = row.slug === "workspace" && typeof adaptedArgs.path === "string" ? adaptedArgs.path : undefined;
     if (path && toolName === "write_file") revokeWorkspaceEvidence(path);
     const version = evidenceVersion();
-    const result = await client.callTool({ name: toolName, arguments: adaptedArgs });
+    const result = await client.callTool({ name: toolName, arguments: adaptedArgs }, undefined, {timeout,signal});
+    signal?.throwIfAborted();
 
+    if (isolated && !result.isError)
+      checkWorkspaceReceipt(toolName, adaptedArgs, result.content, row.url, conversationId);
     return mcpOutput({ content: result.content, isError: result.isError }, row.url, toolName, conversationId, path, adaptedArgs.offset, version);
   } finally {
     await client.close().catch(() => {});

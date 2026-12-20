@@ -57,6 +57,17 @@ export async function buildSystemPrompt(
   userQuery?: string,
   opts: { ohneZieleUndTagebuch?: boolean; routingTask?: string } = {},
 ): Promise<string> {
+  // A dedicated workspace keeps the shared instructions and host checks.
+  // Never query personal accounts, goals, diary, mood or prior proposals.
+  if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") {
+    const prompt = chooseLukasPrompt("");
+    return withOperator(localizedCopy.buildSystemPromptCheckFactualClaimsJobItself(
+      prompt.stabil, CONTINUITY_PROMPT, executionContext(), "",
+      authorHint({betreiberName:null,privat:true}), CACHE_SEPARATOR,
+      workspaceChecks(opts.routingTask ?? userQuery ?? ""),
+      "", "", "", "", "", "", "", "", "", "",
+    ));
+  }
   const shortVersion = opts.ohneZieleUndTagebuch === true;
   const needsGoals = !shortVersion && /ziel|plan|woche|priorit|fortschritt|aufgab/i.test(userQuery ?? "");
   const needsDiary = !shortVersion && /tagebuch|rückblick|recap|gestern|letzte.*woche/i.test(userQuery ?? "");
@@ -135,7 +146,7 @@ export async function buildSystemPrompt(
    */
   // The core remains stable for prompt caching, special instructions deliberately follow only AFTER
   // the separating mark.
-  const prompt = chooseLukasPrompt(process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" ? "" : [userQuery ?? "", opts.routingTask ?? ""].join(" "));
+  const prompt = chooseLukasPrompt([userQuery ?? "", opts.routingTask ?? ""].join(" "));
   logger.info({ module: prompt.module, kernZeichen: prompt.stabil.length,
     spezialZeichen: prompt.dynamisch.length }, "Lukas Promptmodule selected");
   // Operator and author are in the stable part: they rarely change.

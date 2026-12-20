@@ -33,7 +33,7 @@ const IMAGES_PRO_ROUND = 2;
  * indication, it remains with the picture, because Lukas can otherwise only use a page blindly.
  */
 function screenshotAllowed(url: string | undefined): boolean {
-  if ((process.env.LUKAS_BROWSER_BILDER ?? "").trim().toLowerCase() === "aus") return false;
+  if (/^(aus|off|false|0|no|nein)$/i.test((process.env.LUKAS_BROWSER_BILDER ?? "").trim())) return false;
   const lock = (process.env.LUKAS_BROWSER_BILDER_SPERRE ?? "")
     .split(",").map((d) => d.trim().toLowerCase().replace(/^\*?\./, "")).filter(Boolean);
   if (!lock.length) return true;
