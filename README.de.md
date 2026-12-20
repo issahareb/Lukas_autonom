@@ -260,6 +260,10 @@ braucht es 3 komplette Läufe mit festen Einstellungen. Echte Läufe erfordern e
   eine Schutzmarkierung über Neustarts hinweg. Andere Kontexte teilen eine
   Schutzmarkierung. Bestimmte Aktionen erfordern standardmäßig 30 Minuten lang
   eine zusätzliche Freigabe. Eine lückenlose Herkunftshistorie fehlt.
+- **Firmenwissen.** Neue Einträge und Importe sind zunächst intern. Du bestimmst,
+  welche Inhalte Kunden sehen dürfen. Prüfe ältere Einträge gesondert. Bestehende
+  Freigaben bleiben beim Update erhalten. Ein Widerruf wirkt für neue Anfragen.
+  Bereits versendete Daten lassen sich dadurch nicht zurückholen.
 - **Kosten.** Kostenpflichtige autonome Modellaufrufe brauchen ein aktives [Budgetkonto](docs/engineering/BUDGET.md).
   Alternativ kannst du ein kostenloses lokales Modell freigeben. Direkte Anfragen können weiterhin Geld kosten.
   Richte [Limits beim Anbieter](docs/operations/README.de.md#vor-der-anbieterwahl) separat ein.

@@ -60,10 +60,60 @@ Parallel work can therefore block later attempts without overspending. Already
 attempted calls are never refunded automatically. Explicitly deactivating the
 project or contract stops further charged attempts, not an already-sent request.
 
-Costs from separate asynchronous reviews, background jobs outside this turn,
-direct SDK calls, external tools and infrastructure need separate controls.
+When supervision queues a separate review, the same contract and approval
+revision travel with the job. The reviewer rechecks the parent before inference
+and before storing the verdict. Missing or changed authority leaves the job
+unverified. A charged attempt still counts if the review arrives late.
+Unrelated background jobs, external tools and infrastructure need separate
+controls. See the [spending boundary](BUDGET.md).
 A spending cap is not a tenant isolation guarantee. The scheduler does not
 approve external actions. It does not convert an interrupted action into success.
+
+## Testing a different schedule
+
+`LUKAS_EXECUTION_PLAN` affects reviewed Personal goals only. An ordinary chat
+and an idle scheduler create no extra helpers. Keep the work journal enabled.
+
+| Setting | Behavior |
+| --- | --- |
+| `off` | Use the previous batching policy. |
+| `observe` (default) | Record what the scheduler would choose. Keep the existing dispatch order. |
+| `active` | Enforce the schedule and check the approval and work lease during dispatch. |
+
+The journal records the mode, reason, dependencies, opaque resource locks,
+a rough input token estimate and the maximum age of a read. These estimates
+are separate from the provider's usage receipt. At most two independent
+audited readers can run together. An operation with unknown effects forms
+a barrier. A failed or expired prerequisite prevents its dependent write.
+Only a reserved, audited built-in helper can participate in active mode.
+There is at most one scheduled review across batches in a parent turn.
+The optional post-run supervision queue is separate.
+
+A scoped read of one company record by numeric ID reads PostgreSQL after the
+policy check. A changed record can be read one more time at the barrier.
+The draft write based on its old value is held for replanning, even when
+the new read succeeds. Other valid results remain available. Deletion,
+repeated changes, a changed parent or a lost journal lease stop the branch.
+A later turn starts a new lease. Uncertain actions must still be reconciled.
+The version check uses the row version inside this short-lived task. It does
+not extend to arbitrary web pages, inventory systems or search results.
+A final check cannot revoke a request already received by an external service.
+
+## Second opinions
+
+Run `node --import tsx artifacts/api-server/bench/regression/opinion-trial.mjs`
+from the repository root for the offline experiment. It enables
+`LUKAS_ADVICE_REPLAY=offline` only in the isolated test. The replay accepts
+recorded decisions, with one common solver, a critic who can see that draft,
+or a second proposal with no access to the first. Each arm uses the same
+source snapshot, route, price ceiling and total allowance. The host checks
+the cited records and scores each answer. A tie keeps the initial solution.
+An unpriced, truncated or mismatched attempt never wins.
+
+This is a test of the selection rule. No extra inference is enabled. Keep the
+single route unless matched independent trials in the same task class show
+a repeatable gain after costs, completion rate and safety checks. A vote
+cannot approve an operation, release funds or change a learned procedure.
 
 ## Regression check
 

@@ -63,6 +63,10 @@ The older isolated cluster probe is available via `python3 -B artifacts/api-serv
 
 The chat and server turn dispatchers can reserve all explicit `ask_subagent` calls in one model round before the first tool runs. Deploy `lib/lukas-core/spend.sql` and `lib/lukas-core/delegation-budget.sql` on a dedicated instance. Provide an active `LUKAS_SPEND_ACCOUNT` with verified maximum request charges for its permitted routes. Set `LUKAS_SUBAGENT_RESERVE_MICROUSD` to an integer allowance for each delegation, including its full sequence of attempts. An invalid configuration stops that batch. Leaving it unset keeps the existing serial execution.
 
+Per-attempt limits also apply inside a helper hold. A larger call limit
+cannot expand a child's allowance. Queued reviews for approved goals keep
+the task and project limits. See [reviewed scheduling](GOAL-PLANNER.md).
+
 Each helper has its own cap. The shared model client consumes the configured maximum before each call. Finishing the batch returns only the amount not used for attempts. After a crash an operator must reconcile holds and actual provider charges before releasing any funds.
 
 Classification uses the entire allowed tool set. A shell, a database-defined agent, an unrecognised role or a write is a barrier. This is not a distributed queue. Keep separate machines or isolated containers for shell jobs from different requests. The limits do not cover direct third-party API usage, external infrastructure, dynamically created future plans or several tenants sharing one account. Run the new PostgreSQL CI checks on a private test server.
