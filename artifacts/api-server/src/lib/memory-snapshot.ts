@@ -55,7 +55,7 @@ export class EvidenceWindow {
       fields: unknown[];
     }>(
       `
-      SELECT 'memory' AS kind,id,json_build_array(category,content) AS fields
+      SELECT 'memory' AS kind,id,json_build_array(category,content,tags) AS fields
       FROM lukas_memories WHERE id=ANY($1::int[]) AND gueltig_bis IS NULL AND ersetzt_durch IS NULL
       UNION ALL SELECT 'claim',id,json_build_array(subject,predicate,value,status,source_type,source_id,evidence_level,confidence)
       FROM lukas_claims WHERE id=ANY($2::int[]) AND status IN ('verified','corroborated','unverified','contradicted')

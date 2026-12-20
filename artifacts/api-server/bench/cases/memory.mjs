@@ -69,11 +69,11 @@ export const pool = { async query(statement,params) {
   globalThis.__rawQueries++;
   // Mirror the production visibility recheck, including requested IDs and
   // withdrawals. Ranking and graph truth are tested on actual PostgreSQL.
-  if (!statement.includes("json_build_array(category,content)")) return {rows:[]};
+  if (!statement.includes("json_build_array(category,content,tags)")) return {rows:[]};
   const [memories,claims,conversations,episodes]=params;
   return {rows:[
     ...auswahl("memories").filter(m=>memories.includes(m.id)&&!m.gueltigBis&&!m.ersetztDurch)
-      .map(m=>({kind:"memory",id:m.id,fields:[m.category,m.content]})),
+      .map(m=>({kind:"memory",id:m.id,fields:[m.category,m.content,m.tags]})),
     ...auswahl("claims").filter(c=>claims.includes(c.id)&&c.status!=="retracted")
       .map(c=>({kind:"claim",id:c.id,fields:[c.subject,c.predicate,c.value,c.status,c.sourceType,c.sourceId,c.evidenceLevel,c.confidence]})),
     ...auswahl("messages").filter(m=>conversations.includes(m.id)&&["user","assistant"].includes(m.role))

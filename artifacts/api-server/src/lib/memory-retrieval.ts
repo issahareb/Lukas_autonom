@@ -37,6 +37,7 @@ import { betreiberName as operatorName } from "./operator";
  */
 import { externalMemoryOrigins as EXTERNAL_ORIGIN } from "./memory-revisions";
 import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
+import { hasTaggedSubject, nominalProcess } from "./memory-ranking";
 import { EvidenceWindow, claimRevision } from "./memory-snapshot";
 
 const VOYAGE_MODEL = "voyage-3.5-lite";
@@ -330,7 +331,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
       observedAt: m.createdAt,
       text: `[Erinnerung|${m.category}${EXTERNAL_ORIGIN.has(m.category) ? localizedCopy.searchMemoryFreedomSourceUnconfirmed : ""}] ${m.content}`,
       score: 0.95 * (m.importance / 10),
-    }, {table:"memory", id:m.id, fields:[m.category,m.content]});
+    }, {table:"memory", id:m.id, fields:[m.category,m.content,m.tags]});
   }
   for (const e of graphEpisodes) {
     if (!e.summary || !relevantEnough(q, e.summary)) continue;
@@ -379,6 +380,20 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     ranking = new Map(memories.map((m, i) => [m.id,
       Math.max(lexical.get(m.id)!, lexicalRelevance(q, expanded[i]!, weights))]));
   }
+  const compound = nominalProcess(q);
+  const supported = new Set<number>();
+  // Keep the existing authority and project checks. Only operator notes
+  // with independent text evidence can gain a rank by topic or inflection.
+  if (!projectsInText(q).length) {
+    for (const entry of memories) {
+      if (entry.category === "conversation" || EXTERNAL_ORIGIN.has(entry.category)
+        || !consistent(entry.content) || !Array.isArray(entry.tags)) continue;
+      if (compound?.(entry.content) || hasTaggedSubject(terms,entry.tags,entry.content)) {
+        supported.add(entry.id);
+        ranking.set(entry.id, Math.max(ranking.get(entry.id)!,0.94));
+      }
+    }
+  }
   const lexicalValue = (await searchApproved(async () => memories,
     m => ranking.get(m.id)!, 40)).map(m => m.id);
   const fusion = rrfNormalized([fullText.memories, semantic, lexicalValue]);
@@ -394,14 +409,17 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     if (imFullText.has(m.id) && rel > 0) rel = Math.max(rel, 0.25);
     if (rel < 0.18) continue;
     rel *= 1 + 0.6 * (fusion.get(m.id) ?? 0);
+    // Keep an age gradient between equally well matched notes even
+    // after they have reached the minimum long-term relevance floor.
+    if (supported.has(m.id)) rel *= 1 + 0.18 * Math.exp(-Math.max(0,Date.now()-m.createdAt.getTime()) / (90*86400000));
     evidence.add({
       kind: "memory",
       id: m.id,
       observedAt: m.createdAt,
       text: `[Erinnerung|${m.category}${EXTERNAL_ORIGIN.has(m.category) ? localizedCopy.searchMemoryFreedomSourceUnconfirmed : ""}] ${m.content}`,
       score: rel * 0.9 * (m.importance / 10) * memoryWeight(m.content,
-        (Date.now() - m.createdAt.getTime()) / 86400000, complete),
-    }, {table:"memory", id:m.id, fields:[m.category,m.content]});
+        (Date.now() - m.createdAt.getTime()) / 86400000, complete || supported.has(m.id)),
+    }, {table:"memory", id:m.id, fields:[m.category,m.content,m.tags]});
   }
 
   for (const c of claims) {
