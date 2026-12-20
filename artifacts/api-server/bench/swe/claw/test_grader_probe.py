@@ -75,6 +75,27 @@ class Recovery(unittest.TestCase):
         with self.assertRaises(Problem):
             frozen_spec(self.directory, IID, contract, Spec)
 
+    def test_all_frozen_specs_are_opened_and_verified_before_any_inference(self):
+        from dataclasses import make_dataclass
+        from grader_probe import check_specs, freeze_spec
+        Spec = make_dataclass("Spec", ["instance_id", "eval_script", "instance_image_key", "FAIL_TO_PASS", "PASS_TO_PASS"])
+        ids = ["first", "last"]
+        tasks = {iid: dict(freeze_spec(self.directory, {"base_commit":"a"*40, "problem_statement":iid},
+                      Spec(iid, "script", "image", ["one"], ["two"])), grader="pinned") for iid in ids}
+        receipt = check_specs(self.directory, tasks, "pinned", Spec)
+        self.assertEqual(receipt, sha(encode(tasks)))
+        for broken in ({}, dict(tasks, last=tasks["first"]), dict(tasks, last=dict(tasks["last"], grader="other")),
+                       dict(tasks, last=dict(tasks["last"], script_sha256="b"*64))):
+            with self.assertRaises(Problem):
+                check_specs(self.directory, broken, "pinned", Spec)
+        path = self.directory / "last.json"
+        path.write_bytes(path.read_bytes()+b" ")
+        with self.assertRaises(Problem):
+            check_specs(self.directory, tasks, "pinned", Spec)
+        path.unlink()
+        with self.assertRaises(Problem):
+            check_specs(self.directory, tasks, "pinned", Spec)
+
     def test_parser_scratch_uses_the_checked_evidence_filesystem(self):
         # /tmp may have a smaller quota than the mounted grading volume.
         from unittest.mock import patch

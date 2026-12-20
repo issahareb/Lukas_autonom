@@ -31,6 +31,21 @@ a fresh patch replay. All answers are scripted. No success rate here estimates
 coding performance. The official parser smoke test in step 3 uses two fabricated
 pytest logs and the installed grader without contacting a model.
 
+## Check the runner's login policy
+
+A dropped SSH connection can stop a foreground process during a paid attempt.
+Before using credits, test a harmless child process in a separate disposable
+login. Use an operator-managed execution session with private persistent
+stdout and stderr files, an exit record and automatic restarts disabled.
+On Linux, `nohup` with stdin redirected from `/dev/null` and both outputs
+redirected to private files can protect a single command from `SIGHUP`.
+It cannot survive a supervisor killing the entire session, a machine
+restart or a lost disk. Shell functions are not executable files. Confirm
+the session policy on the grading host and verify a credential-free
+rehearsal across an actual disconnect. Reconnect to the original job and
+read its status before deciding whether recovery is necessary. A closed
+terminal is never proof that a task was not dispatched.
+
 ## Read the host before staging images
 
 On a dedicated Linux host, select the same local Docker socket for the CLI and the Python SDK. The default is `unix:///var/run/docker.sock`. For a rootless engine set `DOCKER_HOST` to its absolute `unix:///...` socket after verifying the daemon. A named remote context cannot establish local capacity. The operator must be able to read free space for the actual Docker data directory, adapter and grading volumes. Do not loosen permissions to run a check.
@@ -77,6 +92,19 @@ not fit. Keep its credentials and Docker daemon dedicated to this comparison.
 The worker uses a unique container name, 300 processes, 8 GiB and no network.
 The official evaluation container can use the network, unlike the agent tools.
 These conditions differ from leaderboard runs with model-host network access.
+
+Each `continue` invocation first checks the entire selected split. The same
+pinned evaluator must load every frozen specification, script, image name and
+set of target tests without executing a test. The adapter checks every input
+record and rendered prompt before admitting a new worker. It checks the current
+specification's bytes again just before dispatch. A frozen file changed after
+preparation blocks the run even if it belongs to a later task.
+
+After each task the runner applies the final archive checks to that slot.
+An inconsistent transcript, model request, reasoning level, cost receipt or
+grade stops the next dispatch. Preserve all original artifacts for review.
+A missing provider price alone is recorded as unknown and prevents a complete
+cost claim. Use a provider-enforced spending limit throughout.
 
 The guard calls the pinned upstream `run_one_instance`, observes the original
 Git commands, saves the raw and cleaned patch and verifies it before cleanup.

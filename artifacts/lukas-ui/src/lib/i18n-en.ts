@@ -230,6 +230,7 @@ export const EN: Record<string, string> = {
   "Erfasste Modell-Tokens · {days} UTC-Tage": "Recorded model tokens · {days} UTC days",
   "Erfasste Modell-Tokens · 1 UTC-Tag": "Recorded model tokens · 1 UTC day",
   "Keine Messdaten für diesen Zeitraum.": "No measurements for this period.",
+  "Noch keine Tageswerte vorhanden.": "No daily measurements are available yet.",
   "Eingabe + Cache-Lesen + Cache-Schreiben + Ausgabe, jeweils einmal. Kein vollständiger Rechnungsabgleich.": "Each total counts input, cache reads, cache writes and output once. Provider invoices may differ.",
   "Stand": "Updated",
   "OpenAI-Guthaben": "OpenAI balance",
