@@ -52,7 +52,12 @@ function snapshot(row: Row) {
 
 /** Uses only a reservation minted by the ledger. The model never chooses the
  * idempotency key, seller or account. A write response cannot prove absence. */
-export async function submitOrder(ref: DispatchRef, transport: OrderChannel, caller?: AbortSignal) {
+export async function submitOrder(
+  ref: DispatchRef,
+  transport: OrderChannel,
+  caller?: AbortSignal,
+  record?: import("@workspace/lukas-core/agent/effect-receipt").RecordEvidence,
+) {
   const result = await pool.query<Row>(
     `SELECT ${projection}
     FROM lukas_action_attempts t JOIN lukas_action_intents i ON i.id=t.intent_id
@@ -99,6 +104,18 @@ export async function submitOrder(ref: DispatchRef, transport: OrderChannel, cal
   }
   if (verdict.status !== "applied")
     return JSON.stringify({ status: "uncertain", reason: verdict.status, actionId: ref.actionId });
+  record?.({
+    kind: "order",
+    status: "applied",
+    destination: binding.merchant,
+    account: binding.account,
+    reference: verdict.reference,
+    sku: binding.sku,
+    quantity: binding.quantity,
+    unit: binding.unit,
+    amountMinor: binding.amountMinor,
+    currency: binding.currency,
+  });
   return JSON.stringify({
     status: "applied",
     reference: verdict.reference,

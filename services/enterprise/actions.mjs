@@ -34,6 +34,7 @@ ALTER TABLE enterprise_actions
   ADD COLUMN IF NOT EXISTS intent_id uuid NOT NULL DEFAULT gen_random_uuid(),
   ADD COLUMN IF NOT EXISTS provider_key uuid NOT NULL DEFAULT gen_random_uuid(),
   ADD COLUMN IF NOT EXISTS attempt_id uuid,
+  ADD COLUMN IF NOT EXISTS receipt jsonb,
   ADD COLUMN IF NOT EXISTS payload_hash text;
 CREATE UNIQUE INDEX IF NOT EXISTS enterprise_intent_id ON enterprise_actions(intent_id);
 CREATE UNIQUE INDEX IF NOT EXISTS enterprise_attempt_id ON enterprise_actions(attempt_id);
@@ -181,9 +182,22 @@ export function createActions({ q, connect, core, fetcher }) {
       }
     },
     async schliesse(id, status, resultValue) {
+      let receipt=null;
+      if (status==="erfolgreich") {
+        const proof=JSON.parse(resultValue);
+        if (proposal.kind!=="clickup_task" || proof.status!=="erfolgreich" ||
+            typeof proof.id!=="string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(proof.id))
+          throw Error("No matching provider receipt");
+        receipt={version:1,kind:"clickup",status:"applied",task:proposal.intent_id,
+          step:attempt,actor:proposal.user_id,inputVersion:proposal.payload_hash,
+          destination:proposal.payload.list_id,reference:proof.id,observedAt:Date.now()};
+      }
       const saved = await q(
-        "UPDATE enterprise_actions SET status=$2, result=$3, updated_at=now() WHERE id=$1 AND status='reserviert' AND process=$4 AND attempt_id=$5",
-        [id, status, String(resultValue).slice(0, 2000), lease.owner,attempt],
+        `UPDATE enterprise_actions SET status=$2, result=$3, receipt=$6::jsonb, updated_at=now()
+         WHERE id=$1 AND status='reserviert' AND process=$4 AND attempt_id=$5 AND intent_id=$7
+           AND payload_hash=$8 AND user_id=$9 AND payload=$10::jsonb AND kind=$11 AND agent=$12`,
+        [id, status, String(resultValue).slice(0, 2000), lease.owner,attempt,receipt ? JSON.stringify(receipt):null,
+         proposal.intent_id,proposal.payload_hash,proposal.user_id,JSON.stringify(proposal.payload),proposal.kind,proposal.agent],
       );
       if (saved.rowCount !== 1) throw Error("Action no longer owned by this session");
     },

@@ -30,6 +30,7 @@ export const eq = (feld, wert) => (z) => z[feld] === wert;
 export const gte = (feld, wert) => (z) => z[feld] >= wert;
 export const and = (...bed) => (z) => bed.filter(Boolean).every((b) => b(z));
 export const desc = () => ({});
+export const mitAktionsbuch = async (tool,input,conversation,run) => run();
 export const logger = {
   info(daten) { (globalThis.__protokoll ??= []).push(JSON.stringify(daten)); },
   warn(daten) { (globalThis.__protokoll ??= []).push(JSON.stringify(daten)); },
@@ -87,7 +88,7 @@ await build({
     {
       name: "attrappen",
       setup(b) {
-        b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock }));
+        b.onResolve({ filter: /(^|\/)(logger|action-ledger)$/ }, () => ({ path: mock }));
       },
     },
   ],

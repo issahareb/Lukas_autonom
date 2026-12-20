@@ -33,6 +33,7 @@ export const eq = (feld, wert) => (z) => z[feld] === wert;
 export const gte = (feld, wert) => (z) => z[feld] >= wert;
 export const and = (...bed) => (z) => bed.filter(Boolean).every((b) => b(z));
 export const desc = () => ({});
+export const mitAktionsbuch = () => { throw Error("Inbound messages cannot send SMS"); };
 
 globalThis.__nummern = [];
 globalThis.__sms = [];
@@ -139,7 +140,7 @@ await build({
       name: "attrappen",
       setup(b) {
         // src/lib/sms.ts remains consciously REAL.
-        b.onResolve({ filter: /(^|\/)(logger|phone|phone-status|phone-recording|call-monitor|phone-notice|notify|debug-log)$/ }, () => ({ path: mock }));
+        b.onResolve({ filter: /(^|\/)(logger|action-ledger|phone|phone-status|phone-recording|call-monitor|phone-notice|notify|debug-log)$/ }, () => ({ path: mock }));
       },
     },
   ],

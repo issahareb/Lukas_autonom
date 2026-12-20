@@ -444,8 +444,7 @@ async function run(
               throw Error("Zugriff verweigert");
             const r = await actions.propose(live, agent, kind, args, config);
             await audit(live, agent, "action_proposed:" + r.id);
-            return "Vorschlag #" + r.id + " angelegt: " + r.summary +
-              ". NICHT ausgeführt. Er wartet auf Freigabe durch die Person unter Freigaben.";
+            return {id:r.id,summary:r.summary};
           },
         };
       })(),

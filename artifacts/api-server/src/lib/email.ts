@@ -4,6 +4,8 @@ import { libEmailMessages as localizedCopy } from "../locales/de";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import nodemailer from "nodemailer";
+import addressParser from "nodemailer/lib/addressparser";
+import type {RecordEvidence} from "@workspace/lukas-core/agent/effect-receipt";
 
 function requireEmailEnv(): { user: string; pass: string } {
   const user = process.env.EMAIL_USER;
@@ -168,7 +170,7 @@ export function checkEmailSetup(): void {
   if (!host || !Number.isInteger(port) || port < 1 || port > 65535) throw Error("Invalid SMTP configuration");
 }
 
-export async function sendEmail(to: string, subject: string, body: string): Promise<string> {
+export async function sendEmail(to: string, subject: string, body: string, record?:RecordEvidence): Promise<string> {
   const { user, pass } = requireEmailEnv();
   const { host, port, secure } = smtpSettings();
   const transport = nodemailer.createTransport({
@@ -186,12 +188,24 @@ export async function sendEmail(to: string, subject: string, body: string): Prom
     const accepted = Array.isArray(info.accepted) ? info.accepted.map(String) : [];
     const rejected = Array.isArray(info.rejected) ? info.rejected.map(String) : [];
 
-    if (rejected.length > 0 || accepted.length === 0) {
+    const expected=new Set(addressParser(to,{flatten:true}).map(a=>a.address.toLowerCase()));
+    const actual=new Set(accepted.map(a=>a.toLowerCase()));
+    const refused=new Set(rejected.map(a=>a.toLowerCase()));
+    if(actual.size && refused.size && actual.size+refused.size===expected.size &&
+        [...actual].every(a=>expected.has(a) && !refused.has(a)) &&
+        [...refused].every(a=>expected.has(a))) {
+      throw Object.assign(new Error("SMTP accepted only some recipients"),{
+        code:"EPARTIALDELIVERY",acceptedCount:actual.size,rejectedCount:refused.size,
+      });
+    }
+    if (rejected.length > 0 || accepted.length === 0 || expected.size!==actual.size ||
+      [...actual].some(a=>!expected.has(a)) || !info.messageId) {
       throw new Error(
         localizedCopy.sendEmailMailserverDidNotConfirmComplete(`${accepted.join(", ") || "keine"}`, `${rejected.join(", ") || localizedCopy.unspecified}`),
       );
     }
 
+    record?.({kind:"email",status:"accepted",destination:accepted.join(", "),reference:String(info.messageId)});
     return (
       localizedCopy.sendEmailEmailAcceptedMailServer(`${accepted.join(", ")}`) +
       `Betreff: "${subject}" | Message-ID: ${info.messageId || localizedCopy.sendEmailNotDelivered}.`

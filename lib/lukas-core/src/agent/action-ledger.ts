@@ -31,10 +31,14 @@ type ActionLedgerOptions = {
 /** Recognize tool result as failure (text or JSON with status). */
 function isFailure(result: string): boolean {
   const text = result.trim();
+  // Subject text is user data. It can describe an unrelated failure.
+  if (/^E-Mail vom Mailserver akzeptiert\. An: [^|\n]+ \| Betreff: .* \| Message-ID: .+/s.test(text)) return false;
   try {
     const data = JSON.parse(text);
     // A scheduled callback explicitly says no call has started yet.
     if (data?.status === "geplant" && data.id && data.faellig_am) return false;
+    if(data?.status==="applied" && data.reference && data.actionId) return false;
+    if(data?.status==="accepted" && data.result?.ok && data.result?.reference) return false;
     if (
       data &&
       typeof data === "object" &&

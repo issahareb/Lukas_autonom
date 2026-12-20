@@ -35,6 +35,25 @@ The owner can request up to three reads in the first 24 hours through `POST /api
 
 A durable SMTP acknowledgement binds to the matching action ID and delivery fingerprint. After an interrupted local close it proves server acceptance only. A matching subject or a successful write to an unrelated outbox row cannot prove delivery. Enterprise ClickUp proposals have their own user-bound decision and attempt IDs. An ambiguous timeout, server error or successful response without a task ID needs manual review. There is no generic remote query or safe automatic retry for those channels.
 
+## Evidence available to an answer
+
+The Personal dispatcher creates a new receipt book per turn. The server selects the actor and task, creates a fresh step ID and binds a full SHA-256 digest of the tool and input. Only the native adapter can stage evidence for that invocation. A failed or interrupted closure cannot publish it. Receipts expire after 15 minutes. A previous turn, a read tool returning a copy of a receipt, a model-generated ID or an unrelated provider response has no authority in the next answer.
+
+| Channel | Strongest evidence in this path | Limit |
+| --- | --- | --- |
+| Owner-approved order | Final structured provider response with order reference, merchant, amount, unit, quantity and SKU | Never implies shipment or payment settlement. Unbound MCP text goes to manual review. |
+| SMTP | All intended mailboxes accepted and message ID recorded | A partial response records counts and requires review. No automatic resend. |
+| ClickSend | Positive single-message acknowledgement with a provider reference | No final delivery assertion. The dashboard and agent share the same hold for ambiguous sends. |
+| Twilio or Telnyx call | Dial acknowledgement with a provider call reference | No implication of connection, answer or conversation. |
+| Callback | Committed schedule ID, target and date or committed cancellation | A scheduled callback has not yet been dialed. |
+| Enterprise ClickUp | An authenticated decision and provider ID committed alongside the original intent, user, attempt, list and payload digest | A model can only submit a proposal. Review history in the installation where the proposal was made. |
+| General MCP, browser input, host commands, phone notices | Ledger reservation and tool-specific output | No general claim of a completed transaction. Check the target service. |
+| Internal goals, skills, memories and code proposals | Local state, version or proposal ID | Creating a proposal cannot certify a merge, publication or deployment. |
+
+The English and German wording checks cover common claims. They are a secondary guard with known language and ambiguity limits. A sentence may say something outside the patterns. A delivery event is a separate state and no current mail or SMS adapter asserts it. Turn receipts do not substitute for the persistent action ledger. A later status lookup is visible in the ledger and cannot retroactively credit an old turn. An answer correction cannot request another tool effect.
+
 ## Offline verification
 
 Run `node --import tsx artifacts/api-server/bench/regression/order-proof.mjs` and `provider-proof.mjs` in the same directory. With `ADMIN_DATABASE_URL` pointing to a disposable loopback PostgreSQL instance, run the sibling scripts `intents-sql.mjs`, `outcomes-sql.mjs`, `order-channel.mjs` and `delivery-proof-sql.mjs` with Node. The last group creates and drops isolated test databases. The MCP client uses an intercepted transport. These tests spend no model credit and certify no live merchant.
+
+Run the sibling scripts `receipt-claims.mjs` and `typed-receipts.mjs` with `node --import tsx`. The `message-channel.mjs` test also requires disposable PostgreSQL. It simulates a mail server and SMS gateway, including concurrent sends, a partial response, a mismatched destination and an ambiguous acknowledgement.

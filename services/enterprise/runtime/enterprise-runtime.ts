@@ -27,8 +27,27 @@ type Proposal = {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
-  run: (args: Record<string, unknown>) => Promise<string>;
+  run: (args: Record<string, unknown>) => Promise<string | {id:number;summary:string}>;
 };
+
+// A model turn in this runtime may propose a task. Only an authenticated
+// dashboard decision in actions.mjs can produce an execution receipt.
+function proposalAnswer(text:string,attempted:boolean,proposalFailed:boolean,proposalId?:number) {
+  const plain=text.normalize("NFKC").replace(/[*`\u200B-\u200D\uFEFF]|__|~~/g,"").replace(/\s+/g," ");
+  const en=/\b(?:I|we)(?:['’]ve| have)?\s+(?:successfully\s+)?(?:created|added|completed)\b.{0,60}\btask\b/i.test(plain) ||
+    (attempted && /\b(?:clickup\s+)?task\b.{0,60}\b(?:created|added|completed)\b/i.test(plain) &&
+      !/\b(no|not|never|pending|if|will|could|already existed)\b/i.test(plain));
+  const de=/\b(?:ich|wir)\s+(?:hab[e]?|haben)\b.{0,65}\b(?:aufgabe|task)\b.{0,45}\b(?:angelegt|erstellt|erledigt)\b/i.test(plain) ||
+    (attempted && /\b(?:aufgabe|task)\b.{0,65}\b(?:angelegt|erstellt|erledigt)\b/i.test(plain)
+      && !/\b(keine?|nicht|wenn|wird|soll|noch offen)\b/i.test(plain));
+  const failedDraft=proposalFailed && /\b(?:ready for approval|zur freigabe bereit|vorschlag #|proposal #)/i.test(plain);
+  if(!(en||de||failedDraft)) return text;
+  if(proposalId) return en
+    ? "Proposal #"+proposalId+" awaits your approval. No ClickUp task was created."
+    : "Vorschlag #"+proposalId+" wartet auf Freigabe. Es wurde keine ClickUp-Aufgabe erstellt.";
+  return en ? "I could not confirm a ClickUp task. Please check approvals before trying again."
+    : "Keine bestätigte ClickUp-Aufgabe. Bitte zuerst die Freigaben prüfen.";
+}
 export const maxModelRounds = Number(process.env.ENTERPRISE_MAX_MODEL_ROUNDS ?? 3);
 if (!Number.isInteger(maxModelRounds) || maxModelRounds < 2 || maxModelRounds > 6)
   throw Error("ENTERPRISE_MAX_MODEL_ROUNDS must be an integer from 2 to 6");
@@ -170,6 +189,8 @@ export async function enterpriseTurn(input: {
     const output = hard ? 3072 : medium ? 1536 : 1024;
     const queries = new Set<string>();
     const evidence = new Set<string>();
+    let proposalId:number|undefined;
+    let proposalFailed=false;
     let toolRounds = Math.min(2, cap - 1);
     const budget = new AgentLoop();
     const loop = agentsRounds(budget, i => callLukasModel({
@@ -193,7 +214,7 @@ export async function enterpriseTurn(input: {
       if (!assistant) {
         if (!result.content.trim()) throw Error("Empty provider response");
         return {
-          answer: result.content,
+          answer: proposalAnswer(result.content,proposals>0,proposalFailed,proposalId),
           model: result.route.model,
           provider: result.route.provider,
           tokens: usage,
@@ -214,9 +235,17 @@ export async function enterpriseTurn(input: {
             proposals++;
             try {
               signal.throwIfAborted();
-              content = await input.propose.run(p);
+              const proposal=await input.propose.run(p);
+              if(typeof proposal==="string") content=proposal;
+              else {
+                if(!Number.isSafeInteger(proposal.id)||proposal.id<1) throw Error("Invalid proposal reference");
+                proposalId=proposal.id;
+                content="Vorschlag #"+proposalId+" angelegt: "+proposal.summary+
+                  ". NICHT ausgeführt. Er wartet auf Freigabe durch die Person unter Freigaben.";
+              }
             } catch (e) {
               signal.throwIfAborted();
+              proposalFailed=true;
               content = "Vorschlag abgelehnt: " + (e instanceof Error ? e.message : "ungültig").slice(0, 200) + ". Nichts angelegt.";
             }
           }

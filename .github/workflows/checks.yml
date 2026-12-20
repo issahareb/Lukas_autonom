@@ -133,6 +133,9 @@ jobs:
           node artifacts/api-server/bench/regression/outcomes-sql.mjs
           node artifacts/api-server/bench/regression/order-channel.mjs
           node artifacts/api-server/bench/regression/delivery-proof-sql.mjs
+          node --import tsx artifacts/api-server/bench/regression/receipt-claims.mjs
+          node --import tsx artifacts/api-server/bench/regression/typed-receipts.mjs
+          node artifacts/api-server/bench/regression/message-channel.mjs
           node artifacts/api-server/bench/agency/run.mjs
           node artifacts/api-server/scripts/check-team-budget.mjs
           node artifacts/api-server/scripts/check-goal-planner.mjs
