@@ -92,7 +92,10 @@ function polishShape(raw: string) {
   }
   const compact = kept.join(" ");
   const clutter = raw.match(/(?:[^\S\n]{2,}|\n{3,})/gu)?.length ?? 0;
-  const grouped = kept.length > 1 && !clean.includes("\n");
+  // A short heading can also be separated from a single status line.
+  // Never count a time, URL or bare identifier as a heading.
+  const labelled = /^[\p{L}][\p{L} -]{1,39}: [^\n]{6,}$/u.test(clean);
+  const grouped = (kept.length > 1 || labelled) && !clean.includes("\n");
   return {
     compact,
     quality:

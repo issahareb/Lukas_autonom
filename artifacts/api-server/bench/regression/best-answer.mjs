@@ -106,6 +106,14 @@ assert.equal(
   ),
   "Terms unclear. Please verify.",
 );
+assert.equal(
+  keepFaithfulRewrite("Order status: Awaiting receipt.", "Order status:\nAwaiting receipt."),
+  "Order status:\nAwaiting receipt."
+);
+assert.equal(
+  keepFaithfulRewrite("Order status: Awaiting receipt.", "Order status:\nReceived."),
+  "Order status: Awaiting receipt."
+);
 console.log(
   "PASS immutable best candidate, rollback, progress, two-attempt cap, no unsupported action, preservation of amounts, uncertainty, actors and references",
 );
