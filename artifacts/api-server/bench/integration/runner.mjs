@@ -13,7 +13,7 @@ import { execSync } from "node:child_process";
 
 const HIER = new URL(".", import.meta.url).pathname;
 const ERGEBNISSE = `${HIER}../results`;
-const MODULE = ["postgres", "netz", "nebenlaeufigkeit", "gedaechtnis-echt", "browser", "tokenpfad"];
+const MODULE = ["postgres", "network", "concurrency", "real-memory", "browser", "token-path"];
 
 const commit = () => {
   try {

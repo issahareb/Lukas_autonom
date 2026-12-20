@@ -1,32 +1,27 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 # SPDX-License-Identifier: AGPL-3.0-only
-# A command: Up database, schema in, build bundles, measure, clean up.
-#
-# Cleaning up is in a trap — breaks the run in the middle of it, stays
-# otherwise a Postgres process and a data directory return.
+# Start a disposable database when needed and clean it up even on failure.
 set -euo pipefail
-HIER="$(cd "$(dirname "$0")" && pwd)"
-API="$HIER/../.."
+HERE="$(cd "$(dirname "$0")" && pwd)"
+API="$HERE/../.."
 cd "$API"
 
 # CI already provisions disposable PostgreSQL 16. Reuse that explicit test
 # connection without assuming the runner image ships initdb/pg_ctl locally.
 # Only stop a database that this script started itself.
 if [ -n "${BENCH_DATABASE_URL:-}" ]; then
-  echo "→ Bereitgestelltes Test-Postgres verwenden"
+  echo "→ Using the supplied test database"
   URL="$BENCH_DATABASE_URL"
 else
-  trap '"$HIER/stop-postgres.sh" >/dev/null 2>&1 || true' EXIT
-  echo "→ Postgres starten"
-  URL="$("$HIER/start-postgres.sh")"
+  trap '"$HERE/stop-postgres.sh" >/dev/null 2>&1 || true' EXIT
+  echo "→ Starting PostgreSQL"
+  URL="$("$HERE/start-postgres.sh")"
 fi
 export BENCH_DATABASE_URL="$URL"
 
-# The same way as the deploy, not `push`.
-# Integration run a scheme that is never delivered like this – and right there
-# The imperfect migration chain has been hidden.
-echo "→ Schema einspielen (Deploy-Pfad)"
+# Use exactly the migration path deployed in production.
+echo "→ Applying migrations through the deployment command"
 DATABASE_URL="$URL" npm run db:deploy --prefix "$API/../.." >/dev/null
 node scripts/check-phone-status.mjs
 node scripts/check-phone-history.mjs
@@ -36,25 +31,15 @@ node scripts/check-read-enquiries.mjs
 node scripts/check-website-metrics.mjs
 node scripts/check-work-progress.mjs
 
-echo "→ Bündel bauen"
-npx esbuild src/lib/network-guard.ts --bundle --format=esm --platform=node --external:undici --outfile=dist/netzschutz-bench.mjs --log-level=error
-npx esbuild src/lib/run-lock.ts --bundle --format=esm --platform=node --external:pg --external:pino --outfile=dist/lauf-sperre-bench.mjs --log-level=error
+echo "→ Building integration bundles"
+npx esbuild src/lib/network-guard.ts --bundle --format=esm --platform=node --external:undici --outfile=dist/network-guard-bench.mjs --log-level=error
+npx esbuild src/lib/run-lock.ts --bundle --format=esm --platform=node --external:pg --external:pino --outfile=dist/run-lock-bench.mjs --log-level=error
 npx esbuild src/lib/memory-retrieval.ts --bundle --format=esm --platform=node --external:pg --external:pino --external:undici --outfile=dist/memory-bench.mjs --log-level=error
 npx esbuild src/lib/browser-operator-script.ts --bundle --format=esm --platform=node --outfile=dist/browser-script-bench.mjs --log-level=error
 
-echo "→ messen"
-# Set the browser path ONLY if it exists.
-#
-# It said, "${PLAYWRIGHT_BROWSERS_PATH:-/opt/pw-browsers}".
-# Path of ONE environment (of the development container where Chromium is pre-installed)
-# It's not on the CI runner: it's installed there.
-# `playwright install` to ~/ .cache/ms-playwright, which showed preset
-# but on an empty directory — Playwright found nothing and the whole
-# Browser part fell around (3/12) while it was locally green.
-#
-# If the variable is set, it applies. If it is not and /opt/pw-browsers
-# If it exists, it applies; otherwise Playwright decides for himself.
+echo "→ Running integration checks"
+# Let Playwright discover its browser unless the local image provides one.
 if [ -z "${PLAYWRIGHT_BROWSERS_PATH:-}" ] && [ -d /opt/pw-browsers ]; then
   export PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers
 fi
-node "$HIER/runner.mjs"
+node "$HERE/runner.mjs"

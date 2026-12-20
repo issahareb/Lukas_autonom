@@ -90,7 +90,7 @@ export async function lauf() {
   const port = server.address().port;
 
   // Bundle the real model path, just re-bent the address
-  const dir = mkdtempSync(join(process.cwd(), ".tokenpfad-"));
+  const dir = mkdtempSync(join(process.cwd(), ".token-path-"));
   const out = join(dir, "mc.mjs");
   const attrappe = join(dir, "a.mjs");
   /*
@@ -136,7 +136,7 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
       {
         name: "a",
         setup(b) {
-          b.onResolve({ filter: /(^|\/)(logger|context-window|tagesbudget)$/ }, () => ({
+          b.onResolve({ filter: /(^|\/)(logger|context-window|daily-budget)$/ }, () => ({
             path: attrappe,
           }));
           // Turn the real Anthropic address to our server.
