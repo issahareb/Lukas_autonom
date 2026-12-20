@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { pathToFileURL } from "node:url";
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -20,7 +21,7 @@ try {
   `);
   const out=join(dir,'chat.mjs');
   await build({stdin:{contents:'export * from "./src/lib/owner-phone-chat.ts"; export * from "./src/lib/chat-work-state.ts";',resolveDir:process.cwd(),loader:'ts'},outfile:out,bundle:true,format:'esm',platform:'node',packages:'external',alias:{'@workspace/db':stub},logLevel:'silent',plugins:[{name:'phone-chat-isolation',setup(b){b.onResolve({filter:/(^|\/)(lukas-brain|conversation-memory|reflection)$/},()=>({path:stub}));}}]});
-  const api=await import(out);
+  const api=await import(pathToFileURL(out).href);
   const rows=[],saved=[];
   const store={create:async()=>state.nextId++,start:async(id,text)=>{
     rows.push({role:'user',content:text});const history=[...rows];const messageId=rows.length;rows.push({role:'assistant',content:'pending'});return {messageId,history};},

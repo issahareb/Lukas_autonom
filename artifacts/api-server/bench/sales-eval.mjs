@@ -20,10 +20,10 @@ import { build } from "esbuild";
 import { mkdtemp, rm } from "node:fs/promises";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const LIVE = process.argv.includes("--live");
-const HIER = new URL(".", import.meta.url).pathname;
+const here = fileURLToPath(new URL(".", import.meta.url));
 
 export const BEISPIEL = {
   profil: { name: "Anna Beispiel", art: "selbststaendig", firma: "Beispiel Studio", branche: "Webdesign", website: "https://beispiel-studio.example", ort: null, kontaktEmail: null, telefonOeffentlich: null, ueber: null, eingerichtet: true },
@@ -162,9 +162,9 @@ const bericht = {
   faelle: lauf.faelle,
 };
 if (LIVE) {
-  mkdirSync(`${HIER}results`, { recursive: true });
-  writeFileSync(`${HIER}results/vertrieb-latest.json`, JSON.stringify(bericht, null, 2));
-  appendFileSync(`${HIER}results/vertrieb-historie.jsonl`, JSON.stringify({ zeitpunkt: bericht.zeitpunkt, modell: bericht.modell, quote: bericht.quote, PASS: bericht.PASS, PARTIAL: bericht.PARTIAL, FAIL: bericht.FAIL }) + "\n");
+  mkdirSync(`${here}results`, { recursive: true });
+  writeFileSync(`${here}results/vertrieb-latest.json`, JSON.stringify(bericht, null, 2));
+  appendFileSync(`${here}results/vertrieb-historie.jsonl`, JSON.stringify({ zeitpunkt: bericht.zeitpunkt, modell: bericht.modell, quote: bericht.quote, PASS: bericht.PASS, PARTIAL: bericht.PARTIAL, FAIL: bericht.FAIL }) + "\n");
 }
 const fehl = lauf.faelle.filter((f) => f.ergebnis === "FAIL");
 if (fehl.length) {

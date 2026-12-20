@@ -20,6 +20,12 @@ line in `history.jsonl`. The second reads `baseline.json` and `latest.json` by
 default. Historical reports predate complete case rosters. Their numbers are
 displayed for reference, with no attributed change.
 
+The offline runner clears project aliases, model credentials and other
+application settings before importing any case. Its Node socket guard
+allows numeric loopback only. This guard is for trusted local fixtures.
+It does not isolate arbitrary code, preloaded modules or subprocesses.
+The separate dependency audit still needs an explicit opt-in.
+
 ## Compare two revisions
 
 Use the same runtime, harness and fixtures in each checkout. Choose an existing

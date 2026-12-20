@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,7 +16,7 @@ try {
   const out = join(dir, "pure.mjs");
   await build({ stdin: { contents: 'export * from "./src/lib/phone-status.ts"; export * from "./src/lib/current-call.ts";', resolveDir: process.cwd(), loader: "ts" }, outfile: out, bundle: true,
     platform: "node", format: "esm", packages: "external", alias: { "@workspace/db": stub } });
-  const { naechsterStatus: next, anrufErgebnis: result, aktuellerAnruf: currentCall, merkeTelefonSitzung: recordPhoneSession, entferneTelefonSitzung: removePhoneSession } = await import(out);
+  const { naechsterStatus: next, anrufErgebnis: result, aktuellerAnruf: currentCall, merkeTelefonSitzung: recordPhoneSession, entferneTelefonSitzung: removePhoneSession } = await import(pathToFileURL(out).href);
   const nowValue = Date.now();
   const oldCall = { kontextId: "old", ergebnis: "verbunden", createdAt: new Date(nowValue - 86_400_000) };
   assert.equal(currentCall(oldCall, nowValue).ergebnis, "unbekannt", "Persisted connection after restart is not evidence of an ongoing call");
@@ -35,7 +36,7 @@ try {
   assert.equal(currentCall({ ...oldCall, kontextId: "other" }, nowValue).ergebnis, "verbunden", "Ending one call does not affect another call");
   removePhoneSession("session-b");
   globalThis.telefonStatusRows = [oldCall, { ...oldCall, kontextId: "new", ergebnis: "gewaehlt", createdAt: new Date() }];
-  const report = JSON.parse(await (await import(out)).telefonStatus());
+  const report = JSON.parse(await (await import(pathToFileURL(out).href)).telefonStatus());
   assert.equal(report.anrufe[0].status, "Aktueller Anrufstatus nicht bestätigt");
   assert.equal(report.anrufe[1].status, "Anruf gestartet; Annahme noch nicht bestätigt", "Status read checks current time for every row");
   delete globalThis.telefonStatusRows;
@@ -73,7 +74,7 @@ try {
     const real = join(dir, "real.mjs");
     await build({ stdin: { contents: 'export * from "./src/lib/phone-status.ts"; export * from "./src/lib/phone-contacts.ts"; export * from "./src/lib/phone-recording.ts"; export { erlaubterMithoerAnruf } from "./src/lib/call-monitor.ts"; export { pool } from "@workspace/db";', resolveDir: process.cwd(), loader: "ts" },
       outfile: real, bundle: true, platform: "node", format: "esm", packages: "external", alias: { "@workspace/db": resolve("../../lib/db/src/index.ts") } });
-    const t = await import(real); pool = t.pool;
+    const t = await import(pathToFileURL(real).href); pool = t.pool;
     process.env.TELNYX_NUMMER = "+49201123456"; process.env.TELNYX_APP_ID = "test-app";
     const { rows: [chat] } = await client.query("INSERT INTO lukas_conversations(title) VALUES ('Anruf-Test') RETURNING id");
     const ids = await Promise.all([t.neuerVerfolgterAnruf("4915112345678", "Auftrag A", chat.id), t.neuerVerfolgterAnruf("4915112345678", "Auftrag B", chat.id)]);
@@ -98,7 +99,7 @@ try {
     // New module/pool reads the persisted statuses, simulating a process restart.
     const restarted = join(dir, "restart.mjs");
     await build({ stdin: { contents: 'export * from "./src/lib/phone-status.ts"; export { erlaubterMithoerAnruf } from "./src/lib/call-monitor.ts"; export { pool } from "@workspace/db";', resolveDir: process.cwd(), loader: "ts" }, outfile: restarted, bundle: true, platform: "node", format: "esm", packages: "external", alias: { "@workspace/db": resolve("../../lib/db/src/index.ts") } });
-    const restartedModule = await import(restarted); restartPool = restartedModule.pool;
+    const restartedModule = await import(pathToFileURL(restarted).href); restartPool = restartedModule.pool;
     const report = JSON.parse(await restartedModule.telefonStatus());
     assert.equal(report.anrufe.find(r => r.id === ids[0]).status, "Anruf beendet");
     // Contacts: exact names before partial matches; duplicate names remain ambiguous.

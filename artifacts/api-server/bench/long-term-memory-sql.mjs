@@ -21,7 +21,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { pathToFileURL, fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import pg from "pg";
 
@@ -180,7 +180,7 @@ try {
       b.onLoad({ filter: /.*/, namespace: "attrappe" }, () => ({ contents: "export const openai={};export default {};", loader: "js" }));
     } }],
   });
-  m = await import(out);
+  m = await import(pathToFileURL(out).href);
   m.pool.on("error", () => {});
 
   const id = {};

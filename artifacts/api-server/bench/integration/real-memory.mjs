@@ -25,7 +25,7 @@ export async function lauf() {
 
   process.env.DATABASE_URL = URL_;
   delete process.env.VOYAGE_API_KEY;
-  const { searchMemory } = await import(new URL("../../dist/memory-bench.mjs", import.meta.url).pathname);
+  const { searchMemory } = await import(new URL("../../dist/memory-bench.mjs", import.meta.url).href);
 
   const faelle = [];
   const raenge = [];

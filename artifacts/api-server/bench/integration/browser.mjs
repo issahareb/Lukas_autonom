@@ -10,6 +10,7 @@
  * error message if the password is wrong. If Playwright is missing, the benchmark must not delay the
  * CI by a browser download.
  */
+import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -60,7 +61,7 @@ async function fuehreAus(skriptDatei, profil, planDatei) {
        */
       env: {
         ...process.env,
-        NODE_PATH: new URL("../../node_modules", import.meta.url).pathname,
+        NODE_PATH: fileURLToPath(new URL("../../node_modules", import.meta.url)),
         LUKAS_WEB_BENUTZER: "anna@example.com",
         LUKAS_WEB_PASSWORT: "richtig-geheim",
       },
@@ -92,7 +93,7 @@ export async function lauf() {
   const port = server.address().port;
 
   const { BROWSER_OPERATOR_SCRIPT } = await import(
-    new URL("../../dist/browser-script-bench.mjs", import.meta.url).pathname
+    new URL("../../dist/browser-script-bench.mjs", import.meta.url).href
   );
 
   /*
@@ -101,7 +102,7 @@ export async function lauf() {
    * finds node_modules — NODE_PATH does not help with CJS reliable. On the droplet, the question
    * does not arise, there the script in the container is next to its dependencies.
    */
-const dir = mkdtempSync(new URL("../../.browser-bench-", import.meta.url).pathname);
+const dir = mkdtempSync(fileURLToPath(new URL("../../.browser-bench-", import.meta.url)));
   const skript = join(dir, "bedienen.cjs");
   // The script will drop its profile under /browser/profile — bent over here.
   writeFileSync(skript, BROWSER_OPERATOR_SCRIPT.replace("'/browser/profile/'", JSON.stringify(join(dir, "profile") + "/")));

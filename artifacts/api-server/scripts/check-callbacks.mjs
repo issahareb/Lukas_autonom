@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { pathToFileURL } from "node:url";
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -20,7 +21,7 @@ export async function starteAnrufMitStatus(){throw new Error('Real calls forbidd
   await build({entryPoints:['src/lib/callbacks.ts'],outfile:out,bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent',plugins:[{name:'test-adapters',setup(b){b.onResolve({filter:/^(?:@workspace\/db|\.\/logger|\.\/phone-contacts|\.\/phone)$/},()=>({path:stub}));}}]});
   const pure=join(dir,'pure.mjs');
   await build({stdin:{contents:'export * from "./src/lib/tool-selection.ts"; export * from "./src/lib/tool-result.ts"; export * from "./src/lib/lukas-prompt-selection.ts";',resolveDir:process.cwd(),loader:'ts'},outfile:pure,bundle:true,format:'esm',platform:'node',logLevel:'silent'});
-  const {waehleWerkzeuge: chooseTools,istMisserfolg: isFailure,waehleLukasPrompt: chooseLukasPrompt}=await import(pure);
+  const {waehleWerkzeuge: chooseTools,istMisserfolg: isFailure,waehleLukasPrompt: chooseLukasPrompt}=await import(pathToFileURL(pure).href);
   const tools=['plane_rueckruf','ruf_an','storniere_rueckruf','rueckruf_status'].map(name=>({type:'function',function:{name}}));
   for(const [text,expected] of [
     ['Ruf mich in fünf Minuten zurück',['plane_rueckruf','rueckruf_status']],
@@ -38,7 +39,7 @@ export async function starteAnrufMitStatus(){throw new Error('Real calls forbidd
     b.onLoad({filter:/.*/,namespace:'route-test'},args=>({loader:'js',contents:args.path.endsWith('/logger')?'export const logger={error(){}}':'export const rueckrufStatus=async()=>[]; export async function storniereRueckruf(id){if(id!=="planned")throw Error("already started");return {status:"storniert"};}'}));
   }}]});
   const oldToken=process.env.LUKAS_API_TOKEN;process.env.LUKAS_API_TOKEN='callback-test-owner';
-  const {router,lukasAuth}=await import(routeOut);const app=express();app.use('/api',lukasAuth,router);
+  const {router,lukasAuth}=await import(pathToFileURL(routeOut).href);const app=express();app.use('/api',lukasAuth,router);
   const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
   try {
     const base='http://127.0.0.1:'+server.address().port+'/api/lukas/telefon/rueckrufe';
@@ -53,7 +54,7 @@ export async function starteAnrufMitStatus(){throw new Error('Real calls forbidd
   } finally {await new Promise(r=>server.close(r));if(oldToken===undefined)delete process.env.LUKAS_API_TOKEN;else process.env.LUKAS_API_TOKEN=oldToken;}
   if(process.env.BENCH_DATABASE_URL) pool=new pg.Pool({connectionString:process.env.BENCH_DATABASE_URL});
   globalThis.__callbackPool=pool;
-  const q=await import(out);
+  const q=await import(pathToFileURL(out).href);
   assert.ok(chooseLukasPrompt('Ruf mich in fünf Minuten zurück').module.includes('telefon'));
   assert.match(chooseLukasPrompt('Ruf mich in fünf Minuten zurück').dynamisch,/plane_rueckruf/);
   const before=Date.parse("2027-03-26T10:00:00Z");
@@ -98,7 +99,7 @@ export async function starteAnrufMitStatus(){throw new Error('Real calls forbidd
       const h=JSON.parse(await q.planeRueckruf({in_minuten:5},{...ctx,signal:session.signal}));
       session.abort(new Error("Synthetic voice session ended"));await due();
       const child=join(dir,'restart.mjs');writeFileSync(child,`import pg from 'pg';
-import express from 'express';globalThis.__callbackPool=new pg.Pool({connectionString:process.env.BENCH_DATABASE_URL});const q=await import(${JSON.stringify(out)});await q.fuehreRueckrufeAus(async()=>({status:'started',message:'Restart worker accepted',callId:'restart'}));await globalThis.__callbackPool.end();`);
+import express from 'express';globalThis.__callbackPool=new pg.Pool({connectionString:process.env.BENCH_DATABASE_URL});const q=await import(${JSON.stringify(pathToFileURL(out).href)});await q.fuehreRueckrufeAus(async()=>({status:'started',message:'Restart worker accepted',callId:'restart'}));await globalThis.__callbackPool.end();`);
       execFileSync(process.execPath,[child],{env:process.env,timeout:15000});assert.equal((await state(h.id)).anruf_id,'restart');
       const changed=await plan();await due();
       const originalNumber=(await pool.query('SELECT nummer FROM lukas_telefon_nummern WHERE id=$1',[contact.id])).rows[0].nummer;
