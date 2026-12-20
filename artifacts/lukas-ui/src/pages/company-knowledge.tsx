@@ -101,7 +101,7 @@ export default function CompanyKnowledge() {
         <Button variant="outline" onClick={imChat} aria-label={t("Teach in chat")}>
           <MessageSquare size={16} />
           <span className="knowledge-chat-label">{t("Teach in chat")}</span>
-          <span className="knowledge-chat-short" aria-hidden="true">{t("Chat")}</span>
+          <span className="knowledge-chat-short" aria-hidden="true">Chat</span>
         </Button>
         <Button variant="outline" onClick={() => { setImportPending((o) => !o); setDraft(null); }}><Upload size={16} /> {t("Import #2")}</Button>
         <Button onClick={() => { setDraft({ ...LEER }); setImportPending(false); }}><Plus size={16} /> {t("New entry")}</Button>
