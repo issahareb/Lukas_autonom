@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { usageReservationMessages as localizedCopy } from "../locales/de.ts";
 import { planCharge } from "./goal-budget.ts";
-import { debitDelegationHold } from "./delegation-budget";
+import { debitDelegationHold } from "./delegation-budget.ts";
 import { holdReceipt, type CaptureHold } from "./hold-receipt.ts";
 
 export type AttemptLimit = { account: string; maximumMicros: number };
