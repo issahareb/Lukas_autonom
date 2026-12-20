@@ -161,6 +161,8 @@ try {
   await check("Cancelled reservation of an earlier process becomes unclear", async () => {
     const id = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Abgebrochen" }, config)).id;
     await q("UPDATE enterprise_actions SET status='reserviert', process='alt' WHERE id=$1", [id]);
+    assert.equal(await actions.orphaned(), 0, "Allow legacy instances to drain during an upgrade");
+    await q("UPDATE enterprise_actions SET updated_at=now()-interval '2 hours' WHERE id=$1",[id]);
     assert.equal(await actions.orphaned(), 1);
     assert.equal(await status(id), "unklar");
   });

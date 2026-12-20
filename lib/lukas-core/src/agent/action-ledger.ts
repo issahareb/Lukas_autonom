@@ -89,7 +89,12 @@ async function withActionLedger(
     try { uncertain = ["uncertain", "unklar"].includes(JSON.parse(result)?.status); }
     catch { /* Legacy text result. */ }
     const status: ActionStatus = uncertain ? "unklar" : isFailure(result) ? "fehlgeschlagen" : "erfolgreich";
-    await book.schliesse(id, status, result).catch(() => opt.log?.warn({ id }, localizedCopy.withActionLedgerActionBookClosureNotSaved));
+    try {
+      await book.schliesse(id, status, result);
+    } catch {
+      opt.log?.warn({ id }, localizedCopy.withActionLedgerActionBookClosureNotSaved);
+      return JSON.stringify({ status:"uncertain", reason:"Action acknowledgement could not be recorded. Check before retrying." });
+    }
     return result;
   } catch (err) {
     const status: ActionStatus = isOutcomeUncertain(err) ? "unklar" : "fehlgeschlagen";

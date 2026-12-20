@@ -10,7 +10,8 @@ cases passed both times) on [6247020](https://github.com/issahareb/Lukas_autonom
 The captures matched byte for byte after excluding elapsed milliseconds.
 `manifest.json` pins the inputs and Git objects. To reproduce, use a detached
 checkout of that revision, install its locked dependencies and copy only this
-directory into its bench directory. Run the same verifier there. Fixture changes
+directory into its bench directory. Run the same verifier there. The additional
+lease tests require a candidate with that implementation. Fixture changes
 need a reviewed migration that also runs the prior fixtures against the candidate.
 Do not regenerate expected outcomes from a candidate that failed verification.
 
@@ -25,6 +26,25 @@ the quality of generated answers or the absence of dependency advisories. Since
 runner 1.1.0, a missing audit is unmeasured and excluded from measured weight.
 The dedicated online CI audit remains independent. Only an explicit
 `LUKAS_BENCH_AUDIT=1` outside npm offline mode requests a registry report.
+
+## Overlapping deployments
+
+Run `node artifacts/api-server/bench/regression/live-actions.mjs` from the root
+with the same disposable local PostgreSQL setup as the [agency tests](../agency/README.md).
+One process holds nested Personal and Enterprise reservations while a second
+starts recovery twice. Also run the agency restart test to check the opposite
+case, where a worker actually dies.
+
+While dispatches overlap, one extra PostgreSQL session per ledger holds a
+session advisory lock. Deploy behind a direct or session-pooled connection.
+Transaction pooling cannot guarantee session ownership. Keep sufficient pool
+capacity. Draining a legacy worker allows a one-hour grace period. A periodic
+check escalates abandoned reservations to operator review without retrying.
+If a connection dies during dispatch, review the provider record even if the
+local call reports an error. For rollback, first pause dispatches, drain active
+workers and reconcile open actions. Keep the delivery and action tables. Older
+releases may retry unconfirmed messages or misclassify live workers.
+
 ## Cost reconciliation
 
 The signed usage export includes per-period `reconciliation` totals. The normal

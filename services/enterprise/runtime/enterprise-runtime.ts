@@ -17,6 +17,7 @@ import type OpenAI from "openai";
 export { createDevelopmentService, enterpriseDeveloper } from "@workspace/lukas-core/development/service";
 // Writing actions run through the same action book as with Lukas.
 export { mitAktionsbuch, aktionsFingerabdruck } from "@workspace/lukas-core/agent/action-ledger";
+export { createActionLease } from "@workspace/lukas-core/agent/action-lease";
 
 /**
  * A suggestion tool does not perform anything: it creates an action for approval, and it is only
