@@ -51,7 +51,8 @@ def parse_output(directory, expected, spec, prediction, evaluate):
     output = confirm_output(directory, expected, spec, prediction)
     # Use the same entry point as swebench.harness.run_evaluation's rewrite_reports branch.
     # An immutable copy keeps the parser and the receipt tied to the same bytes.
-    with tempfile.TemporaryDirectory() as name:
+    # Use the grading volume whose capacity the guard checked before execution.
+    with tempfile.TemporaryDirectory(dir=directory) as name:
         log = Path(name) / "test_output.txt"
         safe_write(log, output)
         report = evaluate(test_spec=spec, prediction=prediction, test_log_path=log, include_tests_status=True)
