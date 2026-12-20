@@ -209,6 +209,8 @@ jobs:
         working-directory: artifacts/api-server
         run: |
           node bench/check-runner-status.mjs
+          node --test bench/regression/*.test.mjs
+          node bench/regression/verify.mjs
           npm run bench
 
       # Use a disposable PostgreSQL service, two processes and a real browser.

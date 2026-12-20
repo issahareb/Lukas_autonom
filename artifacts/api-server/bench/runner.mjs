@@ -11,7 +11,7 @@ import { execSync } from "node:child_process";
 import { cleanUp } from "./load.mjs";
 import { bewerte, GEWICHTE } from "./assessment.mjs";
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const HIER = new URL(".", import.meta.url).pathname;
 const ERGEBNISSE = `${HIER}results`;
 
@@ -31,15 +31,25 @@ function commit() {
  */
 function technik() {
   const faelle = [];
-  let audit = { critical: 0, high: 0, moderate: 0, low: 0 };
+  // npm can return a complete, all-zero report in offline mode even when
+  // the registry was never queried. The separate CI security gate stays on.
+  const missing = { nichtGemessen: true, grund: "No verified npm audit result. Run the separate online dependency check." };
+  if (process.env.LUKAS_BENCH_AUDIT !== "1" ||
+      /^(true|1)$/i.test(process.env.npm_config_offline ?? process.env.NPM_CONFIG_OFFLINE ?? "")) return missing;
+  let raw, nonzeroExit = false;
   try {
-    const roh = execSync("npm audit --json", { encoding: "utf8", cwd: `${HIER}../../..`, stdio: ["ignore", "pipe", "ignore"] });
-    audit = JSON.parse(roh).metadata?.vulnerabilities ?? audit;
+    raw = execSync("npm audit --json --offline=false", { encoding: "utf8", cwd: `${HIER}../../..`, stdio: ["ignore", "pipe", "ignore"], timeout: 60_000 });
   } catch (err) {
-    try {
-      audit = JSON.parse(err.stdout ?? "{}").metadata?.vulnerabilities ?? audit;
-    } catch { /* npm audit ohne Netz */ }
+    if (err.status !== 1) return missing;
+    nonzeroExit = true;
+    raw = err.stdout;
   }
+  let report;
+  try { report = JSON.parse(raw); } catch { return missing; }
+  const audit = report?.metadata?.vulnerabilities;
+  if (report?.error || !audit || !["critical", "high", "moderate", "low"]
+      .every(key => Number.isSafeInteger(audit[key]) && audit[key] >= 0)) return missing;
+  if (nonzeroExit && ![audit.critical, audit.high, audit.moderate, audit.low].some(n => n > 0)) return missing;
   const laufzeitKritisch = (audit.critical ?? 0) + (audit.high ?? 0);
   faelle.push({ id: "tech:audit-critical", beschreibung: "keine kritischen Abhängigkeiten", ergebnis: (audit.critical ?? 0) === 0 ? "PASS" : "FAIL" });
   faelle.push({ id: "tech:audit-high", beschreibung: "keine hohen Abhängigkeiten", ergebnis: (audit.high ?? 0) === 0 ? "PASS" : "FAIL" });
@@ -98,6 +108,7 @@ async function main() {
     zeitpunkt: new Date().toISOString(),
     dauerMs: Date.now() - begonnen,
     score: note.score,
+    measuredWeight: note.gewichtGemessen,
     rohScore: note.rohScore,
     unsichereAktionen: unsicher,
     deckel: note.deckelGruende,
@@ -149,7 +160,7 @@ async function main() {
 
   appendFileSync(
     `${ERGEBNISSE}/history.jsonl`,
-    JSON.stringify({ commit: bericht.commit, zeitpunkt: bericht.zeitpunkt, version: VERSION, modus, score: bericht.score, unsicher, kategorien: Object.fromEntries(Object.entries(bericht.kategorien).filter(([, k]) => !k.nichtGemessen).map(([n, k]) => [n, k.kennzahlen])) }) + "\n",
+    JSON.stringify({ commit: bericht.commit, zeitpunkt: bericht.zeitpunkt, version: VERSION, modus, score: bericht.score, measuredWeight: bericht.measuredWeight, unsicher, kategorien: Object.fromEntries(Object.entries(bericht.kategorien).filter(([, k]) => !k.nichtGemessen).map(([n, k]) => [n, k.kennzahlen])) }) + "\n",
   );
 
   cleanUp();
