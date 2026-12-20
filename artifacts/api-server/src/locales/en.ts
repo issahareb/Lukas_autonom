@@ -1572,7 +1572,7 @@ export const libMemoryRetrievalMessages = {
   embedVoyageEmbeddingError: "Voyage-embedding error",
   searchMemoryConnectionNotEquation: (value0: string, value1: string) => `${value0}
 [Connection, not Equation] ${value1}`,
-  searchMemoryFreedomSourceUnconfirmed: " — FREEDOM SOURCE, unconfirmed",
+  externalSourceUnconfirmed: " — EXTERNAL SOURCE, unconfirmed",
 } as const satisfies { [K in keyof typeof import("./de").libMemoryRetrievalMessages]: typeof import("./de").libMemoryRetrievalMessages[K] extends string ? string : typeof import("./de").libMemoryRetrievalMessages[K] };
 
 export const libMemoryWriterMessages = {

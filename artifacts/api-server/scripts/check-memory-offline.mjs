@@ -12,6 +12,7 @@ import { evaluate } from "./check-memory-context.mjs";
 
 delete process.env.VOYAGE_API_KEY;
 delete process.env.QA_OUTPUT;
+delete process.env.LUKAS_PROJECTS;
 delete process.env.LUKAS_PROJEKTE;
 process.env.DATABASE_URL="postgres://invalid.invalid/memory_guard_"+"0".repeat(32);
 const storage=await PGlite.create({extensions:{pg_trgm}});

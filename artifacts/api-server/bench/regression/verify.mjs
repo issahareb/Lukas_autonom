@@ -25,13 +25,25 @@ if (process.argv[2]) {
 }
 const count=checkCases(reference.passing,cases);
 assert.ok(count>=181);
-// The historical query metric counts ORM calls only. With the new raw-SQL
-// counter, the pinned 6247020 fixture uses four ORM + three pool calls.
+// The pinned reference counted 64 ORM calls across 16 questions but divided
+// by all 18 fixtures, including two reserved for graph integration. Compare
+// counts on the original denominator without modifying the frozen record.
+const memoryFixtures=JSON.parse(readFileSync(new URL("../fixtures/memory.json",import.meta.url),"utf8"));
+const offlineQuestions=memoryFixtures.filter(item=>!item.nurIntegration).length;
+assert.equal(offlineQuestions,reference.passing.memory.length);
+assert.equal(cases.memory.length,offlineQuestions);
 assert.ok(observations.memory["All database calls per offline case"]<=7);
+assert.equal(observations.memory["Correct abstention"],1);
+assert.equal(observations.memory["Incorrect first result"],0);
+assert.equal(observations.memory["Missing first result"],0);
 for (const [group, values] of Object.entries(reference.observations)) {
   for (const [key,expected] of Object.entries(values)) {
     const actual=observations[group][key];
-    if (key==="DB-Abfragen je Frage") assert.ok(Number.isFinite(actual)&&actual<=expected,"Memory query count increased");
+    if (key==="DB-Abfragen je Frage") {
+      const historicalCalls = expected*memoryFixtures.length;
+      assert.equal(historicalCalls,64);
+      assert.ok(Number.isFinite(actual)&&actual*offlineQuestions<=historicalCalls,"Memory query count increased");
+    }
     else if (key==="Fälle") assert.ok(actual>=expected);
     else assert.equal(actual,expected,`${group} / ${key}`);
   }

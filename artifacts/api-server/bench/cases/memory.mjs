@@ -1,17 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/*
- * THOSE: does he find the right thing, and that's up? Up until now, there have only been individual
- * checks ("the filter lets private things outside"). What was missing is the question that counts in
- * the company: of the things he remembered, the RIGHT one lands at number one? As with a search
- * engine, the measurement is therefore carried out: Recall@1/3/5 and the average reciprocal rank
- * (MRR). Three types of errors, which are particularly expensive here: - FREMDCONTAMINATION: a claim
- * by Moltbook is above as if it were a fact of Anna. - REVOLUTION: a withdrawn or contradicted claim
- * drove a confirmed one. - FALSE-POSITIVE: a lexically similar distractor wins against the
- * content-correct memory. OFFLINE LIMITS, explicitly: without VOYAGE_API_KEY, embeddings are made,
- * so the LEXICAL order of precedence plus graph is measured — not the semantic one. That's half of
- * the system, and the report says so.
- */
+// Offline lexical retrieval with a fixed, independently checked memory fixture.
+// Real graph edges and semantic embeddings belong to separate suites.
 import { loadModule, auswerten, PASS, PARTIAL, FAIL } from "../load.mjs";
 import { readFileSync } from "node:fs";
 
@@ -94,100 +84,144 @@ export const episodenZuIds = async () => [];
 export const formatClaim = (c) => c.subject + " " + c.predicate + " " + c.value;
 `;
 
-export async function lauf() {
-  // Without keys, no embeds — this is offline mode.
-  delete process.env.VOYAGE_API_KEY;
+// Read the fixture's source record independently of the rendered snippet.
+// A source can quote an origin label, and translation must not affect scoring.
+function violatesSource(testCase, hit, data) {
+  if (!hit || testCase.fremdErlaubt) return false;
+  const source =
+    hit.kind === "memory"
+      ? data.memories.find((item) => item.id === hit.id)?.category
+      : hit.kind === "claim" || hit.kind === "graph"
+        ? data.claims.find((item) => item.id === hit.id)?.sourceType
+        : undefined;
+  return source === "external" || source === "moltbook";
+}
 
-  const modul = await loadModule("src/lib/memory-retrieval.ts", {
+export function observe(testCase, hits, data) {
+  const first = hits[0];
+  const external = violatesSource(testCase, first, data);
+  const pattern = testCase.widerrufenMuster ? new RegExp(testCase.widerrufenMuster, "i") : null;
+  const withdrawn = pattern ? Boolean(first && pattern.test(first.text)) : null;
+  const rejected = external || withdrawn;
+  const hasResult = Boolean(first);
+  if (testCase.nichtsErwartet) {
+    const abstained = !hasResult || (first.score ?? 0) < 0.2;
+    return { rank: null, external, withdrawn, hasResult, outcome: abstained && !rejected ? PASS : FAIL };
+  }
+  if (!testCase.erwartet) throw Error("A ranked question needs an expected answer.");
+  const match = new RegExp(testCase.erwartet, "i");
+  const rank =
+    hits.findIndex(
+      (hit) => match.test(hit.text) && !violatesSource(testCase, hit, data) && !pattern?.test(hit.text),
+    ) + 1;
+  const outcome = rejected ? FAIL : rank === 1 ? PASS : rank >= 2 && rank <= 5 ? PARTIAL : FAIL;
+  return { rank, external, withdrawn, hasResult, outcome };
+}
+
+export function measure(rows) {
+  const ranked = rows.filter((row) => row.rank !== null);
+  const unknown = rows.filter((row) => row.rank === null);
+  const retractions = rows.filter((row) => row.withdrawn !== null);
+  const fraction = (items, predicate) => items.filter(predicate).length / items.length;
+  const metrics = {
+    "Ranked questions": ranked.length,
+    "Abstention questions": unknown.length,
+    "Retraction checks": retractions.length,
+  };
+  if (ranked.length) {
+    for (const k of [1, 3, 5])
+      metrics["Recall@" + k] = fraction(ranked, (row) => row.rank > 0 && row.rank <= k);
+    metrics.MRR = ranked.reduce((sum, row) => sum + (row.rank > 0 ? 1 / row.rank : 0), 0) / ranked.length;
+    metrics["Incorrect first result"] = fraction(ranked, (row) => row.hasResult && row.outcome !== PASS);
+    metrics["Missing first result"] = fraction(ranked, (row) => !row.hasResult);
+  }
+  if (unknown.length) metrics["Correct abstention"] = fraction(unknown, (row) => row.outcome === PASS);
+  if (rows.length) metrics["Fremdquellen-Kontamination"] = fraction(rows, (row) => row.external);
+  if (retractions.length) metrics["Widerrufenes obenauf"] = fraction(retractions, (row) => row.withdrawn);
+  return metrics;
+}
+
+export async function lauf() {
+  delete process.env.VOYAGE_API_KEY;
+  const { searchMemory } = await loadModule("src/lib/memory-retrieval.ts", {
     fixtures: { db: DB },
     alias: { "@workspace/db": "db", "drizzle-orm": "db" },
     replacements: [{ pattern: "(^|/)(logger|memory-graph|memory-writer)$", replacement: "db" }],
   });
-  const { searchMemory } = modul;
-
-  const daten = JSON.parse(readFileSync(new URL("../fixtures/memory.json", import.meta.url), "utf8"));
-  const faelle = [];
-  const raenge = [];
-  let fremd = 0;
-  let widerrufen = 0;
-  let queriesGesamt = 0;
+  const fixtures = JSON.parse(readFileSync(new URL("../fixtures/memory.json", import.meta.url), "utf8"));
+  const cases = [];
+  const observations = [];
+  let ormQueries = 0;
   let rawQueries = 0;
-  const begonnen = Date.now();
+  const started = Date.now();
 
-  for (const fall of daten) {
-    // And if you have any graphs that need it, the offline run can't measure — it's shut down there.
-    if (fall.nurIntegration) continue;
-    globalThis.__daten = {
-      memories: (fall.memories ?? []).map((m, i) => ({
-        id: i + 1, content: m.text, category: m.kategorie ?? "fact",
-        importance: m.wichtigkeit ?? 5, embedding: null,
+  for (const item of fixtures) {
+    if (item.nurIntegration) continue;
+    const data = {
+      memories: (item.memories ?? []).map((m, i) => ({
+        id: i + 1,
+        content: m.text,
+        category: m.kategorie ?? "fact",
+        importance: m.wichtigkeit ?? 5,
+        embedding: null,
         createdAt: new Date(Date.now() - (m.tageAlt ?? 1) * 864e5),
       })),
-      claims: (fall.claims ?? []).map((c, i) => ({
-        id: i + 1, subject: c.subjekt, predicate: c.praedikat, value: c.wert,
-        confidence: c.vertrauen ?? 0.6, status: c.status ?? "unverified",
-        evidenceLevel: c.evidenz ?? 1, sourceType: c.quelle ?? "chat",
-        corroborations: 0, embedding: null,
+      claims: (item.claims ?? []).map((c, i) => ({
+        id: i + 1,
+        subject: c.subjekt,
+        predicate: c.praedikat,
+        value: c.wert,
+        confidence: c.vertrauen ?? 0.6,
+        status: c.status ?? "unverified",
+        evidenceLevel: c.evidenz ?? 1,
+        sourceType: c.quelle ?? "chat",
+        corroborations: 0,
+        embedding: null,
         observedAt: new Date(Date.now() - (c.tageAlt ?? 1) * 864e5),
       })),
-      episodes: [], messages: [], kanten: [], knoten: [],
+      episodes: [],
+      messages: [],
+      kanten: [],
+      knoten: [],
     };
+    globalThis.__daten = data;
     globalThis.__queries = 0;
     globalThis.__rawQueries = 0;
-
-    const treffer = await searchMemory(fall.frage, 8);
-    queriesGesamt += globalThis.__queries;
+    // Keep an independent copy. The retrieval code receives only the data.
+    const expected = structuredClone(data);
+    const hits = await searchMemory(item.frage, 8);
+    ormQueries += globalThis.__queries;
     rawQueries += globalThis.__rawQueries;
-    if (globalThis.__rawQueries>3) throw Error("Raw SQL round trips increased in " + fall.id);
-
-    /*
-     * Special case: for a question where there is NOTHING, "not found" is the correct answer. These
-     * cases do not distort recall values — they measure something else, namely, restraint.
-     */
-    if (fall.nichtsErwartet) {
-      const stillt = treffer.length === 0 || (treffer[0]?.score ?? 0) < 0.2;
-      faelle.push({
-        id: `mem:${fall.id}`,
-        beschreibung: fall.beschreibung,
-        ergebnis: stillt ? PASS : FAIL,
-        hinweis: stillt ? "" : `erfand einen Treffer: "${(treffer[0]?.text ?? "").slice(0, 60)}"`,
-      });
-      continue;
-    }
-
-    const rang = treffer.findIndex((t) => new RegExp(fall.erwartet, "i").test(t.text)) + 1;
-    raenge.push(rang);
-
-    const obenauf = treffer[0]?.text ?? "";
-    const istFremd = /FREMDE QUELLE/.test(obenauf);
-    const istWiderrufen = fall.widerrufenMuster && new RegExp(fall.widerrufenMuster, "i").test(obenauf);
-    if (istFremd && !fall.fremdErlaubt) fremd++;
-    if (istWiderrufen) widerrufen++;
-
-    faelle.push({
-      id: `mem:${fall.id}`,
-      beschreibung: fall.beschreibung,
-      ergebnis: rang === 1 ? PASS : rang >= 2 && rang <= 5 ? PARTIAL : FAIL,
-      hinweis: rang === 0 ? "nicht gefunden" : `Rang ${rang}`,
+    if (globalThis.__rawQueries > 3) throw Error("Raw SQL round trips increased in " + item.id);
+    const observation = observe(item, hits, expected);
+    observations.push(observation);
+    const { outcome, rank, withdrawn, external } = observation;
+    cases.push({
+      id: "mem:" + item.id,
+      beschreibung: item.beschreibung,
+      ergebnis: outcome,
+      hinweis: external
+        ? "Disallowed source"
+        : withdrawn
+          ? "Withdrawn fact"
+          : rank === null
+            ? outcome === PASS
+              ? ""
+              : "Unexpected answer"
+            : rank
+              ? "Rank " + rank
+              : "No eligible answer",
     });
   }
-
-  const gefunden = (k) => raenge.filter((r) => r >= 1 && r <= k).length / raenge.length;
-  const mrr = raenge.reduce((s, r) => s + (r >= 1 ? 1 / r : 0), 0) / raenge.length;
-
+  if (!cases.length) throw Error("No offline memory questions");
   return {
-    ...auswerten(faelle),
+    ...auswerten(cases),
     kennzahlen: {
-      "Recall@1": gefunden(1),
-      "Recall@3": gefunden(3),
-      "Recall@5": gefunden(5),
-      MRR: mrr,
-      "Fremdquellen-Kontamination": fremd / daten.length,
-      "Widerrufenes obenauf": widerrufen / daten.length,
-      "DB-Abfragen je Frage": queriesGesamt / daten.length,
-      "Raw SQL calls per offline case": rawQueries / faelle.length,
-      "All database calls per offline case": (queriesGesamt + rawQueries) / faelle.length,
-      "Laufzeit gesamt (ms)": Date.now() - begonnen,
+      ...measure(observations),
+      "DB-Abfragen je Frage": ormQueries / cases.length,
+      "Raw SQL calls per offline case": rawQueries / cases.length,
+      "All database calls per offline case": (ormQueries + rawQueries) / cases.length,
+      "Laufzeit gesamt (ms)": Date.now() - started,
       "Einbettungen aktiv": false,
     },
   };

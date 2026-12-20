@@ -37,7 +37,7 @@ export function nominalProcess(question: string) {
 /** The topic must be an exact tag and a separate query term must appear
  * in the actual body. A tag alone never establishes an identity or fact. */
 export function hasTaggedSubject(
-  queryTerms: string[],
+  queryTerms: readonly string[],
   tags: unknown,
   body: string,
 ) {

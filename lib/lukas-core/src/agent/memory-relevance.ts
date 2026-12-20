@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { agentMemoryRelevanceMessages as localizedCopy } from "../locales/de.ts";
-import { hasWorkReference, workReferences } from "./work-references";
+import { hasWorkReference, workReferences, type WorkReference } from "./work-references";
 
 type Identities = (text: string) => { id: string; titel: string; aliases: string[] }[];
 
@@ -14,7 +14,11 @@ const STOP = new Set(localizedCopy.splitStopButAllWellOutRequest.split(/\s+/));
 const EN_FILLER = new Set("the and that this these those from for with what which when where who how does please tell about into have has are you your our was were would could can did any give find show".split(" "));
 
 export function queryWords(query: string): string[] {
-  const ids = workReferences(query).map(ref => ref.number);
+  return queryTerms(query, workReferences(query));
+}
+
+function queryTerms(query: string, refs: readonly WorkReference[]): string[] {
+  const ids = refs.map(ref => ref.number);
   return [...new Set([...ids, ...query.normalize("NFC").toLocaleLowerCase("de").split(/[^\p{L}\p{N}]+/u)
     .filter(w => w.length > 2 && !STOP.has(w) && !EN_FILLER.has(w))])].slice(0, 24);
 }
@@ -25,17 +29,17 @@ export function queryWords(query: string): string[] {
  */
 const GENERIC = new Set(localizedCopy.splitGenericUntilWhenMustMustMust.split(/\s+/));
 
-// Slight German basic form: endings off, umlaute remain. No woerterbuch.
+// German stemming removes common suffixes and preserves umlauts.
 const ENDINGS = ["ierten", "innen", "ungen", "ierte", "iert", "heit", "keit", "ung", "in", "en", "er", "es", "em", "e", "n", "s", "t"];
-function stem(wort: string): string {
+function stem(word: string): string {
   // A single final letter will only disappear from a trunk of 5 characters: otherwise "Operators
   // Dog" will become "Operator" and any memory about Operator will fit.
-  for (const e of ENDINGS) if (wort.length - e.length >= (e.length === 1 ? 5 : 4) && wort.endsWith(e)) return wort.slice(0, -e.length);
-  return wort;
+  for (const e of ENDINGS) if (word.length - e.length >= (e.length === 1 ? 5 : 4) && word.endsWith(e)) return word.slice(0, -e.length);
+  return word;
 }
 
 /** 1 = same word or same basic form, 0.8 = part of a compound word, 0 = nothing. */
-function wortHits(w: string, tokens: Set<string>, forms: Set<string>): number {
+function wordHits(w: string, tokens: Set<string>, forms: Set<string>): number {
   if (tokens.has(w)) return 1;
   const g = stem(w);
   if (forms.has(g)) return 1;
@@ -51,7 +55,7 @@ function wortHits(w: string, tokens: Set<string>, forms: Set<string>): number {
 
 const splitValue = (text: string) => {
   const tokens = new Set(text.normalize("NFC").toLocaleLowerCase("de").split(/[^\p{L}\p{N}]+/u).filter(Boolean));
-  return { tokens, formen: new Set([...tokens].map(stem)) };
+  return { tokens, forms: new Set([...tokens].map(stem)) };
 };
 
 /*
@@ -60,12 +64,15 @@ const splitValue = (text: string) => {
  * mentor went down in the everyday noise. The weights are calculated per question from the
  * candidates that the search loaded anyway — no index, no global state.
  */
-function rarity(query: string, texts: readonly string[]): (wort: string) => number {
-  const words = queryWords(query);
+function rarity(query: string, texts: readonly string[]): (word: string) => number {
+  return rarityOf(queryWords(query), texts);
+}
+
+function rarityOf(words: readonly string[], texts: readonly string[]) {
   const df = new Map(words.map(w => [w, 0]));
   for (const text of texts) {
-    const { tokens, formen: forms } = splitValue(text);
-    for (const w of words) if (wortHits(w, tokens, forms) > 0) df.set(w, df.get(w)! + 1);
+    const { tokens, forms } = splitValue(text);
+    for (const w of words) if (wordHits(w, tokens, forms) > 0) df.set(w, df.get(w)! + 1);
   }
   const n = texts.length;
   // A word that is not in any candidate does not distinguish anything: neutral (1). with maximum
@@ -74,43 +81,82 @@ function rarity(query: string, texts: readonly string[]): (wort: string) => numb
   return (w: string) => (df.get(w) ? Math.log((n + 1) / (df.get(w)! + 1)) + 1 : 1);
 }
 
-export function lexicalRelevance(query: string, text: string, projectsInText: Identities = () => [], weight?: (wort: string) => number): number {
+/** Parse one already-authorised question for the lifetime of this search.
+ * Neither evidence nor permissions are kept here or shared with a later search.
+ * The caller still revalidates the visibility of every selected source. */
+export function prepareMemoryQuery(query: string, projectsInText: Identities = () => []) {
   const refs = workReferences(query);
-  if (!hasWorkReference(refs, text)) return 0;
-  const words = queryWords(query);
-  const { tokens, formen: forms } = splitValue(text);
-  const hitsValue = new Map(words.map(w => [w, wortHits(w, tokens, forms)] as const));
-  const weightValue = (w: string) => (GENERIC.has(w) ? 0.5 : 1) * (weight?.(w) ?? 1);
+  const words = Object.freeze(queryTerms(query, refs));
   const content = words.filter(w => !GENERIC.has(w));
-  // Short keyword searches often pair an entity with a requested property.
-  // A single shared term is insufficient evidence in such a conjunction.
-  const matched = content.filter(w => (hitsValue.get(w) ?? 0) > 0);
   const keywords = query.trim().split(/\s+/u).length === content.length;
-  // A possessive identifies the owner, not the related person or object.
   const owner = /\b(\p{Lu}\p{L}+)[’'](?:s)?\s/iu.exec(query)?.[1]?.toLocaleLowerCase("de");
-  const ownerOnly = owner && matched.length === 1 && matched[0] === owner;
-  if (!refs.length && content.length >= 2 && ((keywords && matched.length < 2) || ownerOnly)) return 0;
-  const onlyGeneric = content.length > 0 && !matched.length;
-  const sum = words.reduce((s, w) => s + weightValue(w), 0);
-  const lex = sum && !onlyGeneric ? words.reduce((s, w) => s + weightValue(w) * (hitsValue.get(w) ?? 0), 0) / sum : 0;
   const projects = projectsInText(query);
-  const project = projects.some(p => projectsInText(text).some(t => t.id === p.id));
-  if (projects.length && !project) {
-    const identityWords = new Set(projects.flatMap(p => queryWords(p.titel + " " + p.aliases.join(" "))));
-    // A shared city/industry is not project evidence. Comparisons can still
-    // retrieve the other subject when multiple independent terms match.
-    const independent = words.filter(w => !identityWords.has(w) && (hitsValue.get(w) ?? 0) > 0);
-    if (independent.length < 2) return 0;
+  const projectIds = new Set(projects.map(p => p.id));
+  const identityWords = new Set(projects.flatMap(p => queryWords(p.titel + " " + p.aliases.join(" "))));
+  const aliases = Object.freeze(projects.flatMap(p => p.aliases));
+
+  function scoreCandidate(text: string, weight?: (word: string) => number) {
+    const { tokens, forms } = splitValue(text);
+    const hits = new Map(words.map(w => [w, wordHits(w, tokens, forms)] as const));
+    const weightValue = (w: string) => (GENERIC.has(w) ? 0.5 : 1) * (weight?.(w) ?? 1);
+    // A keyword search often pairs an entity with a property. A match for
+    // just the owner of a possessive is also insufficient evidence.
+    const matched = content.filter(w => (hits.get(w) ?? 0) > 0);
+    const ownerOnly = owner && matched.length === 1 && matched[0] === owner;
+    if (!refs.length && content.length >= 2 && ownerOnly) return 0;
+    if (!refs.length && content.length >= 2 && keywords && matched.length < 2) {
+      // A reviewed alias can replace exactly one missing name. Never infer
+      // the requested property from a stem, another sentence or a URL.
+      const property = matched[0];
+      if (content.length !== 2 || !property || projects.length !== 1 ||
+          !identityWords.has(content.find(w => w !== property)!) ||
+          identityWords.has(property) || !tokens.has(property)) return 0;
+      const candidates = projectsInText(text);
+      if (candidates.length !== 1 || !projectIds.has(candidates[0]!.id)) return 0;
+      const plain = text.replace(/https?:\/\/\S+|\S+@\S+/giu, " ");
+      for (const clause of plain.split(/[.!?;。\r\n]+/u)) {
+        if (!splitValue(clause).tokens.has(property)) continue;
+        const found = projectsInText(clause);
+        if (found.length === 1 && projectIds.has(found[0]!.id)) return 0.9;
+      }
+      return 0;
+    }
+    const onlyGeneric = content.length > 0 && !matched.length;
+    const sum = words.reduce((s, w) => s + weightValue(w), 0);
+    const lex = sum && !onlyGeneric ? words.reduce((s, w) => s + weightValue(w) * (hits.get(w) ?? 0), 0) / sum : 0;
+    const project = projectIds.size > 0 && projectsInText(text).some(p => projectIds.has(p.id));
+    if (projectIds.size && !project) {
+      // A shared city alone is insufficient. A comparison can still
+      // retrieve a second subject through independent terms.
+      const independent = words.filter(w => !identityWords.has(w) && (hits.get(w) ?? 0) > 0);
+      if (independent.length < 2) return 0;
+    }
+    return Math.max(lex, project ? 0.9 : 0, refs.length ? 0.9 : 0);
   }
-  return Math.max(lex, project ? 0.9 : 0, refs.length ? 0.9 : 0);
+
+  return Object.freeze({
+    words,
+    aliases,
+    namesProject: projectIds.size > 0,
+    rarity: (texts: readonly string[]) => rarityOf(words, texts),
+    score(text: string, weight?: (word: string) => number) {
+      return hasWorkReference(refs, text) ? scoreCandidate(text, weight) : 0;
+    },
+    accepts(text: string, semantic = 0) {
+      // Similarity never overrides the identity of an explicitly named task.
+      if (!hasWorkReference(refs, text)) return false;
+      const lex = scoreCandidate(text);
+      return lex >= 0.18 || (semantic >= 0.72 && (!projectIds.size || lex > 0));
+    },
+  });
+}
+
+export function lexicalRelevance(query: string, text: string, projectsInText?: Identities, weight?: (word: string) => number): number {
+  return prepareMemoryQuery(query, projectsInText).score(text, weight);
 }
 
 export function relevantEnough(query: string, text: string, semantic = 0, identities?: Identities): boolean {
-  // Semantic matches must be strong. One generic overlapping word in a long
-  // instruction is insufficient; an explicit project identity always matches.
-  if (!hasWorkReference(workReferences(query), text)) return false;
-  const lex = lexicalRelevance(query, text, identities);
-  return lex >= 0.18 || (semantic >= 0.72 && (!identities?.(query).length || lex > 0));
+  return prepareMemoryQuery(query, identities).accepts(text, semantic);
 }
 
 /** Show a contiguous source window near the highest density of distinct
@@ -185,10 +231,10 @@ async function searchApproved<T>(
   limit: number,
 ): Promise<T[]> {
   if (!Number.isSafeInteger(limit) || limit < 1) throw Error("Invalid search limit");
-  return (await load()).map(hitsValue => ({ treffer: hitsValue, score: evaluate(hitsValue) }))
+  return (await load()).map(hitsValue => ({ hit: hitsValue, score: evaluate(hitsValue) }))
     .filter(x => Number.isFinite(x.score) && x.score > 0)
     .sort((a, b) => b.score - a.score)
-    .slice(0, limit).map(x => x.treffer);
+    .slice(0, limit).map(x => x.hit);
 }
 
 // Preserve the existing module API for consumers.
