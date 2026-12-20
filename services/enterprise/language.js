@@ -236,6 +236,8 @@ const enterpriseEnglish = {
   "Liste {id}": "List {id}",
   "Fällig am {date}": "Due {date}",
   "Vorschlag geändert. Bitte die Freigabe erneut prüfen.": "The proposal changed. Review it again before approval.",
+  "Dieser Vorschlag ist abgelaufen. Bitte vor dem Senden einen neuen Vorschlag prüfen.": "This proposal expired. Review a new proposal before sending.",
+  "Vor der Übergabe gestoppt.": "Stopped before handoff.",
   "Vorschlag geändert oder bereits entschieden.": "The proposal changed or has already been decided.",
   "von ": "by ",
   "Freigeben und ausführen": "Approve and run",

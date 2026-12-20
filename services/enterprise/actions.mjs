@@ -219,7 +219,7 @@ export function createActions({ q, connect, core, fetcher }) {
       );
       return r.rowCount ? { status: 200, result: { status: "abgelehnt" } } : { status: 409, error: "Bereits entschieden" };
     }
-    if (row.expired) return {status:409,error:"This proposal expired. Review a new proposal before sending."};
+    if (row.expired) return {status:409,error:"Dieser Vorschlag ist abgelaufen. Bitte vor dem Senden einen neuen Vorschlag prüfen."};
     const k = KINDS[row.kind];
     if (!k || !access.allowed(row.agent)) return { status: 403, error: "Kein Zugriff mehr auf diesen Agenten" };
     if (access.review !== undefined && access.review !== row.payload_hash)
@@ -308,7 +308,7 @@ export function createActions({ q, connect, core, fetcher }) {
     return (await q(
       `UPDATE enterprise_actions SET
        status=CASE WHEN dispatch_phase='reserved' THEN 'fehlgeschlagen' ELSE 'unklar' END,
-       result=CASE WHEN dispatch_phase='reserved' THEN 'Stopped before handoff.'
+       result=CASE WHEN dispatch_phase='reserved' THEN 'Vor der Übergabe gestoppt.'
          ELSE 'Prozess wurde während der Aktion beendet. Stand in ClickUp prüfen.' END, updated_at=now()
        WHERE status='reserviert' AND ($1::text IS NULL OR process IS DISTINCT FROM $1) AND
        CASE WHEN process LIKE 'v2:%' THEN pg_try_advisory_xact_lock(hashtextextended(process, 73))
