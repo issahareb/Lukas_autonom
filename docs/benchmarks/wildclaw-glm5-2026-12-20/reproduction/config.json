@@ -1,0 +1,27 @@
+{
+  "agent": "lukas_harbor:LukasAgent",
+  "adapter_sha256": "f7db44ba84068a6481d2052906fcf51d602afae0fb943ac8a37fa05711bb2428",
+  "base": "f64586a0fe43f16967d3020f296cc1611d37f820",
+  "measured_tree": "7e705b643a7e0216c6170c5525a2c984df5ecc42",
+  "patch_sha256": "a600f93b3357278e936ce5aebe30bed4ab2509aca240756d92437ad57066012c",
+  "dataset": "internlm/WildClawBench-Harbor",
+  "verified_snapshot": "c880033a1bd4023ffe0175bb2983b46719a7e36b",
+  "tasks": 60,
+  "workers": 6,
+  "harbor": "0.30.0",
+  "provider": "streamlake/fp8",
+  "model": "z-ai/glm-5",
+  "judge": "openai/gpt-5.4",
+  "audio_substitution": "openai/gpt-audio-mini",
+  "harbor_retries": 0,
+  "replacement_ids": [
+    1,
+    5,
+    14,
+    15,
+    42
+  ],
+  "usage_sha256": "b1802f4ac7fab815dc4abaed8ed7d685160e241d8ef012e3f47d7519824d5ec2",
+  "allow_fallbacks": false,
+  "live_launcher_included": false
+}

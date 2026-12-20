@@ -2,7 +2,7 @@
 
 **20 December 2026 · Self-reported · 60 distinct tasks · 46.508% mean score**
 
-[Task scores and usage](results.csv) · [Machine-readable summary](summary.json) · [Offline arithmetic check](verify.py) · [Measured source](https://github.com/issahareb/Lukas_autonom/tree/7e705b643a7e0216c6170c5525a2c984df5ecc42)
+[Adapter and offline audit](reproduction/README.md) · [Task scores and usage](results.csv) · [Machine-readable summary](summary.json) · [Offline arithmetic check](verify.py) · [Measured source](https://github.com/issahareb/Lukas_autonom/tree/7e705b643a7e0216c6170c5525a2c984df5ecc42)
 
 L.U.K.A.S. earned 27.9048 out of 60 possible points in the second complete run.
 The first complete run earned 19.8270 points, or 33.045%. Scores rose on
@@ -119,5 +119,6 @@ Run `python3 -B verify.py` from this folder. Its output should match
 and Run 2 usage across all attempts. Cached tokens are a subset of input.
 The check verifies the file digest, counts, means and charge arithmetic.
 It cannot authenticate provider billing or independently reproduce a grade.
-The private host adapter, agent traces, task payloads and billing records
-are excluded from the public package.
+The [reproduction package](reproduction/README.md) adds the preserved Run 2 host adapter,
+selected runner code, sanitized call counts and costs, and offline checks. Raw agent traces,
+task payloads, account records and private launch controls remain excluded.
