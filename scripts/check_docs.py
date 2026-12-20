@@ -167,11 +167,17 @@ def check_figures(text):
     hits = [f"{x['passed']}/{x['n']}" for x in primary]
     require(hits[0] == hits[2] and re.findall(r"\d+/\d+", detail) == hits[:2],
             f"Expected Grok subset scores {hits}")
-    savings = []
-    for group, digits in ((known, (1, 2)), (primary, (1, 1))):
-        cost = [x["ticks"] / x["passed"] for x in group]
-        savings += [f"{1 - cost[2] / cost[i]:.{precision}%}" for i, precision in enumerate(digits)]
-    require(re.findall(r"\d+\.\d+%", section) == savings, f"Expected savings {savings}")
+    def saving(group, control, digits=1):
+        baseline = group[control]
+        ratio = group[2]["ticks"] * baseline["passed"] / (baseline["ticks"] * group[2]["passed"])
+        return f"{1 - ratio:.{digits}%}"
+
+    metrics = [
+        saving(known, 0), saving(known, 1, 2), f"{known[2]['ms'] / known[0]['ms'] - 1:.1%}",
+        saving(all_cases, 0), saving(all_cases, 1),
+        saving(primary, 1), saving(primary, 0),
+    ]
+    require(re.findall(r"\d+\.\d+%", section) == metrics, f"Expected Grok figures {metrics}")
     calls = [known[i]["calls"] for i in (0, 2)]
     require(f"from {calls[0]} to {calls[1]}" in section, f"Expected call counts {calls}")
 

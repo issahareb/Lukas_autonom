@@ -117,16 +117,20 @@ Die Kosten falscher Entscheidungen zählen mit.
 
 **[Lauf 1](docs/benchmarks/grok-4.7/README.de.md)** prüfte 100 Fälle mit bekannten
 Datensätzen zweimal. Die Aufrufe sanken von 600 auf 200. Die Ersparnis betrug
-**28,0 %** gegenüber Grok und statistisch unsichere **2,66 %** gegenüber dem einfachen Vorabruf.
+**28,0 %** gegenüber Grok und statistisch unsichere **2,66 %** gegenüber dem einfachen
+Vorabruf. Die gesamte Bearbeitungszeit stieg um **5,6 %**.
 
 **[Lauf 2](docs/benchmarks/grok-4.7-dynamic/README.md)** nutzte eine experimentelle
 Erweiterung für dynamische Fälle. Nach einem Abbruch wurde ein neuer Durchgang
-abgeschlossen. Über alle 90 Fälle lag Grok um 2 Treffer vorn.
+abgeschlossen. Über alle 90 Fälle lag Grok um 2 Treffer vorn. Pro richtiger Antwort
+sparte L.U.K.A.S. **26,5 %** gegenüber Grok und statistisch unsichere **2,5 %**
+gegenüber dem einfachen Vorabruf.
 
 **Teilmenge aus Lauf 2** · Bei Auswahl oder Änderung erzielten Grok und L.U.K.A.S.
-je **56/60** Treffer, der einfache Vorabruf **54/60**. Nur für diese Teilmenge
-gelten die **31,8 %** Ersparnis gegenüber Grok und die statistisch unsicheren
-**4,4 %** gegenüber dem einfachen Vorabruf. [Einzelentscheidungen](docs/benchmarks/grok-4.7-dynamic/decisions.csv)
+je **56/60** Treffer, der einfache Vorabruf **54/60**. Der vorab festgelegte
+Hauptvergleich mit dem einfachen Vorabruf ergab eine statistisch unsichere
+Ersparnis von **4,4 %**. Die **31,8 %** Ersparnis gegenüber Grok gelten nur für
+diese Teilmenge. [Einzelentscheidungen](docs/benchmarks/grok-4.7-dynamic/decisions.csv)
 
 ### Zuverlässigkeit
 

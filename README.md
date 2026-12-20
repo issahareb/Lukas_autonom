@@ -110,16 +110,19 @@ against Grok choosing its own reads. The cost includes failed decisions.
 
 **[Run 1](docs/benchmarks/grok-4.7/README.md)** tested 100 cases with known records
 twice. Calls fell from 600 to 200. Savings were **28.0%** against Grok and an
-uncertain **2.66%** against simple prefetch.
+uncertain **2.66%** against simple prefetch. Total elapsed time rose **5.6%**.
 
 **[Run 2](docs/benchmarks/grok-4.7-dynamic/README.md)** used an experimental
 extension for dynamic cases. After an interrupted attempt, one restart
-completed. Across all 90 cases Grok got 2 more answers right.
+completed. Across all 90 cases Grok got 2 more answers right. L.U.K.A.S.
+saved **26.5%** per correct answer against Grok and an uncertain **2.5%**
+against simple prefetch.
 
 **Subset of Run 2** · On choices or updates, Grok and L.U.K.A.S. each passed
-**56/60** and simple prefetch passed **54/60**. The **31.8%** saving against
-Grok and the uncertain **4.4%** saving against simple prefetch apply only to
-this subset. [Decision records](docs/benchmarks/grok-4.7-dynamic/decisions.csv)
+**56/60** and simple prefetch passed **54/60**. The planned primary comparison
+against simple prefetch gave an uncertain **4.4%** saving. The **31.8%** saving
+against Grok applies only to this subset.
+[Decision records](docs/benchmarks/grok-4.7-dynamic/decisions.csv)
 
 ### Reliability
 
