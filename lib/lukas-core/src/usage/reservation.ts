@@ -16,7 +16,8 @@ export async function reserveModelAttempt(route: { provider: string; model: stri
   const account = process.env.LUKAS_SPEND_ACCOUNT ?? limit?.account;
   if (limit && (!account || account !== limit.account || !Number.isSafeInteger(limit.maximumMicros) || limit.maximumMicros <= 0))
     throw Error("Invalid per-attempt limit");
-  if (!limit && await debitDelegationHold(route, maxOutput, capture)) return;
+  // A narrower bound cannot opt a child out of its existing hold.
+  if (await debitDelegationHold(route, maxOutput, capture, limit?.maximumMicros)) return;
   const plan = planCharge(false);
   // A concurrent route price change must never raise the approved amount.
   const ceiling = limit ? " AND r.maximum_microusd <= $" + (5 + plan.params.length) + "::bigint" : "";
