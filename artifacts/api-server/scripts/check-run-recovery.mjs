@@ -34,7 +34,7 @@ export const isNull = (f) => (z) => z[f] === null || z[f] === undefined;
 export const lt = (f, w) => (z) => new Date(z[f]).getTime() < new Date(w).getTime();
 export const and = (...b) => (z) => b.filter(Boolean).every((fn) => fn(z));
 export const inArray = (f, w) => (z) => w.includes(z[f]);
-export const asc = (f) => f;
+export const desc = (f) => f;
 const zeilen = (tab) => tab.__name === "schritte" ? globalThis.__schritte : globalThis.__episoden;
 export const db = {
   select: () => ({ from: (tab) => ({ where: (b) => {
@@ -42,7 +42,7 @@ export const db = {
       if (globalThis.__dbKaputt) throw new Error("DB weg");
       return zeilen(tab).filter(b);
     })();
-    p.orderBy = (f) => ({ limit: async (n) => (await p).sort((x, y) => x[f] - y[f]).slice(0, n) });
+    p.orderBy = (f) => ({ limit: async (n) => (await p).sort((x, y) => y[f] - x[f]).slice(0, n) });
     return p;
   } }) }),
   update: () => ({ set: (w) => ({ where: (b) => ({ returning: async () => {
@@ -152,7 +152,19 @@ globalThis.__episoden = [
   check("and his result remains", globalThis.__episoden[0].summary === "fertig");
 }
 
-// The Note warns against repetition — Strategie • ÷ -
+// A busy run must not evict the final action of a shorter interrupted run.
+globalThis.__episoden = [31,32].map(id=>({id,kind:"autonomer_lauf",startedAt:beforeMinutes(90),endedAt:null}));
+globalThis.__schritte = [31,32].flatMap(episode=>Array.from({length:episode===31?450:330},
+  (_,index)=>({episode,schritt:index+1,werkzeug:"email_send",ok:true,kurz:"sent"})));
+{
+  const found = await closeInterruptedRuns();
+  check("Each interrupted run includes its own last 15 checkpoints, in order",
+    found.length===2 && found.every(run=>run.schritte?.length===15 &&
+      run.schritte[0].schritt===(run.id===31?436:316) &&
+      run.schritte.at(-1).schritt===(run.id===31?450:330)));
+}
+
+// The notice warns against repetition.
 {
   check("Without abortion there is no indication", recoveryNotice([]) === null);
 

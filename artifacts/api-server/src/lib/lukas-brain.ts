@@ -238,13 +238,14 @@ export async function runLukasTurn(opts: {
         return { role: "tool" as const, tool_call_id: tc.id, content: checked.error };
       }
       const input = checked.input;
-      await startWorkStep(tc);
+      const workStep = await startWorkStep(tc);
       const started = Date.now();
       try {
         opts.signal?.throwIfAborted();
         const toolResult = opts.scopedExecutor
           ? await opts.scopedExecutor(tc.name, input)
           : await executeLukasTool(tc.name, input, {
+          workStep,
           receiptBook,
           rawUserMessage: opts.userText,
           turnStartedAt,

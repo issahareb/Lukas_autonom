@@ -84,6 +84,7 @@ function segments(text: string): number {
 }
 
 async function sendSms(opts: {
+  workStep?: import("./work-progress").StepBinding;
   an: string;
   text: string;
   quelle?: "dashboard" | "lukas";
@@ -116,7 +117,7 @@ async function sendSms(opts: {
         result.status === "uncertain" ? "uncertain" : result.ok && !result.wiederholung ? "accepted" : "blocked",
       result,
     });
-  });
+  }, undefined, undefined, opts.workStep);
   try {
     const envelope = JSON.parse(raw);
     if (envelope.result && typeof envelope.result.ok === "boolean") return envelope.result;

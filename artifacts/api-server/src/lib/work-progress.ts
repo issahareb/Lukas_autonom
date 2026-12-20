@@ -9,9 +9,15 @@ import { logger } from "./logger";
 import { isToolFreeTask } from "./tool-selection";
 import { isParallelRead } from "./tool-batch";
 
-type Step = { id: string; werkzeug: string; eingabe: string; status: string; ergebnis?: string };
+type Link = Readonly<{ id: number; tool: string; fingerprint: string; conversation: number | null }>;
+type Step = { id: string; werkzeug: string; eingabe: string; status: string; ergebnis?: string; link?: Link; interrupted?: boolean };
 type Journal = { auftrag: string; status: string; schritte: Step[] };
-type Work = { journal: Journal; save: () => Promise<void>; recovered: string };
+type Previous = "uncertain" | "completed";
+type Work = { journal: Journal; save: () => Promise<void>; recovered: string; held: Map<string, Previous>; turn: Map<string, Step> };
+export type StepBinding = {
+  previous(tool: string, fingerprint: string): Previous | undefined;
+  link(ref: Link): Promise<void>;
+};
 const current = new AsyncLocalStorage<Work>();
 type Call = { id: string; name: string; arguments: string };
 
@@ -38,7 +44,7 @@ function recoveryContext(journal: Journal): string {
   const selected = new Map<Step, Step>();
   let size = 0;
   for (const step of [...uncertain, ...recent.filter(step => !unknown(step))]) {
-    const entry = { ...step, eingabe: step.eingabe.slice(0, 500), ergebnis: step.ergebnis?.slice(0, 1500),
+    const entry = { id: step.id, werkzeug: step.werkzeug, eingabe: step.eingabe.slice(0, 500), ergebnis: step.ergebnis?.slice(0, 1500),
       status: unknown(step) ? "uncertain" : step.status };
     const cost = JSON.stringify(entry).length;
     if (size + cost > 10_000) continue;
@@ -77,29 +83,41 @@ export function workProgressStatus(status: string): void { const work = current.
 export async function planWorkBatch(calls: Call[]): Promise<void> {
   const work = current.getStore(); if (!work) return;
   if (work.journal.schritte.length + calls.length > 2000) throw new Error(localizedCopy.planWorkBatchWorkingJournalFullNewOrder);
-  const ids = new Set(work.journal.schritte.map(step => step.id));
+  // Provider call IDs can start over on reconnect. A stale call must never
+  // select a persisted step, even if a model copies the ID verbatim.
+  const ids = new Set(work.turn.keys());
   for (const call of calls) {
     if (!call.id || ids.has(call.id)) throw new Error(localizedCopy.planWorkBatchToolIdMissingAlreadyPresent);
     ids.add(call.id);
   }
   for (const call of calls) {
-    work.journal.schritte.push({ id: call.id, werkzeug: protectWorkspaceText(call.name), eingabe: safeInput(call.arguments), status: "pending" });
+    const step = { id: call.id, werkzeug: protectWorkspaceText(call.name), eingabe: safeInput(call.arguments), status: "pending" };
+    work.turn.set(call.id, step);
+    work.journal.schritte.push(step);
   }
   await work.save();
 }
 
-export async function startWorkStep(call: Call): Promise<void> {
+export async function startWorkStep(call: Call): Promise<StepBinding | undefined> {
   const work = current.getStore(); if (!work) return;
-  const step = work.journal.schritte.find(step => step.id === call.id);
+  const step = work.turn.get(call.id);
   if (!step || step.status !== "pending") throw new Error(localizedCopy.startWorkStepWorkStepHasAlreadyStarted);
   step.status = "started";
   // This write is awaited BEFORE dispatch. Persistence failure stops effects.
   await work.save();
+  return {
+    previous: (tool, fingerprint) => work.held.get(JSON.stringify([tool, fingerprint])),
+    async link(ref) {
+      if (step.link || step.status !== "started") throw Error("Work step is no longer available");
+      step.link = { ...ref };
+      await work.save();
+    },
+  };
 }
 
 export async function finishWorkStep(call: Call, result: string, failed: boolean | "cancelled" = false): Promise<void> {
   const work = current.getStore(); if (!work) return;
-  const step = work.journal.schritte.find(step => step.id === call.id);
+  const step = work.turn.get(call.id);
   if (!step) throw new Error(localizedCopy.finishWorkStepWorkMissingJournal);
   let explicitlyUncertain = false;
   try { explicitlyUncertain = ["uncertain", "unklar"].includes(JSON.parse(result)?.status); } catch { /* Legacy text result. */ }
@@ -129,20 +147,55 @@ export async function withWorkProgress<T>(scope: string | undefined, task: strin
 async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>): Promise<T> {
   const { default: pg } = await import("pg");
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10_000, keepAlive: true });
-  let held = false;
+  let lockHeld = false;
   let connectionError: Error | undefined;
   client.on("error", error => { connectionError = error; });
   try {
     await client.connect();
     const lock = await client.query("SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS ok", ["lukas-work:" + scope]);
-    held = lock.rows[0]?.ok === true;
-    if (!held) throw new Error(localizedCopy.withWorkProgressOrderAlreadyBeingProcessedPlease);
+    lockHeld = lock.rows[0]?.ok === true;
+    if (!lockHeld) throw new Error(localizedCopy.withWorkProgressOrderAlreadyBeingProcessedPlease);
     const { rows } = await client.query<Journal>("SELECT auftrag, status, schritte FROM lukas_arbeitsfortschritt WHERE scope=$1", [scope]);
     const previous = rows[0];
-    const resume = Boolean(previous && (isTaskContinuation(task) || scope === "autonomie" && previous.status !== "answered"));
+    const autonomous = scope === "autonomie" || scope.startsWith("autonomie:");
+    const resume = Boolean(previous && (isTaskContinuation(task) || autonomous && previous.status !== "answered"));
     const journal: Journal = resume ? previous : { auftrag: task, status: "running", schritte: [] };
+    const held = new Map<string, Previous>();
+    // Only reconcile an interrupted task. A later, separate instruction may
+    // deliberately repeat a command. Never trust a model-supplied call ID.
+    if (resume && (journal.status !== "answered" || journal.schritte.some(step => step.interrupted))) {
+      const linked = journal.schritte.flatMap(step => step.link ? [step.link.id] : []);
+      if (linked.length) {
+        const records = await client.query<{
+          id: number; werkzeug: string; fingerabdruck: string; unterhaltung: number | null;
+          status: string; ergebnis: string;
+        }>("SELECT id,werkzeug,fingerabdruck,unterhaltung,status,ergebnis FROM lukas_aktionen WHERE id=ANY($1::int[])", [linked]);
+        const byId = new Map(records.rows.map(row => [row.id, row]));
+        for (const step of journal.schritte) {
+          const link = step.link;
+          if (!link) continue;
+          step.interrupted = true;
+          const row = byId.get(link.id);
+          const matches = row && row.werkzeug === link.tool && row.fingerabdruck === link.fingerprint &&
+            row.unterhaltung === link.conversation && (!scope.startsWith("conversation:") || scope === "conversation:" + link.conversation);
+          const key = JSON.stringify([link.tool, link.fingerprint]);
+          if (matches && row.status === "erfolgreich") {
+            step.status = "returned";
+            step.ergebnis = safeText(step.ergebnis ?? row.ergebnis, 8000);
+            if (!held.has(key)) held.set(key, "completed");
+          } else if (matches && (row.status === "fehlgeschlagen" || row.status === "geklaert")) {
+            step.status = "failed";
+            step.ergebnis = safeText(row.ergebnis, 2000);
+          } else {
+            step.status = "uncertain";
+            delete step.ergebnis;
+            held.set(key, "uncertain");
+          }
+        }
+      }
+    }
     const recovered = resume ? recoveryContext(journal) : "";
-    if (scope === "autonomie" && !isTaskContinuation(task)) journal.auftrag = task;
+    if (autonomous && !isTaskContinuation(task)) journal.auftrag = task;
     // Calls that started before the connection died have an unknown outcome.
     for (const step of journal.schritte) if (step.status === "started") step.status = "uncertain";
     journal.status = "running";
@@ -157,7 +210,7 @@ async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>):
       [scope, protectWorkspaceText(journal.auftrag), journal.status, snapshot, conversationId]);
     };
     await save();
-    return await current.run({ journal, recovered, save }, async () => {
+    return await current.run({ journal, recovered, save, held, turn: new Map() }, async () => {
       try {
         const result = await fn();
         if (journal.status === "running") journal.status = "answered";
@@ -170,7 +223,7 @@ async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>):
       }
     });
   } finally {
-    if (held) await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", ["lukas-work:" + scope]).catch(() => {});
+    if (lockHeld) await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", ["lukas-work:" + scope]).catch(() => {});
     await client.end().catch(() => {});
   }
 }

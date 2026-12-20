@@ -578,7 +578,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         }
         const input = checked.input;
         const started = Date.now();
-        await startWorkStep(toolCall);
+        const workStep = await startWorkStep(toolCall);
         if (stopTools()) {
           const cancelled = localizedCopy.cancelledToolMessagesCancelledToolDidNotRun;
           await finishWorkStep(toolCall, cancelled, "cancelled");
@@ -586,6 +586,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         }
         try {
           const toolResult = await executeLukasTool(toolCall.name, input, {
+            workStep,
             receiptBook,
             ownerDashboard: true,
             rawUserMessage: String(content),

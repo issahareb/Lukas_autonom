@@ -17,7 +17,8 @@
 import { randomUUID } from "node:crypto";
 import { db, pool, aktionenTable as actionsTable } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { mitAktionsbuch as mitBuch, purchaseEffect, type Buch } from "@workspace/lukas-core/agent/action-ledger";
+import { mitAktionsbuch as mitBuch, aktionsFingerabdruck as actionFingerprint, purchaseEffect, type Buch } from "@workspace/lukas-core/agent/action-ledger";
+import type { StepBinding } from "./work-progress";
 import type { PurchaseAuthorization } from "./purchase-policy";
 import type { PoolClient } from "pg";
 import { logger } from "./logger";
@@ -144,8 +145,8 @@ function sqlBook(lease: ActionLease, order?: Purchase): Buch {
         }
         if (!order) await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["aktion:" + fp]);
         const result = await client.query<{ id: number }>(
-          `INSERT INTO lukas_aktionen (werkzeug, fingerabdruck, status, unterhaltung, prozess)
-         SELECT $1,$2,'reserviert',$3,$4
+          `INSERT INTO lukas_aktionen (werkzeug, fingerabdruck, status, unterhaltung, prozess, dispatch_phase)
+         SELECT $1,$2,'reserviert',$3,$4,'reserved'
          WHERE NOT EXISTS (SELECT 1 FROM lukas_aktionen WHERE werkzeug=$1 AND fingerabdruck=$2
                            AND status IN ('reserviert','unklar'))
          RETURNING id`,
@@ -197,14 +198,36 @@ async function withActionLedger(
   work: (reference: DispatchRef) => Promise<string>,
   book?: Buch,
   approval?: PurchaseAuthorization,
+  step?: StepBinding,
 ): Promise<string> {
+  const effect = purchaseEffect(tool, input);
+  const ledgerTool = effect ? "mcp_call" : tool;
+  const fingerprint = tool === "email_send" ? deliveryKey(input.to, input.subject, input.body)
+    : effect?.key ?? actionFingerprint(tool, input);
+  const prior = step?.previous(ledgerTool, fingerprint);
+  if (prior) return JSON.stringify({
+    status: prior === "completed" ? "blocked" : "uncertain",
+    reason: prior === "completed" ? "Recorded in the interrupted task. No new action was sent."
+      : "Unconfirmed action in the interrupted task. Verify before continuing.",
+  });
   const invoke = async (target: Buch, lease?: ActionLease) => {
     const guarded = async (actionId: number) => {
+      if (lease) {
+        await step?.link({ id: actionId, tool: ledgerTool, fingerprint, conversation: conversation ?? null });
+        lease.assertLive();
+        const marked = await pool.query(
+          `UPDATE lukas_aktionen SET dispatch_phase='handed_off', updated_at=now()
+           WHERE id=$1 AND prozess=$2 AND status='reserviert' AND dispatch_phase='reserved'
+             AND werkzeug=$3 AND fingerabdruck=$4`,
+          [actionId, lease.owner, ledgerTool, fingerprint],
+        );
+        if (marked.rowCount !== 1) throw Error("Dispatch reservation changed before handoff");
+      }
       lease?.assertLive();
       return work({ actionId, owner: lease?.owner ?? "", assertLive: () => lease?.assertLive() });
     };
     if (tool !== "email_send") return mitBuch(tool, input, conversation, guarded, target, { log: logger });
-    const key = deliveryKey(input.to, input.subject, input.body);
+    const key = fingerprint;
     const linked: Buch = {
       offeneUnklare: () => target.offeneUnklare(tool, key),
       reserviere: () => target.reserviere(tool, key, conversation),
@@ -213,7 +236,6 @@ async function withActionLedger(
     return mitBuch(tool, input, conversation, guarded, linked, { log: logger });
   };
   if (!book) {
-    const effect = purchaseEffect(tool, input);
     const order = effect ? { effect, tool, payload: JSON.stringify(input), approval } : undefined;
     return leases.run((lease) => invoke(sqlBook(lease, order), lease));
   }
@@ -238,8 +260,10 @@ async function markOrphanedActions(): Promise<number> {
              ELSE w.updated_at < now() - interval '1 hour' END
       FOR UPDATE OF w SKIP LOCKED
     ), recovered AS (
-      UPDATE lukas_aktionen w SET status=CASE WHEN a.receipt IS NULL THEN 'unklar' ELSE 'erfolgreich' END,
-        ergebnis=coalesce(a.receipt,'Prozess wurde waehrend der Aktion beendet. Stand beim Gegenueber pruefen.'),
+      UPDATE lukas_aktionen w SET status=CASE WHEN a.receipt IS NOT NULL THEN 'erfolgreich'
+        WHEN w.dispatch_phase='reserved' THEN 'fehlgeschlagen' ELSE 'unklar' END,
+        ergebnis=coalesce(a.receipt, CASE WHEN w.dispatch_phase='reserved' THEN 'Stopped before handoff.'
+          ELSE 'Prozess wurde waehrend der Aktion beendet. Stand beim Gegenueber pruefen.' END),
         updated_at=now() FROM abandoned a WHERE w.id=a.id AND w.status='reserviert'
       RETURNING w.id,w.werkzeug,w.status)
     INSERT INTO lukas_meldungen (betreff, text, dringend)

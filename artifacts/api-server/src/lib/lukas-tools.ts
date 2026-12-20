@@ -317,7 +317,7 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
 
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-type ToolContext = { receiptBook?: ReceiptBook; ownerDashboard?: boolean; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+type ToolContext = { workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
@@ -385,7 +385,7 @@ export async function executeLukasTool(
         if (decision.authorization) return JSON.stringify({status:"uncertain",actionId:ref.actionId,
           reason:"No configured order evidence contract. Verify with the merchant before repeating."});
         return output;
-      }, undefined, decision.authorization);
+      }, undefined, decision.authorization, ctx.workStep);
       return publish(completed);
     } finally { leseCacheLeeren(); }
   }
@@ -833,7 +833,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       );
     }
     case "send_sms": {
-      const e = await sendSms({ an: String(input.an ?? ""), text: String(input.text ?? ""), quelle: "lukas",conversationId:ctx.conversationId });
+      const e = await sendSms({ an: String(input.an ?? ""), text: String(input.text ?? ""), quelle: "lukas", conversationId: ctx.conversationId, workStep: ctx.workStep });
       if(e.status==="uncertain") return JSON.stringify({status:"uncertain",reason:"Check SMS status before retrying."});
       if(e.wiederholung) return JSON.stringify({status:"blocked",reason:"Duplicate. No new SMS was sent."});
       if(e.ok && e.reference) record?.({kind:"sms",status:"accepted",destination:e.nummer,reference:e.reference});

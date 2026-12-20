@@ -204,6 +204,13 @@
       "when": 1797774770000,
       "tag": "0028_action_outcomes",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797777000000,
+      "tag": "0029_action_handoff",
+      "breakpoints": true
     }
   ]
 }

@@ -57,3 +57,28 @@ The English and German wording checks cover common claims. They are a secondary 
 Run `node --import tsx artifacts/api-server/bench/regression/order-proof.mjs` and `provider-proof.mjs` in the same directory. With `ADMIN_DATABASE_URL` pointing to a disposable loopback PostgreSQL instance, run the sibling scripts `intents-sql.mjs`, `outcomes-sql.mjs`, `order-channel.mjs` and `delivery-proof-sql.mjs` with Node. The last group creates and drops isolated test databases. The MCP client uses an intercepted transport. These tests spend no model credit and certify no live merchant.
 
 Run the sibling scripts `receipt-claims.mjs` and `typed-receipts.mjs` with `node --import tsx`. The `message-channel.mjs` test also requires disposable PostgreSQL. It simulates a mail server and SMS gateway, including concurrent sends, a partial response, a mismatched destination and an ambiguous acknowledgement.
+
+## Recovery across deployments
+
+The worker records a reservation, links its ID and fingerprint to the active journal step, and commits a guarded handoff before entering the connector. If a link cannot be persisted, execution stops. An active process holds a PostgreSQL session lock. Another worker checks that lock before taking ownership of recovery. The lock requires session affinity, including when a pooler is in front of PostgreSQL.
+
+| Durable state after a process exit | Recovery |
+| --- | --- |
+| Planned step or reservation proven to be before handoff | No effect is claimed. Missing work still passes through authorization. |
+| Handoff without a matching durable acknowledgement | Show one unresolved action. Check the target service before any further attempt. |
+| Matching SMTP acceptance or confirmed order recorded before ledger closure | Reconcile only the matching acknowledgement. Keep acceptance distinct from delivery. |
+| Completed ledger entry followed by an interrupted work checkpoint | Rebuild the step from the matching ledger entry. Block the same effect during continuation. |
+| Missing, foreign or mismatched record | Hold the step for verification. A provider call ID alone is insufficient. |
+
+The journal applies to configured Personal conversation and autonomous job scopes. Starting a separate task can legitimately repeat a completed operation. Existing unresolved-action and delivery holds still apply. The generic fingerprint cannot identify every semantically equivalent command. Legacy records without a phase remain ambiguous after the rolling-upgrade grace period. Recovery does not deliver a universal exactly-once guarantee.
+
+Enterprise keeps the decision and its attempt on the original proposal. A proposal expires 24 hours after creation. Its owner can still decline it and request a new review. A failed operation before dispatch never silently reuses a grant. After handoff a missing provider acknowledgement requires review.
+
+On disposable loopback PostgreSQL, run the following from the repository root with `ADMIN_DATABASE_URL` pointing to the local `postgres` database.
+
+```sh
+node artifacts/api-server/bench/regression/resume-actions.mjs
+node artifacts/api-server/bench/regression/crash-matrix.mjs
+```
+
+The full matrix stops a child with SIGKILL at ten barriers per service under five recovery schedules. A separate worker inspects a deliberately non-idempotent synthetic target and the persisted decisions. CI runs the 20-case concurrent subset with `--smoke`. These internal checks use no provider accounts.

@@ -34,6 +34,7 @@ ALTER TABLE enterprise_actions
   ADD COLUMN IF NOT EXISTS intent_id uuid NOT NULL DEFAULT gen_random_uuid(),
   ADD COLUMN IF NOT EXISTS provider_key uuid NOT NULL DEFAULT gen_random_uuid(),
   ADD COLUMN IF NOT EXISTS attempt_id uuid,
+  ADD COLUMN IF NOT EXISTS dispatch_phase text,
   ADD COLUMN IF NOT EXISTS receipt jsonb,
   ADD COLUMN IF NOT EXISTS payload_hash text;
 CREATE UNIQUE INDEX IF NOT EXISTS enterprise_intent_id ON enterprise_actions(intent_id);
@@ -162,9 +163,10 @@ export function createActions({ q, connect, core, fetcher }) {
           return null;
         }
         const r = await c.query(
-          `UPDATE enterprise_actions SET status='reserviert', fingerprint=$2, process=$3, updated_at=now(),
+          `UPDATE enterprise_actions SET status='reserviert', fingerprint=$2, process=$3, updated_at=now(), dispatch_phase='reserved',
                   decided_by=$5, decided_at=now(), attempt_id=$11
            WHERE id=$1 AND status='vorgeschlagen' AND attempt_id IS NULL
+             AND created_at>clock_timestamp()-interval '24 hours'
              AND kind=$4 AND user_id=$5 AND agent=$6 AND intent_id=$7 AND payload=$8::jsonb
              AND payload_hash=$9 AND provider_key=$10
              AND NOT EXISTS (SELECT 1 FROM enterprise_actions WHERE kind=$4 AND fingerprint=$2 AND status IN ('reserviert','unklar'))
@@ -205,7 +207,7 @@ export function createActions({ q, connect, core, fetcher }) {
 
   /** Only the proposer gives release; the management may also refuse. */
   async function decide(user, id, approve, access) {
-    const row = (await q("SELECT * FROM enterprise_actions WHERE id=$1", [id])).rows[0];
+    const row = (await q("SELECT *,created_at<=clock_timestamp()-interval '24 hours' AS expired FROM enterprise_actions WHERE id=$1", [id])).rows[0];
     if (!row) return { status: 404, error: "Unbekannte Aktion" };
     const own = row.user_id === user.id;
     if (!own && !(user.role === "owner" && !approve)) return { status: 403, error: "Nur die vorschlagende Person gibt frei" };
@@ -217,6 +219,7 @@ export function createActions({ q, connect, core, fetcher }) {
       );
       return r.rowCount ? { status: 200, result: { status: "abgelehnt" } } : { status: 409, error: "Bereits entschieden" };
     }
+    if (row.expired) return {status:409,error:"This proposal expired. Review a new proposal before sending."};
     const k = KINDS[row.kind];
     if (!k || !access.allowed(row.agent)) return { status: 403, error: "Kein Zugriff mehr auf diesen Agenten" };
     if (access.review !== undefined && access.review !== row.payload_hash)
@@ -241,7 +244,19 @@ export function createActions({ q, connect, core, fetcher }) {
     try {
       out = await leases.run(lease=>core.mitAktionsbuch(
         row.kind, payload, id,
-        () => { lease.assertLive(); return k.execute(payload, config, fetcher); },
+        async () => {
+          lease.assertLive();
+          const marked = await q(
+            `UPDATE enterprise_actions SET dispatch_phase='handed_off', updated_at=now()
+             WHERE id=$1 AND status='reserviert' AND process=$2 AND attempt_id=$3 AND intent_id=$4
+               AND payload_hash=$5 AND user_id=$6 AND payload=$7::jsonb AND agent=$8 AND kind=$9
+               AND dispatch_phase='reserved' AND created_at>clock_timestamp()-interval '24 hours'`,
+            [id,lease.owner,attempt,row.intent_id,row.payload_hash,row.user_id,JSON.stringify(payload),row.agent,row.kind],
+          );
+          if (marked.rowCount !== 1) throw Error("Dispatch reservation changed or expired");
+          lease.assertLive();
+          return k.execute(payload, config, fetcher);
+        },
         book(row,lease,attempt,checkAccess),
         { klaerer: "der Geschäftsführung", ort: "unter Freigaben" },
       ));
@@ -291,7 +306,10 @@ export function createActions({ q, connect, core, fetcher }) {
   /** Skip active peers and drain pre-lease deployments before escalating. */
   async function orphaned() {
     return (await q(
-      `UPDATE enterprise_actions SET status='unklar', result='Prozess wurde während der Aktion beendet. Stand in ClickUp prüfen.', updated_at=now()
+      `UPDATE enterprise_actions SET
+       status=CASE WHEN dispatch_phase='reserved' THEN 'fehlgeschlagen' ELSE 'unklar' END,
+       result=CASE WHEN dispatch_phase='reserved' THEN 'Stopped before handoff.'
+         ELSE 'Prozess wurde während der Aktion beendet. Stand in ClickUp prüfen.' END, updated_at=now()
        WHERE status='reserviert' AND ($1::text IS NULL OR process IS DISTINCT FROM $1) AND
        CASE WHEN process LIKE 'v2:%' THEN pg_try_advisory_xact_lock(hashtextextended(process, 73))
             ELSE updated_at < now() - interval '1 hour' END`,

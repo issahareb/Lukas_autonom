@@ -173,6 +173,15 @@ try {
     assert.equal(clickup.length,0);
     assert.equal(await status(id),"vorgeschlagen");
   });
+  await check("Expired proposals pause before dispatch and can be dismissed", async () => {
+    clickup=[];
+    const {id}=await actions.propose(mia,"project","clickup_task",{list_id:"111",name:"Expired"},config);
+    await q("UPDATE enterprise_actions SET created_at=now()-interval '25 hours' WHERE id=$1",[id]);
+    assert.equal((await actions.decide(mia,id,true,access())).status,409);
+    assert.equal(clickup.length,0);
+    assert.equal(await status(id),"vorgeschlagen");
+    assert.equal((await actions.decide(mia,id,false,access())).status,200);
+  });
   let uncertain, second;
   await check("Network error after sending: unclear, the same action remains blocked", async () => {
     clickup = [];

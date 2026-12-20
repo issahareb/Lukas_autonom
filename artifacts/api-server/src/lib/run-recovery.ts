@@ -3,7 +3,7 @@
 import { libRunRecoveryMessages as localizedCopy } from "../locales/de";
 import { db } from "@workspace/db";
 import { episodesTable, laufSchritteTable as runStepsTable } from "@workspace/db";
-import { and, asc, eq, inArray, isNull, lt } from "drizzle-orm";
+import { and, desc, eq, isNull, lt } from "drizzle-orm";
 import { logger } from "./logger";
 
 // Recovery runs under the autonomy lock. The age threshold also protects
@@ -92,22 +92,18 @@ export async function closeInterruptedRuns(): Promise<InterruptedRun[]> {
     }
 
     if (!interrupted.length) return [];
-    try {
-      const checkpoints = await db
-        .select()
-        .from(runStepsTable)
-        .where(
-          inArray(
-            runStepsTable.episode,
-            interrupted.map((a) => a.id),
-          ),
-        )
-        .orderBy(asc(runStepsTable.schritt))
-        .limit(400);
-      for (const a of interrupted)
-        a.schritte = checkpoints.filter((s) => s.episode === a.id).slice(-15);
-    } catch {
-      /* Missing steps still warrant a general warning. */
+    for (const run of interrupted) {
+      try {
+        const checkpoints = await db
+          .select()
+          .from(runStepsTable)
+          .where(eq(runStepsTable.episode, run.id))
+          .orderBy(desc(runStepsTable.schritt), desc(runStepsTable.id))
+          .limit(15);
+        run.schritte = checkpoints.reverse();
+      } catch {
+        // A missing excerpt must not suppress the other recovery notices.
+      }
     }
 
     logger.warn(

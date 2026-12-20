@@ -14,7 +14,7 @@ if (!process.argv[2]) {
       "CREATE FUNCTION fail_close() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture lost close'; END $$",
     );
     await db.query(
-      "CREATE TRIGGER lose BEFORE UPDATE ON lukas_aktionen FOR EACH ROW EXECUTE FUNCTION fail_close()",
+      "CREATE TRIGGER lose BEFORE UPDATE ON lukas_aktionen FOR EACH ROW WHEN (NEW.status <> 'reserviert') EXECUTE FUNCTION fail_close()",
     );
     run("send");
     await db.query("DROP TRIGGER lose ON lukas_aktionen");
