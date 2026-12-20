@@ -52,10 +52,15 @@ function renderProviders() {
   add(
     root,
     "p",
-    uiText("This demo includes AI models. Choose a model per agent in the chat or use automatic selection. You can start without your own key."),
+    state.demo ? uiText("This demo includes AI models. Choose a model per agent in the chat or use automatic selection. You can start without your own key.")
+      : uiText("Choose an approved model per agent. Personal API keys are optional. Your administrator can configure local models or request managed hosting. External plugins are optional."),
     "notice",
   );
+  const allowed = state.modelCatalog.keyProviders ?? Object.keys(guides);
+  if (!allowed.includes(selectedProvider)) selectedProvider = allowed[0];
   const own = add(root, "details");
+  own.hidden = !allowed.length;
+  if (!allowed.length) add(root, "p", uiText("Personal API connections are disabled by your organization."), "small");
   add(own, "summary", uiText("Connect your own provider · optional"));
   own.open = accounts.some((a) => a.provider !== "included");
   add(own, "label", uiText("Provider")).htmlFor = "providerChoice";
@@ -63,7 +68,7 @@ function renderProviders() {
   selector.id = "providerChoice";
   opts(
     selector,
-    Object.entries(guides).map(([v, g]) => [v, g.label]),
+    Object.entries(guides).filter(([id]) => allowed.includes(id)).map(([v, g]) => [v, g.label]),
     selectedProvider,
   );
   const panel = add(own, "div");
@@ -139,6 +144,7 @@ function renderProviders() {
     );
     const list = add(guide, "ol");
     for (const step of g.steps) add(list, "li", step);
+    add(guide, "p", uiText("The model list does not confirm available API credit."), "small");
     link(guide, uiText("Create a key at ") + g.label + uiText(" ↗"), g.url);
     add(
       guide,
@@ -188,7 +194,7 @@ function renderProviders() {
     });
   }
   selector.onchange = draw;
-  draw();
+  if (allowed.length) draw();
   if (!owner) return;
   const admin = add(root, "details");
   admin.open = !!pending.length;

@@ -841,7 +841,24 @@ async function runModel(target, question, prompt, config) {
         store: false,
       }),
     });
-    if (!response.ok) throw Error();
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => "")).slice(0, 2048);
+      const status = response.status;
+      const explanation =
+        status === 402 || /insufficient_quota|insufficient[_ ]credits?|billing_hard_limit_reached|credit balance is too low/i.test(detail)
+          ? t("Check API credit, quotas and spending limits in the correct project. Add credit or request a higher limit if needed.",
+              "Prüfe API-Guthaben, Kontingent und Ausgabenlimit im richtigen Projekt. Lade bei Bedarf Guthaben auf oder beantrage ein höheres Limit.")
+          : status === 429
+            ? t("Request limit reached. Wait briefly and check project limits.", "Anfragelimit erreicht. Warte kurz und prüfe die Projektlimits.")
+            : status === 401 || status === 403
+              ? t("Check the API key, project and model permissions.", "Prüfe API-Schlüssel, Projekt und Modellrechte.")
+              : "";
+      if (!explanation) throw Error();
+      busy = false;
+      render();
+      inform(explanation + t(" No automatic retry.", " Kein automatischer Neuversuch."));
+      return;
+    }
     const data = await response.json();
     const result = JSON.parse(
       data.choices[0].message.content

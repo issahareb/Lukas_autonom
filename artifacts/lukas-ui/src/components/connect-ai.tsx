@@ -142,6 +142,11 @@ function AiConnect({ onVerbunden: onConnected, kompakt: compact = false }: { onV
         )}
       </AnimatePresence>
 
+      <details className="kiv-guide">
+        <summary>{t("Request hosting from Hareb Digital")}</summary>
+        <p>{t("Optional for teams. We agree on the instance, permitted services and costs before activation. A request activates nothing. Never include keys or customer data.")}</p>
+        <a className="kiv-link" href="mailto:kontakt@hareb.digital?subject=L.U.K.A.S.%20Enterprise%20Hosting">{t("Open email draft")}</a>
+      </details>
       <LayoutGroup id="kiv-wege">
         <div role="tablist" aria-label={t("How do you want to connect?")} className="kiv-wege">
           {PATHS.map((w) => (
@@ -191,6 +196,12 @@ function KeyInput({ vorlagen: templates, zugaenge: credentials, tresor: vault, o
   const [choice, setChoice] = useState<string>("openai");
   const [keyValue, setKey] = useState("");
   const [state, setState] = useState<KnopfState>("bereit");
+  function choose(id: string) {
+    if (!id || id === choice) return;
+    setKey("");
+    onError(null);
+    setChoice(id);
+  }
   const other = templates.filter((v) => !v.lokal);
   const vorlage = other.find((v) => v.id === choice);
   const mainId = vorlage ? "endpunkt" : choice;
@@ -222,22 +233,35 @@ function KeyInput({ vorlagen: templates, zugaenge: credentials, tresor: vault, o
     <div className="kiv-schluessel">
       <div className="kiv-anbieter" role="radiogroup" aria-label={t("Provider")}>
         {(["openai", "anthropic", "google", "openrouter"] as const).map((id) => (
-          <button key={id} type="button" role="radio" aria-checked={choice === id} className={`kiv-anbieter-knopf ${choice === id ? "is-aktiv" : ""}`} onClick={() => setChoice(id)}>
+          <button key={id} type="button" role="radio" aria-checked={choice === id} className={`kiv-anbieter-knopf ${choice === id ? "is-aktiv" : ""}`} disabled={state === "laedt"} onClick={() => choose(id)}>
             <AiLogo id={LOGO[id]} groesse={18} /> {NAMES[id]}
           </button>
         ))}
-        <select aria-label={t("More providers")} className={`kiv-anbieter-knopf kiv-weitere ${vorlage ? "is-aktiv" : ""}`} value={vorlage ? choice : ""} onChange={(e) => e.target.value && setChoice(e.target.value)}>
+        <select aria-label={t("More providers")} className={`kiv-anbieter-knopf kiv-weitere ${vorlage ? "is-aktiv" : ""}`} value={vorlage ? choice : ""} disabled={state === "laedt"} onChange={(e) => choose(e.target.value)}>
           <option value="">{t("More …")}</option>
           {other.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
         </select>
       </div>
+      {!hoster && <details className="kiv-guide" key={choice}>
+        <summary>{t("Create a key with {name}", { name: vorlage?.name ?? NAMES[choice] })}</summary>
+        <ol>
+          <li>{t("Open the provider portal using the link. Select your API project and check credits, pricing and limits.")}</li>
+          <li>{({
+            openai: t("In OpenAI Platform, choose a project and create a new secret under API keys. ChatGPT plans do not include API credit."),
+            anthropic: t("Choose a workspace in Claude Console and create a key under API Keys. Check API credit for that account."),
+            google: t("In Google AI Studio, choose a project under API Keys, create a key and restrict it to the Gemini API."),
+            openrouter: t("Create a key under Keys in OpenRouter, set a spending limit and check allowed model providers."),
+          } as Record<string, string>)[choice] ?? t("Create a dedicated L.U.K.A.S. key under API Keys and check model permissions.")}</li>
+          <li>{t("Paste the key only in the secure field. Check & connect requests the model list. A successful check does not guarantee credit for a model request.")}</li>
+        </ol>
+      </details>}
       {hoster ? (
         <p className="kiv-text">{t("This provider is already configured by your host — nothing else to do.")}</p>
       ) : (
-        <form className="kiv-feldzeile" onSubmit={(e) => { e.preventDefault(); if (keyValue.trim()) void connect(); }}>
+        <form className="kiv-feldzeile" onSubmit={(e) => { e.preventDefault(); if (keyValue.trim() && !confused && vault && state !== "laedt") void connect(); }}>
           <Input type="password" autoComplete="off" spellCheck={false} placeholder={t("Paste key")} value={keyValue}
             onChange={(e) => setKey(e.target.value)} aria-label={t("API key")} aria-invalid={!!confused || undefined} />
-          <MorphKnopf type="submit" zustand={state} disabled={!keyValue.trim() || !vault} laedtText={t("Checking …")} okText={t("Connected")} inhaltKey="v">
+          <MorphKnopf type="submit" zustand={state} disabled={!keyValue.trim() || !!confused || !vault} laedtText={t("Checking …")} okText={t("Connected")} inhaltKey="v">
             {t("Check & connect")}
           </MorphKnopf>
         </form>
@@ -285,11 +309,23 @@ function LocalSearch({ onFertig: onDone, onFehler: onError }: { onFertig: (d: Ov
   return (
     <div className="kiv-lokal">
       <div className="flex items-center justify-between gap-2">
-        <p className="kiv-text">{t("Models running on your own computer — free and private.")}</p>
+        <p className="kiv-text">{t("Local models run on your own computer.")}</p>
         <button type="button" className="kiv-neu" onClick={() => void search()} disabled={searching} aria-label={t("Search again")}>
           <RefreshCw size={14} className={searching ? "animate-spin" : ""} />
         </button>
       </div>
+      <details className="kiv-guide" open={found !== null && !found.some(g => g.modelle.length)}>
+        <summary>{t("Start on a PC or Mac mini without API fees")}</summary>
+        <p>{t("Download a model on the computer running L.U.K.A.S. Consider power use, storage and the model license.")}</p>
+        <ol>
+          <li>{t("Install and open Ollama. Download a small model in Terminal or PowerShell.")} <code>ollama pull qwen3:4b</code></li>
+          <li>{t("With more free memory, try qwen3:8b. Alternatively, load a model in LM Studio and start the local server under Developer.")}</li>
+          <li>{t("Search again, connect the service and select the model in Settings. Also check other roles and external services before entering sensitive data.")}</li>
+        </ol>
+        <p>{t("In Docker, 127.0.0.1 refers to the container. With Docker Desktop on the same machine, try host.docker.internal as the host. Do not expose a public port.")}</p>
+        <a className="kiv-link" href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Ollama <ExternalLink size={13} /></a>
+        <a className="kiv-link" href="https://lmstudio.ai/download" target="_blank" rel="noopener noreferrer">LM Studio <ExternalLink size={13} /></a>
+      </details>
       <AnimatePresence mode="popLayout" initial={false}>
         {searching && found === null ? (
           <motion.p key="s" className="kiv-suche" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -301,9 +337,9 @@ function LocalSearch({ onFertig: onDone, onFehler: onError }: { onFertig: (d: Ov
               <motion.li key={g.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}>
                 <div className="min-w-0">
                   <p className="font-semibold">{g.name}</p>
-                  <p className="kiv-modelle">{g.modelle.slice(0, 6).join(" · ") || t("no models loaded")}{g.modelle.length > 6 ? " …" : ""}</p>
+                  <p className="kiv-modelle">{g.modelle.slice(0, 6).join(" · ") || t("No model loaded. Load one and search again.")}{g.modelle.length > 6 ? " …" : ""}</p>
                 </div>
-                <MorphKnopf zustand={state[g.id] ?? "bereit"} onClick={() => void connect(g.id, g.basisUrl, g.name)} laedtText="" okText={t("Connected")} inhaltKey={g.id}>{t("Connect")}</MorphKnopf>
+                <MorphKnopf disabled={!g.modelle.length} zustand={state[g.id] ?? "bereit"} onClick={() => void connect(g.id, g.basisUrl, g.name)} laedtText="" okText={t("Connected")} inhaltKey={g.id}>{t("Connect")}</MorphKnopf>
               </motion.li>
             ))}
           </motion.ul>

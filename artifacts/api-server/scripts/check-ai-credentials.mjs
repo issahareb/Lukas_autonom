@@ -78,6 +78,20 @@ globalThis.fetch = async (url, init = {}) => {
 };
 
 await m.ladeKiZugaenge();
+// Credit exhaustion may share a status with rate limiting. Never echo provider text.
+const fetchFixture = globalThis.fetch;
+for (const [status, code, pattern] of [
+  [402, "", /API-Guthaben/], [400, "Your credit balance is too low", /API-Guthaben/],
+  [429, "insufficient_quota", /API-Kontingent/], [429, "rate_limit_error", /Anfragelimit/],
+  [403, "", /Projektrolle/], [404, "", /API-Adresse/], [503, "", /Modelldienst/],
+  [200, "", /Keine Modelle/],
+]) {
+  globalThis.fetch = async () => Response.json({ error: { code, message: "private-fixture" } }, { status });
+  await assert.rejects(m.verbindeKi({ id: "openai", schluessel: "sk-proj-fixture-provider" }), e =>
+    e instanceof m.ZugangsFehler && pattern.test(e.message) && !e.message.includes("private-fixture"));
+  assert.equal(globalThis.__kiZeilen.length, 0);
+}
+globalThis.fetch = fetchFixture;
 await throws(() => m.verbindeKi({ id: "openai", schluessel: "sk-xxxxxxxxxxxx" }), /Platzhalter/, "Platzhalter wird nicht einmal geprüft");
 ok(enquiries.length === 0, "… und es ging keine Anfrage raus");
 await throws(() => m.verbindeKi({ id: "openai", schluessel: "sk-ant-api03-echt-aussehend" }), /Anthropic/, "Vertauschter Schlüssel wird benannt");

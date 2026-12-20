@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { keyEnabled } from "./access-policy.mjs";
 import { seal, open, writable } from "./plugins.mjs";
 const apiBase = (
   process.env.AI_INTEGRATIONS_OPENAI_BASE_URL || "https://api.openai.com/v1"
@@ -37,7 +38,10 @@ export async function discover(provider, key, hosted = false, request = fetch) {
       redirect: "error",
       signal: AbortSignal.timeout(9000),
     });
-    if (!response.ok) throw Error("Provider unavailable");
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => "")).slice(0, 2048);
+      throw Object.assign(Error("Provider unavailable"), { status: response.status, providerDetail: detail });
+    }
     const data = await response.json();
     for (const entry of (provider === "google" ? data.models : data.data) ||
       []) {
@@ -61,7 +65,7 @@ export async function discover(provider, key, hosted = false, request = fetch) {
       url.searchParams.set("after_id", data.last_id);
     else break;
   }
-  if (!ids.size) throw Error("No compatible models");
+  if (!ids.size) throw Object.assign(Error("No compatible models"), { code: "empty_catalog" });
   return [...ids]
     .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
     .slice(0, 200);
@@ -83,6 +87,7 @@ export async function catalogs({
   body,
   json,
   reserve,
+  providerHelp = () => undefined,
 }) {
   await q(schema);
   const base = [...models];
@@ -109,11 +114,12 @@ export async function catalogs({
         [uid],
       )
     ).rows;
-    return [...(await bundled()), ...own.map((row) => "own:" + row.model)];
+    return [...(await bundled()), ...own.filter(row => keyEnabled(row.model.split(":")[0])).map(row => "own:" + row.model)];
   }
   async function credential(uid, model) {
     if (!model.startsWith("own:")) return;
     const [_, provider] = model.split(":");
+    if (!keyEnabled(provider)) throw Error("Provider disabled");
     const r = (
       await q(
         "SELECT secret FROM enterprise_model_accounts WHERE user_id=$1 AND provider=$2 AND $3=ANY(approved)",
@@ -139,10 +145,15 @@ export async function catalogs({
  WHERE u.active AND u.expires_at>now() AND NOT (m=ANY(a.approved)) AND NOT EXISTS(SELECT FROM enterprise_model_dismissed d WHERE d.model=a.provider||':'||m) ORDER BY model DESC LIMIT 200`)
         ).rows
       : [];
-    return { accounts, pending, tiers: own ? await tiers() : {} };
+    const visible = row => row.provider === "included" || keyEnabled(row.provider);
+    return {
+      accounts: accounts.filter(visible), pending: pending.filter(visible),
+      tiers: own ? await tiers() : {}, keyProviders: supported.filter(keyEnabled),
+    };
   }
   async function refresh(uid, provider, key) {
     const hosted = provider === "included";
+    if (!hosted && !keyEnabled(provider)) throw Error("Provider disabled");
     const saved = key ? seal({ key }, uid + "/model/" + provider) : null;
     if (!key && !hosted) {
       const row = (
@@ -183,6 +194,7 @@ export async function catalogs({
  WHERE (a.provider='included' OR (u.active AND u.expires_at>now())) AND checked<now()-interval '24 hours' LIMIT 20`)
     ).rows;
     for (const { user_id, provider } of rows) {
+      if (provider !== "included" && !keyEnabled(provider)) continue;
       try {
         await refresh(user_id, provider);
       } catch {
@@ -200,7 +212,7 @@ export async function catalogs({
     );
     const own = user.role === "owner";
     const fail = (error, status = 422) => json(res, status, { error });
-    if (!supported.includes(provider) && !(own && provider === "included"))
+    if (provider === "included" ? !own : !supported.includes(provider) || (!keyEnabled(provider) && action !== "disconnect"))
       return fail("Anbieter nicht freigegeben.", 403);
     if (action === "tier") {
       if (!own || provider !== "included")
@@ -245,8 +257,9 @@ export async function catalogs({
           provider,
           action === "connect" ? secret : undefined,
         );
-      } catch {
+      } catch (e) {
         return fail(
+          providerHelp(e?.providerDetail ? { status: e.status, message: e.providerDetail } : e) ??
           "Modellliste nicht abrufbar. Schlüssel, Projekt und Leserechte prüfen. Eine bestehende Verbindung bleibt erhalten.",
         );
       }
@@ -291,12 +304,12 @@ export async function catalogs({
               "UPDATE enterprise_runs SET status='completed',finished_at=now(),model=$2,usage=$3 WHERE id=$1",
               [run, model, r.tokens],
             );
-          } catch {
+          } catch (e) {
             await q(
               "UPDATE enterprise_runs SET status='failed',finished_at=now() WHERE id=$1",
               [run],
             );
-            return fail("Modelltest fehlgeschlagen. Keine Umstellung.");
+            return fail(providerHelp(e) ?? "Modelltest fehlgeschlagen. Keine Umstellung.");
           }
         }
         await q(

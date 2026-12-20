@@ -63,6 +63,21 @@ den geprüften Durchsatz aus.
 ## Geführte Demo
 Pro Interessent eine eigene Demo-Instanz mit eigener Datenbank und nur Testdokumenten. Als Geschäftsführung anmelden (Bootstrap-Schlüssel), unter „Team & Berechtigungen“ ein Mitarbeiterkonto mit 48-Stunden-Laufzeit anlegen und den angezeigten Schlüssel privat weitergeben. Verwende einen gesonderten Testnutzer zur Vorbereitung, damit die Laufzeit des Gastschlüssels noch nicht beginnt.
 
+## Kundenauswahl vor dem ersten Start
+
+Eine isolierte Standardinstanz pro Organisation verwenden. Hosting und Modellabrechnung getrennt vereinbaren. Hosting über Hareb Digital ist auf Anfrage möglich. Alternativ betreibt der Kunde die Installation selbst. Bei Docker die folgenden Werte in der privaten Datei `.env.enterprise` im Projektstamm setzen, bevor der Dienst startet.
+
+```dotenv
+ENTERPRISE_ENABLED_PLUGINS=none
+ENTERPRISE_KEY_PROVIDERS=none
+```
+
+- Ohne externe Plugins bleibt die interne Wissenssuche mit vorhandenen Dokumentrechten nutzbar. Nur genehmigte Kategorien eintragen, etwa `mail,teams`. Erlaubte Werte sind `mail` (IMAP oder Graph), `project` (ClickUp oder Graph), `meeting` (Fathom), `mcp` (externe Server), `slack` und `teams`. Die Freigabe einer Kategorie ersetzt keine Prüfung des Zielservers. Nur genehmigte Endpunkte und Konten hinterlegen.
+- Für persönliche Schlüssel zum Beispiel `ENTERPRISE_KEY_PROVIDERS=openai,anthropic` setzen. Auch `google` ist möglich. Der Nutzer verbindet seinen Schlüssel unter Plugins, die Geschäftsführung prüft das Modell und der Nutzer wählt es pro Agent. Die Modellliste bestätigt kein Guthaben. Bei rein persönlichen Schlüsseln in einer neuen Instanz zentrale Modellvariablen und Betreiberzugänge leer lassen. Automatik und Funktionen mit zentralem Modell benötigen eine eigene Konfiguration.
+- Für einen lokalen Test Ollama starten, `ollama pull qwen3:4b` ausführen und `ENTERPRISE_ALLOWED_MODELS=local:qwen3:4b` setzen. Für den direkten Betrieb auf demselben Rechner `LUKAS_LOCAL_BASE_URL=http://127.0.0.1:11434/v1` verwenden. Bei Docker Desktop die Erreichbarkeit von `host.docker.internal` prüfen. Keinen öffentlichen Port öffnen. Bei aktiver Routenrichtlinie ist außerhalb des Loopbacks HTTPS erforderlich. [Weitere Hinweise](../../docs/local-models.md).
+- Beide Listen vor dem ersten Kundenstart explizit setzen. Ohne die Variablen gelten zur Kompatibilität die bisherigen Möglichkeiten. Nach Änderungen den Dienst neu erstellen und gesperrte sowie erlaubte Zugriffe testen. Gesperrte Schlüssel werden nicht automatisch gelöscht. Vor Widerruf laufende Aufträge beenden, getrennt gespeicherte Geheimnisse entfernen und beim Anbieter widerrufen.
+- Betreiberzugänge, SSO, andere Anwendungen, öffentliche Demos und Telefonie separat prüfen. Diese beiden Listen steuern die genannten Enterprise-Verbindungen. Vor dem Einsatz mit Kundendaten die Freigabe, Datenwege, Löschfristen und tatsächlichen Empfänger je Modul dokumentieren. Test ohne externe Daten mit `node --import tsx services/enterprise/access-policy.test.mjs`.
+
 ## Inbetriebnahme
 Node 22+, eigene leere PostgreSQL-Datenbank. Niemals die produktive L.U.K.A.S.-Datenbank verwenden. Grundkonfiguration über Umgebungsvariablen. Persönliche Verbindungen werden unter Plugins eingerichtet.
 - `DATABASE_URL` (dedizierte Datenbank), `ENTERPRISE_ISOLATED_DB=true`
