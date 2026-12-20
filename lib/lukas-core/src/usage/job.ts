@@ -15,7 +15,26 @@ const jobValue = new AsyncLocalStorage<Job>();
 type Usage = { eingabe: number; ausgabe: number; cacheLesen: number | null; cacheSchreiben: number | null };
 type ToolSchema = { schemaZeichen: number; schemaBytes: number; werkzeuge: number; schemaFormat: "openai-responses" };
 type Evidence = Partial<HoldReceipt> & { version: number; revision: string | null; profil?: string; requestId?: string; responseId?: string; gemeldetesModell?: string; usage?: Record<string, unknown>; nurBeleg?: boolean };
-const call = new AsyncLocalStorage<{ usage?: Usage; schema?: ToolSchema; nachweis?: Evidence }>();
+type RequestFrame = { model: string; effort: string | null };
+export type MeasuredAttempt = {
+  attemptId: string; phase: string; model: string; status: "ok" | "error";
+  input: number | null; output: number | null; cacheRead: number | null; cacheWrite: number | null;
+  costUsd: number | null; reportedModel: string | null; requestId?: string; responseId?: string;
+  durationMs: number; frame?: RequestFrame;
+};
+// An opt-in, per-async-chain tap for offline adapters. Never expose prompts, addresses,
+// request headers or raw provider objects. Metering and persistence remain independent.
+const observations = new AsyncLocalStorage<(record: MeasuredAttempt) => void>();
+export function withAttemptObserver<T>(observe: (record: MeasuredAttempt) => void, run: () => Promise<T>): Promise<T> {
+  return observations.run(observe, run);
+}
+type Measurement = { usage?: Usage; schema?: ToolSchema; nachweis?: Evidence; frame?: RequestFrame };
+const call = new AsyncLocalStorage<Measurement>();
+export function observeRequestFrame(model: string, effort: unknown) {
+  if (!observations.getStore()) return;
+  const c = call.getStore();
+  if (c) c.frame = { model, effort: typeof effort === "string" ? effort : null };
+}
 
 function save(job: Promise<unknown>) {
   usageWrite(job.catch(() => logger.warn("Order measurement not stored")));
@@ -89,7 +108,7 @@ async function measureModelCall<T>(input: { route: { model: string; provider: st
   const a = jobValue.getStore();
   if (!a || a.beendetAt) return withUsageJob(input.quelle ?? "sonstige", undefined, () => measureModelCall(input, phase, fn));
   const attemptId = randomUUID();
-  const c: { usage?: Usage; schema?: ToolSchema; nachweis?: Evidence } = { nachweis: { version: MEASUREMENT_VERSION, revision: messRevision(), profil: input.route.profile, ...input.hold } }; const started = new Date(); let status = "ok";
+  const c: Measurement = { nachweis: { version: MEASUREMENT_VERSION, revision: messRevision(), profil: input.route.profile, ...input.hold } }; const started = new Date(); let status = "ok";
   const length = (v: unknown) => typeof v === "string" ? v.length : JSON.stringify(v ?? "").length;
   const sum = (role: string) => input.messages.filter(m => m.role === role).reduce((n, m) => n + length(m.content) + (m.tool_calls ? length(m.tool_calls) : 0), 0);
   const context = { systemZeichen: sum("system") + sum("developer"), verlaufZeichen: sum("user") + sum("assistant"), ergebnisZeichen: sum("tool"), schemaZeichen: JSON.stringify(input.tools ?? []).length, werkzeuge: input.tools?.length ?? 0 };
@@ -101,6 +120,22 @@ async function measureModelCall<T>(input: { route: { model: string; provider: st
       cacheLesen: c.usage?.cacheLesen ?? null, cacheSchreiben: c.usage?.cacheSchreiben ?? null,
       kontext: { ...context, ...input.textCounts, ...c.schema }, dauerMs: Date.now() - started.getTime(), gestartetAt: started, nachweis: c.nachweis };
     save(import("@workspace/db").then(async ({ db, verbrauchAufrufe: usageCalls }) => { await db.insert(usageCalls).values(row); }));
+    const observe = observations.getStore();
+    if (observe) {
+      const amount = c.nachweis?.usage?.cost;
+      try {
+        observe({
+          attemptId, phase, model: row.provider + ":" + row.model, status: status === "ok" ? "ok" : "error",
+          input: row.eingabe, output: row.ausgabe, cacheRead: row.cacheLesen, cacheWrite: row.cacheSchreiben,
+          costUsd: typeof amount === "number" && Number.isFinite(amount) && amount >= 0 ? amount : null,
+          requestId: c.nachweis?.requestId, responseId: c.nachweis?.responseId,
+          reportedModel: c.nachweis?.gemeldetesModell ?? null, durationMs: row.dauerMs, frame: c.frame,
+        });
+      } catch {
+        // A post-call telemetry error must never make the caller repeat a billable request.
+        logger.warn("Model receipt observer failed");
+      }
+    }
   }
 }
 

@@ -26,7 +26,7 @@ class SinglePass(unittest.TestCase):
                         CLAW_BENCH=self.bench.name, CLAW_RESULTS=str(self.root),
                         SWEBENCH_WORK_DIR=self.work.name, BILDER_BEHALTEN="1",
                         STAPEL="1", LOG=str(self.calls))
-        self.stub("docker", '[[ "$*" == "image inspect "* ]] || exit 99')
+        self.stub("docker", '[[ "$*" == "image inspect "* ]] || exit 99; echo dummy')
         self.stub("swe-bench-env/bin/python", 'exit 99')
         self.stub("runner-env/bin/python", """
 test "$PWD" = "$CLAW_BENCH"
@@ -67,6 +67,12 @@ esac
         self.invoke("--run_id", "replace")
         self.invoke("--instance_file", "override")
         self.invoke("--model")
+        self.invoke("--model", "local:one", "--model", "local:two")
+        self.invoke("--reasoning_effort", "xhigh", "--reasoning_effort", "low")
+        self.invoke("--reasoning_effort", "mistyped")
+        self.invoke("--max_turns", "0")
+        self.invoke("--max_turns", "30.5")
+        self.invoke("--max_turns", "300", "--max_turns", "1")
         for bad in ["../bad\n", "   \n", "test__dup-1\ntest__dup-1\n"]:
             self.tasks.write_text(bad)
             self.invoke()

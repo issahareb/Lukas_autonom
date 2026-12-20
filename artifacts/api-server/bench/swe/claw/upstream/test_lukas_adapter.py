@@ -44,7 +44,7 @@ class LukasAdapterTest(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, out, b"")
 
         with patch("claw_swebench.claws.lukas.subprocess.run", fake_run):
-            result = adapter.send_task("fix it", "a1", "c1", Path(self.tmp.name), "x__y-1")
+            result = adapter.send_task("fix it", "a1", "c1", Path(tempfile.mkdtemp(dir=self.tmp.name)), "x__y-1")
         self.assertTrue(result.success)
         self.assertEqual(result.usage, {"prompt_tokens": 1})
         return seen
@@ -85,6 +85,32 @@ class LukasAdapterTest(unittest.TestCase):
         cmd = self.run_task(get_adapter("lukas", timeout=600, max_turns=50))["_cmd"]
         self.assertEqual(cmd[cmd.index("--timeout") + 1], "540")
         self.assertEqual(cmd[cmd.index("--max-turns") + 1], "50")
+
+    def test_corrupted_or_conflicting_exit_summaries_cannot_report_success(self):
+        for index, (code, response) in enumerate((
+            (78, b'[LUKAS RESULT] {"finish":"stop"}\n'),
+            (0, b'[LUKAS RESULT] {"finish":"stop"}\n[LUKAS RESULT] {"finish":"stop"}\n'),
+            (0, b'[LUKAS RESULT] {"finish":"error","finish":"stop"}\n'),
+            (0, b'[LUKAS RESULT] []\n'),
+            (0, b'[LUKAS RESULT] {"finish":"stop"}\n[LUKAS RESULT] {broken}\n'),
+        )):
+            with self.subTest(index=index), patch("claw_swebench.claws.lukas.subprocess.run",
+                    return_value=subprocess.CompletedProcess([], code, response, b"")):
+                root = Path(self.tmp.name) / str(index)
+                result = get_adapter("lukas").send_task("task", "a", "c", root, "x__y-1")
+                self.assertFalse(result.success)
+                self.assertNotEqual(result.finish_reason, "stop")
+
+    def test_repeated_dispatch_refuses_to_replace_prior_evidence(self):
+        adapter = get_adapter("lukas")
+        root = Path(self.tmp.name)
+        (root / "lukas").mkdir()
+        (root / "lukas/prompt.txt").write_text("first prompt")
+        with patch("claw_swebench.claws.lukas.subprocess.run") as stub:
+            with self.assertRaises(FileExistsError):
+                adapter.send_task("second prompt", "a", "c", root, "x__y-1")
+            stub.assert_not_called()
+        self.assertEqual((root / "lukas/prompt.txt").read_text(), "first prompt")
 
     def test_missing_bundle_names_the_setup_step(self):
         os.environ["LUKAS_CODER"] = str(Path(self.tmp.name) / "missing.mjs")

@@ -1,0 +1,139 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Integrated fault matrix using the installed upstream prediction and diff functions only."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import fixed
+from guarded_infer import MODEL
+from sealed_patch import Problem, encode, sha, safe_write
+from test_pilot import receipt
+from test_sealed_patch import collect, result, REF, PATCH
+from sealed_patch import capture
+
+
+class Workflow(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        iid = "toy__fiction-1"
+        self.iid = iid
+        self.root = base / "artifacts"
+        self.root.mkdir()
+        self.task = self.root / iid
+        self.work = base / "work"
+        self.report = self.work / "logs/run_evaluation/a" / MODEL.replace("/", "__") / iid
+        self.contract = dict(instance_id=iid, base_commit=REF, image_id="sha256:" + "1"*64,
+                             script_sha256=sha(b"original"), split="verified")
+        self.sent, self.graded, self.restored = 0, 0, 0
+        self.outage = False
+        self.unknown = False
+        for stub in (patch("fixed.capacity"), patch("fixed.check_image", return_value=self.contract["image_id"])):
+            self.addCleanup(stub.stop)
+            stub.start()
+
+    def invoke(self, instance, run, image, multilingual, *, credential):
+        self.sent += 1
+        self.assertEqual(self.sent, 1)
+        self.assertEqual(credential, "synthetic-only")
+        self.task.mkdir()
+        keys = dict(instance_id=self.iid, run_id=run, base_commit=REF)
+        safe_write(self.task / "intent.json", encode(dict(keys, synthetic=False, model=MODEL, effort="xhigh", image=image)))
+        safe_write(self.task / "prompt.txt", b"sample")
+        safe_write(self.task / "dispatch.json", encode(dict(keys, prompt_sha256=sha(b"sample"))))
+        (self.task / "lukas").mkdir()
+        row = receipt()
+        safe_write(self.task / "lukas/usage.jsonl", encode(row))
+        safe_write(self.task / "worker.json", encode(dict(exit_code=0, finish="stop", usage=fixed.account([row]))))
+        if self.unknown:
+            raise OSError("collector stopped")
+        self.capture(self.task, self.contract)
+
+    def capture(self, task, contract):
+        from claw_swebench.patch import clean_patch, is_empty_patch
+        capture(task, self.iid, REF, collect,
+                lambda cmd, timeout=300: result(0, PATCH if "--no-color" in cmd else ""),
+                clean_patch, is_empty_patch)
+
+    def grade(self, python, work, mode, job):
+        self.assertEqual(job["prediction"]["model_patch"], PATCH)
+        if mode == "grade":
+            self.graded += 1
+            self.report.mkdir(parents=True)
+            safe_write(self.report / "patch.diff", PATCH.encode())
+            safe_write(self.report / "eval.sh", b"original")
+            if self.outage == "hard":
+                raise OSError("worker stopped")
+            safe_write(self.report / "test_output.txt", b">>>>> Start Test Output\nfailed\n>>>>> End Test Output\n")
+            if self.outage:
+                raise Problem("grade worker returned without its report")
+        else:
+            self.restored += 1
+            self.assertEqual(mode, "recover")
+        safe_write(self.report / "report.json", encode({self.iid:dict(resolved=False, patch_successfully_applied=True)}))
+
+    def advance(self, action):
+        return fixed.execute_task(action=action, root=self.root, work=self.work,
+            python=None, run="a", specdir=self.work, selection=[self.iid],
+            instance=dict(instance_id=self.iid, base_commit=REF), task=self.contract,
+            key="synthetic-only" if action=="continue" else None, invoke=self.invoke,
+            collector=self.capture, call_grader=self.grade)
+
+    def test_no_second_attempt_even_for_unresolved(self):
+        self.assertTrue(self.advance("continue"))
+        self.assertFalse(self.advance("continue"))
+        self.assertFalse(self.advance("recover"))
+        self.assertEqual((self.sent, self.graded, self.restored), (1, 1, 0))
+
+    def test_grade_crash_after_complete_output_only_replays_parser(self):
+        self.outage = True
+        self.advance("continue")
+        self.advance("recover")
+        self.assertEqual((self.sent, self.graded, self.restored), (1, 1, 1))
+
+    def test_interruption_before_first_patch_only_continues_the_collection(self):
+        self.unknown = True
+        with self.assertRaises(OSError):
+            self.advance("continue")
+        self.advance("recover")
+        self.advance("continue")
+        self.assertEqual((self.sent, self.graded, self.restored), (1, 1, 0))
+
+    def test_grade_crash_with_ambiguous_test_state_stops(self):
+        self.outage = "hard"
+        with self.assertRaises(OSError):
+            self.advance("continue")
+        for action in ("continue", "recover"):
+            with self.assertRaises(Problem):
+                self.advance(action)
+        self.assertEqual((self.sent, self.graded, self.restored), (1, 1, 0))
+
+    def test_orphaned_prediction_blocks_model_even_without_a_task_folder(self):
+        safe_write(self.root / "predictions.jsonl", encode(dict(instance_id=self.iid, model_patch=PATCH)))
+        with self.assertRaises(Problem):
+            self.advance("continue")
+        self.assertEqual(self.sent, 0)
+
+    def test_changed_script_or_patch_blocks_reuse(self):
+        self.advance("continue")
+        (self.report / "patch.diff").write_text("different")
+        with self.assertRaises(Problem):
+            self.advance("continue")
+        self.assertEqual((self.sent, self.graded), (1, 1))
+
+    def test_changed_cost_receipt_blocks_continuation(self):
+        self.advance("continue")
+        (self.task / "lukas/usage.jsonl").write_bytes(encode(receipt(costUsd=12.34)))
+        with self.assertRaises(Problem):
+            self.advance("continue")
+        self.assertEqual((self.sent, self.graded), (1, 1))
+
+
+if __name__ == "__main__":
+    unittest.main()

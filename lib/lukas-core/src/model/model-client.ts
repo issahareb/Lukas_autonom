@@ -6,7 +6,7 @@ import { hatMedien as hatMedia, medienFuerRoute as mediaForRoute, MedienFehler a
 import { filtereAufruf as filterCall } from "../prompt-filter";
 import { normalizeUsage } from "./usage";
 import { usageBeleg as usageReceipt } from "../usage/methodology";
-import { merkeProviderBeleg as recordProviderReceipt, hatAufrufMessung as hatCallMeasurement, bucheEinzelBeleg as bookSingleReceipt, merkeAufrufUsage as recordCallUsage, merkeToolSchema as recordToolSchema, messeModellAufruf as measureModelCall, hatAktivenAuftrag as hatActiveJob, mitVerbrauchsAuftrag as withUsageJob } from "../usage/job";
+import { observeRequestFrame, merkeProviderBeleg as recordProviderReceipt, hatAufrufMessung as hatCallMeasurement, bucheEinzelBeleg as bookSingleReceipt, merkeAufrufUsage as recordCallUsage, merkeToolSchema as recordToolSchema, messeModellAufruf as measureModelCall, hatAktivenAuftrag as hatActiveJob, mitVerbrauchsAuftrag as withUsageJob } from "../usage/job";
 import type OpenAI from "openai";
 import { openai } from "@workspace/integrations-openai-ai";
 import { logger } from "../logger";
@@ -794,6 +794,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   if (input.effort && new URL(base).origin === "https://openrouter.ai") {
     body.reasoning = { effort: input.effort };
   }
+  observeRequestFrame(String(body.model), (body.reasoning as {effort?: string} | undefined)?.effort);
   if (input.tools?.length) body.tools = input.tools;
 
   const response = await fetch(url, {

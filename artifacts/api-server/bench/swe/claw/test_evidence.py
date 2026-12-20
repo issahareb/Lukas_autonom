@@ -58,6 +58,10 @@ class Evidence(unittest.TestCase):
             self.pack()
         self.assertTrue(self.output.is_file())
 
+    def test_never_accept_synthetic_data(self):
+        self.report.write_text(json.dumps({self.task: {"resolved": True, "synthetic": True}}))
+        self.reject()
+
     def test_no_retry_selection(self):
         self.attempts.write_text(self.attempts.read_text() * 2)
         self.reject()

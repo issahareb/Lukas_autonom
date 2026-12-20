@@ -34,6 +34,7 @@ import logging
 import os
 import subprocess
 import time
+import tempfile
 from pathlib import Path
 
 from claw_swebench.claws.base import BaseClawAdapter, decode_output
@@ -43,6 +44,26 @@ logger = logging.getLogger(__name__)
 
 RESULT_PREFIX = "[LUKAS RESULT] "
 DEFAULT_CODER = Path(__file__).resolve().parents[2] / "lukas" / "lukas-coder.mjs"
+
+
+def unique_pairs(items):
+    result = dict(items)
+    if len(result) != len(items):
+        raise ValueError("Duplicate coder result field")
+    return result
+
+
+def decode_result(stdout):
+    lines = [line[len(RESULT_PREFIX):] for line in stdout.splitlines() if line.startswith(RESULT_PREFIX)]
+    if len(lines) != 1:
+        return {}
+    try:
+        value = json.loads(lines[0], object_pairs_hook=unique_pairs)
+        if isinstance(value, dict) and isinstance(value.get("finish"), str) and isinstance(value.get("usage", {}), dict):
+            return value
+    except (ValueError, RecursionError):
+        pass
+    return {}
 
 
 class LukasAdapter(BaseClawAdapter):
@@ -74,7 +95,12 @@ class LukasAdapter(BaseClawAdapter):
         instance_id: str | None = None,
     ) -> AgentResult:
         work = (artifact_dir or Path("/tmp") / agent_id) / "lukas"
-        work.mkdir(parents=True, exist_ok=True)
+        if (work.exists() and os.environ.get("CLAW_LEGACY_RETRY") == "1"
+                and os.environ.get("CLAW_SINGLE_PASS", "0") == "0"):
+            # Only the historical adaptive runner can dispatch another attempt.
+            artifact_dir = Path(tempfile.mkdtemp(prefix="legacy-retry-", dir=work.parent))
+            work = artifact_dir / "lukas"
+        work.mkdir(mode=0o700, parents=True, exist_ok=False)
         prompt_file = work / "prompt.txt"
         prompt_file.write_text(prompt, encoding="utf-8")
         stdout_path = artifact_dir / "agent_stdout.log" if artifact_dir else None
@@ -89,6 +115,11 @@ class LukasAdapter(BaseClawAdapter):
                              ("LUKAS_LOCAL_API_KEY", "OPENROUTER_API_KEY")):
             if not env.get(ziel) and env.get(quelle):
                 env[ziel] = env[quelle]
+        credential = getattr(self, "_host_credential", None)
+        if credential:
+            env["LUKAS_LOCAL_BASE_URL"] = "https://openrouter.ai/api/v1"
+            env["LUKAS_LOCAL_API_KEY"] = credential
+            env["CLAW_SINGLE_PASS"] = "1"
         if self.reasoning_effort:
             env["LUKAS_SWE_REASONING_EFFORT"] = self.reasoning_effort
         # Leave the agent a minute to converge before the hard kill.
@@ -118,18 +149,13 @@ class LukasAdapter(BaseClawAdapter):
         if stderr_path:
             stderr_path.write_text(stderr or "")
 
-        result = {}
-        for line in (stdout or "").splitlines():
-            if line.startswith(RESULT_PREFIX):
-                try:
-                    result = json.loads(line[len(RESULT_PREFIX):])
-                except json.JSONDecodeError:
-                    pass
-        finish = result.get("finish") or ("timeout" if timed_out else "error")
+        result = decode_result(stdout or "")
+        finish = ("timeout" if timed_out else
+                  "process_error" if code else result.get("finish") or "invalid_result")
         if finish == "timeout":
             timed_out = True
         return AgentResult(
-            success=finish == "stop",
+            success=code == 0 and not timed_out and finish == "stop",
             timeout=timed_out,
             exit_code=code,
             finish_reason="stop" if finish == "stop" else finish,
