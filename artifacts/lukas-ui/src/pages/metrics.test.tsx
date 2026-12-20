@@ -46,6 +46,23 @@ const basic = {
 };
 
 describe("Kennzahlen", () => {
+  it("keeps the page and pending approvals visible when the series is empty", async () => {
+    withData({ ...basic, reihe: [], jetzt: { freigabenOffen: 3, meldungenOffen: 0 } });
+    const { container } = render(<Metrics />);
+    expect(await screen.findByText("Noch keine Tageswerte vorhanden.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Kennzahlen", level: 1 })).toBeVisible();
+    expect(screen.getByText("3")).toBeInTheDocument();
+    expect(container.querySelector(".kennzahl-balken")).toBeNull();
+    expect(screen.queryByText(/Keine Auffälligkeit/)).not.toBeInTheDocument();
+  });
+
+  it("shows a loading error for incomplete metrics while retaining the page", async () => {
+    withData({ ...basic, jetzt: null });
+    render(<Metrics />);
+    expect(await screen.findByText(/Kennzahlen konnten nicht geladen werden/)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Kennzahlen", level: 1 })).toBeVisible();
+  });
+
   it("Says a warning as a warning – not only in red", async () => {
     withData({
       ...basic,

@@ -153,6 +153,12 @@ try{
       try {
         await f.page.goto(base+path);
         const title=locale==='en-US'?en:de;
+        if(path==='/kennzahlen') {
+          // Check the completed API response. The initial heading can appear
+          // before an empty series reaches the chart components.
+          const label=locale==='en-US'?'No daily measurements are available yet.':'Noch keine Tageswerte vorhanden.';
+          await f.page.getByText(label,{exact:true}).waitFor({timeout:10000});
+        }
         await f.page.getByRole('heading',{level:1,name:title,exact:true}).waitFor({timeout:10000});
         await f.page.waitForTimeout(250);
         assert.equal(await f.page.locator('html').getAttribute('lang'),locale.slice(0,2));
