@@ -115,6 +115,11 @@ class LukasAdapter(BaseClawAdapter):
                              ("LUKAS_LOCAL_API_KEY", "OPENROUTER_API_KEY")):
             if not env.get(ziel) and env.get(quelle):
                 env[ziel] = env[quelle]
+        credential = getattr(self, "_host_credential", None)
+        if credential:
+            env["LUKAS_LOCAL_BASE_URL"] = "https://openrouter.ai/api/v1"
+            env["LUKAS_LOCAL_API_KEY"] = credential
+            env["CLAW_SINGLE_PASS"] = "1"
         if self.reasoning_effort:
             env["LUKAS_SWE_REASONING_EFFORT"] = self.reasoning_effort
         # Leave the agent a minute to converge before the hard kill.

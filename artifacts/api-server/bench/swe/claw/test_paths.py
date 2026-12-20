@@ -26,7 +26,7 @@ class SinglePass(unittest.TestCase):
                         CLAW_BENCH=self.bench.name, CLAW_RESULTS=str(self.root),
                         SWEBENCH_WORK_DIR=self.work.name, BILDER_BEHALTEN="1",
                         STAPEL="1", LOG=str(self.calls))
-        self.stub("docker", '[[ "$*" == "image inspect "* ]] || exit 99')
+        self.stub("docker", '[[ "$*" == "image inspect "* ]] || exit 99; echo dummy')
         self.stub("swe-bench-env/bin/python", 'exit 99')
         self.stub("runner-env/bin/python", """
 test "$PWD" = "$CLAW_BENCH"

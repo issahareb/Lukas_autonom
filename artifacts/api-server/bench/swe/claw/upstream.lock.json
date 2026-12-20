@@ -4,6 +4,11 @@
   "grader": "swebench==4.1.0",
   "graderWheelSha256": "1243776f720047cc9e20a427f7a52b75c13a07abda6154fb60fe77f82ec8af57",
   "graderHarnessTree": "843d7d1d34d31a617c3f26f69ec7d8efca23b47f2474bff65720b5cbf5ded922",
+  "installed": {
+    "claw_swebench/claws/__init__.py": "00658532172b4f3b7c52b62a7da88a62c1d0d46e17ca199ed5d2dcfe897f4cad",
+    "claw_swebench/config.py": "7f58ae806b87e8af90e4c104a26f114a008ebeab9df95af3378e7370a092eae8",
+    "claw_swebench/evaluate.py": "fec5be7d0ab86f5187c9b490a8487c463feb634d25b4a265416018f2e3bd9ed3"
+  },
   "sha256": {
     "claw_swebench/claws/__init__.py": "903972dae4c43c36af9f2d10c1f8212a353a94b5493ee8cc68d09ab2d08945e4",
     "claw_swebench/claws/base.py": "d7baa1f45e0512116e076dc5e52cb2322b8140db326be042dc4755bbdac8f733",

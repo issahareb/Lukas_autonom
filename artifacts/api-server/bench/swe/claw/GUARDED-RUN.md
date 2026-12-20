@@ -1,0 +1,106 @@
+# Preparing a single Claw-SWE pass
+
+Use [the five setup steps](README.md) with a clean L.U.K.A.S. checkout and an isolated,
+disposable Linux runner. Keep a second private copy of the inputs, plan, reports and
+hashes on persistent storage. The runner has no automatic upload or paid CI job.
+
+## Rehearse without credits
+
+Point `REFERENCE` at a separate, unmodified copy of the pinned upstream tree.
+The installer changes its destination. The rehearsal installs only in a new private
+directory. Install local Node dependencies first. The toy tasks use no official
+issue text, model, Docker or official grader. The transport blocks sockets, accepts
+only fixed local fixture commands, records the outgoing model and reasoning
+effort and simulates pressure at each Git collection step. A separate local
+checkout must fail before applying the patch and pass afterwards.
+
+```bash
+python3 -B "$CLAW_ADAPTER/rehearse.py" "$REFERENCE" "$CLAW_ROOT/toy" --split verified
+python3 -B "$CLAW_ADAPTER/pilot.py" snapshot synthetic-pilot --synthetic \
+  --bench "$CLAW_ROOT/toy/reference" --work "$CLAW_ROOT/toy/work" \
+  --output "$CLAW_ROOT/toy/private.zip"
+node --import tsx "$CLAW_ADAPTER/coder.test.mjs"
+node --import tsx "$CLAW_ADAPTER/check_go.mjs"
+```
+
+Use a fresh directory and `--split multilingual` on both Python commands for
+the 300-slot rehearsal. Both rehearsals exercise the same synthetic Python fix
+with different expected values. The separate Go check needs Go 1.20+ and uses
+a small inventory module, a deliberately wrong first edit, real `go test` and
+a fresh patch replay. All answers are scripted. No success rate here estimates
+coding performance. The official parser smoke test in step 3 uses two fabricated
+pytest logs and the installed grader without contacting a model.
+
+## Stage dependencies before any paid call
+
+Populate the two Python environments' Hugging Face caches with the same
+public test split while the host has network access. The grader may also need
+public requirements files from the original base revisions during preparation.
+Keep release, database and unrelated service credentials off this runner.
+Use a provider key only when invoking the paid function.
+
+```bash
+for py in "$CLAW_PYTHON" "$SWEBENCH_VENV/bin/python"; do
+  "$py" -I -B - "$SPLIT" <<'PY'
+import sys
+from datasets import load_dataset
+dataset = {"verified":"princeton-nlp/SWE-bench_Verified",
+           "multilingual":"SWE-bench/SWE-bench_Multilingual"}[sys.argv[1]]
+print(dataset, len(load_dataset(dataset, split="test")))
+PY
+done
+```
+
+`prepare` checks the upstream files and registration, both task selections,
+the installed coder and grader, matching prompts and base revisions, test
+specifications, image aliases, available space, process slots and memory.
+The full selected split must fit locally plus 12 GiB free on the relevant
+volumes and 10 GiB available memory. Select another runner if the images do
+not fit. Keep its credentials and Docker daemon dedicated to this comparison.
+The worker uses a unique container name, 300 processes, 8 GiB and no network.
+The official evaluation container can use the network, unlike the agent tools.
+These conditions differ from leaderboard runs with model-host network access.
+
+The guard calls the pinned upstream `run_one_instance`, observes the original
+Git commands, saves the raw and cleaned patch and verifies it before cleanup.
+It retries only a failed collection step under resource pressure or a timed-out
+read. It can restart the same isolated container after the agent has exited.
+The evaluator calls the official `run_instance` with the frozen `TestSpec`,
+a 1,800 second evaluation timeout and the pinned image. It retains images and
+does not rebuild them. These controls do not establish external provider
+availability, correctness of every upstream fixture, or independence of a run.
+Do not silently edit test resources, suppress failures or replace results.
+
+## Resume without sending the task to the model
+
+```bash
+python3 -B "$CLAW_ADAPTER/pilot.py" status "$RUN_ID" --bench "$CLAW_BENCH" \
+  --work "$SWEBENCH_WORK_DIR" --split "$SPLIT"
+"$CLAW_PYTHON" -I -B "$CLAW_ADAPTER/fixed.py" recover "$RUN_ID" --split "$SPLIT" \
+  --plan-sha256 "$PLAN_SHA256"
+```
+
+The status command returns nonzero for incomplete evidence. Run recovery in
+a separate command. It ignores untouched tasks, can collect from the preserved
+stopped container after a recorded worker exit, and may perform the **first**
+evaluation of a sealed prediction. It can regenerate a missing report from the
+exact patch, script and complete existing log using the official parser.
+This operation leaves a recovery receipt and never replaces an existing report.
+Check remaining Docker storage before continuing. Retain any stopped container
+until its checkpoint has been validated and backed up.
+
+If a task or grade may still be running, a log is truncated, a patch is empty,
+an artifact is missing or a verdict conflicts, preserve all originals and
+investigate. Count unscored slots in the denominator and disclose the status.
+A host loss before copying the evidence, an upstream bug, a provider outage or
+an unrecorded final write can still prevent a valid grade. The guard cannot
+guarantee zero infrastructure failures. It does prevent a silent second agent
+attempt on a recorded slot. Never use `run-pass.sh` or the legacy `run.sh` to
+resume this protocol.
+
+Retain `artifacts/$RUN_ID`, `logs/run_evaluation/$RUN_ID`,
+`$SWEBENCH_WORK_DIR/.frozen-$RUN_ID`, the setup record, the original task list
+and each private archive. The archive is an inventory, not a backup of Docker
+layers or a signature. Store its digest separately. All three full replicates
+are needed for a three-run mean. Keep first grades, technical incidents and
+additional interpretations separate. A single run does not establish a rank.

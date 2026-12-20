@@ -80,6 +80,12 @@ test("a lost response remains an unresolved attempt beside the successful retry"
   assert.equal(result.usage.output,30);
   assert.equal(result.finish,"stop");
 });
+test("a reproduction still prompts for the closest test after an earlier missing check",async()=>{
+  const {result,tests,log}=await drive([write,finish,call("bash",{command:"go run /tmp/check.go"}),finish,run,finish]);
+  assert.deepEqual(log.filter(x=>x.tool==="finish").map(x=>x.ok),[false,false,true]);
+  assert.deepEqual(tests,[0]);
+  assert.equal(result.finish,"stop");
+});
 test("a failing Go suite cannot authorize the next finish and the corrected suite still runs",async()=>{
   const {tests,result,log}=await drive([write,run,finish,run,finish],{fail:true});
   assert.deepEqual(tests,[1,0]);

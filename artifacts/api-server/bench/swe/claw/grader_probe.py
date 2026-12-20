@@ -6,6 +6,7 @@ import hashlib
 import importlib.metadata
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -88,28 +89,81 @@ def select_instances(split, ids):
     return specs
 
 
+def freeze_spec(folder, row, spec):
+    from dataclasses import asdict
+    raw = encode(asdict(spec))
+    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", spec.instance_id), "Invalid spec id")
+    path = folder / (spec.instance_id + ".json")
+    if path.exists():
+        require(read_bytes(path, folder) == raw, "Prepared grading specification changed")
+    else:
+        safe_write(path, raw)
+    return dict(instance_id=spec.instance_id, base_commit=row["base_commit"], image=spec.instance_image_key,
+                prompt_sha256=sha(row["problem_statement"].encode()), script_sha256=sha(spec.eval_script.encode()),
+                tests_sha256=sha(encode([spec.FAIL_TO_PASS, spec.PASS_TO_PASS])), spec_sha256=sha(raw))
+
+
+def frozen_spec(folder, iid, contract, factory):
+    raw = read_bytes(folder / (iid + ".json"), folder)
+    require(sha(raw) == contract["spec_sha256"], "Stored grading specification changed")
+    spec = factory(**parse(raw))
+    require(spec.instance_id == contract["instance_id"] == iid and
+            spec.instance_image_key == contract["image"] and
+            sha(spec.eval_script.encode()) == contract["script_sha256"] and
+            sha(encode([spec.FAIL_TO_PASS, spec.PASS_TO_PASS])) == contract["tests_sha256"],
+            "Unexpected grader script, image or target tests")
+    return spec
+
+
+def evaluate_once(job, spec):
+    """Delegate the exact precomputed test specification to the official single-instance worker."""
+    import docker
+    from swebench.harness.run_evaluation import run_instance
+    from guarded_infer import MODEL
+    task = job["expected"]
+    prediction = job["prediction"]
+    run = job["run"]
+    require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}", run), "Bad run identifier")
+    folder = Path("logs/run_evaluation") / run / MODEL.replace("/", "__") / spec.instance_id
+    require(not folder.exists() and not folder.is_symlink() and folder.resolve().is_relative_to(Path.cwd()),
+            "First grading attempt already exists")
+    require(prediction["instance_id"] == spec.instance_id and prediction["model_name_or_path"] == MODEL and
+            prediction["model_patch"].strip() and sha(prediction["model_patch"].encode()) == task["patch_sha256"],
+            "Wrong prediction")
+    client = docker.from_env()
+    try:
+        require(client.images.get(spec.instance_image_key).id == task["image_id"], "Grader image tag changed")
+        run_instance(test_spec=spec, pred=prediction, rm_image=False, force_rebuild=False,
+                     client=client, run_id=run, timeout=1800, rewrite_reports=False)
+    finally:
+        client.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["check", "recover"])
+    parser.add_argument("mode", choices=["prepare", "grade", "recover"])
     args = parser.parse_args()
     require(not sys.flags.optimize and sys.flags.isolated, "Use python -I -B without optimization")
     os.umask(0o077)
     os.environ.update(HF_DATASETS_OFFLINE="1", HF_HUB_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
     digest = grader_digest()
     job = parse(sys.stdin.buffer.read())
-    specs = select_instances(job["split"], job["ids"])
-    if args.mode == "recover":
+    folder = Path(job["specs"])
+    require(folder.is_dir() and not folder.is_symlink(), "Invalid grading directory")
+    result = {"grader": digest}
+    if args.mode == "prepare":
+        specs = select_instances(job["split"], job["ids"])
+        result["tasks"] = {iid: freeze_spec(folder, row, spec) for iid, (row, spec) in specs.items()}
+    else:
+        from swebench.harness.test_spec.test_spec import TestSpec
         from swebench.harness.grading import get_eval_report
-        require(len(specs) == 1, "Recover exactly one task")
-        row, spec = next(iter(specs.values()))
-        require(row["base_commit"] == job["expected"]["base_commit"] and digest == job["expected"]["grader"],
-                "Grader or dataset drift")
-        recover_report(Path(job["directory"]), job["expected"], spec, job["prediction"], get_eval_report)
-    result = {"grader": digest, "tasks": {iid: {
-        "base_commit": row["base_commit"], "image": spec.instance_image_key,
-        "script_sha256": sha(spec.eval_script.encode()), "prompt_sha256": sha(row["problem_statement"].encode()),
-        "tests_sha256": sha(encode([spec.FAIL_TO_PASS, spec.PASS_TO_PASS]))}
-        for iid, (row, spec) in specs.items()}}
+        expected = job["expected"]
+        require(expected["grader"] == digest, "Changed grader")
+        spec = frozen_spec(folder, expected["instance_id"], expected, TestSpec)
+        if args.mode == "recover":
+            recover_report(Path(job["directory"]), expected, spec, job["prediction"], get_eval_report)
+        else:
+            evaluate_once(job, spec)
     print("LUKAS-GRADER " + encode(result).decode().strip())
 
 

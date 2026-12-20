@@ -99,13 +99,17 @@ function dockerAusfuehren(container: string, workdir: string) {
   return (befehl: string, eingabe?: string, timeoutMs = 180_000) => new Promise<{ code: number; out: string }>((resolve) => {
     // Conda environment of the SWE bench images, if any; otherwise harmless.
     const vorspann = "source /opt/miniconda3/bin/activate testbed >/dev/null 2>&1 || true; ";
-    const p = spawn("docker", ["exec", "-i", "-w", workdir, container, "bash", "-c", vorspann + befehl], { stdio: ["pipe", "pipe", "pipe"] });
+    // Killing just the Docker client can leave a test running in /testbed.
+    // The pinned runner checks GNU timeout in every image during preparation.
+    const limit = process.env.CLAW_SINGLE_PASS === "1"
+      ? ["timeout", "-k", "5s", Math.max(0.1, timeoutMs / 1000) + "s"] : [];
+    const p = spawn("docker", ["exec", "-i", "-w", workdir, container, ...limit, "bash", "-c", vorspann + befehl], { stdio: ["pipe", "pipe", "pipe"] });
     const teile: Buffer[] = [];
     let groesse = 0;
     const sammle = (b: Buffer) => { if (groesse < 4_000_000) { teile.push(b); groesse += b.length; } };
     p.stdout.on("data", sammle);
     p.stderr.on("data", sammle);
-    const t = setTimeout(() => { p.kill("SIGKILL"); }, timeoutMs);
+    const t = setTimeout(() => { p.kill("SIGKILL"); }, timeoutMs + (limit.length ? 7_000 : 0));
     p.on("error", () => { clearTimeout(t); resolve({ code: 127, out: "Container command could not start." }); });
     p.stdin.on("error", () => { /* An early container exit closes the input pipe. */ });
     p.on("close", (code, signal) => {
@@ -123,9 +127,14 @@ export async function solveTask(o: CoderOptions): Promise<{ finish: string; rund
 
 async function loeseIsoliert(o: CoderOptions) {
   const workdir = o.workdir ?? "/testbed";
-  const exec = o.ausfuehren ?? dockerAusfuehren(o.container, workdir);
+  const dispatch = o.ausfuehren ?? dockerAusfuehren(o.container, workdir);
   const modell = o.modell ?? callLukasModel;
   const deadline = Date.now() + (o.timeoutSek ?? 3000) * 1000;
+  const exec = (command: string, input?: string, timeout = 180_000) => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return Promise.resolve({code: 124, out: "Task time limit reached."});
+    return dispatch(command, input, Math.min(remaining, timeout));
+  };
   const maxRunden = o.maxRunden ?? 150;
   mkdirSync(o.out, { recursive: true });
   const protokoll = join(o.out, "transcript.jsonl");
@@ -140,7 +149,8 @@ async function loeseIsoliert(o: CoderOptions) {
   let letzteAenderung = -1;
   let letztePruefung = -1;
   let letzterTestlauf = -1;
-  let testTorGenutzt = false;
+  let lastCheckPrompt = -1;
+  let lastSuitePrompt = -1;
   let lastFailedTest = -1;
   let acknowledgedFailure = -1;
   let actionIndex = 0;
@@ -220,12 +230,12 @@ async function loeseIsoliert(o: CoderOptions) {
           acknowledgedFailure = lastFailedTest;
           return { text: "Not accepted yet: the last test command failed. Inspect its output, fix the regression and rerun. If blocked by the environment, verify with an isolated reproduction and document the limitation.", ok: false };
         }
-        if (letzteAenderung >= 0 && letztePruefung < letzteAenderung && !testTorGenutzt) {
-          testTorGenutzt = true;
+        if (letzteAenderung >= 0 && letztePruefung < letzteAenderung && lastCheckPrompt !== letzteAenderung) {
+          lastCheckPrompt = letzteAenderung;
           return { text: "Not accepted yet: you edited code after your last verification run. Run the reproduction and the closest tests once more, then finish.", ok: false };
         }
-        if (letzteAenderung >= 0 && letzterTestlauf < letzteAenderung && !testTorGenutzt) {
-          testTorGenutzt = true;
+        if (letzteAenderung >= 0 && letzterTestlauf < letzteAenderung && lastSuitePrompt !== letzteAenderung) {
+          lastSuitePrompt = letzteAenderung;
           return { text: "Not accepted yet: no existing tests were run after your last edit. Run the closest existing tests and fix any regression. Confirm your reproduction passes.", ok: false };
         }
         verification = letzterTestlauf > Math.max(lastFailedTest, letzteAenderung) ? "test_command_passed" : "unverified";
@@ -388,7 +398,7 @@ async function loeseIsoliert(o: CoderOptions) {
     }
   }
 
-  const diff = await exec("git diff HEAD");
+  const diff = await dispatch("git diff HEAD", undefined, 20_000);
   const patch = diff.code === 0 ? diff.out : "";
   if (diff.code !== 0 || (ende === "stop" && !patch.trim() && !onlyNewFiles)) ende = "patch_error";
   if (meter.writeFailed) ende = "evidence_error";

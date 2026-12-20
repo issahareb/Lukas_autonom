@@ -19,9 +19,15 @@ Socket.prototype.connect=function(){throw Error("Offline fixture forbids network
 const spawn=child.spawn;
 child.spawn=function(file,args,options){
   assert.equal(file,"docker");
-  assert.deepEqual(args.slice(0,7),["exec","-i","-w","/testbed","probe-"+index,"bash","-c"]);
-  assert.equal(args.length,8);
-  const command=args[7].replace(/^source \/opt\/miniconda3\/bin\/activate testbed >\/dev\/null 2>&1 \|\| true; /,"");
+  assert.deepEqual(args.slice(0,5),["exec","-i","-w","/testbed","probe-"+index]);
+  const insideTimeout=args[5]==="timeout";
+  if(insideTimeout){
+    assert.deepEqual(args.slice(5,8),["timeout","-k","5s"]);
+    assert.ok(parseFloat(args[8])>0&&parseFloat(args[8])<=900&&args[8].endsWith("s"));
+  }
+  assert.equal(args.length,insideTimeout?12:8);
+  assert.deepEqual(args.slice(-3,-1),["bash","-c"]);
+  const command=args.at(-1).replace(/^source \/opt\/miniconda3\/bin\/activate testbed >\/dev\/null 2>&1 \|\| true; /,"");
   const jobs=new Map([
     ["cat '/testbed/calc.py'",[process.execPath,"-e","process.stdout.write(require('node:fs').readFileSync('calc.py'))"]],
     ["cat > '/testbed/calc.py'",[process.execPath,"-e","require('node:fs').writeFileSync('calc.py',require('node:fs').readFileSync(0))"]],
@@ -32,7 +38,7 @@ child.spawn=function(file,args,options){
     ["git diff HEAD",["git","diff","--no-color","HEAD"]],
   ]);
   assert.ok(jobs.has(command),"Unexpected tool command in synthetic test");
-  log({command});
+  log({command,insideTimeout});
   const [bin,...argv]=jobs.get(command);
   return spawn(bin,argv,{...options,cwd:root,env:{PATH:process.env.PATH,LANG:"C.UTF-8",GIT_CONFIG_NOSYSTEM:"1"}});
 };
@@ -43,7 +49,7 @@ const steps=[
   ["bash",{command:"python3 -B -m unittest -q test_calc"}],
   ["finish",{summary:"synthetic check"}],
 ];
-let turn=0;
+let turn=0,transient=false;
 globalThis.fetch=async (url,options)=>{
   assert.equal(url,"https://openrouter.ai/api/v1/chat/completions");
   assert.ok(!options.headers.Authorization);
@@ -51,6 +57,12 @@ globalThis.fetch=async (url,options)=>{
   assert.equal(body.reasoning?.effort,"xhigh");
   assert.equal(body.model,"deepseek/deepseek-v4.1-flash");
   assert.equal(body.stream,false);
+  if(process.env.FIXTURE_FAULT==="billing" || (process.env.FIXTURE_FAULT==="unavailable" && !transient)){
+    transient=true;
+    const status=process.env.FIXTURE_FAULT==="billing"?402:503;
+    log({mock:true,status});
+    return Response.json({error:{message:status===402?"credit exhausted":"temporarily unavailable"}},{status});
+  }
   const step=steps[turn++];
   assert.ok(step);
   const [name,args]=step;

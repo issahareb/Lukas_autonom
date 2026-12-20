@@ -39,6 +39,20 @@ class Recovery(unittest.TestCase):
     def recover(self):
         return recover_report(self.directory, self.stamp, SPEC, self.prediction, self.evaluate)
 
+    def test_select_and_pin_the_complete_grader_configuration(self):
+        from dataclasses import make_dataclass
+        from grader_probe import freeze_spec, frozen_spec
+        Spec = make_dataclass("Spec", ["instance_id", "eval_script", "instance_image_key", "FAIL_TO_PASS", "PASS_TO_PASS"])
+        spec = Spec(IID, "script", "image", ["one"], ["two"])
+        data = {"base_commit":"a" * 40, "problem_statement":"standalone"}
+        contract = freeze_spec(self.directory, data, spec)
+        self.assertEqual(frozen_spec(self.directory, IID, contract, Spec), spec)
+        with self.assertRaises(Problem):
+            frozen_spec(self.directory, IID, dict(contract, script_sha256="b" * 64), Spec)
+        (self.directory / (IID + ".json")).write_bytes(b"{}")
+        with self.assertRaises(Problem):
+            frozen_spec(self.directory, IID, contract, Spec)
+
     def test_only_parse_output_and_preserve_unresolved_verdict(self):
         self.recover()
         self.assertFalse(read_json(self.directory / "report.json")[IID]["resolved"])

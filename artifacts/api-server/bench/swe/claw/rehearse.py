@@ -51,7 +51,7 @@ def line(path, data):
         f.write(json.dumps(data, sort_keys=True) + "\n")
 
 
-def simulate(bench, work, iid, index):
+def simulate(bench, work, iid, index, multilingual=False):
     from guarded_infer import run_once
     from sealed_patch import checkpoint
     from claw_swebench.workspace import ExecResult
@@ -76,7 +76,7 @@ def simulate(bench, work, iid, index):
     cmd = [sys.executable, "-B", "-m", "unittest", "-q", "test_calc"]
     checked(run(cmd, task / "judge", False).returncode == 1, "Negative control did not fail")
     env = dict(PATH=os.environ["PATH"], LANG="C.UTF-8", LUKAS_FIXTURE="claw-swe-offline-v1",
-               FIXTURE_ROOT=str(repo), FIXTURE_INDEX=str(index), FIXTURE_PYTHON=sys.executable,
+               CLAW_SINGLE_PASS="1", FIXTURE_ROOT=str(repo), FIXTURE_INDEX=str(index), FIXTURE_PYTHON=sys.executable,
                SWE_NETWORK_WHITELIST="off", LUKAS_CONTAINER_NETZ="0",
                LUKAS_SWE_WIEDERHOL_MS="0", NODE_DISABLE_COMPILE_CACHE="1",
                LUKAS_LOCAL_BASE_URL="https://openrouter.ai/api/v1",
@@ -103,7 +103,7 @@ def simulate(bench, work, iid, index):
     with patch.dict(os.environ, env, clear=True):
         record = run_once(dict(instance_id=iid, base_commit=base,
                           problem_statement="Set number() to the fixture index and run the test."),
-                          RUN, "toy", False, toy=toy)
+                          RUN, "toy", multilingual, toy=toy)
     checked(record.state.value == "patch_collected", f"{iid}: synthetic worker failed")
     proof = checkpoint(task, iid, base)
     delta = (task / "git.patch").read_text()
@@ -138,6 +138,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path, help="Unmodified pinned checkout")
     parser.add_argument("destination", type=Path, help="New private output directory")
+    parser.add_argument("--split", choices=("verified","multilingual"), default="verified")
     parser.add_argument("--probe", action="store_true", help="One synthetic task for diagnostics")
     args = parser.parse_args()
     if sys.flags.optimize:
@@ -153,16 +154,16 @@ def main():
     env.update(PYTHONDONTWRITEBYTECODE="1", NODE_DISABLE_COMPILE_CACHE="1")
     subprocess.run(["bash", str(HERE / "install.sh"), str(bench)], env=env, check=True, timeout=120)
     sys.path.insert(0, str(bench))
-    tasks = (bench / "config/verified_mini_50.txt").read_text().splitlines()
-    checked(len(set(tasks)) == len(tasks) == 50, "Wrong pilot split")
+    from pilot import selected as verified_ids
+    tasks, _ = verified_ids(bench, args.split)
     selected = tasks[:1] if args.probe else tasks
     requests = 0
     for index, iid in enumerate(selected):
-        requests += simulate(bench, work, iid, index)
+        requests += simulate(bench, work, iid, index, args.split == "multilingual")
         if (index + 1) % 10 == 0:
             print("Synthetic adapter slots", index + 1, flush=True)
     summary = dict(purpose="synthetic plumbing only", upstream=lock["commit"], officialTasksRun=0,
-                   checkedSlots=len(selected), syntheticRequests=requests, paidRequests=0,
+                   split=args.split, checkedSlots=len(selected), syntheticRequests=requests, paidRequests=0,
                    grader="local toy tests", dockerUsed=False, elapsedSeconds=round(time.monotonic()-start, 3))
     line(root / "rehearsal.json", summary)
     print(json.dumps(summary, sort_keys=True))

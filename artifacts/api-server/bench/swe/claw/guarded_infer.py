@@ -41,7 +41,7 @@ def control(action, name, image, cid):
     require(running == (action != "stop"), "Unexpected container state")
 
 
-def run_once(instance, run_id, image, multilingual, *, toy=None):
+def run_once(instance, run_id, image, multilingual, *, toy=None, credential=None):
     from claw_swebench import orchestrator
     from claw_swebench.claws import get_adapter
     from claw_swebench.config import get_artifact_dir
@@ -58,7 +58,7 @@ def run_once(instance, run_id, image, multilingual, *, toy=None):
                 "claw-swe-offline-v1" and (root / ".synthetic").read_text() == "offline-fixture",
                 "Bad rehearsal marker")
     else:
-        require(re.fullmatch(r"sha256:[a-f0-9]{64}", image), "Image was not pinned")
+        require(credential and re.fullmatch(r"sha256:[a-f0-9]{64}", image), "Missing credential or pinned image")
         root.mkdir(mode=0o700, exist_ok=False)
     adapter = get_adapter("lukas", model=MODEL, max_turns=TURNS, timeout=TIMEOUT, reasoning_effort=EFFORT)
     require(adapter.container_run_args(iid) == ["--network", "none"] and
@@ -66,6 +66,7 @@ def run_once(instance, run_id, image, multilingual, *, toy=None):
     name = "lukas-task-" + secrets.token_hex(16) if toy is None else toy.name
     safe_write(root / "intent.json", encode(dict(source, run_id=run_id, image=image, container=name,
                model=MODEL, effort=EFFORT, synthetic=toy is not None)))
+    adapter._host_credential = credential
     original_send = adapter.send_task
 
     def send(prompt, **kwargs):

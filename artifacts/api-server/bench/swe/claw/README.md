@@ -5,8 +5,9 @@
 [Record an independent evaluation](../../../../../docs/benchmarks/REVIEW-RECORD.md)
 
 Use the [TokenRhythm reference implementation](https://github.com/TokenRhythm/claw-swe-bench/tree/931b74f86bc3e087167672ddb63f85295025c251).
-Preparing the commands needs no model key. Step 4 includes an **optional paid command**
-inside a shell function. Only call that function with an approved budget.
+No model key is needed for setup, recovery or the [offline rehearsal](GUARDED-RUN.md).
+Only the explicit `continue` command in step 4 can spend model credits. Never
+schedule it from a commit, pull request or deployment.
 
 The [historical run](results/lukas-v3-350-1.md) was one adaptive pass.
 It went from 278/350 (79.4%) to 289/350 (82.6%) after 16 credit-related
@@ -65,7 +66,10 @@ bash "$CLAW_ADAPTER/install.sh" "$CLAW_BENCH"
 
 The installer builds the local coder, registers `lukas` in the upstream
 checkout, forwards reasoning effort and enables prebuilt evaluation images.
-It leaves the prompts and patch collection unchanged.
+The guarded path uses the upstream prompt, solver workspace preparation,
+patch collector, cleaner, prediction writer and single-instance grader.
+All five steps below apply to this revision. The historical checkout
+predates the guard and must be documented separately.
 
 ## 3. Check registration and preserve the setup
 
@@ -75,6 +79,10 @@ python3 -B "$CLAW_ADAPTER/test_scoring.py"
 python3 -B "$CLAW_ADAPTER/test_evidence.py"
 export RUN_ID="lukas-fixed-mini-$(date -u +%Y%m%dT%H%M%SZ)"
 export TASKS="$CLAW_BENCH/config/verified_mini_50.txt"
+export SPLIT=verified
+"$SWEBENCH_VENV/bin/python" -I -B "$CLAW_ADAPTER/check_official_parser.py"
+PYTHONPATH="$CLAW_BENCH" "$CLAW_PYTHON" -B "$CLAW_ADAPTER/upstream/test_guarded_run.py"
+PYTHONPATH="$CLAW_BENCH" "$CLAW_PYTHON" -B "$CLAW_ADAPTER/upstream/test_provider_incidents.py"
 mkdir "$CLAW_RESULTS/$RUN_ID"
 (
   git -C "$LUKAS_REPO" rev-parse HEAD
@@ -88,65 +96,58 @@ mkdir "$CLAW_RESULTS/$RUN_ID"
 git -C "$CLAW_BENCH" diff > "$CLAW_RESULTS/$RUN_ID/registration.diff"
 ```
 
-The adapter tests replace the coder process. A successful test demonstrates
-registration and option forwarding only. Preserve local changes separately
-or start from a clean Lukas commit. Use a fresh run ID for each pass.
+The tests use local fixtures. Use a fresh ID for each comparison. The
+runner and grader must both have the selected public dataset in their
+local Hugging Face caches. Stage images on the dedicated runner and record
+the preflight output away from the server. Review [the operating notes](GUARDED-RUN.md)
+before using production-scale storage or credits.
 
-## 4. Define the fixed comparison
+## 4. Prepare, then optionally start a fixed pass
 
-This example uses 50 Python tasks from `verified_mini_50`. Give every agent
-the same task list, model, prompt, evaluation, timeout, turn cap and fixed
-`xhigh` request. The model runs on the host. The agent's tools run in a
-container with no network. The original leaderboard allowed access to
-OpenRouter. Evaluation containers can use the network. Record this difference.
+```bash
+bash "$CLAW_ADAPTER/images.sh" "$TASKS"
+"$CLAW_PYTHON" -I -B "$CLAW_ADAPTER/fixed.py" prepare "$RUN_ID" --split "$SPLIT"
+```
+
+Preparation can download public grader prerequisites, run Docker and use
+significant disk space. It makes no model calls. Retain the printed plan
+digest separately. Use the same ID and digest for the entire part. Copy
+the plan and frozen specifications off the disposable runner.
 
 ```bash
 run_paid_pass() (
   set -euo pipefail
-  : "${OPENROUTER_API_KEY:?Provide the key through a secret manager first}"
-  export LUKAS_LOCAL_BASE_URL=https://openrouter.ai/api/v1
-  export LUKAS_LOCAL_API_KEY="$OPENROUTER_API_KEY"
-  export CLAW_SINGLE_PASS=1 CLAW_TIMEOUT=3600 CLAW_WORKERS=1 EVAL_WORKERS=1
-  export SWE_NETWORK_WHITELIST=off LUKAS_CONTAINER_NETZ=0 NETZ_CA=off
-  export DATENSATZ=verified STAPEL=5 BILDER_BEHALTEN=1
-  bash "$CLAW_ADAPTER/run.sh" "$RUN_ID" "$TASKS" \
-    --model local:deepseek/deepseek-v4.1-flash --max_turns 300 --reasoning_effort xhigh
+  : "${OPENROUTER_API_KEY:?Provide the key through a secret manager}"
+  : "${PLAN_SHA256:?Use the digest printed by prepare}"
+  : "${MAX_NEW:?Choose a positive bound on new tasks}"
+  "$CLAW_PYTHON" -I -B "$CLAW_ADAPTER/fixed.py" continue "$RUN_ID" --split "$SPLIT" \
+    --plan-sha256 "$PLAN_SHA256" --max-new "$MAX_NEW"
 )
 ```
 
-**Calling `run_paid_pass` spends money.** Set a provider spending cap first.
-The function keeps images and refuses an existing run ID. Limit disk usage
-on a disposable runner by setting `BILDER_BEHALTEN=0` in the function, which
-removes batch image tags. The legacy `run-pass.sh` resumes work and may
-retry. Keep it out of a single-pass comparison.
-
-For a full replicate, run the 50 and 300 tasks under different IDs. For the
-second part set `TASKS="$CLAW_BENCH/config/multilingual_300_instances.txt"`
-and change the function's `DATENSATZ` to `multilingual`. Record the setup
-again. Three complete fixed-effort replicates are needed to report a
-three-run mean. Keep results for each pass and every interruption. A subset
-cannot establish an overall rank. An adaptive pass belongs in a separate row.
+**Calling `run_paid_pass` spends money.** Set an enforced provider spending
+cap first. The task bound is not a dollar limit. Use one worker and a
+fixed model, 300 turns, 3,600 seconds and `xhigh`. Only untouched tasks
+can reach the model. The same command inspects prior attempts first.
+Recovery does not select a better score. Use a separate ID and repeat
+the setup for `SPLIT=multilingual` with
+`TASKS="$CLAW_BENCH/config/multilingual_300_instances.txt"`.
 
 ## 5. Verify the files and keep a private copy off the runner
 
-After each part, inspect the summary and package its individual files
-before deleting the server. These commands do not call a model.
-
 ```bash
-python3 -B "$CLAW_ADAPTER/scoring.py" "$RUN_ID" "$TASKS"
-python3 -B "$CLAW_ADAPTER/evidence.py" "$RUN_ID" "$TASKS" \
-  "$CLAW_RESULTS/$RUN_ID/private.zip" --effort xhigh
-(cd "$CLAW_RESULTS/$RUN_ID" && sha256sum setup.txt registration.diff private.zip > SHA256SUMS)
+python3 -B "$CLAW_ADAPTER/pilot.py" snapshot "$RUN_ID" --bench "$CLAW_BENCH" \
+  --work "$SWEBENCH_WORK_DIR" --split "$SPLIT" --output "$CLAW_RESULTS/$RUN_ID/private.zip"
 ```
 
-The ZIP includes an ID list, attempt log, predictions and one patch,
-transcript, result and official `report.json` per task, with SHA-256 hashes.
-The packer rejects duplicate attempts, missing or ambiguous reports, mismatched
-patches, unfinished attempts and model switches. It checks the configured
-effort against the requests recorded by the agent for each round. It cannot establish how a provider executed the request.
+Verify with `pilot.py verify PRIVATE_ZIP RETAINED_SHA256`. Use a new
+filename for every snapshot. A partial archive is intentionally useful,
+but the command returns nonzero on missing grades, incidents or unknown
+costs. The inventory includes every selected ID, even untouched tasks.
+Each completed row ties the upstream patch, test log, report, transcript,
+model and token receipts to one attempt. On a pause, inspect
+`pilot.py status`, then follow [recovery instructions](GUARDED-RUN.md).
 
-If a task lacks a report, keep the full artifacts and logs. Investigate the
-evaluation separately and report the gap. Do not select the best retry.
 The raw folders are `$CLAW_BENCH/artifacts/$RUN_ID` and
 `$SWEBENCH_WORK_DIR/logs/run_evaluation/$RUN_ID`. Copy the private results
 folder and both raw folders to protected storage and verify `sha256sum -c SHA256SUMS`
