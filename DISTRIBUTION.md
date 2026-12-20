@@ -7,8 +7,8 @@ or permission to remove attribution.
 
 ## Running with video
 
-Docker and Enterprise install Debian's FFmpeg by default. Railway's Nixpacks
-configuration requests the system package. For a native npm installation,
+Docker and Enterprise install Debian's FFmpeg by default. The Nixpacks and
+Railpack configurations request the system package for Railway. For a native npm installation,
 install FFmpeg separately. Put the executable on PATH or set FFMPEG_BIN to
 an absolute executable path. An invalid explicit setting stops frame extraction
 with a visible diagnostic. An empty setting uses PATH. No runtime downloader
