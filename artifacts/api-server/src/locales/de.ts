@@ -2473,8 +2473,8 @@ export const libVaultMessages = {
 } as const;
 
 export const libVideoFramesMessages = {
-  reasonExtractVideoFfmpegNotFoundServerNeither: "ffmpeg ist auf dem Server nicht auffindbar (weder über ffmpeg-static, ",
-  reasonExtractVideoStillAboutFfmpegBinStill: "noch über FFMPEG_BIN, noch im PATH). Ohne ffmpeg lässt sich kein Video ",
+  invalidFfmpegPath: "FFMPEG_BIN muss auf eine ausführbare FFmpeg-Datei mit absolutem Pfad zeigen. Das Video wurde nicht ausgewertet.",
+  missingFfmpeg: "FFmpeg fehlt. Für die Videoanalyse FFmpeg installieren und PATH oder FFMPEG_BIN setzen. Das Video wurde nicht ausgewertet.",
   reasonExtractVideoFfmpegRanThroughButDid: (value0: string) => `ffmpeg lief durch, hat aus "${value0}" aber kein einziges Bild erzeugt — die Datei enthält vermutlich keine auswertbare Videospur.`,
   reasonExtractVideoFfmpegFailedDisassembling: (value0: string, value1: string) => `ffmpeg (${value0}) ist beim Zerlegen von "${value1}" gescheitert: `,
 } as const;

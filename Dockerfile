@@ -8,6 +8,8 @@
 # DATABASE_URL — AI providers and models are then selected in the dashboard.
 
 FROM node:22-bookworm-slim AS build
+ARG SOURCE_COMMIT
+ARG LUKAS_SOURCE_URL
 WORKDIR /app
 COPY . .
 RUN npm ci --include=dev --no-audit --no-fund \
@@ -15,12 +17,18 @@ RUN npm ci --include=dev --no-audit --no-fund \
  && npm cache clean --force
 
 FROM node:22-bookworm-slim
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates git tini \
- && rm -rf /var/lib/apt/lists/* \
+ARG LUKAS_VIDEO=system
+COPY scripts/system-video.sh /tmp/system-video.sh
+RUN sh /tmp/system-video.sh "$LUKAS_VIDEO" ca-certificates git tini \
+ && rm /tmp/system-video.sh \
  && mkdir -p /daten && chown node:node /daten
 WORKDIR /app
 COPY --from=build --chown=node:node /app /app
+RUN test -s /app/artifacts/lukas-ui/dist/public/licenses.txt \
+ && test ! -e /app/node_modules/ffmpeg-static \
+ && if [ "$LUKAS_VIDEO" = system ]; then \
+      NODE_ENV=production LOG_LEVEL=silent LUKAS_TEST_VIDEO=1 node --import tsx --test scripts/video.test.mjs; \
+    fi
 ENV NODE_ENV=production \
     PORT=8080
 USER node

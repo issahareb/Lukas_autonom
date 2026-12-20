@@ -76,9 +76,10 @@ https://github.com/issahareb/Lukas_autonom/blob/main/artifacts/api-server/bench/
 
 ## Licence
 
-The adapter (`lukas.py`), `lukas/setup.sh` and the test are contributed
-under this repository's MIT licence. Lukas itself stays AGPL-3.0 in its own
-repository and is only fetched and built by `setup.sh`.
+The adapter, setup script and test retain their AGPL-3.0-only headers.
+This draft does not grant an MIT license. Confirm the upstream project's
+acceptance or obtain separate permission before submitting. The agent
+itself remains in its own repository.
 
 ## Checked
 

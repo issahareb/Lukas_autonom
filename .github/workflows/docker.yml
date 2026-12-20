@@ -9,6 +9,13 @@ on:
   pull_request:
     paths:
       - Dockerfile
+      - package-lock.json
+      - "**/package.json"
+      - "scripts/**"
+      - "artifacts/api-server/src/lib/video-frames.ts"
+      - "*LICENSE*"
+      - NOTICE
+      - THIRD_PARTY_NOTICES.txt
       - .dockerignore
       - docker-compose.yml
       - install.sh
@@ -49,10 +56,13 @@ jobs:
         id: image_build
         with:
           context: .
-          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
+          platforms: linux/amd64,linux/arm64
+          build-args: SOURCE_COMMIT=${{ github.sha }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - uses: sigstore/cosign-installer@v3

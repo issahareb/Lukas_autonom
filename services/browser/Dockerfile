@@ -1,6 +1,6 @@
 FROM node:24-bookworm-slim
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json LICENSE NOTICE ./
 RUN npm ci --omit=dev --no-audit --no-fund && apt-get update && apt-get install -y --no-install-recommends chromium ca-certificates fonts-liberation && rm -rf /var/lib/apt/lists/* && useradd -m -u 1001 browser
 ENV BROWSER_EXECUTABLE_PATH=/usr/bin/chromium
 COPY proxy.mjs engine.mjs server.mjs test.mjs ./

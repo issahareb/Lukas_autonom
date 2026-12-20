@@ -81,6 +81,8 @@ describe("Connecting AI", () => {
     const pending = vi.spyOn(window, "open").mockReturnValue({ closed: false } as Window);
     render(<AiConnect />);
     await userEvent.click(await screen.findByRole("button", { name: /Mit OpenRouter anmelden/ }));
+    // The browser finishes the asynchronous challenge before opening the popup.
+    await waitFor(() => expect(pending).toHaveBeenCalledTimes(1));
     const url = new URL(String(pending.mock.calls[0][0]));
     expect(url.origin).toBe("https://openrouter.ai");
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");

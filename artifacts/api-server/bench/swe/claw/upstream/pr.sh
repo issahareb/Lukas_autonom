@@ -5,8 +5,8 @@
 #   bash pr.sh /path/to/claw-swe-bench
 # Idempotent. Unlike ../install.sh it builds nothing and leaves evaluate.py
 # alone: in the target, lukas/setup.sh builds the bundle from Lukas' own
-# (AGPL-3.0) repository, so no Lukas code is copied into the MIT repository
-# beyond the adapter, which is offered under the target repository's licence.
+# AGPL-3.0-only repository. The three copied files retain their headers.
+# Obtain separate permission before proposing a different license upstream.
 set -euo pipefail
 ZIEL="$(cd "${1:?path to claw-swe-bench checkout}" && pwd)"
 HIER="$(cd "$(dirname "$0")" && pwd)"

@@ -181,6 +181,8 @@ export default function Settings() {
 
         <p className="text-center text-xs text-muted-foreground">
           <a href={AUTHOR.portfolio} target="_blank" rel="noopener noreferrer" className="hover:underline">{AUTHOR_LINE.replace("Entwickelt von", t("Developed by"))}</a>
+          {" · "}
+          <a href={import.meta.env.BASE_URL + "licenses.txt"} target="_blank" rel="noopener noreferrer" className="hover:underline">{t("Quellcode und Lizenzen")}</a>
         </p>
       </div>
     </Page>

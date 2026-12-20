@@ -263,6 +263,12 @@ braucht es 3 komplette Läufe mit festen Einstellungen. Echte Läufe erfordern e
 
 ## Lizenz
 
+Die [Hinweise zu Auslieferung, Quellcode und Videoanalyse](DISTRIBUTION.md)
+beschreiben die Bezugswege je Version. Bei einer direkten npm-Installation
+FFmpeg separat installieren und im PATH bereitstellen oder FFMPEG_BIN auf
+den absoluten Programmpfad setzen. Die Standardcontainer bringen das
+Debian-Paket und dessen FFmpeg-Quellarchiv mit.
+
 Entwickelt von **Issa Hareb** ([issahareb.me](https://issahareb.me)).
 Für den eigenen Quellcode gilt [AGPL-3.0-only](LICENSE). Die Namensnennung nach
 Abschnitt 7(b) ist gemäß [NOTICE](NOTICE) zu erhalten. Für Drittmaterial, Namen, Logos
