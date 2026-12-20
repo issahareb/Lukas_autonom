@@ -4,6 +4,8 @@
 export type WorkReference = { kind: "pull" | "issue"; number: string; repository?: string };
 
 export function workReferences(text: string): WorkReference[] {
+  // Every valid identifier below includes a non-zero ASCII digit.
+  if (!/[1-9]/.test(text)) return [];
   const values: WorkReference[] = [];
   const pattern = /(?<![\p{L}\p{N}_./@:-])(?:(?:https?:\/\/)?github\.com\/([a-z0-9_.-]+\/[a-z0-9_.-]+)\/(pull|issues)\/|(?:\b(PR|pull[ -]request|issue)\b[\t ]{0,6}(?:(?:nr|no)\.?[\t ]{0,6})?(?:[#:-][\t ]{0,6})?))([1-9]\d{0,14})(?![\p{L}\p{N}_-]|\.\d)/giu;
   for (const match of text.matchAll(pattern)) {

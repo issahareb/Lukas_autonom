@@ -1572,7 +1572,7 @@ export const libMemoryRetrievalMessages = {
   embedVoyageEmbeddingError: "Voyage-Embedding Fehler",
   searchMemoryConnectionNotEquation: (value0: string, value1: string) => `${value0}
 [Verbindung, keine Gleichsetzung] ${value1}`,
-  searchMemoryFreedomSourceUnconfirmed: " — FREMDE QUELLE, unbestätigt",
+  externalSourceUnconfirmed: " — FREMDE QUELLE, unbestätigt",
 } as const;
 
 export const libMemoryWriterMessages = {
