@@ -99,7 +99,7 @@ export const verbrauchsUebersicht = () => [];
 );
 
 await build({
-  stdin: { contents: 'export { executeLukasTool } from "./src/lib/lukas-tools"; export { withResultStore } from "./src/lib/ai/ergebnis-ablage";',
+  stdin: { contents: 'export { executeLukasTool, allLukasTools } from "./src/lib/lukas-tools"; export { withResultStore } from "./src/lib/ai/ergebnis-ablage";',
     loader: "ts", resolveDir: process.cwd() },
   bundle: true,
   format: "esm",
@@ -111,17 +111,20 @@ await build({
     {
       name: "attrappen",
       setup(b) {
-        // Alles Lokale ausser der Einstiegsdatei durch die Attrappe ersetzen.
+        // Keep pure dispatcher dependencies real. Mock network, policy and persistence.
+        const local = new Set([
+          "./werkzeug-auswahl", "./lukas-tools-katalog", "./lese-cache",
+          "./workspace-safety", "./workspace-calendar", "./workspace-tools",
+        ]);
         b.onResolve({ filter: /^\.\// }, (args) =>
-          // Werkzeugauswahl und Katalog (reine Daten) bleiben echt.
-          args.importer.endsWith("lukas-tools.ts") && !["./werkzeug-auswahl", "./lukas-tools-katalog", "./lese-cache"].includes(args.path) ? { path: attrappe } : undefined,
+          args.importer.endsWith("lukas-tools.ts") && !local.has(args.path) ? { path: attrappe } : undefined,
         );
       },
     },
   ],
 });
 
-const { executeLukasTool, withResultStore } = await import(out);
+const { executeLukasTool, allLukasTools, withResultStore } = await import(out);
 const historyFilter = { suche: "11880", richtung: "eingehend", limit: 20, offset: 10 };
 assert.equal(await executeLukasTool("telefon_status", historyFilter), "mock phone status");
 assert.deepEqual(globalThis.__phoneStatusArgs, historyFilter, "History filters reach the phone reader through the real dispatcher");
@@ -224,6 +227,29 @@ const serverGrant = () => true;
 await executeLukasTool("ruf_an", { nummer: "+4915112345678", anlass: "Test" }, { ownerCallGrant: serverGrant });
 pruefe(globalThis.__phoneArgs[2] === serverGrant, "Only the server context passes its call capability");
 delete globalThis.__phoneArgs;
+
+// Exercise the real isolated routing and guards with the same mock services.
+const previousMode = process.env.LUKAS_ISOLATED_WORKSPACE;
+try {
+  process.env.LUKAS_ISOLATED_WORKSPACE = "workspace";
+  const offers = async task => (await allLukasTools(task)).map(t => t.function.name);
+  assert((await offers("schedule a meeting")).includes("check_schedule"));
+  assert(!(await offers("read a local file")).includes("check_schedule"));
+  const start = "2026-03-01T10:00Z", end = "2026-03-01T11:00Z";
+  const row = { person: "A", start, end };
+  const schedule = { proposed: [row], existing: [], unavailable: [row] };
+  const result = await executeLukasTool("check_schedule", schedule);
+  assert.equal(JSON.parse(result).conflictFreeForSuppliedIntervals, false);
+  assert.equal(globalThis.__policyCalls.at(-1).name, "check_schedule");
+  const count = globalThis.__policyCalls.length;
+  for (const tool of ["exec", "mcp__workspace__exec"]) {
+    await assert.rejects(executeLukasTool("mcp_call", { tool, args: { command: "git push" } }), /Publication blocked/);
+  }
+  assert.equal(globalThis.__policyCalls.length, count);
+} finally {
+  if (previousMode === undefined) delete process.env.LUKAS_ISOLATED_WORKSPACE;
+  else process.env.LUKAS_ISOLATED_WORKSPACE = previousMode;
+}
 
 rmSync(dir, { recursive: true, force: true });
 

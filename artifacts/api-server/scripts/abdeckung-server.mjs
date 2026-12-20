@@ -36,6 +36,7 @@ mkdirSync(roh); mkdirSync(ablage);
 const scripts = JSON.parse(readFileSync(join(server, "package.json"), "utf8")).scripts;
 const kette = scripts.typecheck.split("&&")
   .flatMap((s) => s.trim() === "npm run test:offline-core" ? scripts["test:offline-core"].split("&&") : [s])
+  .flatMap((s) => s.trim() === "npm run test:workspace" ? scripts["test:workspace"].split("&&") : [s])
   .map((s) => s.trim())
   .filter((s) => s.startsWith("node ") && !s.startsWith("node --check"));
 
