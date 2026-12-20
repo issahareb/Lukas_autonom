@@ -12,6 +12,7 @@ import sys
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from first_pass import bind_submission, verification
 from grader_probe import DATASETS
 from host_capacity import GIB, available, inspect_capacity, local_daemon
 from guarded_infer import MODEL, EFFORT, TIMEOUT, TURNS, container_state, control, run_once
@@ -213,7 +214,10 @@ def load_inputs(split, ids):
     for iid in ids:
         require(re.fullmatch(r"[a-f0-9]{40}", by_id[iid]["base_commit"]) and
                 by_id[iid]["problem_statement"].strip(), "Missing prompt or base commit")
-    return by_id
+    # The pinned prompt uses only these fields. Do not retain solutions, evaluator
+    # targets or other dataset fields in the object handed to the adapter.
+    return {iid: {key:by_id[iid][key] for key in ("instance_id", "base_commit", "problem_statement")}
+            for iid in ids}
 
 
 def validate_instance(instance, task):
@@ -234,6 +238,9 @@ def prepare(bench, work, python, root, common, specdir, records):
         validate_instance(records[iid], task)
         task["image_id"] = check_image(iid, task, probe=True)
         task["grader"] = result["grader"]
+        task["evidence_version"] = 2
+        from claw_swebench.prompt import build_prompt
+        task["rendered_sha256"] = sha(build_prompt(records[iid]).encode())
     plan = {**common, "tasks": result["tasks"]}
     safe_write(contract_path, encode(plan))
     print("Preflight passed. No model calls. Prepared", len(plan["ids"]), "tasks.")
@@ -258,15 +265,26 @@ def execute_task(*, action, root, work, python, run, specdir, selection, instanc
             path = root / item
             if path.exists():
                 require(iid not in ledger(read_bytes(path, root), selection), "Orphaned prior effort")
+        if task.get("evidence_version") == 2:
+            from claw_swebench.prompt import build_prompt
+            require(sha(build_prompt(instance).encode()) == task["rendered_sha256"], "Rendered prompt drift")
         started = True
         invoke(instance, run, task["image_id"], task["split"] == "multilingual", credential=key)
 
     def verify():
         pred, empty = confirmed_prediction(folder, task, run, instance)
         if empty:
+            confirm_empty(read_json(folder / "worker.json", folder))
+        if task.get("evidence_version") == 2:
+            def original(name):
+                path = root / name
+                if path.exists() or path.is_symlink():
+                    return ledger(read_bytes(path, root), selection).get(iid)
+            receipt = bind_submission(iid, run, task, folder, original("state.jsonl"), original("predictions.jsonl"))
+            require(receipt["prediction"] == pred, "Capture and first submission differ")
+        if empty:
             require(not report.exists() and not (folder / "grading.json").exists(), "Unexpected empty patch grade")
             worker = read_json(folder / "worker.json", folder)
-            confirm_empty(worker)
             compare_totals(worker["usage"], account(lines(read_bytes(folder / "lukas/usage.jsonl", folder))))
             return None
         expected = dict(task, patch_sha256=sha(pred["model_patch"].encode()))
@@ -307,8 +325,14 @@ def execute_task(*, action, root, work, python, run, specdir, selection, instanc
             require(read_json(folder / "grading.json", folder) == job["expected"], "Conflicting first attempt")
             require(sha(read_bytes(report / "patch.diff", report)) == job["expected"]["patch_sha256"] and
                     sha(read_bytes(report / "eval.sh", report)) == task["script_sha256"], "Unexpected graded input")
-            verdict = grade(read_json(report / "report.json", report), iid,
-                            read_bytes(report / "test_output.txt", report), False)
+            if task.get("evidence_version") == 2 and not (report / "verified.json").exists():
+                call_grader(python, work, "verify", job)
+            evidence = {k:read_bytes(report / k, report)
+                        for k in ("patch.diff", "eval.sh", "test_output.txt", "report.json")}
+            if task.get("evidence_version") == 2:
+                require(read_bytes(report / "verified.json", report) == encode(verification(job["expected"], evidence)),
+                        "Original grading evidence changed. Keep the report and halt.")
+            verdict = grade(parse(evidence["report.json"]), iid, evidence["test_output.txt"], False)
             worker = read_json(folder / "worker.json", folder)
             usage = account(lines(read_bytes(folder / "lukas/usage.jsonl", folder)))
             compare_totals(worker["usage"], usage)

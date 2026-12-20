@@ -88,6 +88,20 @@ class Control(unittest.TestCase):
         self.assertEqual(worker["LUKAS_LOCAL_API_KEY"], "fixture")
         self.assertEqual(worker["LUKAS_LOCAL_BASE_URL"], "https://openrouter.ai/api/v1")
 
+    def test_only_issue_and_checkout_identity_reach_the_worker(self):
+        from fixed import load_inputs
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        row = dict(instance_id="sample", base_commit="a"*40, problem_statement="Write a test",
+                   patch="private solution", test_patch="grader only", FAIL_TO_PASS=["hidden"],
+                   extra_data={"private":True})
+        data = SimpleNamespace(load_instances=lambda **kwargs: [row])
+        with patch.dict(sys.modules, {"claw_swebench.dataset":data}):
+            reduced = load_inputs("verified", ["sample"])["sample"]
+            self.assertEqual(reduced, {k:row[k] for k in ("instance_id","base_commit","problem_statement")})
+            self.assertEqual(row["patch"], "private solution")
+
     def test_same_cpu_and_image_for_both_sides(self):
         base = dict(Id="sha256:" + "1"*64, Architecture="amd64", Os="linux", Config={})
         self.assertEqual(confirm_image(base, base), base["Id"])
