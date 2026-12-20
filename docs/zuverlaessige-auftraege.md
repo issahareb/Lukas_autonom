@@ -22,7 +22,7 @@ aller Integrationen und kein Nachweis universeller Agentenzuverlässigkeit.
   Eine gemeinsame Auswertung erkennt konkrete Fehler-/Blockiert-/Unklar-
   Ergebnisse. Sie bleibt für ältere Freitextwerkzeuge eine Heuristik.
 - Arbeitsregeln priorisieren tatsächliche Ausführung und bestätigte Ergebnisse.
-  Die falsche feste Replit-Angabe und pauschale Browser-Erfolgsgarantie sind
+  Die falsche feste Hosting-Angabe und pauschale Browser-Erfolgsgarantie sind
   entfernt. Modellname und Stimme wurden nicht als Ersatz für Infrastruktur
   geändert.
 

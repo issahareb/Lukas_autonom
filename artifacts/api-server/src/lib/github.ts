@@ -105,15 +105,8 @@ export function selfBranch(): string | null {
  * Repo ist — sonst null (fremde Repos lesen ganz normal ihren Default-Branch,
  * das ist dort das erwartete Verhalten).
  *
- * Der Hintergrund, warum das ueberhaupt noetig ist: GitHubs Contents-API und
- * Code-Search-API lesen ohne "ref" IMMER den Default-Branch. Der
- * Default-Branch von Lukas_autonom ist ein alter Replit-Ausgangsstand ohne
- * README und docs/ — der gesamte tatsaechliche Code lebt auf einem
- * Feature-Branch. Ohne diese Funktion liest github_read_path also nicht
- * "Lukas' eigenen Code", sondern ein Fossil, das mit dem laufenden System
- * nichts mehr zu tun hat. Genau das ist am 10.08. passiert: eine Suche nach
- * "transcribe" fand nichts, obwohl die Transkription seit Wochen eingebaut
- * ist — sie lag nur auf dem falschen Branch.
+ * Die Contents-API verwendet ohne ref den Default-Branch. Ein Deployment
+ * kann von einem anderen Branch stammen.
  */
 export function ownRepoRef(repo: string): string | null {
   return repo.toLowerCase() === OWN_REPO ? selfBranch() : null;

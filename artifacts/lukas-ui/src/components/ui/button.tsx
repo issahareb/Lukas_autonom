@@ -25,7 +25,6 @@ const buttonVariants = cva(
         link: "text-foreground underline-offset-4 hover:underline",
       },
       size: {
-        // @replit changed sizes
         default: "min-h-10 px-5 py-2",
         sm: "min-h-9 px-4 text-xs",
         lg: "min-h-11 px-8",

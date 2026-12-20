@@ -14,7 +14,7 @@ Stand 17.12.2026. Gilt für alle, die am Repository arbeiten (Menschen, Claude, 
 
 | Branch | Inhalt | Nächster Schritt |
 |---|---|---|
-| `claude/youthful-feynman-1wpewc` | Aufräumen (vps/, Replit, Mockup-Sandbox, Graph), Lizenz AGPL mit SPDX-Prüfung, dieser Abgleich | PR nach `main` |
+| `claude/youthful-feynman-1wpewc` | Aufräumen (vps/, alte IDE-Konfiguration, Mockup-Sandbox, Graph), Lizenz AGPL mit SPDX-Prüfung, dieser Abgleich | PR nach `main` |
 | `feat/docker-installer` (PR #91) | Docker-Image, Ein-Zeilen-Installer | Version statt `latest`, Token nicht ausgeben, Sicherung vor Update, dann mergen |
 | `fix/werkzeug-ergebnisse-aufloesen` (PR #92) | Werkzeugergebnisse: IDs → Namen, keine ungefragten Felder (Prompt) | zusätzlich im Werkzeug erzwingen |
 | `feat/modellwahl-dashboard` | Modellwahl je Aufgabe im Dashboard | Eigentümer klärt Stand, dann PR |
