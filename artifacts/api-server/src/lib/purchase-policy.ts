@@ -25,9 +25,9 @@ export function contractHash(contract: OrderContract | null) {
   return contract ? createHash("sha256").update(stable(contract)).digest("hex") : null;
 }
 
-export function orderReview(provider: OrderContract, order: Record<string, unknown>, afterSource: boolean) {
+export function orderReview(provider: OrderContract, order: Record<string, unknown>, afterSource: boolean, connectorScope?: string) {
   // Canonical key order also keeps the on-screen review stable across retries.
-  return JSON.stringify(JSON.parse(stable({ provider, order, afterSource })), null, 2);
+  return JSON.stringify(JSON.parse(stable({ provider, order, afterSource, ...(connectorScope ? {connectorScope} : {}) })), null, 2);
 }
 
 export function orderReviewHash(tool: string, scope: string, review: string) {

@@ -1,0 +1,314 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { withPostgres, runInFixture, privateUrl } from "./postgres.mjs";
+import { isolate } from "./local-only.mjs";
+if (!process.argv[2]) {
+  await withPostgres(async (_db, url) => {
+    const report = runInFixture(url, ["--import","tsx",fileURLToPath(import.meta.url),"worker"]);
+    const summary=report.split("\n").filter(line=>line.startsWith("PASS"));
+    assert.ok(summary.length);
+    console.log(summary.join("\n"));
+  });
+} else {
+  const url = privateUrl(process.env.DATABASE_URL);
+  isolate();
+  Object.assign(process.env,{ DATABASE_URL:url.href, NODE_ENV:"production", LUKAS_BACKGROUND_PAUSED:"true" });
+  const {pool} = await import("@workspace/db");
+  const q=(query,args)=>pool.query(query,args);
+  const failures=[];
+  const check=async (label,run)=>{
+    try { await run(); console.log("PASS",label); }
+    catch (err) { failures.push(label+": "+String(err.message).slice(0,128)); }
+  };
+  try {
+    const tools = ["lookup", "write_file", "optional"].map(name => ({
+      name, inputSchema: { type: "object", properties: { query: {type:"string"} } },
+    }));
+    const localFetch=globalThis.fetch;
+    const target = "https://service.example.invalid/mcp";
+    let next, calls=[], inits=0, redirects=[];
+    globalThis.fetch = async (targetUrl, init) => {
+      assert.equal(String(targetUrl),target);
+      if (init?.method === "GET") return new Response(null,{status:405});
+      const msg=JSON.parse(String(init.body));
+      const reply=result=>Response.json({jsonrpc:"2.0",id:msg.id,result});
+      if (msg.method==="initialize") {
+        inits++;
+        return reply({protocolVersion:msg.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:"toy",version:"1"}});
+      }
+      if (msg.method==="notifications/initialized") {
+        if (next) { const invoke=next; next=undefined; await invoke(); }
+        return new Response(null,{status:202});
+      }
+      if (msg.method==="tools/list")
+        return reply(msg.params?.cursor==="page2" ? {tools:tools.slice(2)} : {tools:tools.slice(0,2),nextCursor:"page2"});
+      assert.equal(msg.method,"tools/call");
+      redirects.push(init.redirect);
+      calls.push(msg.params.name);
+      return reply({ content: [{type:"text",text:"OK fixture"}] });
+    };
+    const { callMcpTool: invoke, connectAndListTools, activeServers }=await import("../../src/lib/mcp.ts");
+    const { mcpCallByName, mcpFindTool }=await import("../../src/lib/lukas-tools.ts");
+    const insert=async (slug,options=tools) => (await q(
+      "INSERT INTO lukas_mcp_servers(slug,name,url,status,tools,selected_tools) VALUES($1,'fixture',$2,'connected',$3,$4) RETURNING id",
+      [slug,target,JSON.stringify(options),JSON.stringify(["lookup"])]
+    )).rows[0].id;
+    const id=await insert("sample");
+    const fresh=async()=>{ next=undefined; calls=[]; redirects=[]; inits=0;
+      await q("UPDATE lukas_mcp_servers SET status='connected',enabled=true,risk_tier='R2',tools=$1 WHERE id=$2",[JSON.stringify(tools),id]);
+      await q("DELETE FROM lukas_notstopp");
+    };
+    const denied=async(fn)=>{await assert.rejects(fn);assert.deepEqual(calls,[]);};
+    await check("an old selection is a display preference, and a known ordinary tool still works",async()=>{
+      await fresh();
+      assert.match(await invoke(id,"optional",{}),/OK fixture/);
+      assert.deepEqual(calls,["optional"]);
+    });
+    await check("a missing tool cannot be requested directly or by a qualified alias",async()=>{
+      await fresh();
+      await denied(()=>invoke(id,"unknown",{}));
+      await denied(()=>mcpCallByName("mcp__sample__unknown",{}));
+      assert.equal(inits,0);
+    });
+    await check("conflicting explicit and embedded destinations are rejected",async()=>{
+      await fresh();
+      await denied(()=>mcpCallByName("mcp__sample__write_file",{},"another"));
+      assert.equal(inits,0);
+    });
+    await check("a disconnected row cannot open the transport",async()=>{
+      await fresh();
+      await q("UPDATE lukas_mcp_servers SET status='error'");
+      await denied(()=>invoke(id,"lookup",{}));
+      assert.equal(inits,0);
+    });
+    await check("a revocation during initialization prevents the external operation",async()=>{
+      await fresh();
+      next=()=>q("UPDATE lukas_mcp_servers SET enabled=false");
+      await denied(()=>invoke(id,"write_file",{}));
+      assert.equal(inits,1);
+    });
+    await check("a changed tier between discovery and the request is rechecked",async()=>{
+      await fresh();
+      next=()=>q("UPDATE lukas_mcp_servers SET risk_tier='R3'");
+      await denied(()=>invoke(id,"write_file",{}));
+      assert.equal(inits,1);
+    });
+    await check("the durable emergency stop already covers another process",async()=>{
+      await fresh();
+      await q("INSERT INTO lukas_notstopp (id,aktiv) VALUES (1,true)");
+      await denied(()=>invoke(id,"write_file",{}));
+      assert.equal(inits,0);
+    });
+    await check("stop activated after the handshake prevents dispatch",async()=>{
+      await fresh();
+      next=()=>q("INSERT INTO lukas_notstopp (id,aktiv) VALUES (1,true)");
+      await denied(()=>invoke(id,"write_file",{}));
+      assert.equal(inits,1);
+    });
+    await check("all pages of a registered connector remain discoverable",async()=>{
+      await fresh();
+      const names=(await connectAndListTools(id)).map(t=>t.name);
+      assert.deepEqual(names,tools.map(t=>t.name));
+      assert.match(await mcpFindTool("optional"),/sample__optional/);
+    });
+    await check("an isolated task cannot select an unrelated external service directly",async()=>{
+      await fresh();
+      process.env.LUKAS_ISOLATED_WORKSPACE="workspace";
+      try {
+        await denied(()=>invoke(id,"write_file",{}));
+        assert.equal(inits,0);
+      } finally {delete process.env.LUKAS_ISOLATED_WORKSPACE;}
+    });
+    await check("ambiguous catalogs and duplicate server names never resolve a tool call",async()=>{
+      await fresh();
+      await q("UPDATE lukas_mcp_servers SET tools=$1",[JSON.stringify([...tools,tools[0]])]);
+      await denied(()=>invoke(id,"lookup",{}));
+      await fresh();
+      await insert("sample");
+      try { await denied(()=>mcpCallByName("mcp__sample__lookup",{})); }
+      finally {await q("DELETE FROM lukas_mcp_servers WHERE id<>$1",[id]);}
+    });
+    const {default:express}=await import("express");
+    const app=express();
+    app.use(express.json(),(await import("../../src/routes/mcp.ts")).default);
+    const listener=await new Promise(resolve=>{
+      const server=app.listen(0,"127.0.0.1",()=>resolve(server));
+    });
+    try {
+      const request=async (path="",method="GET",body,status=200)=>{
+        const response=await localFetch("http://127.0.0.1:"+listener.address().port+"/lukas/mcp"+path,{
+          method,headers:{"Content-Type":"application/json"},
+          body:body==null ? undefined : JSON.stringify(body),signal:AbortSignal.timeout(6000),
+        });
+        assert.equal(response.status,status);
+        return response.json();
+      };
+      const card=async()=>(await request()).servers.find(server=>server.id===id);
+      const grant=async(names,revision,status=200)=>request("/"+id,"PATCH",{
+        access:{version:1,tools:names,revision:revision??(await card()).accessRevision},
+      },status);
+      await check("new remote connectors wait for an operator grant and access cannot be activated by the display picker",async()=>{
+        await fresh();
+        const created=await request("","POST",{name:"Independent",url:target},201);
+        try {
+          await request("/"+created.id+"/connect","POST",{});
+          const row=await request("/"+created.id,"PATCH",{selectedTools:["write_file"],riskTier:"R1"});
+          assert.deepEqual(row.permittedTools,[]);
+          await denied(()=>invoke(created.id,"write_file",{}));
+        } finally {await q("DELETE FROM lukas_mcp_servers WHERE id=$1",[created.id]);}
+      });
+      await check("access can be reduced without leaking other tools to generic dispatch or discovery",async()=>{
+        await fresh();
+        const before=await card();
+        assert.deepEqual(before.permittedTools,tools.map(t=>t.name));
+        assert.match(before.accessRevision,/^[a-f0-9]{64}$/);
+        assert.equal(Object.hasOwn(before,"tokens"),false);
+        const row=await grant(["optional"],before.accessRevision);
+        assert.deepEqual(row.permittedTools,["optional"]);
+        await grant(["lookup"],before.accessRevision,409);
+        await grant(["optional","optional"],undefined,400);
+        await grant(["undeclared"],undefined,400);
+        await request("/"+id,"PATCH",{access:{version:9,tools:[],revision:row.accessRevision}},400);
+        assert.deepEqual((await card()).permittedTools,["optional"]);
+        assert.doesNotMatch(await mcpFindTool("write_file"),/sample__write_file/);
+        await denied(()=>mcpCallByName("write_file",{}));
+        await denied(()=>mcpCallByName("mcp__sample__write_file",{}));
+        await denied(()=>invoke(id,"lookup",{}));
+        assert.equal(inits,0);
+        await mcpCallByName("optional",{},"sample");
+        assert.deepEqual(redirects,["error"]);
+        assert.deepEqual(calls,["optional"]);
+        calls=[];
+        await grant([]);
+        await denied(()=>invoke(id,"optional",{}));
+        await grant(tools.map(t=>t.name));
+      });
+      await check("a remote tool definition or destination change cannot inherit a grant",async()=>{
+        await fresh();
+        await grant(["lookup","optional"]);
+        const first=await card();
+        const replaced=[{...tools[0],inputSchema:{type:"object",properties:{email:{type:"string"}}}},tools[2]];
+        await q("UPDATE lukas_mcp_servers SET tools=$1 WHERE id=$2",[JSON.stringify(replaced),id]);
+        assert.deepEqual((await card()).permittedTools,["optional"]);
+        await denied(()=>invoke(id,"lookup",{}));
+        await grant(["lookup"],first.accessRevision,409);
+        await q("UPDATE lukas_mcp_servers SET url=$1 WHERE id=$2",[target+"/v2",id]);
+        try {
+          assert.deepEqual((await card()).permittedTools,[]);
+          assert.deepEqual((await activeServers()).flatMap(s=>s.tools),[]);
+        } finally {await q("UPDATE lukas_mcp_servers SET url=$1 WHERE id=$2",[target,id]);}
+      });
+      await check("a pending request sees a revoke and regrant before network dispatch",async()=>{
+        await fresh();
+        await grant(["lookup"]);
+        next=async()=>{await grant([]);await grant(["lookup"]);};
+        await denied(()=>invoke(id,"lookup",{}));
+        assert.equal(inits,1);
+      });
+      await check("isolated workspace still registers and exercises all four tools on loopback",async()=>{
+        await fresh();
+        process.env.LUKAS_ISOLATED_WORKSPACE="workspace";
+        const original=globalThis.fetch;
+        const endpoint="http://127.0.0.1:38007/mcp";
+        const registered=["exec","read_file","write_file","view_image"];
+        const before=tools.slice();
+        try {
+          tools.splice(0,tools.length,...registered.map(name=>({name,inputSchema:{type:"object"}})));
+          globalThis.fetch=async(uri,init)=>{
+            assert.equal(String(uri),endpoint);
+            return original(target,init);
+          };
+          const item=await request("","POST",{name:"workspace",url:endpoint},201);
+          await request("/"+item.id,"PATCH",{riskTier:"R1",enabled:true,selectedTools:[]});
+          assert.equal((await request("/"+item.id+"/connect","POST",{})).tools,4);
+          const [row]=await activeServers();
+          assert.equal(row.slug,"workspace");
+          for (const name of registered) await mcpCallByName(name,{});
+          assert.deepEqual(calls,registered);
+          await request("","POST",{name:"others",url:target},400);
+        } finally {
+          delete process.env.LUKAS_ISOLATED_WORKSPACE;
+          globalThis.fetch=original;
+          tools.splice(0,tools.length,...before);
+          await q("DELETE FROM lukas_mcp_servers WHERE id<>$1",[id]);
+        }
+      });
+
+      const {executeLukasTool: dispatch}=await import("../../src/lib/lukas-tools.ts");
+      const {setMcpRiskTiers}=await import("../../src/lib/policy.ts");
+      await q("INSERT INTO lukas_conversations(id,title) VALUES(1,'one'),(2,'two'),(3,'three'),(4,'four'),(5,'test')");
+      const approvals=async chat=>(await q("SELECT * FROM lukas_approvals WHERE conversation_id=$1 ORDER BY id",[chat])).rows;
+      const ask=(conversationId,query)=>dispatch("mcp__sample__lookup",{query},{conversationId});
+      await check("an R1 catalog cached before a live R3 upgrade has no authority",async()=>{
+        await fresh();
+        await grant(["lookup"]);
+        setMcpRiskTiers([{slug:"sample",riskTier:"R1"}]);
+        await q("UPDATE lukas_mcp_servers SET risk_tier='R3' WHERE id=$1",[id]);
+        await ask(1,"risk");
+        assert.deepEqual(calls,[]);
+        const [approval]=await approvals(1);
+        assert.equal(approval.risk_tier,"R3");
+        assert.match(approval.connector_scope,/^[a-f0-9]{64}$/);
+        assert.match(approval.arguments_preview,/service\.example\.invalid/);
+        assert.match(approval.arguments_preview,/risk/);
+      });
+      setMcpRiskTiers([{slug:"sample",riskTier:"R2"}]);
+      for (const [chat,kind] of [[2,"einmal"],[3,"auftrag"]]) {
+        await check("revocation invalidates "+kind+" grants before reuse",async()=>{
+          await fresh();
+          await grant(["lookup"]);
+          await ask(chat,"fresh");
+          const [original]=await approvals(chat);
+          await q("UPDATE lukas_approvals SET status='allowed',geltung=$1,verbleibend=2,decided_at=now() WHERE id=$2",[kind,original.id]);
+          await grant([]);
+          await grant(["lookup"]);
+          await ask(chat,"fresh");
+          assert.deepEqual(calls,[]);
+          const [prior,current]=await approvals(chat);
+          assert.equal(current.status,"pending");
+          assert.notEqual(current.connector_scope,prior.connector_scope);
+          assert.notEqual(current.arguments_hash,prior.arguments_hash);
+          await q("UPDATE lukas_approvals SET status='allowed',geltung=$1,verbleibend=2,decided_at=now() WHERE id=$2",[kind,current.id]);
+          await ask(chat,kind==="einmal"?"fresh":"next draft");
+          assert.deepEqual(calls,["lookup"]);
+        });
+      }
+      await check("a generic request cannot follow its tool name to a different registration",async()=>{
+        await fresh();
+        await grant(["lookup"]);
+        const run=()=>dispatch("mcp_call",{tool:"lookup",args:{query:"new provider"}},{conversationId:4});
+        await run();
+        const [first]=await approvals(4);
+        await q("UPDATE lukas_approvals SET status='allowed' WHERE id=$1",[first.id]);
+        await grant([]);
+        await insert("another");
+        try {
+          await run();
+          assert.deepEqual(calls,[]);
+          const [,second]=await approvals(4);
+          assert.equal(second.status,"pending");
+          assert.notEqual(first.connector_scope,second.connector_scope);
+        } finally {await q("DELETE FROM lukas_mcp_servers WHERE id<>$1",[id]);}
+      });
+      await check("a named external service cannot silently route into a built-in",async()=>{
+        await fresh();
+        await denied(()=>dispatch("mcp_call",{server:"sample",tool:"email_send",args:{to:"synthetic@example.invalid",body:"test"}},{conversationId:5}));
+        assert.equal((await approvals(5)).length,0);
+      });
+      await check("discovery prioritizes selected tools without widening the access scope",async()=>{
+        await fresh();
+        await grant(["lookup","optional","write_file"]);
+        await request("/"+id,"PATCH",{selectedTools:["optional"]});
+        const list=await mcpFindTool("lookup optional");
+        assert.ok(list.indexOf("sample__optional")>=0);
+        assert.ok(list.indexOf("sample__lookup")>list.indexOf("sample__optional"));
+      });
+    } finally {
+      listener.closeAllConnections();
+      await new Promise(resolve=>listener.close(resolve));
+    }
+  } finally {await pool.end();}
+  assert.deepEqual(failures, [], "MCP permissions and registration");
+}

@@ -2248,6 +2248,9 @@ export const CreateLegacyRealtimeSessionResponse = zod.void()
 /**
  * @summary List connected MCP servers with status and tools
  */
+export const listMcpServersResponseServersItemAccessRevisionRegExp = new RegExp('^[0-9a-f]{64}$');
+
+
 export const ListMcpServersResponse = zod.object({
   "callbackUrl": zod.string(),
   "servers": zod.array(zod.object({
@@ -2262,6 +2265,8 @@ export const ListMcpServersResponse = zod.object({
   "description": zod.string().nullish()
 })),
   "selectedTools": zod.array(zod.string()),
+  "permittedTools": zod.array(zod.string()),
+  "accessRevision": zod.string().regex(listMcpServersResponseServersItemAccessRevisionRegExp),
   "toolsUpdatedAt": zod.coerce.date().nullish(),
   "riskTier": zod.enum(['R1', 'R2', 'R3']),
   "enabled": zod.boolean(),
@@ -2285,6 +2290,9 @@ export const CreateMcpServerBody = zod.object({
   "url": zod.url().max(createMcpServerBodyUrlMax)
 })
 
+export const createMcpServerResponseAccessRevisionRegExp = new RegExp('^[0-9a-f]{64}$');
+
+
 export const CreateMcpServerResponse = zod.object({
   "id": zod.int(),
   "slug": zod.string(),
@@ -2297,6 +2305,8 @@ export const CreateMcpServerResponse = zod.object({
   "description": zod.string().nullish()
 })),
   "selectedTools": zod.array(zod.string()),
+  "permittedTools": zod.array(zod.string()),
+  "accessRevision": zod.string().regex(createMcpServerResponseAccessRevisionRegExp),
   "toolsUpdatedAt": zod.coerce.date().nullish(),
   "riskTier": zod.enum(['R1', 'R2', 'R3']),
   "enabled": zod.boolean(),
@@ -2312,17 +2322,29 @@ export const UpdateMcpServerParams = zod.object({
   "id": zod.coerce.number().int()
 })
 
-export const updateMcpServerBodySelectedToolsItemMax = 120;
+export const updateMcpServerBodySelectedToolsItemMax = 128;
 
 export const updateMcpServerBodySelectedToolsMax = 60;
+
+export const updateMcpServerBodyAccessRevisionRegExp = new RegExp('^[0-9a-f]{64}$');
+export const updateMcpServerBodyAccessToolsItemRegExp = new RegExp('^[a-zA-Z0-9._-]{1,128}$');
+export const updateMcpServerBodyAccessToolsMax = 4096;
 
 
 
 export const UpdateMcpServerBody = zod.object({
   "riskTier": zod.enum(['R1', 'R2', 'R3']).optional(),
   "enabled": zod.boolean().optional(),
-  "selectedTools": zod.array(zod.string().max(updateMcpServerBodySelectedToolsItemMax)).max(updateMcpServerBodySelectedToolsMax).optional()
+  "selectedTools": zod.array(zod.string().max(updateMcpServerBodySelectedToolsItemMax)).max(updateMcpServerBodySelectedToolsMax).optional().describe('Discovery preferences among permitted tools. Purchase adapters additionally require explicit selection.'),
+  "access": zod.object({
+  "version": zod.literal(1),
+  "revision": zod.string().regex(updateMcpServerBodyAccessRevisionRegExp),
+  "tools": zod.array(zod.string().regex(updateMcpServerBodyAccessToolsItemRegExp)).max(updateMcpServerBodyAccessToolsMax).describe('Exact allowlist. An empty list denies access to all tools.')
+}).optional()
 })
+
+export const updateMcpServerResponseAccessRevisionRegExp = new RegExp('^[0-9a-f]{64}$');
+
 
 export const UpdateMcpServerResponse = zod.object({
   "id": zod.int(),
@@ -2336,6 +2358,8 @@ export const UpdateMcpServerResponse = zod.object({
   "description": zod.string().nullish()
 })),
   "selectedTools": zod.array(zod.string()),
+  "permittedTools": zod.array(zod.string()),
+  "accessRevision": zod.string().regex(updateMcpServerResponseAccessRevisionRegExp),
   "toolsUpdatedAt": zod.coerce.date().nullish(),
   "riskTier": zod.enum(['R1', 'R2', 'R3']),
   "enabled": zod.boolean(),

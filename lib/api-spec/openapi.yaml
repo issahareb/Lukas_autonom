@@ -2904,7 +2904,21 @@ paths:
                 selectedTools:
                   type: array
                   maxItems: 60
-                  items: { type: string, maxLength: 120 }
+                  description: Discovery preferences among permitted tools. Purchase adapters additionally require explicit selection.
+                  items: { type: string, maxLength: 128 }
+                access:
+                  type: object
+                  additionalProperties: false
+                  required: [version, revision, tools]
+                  properties:
+                    version: { type: integer, enum: [1] }
+                    revision: { type: string, pattern: '^[0-9a-f]{64}$' }
+                    tools:
+                      type: array
+                      description: Exact allowlist. An empty list denies access to all tools.
+                      uniqueItems: true
+                      maxItems: 4096
+                      items: { type: string, pattern: '^[a-zA-Z0-9._-]{1,128}$' }
       responses:
         "200":
           description: "Updated server"
@@ -2913,6 +2927,7 @@ paths:
               schema: { $ref: "#/components/schemas/McpServer" }
         "400": { description: "Invalid input" }
         "404": { description: "Not found" }
+        "409": { description: "The tool catalog or access policy changed. Reload the server and review again." }
     delete:
       operationId: deleteMcpServer
       tags: [lukas]
@@ -3539,7 +3554,7 @@ components:
         wofuer: { type: string }
     McpServer:
       type: object
-      required: [id, slug, name, url, status, tools, selectedTools, riskTier, enabled, authorized, createdAt]
+      required: [id, slug, name, url, status, tools, selectedTools, permittedTools, accessRevision, riskTier, enabled, authorized, createdAt]
       properties:
         id: { type: integer }
         slug: { type: string }
@@ -3556,6 +3571,8 @@ components:
               name: { type: string }
               description: { type: [string, "null"] }
         selectedTools: { type: array, items: { type: string } }
+        permittedTools: { type: array, items: { type: string } }
+        accessRevision: { type: string, pattern: '^[0-9a-f]{64}$' }
         toolsUpdatedAt: { type: [string, "null"], format: date-time }
         riskTier: { type: string, enum: [R1, R2, R3] }
         enabled: { type: boolean }

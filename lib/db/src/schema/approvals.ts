@@ -17,6 +17,8 @@ export const approvals = pgTable("lukas_approvals", {
   riskTier: text("risk_tier").notNull(),
   // SHA-256 on normalised arguments — approval is only for this.
   argumentsHash: text("arguments_hash").notNull(),
+  // A reusable task grant must not survive changes to the MCP registration.
+  connectorScope: text("connector_scope"),
   // Readable version for the approval surface (short, without secrets).
   argumentsPreview: text("arguments_preview").notNull(),
   reason: text("reason"),

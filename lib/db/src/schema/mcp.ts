@@ -18,6 +18,13 @@ export type McpToolSpec = {
   inputSchema?: unknown;
 };
 
+export type McpAccessContract = {
+  version: 1;
+  generation: string;
+  destinationHash: string;
+  allowed: { name: string; definitionHash: string }[];
+};
+
 export const mcpServers = pgTable("lukas_mcp_servers", {
   id: serial("id").primaryKey(),
   // Short name, also appears in the tool name: mcp__<slug>__<tool>
@@ -45,9 +52,12 @@ export const mcpServers = pgTable("lukas_mcp_servers", {
   // call.
   tools: jsonb("tools").$type<McpToolSpec[]>().notNull().default([]),
   toolsUpdatedAt: timestamp("tools_updated_at", { withTimezone: true }),
+  // Existing registrations initially retain the catalog on record. New
+  // remote servers start with a pinned, empty allowlist until reviewed.
+  accessContract: jsonb("access_contract").$type<McpAccessContract>(),
 
   /*
-   * What tools on this server Lukas actually gets. Empty = the first few automatically. The reason
+   * Which permitted tools appear in the initial prompt. Empty = the first few automatically. The reason
    * is tangible: Higgsfield reports 81 tools. All of them are sent on EVERY model call — around
    * 20,000 tokens before even a word of conversation comes along. With a minute limit of 30,000
    * tokens, every request is dead, so Operator chooses what he really needs.

@@ -245,6 +245,9 @@ export interface McpServer {
   lastError?: string | null;
   tools: McpServerToolsItem[];
   selectedTools: string[];
+  permittedTools: string[];
+  /** @pattern ^[0-9a-f]{64}$ */
+  accessRevision: string;
   /** @nullable */
   toolsUpdatedAt?: string | null;
   riskTier: McpServerRiskTier;
@@ -1629,14 +1632,35 @@ export const UpdateMcpServerBodyRiskTier = {
   R3: 'R3',
 } as const;
 
+export type UpdateMcpServerBodyAccessVersion = typeof UpdateMcpServerBodyAccessVersion[keyof typeof UpdateMcpServerBodyAccessVersion];
+
+
+export const UpdateMcpServerBodyAccessVersion = {
+  NUMBER_1: 1,
+} as const;
+
+export type UpdateMcpServerBodyAccess = {
+  version: UpdateMcpServerBodyAccessVersion;
+  /** @pattern ^[0-9a-f]{64}$ */
+  revision: string;
+  /**
+     * Exact allowlist. An empty list denies access to all tools.
+     * @maxItems 4096
+     * @items.pattern ^[a-zA-Z0-9._-]{1,128}$
+     */
+  tools: string[];
+};
+
 export type UpdateMcpServerBody = {
   riskTier?: UpdateMcpServerBodyRiskTier;
   enabled?: boolean;
   /**
+     * Discovery preferences among permitted tools. Purchase adapters additionally require explicit selection.
      * @maxItems 60
-     * @items.maxLength 120
+     * @items.maxLength 128
      */
   selectedTools?: string[];
+  access?: UpdateMcpServerBodyAccess;
 };
 
 export type ConnectMcpServer200Status = typeof ConnectMcpServer200Status[keyof typeof ConnectMcpServer200Status];

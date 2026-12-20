@@ -22,6 +22,8 @@ type McpServer = {
   tools: McpTool[];
   toolsUpdatedAt: string | null;
   selectedTools: string[];
+  permittedTools?: string[];
+  accessRevision?: string;
   riskTier: "R1" | "R2" | "R3";
   enabled: boolean;
   authorized: boolean;
@@ -57,7 +59,7 @@ async function api(path: string, init?: RequestInit) {
   return res.status === 204 ? null : res.json();
 }
 
-function ServerCard({ server, onChange }: { server: McpServer; onChange: () => void }) {
+function ServerCard({ server, onChange }: { server: McpServer; onChange: () => Promise<void> }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,7 +76,7 @@ function ServerCard({ server, onChange }: { server: McpServer; onChange: () => v
         window.location.href = r.authorizationUrl;
         return;
       }
-      onChange();
+      await onChange();
     } catch (err) {
       setError(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
     } finally {
@@ -82,21 +84,24 @@ function ServerCard({ server, onChange }: { server: McpServer; onChange: () => v
     }
   };
 
-  const toggleTool = (name: string) => {
-    const current = proposalSelection();
-    const next = current.includes(name) ? current.filter((n) => n !== name) : [...current, name];
-    patch({ selectedTools: next });
+  const permitted = server.permittedTools ?? [];
+  const canEdit = Boolean(server.accessRevision && Array.isArray(server.permittedTools));
+  const favorites = server.selectedTools.filter(name => server.tools.some(tool => tool.name === name));
+  const toggleFavorite = (name:string) => {
+    const next = favorites.includes(name) ? favorites.filter(n => n !== name) : [...favorites, name];
+    return patch({selectedTools:next});
   };
-  // Empty selection = "the first few automatically" For the display we make it the effective list,
-  // otherwise you will not see any catches.
-  const proposalSelection = () =>
-    server.selectedTools.length ? server.selectedTools : server.tools.slice(0, 12).map((t) => t.name);
-
-  const patch = async (values: Partial<Pick<McpServer, "riskTier" | "enabled" | "selectedTools">>) => {
+  const saveAccess = (tools:string[]) => {
+    if (!canEdit) return;
+    return patch({access:{version:1, tools, revision:server.accessRevision!}});
+  };
+  const patch = async (values: Partial<Pick<McpServer, "riskTier" | "enabled" | "selectedTools">> &
+    { access?: {version:1; tools:string[]; revision:string} }) => {
+    setError(null);
     setBusy(true);
     try {
       await api(`/${server.id}`, { method: "PATCH", body: JSON.stringify(values) });
-      onChange();
+      await onChange();
     } catch (err) {
       setError(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
     } finally {
@@ -109,7 +114,7 @@ function ServerCard({ server, onChange }: { server: McpServer; onChange: () => v
     setBusy(true);
     try {
       await api(`/${server.id}`, { method: "DELETE" });
-      onChange();
+      await onChange();
     } catch (err) {
       setError(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
       setBusy(false);
@@ -160,33 +165,50 @@ function ServerCard({ server, onChange }: { server: McpServer; onChange: () => v
             className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
           >
             {showTools ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-            {proposalSelection().length} {t("of")} {server.tools.length} {t("tools active")}
+            {t("{v1} of {v2} tools permitted", {v1:permitted.length, v2:server.tools.length})}
           </button>
-          {showTools && (
-            <ul className="connection-tools mt-2 space-y-1">
-              {server.tools.map((t) => {
-                const an = proposalSelection().includes(t.name);
-                return (
-                  <li key={t.name} className="rounded-xl bg-muted/60 px-2.5 py-1.5 text-xs">
-                    <label className="flex items-start gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={an}
-                        disabled={busy}
-                        onChange={() => toggleTool(t.name)}
-                        className="mt-0.5 shrink-0"
-                      />
-                      <span className="min-w-0">
-                        <span className={`break-all font-mono ${an ? "" : "text-muted-foreground"}`}>{t.name}</span>
-                        {t.description && (
-                          <p className="text-muted-foreground mt-0.5 break-words">{t.description}</p>
-                        )}
-                      </span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
+          {!canEdit && <p className="mt-1 text-xs">{t("Refresh to edit permissions.")}</p>}
+          {canEdit && permitted.length === 0 && (
+            <p className="mt-1 text-xs">{t("No access yet. Review the tools and allow the ones you need.")}</p>
+          )}
+          {canEdit && showTools && (
+            <>
+              <p className="my-2 text-xs text-muted-foreground">
+                {t("Only permitted tools can be used. Favorites appear first in search. Purchase adapters also require both order tools as favorites.")}
+              </p>
+              {permitted.length > 0 && (
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => saveAccess([])}>
+                  {t("Revoke all tool permissions")}
+                </Button>
+              )}
+              {favorites.length >= 60 && <p className="mt-1 text-xs">{t("Prefer up to 60 tools.")}</p>}
+              <ul className="connection-tools mt-2 space-y-2">
+                {server.tools.map(tool => {
+                  const allowed = permitted.includes(tool.name);
+                  const favorite = favorites.includes(tool.name);
+                  return (
+                    <li key={tool.name} className="rounded-xl bg-muted/60 px-3 py-2 text-xs">
+                      <span className="break-all font-mono font-medium">{tool.name}</span>
+                      {tool.description && <p className="text-muted-foreground mt-1 break-words">{tool.description}</p>}
+                      <div className="mt-1 flex flex-wrap gap-x-4">
+                        <label className="flex items-center min-h-11 gap-2">
+                          <input type="checkbox" className="size-4" checked={allowed} disabled={busy}
+                            aria-label={t("Allow access to {v1}",{v1:tool.name})}
+                            onChange={() => saveAccess(allowed ? permitted.filter(n => n !== tool.name) : [...permitted,tool.name])} />
+                          {t("Allow access")}
+                        </label>
+                        <label className="flex items-center min-h-11 gap-2">
+                          <input type="checkbox" className="size-4" checked={favorite}
+                            disabled={busy || (!favorite && (!allowed || favorites.length >= 60))}
+                            aria-label={t("Prefer {v1}",{v1:tool.name})} onChange={() => toggleFavorite(tool.name)} />
+                          {t("Prefer in search")}
+                        </label>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           )}
         </div>
       )}
@@ -299,7 +321,7 @@ export default function Mcp() {
       <div className="space-y-5">
         <div className="workspace-stats" aria-label={t("Connection overview")}>
           <div className="workspace-stat"><CircleCheck /><div><strong>{(loading || error) && !servers.length ? "–" : connected.length}</strong><span>{t("Active services")}</span></div></div>
-          <div className="workspace-stat"><Wrench /><div><strong>{(loading || error) && !servers.length ? "–" : connected.reduce((sum, server) => sum + (server.selectedTools.length ? server.selectedTools.filter(name => server.tools.some(t => t.name === name)).length : Math.min(12, server.tools.length)), 0)}</strong><span>{t("Active tools")}</span></div></div>
+          <div className="workspace-stat"><Wrench /><div><strong>{(loading || error) && !servers.length ? "–" : connected.reduce((sum, server) => sum + (server.permittedTools?.length ?? 0), 0)}</strong><span>{t("Active tools")}</span></div></div>
           <div className="workspace-stat"><AlertCircle /><div><strong>{(loading || error) && !servers.length ? "–" : needsAttention.length}</strong><span>{t("Needs review")}</span></div></div>
         </div>
         <div className="workspace-filters" aria-label={t("Filter connections")}>
