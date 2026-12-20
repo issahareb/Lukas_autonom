@@ -6,8 +6,19 @@ import { KINDS } from "../../../../services/enterprise/actions.mjs";
 
 // A JSON error, malformed 2xx or gateway timeout cannot prove acceptance.
 // No request leaves this process.
-const config = { ENTERPRISE_CLICKUP_TOKEN: "fixture" };
+const config = { ENTERPRISE_CLICKUP_TOKEN: "fixture", ENTERPRISE_CLICKUP_LIST_IDS: "111" };
 const payload = { name: "Review", list_id: "111" };
+for (const allowed of ["", "222"]) {
+  let calls = 0;
+  await assert.rejects(
+    () => KINDS.clickup_task.execute(payload, { ...config, ENTERPRISE_CLICKUP_LIST_IDS: allowed }, async () => {
+      calls++;
+      return Response.json({ id: "should-not-send" });
+    }),
+    /Liste nicht freigegeben/,
+  );
+  assert.equal(calls, 0, "A removed or mismatched list must block dispatch before the provider call");
+}
 for (const [status, body, expected] of [
   [200, {}, "unklar"],
   [201, { id: "" }, "unklar"],
