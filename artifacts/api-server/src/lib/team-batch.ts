@@ -12,6 +12,7 @@ import {
   executeWaves,
 } from "@workspace/lukas-core/agent/step-graph";
 
+import type { GoalLease } from "./goal-lease";
 type Call = { id?: string; name: string; arguments: string };
 type Options<C extends Call, R> = {
   successful?: (value: NoInfer<R>) => boolean;
@@ -70,7 +71,7 @@ export function withRepairBudget<R>(
  * remain barriers even if they call themselves reviewers. */
 export async function runTeamBatch<C extends Call, R>(
   calls: C[],
-  execute: (c: C) => Promise<R>,
+  execute: (c: C, lease?: GoalLease) => Promise<R>,
   opts: Options<C, R> = {},
 ): Promise<R[]> {
   if (
@@ -85,7 +86,7 @@ export async function runTeamBatch<C extends Call, R>(
 
 async function schedule<C extends Call, R>(
   calls: C[],
-  execute: (call: C) => Promise<R>,
+  execute: (call: C, lease?: GoalLease) => Promise<R>,
   opts: Options<C, R>,
 ) {
   const goal = currentPlan();
@@ -94,38 +95,54 @@ async function schedule<C extends Call, R>(
   if (mode === "off") return runToolBatch(calls, execute, opts);
   if (mode !== "active" && mode !== "observe")
     throw Error("Invalid reviewed execution setting.");
+  const { versionedRead, withGoalLeases } = await import("./goal-lease");
   const steps = prepareSteps(
     calls,
-    (c) => isParallelRead(c.name) || !!opts.budgetedReader?.(c),
+    (c) =>
+      isParallelRead(c.name) || versionedRead(c) || !!opts.budgetedReader?.(c),
     mode === "observe",
   );
   const { recordExecutionPlan } = await import("./work-progress");
-  const recorded = await recordExecutionPlan(calls, steps);
-  if (mode === "observe") return runToolBatch(calls, execute, opts);
-  if (!goal.revision || !recorded || !opts.successful || !opts.skip)
+  if (mode === "observe") {
+    await recordExecutionPlan(calls, steps);
+    return runToolBatch(calls, execute, opts);
+  }
+  if (!goal.revision || !opts.successful || !opts.skip)
     throw Error("Reviewed execution requires a validated parent and journal.");
-  const { inspectGoal } = await import("./goal-approval");
-  return executeWaves<R>(steps, {
-    concurrency: Number(
-      opts.concurrency ?? process.env.LUKAS_TOOL_CONCURRENCY ?? 2,
-    ),
-    signal: opts.signal,
-    stopped: opts.stopped,
-    successful: opts.successful,
-    fresh: async () => (await inspectGoal(goal))?.revision === goal.revision,
-    skip: (step, reason) => opts.skip!(calls[step.index]!, reason),
-    execute: async (step) => {
-      const c = calls[step.index]!;
-      if (helperCount(c) && !opts.budgetedReader?.(c))
-        return opts.skip!(c, "authority");
-      return execute(c);
+  return withGoalLeases<C, R>(
+    goal,
+    calls,
+    steps,
+    opts,
+    execute,
+    async (batch) => {
+      if (!(await recordExecutionPlan(calls, steps, batch.stamp)))
+        throw Error("Missing execution journal.");
+      return executeWaves<R>(steps, {
+        concurrency: Number(
+          opts.concurrency ?? process.env.LUKAS_TOOL_CONCURRENCY ?? 2,
+        ),
+        signal: opts.signal,
+        stopped: opts.stopped,
+        successful: opts.successful!,
+        afterReads: batch.afterReads,
+        skip: (step, reason) => opts.skip!(calls[step.index]!, reason),
+        execute: async (step) => {
+          const c = calls[step.index]!;
+          if (helperCount(c) && !opts.budgetedReader?.(c))
+            return opts.skip!(c, "authority");
+          if (step.kind === "review" && !batch.takeReview())
+            return opts.skip!(c, "review_limit");
+          return batch.issue(step);
+        },
+      });
     },
-  });
+  );
 }
 
 export async function budgetedBatch<C extends Call, R>(
   calls: C[],
-  execute: (c: C) => Promise<R>,
+  execute: (c: C, lease?: GoalLease) => Promise<R>,
   opts: Options<C, R>,
   profiles: Profiles,
 ): Promise<R[]> {
@@ -154,17 +171,18 @@ export async function budgetedBatch<C extends Call, R>(
   return withDelegationHolds(total, (within) =>
     schedule(
       calls,
-      (c) => {
+      (c, lease) => {
         const plan = indices.get(c);
-        if (!plan) return execute(c);
-        if (plan.count === 1) return within(plan.first, () => execute(c));
+        if (!plan) return execute(c, lease);
+        if (plan.count === 1)
+          return within(plan.first, () => execute(c, lease));
         return repairs.run(
           (i, invoke) => {
             if (!Number.isInteger(i) || i < 0 || i >= plan.count)
               throw Error(localizedCopy.budgetedBatchInvalidRepairPhase);
             return within(plan.first + i, invoke);
           },
-          () => execute(c),
+          () => execute(c, lease),
         );
       },
       { ...opts, budgetedReader },

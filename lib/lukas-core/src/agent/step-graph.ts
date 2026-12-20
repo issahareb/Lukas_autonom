@@ -27,6 +27,11 @@ function resource(call: Operation, input: Record<string, unknown>) {
     } catch {
       target = input.url;
     }
+  } else if (
+    call.name === "firmenwissen_lesen" &&
+    typeof input.id === "number"
+  ) {
+    target = input.id;
   } else if (call.name.startsWith("github_")) {
     target = [input.owner, input.repo, input.path, input.ref];
   } else if (typeof input.query === "string")
@@ -137,6 +142,10 @@ export async function executeWaves<R>(
     ) => Promise<R>;
     successful: (result: R) => boolean;
     fresh?: (step: PlanStep) => Promise<boolean>;
+    /** A refreshed observation is visible. Its original consumers must be replanned. */
+    afterReads?: (
+      invalidate: (index: number, result: R) => void,
+    ) => Promise<void>;
   },
 ) {
   const max = Math.min(2, Math.max(1, Math.trunc(options.concurrency) || 1));
@@ -207,6 +216,20 @@ export async function executeWaves<R>(
     );
     for (const outcome of settled)
       if (outcome.status === "rejected") throw outcome.reason;
+    if (wave[0]?.kind === "read" && options.afterReads) {
+      stop();
+      let open = true;
+      try {
+        await options.afterReads((index, value) => {
+          if (!open || steps[index]?.kind !== "read" || !good.delete(index))
+            throw Error("Only a completed independent read can be replaced.");
+          results.set(index, value);
+        });
+      } finally {
+        open = false;
+      }
+      stop();
+    }
   }
   return steps.map((s) => results.get(s.index)!);
 }

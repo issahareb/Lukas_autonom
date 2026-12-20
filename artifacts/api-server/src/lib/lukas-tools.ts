@@ -317,7 +317,7 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
 
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-type ToolContext = { child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+type ToolContext = { lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
@@ -371,12 +371,14 @@ export async function executeLukasTool(
   // FREMDINTENT).
   await markExternalContent(ctx.conversationId, name, ctx.progressKey);
   ctx.signal?.throwIfAborted();
+  await ctx.lease?.check();
   // External impact: make a reservation beforehand, then complete it (see Action Book.ts).
   if (needsActionLedger(name)) {
     leseCacheLeeren();
     try {
       const completed=await withActionLedger(name, input, ctx.conversationId, async (ref) => {
         ctx.signal?.throwIfAborted();
+        await ctx.lease?.check();
         if (emergencyStopActive()) throw Error("Emergency stop active before dispatch");
         if (decision.authorization?.contractHash) return submitOrder(ref,orderChannel,ctx.signal,stage?.record);
         const output=await runToolImplementation(name, input, ctx, ref?.actionId,stage?.record);
@@ -391,7 +393,7 @@ export async function executeLukasTool(
   }
   // Read sharing never bypasses authorization or crosses an effect boundary.
   const readOnly = riskFor(name, input, ctx.conversationId) === "R0";
-  if (readOnly && istCachebar(name))
+  if (readOnly && istCachebar(name) && !(ctx.lease && name==="firmenwissen_lesen"))
     return readOnce(name, input, () => runToolImplementation(name, input, ctx), ctx.signal);
   if (!readOnly) leseCacheLeeren();
   try {
@@ -441,8 +443,9 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     }
     case "firmenwissen_lesen": {
       const { wissenJetzt: knowledgeNow, ladeWissen: loadKnowledge } = await import("./profile");
-      const allValue = knowledgeNow().length ? knowledgeNow() : await loadKnowledge();
       const id = Number(input.id);
+      const allValue = ctx.lease && Number.isSafeInteger(id) && id>0 ? [await ctx.lease.readKnowledge(id)] :
+        knowledgeNow().length ? knowledgeNow() : await loadKnowledge();
       const search = typeof input.suche === "string" ? input.suche.trim().toLowerCase() : "";
       if (Number.isInteger(id) && id > 0) {
         const e = allValue.find((w) => w.id === id);
