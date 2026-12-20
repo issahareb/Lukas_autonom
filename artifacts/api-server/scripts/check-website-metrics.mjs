@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { pathToFileURL } from "node:url";
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -16,7 +17,7 @@ try {
   const stub=join(dir,'db.mjs');writeFileSync(stub,'export const pool={query:(...args)=>globalThis.__websiteMetricsQuery(...args)};');
   const out=join(dir,'metrics.mjs');
   await build({stdin:{contents:'export * from "./src/lib/website-metrics.ts";',resolveDir:process.cwd(),loader:'ts'},outfile:out,bundle:true,format:'esm',platform:'node',packages:'external',alias:{'@workspace/db':stub},logLevel:'silent'});
-  const api=await import(out);
+  const api=await import(pathToFileURL(out).href);
   globalThis.__websiteMetricsQuery=async(sql,args)=>{queries++;assert.deepEqual(args,['beispiel.de',7]);return result;};
   process.env.MARKTBB_ANALYTICS_READ_TOKEN='metrics-test-token';
   globalThis.fetch=async(url,init)=>{reads++;assert.equal(String(url),'https://analytics.marktbb.example/api/analytics/overview?days=7');assert.equal(init.headers['x-analytics-token'],'metrics-test-token');assert.equal(init.redirect,'error');return Response.json(extern);};

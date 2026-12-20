@@ -35,7 +35,7 @@ node scripts/check-work-progress.mjs
 echo "→ Building integration bundles"
 npx esbuild src/lib/network-guard.ts --bundle --format=esm --platform=node --external:undici --outfile=dist/network-guard-bench.mjs --log-level=error
 npx esbuild src/lib/run-lock.ts --bundle --format=esm --platform=node --external:pg --external:pino --outfile=dist/run-lock-bench.mjs --log-level=error
-npx esbuild src/lib/memory-retrieval.ts --bundle --format=esm --platform=node --external:pg --external:pino --external:undici --outfile=dist/memory-bench.mjs --log-level=error
+npx esbuild bench/integration/memory-entry.mjs --bundle --format=esm --platform=node --external:pg --external:pino --external:undici --outfile=dist/memory-bench.mjs --log-level=error
 npx esbuild src/lib/browser-operator-script.ts --bundle --format=esm --platform=node --outfile=dist/browser-script-bench.mjs --log-level=error
 
 echo "→ Running integration checks"

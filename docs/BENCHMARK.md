@@ -20,6 +20,12 @@ line in `history.jsonl`. The second reads `baseline.json` and `latest.json` by
 default. Historical reports predate complete case rosters. Their numbers are
 displayed for reference, with no attributed change.
 
+The offline runner clears project aliases, model credentials and other
+application settings before importing any case. Its Node socket guard
+allows numeric loopback only. This guard is for trusted local fixtures.
+It does not isolate arbitrary code, preloaded modules or subprocesses.
+The separate dependency audit still needs an explicit opt-in.
+
 ## Compare two revisions
 
 Use the same runtime, harness and fixtures in each checkout. Choose an existing
@@ -117,6 +123,13 @@ This Bash entry point uses PostgreSQL 16 tools or a dedicated disposable
 database supplied through `BENCH_DATABASE_URL`. It applies migrations and
 writes test data. Never point it at customer or production data. Install
 Playwright with Chromium to exercise the browser.
+
+Memory retrieval uses the same scoring rules as the offline suite and
+includes both graph cases. The suite takes an advisory lock, refuses
+nonempty memory, claim or episode tables, and removes only its own inserted
+records. It closes the retrieval pool even after a failed fixture. A hard
+process kill can still leave rows in a supplied database. If that happens,
+preserve the failed trial and create a fresh disposable database.
 
 The local launcher creates its own directory, loopback port and temporary
 database password for each invocation. It verifies the engine and cluster

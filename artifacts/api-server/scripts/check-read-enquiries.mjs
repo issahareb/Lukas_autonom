@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { pathToFileURL } from "node:url";
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,7 +11,7 @@ try {
   const stub=join(dir,'db.mjs');writeFileSync(stub,'export const pool={query:(...args)=>globalThis.__enquiryReadQuery(...args)};');
   const out=join(dir,'read.mjs');
   await build({stdin:{contents:'export * from "./src/lib/read-enquiries.ts"; export * from "./src/lib/tool-selection.ts";',resolveDir:process.cwd(),loader:'ts'},outfile:out,bundle:true,platform:'node',format:'esm',packages:'external',alias:{'@workspace/db':stub},logLevel:'silent'});
-  const {leseAnfragen: readEnquiries,waehleWerkzeuge: chooseTools}=await import(out);let called=0;
+  const {leseAnfragen: readEnquiries,waehleWerkzeuge: chooseTools}=await import(pathToFileURL(out).href);let called=0;
   globalThis.__enquiryReadQuery=async()=>{called++;throw Error('database unavailable');};
   for(const input of [{tage:0},{tage:91},{status:'neu'},{limit:100},{offset:-1},{query:'SELECT secret'}]) await assert.rejects(()=>readEnquiries(input));
   assert.equal(called,0);await assert.rejects(()=>readEnquiries({}),/database unavailable/);

@@ -305,7 +305,9 @@ jobs:
         env:
           BENCH_ENGINE: postgres
           BENCH_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
-        run: npm run bench:integration
+        run: |
+          npm run bench:integration
+          ADMIN_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres node bench/regression/memory-lifecycle.mjs
 
       # PGlite skips cases that require locking across database sessions.
 

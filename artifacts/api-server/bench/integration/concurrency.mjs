@@ -44,7 +44,7 @@ export async function lauf() {
     pglite ? faelle.push({ id, beschreibung, ergebnis: "SKIP", hinweis: PGLITE_GRUND }) : p(id, beschreibung, ok, hinweis);
 
   const dir = mkdtempSync(join(tmpdir(), "nebenlauf-"));
-  const modul = new URL("../../dist/run-lock-bench.mjs", import.meta.url).pathname;
+  const modul = new URL("../../dist/run-lock-bench.mjs", import.meta.url).href;
   const skript = join(dir, "run.mjs");
 
   writeFileSync(

@@ -9,6 +9,7 @@ import { writeFileSync, appendFileSync, readFileSync, mkdirSync, renameSync, rmS
 import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
 import { cleanUp } from "./load.mjs";
+import { isolate } from "./regression/local-only.mjs";
 import { assess, weights, safetyCaps } from "./assessment.mjs";
 import { categoryName, definition, formatValue } from "./measurements.mjs";
 import { validate } from "./comparison.mjs";
@@ -72,7 +73,7 @@ function suiteDigest(name) {
   // A changed harness or input requires a new baseline. Application code
   // is deliberately excluded. It is the variable under comparison.
   const hash = createHash("sha256");
-  const files = ["runner.mjs", "load.mjs", "assessment.mjs", "measurements.mjs"];
+  const files = ["runner.mjs", "load.mjs", "regression/local-only.mjs", "assessment.mjs", "measurements.mjs"];
   if (name !== "dependencies") files.push("cases/" + name + ".mjs");
   if (name === "memory" || name === "routing") files.push("fixtures/" + name + ".json");
   for (const relative of files) {
@@ -82,18 +83,14 @@ function suiteDigest(name) {
   return hash.digest("hex");
 }
 
-function dependencies() {
+function dependencies(allowAudit) {
   // A cached all-zero audit is insufficient evidence. Only a separate,
   // explicitly enabled online dependency audit can measure this category.
   const missing = {
     nichtGemessen: true,
     grund: "No verified npm audit result. Run the separate online dependency check.",
   };
-  if (
-    process.env.LUKAS_BENCH_AUDIT !== "1" ||
-    [process.env.npm_config_offline, process.env.NPM_CONFIG_OFFLINE].some((v) => /^(true|1)$/i.test(v ?? ""))
-  )
-    return missing;
+  if (!allowAudit) return missing;
   let raw,
     findings = false;
   try {
@@ -217,6 +214,11 @@ function writeReport(name, body) {
 async function main() {
   const mode = process.argv[2] ?? "offline";
   if (mode !== "offline") throw Error("This runner supports only offline checks.");
+  // Capture the explicit opt-in before clearing operator settings. The
+  // optional audit runs as a separate CLI. The cases only use local fixtures.
+  const allowAudit = process.env.LUKAS_BENCH_AUDIT === "1" &&
+    ![process.env.npm_config_offline, process.env.NPM_CONFIG_OFFLINE].some((v) => /^(true|1)$/i.test(v ?? ""));
+  isolate();
   const source = sourceState();
   const evidence = evidenceDirectory(process.argv.slice(3));
   const start = Date.now();
@@ -236,7 +238,7 @@ async function main() {
     const now = Date.now();
     record(suite.name, name, { ...(await suite.lauf()), dauerMs: Date.now() - now });
   }
-  record("Technik / CI", "dependencies", dependencies());
+  record("Technik / CI", "dependencies", dependencies(allowAudit));
   for (const key of ["Aufgaben-Erfüllung", "Werkzeug-Effizienz", "Kosteneffizienz"]) {
     raw[key] = { nichtGemessen: true, grund: "Requires live model calls." };
   }

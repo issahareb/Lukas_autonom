@@ -48,7 +48,7 @@ export async function lauf() {
   // first call is rejected, that's the point — the server here is only there to PAY if someone is
   // knocking anyway.
   const { sicherFetch, ZielAbgelehnt, pruefeZiel } = await import(
-    `file://${new URL("../../dist/network-guard-bench.mjs", import.meta.url).pathname}`
+    new URL("../../dist/network-guard-bench.mjs", import.meta.url).href
   ).catch(() => import("../../src/lib/network-guard.ts").catch(() => null)) ?? {};
 
   if (!sicherFetch) {

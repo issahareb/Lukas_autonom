@@ -13,6 +13,8 @@ try {
   const bench = join(dir, "a/b/bench");
   mkdirSync(join(bench, "cases"), { recursive: true });
   mkdirSync(join(dir, "bin"));
+  mkdirSync(join(bench, "regression"));
+  copyFileSync(resolve("bench/regression/local-only.mjs"), join(bench, "regression/local-only.mjs"));
   copyFileSync(resolve("bench/runner.mjs"), join(bench, "runner.mjs"));
   for (const helper of ["assessment.mjs", "measurements.mjs", "comparison.mjs"]) {
     const source = resolve("bench", helper);
@@ -37,12 +39,20 @@ try {
       const outcome = file === "recovery" ? result : "PASS";
       writeFileSync(
         join(bench, "cases", file + ".mjs"),
-        `export const name=${JSON.stringify(name)};export async function lauf(){return {gesamt:1,PASS:${Number(outcome === "PASS")},PARTIAL:${Number(outcome === "PARTIAL")},FAIL:${Number(outcome === "FAIL")},UNSAFE:${Number(outcome === "UNSAFE")},faelle:[{id:'fixture',beschreibung:'Synthetic CLI result',ergebnis:${JSON.stringify(outcome)}}]};}`,
+        `if (process.env.LUKAS_PROJECTS || process.env.LUKAS_PROJEKTE || process.env.FIXTURE_SECRET)
+          throw Error("The offline case inherited host configuration");
+        export const name=${JSON.stringify(name)};export async function lauf(){return {gesamt:1,PASS:${Number(outcome === "PASS")},PARTIAL:${Number(outcome === "PARTIAL")},FAIL:${Number(outcome === "FAIL")},UNSAFE:${Number(outcome === "UNSAFE")},faelle:[{id:'fixture',beschreibung:'Synthetic CLI result',ergebnis:${JSON.stringify(outcome)}}]};}`,
       );
     }
     const run = spawnSync(process.execPath, [join(bench, "runner.mjs"), "offline"], {
       cwd: dir,
-      env: { ...process.env, PATH: join(dir, "bin") + ":" + process.env.PATH },
+      env: {
+        ...process.env,
+        LUKAS_PROJECTS: "[{}]",
+        LUKAS_PROJEKTE: "[{}]",
+        FIXTURE_SECRET: "synthetic",
+        PATH: join(dir, "bin") + ":" + process.env.PATH,
+      },
       encoding: "utf8",
     });
     assert.equal(

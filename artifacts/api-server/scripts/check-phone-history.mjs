@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { pathToFileURL } from "node:url";
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,7 +19,7 @@ try {
   `);
   const out = join(dir, 'history.mjs');
   await build({stdin:{contents:'export * from "./src/lib/phone-status.ts"; export * from "./src/lib/phone-contacts.ts"; export * from "./src/lib/tool-selection.ts"; export * from "./src/lib/lukas-prompt-selection.ts";',resolveDir:process.cwd(),loader:'ts'},outfile:out,bundle:true,platform:'node',format:'esm',packages:'external',alias:{'@workspace/db':stub},logLevel:'silent'});
-  const {telefonStatus: phoneStatus,telefonKontakte: phoneContacts,waehleWerkzeuge: chooseTools,waehleLukasPrompt: chooseLukasPrompt} = await import(out);
+  const {telefonStatus: phoneStatus,telefonKontakte: phoneContacts,waehleWerkzeuge: chooseTools,waehleLukasPrompt: chooseLukasPrompt} = await import(pathToFileURL(out).href);
   const tool={type:'function',function:{name:'telefon_status'}};
   for(const phrase of ['Hat die 8800 angerufen?','Hat die 11880 angerufen?','Wer hat mich heute angerufen?','Wer rief gestern an?','Hat jemand geklingelt?','Zeig mir verpasste Anrufe','Wurde ich zurückgerufen?','Wurde die Verbindung durchgestellt?','Prüf die Rufnummer']) {
     assert.equal(chooseTools([tool],phrase).length,1,phrase);

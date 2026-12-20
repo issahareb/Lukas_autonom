@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 // Bundle real modules with local substitutes for network and paid services.
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const directories = [];
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 export async function loadModule(entry, { fixtures = {}, alias = {}, replacements = [] } = {}) {
   const dir = mkdtempSync(join(root, ".bench-"));
@@ -44,7 +45,7 @@ export async function loadModule(entry, { fixtures = {}, alias = {}, replacement
     logLevel: "silent",
   });
 
-  return import(`file://${out}`);
+  return import(pathToFileURL(out).href);
 }
 
 export function cleanUp() {

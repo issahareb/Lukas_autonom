@@ -15,6 +15,7 @@
  * report any cache fields – as OpenAI does in some cases? NOT a real model call: the address points
  * to localhost, which is the difference from live mode, and it is preserved.
  */
+import { pathToFileURL } from "node:url";
 import { createServer } from "node:http";
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -160,14 +161,14 @@ export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "s
     throw err;
   });
 
-  const mc = await import(`file://${out}`);
+  const mc = await import(pathToFileURL(out).href);
   const marke = await (async () => {
     const o2 = join(dir, "cm.mjs");
     await build({
       entryPoints: ["src/lib/ai/cache-marker.ts"],
       bundle: true, format: "esm", platform: "node", outfile: o2, logLevel: "silent",
     });
-    return import(`file://${o2}`);
+    return import(pathToFileURL(o2).href);
   })();
   rmSync(dir, { recursive: true, force: true });
 
