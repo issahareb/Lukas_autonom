@@ -342,6 +342,9 @@ export async function executeLukasTool(
    * have an effect. Reading (R0) remains allowed so that Lukas can explain what is going on.
    */
   if (emergencyStopActive() && riskFor(name, input, ctx.conversationId) !== "R0") return emergencyStopNotice(name);
+  // Keep the reviewed connector input private across asynchronous policy,
+  // source and ledger checks. No external reference may mutate its meaning.
+  if (name === "mcp_call" || name.startsWith("mcp__")) input = structuredClone(input);
   const plan = currentPlan();
   if (plan && (name === "create_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
     throw Error(localizedCopy.executeLukasToolPassBoundReleasedDestination);
@@ -357,7 +360,11 @@ export async function executeLukasTool(
   if (needsActionLedger(name)) {
     leseCacheLeeren();
     try {
-      return await withActionLedger(name, input, ctx.conversationId, () => runToolImplementation(name, input, ctx));
+      return await withActionLedger(name, input, ctx.conversationId, () => {
+        ctx.signal?.throwIfAborted();
+        if (emergencyStopActive()) throw Error("Emergency stop active before dispatch");
+        return runToolImplementation(name, input, ctx);
+      }, undefined, decision.authorization);
     } finally { leseCacheLeeren(); }
   }
   // Read sharing never bypasses authorization or crosses an effect boundary.

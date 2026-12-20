@@ -149,6 +149,12 @@ section,
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.approval-body {
+  margin: 8px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
 @media (max-width: 767px) {
   .nav button {
     font-size: 10px;

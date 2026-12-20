@@ -17,7 +17,9 @@
 import { randomUUID } from "node:crypto";
 import { db, pool, aktionenTable as actionsTable } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { mitAktionsbuch as mitBuch, type Buch } from "@workspace/lukas-core/agent/action-ledger";
+import { mitAktionsbuch as mitBuch, purchaseEffect, type Buch } from "@workspace/lukas-core/agent/action-ledger";
+import type { PurchaseAuthorization } from "./purchase-policy";
+import type { PoolClient } from "pg";
 import { logger } from "./logger";
 import { deliveryKey } from "./delivery-key";
 import { createActionLease, type ActionLease } from "@workspace/lukas-core/agent/action-lease";
@@ -53,7 +55,53 @@ const leases = createActionLease(PROCESS, async () => {
   });
 });
 
-function sqlBook(lease: ActionLease): Buch {
+type Purchase = {
+  effect: NonNullable<ReturnType<typeof purchaseEffect>>;
+  tool: string;
+  payload: string;
+  approval?: PurchaseAuthorization;
+};
+
+async function lockAuthorizedIntent(client: PoolClient, order: Purchase, conversation?: number | string) {
+  const { approval, effect, tool, payload } = order;
+  if (!approval) return null;
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 91))", ["purchase:" + approval.scope]);
+  // Serialize with the exact legacy locks during rolling upgrades as well.
+  const keys = [effect.key, ...effect.aliases.map((alias) => alias.fingerprint)].sort();
+  for (const key of keys) {
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["aktion:" + key]);
+  }
+  const result = await client.query<{ id: string }>(
+    `
+    SELECT i.id FROM lukas_action_intents i JOIN lukas_approvals a ON a.id=i.approval_id
+    WHERE i.principal='owner' AND i.scope=$1 AND a.id=$2
+      AND i.payload_hash=$3 AND a.arguments_hash=$3 AND i.effect_key=$4
+      AND a.tool=$5 AND a.arguments_preview::jsonb=$6::jsonb
+      AND a.conversation_id IS NOT DISTINCT FROM $7::integer
+      AND a.status='used' AND a.risk_tier='R3' AND a.geltung='einmal' AND a.expires_at>clock_timestamp()
+      AND NOT EXISTS (SELECT 1 FROM lukas_action_attempts WHERE intent_id=i.id)
+      AND NOT EXISTS (
+        SELECT 1 FROM lukas_aktionen w LEFT JOIN lukas_action_attempts t ON t.action_id=w.id
+        LEFT JOIN lukas_action_intents p ON p.id=t.intent_id
+        WHERE (w.fingerabdruck=ANY($8::text[]) OR (p.scope=i.scope AND p.principal=i.principal))
+          AND (w.status IN ('reserviert','unklar') OR
+            (w.status='geklaert' AND w.updated_at AT TIME ZONE 'UTC' >= a.created_at))
+      ) FOR UPDATE OF i,a`,
+    [
+      approval.scope,
+      approval.approvalId,
+      approval.payloadHash,
+      effect.key,
+      tool,
+      payload,
+      conversation ?? null,
+      keys,
+    ],
+  );
+  return result.rows[0]?.id ?? null;
+}
+
+function sqlBook(lease: ActionLease, order?: Purchase): Buch {
   return {
     async offeneUnklare(tool, fp) {
       return db
@@ -76,7 +124,12 @@ function sqlBook(lease: ActionLease): Buch {
       let discard = false;
       try {
         await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
-        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["aktion:" + fp]);
+        const intent = order ? await lockAuthorizedIntent(client, order, conversation) : null;
+        if (order && !intent) {
+          await client.query("ROLLBACK");
+          return null;
+        }
+        if (!order) await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["aktion:" + fp]);
         const result = await client.query<{ id: number }>(
           `INSERT INTO lukas_aktionen (werkzeug, fingerabdruck, status, unterhaltung, prozess)
          SELECT $1,$2,'reserviert',$3,$4
@@ -85,6 +138,12 @@ function sqlBook(lease: ActionLease): Buch {
          RETURNING id`,
           [tool, fp, conversation ?? null, lease.owner],
         );
+        if (intent && result.rows[0]) {
+          await client.query("INSERT INTO lukas_action_attempts(intent_id,action_id) VALUES($1,$2)", [
+            intent,
+            result.rows[0].id,
+          ]);
+        }
         await client.query("COMMIT");
         return result.rows[0]?.id ?? null;
       } catch (error) {
@@ -121,8 +180,11 @@ async function withActionLedger(
   conversation: number | undefined,
   work: () => Promise<string>,
   book?: Buch,
+  approval?: PurchaseAuthorization,
 ): Promise<string> {
-  if (!book)
+  if (!book) {
+    const effect = purchaseEffect(tool, input);
+    const order = effect ? { effect, tool, payload: JSON.stringify(input), approval } : undefined;
     return leases.run((lease) =>
       withActionLedger(
         tool,
@@ -132,9 +194,10 @@ async function withActionLedger(
           lease.assertLive();
           return work();
         },
-        sqlBook(lease),
+        sqlBook(lease, order),
       ),
     );
+  }
   if (tool === "email_send") {
     // The operator must be able to resolve even a pre-upgrade SMTP reservation.
     const key = deliveryKey(input.to, input.subject, input.body);

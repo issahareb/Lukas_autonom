@@ -198,9 +198,10 @@ function render() {
     geklaert: uiText("resolved"),
   };
   for (const a of state.actions ?? []) {
+    const task = a.kind === "clickup_task" ? a.payload : null;
     const d = entry(
       $("actions"),
-      "#" + a.id + " " + a.summary,
+      "#" + a.id + " " + (task ? uiText("ClickUp task") : a.summary),
       [
         STATUS[a.status] ?? a.status,
         a.user_id === state.user.id ? uiText("Your proposal") : uiText("by ") + a.user_id,
@@ -208,10 +209,16 @@ function render() {
       ].join(" · "),
     );
     d.dataset.status = a.status;
+    if (task) {
+      add(d, "div", uiText("List {id}", {id: task.list_id}), "small");
+      if (task.due_date) add(d, "div", uiText("Due {date}", {date: task.due_date}), "small");
+      add(d, "div", task.name, "approval-body");
+      if (task.description) add(d, "div", task.description, "approval-body");
+    }
     const row = add(d, "div", undefined, "row");
     if (a.status === "vorgeschlagen" && a.user_id === state.user.id)
       button(row, uiText("Approve and run"), async () => {
-        const r = await api("/api/actions/decide", { id: a.id, approve: true });
+        const r = await api("/api/actions/decide", { id: a.id, approve: true, review:a.review });
         notify(uiText("Action #") + a.id + ": " + (STATUS[r.status] ?? r.status));
         await load();
       });

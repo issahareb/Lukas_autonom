@@ -1,0 +1,95 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import { db } from "@workspace/db";
+import { sql } from "drizzle-orm";
+import type { PolicyDecision } from "./policy";
+
+export type PurchaseAuthorization = Readonly<{
+  approvalId: number;
+  scope: string;
+  payloadHash: string;
+}>;
+
+type PurchaseRequest = {
+  tool: string;
+  scope: string | null;
+  conversationId?: number;
+  effectKey: string;
+  payloadHash: string;
+  preview: string;
+  ttl: number;
+};
+
+const unresolved =
+  "A purchase is still pending or unconfirmed. Verify the previous order before authorizing a revision.";
+
+/** Personal has one owner per installation. The database supplies the intent
+ * UUID and provider key in the same commit as the exact approval preview.
+ * Never accept a task ID, revision or idempotency key from tool arguments.
+ */
+export async function authorizePurchase(request: PurchaseRequest): Promise<PolicyDecision> {
+  const { tool, scope, conversationId, effectKey, payloadHash, preview, ttl } = request;
+  if (!scope) return { allow: false, message: "A purchase needs an identified conversation or durable job." };
+  return db.transaction(
+    async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"purchase:" + scope}, 91))`);
+      const hold = await tx.execute(sql`
+      SELECT 1 FROM lukas_action_intents i
+      JOIN lukas_action_attempts t ON t.intent_id=i.id
+      JOIN lukas_aktionen a ON a.id=t.action_id
+      WHERE i.principal='owner' AND (i.scope=${scope} OR i.effect_key=${effectKey})
+        AND a.status IN ('reserviert','unklar') LIMIT 1`);
+      if (hold.rows.length) return { allow: false, message: unresolved };
+
+      // An approval queued before the last unresolved effect was cleared cannot
+      // authorize a later revision. Re-present the exact payload to the owner.
+      const existing = await tx.execute(sql`
+      SELECT a.id, a.status FROM lukas_approvals a JOIN lukas_action_intents i ON i.approval_id=a.id
+      WHERE i.principal='owner' AND i.scope=${scope} AND i.effect_key=${effectKey}
+        AND i.payload_hash=${payloadHash} AND a.arguments_hash=${payloadHash} AND a.tool=${tool}
+        AND a.arguments_preview=${preview} AND a.conversation_id IS NOT DISTINCT FROM ${conversationId ?? null}::integer
+        AND a.risk_tier='R3' AND a.geltung='einmal' AND a.status IN ('pending','allowed')
+        AND a.expires_at>clock_timestamp()
+        AND NOT EXISTS (
+          SELECT 1 FROM lukas_action_intents p JOIN lukas_action_attempts t ON t.intent_id=p.id
+          JOIN lukas_aktionen w ON w.id=t.action_id
+          WHERE p.principal=i.principal AND (p.scope=i.scope OR p.effect_key=i.effect_key)
+          AND w.status='geklaert' AND w.updated_at AT TIME ZONE 'UTC' >= a.created_at
+        )
+      ORDER BY a.id DESC LIMIT 1 FOR UPDATE OF a`);
+      const current = existing.rows[0];
+      if (current?.status === "allowed") {
+        const consumed = await tx.execute(sql`
+        UPDATE lukas_approvals SET status='used' WHERE id=${current.id}
+        AND status='allowed' AND expires_at>clock_timestamp() RETURNING id`);
+        if (consumed.rows.length) {
+          return {
+            allow: true,
+            authorization: Object.freeze({ approvalId: Number(current.id), scope, payloadHash }),
+          };
+        }
+      }
+      let id = current?.status === "pending" ? Number(current.id) : null;
+      if (!id) {
+        const draft = await tx.execute(sql`
+        INSERT INTO lukas_approvals(conversation_id,tool,risk_tier,arguments_hash,arguments_preview,status,expires_at)
+        VALUES (${conversationId ?? null},${tool},'R3',${payloadHash},${preview},'pending',
+          clock_timestamp()+(${ttl}::int * interval '1 minute')) RETURNING id`);
+        id = Number(draft.rows[0].id);
+        await tx.execute(sql`
+        INSERT INTO lukas_action_intents(approval_id,scope,principal,payload_hash,effect_key,revision_of)
+        SELECT ${id},${scope},'owner',${payloadHash},${effectKey},(
+          SELECT CASE WHEN a.status='geklaert' THEN p.id END FROM lukas_action_intents p
+          JOIN lukas_action_attempts t ON t.intent_id=p.id JOIN lukas_aktionen a ON a.id=t.action_id
+          WHERE p.scope=${scope} AND p.principal='owner' ORDER BY a.id DESC LIMIT 1
+        )`);
+      }
+      return {
+        allow: false,
+        approvalId: id,
+        message: "Purchase not executed. Review the complete order in dashboard approval #" + id + ".",
+      };
+    },
+    { isolationLevel: "read committed" },
+  );
+}
