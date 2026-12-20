@@ -137,7 +137,7 @@ the setup for `SPLIT=multilingual` with
 
 ```bash
 python3 -B "$CLAW_ADAPTER/pilot.py" snapshot "$RUN_ID" --bench "$CLAW_BENCH" \
-  --work "$SWEBENCH_WORK_DIR" --split "$SPLIT" --output "$CLAW_RESULTS/$RUN_ID/private.zip"
+  --work "$SWEBENCH_WORK_DIR" --split "$SPLIT" --plan-sha256 "$PLAN_SHA256" --output "$CLAW_RESULTS/$RUN_ID/private.zip"
 ```
 
 Verify with `pilot.py verify PRIVATE_ZIP RETAINED_SHA256`. Use a new

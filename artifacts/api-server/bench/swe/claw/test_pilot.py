@@ -19,6 +19,63 @@ def receipt(*, number=0, **changes):
 
 
 class Controls(unittest.TestCase):
+    def test_real_reports_match_the_frozen_inputs_and_recovery(self):
+        import pilot
+        task = {"instance_id": "id", "base_commit": "a"*40, "image_id": "sha256:" + "5"*64,
+                "grader": pilot.LOCK["graderHarnessTree"], "script_sha256": sha(b"script"),
+                "spec_sha256": sha(b"spec")}
+        plan = {"split": "verified", "tasks": {"id": task}}
+        expected = dict(task, split="verified", patch_sha256=sha(b"patch"))
+        files = {"grading.json": encode(expected), "git.patch": b"patch",
+                 "container.json": encode({"id": "1"*64}),
+                 "intent.json": encode({"image": task["image_id"], "base_commit": "a"*40})}
+        record = {"eval.sh": b"script", "patch.diff": b"patch", "test_output.txt": b"trace",
+                  "report.json": encode({"id": {"resolved": False}})}
+        record["recovery.json"] = encode(dict(instance_id="id", operation="parse_existing_output",
+             output_sha256=sha(b"trace"), report_sha256=sha(record["report.json"]),
+             patch_sha256=sha(b"patch"), script_sha256=sha(b"script")))
+        check = lambda: pilot.confirm_grade_inputs("id", plan, files, record)
+        check()
+        for source in (files, record):
+            for name in list(source):
+                before = source[name]
+                source[name] = b"{}"
+                with self.subTest(name=name), self.assertRaises((Problem, KeyError)):
+                    check()
+                source[name] = before
+        del record["recovery.json"]
+        check()
+        del record["patch.diff"]
+        with self.assertRaises((Problem, KeyError)):
+            check()
+
+    def test_only_a_clean_worker_may_finish_without_a_patch(self):
+        import fixed
+        clean = dict(exit_code=0, success=True, finish="stop", timeout=False)
+        fixed.confirm_empty(clean)
+        for changed in [dict(exit_code=1), dict(exit_code=False), dict(finish="timeout"), dict(timeout=True),
+                        dict(finish="billing_blocked"), dict(finish="patch_error"), dict(success=False)]:
+            with self.assertRaises(Problem):
+                fixed.confirm_empty(dict(clean, **changed))
+
+    def test_aborted_grade_still_preserves_its_files(self):
+        from pilot import inspect_task
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            folder = root / "task"
+            folder.mkdir()
+            (folder / "grading.json").write_bytes(b"{}")
+            logs = root / "reports" / MODEL.replace("/", "__") / "id"
+            logs.mkdir(parents=True)
+            (logs / "test_output.txt").write_bytes(b"partial evidence")
+            (logs / "eval.sh").write_bytes(b"partial")
+            archive = {}
+            row = inspect_task("id", "run", folder, root / "reports", None, None, False, archive.__setitem__)
+            self.assertEqual(row["status"], "incomplete")
+            self.assertEqual(archive["reports/id/test_output.txt"], b"partial evidence")
+            self.assertEqual(archive["tasks/id/grading.json"], b"{}")
+            self.assertIn("report.json", row["missing"])
+
     def test_exact_costs_and_uncertainty(self):
         full = account([receipt(number=n) for n in range(3)])
         self.assertEqual(full["input"], 300)

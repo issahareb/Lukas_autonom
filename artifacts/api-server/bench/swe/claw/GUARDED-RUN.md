@@ -75,7 +75,7 @@ Do not silently edit test resources, suppress failures or replace results.
 
 ```bash
 python3 -B "$CLAW_ADAPTER/pilot.py" status "$RUN_ID" --bench "$CLAW_BENCH" \
-  --work "$SWEBENCH_WORK_DIR" --split "$SPLIT"
+  --work "$SWEBENCH_WORK_DIR" --split "$SPLIT" --plan-sha256 "$PLAN_SHA256"
 "$CLAW_PYTHON" -I -B "$CLAW_ADAPTER/fixed.py" recover "$RUN_ID" --split "$SPLIT" \
   --plan-sha256 "$PLAN_SHA256"
 ```
@@ -89,8 +89,15 @@ This operation leaves a recovery receipt and never replaces an existing report.
 Check remaining Docker storage before continuing. Retain any stopped container
 until its checkpoint has been validated and backed up.
 
-If a task or grade may still be running, a log is truncated, a patch is empty,
-an artifact is missing or a verdict conflicts, preserve all originals and
+A clean agent exit with a verified empty patch counts as an unsolved slot.
+It has no grader report and is included in `accounted`, separately from
+`graded`. An interrupted collection never qualifies. Snapshots include
+the frozen grading specifications and any remaining partial logs, evaluation
+scripts, applied patches and recovery receipts. Supply the original plan
+digest from preparation to validate the archive against the intended run.
+
+If a task or grade may still be running, a log is truncated, an artifact
+is missing or a verdict conflicts, preserve all originals and
 investigate. Count unscored slots in the denominator and disclose the status.
 A host loss before copying the evidence, an upstream bug, a provider outage or
 an unrecorded final write can still prevent a valid grade. The guard cannot

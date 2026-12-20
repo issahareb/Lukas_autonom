@@ -192,8 +192,13 @@ def confirmed_prediction(task, contract, run, instance):
     if path.exists():
         require(read_bytes(path, task) == (b"" if stable["empty"] else stable["cleaned"].encode()),
                 "Submitted patch changed")
-    require(not stable["empty"], "Genuinely empty patch. Account for it explicitly. No repeat permitted.")
-    return prediction
+    return prediction, stable["empty"]
+
+
+def confirm_empty(worker):
+    require(type(worker["exit_code"]) is int and worker["exit_code"] == 0 and
+            worker["finish"] == "stop" and worker["success"] is True and worker["timeout"] is False,
+            "An incident prevented reliable patch collection. No repeat permitted.")
 
 
 def collect_only(task, contract):
@@ -275,13 +280,21 @@ def execute_task(*, action, root, work, python, run, specdir, selection, instanc
         invoke(instance, run, task["image_id"], task["split"] == "multilingual", credential=key)
 
     def verify():
-        pred = confirmed_prediction(folder, task, run, instance)
+        pred, empty = confirmed_prediction(folder, task, run, instance)
+        if empty:
+            require(not report.exists() and not (folder / "grading.json").exists(), "Unexpected empty patch grade")
+            worker = read_json(folder / "worker.json", folder)
+            confirm_empty(worker)
+            compare_totals(worker["usage"], account(lines(read_bytes(folder / "lukas/usage.jsonl", folder))))
+            return None
         expected = dict(task, patch_sha256=sha(pred["model_patch"].encode()))
         return {"specs": str(specdir), "directory": str(report), "prediction": pred, "expected": expected,
                 "run": run}
 
     def evaluate():
         job = verify()
+        if job is None:
+            return
         require(check_image(iid, task, probe=False) == task["image_id"], "Changed grading image")
         safe_write(folder / "grading.json", encode(job["expected"]))
         try:
@@ -300,6 +313,10 @@ def execute_task(*, action, root, work, python, run, specdir, selection, instanc
         state = choose(folder, report)
         require(state not in used, "No transition after " + state + ". Inspect original evidence.")
         used.add(state)
+        if state == "grade_only" and checkpoint(folder, iid, instance["base_commit"])["empty"]:
+            require(verify() is None, "Patch state changed during verification")
+            print(iid, "empty_patch", "new" if started else "preserved", flush=True)
+            return started
         if state == "verify_only":
             job = verify()
             require(read_json(folder / "grading.json", folder) == job["expected"], "Conflicting first attempt")
@@ -383,7 +400,7 @@ def main():
             except (OSError, ValueError, subprocess.SubprocessError):
                 print("Paused at", iid, "without repeating the task.", file=sys.stderr)
                 raise
-        status = audit(bench, work, args.run, args.split, False, lambda *_: None)
+        status = audit(bench, work, args.run, args.split, False, lambda *_: None, args.plan_sha256)
         print("New dispatches", new, "graded", status["graded"], "of", status["expected"], status["status"])
 
 

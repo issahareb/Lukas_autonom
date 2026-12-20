@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 LOCK = read_json(HERE / "upstream.lock.json")
 SPLITS = {"verified": ("config/verified_mini_50.txt", 50),
           "multilingual": ("config/multilingual_300_instances.txt", 300)}
-TASK_FILES = ("intent.json", "dispatch.json", "container.json", "prompt.txt", "worker.json",
+TASK_FILES = ("intent.json", "dispatch.json", "container.json", "grading.json", "prompt.txt", "worker.json",
               "capture.json", "git.patch", "git.patch.raw", "metadata.json", "lukas/usage.jsonl",
               "lukas/result.json", "lukas/transcript.jsonl", ".synthetic")
 
@@ -152,7 +152,24 @@ def verify_work(iid, run, state, prediction, files, synthetic):
                 empty=proof["empty"], git_recoveries=proof["recovered_commands"], base=base)
 
 
-def inspect_task(iid, run, task, reports, state, prediction, synthetic, add):
+def confirm_grade_inputs(iid, plan, files, reports):
+    task = plan["tasks"][iid]
+    intent = parse(files["intent.json"])
+    require(task["instance_id"] == iid and task["base_commit"] == intent["base_commit"] and
+            task["image_id"] == intent["image"] and task["grader"] == LOCK["graderHarnessTree"] and
+            re.fullmatch(r"[a-f0-9]{64}", parse(files["container.json"])["id"]),
+            "Run plan, revision, container or grader changed")
+    expected = dict(task, split=plan["split"], patch_sha256=sha(files["git.patch"]))
+    require(parse(files["grading.json"]) == expected and reports["patch.diff"] == files["git.patch"] and
+            sha(reports["eval.sh"]) == task["script_sha256"], "Graded patch or script changed")
+    if "recovery.json" in reports:
+        require(parse(reports["recovery.json"]) == dict(operation="parse_existing_output", instance_id=iid,
+                output_sha256=sha(reports["test_output.txt"]), report_sha256=sha(reports["report.json"]),
+                patch_sha256=expected["patch_sha256"], script_sha256=expected["script_sha256"]),
+                "Recovered grading evidence changed")
+
+
+def inspect_task(iid, run, task, reports, state, prediction, synthetic, add, plan=None):
     row = empty_status(iid)
     files = {}
     for key in TASK_FILES:
@@ -172,33 +189,42 @@ def inspect_task(iid, run, task, reports, state, prediction, synthetic, add):
         missing.append("state")
     if prediction is None:
         missing.append("prediction")
-    candidate = list(reports.glob("*/" + iid + "/report.json"))
-    require(len(candidate) <= 1, "Multiple grader reports")
-    verdict = output = None
-    if candidate:
-        report = candidate[0]
-        require(report.parent.parent.name == ("synthetic" if synthetic else MODEL.replace("/", "__")),
-                "Foreign report model")
-        verdict = read_bytes(report, reports)
-        add("reports/" + iid + "/report.json", verdict)
-        test_log = report.with_name("test_output.txt")
-        if test_log.exists() or test_log.is_symlink():
-            output = read_bytes(test_log, reports)
-            add("reports/" + iid + "/test_output.txt", output)
+    candidates = list(reports.glob("*/" + iid))
+    require(len(candidates) <= 1, "Multiple grading attempts")
+    graded = {}
+    if candidates:
+        directory = candidates[0]
+        require(directory.parent.name == ("synthetic" if synthetic else MODEL.replace("/", "__"))
+                and directory.is_dir() and not directory.is_symlink(), "Foreign report model")
+        for key in ("report.json", "test_output.txt", "eval.sh", "patch.diff", "recovery.json", "run_instance.log"):
+            source = directory / key
+            if source.exists() or source.is_symlink():
+                graded[key] = read_bytes(source, reports)
+                add("reports/" + iid + "/" + key, graded[key])
+    verdict, output = graded.get("report.json"), graded.get("test_output.txt")
     if not missing:
         row.update(verify_work(iid, run, state, prediction, files, synthetic))
         if row["empty"]:
+            worker = parse(files["worker.json"])
+            require(worker["success"] is True and worker["finish"] == "stop" and worker["timeout"] is False
+                    and type(worker["exit_code"]) is int, "Unreliable empty patch")
             require(not verdict or parse(verdict)[iid]["resolved"] is False, "Empty patch given credit")
             row["status"] = "empty_patch"
         elif not verdict or not output:
             row["status"] = "awaiting_grade"
         else:
+            if not synthetic:
+                require(plan is not None, "Missing contract")
+                confirm_grade_inputs(iid, plan, files, graded)
             row["status"] = grade(parse(verdict), iid, output, synthetic)
         if row["finish"] in ("timeout", "access_blocked", "billing_blocked", "patch_error",
                              "evidence_error", "model_error", "process_error"):
             row["incident"] = row["finish"]
-    elif files or state or prediction or verdict:
+    elif files or state or prediction or graded:
         row["status"] = "incomplete"
+    if row["status"] == "empty_patch":
+        require(not graded and "grading.json" not in files, "Unexpected grading attempt for empty patch")
+        return row
     if not verdict:
         missing.append("report.json")
     if not output:
@@ -206,7 +232,7 @@ def inspect_task(iid, run, task, reports, state, prediction, synthetic, add):
     return row
 
 
-def audit(bench, work, run, split, synthetic, add):
+def audit(bench, work, run, split, synthetic, add, plan_sha256=None):
     require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", run), "Bad run id")
     require((run == "synthetic-pilot") is synthetic, "Use --synthetic only for the rehearsal")
     ids, data = selected(bench, split)
@@ -234,26 +260,46 @@ def audit(bench, work, run, split, synthetic, add):
         require(all(p.name in ids for p in root.iterdir() if p.is_dir()), "Foreign instance directory")
     for p in reports.glob("*/*/report.json"):
         require(p.parent.name in ids, "Foreign report")
+    plan = None
     if (root / "contract.json").is_file():
-        add("contract.json", read_bytes(root / "contract.json", bench))
+        raw = read_bytes(root / "contract.json", bench)
+        add("contract.json", raw)
+        if not plan_sha256:
+            issues.append("missing_plan_digest")
+        else:
+            require(sha(raw) == plan_sha256, "Frozen plan digest mismatch")
+        plan = parse(raw)
+        require(not synthetic and plan["run"] == run and plan["split"] == split and plan["ids"] == ids
+                and plan["model"] == MODEL and plan["effort"] == EFFORT and plan["upstream"] == LOCK["commit"]
+                and set(plan["tasks"]) == set(ids), "Wrong experiment plan")
+        specs = work / (".frozen-" + run)
+        for iid in ids:
+            spec = specs / (iid + ".json")
+            if spec.is_file():
+                data = read_bytes(spec, work)
+                require(sha(data) == plan["tasks"][iid]["spec_sha256"], "Grading specification changed")
+                add("specs/" + iid + ".json", data)
+            else:
+                issues.append("missing_spec_" + iid)
     elif not synthetic:
         issues.append("missing_contract")
     tasks = []
     for iid in ids:
         try:
-            row = inspect_task(iid, run, root / iid, reports, ledgers[0].get(iid), ledgers[1].get(iid), synthetic, add)
+            row = inspect_task(iid, run, root / iid, reports, ledgers[0].get(iid), ledgers[1].get(iid), synthetic, add, plan)
         except (Problem, KeyError, TypeError, UnicodeError, AttributeError, IndexError, OverflowError) as error:
             row = dict(instance_id=iid, status="invalid_evidence",
                        incident=str(error) if isinstance(error, Problem) else "malformed record")
         tasks.append(row)
     summary = dict(Counter(row["status"] for row in tasks))
     finished = summary.get("resolved", 0) + summary.get("unresolved", 0)
+    accounted = finished + summary.get("empty_patch", 0)
     all_costs = [r["usage"] for r in tasks if "usage" in r]
     result = dict(version=2, purpose="synthetic" if synthetic else "private_run_diagnostics",
-                  run=run, split=split, expected=len(ids), graded=finished, status=summary, issues=issues,
-                  complete=not issues and finished == len(ids) and all("incident" not in row for row in tasks),
+                  run=run, split=split, expected=len(ids), graded=finished, accounted=accounted, status=summary, issues=issues,
+                  complete=not issues and accounted == len(ids) and all("incident" not in row for row in tasks),
                   knownCostUsd=math.fsum(item["knownCostUsd"] for item in all_costs),
-                  costComplete=len(all_costs) == len(ids) and not any(u["unpriced"] for u in all_costs),
+                  costComplete=len(all_costs) == len(ids) and not any(u["unpriced"] or u["unmeasured"] for u in all_costs),
                   unpricedAttempts=sum(item["unpriced"] for item in all_costs),
                   recoveredCommands=sum(row.get("git_recoveries", 0) for row in tasks), tasks=tasks)
     return result
@@ -289,7 +335,7 @@ def check_archive(dest, expected_digest):
         return manifest
 
 
-def snapshot(dest, bench, work, run, split, synthetic):
+def snapshot(dest, bench, work, run, split, synthetic, plan_sha256=None):
     """Build and re-open a new immutable archive, even for an interrupted pilot."""
     require(not dest.exists() and not dest.is_symlink(), "Choose a new private archive name")
     fd, temporary = tempfile.mkstemp(prefix=".snapshot-", dir=dest.parent)
@@ -302,7 +348,7 @@ def snapshot(dest, bench, work, run, split, synthetic):
                     require(key not in hashes, "Repeated archive key")
                     hashes[key] = sha(body)
                     bundle.writestr(key, body)
-                manifest = audit(bench, work, run, split, synthetic, add)
+                manifest = audit(bench, work, run, split, synthetic, add, plan_sha256)
                 manifest["files"] = hashes
                 bundle.writestr("pilot.json", encode(manifest))
             stream.flush()
@@ -333,6 +379,7 @@ def main():
         command.add_argument("--work", type=Path, required=True)
         command.add_argument("--split", choices=SPLITS, default="verified")
         command.add_argument("--synthetic", action="store_true")
+        command.add_argument("--plan-sha256")
         if mode == "snapshot":
             command.add_argument("--output", type=Path, required=True)
     opts = parser.parse_args()
@@ -341,10 +388,10 @@ def main():
         if opts.action == "verify":
             result = check_archive(opts.archive, opts.digest)
         elif opts.action == "snapshot":
-            result, digest = snapshot(opts.output, opts.bench, opts.work, opts.run, opts.split, opts.synthetic)
+            result, digest = snapshot(opts.output, opts.bench, opts.work, opts.run, opts.split, opts.synthetic, opts.plan_sha256)
             print("Archive SHA-256", digest)
         else:
-            result = audit(opts.bench, opts.work, opts.run, opts.split, opts.synthetic, lambda *_: None)
+            result = audit(opts.bench, opts.work, opts.run, opts.split, opts.synthetic, lambda *_: None, opts.plan_sha256)
         print(encode({k: v for k, v in result.items() if k not in ("tasks", "files")}).decode().strip())
         for row in result["tasks"]:
             if row["status"] not in ("resolved", "unresolved") or row.get("incident"):
