@@ -22,7 +22,7 @@ import "./company-knowledge.css";
  * Lukas. Phone briefings only go to the phone channel.
  */
 type Draft = { id?: number; titel: string; inhalt: string; bereich: string; oeffentlich: boolean };
-const LEER: Draft = { titel: "", inhalt: "", bereich: "angebot", oeffentlich: true };
+const emptyDraft: Draft = { titel: "", inhalt: "", bereich: "angebot", oeffentlich: false };
 const AREAS = Object.keys(AREA_NAMES);
 
 export default function CompanyKnowledge() {
@@ -33,6 +33,8 @@ export default function CompanyKnowledge() {
   const titleField = useRef<HTMLInputElement>(null);
   const [importPending, setImportPending] = useState(false);
   const [filter, setFilter] = useState<string>("alle");
+  const [pending,setPending]=useState<number|null>(null);
+  const [changeError,setChangeError]=useState<string|null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [, navigate] = useLocation();
@@ -75,15 +77,22 @@ export default function CompanyKnowledge() {
     finally { setSaving(false); }
   };
 
-  const remove = async (e: KnowledgeEntry) => {
-    if (!window.confirm(t("Delete “{v1}”?", { v1: e.titel }))) return;
-    await api(`/lukas/firmenwissen/${e.id}`, { method: "DELETE" }).catch(() => {});
-    load();
-  };
-
-  const switching = async (e: KnowledgeEntry) => {
-    await api(`/lukas/firmenwissen/${e.id}`, { method: "PATCH", body: { oeffentlich: !e.oeffentlich } }).catch(() => {});
-    load();
+  const changeEntry = async (e: KnowledgeEntry, remove: boolean) => {
+    if (pending !== null || saving) return;
+    if (remove && !window.confirm(t("Delete “{v1}”?", { v1: e.titel }))) return;
+    setChangeError(null);
+    setPending(e.id);
+    try {
+      await api(`/lukas/firmenwissen/${e.id}`, remove
+        ? { method: "DELETE" }
+        : { method: "PATCH", body: { oeffentlich: !e.oeffentlich } });
+      setDraft(old => old?.id === e.id ? remove ? null : { ...old, oeffentlich: !e.oeffentlich } : old);
+      setEntries(old => old && (remove ? old.filter(entry=>entry.id!==e.id) :
+        old.map(entry=>entry.id===e.id ? { ...entry, oeffentlich: !e.oeffentlich } : entry)));
+      load();
+    } catch (reason) {
+      setChangeError(reason instanceof Error ? apiMessage(reason.message, t) : t("Saving failed"));
+    } finally { setPending(null); }
   };
 
   const imChat = () => {
@@ -110,7 +119,7 @@ export default function CompanyKnowledge() {
           <span className="knowledge-chat-short" aria-hidden="true">Chat</span>
         </Button>
         <Button variant="outline" onClick={() => { setImportPending((o) => !o); setDraft(null); }}><Upload size={16} /> {t("Import #2")}</Button>
-        <Button onClick={() => { setDraft({ ...LEER }); setImportPending(false); }}><Plus size={16} /> {t("New entry")}</Button>
+        <Button onClick={() => { setDraft({ ...emptyDraft }); setImportPending(false); }}><Plus size={16} /> {t("New entry")}</Button>
       </>}
       unterKopf={
         <>
@@ -131,6 +140,7 @@ export default function CompanyKnowledge() {
         </>
       }
     >
+      {changeError && <p role="alert" className="mb-3 text-destructive">{changeError}</p>}
       <AnimatePresence>
         {importPending && (
           <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="mb-5 overflow-hidden">
@@ -155,7 +165,7 @@ export default function CompanyKnowledge() {
                 {error && <ErrorValue text={error} />}
                 <div className="flex gap-2">
                   <Button variant="outline" onClick={() => setDraft(null)}>{t("Cancel")}</Button>
-                  <Button onClick={save} disabled={saving || !draft.titel.trim() || !draft.inhalt.trim()}>{saving ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />} {t("Save")}</Button>
+                  <Button onClick={save} disabled={saving || pending!==null || !draft.titel.trim() || !draft.inhalt.trim()}>{saving ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />} {t("Save")}</Button>
                 </div>
               </div>
             </Card>
@@ -180,9 +190,9 @@ export default function CompanyKnowledge() {
                   <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground line-clamp-4">{e.inhalt}</p>
                 </div>
                 <div className="knowledge-actions">
-                  <Button variant="ghost" size="icon" aria-label={e.oeffentlich ? t("Make internal") : t("Make public")} onClick={() => switching(e)}>{e.oeffentlich ? <Eye size={16} /> : <EyeOff size={16} />}</Button>
+                  <Button variant="ghost" size="icon" aria-label={e.oeffentlich ? t("Make internal") : t("Make public")} disabled={pending!==null || saving} onClick={() => changeEntry(e,false)}>{e.oeffentlich ? <Eye size={16} /> : <EyeOff size={16} />}</Button>
                   <Button variant="ghost" size="icon" aria-label={t("Edit")} onClick={() => edit(e)}><Pencil size={16} /></Button>
-                  <Button variant="ghost" size="icon" aria-label={t("Delete")} onClick={() => remove(e)}><Trash2 size={16} /></Button>
+                  <Button variant="ghost" size="icon" aria-label={t("Delete")} disabled={pending!==null || saving} onClick={() => changeEntry(e,true)}><Trash2 size={16} /></Button>
                 </div>
               </div>
             </Card>

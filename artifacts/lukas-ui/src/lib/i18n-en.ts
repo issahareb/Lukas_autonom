@@ -598,7 +598,7 @@ export const EN: Record<string, string> = {
   "Vorschau fehlgeschlagen": "Preview failed",
   "{v1} Einträge gespeichert.{v2}": "Saved {v1} entries.{v2}",
   " Übersprungen: {v1}": " Skipped {v1}",
-  "Einträge erkannt. Abwählen, was nicht hinein soll — bearbeiten kannst du sie danach im Menü Firmenwissen.": "entries found. Deselect anything to exclude. You can edit entries later under Company knowledge.",
+  "Einträge erkannt. Wähle ab, was du nicht importieren möchtest. Importierte Einträge bleiben intern, bis du sie unter Firmenwissen freigibst.": "entries found. Deselect anything to exclude. Imported entries stay internal until you share them under Company knowledge.",
   "speichern": "save",
   "Quelle": "Source",
   "Webseite": "Website",

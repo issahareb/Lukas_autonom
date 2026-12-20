@@ -156,6 +156,7 @@ jobs:
           node artifacts/api-server/bench/regression/archive-boundaries.mjs
           node artifacts/api-server/bench/regression/reviewed-goals.mjs
           node artifacts/api-server/bench/regression/goal-leases.mjs
+          node artifacts/api-server/bench/regression/private-knowledge.mjs
           node artifacts/api-server/bench/regression/nested-limits.mjs
           node artifacts/api-server/scripts/check-goal-planner.mjs
           node artifacts/api-server/scripts/check-memory-robustness.mjs

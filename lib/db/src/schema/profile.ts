@@ -40,11 +40,8 @@ export const profilTable = pgTable("lukas_profil", {
 export type Profil = typeof profilTable.$inferSelect;
 
 /*
- * Company knowledge: what Lukas is allowed to say to customers, callers and visitors. Separate from
- * the memories, because it is a different kind of knowledge: not experienced, but deposited by the
- * operator, and by default OEFFULLY (performances, prices, references, telephone briefings). Private
- * notes belong to the memory. `public=false` there is nevertheless — for internal company knowledge,
- * which only the private Lukas should see.
+ * Operator-managed company knowledge starts internal. Only explicitly shared
+ * content is eligible for customer channels. Phone briefings stay phone-only.
  */
 export const firmenwissenTable = pgTable(
   "lukas_firmenwissen",
@@ -54,7 +51,7 @@ export const firmenwissenTable = pgTable(
     inhalt: text("inhalt").notNull(),
     /** "company" | "offer" | "references" | "telephone" | "other" */
     bereich: text("bereich").notNull().default("sonstiges"),
-    oeffentlich: boolean("oeffentlich").notNull().default(true),
+    oeffentlich: boolean("oeffentlich").notNull().default(false),
     /** "text" | "file" | "url" | "chat" | "import" */
     quelle: text("quelle").notNull().default("text"),
     quelleDetail: text("quelle_detail"),

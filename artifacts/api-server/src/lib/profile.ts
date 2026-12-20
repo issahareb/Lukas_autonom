@@ -166,7 +166,7 @@ function checkEntry(e: KnowledgeInput) {
     titel: title,
     inhalt: content,
     bereich: alsArea(e.bereich),
-    oeffentlich: e.oeffentlich !== false,
+    oeffentlich: e.oeffentlich === true,
     quelle: alsSource(e.quelle),
     quelleDetail: e.quelleDetail ? String(e.quelleDetail).slice(0, 500) : null,
     reihenfolge: Number.isFinite(e.reihenfolge) ? Math.trunc(e.reihenfolge as number) : 0,
@@ -183,8 +183,12 @@ async function changeKnowledge(id: number, e: Partial<KnowledgeInput>): Promise<
   const [old] = await db.select().from(companyKnowledgeTable).where(eq(companyKnowledgeTable.id, id)).limit(1);
   if (!old) return null;
   const newValue = checkEntry({ ...line(old), ...e });
-  const [row] = await db.update(companyKnowledgeTable).set({ ...newValue, updatedAt: new Date() })
+  // A concurrent edit cannot resurrect a previously public record after
+  // an operator has restricted it. Patch only explicitly supplied fields.
+  const changed=Object.fromEntries(Object.entries(newValue).filter(([key])=>Object.hasOwn(e,key)));
+  const [row] = await db.update(companyKnowledgeTable).set({ ...changed, updatedAt: new Date() })
     .where(eq(companyKnowledgeTable.id, id)).returning();
+  if(!row)return null;
   await loadKnowledge();
   return line(row);
 }

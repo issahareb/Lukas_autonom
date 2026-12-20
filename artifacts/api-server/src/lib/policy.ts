@@ -252,6 +252,7 @@ export function setMcpRiskTiers(servers: Array<{ slug: string; riskTier: string 
 
 export function riskFor(tool: string, input: Record<string, unknown> = {}, conversationId?: number | null): RiskTier {
   if (purchaseEffect(tool, input)) return "R3";
+  if (tool === "firmenwissen_speichern" && input.oeffentlich === true) return "R2";
   const basis = basisTier(tool);
   if (tool === "mcp_call" && basis === "R1") {
     const target = typeof input.tool === "string" ? input.tool.trim() : "";
@@ -543,7 +544,7 @@ export async function checkPolicy(
    * individual. - Counted and temporary, so that she does not drag herself unnoticed into the next
    * week.
    */
-  if (!afterSource && tier !== "R3" && tool !== "mcp_call" && conversationId !== undefined && conversationId > 0) {
+  if (!afterSource && tier !== "R3" && tool !== "mcp_call" && tool !== "firmenwissen_speichern" && conversationId !== undefined && conversationId > 0) {
     const [job] = await db
       .update(approvals)
       .set({ verbleibend: sql`${approvals.verbleibend} - 1` })

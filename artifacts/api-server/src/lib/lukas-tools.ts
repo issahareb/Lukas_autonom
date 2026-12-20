@@ -347,7 +347,7 @@ export async function executeLukasTool(
   // Keep the reviewed connector input private across asynchronous policy,
   // source and ledger checks. No external reference may mutate its meaning.
   const nativeReceipt = ["email_send","send_sms","ruf_an","plane_rueckruf","storniere_rueckruf"].includes(name);
-  if (nativeReceipt || name === "mcp_call" || name.startsWith("mcp__")) input = structuredClone(input);
+  if (nativeReceipt || name === "firmenwissen_speichern" || name === "mcp_call" || name.startsWith("mcp__")) input = structuredClone(input);
   const plan = currentPlan();
   if (plan && (name === "create_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
     throw Error(localizedCopy.executeLukasToolPassBoundReleasedDestination);
@@ -460,7 +460,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     case "firmenwissen_speichern": {
       const { legeWissenAn: createKnowledgeAn, aendereWissen: changeKnowledge } = await import("./profile");
       const dataValue = { titel: String(input.titel ?? ""), inhalt: String(input.inhalt ?? ""), bereich: String(input.bereich ?? "sonstiges"),
-        oeffentlich: input.oeffentlich !== false, quelle: "chat" };
+        oeffentlich: input.oeffentlich === true, quelle: "chat" };
       const replaced = Number(input.ersetzt);
       if (Number.isInteger(replaced) && replaced > 0) {
         const e = await changeKnowledge(replaced, dataValue);
