@@ -2,10 +2,10 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 @import "tailwindcss";
 
-/* ---------------------------------------------------------------------------
-   Design-Tokens. Alles Visuelle haengt an diesen Werten — Farbe hier aendern,
-   nicht in den Komponenten.
---------------------------------------------------------------------------- */
+/*
+ * ------ ---- -- ---- ---- - ----—---— ----,---, ---- design tokens. Everything visually depends
+ * on these values -- color here, not in the components. ----
+ */
 @theme {
   --font-sans:
     "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -88,7 +88,7 @@
     color: var(--color-chalk);
   }
 
-  /* Dezente, dunkle Scrollbar — sonst reisst der helle Standard das Design auf */
+  /* Discreet, dark scrollbar – otherwise the bright standard will tear up the design */
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
@@ -118,13 +118,13 @@
 }
 
 @layer components {
-  /* Glaskarte — die Basis fast aller Bloecke */
+  /* Glass card - the base of almost all bricks */
   .surface {
     @apply relative rounded-card border border-white/8 bg-white/[0.025];
     backdrop-filter: blur(12px);
   }
 
-  /* Feiner Lichtsaum an der Oberkante, wie im Referenz-Design */
+  /* Fine light fringe at the top edge, as in the reference design */
   .surface-lit::before {
     content: "";
     position: absolute;
@@ -158,7 +158,7 @@
 }
 
 @layer utilities {
-  /* Grid-Textur im Hintergrund */
+  /* Grid texture in the background */
   .bg-grid {
     background-image:
       linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
@@ -207,7 +207,7 @@
   }
 }
 
-/* Wer Bewegung reduziert haben will, bekommt eine ruhige Seite. */
+/* Who wants to have movement reduced, gets a quiet side. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

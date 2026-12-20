@@ -16,11 +16,11 @@ function setup(preference, languages = ["en-US"]) {
   const { window } = new JSDOM(html, { url: "https://example.test", runScripts: "outside-only" });
   Object.defineProperty(window.navigator, "languages", { value: languages });
   if (preference) window.localStorage.setItem("enterpriseLanguage", preference);
-  const api = window.eval(source + "\n;({ uiText, uiError, uiLocale, roleLabel, enterpriseEnglish })");
+  const api = window.eval(source + "\n;({ uiText, uiError, uiLocale, roleLabel, enterpriseEnglish, labelSources })");
   return { window, ...api };
 }
 
-const { window, uiText, uiError, roleLabel, enterpriseEnglish } = setup("en", ["de-AT"]);
+const { window, uiText, uiError, roleLabel, enterpriseEnglish, labelSources } = setup("en", ["de-AT"]);
 const doc = window.document;
 assert.equal(doc.documentElement.lang, "en");
 assert.equal(doc.getElementById("signin").textContent, "Sign in");
@@ -88,7 +88,7 @@ for (const file of ["language.js", "operations.js", "workspace.js", "providers.j
   const tree = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true);
   function visit(node) {
     if (ts.isCallExpression(node) && node.expression.getText() === "uiText" && ts.isStringLiteralLike(node.arguments[0]))
-      check(node.arguments[0].text);
+      check(labelSources.get(node.arguments[0].text) ?? node.arguments[0].text);
     if (file === "language.js" && ts.isPropertyAssignment(node) && ts.isStringLiteral(node.name)) {
       assert.ok(!seen.has(node.name.text), "Duplicate translation " + node.name.text);
       seen.add(node.name.text);

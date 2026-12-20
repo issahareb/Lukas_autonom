@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libWebSearchMessages as localizedCopy } from "../locales/de";
 import { browserServiceCall, browserServiceConfigured } from "./browser-service";
 
 type SearchResult = { title: string; url: string; snippet?: string };
@@ -8,57 +9,55 @@ const text = (value: string) => value.replace(/<[^>]*>/g, " ").replace(/&amp;/g,
 const format = (results: SearchResult[]) => results.map((r,i) => `${i+1}. ${r.title}\n   ${r.url}\n   ${r.snippet || ""}`).join("\n\n");
 
 const UA = "Mozilla/5.0 (compatible; LukasAgent/1.0)";
-const zielUrl = (href: string) => {
+const goalUrl = (href: string) => {
   const redirect = href.match(/uddg=([^&]+)/);
   return redirect ? decodeURIComponent(redirect[1]) : text(href);
 };
 
-/** Treffer der HTML-Seite (html.duckduckgo.com), egal ob per GET oder POST geholt. */
-export function parseHtmlTreffer(html: string): SearchResult[] {
+/** Hit the HTML page (html.duckduckgo.com), whether fetched by GET or POST. */
+function parseHtmlHits(html: string): SearchResult[] {
   const links = [...html.matchAll(/<a[^>]+class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].slice(0,8);
   const snippets = [...html.matchAll(/<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g)].slice(0,8);
-  return links.map((m,i) => ({ url: zielUrl(m[1]), title: text(m[2]), snippet: text(snippets[i]?.[1] || "") }))
+  return links.map((m,i) => ({ url: goalUrl(m[1]), title: text(m[2]), snippet: text(snippets[i]?.[1] || "") }))
     .filter(r => /^https?:\/\//.test(r.url));
 }
 
-/** Treffer der Lite-Seite (lite.duckduckgo.com): andere Klassen, Links protokollrelativ. */
-export function parseLiteTreffer(html: string): SearchResult[] {
+/** Hits of the lite page (lite.duckduckgo.com): other classes, links protocol relative. */
+function parseLiteHits(html: string): SearchResult[] {
   const links = [...html.matchAll(/<a[^>]+href="([^"]+)"[^>]*class=['"]result-link['"][^>]*>([\s\S]*?)<\/a>/g)].slice(0,8);
   const snippets = [...html.matchAll(/<td[^>]*class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/g)].slice(0,8);
-  return links.map((m,i) => ({ url: zielUrl(m[1].replace(/&amp;/g, "&")), title: text(m[2]), snippet: text(snippets[i]?.[1] || "") }))
+  return links.map((m,i) => ({ url: goalUrl(m[1].replace(/&amp;/g, "&")), title: text(m[2]), snippet: text(snippets[i]?.[1] || "") }))
     .filter(r => /^https?:\/\//.test(r.url));
 }
 
 // Try alternate response formats for empty or unreadable results only.
 // Stop on an explicit denial. An independent provider can still handle a 403.
-const WEGE: Array<{ hole: (q: string, signal: AbortSignal) => Promise<Response>; parse: (html: string) => SearchResult[] }> = [
+const PATHS: Array<{ hole: (q: string, signal: AbortSignal) => Promise<Response>; parse: (html: string) => SearchResult[] }> = [
   { hole: (q, signal) => fetch(`https://html.duckduckgo.com/html?q=${encodeURIComponent(q)}&kp=-1`, {
-      headers: { "User-Agent": UA }, signal }), parse: parseHtmlTreffer },
+      headers: { "User-Agent": UA }, signal }), parse: parseHtmlHits },
   { hole: (q, signal) => fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`, {
-      headers: { "User-Agent": UA }, signal }), parse: parseHtmlTreffer },
+      headers: { "User-Agent": UA }, signal }), parse: parseHtmlHits },
   { hole: (q, signal) => fetch("https://html.duckduckgo.com/html/", { method: "POST", body: new URLSearchParams({ q }),
-      headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded" }, signal }), parse: parseHtmlTreffer },
+      headers: { "User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded" }, signal }), parse: parseHtmlHits },
   { hole: (q, signal) => fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(q)}`, {
-      headers: { "User-Agent": UA }, signal }), parse: parseLiteTreffer },
+      headers: { "User-Agent": UA }, signal }), parse: parseLiteHits },
 ];
 
 export async function webSearch(query: string): Promise<string> {
-  if (!query.trim()) return "Suchanfrage fehlt.";
+  if (!query.trim()) return localizedCopy.webSearchSearchRequestMissing;
   const q = query.slice(0,1000);
   /*
-   * Gemeinsame Frist fuer alle Wege. Jeder einzelne darf hoechstens 10 s
-   * warten, alle zusammen hoechstens GESAMT_MS; sonst wartet Lukas bei einem
-   * haengenden DuckDuckGo viermal so lange wie frueher, bevor der Browser
-   * uebernimmt.
+   * Each individual can wait at the most 10 seconds, all together at the most ALL_MS; otherwise
+   * Lukas waits four times as long as before the browser takes over at a hanging DuckDuckGo.
    */
-  const frist = Date.now() + Number(process.env.LUKAS_WEBSUCHE_FRIST_MS ?? 15000);
+  const deadline = Date.now() + Number(process.env.LUKAS_WEBSUCHE_FRIST_MS ?? 15000);
   let independentOnly = false;
-  for (const weg of WEGE) {
-    const rest = frist - Date.now();
+  for (const away of PATHS) {
+    const rest = deadline - Date.now();
     if (rest < 250) break;
     let response: Response;
     try {
-      response = await weg.hole(q, AbortSignal.timeout(Math.min(10000, rest)));
+      response = await away.hole(q, AbortSignal.timeout(Math.min(10000, rest)));
     } catch { continue; }
     if (!response.ok) {
       const status = response.status;
@@ -68,14 +67,14 @@ export async function webSearch(query: string): Promise<string> {
         break;
       }
       if (status === 401 || status === 403 || status === 429) {
-        throw Object.assign(new Error("HTTP " + status + " bei der Websuche"), {
+        throw Object.assign(new Error("HTTP " + status + localizedCopy.webSearchWhenSearchingWeb), {
           status, retryAfter: status === 429 ? response.headers.get("retry-after") : undefined,
         });
       }
       continue;
     }
     try {
-      const results = weg.parse(await response.text());
+      const results = away.parse(await response.text());
       if (results.length) return format(results);
     } catch { /* unreadable or malformed page */ }
   }
@@ -87,8 +86,12 @@ export async function webSearch(query: string): Promise<string> {
         independentOnly ? "search-independent" : "search", {query:q},
       );
       if (result.ok && result.results?.length) return "[Browser-Websuche]\n" + format(result.results);
-      return "Websuche derzeit nicht erfolgreich: " + (result.fehler || "Keine verifizierbaren Treffer vom Suchanbieter.") + " Bekannte Quellseiten können direkt mit browse_page geprüft werden.";
-    } catch { return "Websuche und Railway-Browser derzeit nicht erreichbar. Keine Suchergebnisse verifiziert. Bei bekannter Quelle fetch_url verwenden; nicht behaupten, es gebe keine Treffer."; }
+      return localizedCopy.webSearchWebSearchCurrentlyNotSuccessful + (result.fehler || localizedCopy.webSearchNoVerifiableHitsSearchProvider) + localizedCopy.webSearchKnownSourcePagesCanChecked;
+    } catch { return localizedCopy.webSearchWebSearchRailwayBrowserCurrently; }
   }
-  return "Websuche fehlgeschlagen; keine Suchergebnisse verifiziert. Der unabhängige Browser ist noch nicht konfiguriert.";
+  return localizedCopy.webSearchWebSearchFailedNoSearch;
 }
+
+// Preserve the existing module API for consumers.
+export { parseHtmlHits as parseHtmlTreffer };
+export { parseLiteHits as parseLiteTreffer };

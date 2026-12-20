@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const dir = mkdtempSync(join(tmpdir(), "lukas-audit-"));
-const script = fileURLToPath(new URL("../artifacts/api-server/scripts/check-abhaengigkeiten.mjs", import.meta.url));
+const script = fileURLToPath(new URL("../artifacts/api-server/scripts/check-dependencies.mjs", import.meta.url));
 try {
   writeFileSync(join(dir, "npm"), `#!/bin/sh
 if [ "$3" = "--omit=dev" ]; then

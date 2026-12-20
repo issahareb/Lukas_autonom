@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Der echte Enterprise-Server mit Entra-Konfiguration: Schlüsselanmeldung ist
- * aus, Sitzungen gehen nur über das Cookie, schreibende Anfragen brauchen den
- * eigenen Kopf, Konten werden per Entra-Objekt-ID angelegt und Deaktivieren
- * beendet die Sitzung. Der Microsoft-Teil selbst steht in identity.test.mjs.
- * Nur gegen ein wegwerfbares PostgreSQL auf 127.0.0.1.
+ * The real Enterprise Server with Entra configuration: key login is off, sessions are only via the
+ * cookie, writing requests need their own head, accounts are created via Entra object ID and
+ * deactivate ends the session. The Microsoft part itself is in identity.test.mjs. Only against a
+ * disposable PostgreSQL on 127.0.0.1.
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -87,12 +86,12 @@ const call = (path, { cookie, data, header = true, bearer } = {}) =>
 
 try {
   await admin.query("CREATE SCHEMA " + ns);
-  await check("halbe Entra-Konfiguration verhindert den Start", async () => {
+  await check("Half Entra configuration prevents the start", async () => {
     const c = start({ ENTERPRISE_ENTRA_SECRET: "" });
     assert.notEqual(await exited(c), 0);
     assert.match(c.out, /Entra configuration incomplete/);
   });
-  await check("Testschlüssel und Entra zusammen verhindern den Start", async () => {
+  await check("Test key and Entra together prevent the start", async () => {
     const c = start({ ENTERPRISE_TRIAL_SHA256: "a".repeat(64) });
     assert.notEqual(await exited(c), 0);
     assert.match(c.out, /Trial keys need key sign-in/);
@@ -100,13 +99,13 @@ try {
 
   child = start({ ENTERPRISE_BOOTSTRAP_TOKEN: "x".repeat(40) });
   await ready(child);
-  await check("/health meldet SSO", async () => {
+  await check("/health reports SSO", async () => {
     assert.equal((await (await fetch(base + "/health")).json()).sso, true);
   });
-  await check("Bootstrap-Schlüssel meldet nicht an", async () => {
+  await check("Bootstrap key does not register", async () => {
     assert.equal((await call("/api/state", { bearer: "x".repeat(40) })).status, 401);
   });
-  await check("/oidc/login leitet zu Microsoft mit PKCE", async () => {
+  await check("/oidc/login leads to Microsoft with PKCE", async () => {
     const r = await call("/oidc/login");
     assert.equal(r.status, 302);
     const loc = new URL(r.headers.get("location"));
@@ -114,7 +113,7 @@ try {
     assert.equal(loc.searchParams.get("redirect_uri"), "https://lukas.example/oidc/callback");
     assert.match(r.headers.get("set-cookie"), /__Host-flow=.*SameSite=Lax/);
   });
-  await check("fehlerhafter Rückweg endet auf der Startseite ohne Sitzung", async () => {
+  await check("Erroneous return ends on the homepage without session", async () => {
     const r = await call("/oidc/callback?code=a&state=b");
     assert.equal(r.status, 303);
     assert.equal(r.headers.get("location"), "/?anmeldung=abgelehnt");
@@ -164,13 +163,13 @@ try {
       }
     });
   const owner = await session("owner");
-  await check("Geschäftsführung ist der Entra-ID zugeordnet und meldet sich per Cookie an", async () => {
+  await check("Management is assigned to the Entra ID and logs in via cookie", async () => {
     assert.equal((await q("SELECT entra_id FROM enterprise_users WHERE id='owner'")).rows[0].entra_id, OWNER);
     const r = await call("/api/state", { cookie: owner });
     assert.equal(r.status, 200);
     assert.equal((await r.json()).user.id, "owner");
   });
-  await check("Sicherungsstand nur für die Geschäftsführung", async () => {
+  await check("Security status only for management", async () => {
     assert.equal((await (await call("/api/state", { cookie: owner })).json()).backups, null);
     await q("CREATE TABLE enterprise_snapshots (id uuid PRIMARY KEY, bytes bigint NOT NULL, digest text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), verified_at timestamptz, restored_at timestamptz)");
     await q("INSERT INTO enterprise_snapshots(id,bytes,digest,verified_at) VALUES($1,10,'x',now())", [crypto.randomUUID()]);
@@ -178,16 +177,16 @@ try {
     assert.equal(b.count, 1);
     assert.ok(b.last && b.verified && !b.restored);
   });
-  await check("schreibende Anfrage ohne eigenen Kopf wird abgelehnt", async () => {
+  await check("Writing request without own head is rejected", async () => {
     const r = await call("/api/history/clear", { cookie: owner, data: { agent: "knowledge" }, header: false });
     assert.equal(r.status, 401);
   });
-  await check("Konto ohne Entra-ID wird nicht angelegt", async () => {
+  await check("Account without Entra-ID is not created", async () => {
     const r = await call("/api/users", { cookie: owner, data: { name: "Mia", role: "employee", agents: ["knowledge"] } });
     assert.equal(r.status, 400);
   });
   let staffId;
-  await check("Konto mit Entra-ID wird ohne Schlüssel angelegt", async () => {
+  await check("Account with Entra-ID is created without a key", async () => {
     const r = await call("/api/users", { cookie: owner, data: { name: "Mia", role: "employee", agents: ["knowledge"], entraId: STAFF.toUpperCase(), trial48h: true } });
     assert.equal(r.status, 201);
     const j = await r.json();
@@ -197,11 +196,11 @@ try {
     assert.equal(row.entra_id, STAFF);
     assert.equal(row.trial_48h, false, "48-Stunden-Testzugang gibt es nur mit Schlüssel");
   });
-  await check("dieselbe Entra-ID kein zweites Mal", async () => {
+  await check("same Entra ID not a second time", async () => {
     const r = await call("/api/users", { cookie: owner, data: { name: "Mia 2", role: "employee", agents: ["knowledge"], entraId: STAFF } });
     assert.equal(r.status, 400);
   });
-  await check("Freigaben: nur eigene sichtbar, Geschäftsführung lehnt ab und klärt", async () => {
+  await check("Permissions: only own visible, management refuses and clarifies", async () => {
     const staff = await session(staffId);
     const payload = JSON.stringify({ list_id: "111", name: "Angebot prüfen" });
     const open = (await q("INSERT INTO enterprise_actions(user_id,agent,kind,payload) VALUES($1,'project','clickup_task',$2) RETURNING id", [staffId, payload])).rows[0].id;
@@ -220,7 +219,7 @@ try {
     const events = (await q("SELECT event FROM enterprise_events WHERE event LIKE 'action_%' ORDER BY id")).rows.map((e) => e.event);
     assert.deepEqual(events, [`action_rejected:${open}:abgelehnt`, `action_resolved:${vague}`]);
   });
-  await check("Deaktivieren beendet die Sitzung sofort", async () => {
+  await check("Deactivate ends the session immediately", async () => {
     const staff = await session(staffId);
     const seen = await call("/api/state", { cookie: staff });
     assert.equal(seen.status, 200);
@@ -230,7 +229,7 @@ try {
     assert.equal((await call("/api/state", { cookie: staff })).status, 401);
     assert.equal((await q("SELECT count(*)::int n FROM enterprise_sessions WHERE user_id=$1", [staffId])).rows[0].n, 0);
   });
-  await check("Abmelden löscht die Sitzung", async () => {
+  await check("Logging out deletes the session", async () => {
     assert.equal((await call("/api/logout", { cookie: owner, data: {}, header: false })).status, 403);
     const r = await call("/api/logout", { cookie: owner, data: {} });
     assert.equal(r.status, 200);
@@ -240,7 +239,7 @@ try {
   child.kill("SIGTERM");
   await exited(child);
 
-  await check("ohne Entra: Schlüsselanmeldung wie bisher, alte Cookie-Sitzungen gelten nicht", async () => {
+  await check("without Entra: key login as before, old cookie sessions do not apply", async () => {
     const stale = await session("owner");
     const key = crypto.randomBytes(32).toString("hex");
     const c = start({ ENTERPRISE_ENTRA_TENANT: "", ENTERPRISE_ENTRA_CLIENT: "", ENTERPRISE_ENTRA_SECRET: "", ENTERPRISE_ENTRA_OWNER: "", ENTERPRISE_BOOTSTRAP_TOKEN: key });

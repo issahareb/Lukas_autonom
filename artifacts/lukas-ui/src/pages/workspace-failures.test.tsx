@@ -7,7 +7,7 @@ import Memory from './memory';
 import Goals from './goals';
 import Diary from './diary';
 import Studio from './studio';
-import Zugaenge from './zugaenge';
+import Credentials from './credentials';
 
 const state=vi.hoisted(()=>({readError:true,create:vi.fn(),send:vi.fn()}));
 vi.mock('@workspace/api-client-react',()=>({
@@ -72,7 +72,7 @@ describe('Workspace failures remain visible',()=>{
     expect(state.send).toHaveBeenCalledExactlyOnceWith({data:expect.objectContaining({model:"current",prompt:"Test prompt"})});
   });
   it('vault read failure is not an empty vault',async()=>{
-    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('{}',{status:503})));show(<Zugaenge/>);
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('{}',{status:503})));show(<Credentials/>);
     await waitFor(()=>expect(screen.getByText('Die Zugänge konnten nicht geladen werden.')).toBeInTheDocument());
     expect(screen.queryByText('Noch nichts hinterlegt')).not.toBeInTheDocument();
   });

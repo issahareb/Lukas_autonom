@@ -3,8 +3,8 @@
 import { marquee } from "@/content/site";
 
 /**
- * Endlos laufendes Band mit den Leistungen. Der Inhalt steht doppelt im DOM,
- * damit die Schleife bei -50% nahtlos zurueckspringt.
+ * Endless band with the power outputs. The contents are double in the DOM to make the loop jump
+ * seamlessly back at -50%.
  */
 export function Marquee() {
   const items = [...marquee, ...marquee];

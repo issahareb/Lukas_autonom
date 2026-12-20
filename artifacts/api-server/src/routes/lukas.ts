@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { fallstudienBericht, nehmeAuftragAb } from "../lib/verbrauch-fallstudie";
-import { fuehreMeldungenZusammen } from "../lib/meldungen-merge";
-import { meldungIstVeraltet } from "../lib/meldungs-status";
-import { verbrauchsbericht, bestaetigeGuthaben } from "../lib/verbrauchsbericht";
+import { routesLukasMessages as localizedCopy } from "../locales/de";
+import { fallstudienBericht as caseStudiesReport, nehmeAuftragAb as takeJobFrom } from "../lib/usage-case-study";
+import { fuehreMeldungenZusammen as executeNotificationsTogether } from "../lib/merge-notifications";
+import { meldungIstVeraltet as noticeIsStale } from "../lib/notification-status";
+import { verbrauchsbericht as usageReport, bestaetigeGuthaben as confirmBalance } from "../lib/usage-report";
 import { Router } from "express";
-import { db, verbrauchBerichte } from "@workspace/db";
+import { db, verbrauchBerichte as usageReports } from "@workspace/db";
 import {
   memoriesTable,
   goalsTable,
@@ -19,14 +20,14 @@ import { getLukasStatus, DEFAULT_STATUS } from "../lib/lukas-status";
 import { getCharacter } from "../lib/emotion-engine";
 import { runReflection } from "../lib/reflection";
 import { getDebugLog, recordDebugEvent } from "../lib/debug-log";
-import { listeMeldungen, beantworteMeldung, bestaetigeMeldung } from "../lib/melden";
-import { kennzahlen } from "../lib/kennzahlen";
-import { wartendes } from "../lib/wartet";
-import { listeZugaenge, setzeZugang, loescheZugang } from "../lib/zugaenge";
-import { tresorBereit } from "../lib/tresor";
-import { baueGehirn, gehirnVault } from "../lib/gehirn";
-import { themenPdf } from "../lib/gehirn-pdf";
-import { packeZip } from "../lib/zip";
+import { listeMeldungen as listNotifications, beantworteMeldung as answerNotice, bestaetigeMeldung as confirmNotice } from "../lib/notify";
+import { kennzahlen as metrics } from "../lib/metrics";
+import { wartendes as pending } from "../lib/pending";
+import { listeZugaenge as listCredentials, setzeZugang as setAccess, loescheZugang as deleteAccess } from "../lib/credentials";
+import { tresorBereit as vaultReady } from "../lib/vault";
+import { baueGehirn as buildBrain, gehirnVault as brainVault } from "../lib/brain";
+import { themenPdf as topicsPdf } from "../lib/brain-pdf";
+import { packeZip as packZip } from "../lib/zip";
 import { buildSystemPrompt } from "../lib/system-prompt";
 import { z } from "zod";
 import { logger } from "../lib/logger";
@@ -171,13 +172,10 @@ router.get("/lukas/memories", async (req, res) => {
     const conditions = [];
     if (category) conditions.push(eq(memoriesTable.category, category));
     /*
-     * Eine Kategorie ausschliessen.
-     *
-     * Jede Chatnachricht wird als niedrig gewichtete "conversation"-Erinnerung
-     * abgelegt, damit Lukas alte Formulierungen wiederfindet. Fuer die Suche
-     * ist das richtig, fuer die Uebersicht nicht: ohne diesen Filter besteht
-     * eine Seite mit 100 Eintraegen fast nur aus Gespraechsschnipseln, und die
-     * kuratierten Fakten sind nicht mehr zu finden.
+     * Each chat message is placed as a low-weighted "conversation" reminder to help Lukas retrieve
+     * old phrases. This is correct for the search, but not for the overview: without this filter, a
+     * page with 100 entries consists almost exclusively of snippets of conversation, and the curated
+     * facts can no longer be found.
      */
     if (exclude) conditions.push(ne(memoriesTable.category, exclude));
     if (search) conditions.push(ilike(memoriesTable.content, `%${search}%`));
@@ -364,9 +362,8 @@ router.get("/lukas/claims", async (req, res) => {
   }
 });
 
-// ── REFLECT ────────────────────────────────────────────────────────────────
-// Löst eine echte Selbstreflexion aus: Lukas schreibt einen Tagebucheintrag
-// über die letzten Gespräche/Ziele und aktualisiert seinen Status.
+// REFLECT
+// a diary entry about the last conversations/goals and updates his status.
 router.post("/lukas/reflect", async (req, res) => {
   try {
     const entry = await runReflection(true);
@@ -377,10 +374,10 @@ router.post("/lukas/reflect", async (req, res) => {
   }
 });
 
-// ── DEBUG-LOG ──────────────────────────────────────────────────────────────
-// Letzte Fehler aus Chat/Public-Chat/Custom-LLM/TTS/Voice-Session — im
-// Dashboard einsehbar, damit Fehlerursachen (z.B. beim ElevenLabs-Test) ohne
-// Railway-Log-Zugriff sichtbar sind. Liegt in der DB, ueberlebt Neustarts.
+// DEBUG-LOG Gemstone Strategy ÷ Fund Skills — – – – – • – – – Gemstone strategy Fund Funds
+// Fonds recent errors from chat/public chat/custom LLM/TTS/voice session — to be visible in the
+// dashboard so that the causes of error (e.g. ElevenLabs test) are visible without railway log
+// access. Located in the DB, survives restarts.
 router.get("/lukas/debug-log", async (req, res) => {
   try {
     res.json(await getDebugLog());
@@ -390,48 +387,36 @@ router.get("/lukas/debug-log", async (req, res) => {
 });
 
 /*
- * Was auf Betreiber wartet — für die Startseite.
- *
- * DER ANLASS: Lukas meldet sich, wenn er allein nicht weiterkommt, und bleibt
- * dann stehen. Diese Meldung lag in einem eigenen Tab, die offenen Freigaben
- * in einem zweiten. Beides sah man nur, wenn man ohnehin schon wusste, dass
- * etwas ansteht — und wenn man das wusste, brauchte man die Ansicht nicht
- * mehr. Die Startseite ist die Seite, die man aufmacht, ohne etwas zu wissen.
- *
- * EIN EIGENER ENDPUNKT und nicht ein Feld in /dashboard: eine Freigabe
- * entsteht, während Lukas arbeitet, und ist nach Minuten wieder weg. Das
- * gehört häufiger nachgeladen als sein Tagebuch — und die restliche Übersicht
- * dafür alle zehn Sekunden neu zu berechnen wäre Verschwendung.
- *
- * ABGELAUFENE FREIGABEN WERDEN HIER AUSSORTIERT, nicht erst in der Ansicht.
- * Der Server weiß, wann eine abgelaufen ist; wer das der Oberfläche
- * überlässt, hat dieselbe Regel an zwei Stellen und irgendwann in einer davon
- * falsch. Was hier herauskommt, ist ausnahmslos etwas, das Betreiber jetzt
- * entscheiden KANN — sonst drückt er auf "Erlauben", sieht keinen Fehler und
- * hält für erledigt, was weiter offen ist.
+ * What's waiting for Operator — for the start page. THE ONLESS: Lukas reports when he can't get
+ * anywhere on his own, and then stops. This message was in a tab of his own, the open permits in a
+ * second tab. You only saw both when you already knew that something was up — and when you knew
+ * that, you didn't need the view anymore. The front page is the page you open without knowing
+ * anything. OWN FINES and not a field in /dashboard: a permit arises while Lukas works, and is gone
+ * after minutes. This is reloaded more often than his diary — and recalculating the rest of the
+ * chart every ten seconds would be a waste. The server knows when one expired; whoever leaves that
+ * to the surface has the same rule in two places and at some point in one of them wrong. What comes
+ * out here is invariably something that operator CAN now decide — otherwise it presses "Allow," sees
+ * no error, and considers what is still open to be done.
  */
 router.get("/lukas/wartet", async (_req, res) => {
   try {
-    res.json(await wartendes());
+    res.json(await pending());
   } catch (err) {
-    logger.error({ err }, "Wartendes konnte nicht gelesen werden");
+    logger.error({ err }, "Waiting could not be read");
     res.status(500).json({ error: "Failed to load pending items" });
   }
 });
 
 /*
- * Zugänge: Anmeldedaten, die Lukas benutzt und nie sieht.
- *
- * DIE LISTE GIBT KEINE WERTE ZURUECK — und das ist keine Bequemlichkeit,
- * sondern der Zweck. Waere sie auslesbar, waere der API-Token nicht mehr nur
- * der Schluessel zu Lukas, sondern zu jedem Konto, das Lukas benutzt. Aendern
- * heisst deshalb ueberschreiben, nicht bearbeiten.
+ * Accesses: credentials that Lukas uses and never sees. THE LIST DOES NOT GIVE BACK VALUES — and
+ * that's not convenience, it's purpose. If it were readable, the API token would no longer be the
+ * key to Lukas, but to any account Lukas uses. Therefore, changing means overwriting, not editing.
  */
 router.get("/lukas/zugaenge", async (_req, res) => {
   try {
-    res.json({ bereit: tresorBereit(), zugaenge: await listeZugaenge() });
+    res.json({ bereit: vaultReady(), zugaenge: await listCredentials() });
   } catch (err) {
-    logger.error({ err }, "Zugänge konnten nicht gelesen werden");
+    logger.error({ err }, "Accesses could not be read");
     res.status(500).json({ error: "Failed to list credentials" });
   }
 });
@@ -440,7 +425,7 @@ router.put("/lukas/zugaenge", async (req, res) => {
   try {
     const b = (req.body ?? {}) as Record<string, unknown>;
     res.json(
-      await setzeZugang({
+      await setAccess({
         sitzung: String(b.sitzung ?? ""),
         feld: String(b.feld ?? ""),
         wert: String(b.wert ?? ""),
@@ -449,116 +434,124 @@ router.put("/lukas/zugaenge", async (req, res) => {
     );
   } catch (err) {
     /*
-     * Der Fehlertext geht an die Oberflaeche. Er darf sagen, WAS fehlt
-     * (Schluessel, Feldname, Wert) — aber nie den Wert selbst enthalten,
-     * deshalb wird hier nichts aus dem Rumpf zurueckgespiegelt.
+     * The error text goes to the surface, and it can say WHAT is missing (key, field name, value) —
+     * but never contains the value itself, so nothing is reflected back from the hull.
      */
-    const grund = err instanceof Error ? err.message : "Fehler";
-    logger.warn({ err }, "Zugang konnte nicht hinterlegt werden");
-    res.status(400).json({ error: grund });
+    const reason = err instanceof Error ? err.message : "Fehler";
+    logger.warn({ err }, "Access could not be deposited");
+    res.status(400).json({ error: reason });
   }
 });
 
 router.delete("/lukas/zugaenge/:sitzung/:feld", async (req, res) => {
   try {
-    const weg = await loescheZugang(String(req.params.sitzung), String(req.params.feld));
-    if (!weg) return void res.status(404).json({ error: "Nicht gefunden" });
+    const away = await deleteAccess(String(req.params.sitzung), String(req.params.feld));
+    if (!away) return void res.status(404).json({ error: localizedCopy.notFound });
     res.status(204).end();
   } catch (err) {
-    logger.error({ err }, "Zugang konnte nicht gelöscht werden");
+    logger.error({ err }, "Access could not be deleted");
     res.status(500).json({ error: "Failed to delete credential" });
   }
 });
 
 // Same authenticated data source for dashboard, CLI and agent; no browser session required.
 router.get("/lukas/verbrauch", async (req, res) => {
-  try { res.setHeader("Cache-Control","no-store"); res.json(await verbrauchsbericht(req.query.von === undefined && req.query.bis === undefined ? 14 : {von:req.query.von,bis:req.query.bis})); }
-  catch (err) { if (err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({ err }, "Verbrauch nicht lesbar"); res.status(503).json({ error: "Verbrauchsdaten gerade nicht verfügbar." }); }
+  try { res.setHeader("Cache-Control","no-store"); res.json(await usageReport(req.query.von === undefined && req.query.bis === undefined ? 14 : {von:req.query.von,bis:req.query.bis})); }
+  catch (err) { if (err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({ err }, "Consumption not legible"); res.status(503).json({ error: localizedCopy.consumptionDataNotAvailable }); }
 });
 router.get("/lukas/verbrauch/fallstudie", async (req,res) => {
-  try { res.setHeader("Cache-Control","no-store"); res.json(await fallstudienBericht({von:req.query.von,bis:req.query.bis,vergleichVon:req.query.vergleichVon,vergleichBis:req.query.vergleichBis})); }
-  catch (err) { if (err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({err},"Fallstudie nicht lesbar"); res.status(503).json({error:"Fallstudie gerade nicht verfügbar."}); }
+  try { res.setHeader("Cache-Control","no-store"); res.json(await caseStudiesReport({von:req.query.von,bis:req.query.bis,vergleichVon:req.query.vergleichVon,vergleichBis:req.query.vergleichBis})); }
+  catch (err) { if (err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({err},"Case study not readable"); res.status(503).json({error:localizedCopy.caseStudyNotAvailable}); }
 });
 router.get("/lukas/verbrauch/archiv/:id", async(req,res)=>{
   try {
-    const [row]=await db.select().from(verbrauchBerichte).where(eq(verbrauchBerichte.id,String(req.params.id))).limit(1);
-    if(!row)return void res.status(404).json({error:"Bericht nicht gefunden."});
+    const [row]=await db.select().from(usageReports).where(eq(usageReports.id,String(req.params.id))).limit(1);
+    if(!row)return void res.status(404).json({error:localizedCopy.reportNotFound});
     res.setHeader("Cache-Control","no-store");
     res.setHeader("X-Lukas-Bericht",row.id);res.setHeader("X-Lukas-SHA256",row.sha256);
     res.json(row.daten);
-  }catch(err){logger.error({err},"Verbrauchsarchiv nicht lesbar");res.status(503).json({error:"Archiv nicht verfügbar."});}
+  }catch(err){logger.error({err},"Consumption archive not readable");res.status(503).json({error:localizedCopy.archiveNotAvailable});}
 });
 // Owner/runner acceptance is append-only. There is intentionally no model tool to grant itself success.
 router.post("/lukas/verbrauch/auftraege/:id/abnahme", async(req,res) => {
-  try { res.status(201).json(await nehmeAuftragAb(String(req.params.id),req.body)); }
-  catch(err) { if(err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({err},"Abnahme nicht gespeichert"); res.status(503).json({error:"Abnahme nicht gespeichert."}); }
+  try { res.status(201).json(await takeJobFrom(String(req.params.id),req.body)); }
+  catch(err) { if(err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({err},"Acceptance not stored"); res.status(503).json({error:localizedCopy.acceptanceNotStored}); }
 });
 
 router.put("/lukas/openai-guthaben", async (req, res) => {
   const { usd, organisation } = req.body ?? {};
   if (typeof usd !== "number" || !Number.isFinite(usd) || usd < -1000000 || usd > 10000000 ||
       typeof organisation !== "string" || !organisation.trim() || organisation.length > 120) {
-    return void res.status(400).json({ error: "Gültigen USD-Betrag und die OpenAI-Organisation angeben." });
+    return void res.status(400).json({ error: localizedCopy.validUsdAmountOpenAi });
   }
-  try { res.json(await bestaetigeGuthaben(usd, organisation.trim())); }
-  catch (err) { logger.error({ err }, "Guthabenstand nicht gespeichert"); res.status(503).json({ error: "Guthabenstand konnte nicht gespeichert werden." }); }
+  try { res.json(await confirmBalance(usd, organisation.trim())); }
+  catch (err) { logger.error({ err }, "Balance sheet not stored"); res.status(503).json({ error: localizedCopy.balanceCouldNotStored }); }
 });
 
 router.get("/lukas/kennzahlen", async (_req, res) => {
   try {
-    res.json(await kennzahlen(14));
+    res.json(await metrics(14));
   } catch (err) {
-    logger.error({ err }, "Kennzahlen konnten nicht berechnet werden");
+    logger.error({ err }, "Key figures could not be calculated");
     res.status(500).json({ error: "Failed to compute metrics" });
   }
 });
 
 /*
- * Meldungen: was Lukas von Betreiber braucht.
- *
- * Bewusst eine eigene Liste und kein Chat-Verlauf — eine Meldung hat einen
- * Zustand. Sie ist offen, bis Betreiber geantwortet hat, und genau das soll man
- * sehen koennen, ohne zu suchen.
+ * Messages: what Lukas needs from Operator. Deliberately, a list of your own and no chat history — a
+ * message has a state. It's open until Operator responds, and that's what you want to be able to see
+ * without searching.
  */
 router.get("/lukas/meldungen", async (_req, res) => {
   try {
-    const rows = await listeMeldungen();
+    const rows = await listNotifications();
     res.json(
       rows.map((m) => ({
         ...m,
         createdAt: m.createdAt.toISOString(),
         erledigtAt: m.erledigtAt?.toISOString() ?? null,
         geprueftAt: m.geprueftAt?.toISOString() ?? null,
-        veraltet: m.status === "offen" && meldungIstVeraltet(m),
+        veraltet: m.status === "offen" && noticeIsStale(m),
       })),
     );
   } catch (err) {
-    logger.error({ err }, "Meldungen konnten nicht gelesen werden");
-    res.status(500).json({ error: "Failed to get meldungen" });
+    logger.error({ err }, "Messages could not be read");
+    res.status(500).json({ error: localizedCopy.failedGetMessages });
   }
 });
 
 router.post("/lukas/meldungen/:id/zusammenfassen", async (req, res) => {
-  const id = Number(req.params.id), zielId = req.body?.zielId;
-  if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(zielId) || zielId <= 0 || id === zielId) {
-    return void res.status(400).json({ error: "Zwei verschiedene Meldungs-IDs erforderlich." });
+  const id = Number(req.params.id), goalId = req.body?.zielId;
+  if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(goalId) || goalId <= 0 || id === goalId) {
+    return void res.status(400).json({ error: localizedCopy.twoDifferentMessageIdsAre });
   }
-  try { await fuehreMeldungenZusammen(id, zielId); res.json({ ok: true }); }
-  catch (err) { logger.warn({ err }, "Meldungen nicht zusammengefasst"); res.status(409).json({ error: "Meldungen konnten nicht zusammengefasst werden." }); }
+  try { await executeNotificationsTogether(id, goalId); res.json({ ok: true }); }
+  catch (err) { logger.warn({ err }, "Not reported in aggregated form"); res.status(409).json({ error: localizedCopy.notificationsCouldNotSummarised }); }
 });
 
 router.post("/lukas/meldungen/:id/bestaetigen", async (req, res) => {
   const id = Number(req.params.id);
-  if (!Number.isSafeInteger(id) || id <= 0) return void res.status(400).json({ error: "id ungültig" });
-  try { res.json(await bestaetigeMeldung(id)); }
-  catch (err) { logger.warn({ err }, "Meldung nicht bestätigt"); res.status(409).json({ error: "Offene Meldung konnte nicht bestätigt werden." }); }
+  if (!Number.isSafeInteger(id) || id <= 0) return void res.status(400).json({ error: localizedCopy.idInvalid });
+  try { res.json(await confirmNotice(id)); }
+  catch (err) { logger.warn({ err }, "Notification not confirmed"); res.status(409).json({ error: localizedCopy.openNotificationCouldNotConfirmed }); }
+});
+
+// Reading a report must never inject a synthetic operator reply into the agent.
+router.post("/lukas/meldungen/:id/read", async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647) return void res.status(400).json({ error: "Invalid ID." });
+  try {
+    const { markReportRead } = await import("../lib/daily-report");
+    if (!await markReportRead(id)) return void res.status(409).json({ error: "No matching open daily report." });
+    res.json({ ok: true });
+  } catch { res.status(500).json({ error: "Could not mark report as read." }); }
 });
 
 router.post("/lukas/meldungen/:id/antwort", async (req, res) => {
   try {
     const id = parseInt(req.params.id);
-    if (!Number.isFinite(id)) return void res.status(400).json({ error: "id ungültig" });
-    const row = await beantworteMeldung(id, String(req.body?.antwort ?? ""));
+    if (!Number.isFinite(id)) return void res.status(400).json({ error: localizedCopy.idInvalid });
+    const row = await answerNotice(id, String(req.body?.antwort ?? ""));
     res.json({
       ...row,
       createdAt: row.createdAt.toISOString(),
@@ -566,27 +559,25 @@ router.post("/lukas/meldungen/:id/antwort", async (req, res) => {
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    logger.error({ err }, "Meldung konnte nicht beantwortet werden");
+    logger.error({ err }, "Notification could not be answered");
     res.status(500).json({ error: message });
   }
 });
 
 /*
- * Gehirn-Snapshot: Knoten und Kanten.
- *
- * Zwei Ausgaenge auf dieselbe Momentaufnahme — der Graph als JSON fuer die
- * Ansicht im Dashboard, und derselbe Graph als Obsidian-Vault zum Mitnehmen.
- * Auf Railway liegt der Vault sonst in einem Container, der beim naechsten
- * Deploy weg ist; als ZIP ist er eine Datei, die Betreiber behalten kann.
+ * Brain snapshot: Nodes and edges. Two copies of the same snapshot — the graph as JSON for the view
+ * in the dashboard, and the same graph as Obsidian Vault to take away. On Railway, the Vault is
+ * usually in a container that is gone at the next deploy; as a ZIP, it is a file that Operator can
+ * keep.
  */
 router.get("/lukas/gehirn", async (_req, res) => {
   try {
-    const gehirn = await baueGehirn();
-    // Die Detailansicht liest denselben Inhalt wie der Vault. Nur die
-    // Knotenbeschriftung ist kurz; der Erinnerungstext bleibt vollständig.
-    res.json(gehirn);
+    const brain = await buildBrain();
+    // The detail view reads the same content as the Vault, only the node label is short; the
+    // reminder text remains complete.
+    res.json(brain);
   } catch (err) {
-    logger.error({ err }, "Gehirn-Graph konnte nicht gebaut werden");
+    logger.error({ err }, "Brain graph could not be built");
     recordDebugEvent("gehirn", err);
     res.status(500).json({ error: "Failed to build brain graph" });
   }
@@ -594,23 +585,23 @@ router.get("/lukas/gehirn", async (_req, res) => {
 
 router.get("/lukas/gehirn/export/:id", async (req, res) => {
   try {
-    const gehirn = await baueGehirn();
+    const brain = await buildBrain();
     const id = String(req.params.id || "");
-    const exportiert = themenPdf(gehirn, id);
+    const exported = topicsPdf(brain, id);
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="${exportiert.dateiname.replace(/"/g, "")}"`,
+      `attachment; filename="${exported.dateiname.replace(/"/g, "")}"`,
     );
-    res.setHeader("Content-Length", String(exportiert.pdf.length));
-    res.setHeader("X-Lukas-Export-Nodes", String(exportiert.knoten));
-    res.setHeader("X-Lukas-Export-Edges", String(exportiert.kanten));
-    res.end(exportiert.pdf);
+    res.setHeader("Content-Length", String(exported.pdf.length));
+    res.setHeader("X-Lukas-Export-Nodes", String(exported.knoten));
+    res.setHeader("X-Lukas-Export-Edges", String(exported.kanten));
+    res.end(exported.pdf);
   } catch (err) {
-    if (err instanceof Error && err.message === "Eintrag nicht gefunden.") {
+    if (err instanceof Error && err.message === localizedCopy.entryMissing) {
       return void res.status(404).json({ error: "Brain entry not found" });
     }
-    logger.error({ err }, "Gehirn-PDF konnte nicht gebaut werden");
+    logger.error({ err }, "Brain PDF could not be built");
     recordDebugEvent("gehirn-pdf", err);
     res.status(500).json({ error: "Failed to build brain PDF" });
   }
@@ -618,27 +609,27 @@ router.get("/lukas/gehirn/export/:id", async (req, res) => {
 
 router.get("/lukas/gehirn/vault.zip", async (_req, res) => {
   try {
-    const gehirn = await baueGehirn();
-    const zip = packeZip(gehirnVault(gehirn));
-    const name = `lukas-gehirn-${gehirn.stand.slice(0, 10)}.zip`;
+    const brain = await buildBrain();
+    const zip = packZip(brainVault(brain));
+    const name = `lukas-gehirn-${brain.stand.slice(0, 10)}.zip`;
     res.setHeader("Content-Type", "application/zip");
     res.setHeader("Content-Disposition", `attachment; filename="${name}"`);
     res.setHeader("Content-Length", String(zip.length));
     res.end(zip);
   } catch (err) {
-    logger.error({ err }, "Gehirn-Vault konnte nicht gepackt werden");
+    logger.error({ err }, "Brain Vault Couldn't Be Packed");
     recordDebugEvent("gehirn", err);
     res.status(500).json({ error: "Failed to build vault" });
   }
 });
 
-// ── GPT LIVE (authentifizierter privater Sprachkanal) ────────────────────
+// GPT LIVE (authenticated private voice channel)
 const LiveOffer = z.object({ sdp: z.string().min(1).max(64_000).startsWith("v=0") });
 const LiveClose = z.object({ closeToken: z.string().min(32).max(128) });
 
 router.post("/lukas/live-session", async (req, res) => {
   const parsed = LiveOffer.safeParse(req.body);
-  if (!parsed.success) return void res.status(400).json({ error: "Ungültiges SDP-Angebot." });
+  if (!parsed.success) return void res.status(400).json({ error: localizedCopy.invalidSdpOffer });
   res.setHeader("Cache-Control", "no-store");
   try {
     const session = await createLiveWebRtcSession({
@@ -647,38 +638,37 @@ router.post("/lukas/live-session", async (req, res) => {
       visibility: "private",
       allowTools: true,
     });
-    // Auch ein während der Einrichtung geschlossener Browser darf keine
-    // verwaiste kostenpflichtige Sitzung hinterlassen.
+    // Even a browser that is closed during the setup must not leave an orphaned paid session.
     if (res.destroyed) {
       await closeLiveSession(session.sessionId, session.closeToken);
       return;
     }
     res.json(session);
   } catch (err) {
-    logger.error({ err }, "Live-Sprachsitzung konnte nicht eingerichtet werden");
+    logger.error({ err }, "Live language session could not be set up");
     recordDebugEvent("live-session", err);
     if (!res.destroyed) res.status(502).json({
-      error: "Die Sprachverbindung konnte nicht aufgebaut werden. Bitte erneut versuchen.",
+      error: localizedCopy.voiceConnectionCouldNotSet,
     });
   }
 });
 
 router.post("/lukas/live-session/:sessionId/close", async (req, res) => {
   const parsed = LiveClose.safeParse(req.body);
-  if (!parsed.success) return void res.status(400).json({ error: "Ungültige Sitzungsfreigabe." });
+  if (!parsed.success) return void res.status(400).json({ error: localizedCopy.invalidSessionRelease });
   res.setHeader("Cache-Control", "no-store");
   try {
     const closed = await closeLiveSession(String(req.params.sessionId), parsed.data.closeToken);
     res.status(closed ? 204 : 404).end();
   } catch (err) {
-    logger.warn({ err }, "Live-Sprachsitzung konnte nicht beendet werden");
-    res.status(502).json({ error: "Sprachsitzung konnte nicht beendet werden." });
+    logger.warn({ err }, "Live language session could not be terminated");
+    res.status(502).json({ error: localizedCopy.languageSessionCouldNotEnded });
   }
 });
 
-// Alte Clients dürfen kein Live-Modell an einen Realtime-Endpunkt senden.
+// Old clients may not send a live model to a real-time endpoint.
 router.post("/lukas/realtime-session", (_req, res) => {
-  res.status(410).json({ error: "Bitte die Seite neu laden. Der Sprachkanal verwendet jetzt GPT Live." });
+  res.status(410).json({ error: localizedCopy.pleaseReloadPageVoiceChannel });
 });
 
 export default router;

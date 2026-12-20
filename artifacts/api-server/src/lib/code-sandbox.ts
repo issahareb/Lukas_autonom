@@ -1,44 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libCodeSandboxMessages as localizedCopy } from "../locales/de";
 import { spawn } from "node:child_process";
 import { Client } from "ssh2";
-import { ausgefallen, merkeAusfall, merkeErfolg } from "./ausfall";
+import { ausgefallen as unavailable, merkeAusfall as recordOutage, merkeErfolg as recordSuccess } from "./outage";
 import { logger } from "./logger";
 
-/*
- * Lukas' Ausführungsumgebung läuft auf Betreibers eigenem DigitalOcean-Droplet.
- * E2B ist bewusst raus — Betreiber hat das Droplet, ein Fremdanbieter mit eigenen
- * Kosten und eigenem Vertrauensbereich bringt hier nichts.
- *
- * Es gibt drei Wege, gesteuert über LUKAS_EXECUTION_BACKEND:
- *
- *   docker (Standard)  Docker-Container auf dem Droplet, erreicht per SSH.
- *                      Darin hat Lukas root, volles Internet und keinen
- *                      Befehlsfilter — aber der Container sieht weder das
- *                      Dateisystem des Hosts noch dessen Secrets noch den
- *                      Docker-Socket.
- *   ssh                Direkt auf dem Droplet-Host, ohne Container.
- *   host               Direkt auf dem Host, wenn Lukas SELBST als
- *                      privilegierter Container dort läuft (nsenter).
- *
- * Warum der Standard der Container ist:
- * Auf dem Droplet laufen die Trading-Bots, die Postgres-DB und die Wallet-/
- * API-Credentials. Lukas liest E-Mails und Webseiten — also Inhalte, die
- * Fremde schreiben. Bekäme er dort standardmäßig eine Shell, würde eine
- * präparierte Mail genügen, um an all das heranzukommen. Der Container gibt
- * ihm dieselben Fähigkeiten ohne dieses Risiko, und zwar ohne Rückfrage (R1).
- *
- * 'ssh' und 'host' bleiben möglich, sind aber Host-Ebene: sie werden von
- * lib/policy.ts automatisch als R3 eingestuft und brauchen dann Betreibers Freigabe
- * pro Befehl. Nicht um Lukas zu bremsen, sondern damit ein untergeschobener
- * Befehl nicht unbemerkt an den Trading-Credentials landet.
- *
- * Benötigte Variablen (docker/ssh):
- *   VPS_SSH_HOST         IP des Droplets
- *   VPS_SSH_USER         SSH-Benutzer (Standard: root)
- *   VPS_SSH_KEY          privater SSH-Schlüssel (kompletter PEM-Inhalt)
- *   VPS_SSH_PORT         optional, Standard 22
- *   LUKAS_SANDBOX_IMAGE  optional, Standard python:3.12-slim
+/**
+ * LUKAS_EXECUTION_BACKEND selects where commands run.
+ * Docker opens an isolated container over SSH. Root inside the container
+ * has internet access but no host mounts, host secrets or Docker socket.
+ * SSH runs directly on the remote host. Host mode runs locally.
+ * Both direct modes require explicit trust in the configured environment.
+ * Configure VPS_SSH_HOST, VPS_SSH_USER, VPS_SSH_KEY and VPS_SSH_PORT.
+ * LUKAS_SANDBOX_IMAGE selects the container image.
  */
 
 export type ExecutionBackend = "docker" | "ssh" | "host";
@@ -50,16 +25,11 @@ const DEFAULT_IMAGE = process.env.LUKAS_SANDBOX_IMAGE ?? "python:3.12-slim";
 const SANDBOX_NETWORK = "lukas-sandbox";
 
 /*
- * Wann wurde ein Container zuletzt BENUTZT.
- *
- * Vorher hat der Cleanup .State.StartedAt geprueft, also das Alter. Ein
- * Container, in dem Lukas seit 20 Minuten ununterbrochen arbeitet, galt damit
- * als "idle" und wurde mitten in der Arbeit geloescht. Gemeint war Inaktivitaet
- * — die steht jetzt hier.
- *
- * Im Speicher und nicht in der DB: nach einem Neustart des Servers ist die Map
- * leer, dann greift der Fallback auf StartedAt und raeumt hoechstens etwas
- * frueher auf. Das ist die harmlose Richtung des Fehlers.
+ * When was a container last USED, before that the .State.StartedAt cleanup checked, so the age, a
+ * container in which Lukas has been working continuously for 20 minutes was considered "idle" and
+ * was removed in the middle of the work. It was inactivation — it's here now. In memory, not in DB:
+ * after restarting the server, the map is empty, then the fallback reaches StartedAt and starts a
+ * little earlier. That's the harmless direction of the error.
  */
 const lastUsed = new Map<string, number>();
 
@@ -69,22 +39,22 @@ export function executionBackend(): ExecutionBackend {
   if (value === "ssh" || value === "host") return value;
   if (value === "e2b") {
     throw new Error(
-      "LUKAS_EXECUTION_BACKEND=e2b wird nicht mehr unterstützt — Lukas führt jetzt auf " +
-        "{{BETREIBERS}} DigitalOcean-Droplet aus. Setze 'docker' (empfohlen), 'ssh' oder 'host'.",
+      localizedCopy.executionBackendLukasExecutionBackendEB +
+        localizedCopy.executionBackendBetreibersDigitalOceanDropletSet,
     );
   }
   throw new Error(`Unbekanntes LUKAS_EXECUTION_BACKEND: ${value}`);
 }
 
 /**
- * Läuft der Befehl isoliert vom Host? Die Policy-Schicht liest das, um
- * execute_command je nach Backend als R1 oder R3 einzustufen.
+ * Is the command running isolated from the host? The policy layer reads this to classify
+ * execute_command as R1 or R3 depending on the backend.
  */
 export function isIsolatedBackend(): boolean {
   try {
     return executionBackend() === "docker";
   } catch {
-    // Fehlkonfiguration darf nie versehentlich die niedrigere Stufe ergeben.
+    // Misconfiguration must never accidentally result in the lower level.
     return false;
   }
 }
@@ -105,81 +75,69 @@ function requireSshConfig(): { host: string; user: string; key: string; port: nu
   };
 }
 
-/** Führt einen Befehl per SSH auf dem Droplet aus (Host-Ebene, nicht im Container). */
+/** Runs a command via SSH on the droplet (host level, not in the container). */
 /**
- * Einen Befehl auf dem Droplet ausfuehren.
- *
- * `stdin` schiebt Text hinein, statt ihn in die Befehlszeile zu quetschen. Das
- * braucht der Browser: sein Skript ist mehrere Kilobyte gross und steckt voller
- * Anfuehrungszeichen — als Argument waere das ein Zitier-Minenfeld.
+ * Run a command on the droplet. `stdin' pushes text in instead of squeezing it into the command
+ * line. This is what the browser needs: its script is several kilobytes in size and is full of
+ * reference marks — as an argument, that would be a citation minefield.
  */
 /*
- * Aus einem SSH-Fehler eine Diagnose machen.
- *
- * ANLASS: im Dashboard stand "Fehler: Timed out while waiting for handshake".
- * Das ist die Meldung der ssh2-Bibliothek, unveraendert durchgereicht — und
- * sie sagt weder Lukas noch Betreiber irgendetwas. Lukas konnte daraus nicht
- * schliessen, ob der Droplet aus ist, der Schluessel nicht passt oder der
- * Browser kaputt ist. Er haette es mit demselben Werkzeug erneut versucht,
- * dann mit einem anderen, das ueber denselben Weg laeuft — und jedes Mal
- * dieselbe raetselhafte Zeile bekommen.
- *
- * DESHALB STEHT HIER AUCH, WAS SONST NOCH BETROFFEN IST. Alles, was auf dem
- * Droplet laeuft, faellt gemeinsam aus: die Sandbox, der Browser, das
- * Bedienen von Seiten. Ohne diesen Satz probiert er die Geschwister durch und
- * verbrennt drei Runden an derselben Ursache.
- *
- * Und es steht dabei, dass er es NICHT selbst reparieren kann. Ein Agent, der
- * glaubt, er koenne einen ausgeschalteten Server durch einen weiteren Versuch
- * anschalten, versucht es sonst bis zum Rundenlimit.
+ * ANLASS: The dashboard said "Error: Timed out while waiting for handshake" and this is the message
+ * from the ssh2 library, passed through unchanged — and it doesn't say anything to Lukas or the
+ * operator. Lukas could not conclude from this whether the droplet is off, the key does not fit or
+ * the browser is broken. He would have tried again with the same tool, then with another one that
+ * runs the same way — and get the same ranting line each time. Everything that runs on the droplet
+ * goes together: the sandbox, the browser, the operation of pages. Without this sentence, he tries
+ * through the siblings and burns three rounds on the same cause. An agent who thinks he can turn on
+ * a turned off server by another attempt will try it up to the round limit.
  */
-/** Alles, was ueber SSH zum Droplet geht, faellt gemeinsam aus. */
-const SSH_BEREICH = "droplet-ssh";
+/** Everything that goes to the droplet via SSH falls out together. */
+const SSH_AREA = "droplet-ssh";
 
 export function sshDiagnose(err: unknown): string {
-  const roh = err instanceof Error ? err.message : String(err);
+  const raw = err instanceof Error ? err.message : String(err);
   const code = (err as { code?: string } | null)?.code ?? "";
   const wo = `${process.env.VPS_SSH_HOST ?? "?"}:${process.env.VPS_SSH_PORT ?? "22"}`;
 
-  const nachsatz = process.env.LUKAS_BROWSER_URL?.trim()
-    ? ` Betroffen sind die VPS-Shell und die VPS-Sandbox. Der separate Railway-Browser ` +
-      `ist davon unabhängig: browse_page, browser_do und web_search bleiben verfügbar. ` +
-      `Wiederhole keine SSH-Versuche; melde das Zugangsproblem über melde_dich_beim_betreiber.`
-    : ` Betroffen ist damit ALLES, was auf dem Droplet läuft — Sandbox, Browser, ` +
-    `Seiten bedienen. Probier nicht die anderen Werkzeuge durch, die scheitern ` +
-    `am selben Punkt. Das kannst du nicht selbst reparieren: sag es {{BETREIBER}} über ` +
+  const suffix = process.env.LUKAS_BROWSER_URL?.trim()
+    ? localizedCopy.suffixSshDiagnoseVpsShellVpsSandboxAre +
+      localizedCopy.suffixSshDiagnoseIndependentBrowsePageBrowserWeb +
+      localizedCopy.suffixSshDiagnoseNotRepeatSshAttemptsReport
+    : localizedCopy.suffixSshDiagnoseAffectsEverythingThatRunsDroplet +
+    localizedCopy.suffixSshDiagnoseDonTTryOtherTools +
+    localizedCopy.suffixSshDiagnoseCanTFixYourselfSay +
     `melde_dich_beim_betreiber.`;
 
-  if (/waiting for handshake/i.test(roh)) {
+  if (/waiting for handshake/i.test(raw)) {
     return (
-      `Der Droplet (${wo}) antwortet nicht auf SSH — der Verbindungsaufbau lief in ` +
-      `die Zeitüberschreitung. Meistens heißt das: der Server ist aus, oder eine ` +
-      `Firewall lässt uns nicht mehr durch.` + nachsatz
+      localizedCopy.sshDiagnoseDropletDoesNotRespondSsh(`${wo}`) +
+      localizedCopy.sshDiagnoseMostTimeThatMeansServer +
+      localizedCopy.sshDiagnoseFirewallsAreNoLongerLetting + suffix
     );
   }
-  if (/authentication|All configured authentication methods failed/i.test(roh)) {
+  if (/authentication|All configured authentication methods failed/i.test(raw)) {
     return (
-      `Der Droplet (${wo}) ist erreichbar, weist den Schlüssel aber ab. Der ` +
-      `Zugang in VPS_SSH_KEY passt nicht (mehr) zum Server.` + nachsatz
+      localizedCopy.sshDiagnoseDropletReachableButRejectsKey(`${wo}`) +
+      localizedCopy.sshDiagnoseAccessVpsSshKeyDoes + suffix
     );
   }
-  if (code === "ECONNREFUSED" || /ECONNREFUSED/.test(roh)) {
+  if (code === "ECONNREFUSED" || /ECONNREFUSED/.test(raw)) {
     return (
-      `Der Droplet (${wo}) ist da, aber auf dem SSH-Port nimmt niemand ab — der ` +
-      `SSH-Dienst läuft nicht oder hört auf einem anderen Port.` + nachsatz
+      localizedCopy.sshDiagnoseDropletThereButSshPort(`${wo}`) +
+      localizedCopy.sshDiagnoseSshServiceNotRunningListening + suffix
     );
   }
-  if (code === "ENOTFOUND" || /ENOTFOUND|EAI_AGAIN/.test(roh)) {
+  if (code === "ENOTFOUND" || /ENOTFOUND|EAI_AGAIN/.test(raw)) {
     return (
-      `Der Name in VPS_SSH_HOST (${wo}) lässt sich nicht auflösen — die Adresse ` +
-      `stimmt nicht oder der Droplet existiert nicht mehr.` + nachsatz
+      localizedCopy.sshDiagnoseNameVpsSshHostCannot(`${wo}`) +
+      localizedCopy.sshDiagnoseNotTrueDropletNoLonger + suffix
     );
   }
-  if (code === "ETIMEDOUT" || /ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/.test(roh)) {
-    return `Der Droplet (${wo}) ist über das Netz nicht erreichbar.` + nachsatz;
+  if (code === "ETIMEDOUT" || /ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/.test(raw)) {
+    return localizedCopy.sshDiagnoseDropletNotAccessibleViaNetwork(`${wo}`) + suffix;
   }
-  // Unbekannt: die Originalmeldung MIT Einordnung, nicht statt ihr.
-  return `SSH zum Droplet (${wo}) fehlgeschlagen: ${roh}` + nachsatz;
+  // Include the original diagnostic with the classification.
+  return localizedCopy.sshDiagnoseSshDropletFailed(`${wo}`, `${raw}`) + suffix;
 }
 
 export function sshExec(
@@ -190,16 +148,13 @@ export function sshExec(
   const cfg = requireSshConfig();
 
   /*
-   * Ist der Droplet gerade als tot bekannt, wird gar nicht erst verbunden.
-   *
-   * Sonst laeuft jeder Aufruf zwanzig Sekunden in die Zeitueberschreitung —
-   * und jeder gescheiterte Aufruf kommt als Werkzeugergebnis zurueck, geht in
-   * den naechsten Modellaufruf ein und wird dort bezahlt. Vierzig Fehlschlaege
-   * in einem Zug sind vierzig Runden Kontext, und der autonome Lauf startet
-   * immer wieder neu.
+   * If the droplet is just known to be dead, it won't even connect at all. Otherwise, each call will
+   * run twenty seconds out of time — and each failed call will come back as a tool result, go into
+   * the next model call and get paid there. Forty misses in a train are forty laps of context, and
+   * the autonomous run starts again and again.
    */
-  const bekannt = ausgefallen(SSH_BEREICH);
-  if (bekannt) return Promise.reject(new Error(bekannt));
+  const known = unavailable(SSH_AREA);
+  if (known) return Promise.reject(new Error(known));
 
   return new Promise((resolve, reject) => {
     const conn = new Client();
@@ -212,7 +167,7 @@ export function sshExec(
     };
 
     const timer = setTimeout(
-      () => finish(() => reject(new Error(`Zeitüberschreitung nach ${Math.round(timeoutMs / 1000)}s`))),
+      () => finish(() => reject(new Error(localizedCopy.timerSshExecTimeOutAfterS(`${Math.round(timeoutMs / 1000)}`)))),
       timeoutMs + 5000,
     );
 
@@ -229,8 +184,8 @@ export function sshExec(
           stream
             .on("close", (code: number) => {
               clearTimeout(timer);
-              // Es ging durch: der Weg steht wieder.
-              merkeErfolg(SSH_BEREICH);
+              // It went through: the way stands again.
+              recordSuccess(SSH_AREA);
               finish(() => resolve({ stdout, stderr, code: code ?? 0 }));
             })
             .on("data", (d: Buffer) => { stdout += d.toString(); })
@@ -240,7 +195,7 @@ export function sshExec(
       .on("error", (err) => {
         clearTimeout(timer);
         const diagnose = sshDiagnose(err);
-        merkeAusfall(SSH_BEREICH, diagnose);
+        recordOutage(SSH_AREA, diagnose);
         finish(() => reject(new Error(diagnose)));
       })
       .connect({
@@ -249,26 +204,23 @@ export function sshExec(
         username: cfg.user,
         privateKey: cfg.key,
         /*
-         * Der Verbindungsaufbau bekam bisher IMMER ssh2s Voreinstellung von
-         * 20 Sekunden — auch dann, wenn der Aufrufer 180 Sekunden mitgab. Ein
-         * grosszuegiges Zeitlimit half also genau bei dem Teil nicht, der am
-         * ehesten haengt.
-         *
-         * Nach oben gedeckelt: laenger als eine Minute auf einen Handshake zu
-         * warten bringt nichts. Wer nach 60 Sekunden nicht antwortet,
-         * antwortet auch nach 180 nicht — und solange blockiert der Zug.
+         * The connection setup has always been given ssh2s default of 20 seconds, even if the caller
+         * gave 180 seconds, so a large time limit did not help the part that was most likely to
+         * hang. Cutting it up: waiting longer than a minute for a handshake is no use, and if you
+         * don't answer after 60 seconds, you don' t answer after 180 — and the train blocks for
+         * that.
          */
         readyTimeout: Math.min(Math.max(timeoutMs, 20000), 60000),
       });
   });
 }
 
-/** Ein Container pro Konversation, damit Dateien/Pakete im Gespräch erhalten bleiben. */
+/** One container per conversation so that files/packets are preserved in conversation. */
 function containerName(conversationId: number): string {
   return `lukas-sandbox-${conversationId}`;
 }
 
-/** In einfache Anführungszeichen für die Shell verpacken. */
+/** Package in simple quotation marks for the shell. */
 export function shQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
 }
@@ -280,11 +232,11 @@ function formatResult(
   const parts: string[] = [];
   if (result.stdout) parts.push(`STDOUT:\n${result.stdout}`);
   if (result.stderr) parts.push(`STDERR:\n${result.stderr}`);
-  if (result.code === 124) parts.push(`(Abgebrochen: Zeitlimit von ${timeout}s erreicht)`);
+  if (result.code === 124) parts.push(localizedCopy.formatResultCanceledTimeLimitSReached(`${timeout}`));
   parts.push(`EXIT CODE: ${result.code}`);
 
   const out = parts.join("\n\n");
-  return out.length > MAX_OUTPUT ? out.slice(0, MAX_OUTPUT) + "\n\n[... gekürzt]" : out;
+  return out.length > MAX_OUTPUT ? out.slice(0, MAX_OUTPUT) + localizedCopy.formatResultAbbreviated : out;
 }
 
 async function ensureContainer(conversationId: number): Promise<string> {
@@ -296,32 +248,22 @@ async function ensureContainer(conversationId: number): Promise<string> {
   );
   if (running.stdout.trim() === name) return name;
 
-  // Reste eines beendeten Containers gleichen Namens entfernen
+  // Remove remains of a finished container of the same name
   await sshExec(`docker rm -f ${name} 2>/dev/null || true`, 20000);
 
   /*
-   * Die Isolationsentscheidungen, jede mit Grund:
-   *  --network lukas-sandbox   eigenes Netz: Internet ja (Betreibers Wunsch), aber
-   *                            NICHT die Default-Bridge. Auf der koennen alle
-   *                            Container miteinander reden; Docker rät für
-   *                            Produktion ausdrücklich zu einem eigenen Netz.
-   *  --cap-drop ALL            weg mit allem, was man für Ausbrüche braucht
-   *                            (SYS_ADMIN, SYS_PTRACE, NET_RAW, MKNOD …)
-   *  --cap-add …               nur zurück, was pip/apt zum Anlegen und
-   *                            Umschreiben von Dateien wirklich brauchen —
-   *                            sonst wäre die Umgebung praktisch unbenutzbar
-   *  no-new-privileges         kein Rechtezuwachs über setuid-Binaries
-   *  --memory / --cpus         ein Amoklauf legt das Droplet nicht lahm
-   *  --pids-limit              Fork-Bomben laufen ins Leere
-   *  KEIN -v                   kein Host-Dateisystem, keine .env, kein Docker-Socket
-   *  KEIN --env                keine Host-Variablen, also keine Secrets
-   *  KEIN --privileged         versteht sich, steht hier als Erinnerung
-   *  --label                   damit der Cleanup sie wiederfindet
-   *  sleep infinity            Container bleibt für docker exec am Leben
-   *
-   * Root INNERHALB des Containers bleibt bewusst: Betreiber will eine Umgebung mit
-   * vollen Rechten, und root im Container ist etwas anderes als root auf dem
-   * Host, solange die Capabilities weg sind.
+   * The isolation decisions, each with reason: --network lukas-sandbox own network: Internet yes
+   * (operators' wish), but NOT the default bridge. All containers can talk to each other on the
+   * platform; Docker explicitly advises to have their own network for production. --cap-drop ALL
+   * away with everything you need for breakouts (SYS_ADMIN, SYS_PTRACE, NET_RAW, MKNOD ...)
+   * --cap-add ... only back what pip/apt really need to create and rewrite files - otherwise the
+   * environment would be virtually unusable no-new-privileges no rights increase via setuid binaries
+   * --memory / --cpus a rampage does not paralyze the droplet --pids-limit fork bombs run into the
+   * void NO -v no host file system, no .env, no Docker socket NO --env no host variables, so no
+   * secrets NO --privileged, of course, is here as a reminder --label so that the cleanup finds it
+   * again sleep infinity container For docker exec, root IN the container remains conscious:
+   * Operator wants a full rights environment, and root in the container is something other than root
+   * on the host as long as the capabilities are gone.
    */
   await sshExec(`docker network create ${SANDBOX_NETWORK} 2>/dev/null || true`, 30000);
 
@@ -343,16 +285,15 @@ async function ensureContainer(conversationId: number): Promise<string> {
     90000,
   );
   if (create.code !== 0) {
-    throw new Error(`Container konnte nicht gestartet werden: ${create.stderr.slice(0, 300)}`);
+    throw new Error(localizedCopy.ensureContainerContainerCouldNotLaunched(`${create.stderr.slice(0, 300)}`));
   }
   return name;
 }
 
 /*
- * nsenter-Variante: Lukas läuft selbst als privilegierter Container auf dem
- * Droplet und springt in die Namespaces von PID 1. Kein SSH nötig, dafür gibt
- * es keinerlei Trennung mehr zum Host — deshalb der zweite, ausdrückliche
- * Schalter LUKAS_HOST_EXECUTOR_ENABLED.
+ * Lukas himself runs as a privileged container on the droplet and jumps into the namespaces of PID
+ * 1. No SSH is necessary, there is no separation to the host – therefore the second, explicit switch
+ * LUKAS_HOST_EXECUTOR_ENABLED.
  */
 function nsenterExec(
   command: string,
@@ -360,7 +301,7 @@ function nsenterExec(
 ): Promise<{ stdout: string; stderr: string; code: number }> {
   if ((process.env.LUKAS_HOST_EXECUTOR_ENABLED ?? "").trim().toLowerCase() !== "true") {
     return Promise.reject(
-      new Error("Host-Executor ist deaktiviert. LUKAS_HOST_EXECUTOR_ENABLED=true setzen."),
+      new Error(localizedCopy.nsenterExecHostExecutorDisabledLukasHost),
     );
   }
 
@@ -418,7 +359,7 @@ export async function executeCommand(
   command: string,
   timeoutSeconds = 60,
 ): Promise<string> {
-  if (!command.trim()) throw new Error("command darf nicht leer sein");
+  if (!command.trim()) throw new Error(localizedCopy.executeCommandCommandMustNotEmpty);
   const timeout = Math.min(Math.max(timeoutSeconds, 1), 280);
   const backend = executionBackend();
 
@@ -438,32 +379,25 @@ export async function executeCommand(
     `docker exec ${name} timeout ${timeout} sh -lc ${shQuote(command)}`,
     timeout * 1000,
   );
-  // Auch nach dem Befehl: ein langer Lauf soll nicht als Untätigkeit zählen.
+  // Even after the command: a long run should not count as inaction.
   lastUsed.set(name, Date.now());
   return formatResult(result, timeout);
 }
 
 /*
- * Befehl DIREKT auf dem Droplet ausführen — nicht im Container.
- *
- * Damit kann Lukas Dinge tun, die den Host betreffen: Hermes installieren,
- * Dienste einrichten, Systempakete nachziehen. Das ist echte Host-Macht: von
- * hier aus sind die Trading-Credentials, die Datenbank und die laufenden Bots
- * erreichbar.
- *
- * Wie streng das gehandhabt wird, entscheidet NICHT diese Datei, sondern
- * lib/policy.ts. Stand dort früher fest auf R3 (Freigabe für jeden einzelnen
- * Befehl); heute ist es R1 — Betreibers Entscheidung: der Droplet gehört ihm, Lukas
- * hat dort ohnehin root, und ein Assistent, der für jedes `apt install` fragt,
- * ist keiner. Mit LUKAS_HOST_APPROVAL=true kommt die Freigabepflicht zurück.
- *
- * Diese Funktion führt in beiden Fällen nur aus, was die Policy vorher
- * durchgelassen hat. Der Satz hier ist bewusst keine zweite Wahrheit über die
- * Stufe — die steht in policy.ts, und was Lukas darüber erfährt, erzeugt
- * policyHinweis() daraus.
+ * Run command DIRECTLY on the droplet — not in the container — to allow Lukas to do things that
+ * affect the host: install Hermes, set up services, re-engage system packages. This is real host
+ * power: from here the trading credentials, the database and the running bots are accessible. How
+ * strictly this is handled does NOT decide this file, but lib/policy.ts. Formerly it was fixed on R3
+ * (permission for each command); today it is R1 — Operators decision: the droplet belongs to him,
+ * Lukas has root there anyway, and an assistant who asks for each `apt install` is none. With
+ * LUKAS_HOST_APPROVAL=true, the approval requirement comes back.This function only performs what the
+ * policy has previously allowed through in both cases. The sentence here is deliberately not a
+ * second truth about the stage—which is in policy.ts, and what Lukas learns about it generates
+ * policyhint() from it.
  */
 export async function executeOnHost(command: string, timeoutSeconds = 120): Promise<string> {
-  if (!command.trim()) throw new Error("command darf nicht leer sein");
+  if (!command.trim()) throw new Error(localizedCopy.executeCommandCommandMustNotEmpty);
   const timeout = Math.min(Math.max(timeoutSeconds, 1), 600);
   const runner =
     executionBackend() === "host"
@@ -475,24 +409,23 @@ export async function executeOnHost(command: string, timeoutSeconds = 120): Prom
 export async function resetSandbox(conversationId: number): Promise<string> {
   if (executionBackend() !== "docker") {
     return (
-      "Kein Container aktiv: LUKAS_EXECUTION_BACKEND läuft direkt auf dem Droplet-Host. " +
-      "Der ist dauerhaft und wird nicht zurückgesetzt."
+      localizedCopy.resetSandboxNoContainerActiveLukasExecution +
+      localizedCopy.resetSandboxPermanentWillNotReset
     );
   }
   const name = containerName(conversationId);
   await sshExec(`docker rm -f ${name} 2>/dev/null || true`, 30000);
   lastUsed.delete(name);
-  return "Sandbox zurückgesetzt — der nächste Befehl startet eine frische Umgebung.";
+  return localizedCopy.resetSandboxSandboxResetNextCommandStarts;
 }
 
 /*
- * Verwaiste Container aufräumen. Ohne das sammeln sich Container auf dem
- * Droplet an, bis der Speicher voll ist — jede Konversation legt einen an.
+ * Clean up orphaned containers. Without that, containers accumulate on the droplet until the memory
+ * is full — each conversation creates one.
  */
 export async function cleanupIdleSandboxes(): Promise<void> {
   try {
-    // Namen statt IDs: nur ueber den Namen finden wir den Container in
-    // lastUsed wieder.
+    // Names instead of IDs: only by name can we find the container in lastUsed again.
     const list = await sshExec(
       `docker ps --filter label=lukas-sandbox=1 --filter "status=running" --format '{{.Names}}'`,
       30000,
@@ -508,7 +441,7 @@ export async function cleanupIdleSandboxes(): Promise<void> {
       if (used !== undefined) {
         idleSince = used;
       } else {
-        // Unbekannt (Serverneustart) — dann zaehlt ersatzweise der Start.
+        // Unknown (server restart) — then the start counts as a substitute.
         const started = await sshExec(`docker inspect -f '{{.State.StartedAt}}' ${name}`, 20000);
         const startedAt = Date.parse(started.stdout.trim());
         if (!Number.isFinite(startedAt)) continue;
@@ -518,11 +451,11 @@ export async function cleanupIdleSandboxes(): Promise<void> {
       if (idleSince < cutoff) {
         await sshExec(`docker rm -f ${name}`, 30000);
         lastUsed.delete(name);
-        logger.info({ name }, "Ungenutzte Lukas-Sandbox entfernt");
+        logger.info({ name }, "Unused Lukas sandbox removed");
       }
     }
   } catch (err) {
-    logger.warn({ err }, "Sandbox-Cleanup fehlgeschlagen");
+    logger.warn({ err }, "Sandbox cleanup failed");
   }
 }
 
@@ -534,7 +467,7 @@ export function startSandboxCleanup(): void {
   cleanupTimer = setInterval(() => {
     cleanupIdleSandboxes().catch(() => {});
   }, 10 * 60 * 1000);
-  logger.info("Sandbox-Cleanup gestartet (alle 10 Minuten)");
+  logger.info("Sandbox Cleanup Launched (Every 10 Minutes)");
 }
 
 export function stopSandboxCleanup(): void {

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { merkeVerbrauch } from "../lib/ai/model-client";
+import { routesPublicMessages as localizedCopy } from "../locales/de";
+import { merkeVerbrauch as recordUsage } from "../lib/ai/model-client";
 import { Router } from "express";
 import type { Request, Response } from "express";
 import type OpenAI from "openai";
@@ -9,58 +10,52 @@ import { memoriesTable } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
 import { openai } from "@workspace/integrations-openai-ai";
 import { buildPublicSystemPrompt } from "../lib/public-prompt";
-import { anfrageVonWebsite } from "../lib/melden";
+import { anfrageVonWebsite as enquiryFromWebsite } from "../lib/notify";
 import { logger } from "../lib/logger";
-import { gleicherToken } from "../middlewares/schutz";
+import { gleicherToken as sameToken } from "../middlewares/safeguards";
 import { recordDebugEvent } from "../lib/debug-log";
 import { createLiveWebRtcSession, closeLiveSession } from "../lib/ai/live-session";
-import { erstelleRateLimiter } from "../lib/client-ip";
-import { websiteChatPrompt, angebotAbschnitt, KONTAKTKARTE_TOOL, bereinigeKontaktkarte } from "../lib/vertrieb";
-import { faktenFilter } from "../lib/faktenpruefung";
-import { merkeFund, zaehleAntwort } from "../lib/tagesbericht";
+import { erstelleRateLimiter as createRateLimiter } from "../lib/client-ip";
+import { websiteChatPrompt, angebotAbschnitt as offerSection, KONTAKTKARTE_TOOL as CONTACT_CARD_TOOL, bereinigeKontaktkarte as cleanContactCard } from "../lib/sales";
+import { faktenFilter as factsFilter } from "../lib/fact-check";
+import { merkeFund as recordFund, zaehleAntwort as countAnswer } from "../lib/daily-report";
 
 const router = Router();
 
-// Schnelles Modell für das öffentliche Widget (Besucher erwarten
-// Antworten in Sekundenbruchteilen); per Env auf ein anderes Modell umstellbar.
+// Fast model for the public widget (visitors expect answers in fractions of a second); convertible
+// to another model via Env.
 /*
- * gpt-4o-mini war die Voreinstellung — ein Modell, das bei einem langen
- * Vertriebsleitfaden Anweisungen schlechter haelt. gpt-4.1-mini ist gleich
- * schnell beim ersten Token und laeuft bereits als Ersatzmodell im Router,
- * ist also im Konto freigeschaltet. Per Env weiter frei waehlbar.
+ * gpt-4o-mini was the default – a model that holds instructions worse with a long sales guide.
+ * gpt-4.1-mini is the same fast with the first token and already runs as a replacement model in the
+ * router, so it is unlocked in the account. And then, by the way, you can choose.
  */
 const PUBLIC_MODEL = process.env.LUKAS_PUBLIC_MODEL?.trim() || "gpt-4.1-mini";
-const VERTRIEBS_CHAT_MODEL = process.env.LUKAS_VERTRIEBS_CHAT_MODEL?.trim() || PUBLIC_MODEL;
+const SALES_CHAT_MODEL = process.env.LUKAS_VERTRIEBS_CHAT_MODEL?.trim() || PUBLIC_MODEL;
 const PUBLIC_FALLBACK_MODEL = process.env.LUKAS_PUBLIC_FALLBACK_MODEL?.trim() || "gpt-4o-mini";
 
 const ELEVENLABS_BASE = "https://api.elevenlabs.io/v1";
 
-// ── Rate-Limit pro Besucher ────────────────────────────────────────────────
-// Die Adresse kommt aus lib/client-ip.ts: nur Koepfe, die Railway bzw.
-// Cloudflare selbst setzen. Der fruehere erste X-Forwarded-For-Eintrag war vom
-// Absender frei waehlbar und hebelte die Grenze aus.
-const rateLimit = erstelleRateLimiter();
+// Rate limit per visitor — — The address comes from lib/client-ip.ts: only Koepfe, the Railway or
+// Cloudflare itself set.
+const rateLimit = createRateLimiter();
 
-// ── ORIGIN-PRÜFUNG (nur fürs Browser-Widget, nicht für den ElevenLabs-Custom-
-// LLM-Endpoint — der wird server-seitig von ElevenLabs aufgerufen und hat
-// keinen Browser-Origin; der ist stattdessen über ELEVENLABS_LLM_TOKEN
-// geschützt) ─────────────────────────────────────────────────────────────
-// Origin/Referer sind von einem nicht-Browser-Client fälschbar — das stoppt
-// also keinen gezielten Angreifer mit curl, aber verhindert das versehentliche
-// oder böswillige Einbetten des Widgets auf einer fremden Webseite (der
-// Hauptfall, den ein Origin-Check abdecken soll). Zusammen mit dem Rate-Limit
-// oben ergibt das einen sinnvollen Kostenschutz.
-// LUKAS_WIDGET_HOSTS: kommagetrennte Hostnamen der eigenen Website(s), auf
-// denen das persoenliche Widget (Text und Sprache) laufen darf.
+// ORIGIN TEST (only for the browser widget, not for the ElevenLabs Custom LLM endpoint — which is
+// accessed by ElevenLables on the server side and has no browser original; instead, it is protected
+// by ELEVENLABS_LLM_TOKEN) Strategie — — — — — —— - - - — • ÷ – -12 • Fonds Fonds Strategie gitter
+// gitter
+// Targeted attackers with curl, but prevents the accidental or malicious embedding of the widget on
+// a foreign website (the main case that an origin check should cover). LUKAS_WIDGET_HOSTS:
+// comma-separated hostnames of the own website(s) on which the personal widget (text and language)
+// may run.
 const ALLOWED_WIDGET_HOSTS = [
   ...(process.env.LUKAS_WIDGET_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean),
   "localhost", "127.0.0.1",
 ];
 
-// LUKAS_VERTRIEBS_CHAT_ORIGINS: kommagetrennte Origins (https://…) der
-// Firmen-Website mit dem Vertriebs-Textchat. Sprach-Endpunkte behalten ihre
-// eigene Host-Liste. Prompt: lib/vertrieb.ts (gemeinsam mit dem Telefon).
-const VERTRIEBS_CHAT_ORIGINS = new Set(
+// LUKAS_VERTRIEBS_CHAT_ORIGINS: comma-separated origins (https://...) of the company website with
+// the sales text chat. Voice endpoints keep their own host list. Prompt: lib/sales.ts (together
+// with the phone).
+const SALES_CHAT_ORIGINS = new Set(
   (process.env.LUKAS_VERTRIEBS_CHAT_ORIGINS ?? "").split(",").map((o) => o.trim().replace(/\/$/, "")).filter((o) => /^https:\/\/[a-z0-9.-]+$/i.test(o)),
 );
 
@@ -79,16 +74,14 @@ function isAllowedWidgetOrigin(req: Request): boolean {
 
 function requireWidgetOrigin(req: Request, res: Response): boolean {
   if (isAllowedWidgetOrigin(req)) return true;
-  res.status(403).json({ error: "Origin nicht erlaubt" });
+  res.status(403).json({ error: localizedCopy.requireWidgetOriginOriginNotAllowed });
   return false;
 }
 
-// ── TOKEN-CHECK (Diagnose, kein Login noetig) ──────────────────────────────
-// Zeigt NIE den echten Wert, nur einen Fingerabdruck (Laenge, erstes/letztes
-// Zeichen, Leerzeichen/Anfuehrungszeichen-Warnung) -- damit man im Browser
-// vergleichen kann, was der Server tatsaechlich als Wert sieht, ohne
-// Railway-Logs zu brauchen. Deckt beide Tokens ab, da Railways
-// Variablen-Editor bei beiden schon einen Zeilenumbruch angehaengt hat.
+// Checks
+// first/last character, space/mark warning)—so that you can compare in the browser what the server
+// actually sees as value without needing railway logs.” Covers both tokens, as Railways Variable
+// Editor has already had a line break in both.
 function tokenFingerprint(token: string | undefined) {
   if (!token) return { set: false as const };
   return {
@@ -107,10 +100,9 @@ router.get("/public/token-check", (req, res) => {
   });
 });
 
-// Kurzer, günstiger Zusatz-Call NACH der eigentlichen Antwort: schlägt EINE
-// natürliche Folgefrage vor, passend zum gerade geführten Austausch — nicht
-// generisch, sondern spezifisch auf das an, was Lukas gerade beantwortet hat.
-// Fehler hier dürfen den Chat nie kaputt machen (siehe .catch am Call-Ort).
+// Short, favorable additional call AFTER the actual answer: proposes a natural follow-up question,
+// appropriate to the exchange just conducted – not generically, but specifically to what Lukas has
+// just answered. Mistakes here must never break the chat (see .catch at the call location).
 async function suggestFollowUp(
   convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
   answer: string,
@@ -123,28 +115,27 @@ async function suggestFollowUp(
       {
         role: "system",
         content:
-          "Du schlägst EINE kurze, natürliche Folgefrage vor (max. 12 Wörter), die ein Website-Besucher als " +
-          "Nächstes an Lukas stellen könnte — passend zum gerade geführten Austausch, nicht generisch. " +
-          "Antworte NUR mit der Frage selbst (keine Anführungszeichen, kein Präfix), in derselben Sprache " +
-          "wie das Gespräch (Deutsch oder Englisch).",
+          localizedCopy.messagesProposeShortNaturalFollowUp +
+          localizedCopy.messagesNextCouldAskLukasAppropriate +
+          localizedCopy.messagesAnswerOnlyQuestionItselfNo +
+          localizedCopy.messagesLikeConversationGermanEnglish,
       },
       { role: "user", content: `Besucher fragte: "${lastUser?.content ?? ""}"` },
       { role: "assistant", content: answer.slice(0, 800) },
     ],
   });
-  merkeVerbrauch(PUBLIC_MODEL, resp.usage, "openai", "portfolio");
+  recordUsage(PUBLIC_MODEL, resp.usage, "openai", "portfolio");
   const suggestion = resp.choices[0]?.message?.content?.trim() ?? "";
   return suggestion.length > 0 && suggestion.length < 160 ? suggestion : null;
 }
 
-// ── PUBLIC CHAT (SSE) ──────────────────────────────────────────────────────
-// Stateless: der Client schickt die bisherige Konversation mit.
+// PUBLIC CHAT (SSE) Strategie stateless: the client sends the previous conversation with it.
 router.post("/public/chat", async (req, res) => {
-  const vertriebsChat = VERTRIEBS_CHAT_ORIGINS.has(req.headers.origin ?? "");
+  const salesChat = SALES_CHAT_ORIGINS.has(req.headers.origin ?? "");
   try {
-    if (!vertriebsChat && !requireWidgetOrigin(req, res)) return;
+    if (!salesChat && !requireWidgetOrigin(req, res)) return;
     if (!rateLimit(req, 20, 5 * 60 * 1000, "chat")) {
-      return void res.status(429).json({ error: "Zu viele Anfragen — kurz warten." });
+      return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
     }
 
     const raw = Array.isArray(req.body?.messages) ? req.body.messages : null;
@@ -170,9 +161,9 @@ router.post("/public/chat", async (req, res) => {
       return void res.status(400).json({ error: "last message must be from user" });
     }
 
-    const systemPrompt = vertriebsChat ? websiteChatPrompt() : await buildPublicSystemPrompt();
-    const model = vertriebsChat ? VERTRIEBS_CHAT_MODEL : PUBLIC_MODEL;
-    const quelle = "portfolio" as const;
+    const systemPrompt = salesChat ? websiteChatPrompt() : await buildPublicSystemPrompt();
+    const model = salesChat ? SALES_CHAT_MODEL : PUBLIC_MODEL;
+    const sourceValue = "portfolio" as const;
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
@@ -181,83 +172,79 @@ router.post("/public/chat", async (req, res) => {
     res.flushHeaders();
 
     /*
-     * Stabiler Praefix + fester Cache-Schluessel: der Vertriebsleitfaden ist
-     * fuer alle Besucher byte-gleich, also wird er nach dem ersten Aufruf aus
-     * dem Cache gelesen — billiger UND schneller beim ersten Token.
-     *
-     * Ersatzmodell nur, solange noch nichts gestreamt ist: danach wuerde ein
-     * zweiter Anlauf eine halbe Antwort doppeln.
+     * Stable prefix + fixed cache key: the sales guide is byte-equal for all visitors, so it will be
+     * read from the cache after the first call – cheaper AND faster on the first token. Replacement
+     * model only, as long as nothing has been streamed: after that a second attempt would double a
+     * half answer.
      */
-    const anfrage = (m: string) => openai.chat.completions.create({
+    const enquiry = (m: string) => openai.chat.completions.create({
       model: m,
       max_completion_tokens: 400,
       messages: [{ role: "system", content: systemPrompt }, ...convo],
-      ...(vertriebsChat ? { tools: [KONTAKTKARTE_TOOL], tool_choice: "auto" as const, parallel_tool_calls: false } : {}),
-      prompt_cache_key: vertriebsChat ? "lukas-vertriebs-chat" : "lukas-widget-chat",
+      ...(salesChat ? { tools: [CONTACT_CARD_TOOL], tool_choice: "auto" as const, parallel_tool_calls: false } : {}),
+      prompt_cache_key: salesChat ? "lukas-vertriebs-chat" : "lukas-widget-chat",
       stream: true,
       stream_options: { include_usage: true },
     });
-    let verwendet = model;
+    let used = model;
     let stream;
     try {
-      stream = await anfrage(model);
+      stream = await enquiry(model);
     } catch (err) {
       if (PUBLIC_FALLBACK_MODEL === model) throw err;
-      logger.warn({ err, model }, "Oeffentlicher Chat: Ersatzmodell");
+      logger.warn({ err, model }, "Public Chat: Replacement model");
       recordDebugEvent("public/chat", err);
-      verwendet = PUBLIC_FALLBACK_MODEL;
-      stream = await anfrage(PUBLIC_FALLBACK_MODEL);
+      used = PUBLIC_FALLBACK_MODEL;
+      stream = await enquiry(PUBLIC_FALLBACK_MODEL);
     }
 
     /*
-     * Faktenpruefung: Saetze gehen erst hinaus, wenn sie vollstaendig sind und
-     * jede Zahl mit Preis-, Prozent- oder Fristbezug eine Quelle hat
-     * (freigegebenes Wissen oder die Worte des Besuchers). Sonst ersetzt ein
-     * ehrlicher Satz die Zusage. Siehe faktenpruefung.ts.
+     * Fact checking: satisfiers only go out when they are complete and each number with price,
+     * percentage or deadline reference has a source (shared knowledge or the words of the visitor).
      */
-    // Im Verkaufs-Chat zaehlt nur das Firmenwissen als Quelle, nicht der
-    // Leitfaden: dessen Beispielzahlen ("5 Minuten") sind keine Zusagen.
-    const filter = faktenFilter(
-      [vertriebsChat ? angebotAbschnitt("web") : systemPrompt, ...convo.filter((m) => m.role === "user").map((m) => String(m.content))],
-      (fund) => merkeFund("web", fund, true),
+    // In the sales chat, only the company knowledge counts as a source, not the guide: its example
+    // numbers ("5 minutes") are no promises.
+    const filter = factsFilter(
+      [salesChat ? offerSection("web") : systemPrompt, ...convo.filter((m) => m.role === "user").map((m) => String(m.content))],
+      (fund) => recordFund("web", fund, true),
     );
     let full = "";
-    let werkzeugArgumente = "";
-    let werkzeugName = "";
-    const sende = (text: string) => {
+    let toolArguments = "";
+    let toolName = "";
+    const send = (text: string) => {
       if (!text) return;
       full += text;
       res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
     };
     for await (const chunk of stream) {
-      if (chunk.usage) merkeVerbrauch(verwendet, chunk.usage, "openai", quelle);
+      if (chunk.usage) recordUsage(used, chunk.usage, "openai", sourceValue);
       const delta = chunk.choices[0]?.delta;
-      if (delta?.content) sende(filter.push(delta.content));
+      if (delta?.content) send(filter.push(delta.content));
       for (const call of delta?.tool_calls ?? []) {
-        if (call.function?.name) werkzeugName = call.function.name;
-        if (call.function?.arguments) werkzeugArgumente += call.function.arguments;
+        if (call.function?.name) toolName = call.function.name;
+        if (call.function?.arguments) toolArguments += call.function.arguments;
       }
     }
-    sende(filter.ende());
-    if (full.trim()) zaehleAntwort("web");
+    send(filter.ende());
+    if (full.trim()) countAnswer("web");
 
-    // Die Karte hat keine Wirkung auf dem Server — das Widget zeigt sie, der
-    // Besucher schickt sie selbst ueber das Kontaktformular der Website ab.
-    if (vertriebsChat && werkzeugName === KONTAKTKARTE_TOOL.function.name) {
-      let karte = null;
-      try { karte = bereinigeKontaktkarte(JSON.parse(werkzeugArgumente || "{}")); } catch { /* ungueltig: keine Karte */ }
-      if (karte) {
+    // The card has no effect on the server – the widget shows it, the visitor sends it himself via
+    // the contact form of the website.
+    if (salesChat && toolName === CONTACT_CARD_TOOL.function.name) {
+      let card = null;
+      try { card = cleanContactCard(JSON.parse(toolArguments || "{}")); } catch { /* ungueltig: keine Karte */ }
+      if (card) {
         if (!full.trim()) {
-          full = kartenSatz(convo[convo.length - 1].content as string);
+          full = cardsSentence(convo[convo.length - 1].content as string);
           res.write(`data: ${JSON.stringify({ content: full })}\n\n`);
         }
-        res.write(`data: ${JSON.stringify({ kontaktkarte: karte })}\n\n`);
+        res.write(`data: ${JSON.stringify({ kontaktkarte: card })}\n\n`);
       }
     }
 
     if (full.trim()) {
       res.write(`data: ${JSON.stringify({ answerComplete: true })}\n\n`);
-      if (!vertriebsChat) {
+      if (!salesChat) {
         const suggestion = await suggestFollowUp(convo, full).catch(() => null);
         if (suggestion) res.write(`data: ${JSON.stringify({ suggestion })}\n\n`);
       }
@@ -268,8 +255,8 @@ router.post("/public/chat", async (req, res) => {
   } catch (err) {
     logger.error({ err }, "Public chat error");
     recordDebugEvent("public/chat", err);
-    // Der Grund steht in der Diagnose. Besucher bekommen keine internen
-    // Fehlertexte (Modellnamen, Anbieter-Antworten, Pfade).
+    // The reason is the diagnosis. Visitors do not receive internal error texts (model names,
+    // provider answers, paths).
     if (!res.headersSent) {
       res.status(500).json({ error: "Chat failed" });
     } else {
@@ -279,21 +266,20 @@ router.post("/public/chat", async (req, res) => {
   }
 });
 
-/** Satz zur Karte, falls das Modell nur das Werkzeug aufgerufen hat. */
-function kartenSatz(letzteNachricht: string): string {
-  if (/\b(the|and|please|website|price|call)\b/i.test(letzteNachricht)) return "I've put your details together — check them and send them off.";
-  if (/\b(el|la|que|por favor|precio|llamada)\b/i.test(letzteNachricht)) return "He preparado tus datos: revísalos y envíalos.";
-  return "Ich habe deine Angaben zusammengestellt — prüf sie kurz und schick sie ab.";
+/** Set to the map if the model has only called the tool. */
+function cardsSentence(lastMessage: string): string {
+  if (/\b(the|and|please|website|price|call)\b/i.test(lastMessage)) return "I've put your details together — check them and send them off.";
+  if (/\b(el|la|que|por favor|precio|llamada)\b/i.test(lastMessage)) return "He preparado tus datos: revísalos y envíalos.";
+  return localizedCopy.cardsSentenceVePutDetailsTogetherCheck;
 }
 
-// ── PUBLIC TTS (ElevenLabs proxy, Streaming) ───────────────────────────────
-// Der Key bleibt auf dem Server; der Browser bekommt nur den Audio-Stream.
-// GET-Variante erlaubt `new Audio(url)` → progressives Abspielen während des
-// Downloads (erster Ton deutlich früher als beim Blob-Download).
+// PUBLIC TTS (ElevenLabs proxy, streaming) — — —— —–——— The key remains on the server; the browser
+// gets only the audio stream. GET variant allows `new audio(url)` → progressive playback during
+// download (first sound much earlier than during blob download).
 async function streamTts(text: string, res: Response): Promise<void> {
   const apiKey = process.env.ELEVENLABS_API_KEY;
   if (!apiKey) {
-    return void res.status(503).json({ error: "TTS nicht konfiguriert (ELEVENLABS_API_KEY fehlt)" });
+    return void res.status(503).json({ error: localizedCopy.streamTtsTtsNotConfiguredElevenlabsApi });
   }
   if (!text.trim()) return void res.status(400).json({ error: "text required" });
 
@@ -308,7 +294,7 @@ async function streamTts(text: string, res: Response): Promise<void> {
       },
       body: JSON.stringify({
         text,
-        // Flash v2.5: ~75ms Modell-Latenz — die schnellste natürliche Stimme
+        // Flash v2.5: ~75ms model latency — the fastest natural voice
         model_id: process.env.ELEVENLABS_MODEL_ID ?? "eleven_flash_v2_5",
       }),
       signal: AbortSignal.timeout(30000),
@@ -335,7 +321,7 @@ router.post("/public/tts", async (req, res) => {
   try {
     if (!requireWidgetOrigin(req, res)) return;
     if (!rateLimit(req, 40, 5 * 60 * 1000, "tts")) {
-      return void res.status(429).json({ error: "Zu viele Anfragen — kurz warten." });
+      return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
     }
     const text = typeof req.body?.text === "string" ? req.body.text.slice(0, 1000) : "";
     await streamTts(text, res);
@@ -351,7 +337,7 @@ router.get("/public/tts", async (req, res) => {
   try {
     if (!requireWidgetOrigin(req, res)) return;
     if (!rateLimit(req, 40, 5 * 60 * 1000, "tts")) {
-      return void res.status(429).json({ error: "Zu viele Anfragen — kurz warten." });
+      return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
     }
     const text = typeof req.query.text === "string" ? req.query.text.slice(0, 1000) : "";
     await streamTts(text, res);
@@ -363,23 +349,21 @@ router.get("/public/tts", async (req, res) => {
   }
 });
 
-// ── VOICE-SESSION (ElevenLabs Agents, Legacy) ──────────────────────────────
-// widget.js ruft das seit der Umstellung auf OpenAI Realtime (siehe
-// /public/realtime-session unten) nicht mehr auf. Bleibt bestehen, falls
-// ElevenLabs Agents als Stimme später wieder gebraucht werden.
-// Liefert dem Widget eine signed_url für private Agents (Key bleibt hier).
+// VOICE-SESSION (ElevenLabs Agents, Legacy) widget.js has not called this since the move to OpenAI
+// Realtime (see /public/realtime-session below). Provides the widget with a signed_url for private
+// agents (key remains here).
 router.get("/public/voice-session", async (req, res) => {
   try {
     if (!requireWidgetOrigin(req, res)) return;
     if (!rateLimit(req, 20, 5 * 60 * 1000, "voice")) {
-      return void res.status(429).json({ error: "Zu viele Anfragen — kurz warten." });
+      return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
     }
     const apiKey = process.env.ELEVENLABS_API_KEY;
     const agentId =
       (typeof req.query.agent_id === "string" ? req.query.agent_id : undefined) ??
       process.env.ELEVENLABS_AGENT_ID;
     if (!apiKey || !agentId) {
-      return void res.status(404).json({ error: "Voice-Session nicht konfiguriert" });
+      return void res.status(404).json({ error: localizedCopy.voiceSessionNotConfigured });
     }
     const upstream = await fetch(
       `${ELEVENLABS_BASE}/convai/conversation/get_signed_url?agent_id=${encodeURIComponent(agentId)}`,
@@ -387,38 +371,34 @@ router.get("/public/voice-session", async (req, res) => {
     );
     if (!upstream.ok) {
       const errText = await upstream.text().catch(() => "");
-      logger.warn({ status: upstream.status, errText: errText.slice(0, 200) }, "Signed-URL fehlgeschlagen");
+      logger.warn({ status: upstream.status, errText: errText.slice(0, 200) }, "Signed URL failed");
       return void res.status(502).json({ error: "Voice-Session fehlgeschlagen" });
     }
     const data = (await upstream.json()) as { signed_url?: string };
     res.json({ signedUrl: data.signed_url ?? null, agentId });
   } catch (err) {
-    logger.error({ err }, "Voice-Session error");
+    logger.error({ err }, "Voice session error");
     recordDebugEvent("public/voice-session", err);
     res.status(500).json({ error: "Voice-Session failed" });
   }
 });
 
-// ── GPT LIVE (öffentliches Widget) ─────────────────────────────────────────
-// SDP und eine Auflege-Capability gelangen zum Browser, niemals API-Keys.
-// Ausschließlich öffentlicher Kontext; keine Werkzeuge. Der Server beendet
-// öffentliche Sitzungen nach 180 Sekunden unabhängig vom Browser.
+// GPT LIVE (public widget) – – — — – —— SDP and an imprint capability arrive at the browser, never
+// API keys. The server ends public sessions after 180 seconds, regardless of the browser.
 router.post("/public/live-session", async (req, res) => {
   if (!requireWidgetOrigin(req, res)) return;
   const sdp = req.body?.sdp;
   if (typeof sdp !== "string" || sdp.length > 64_000 ||
       !/^v=0\r?\n/.test(sdp) || !/(?:^|\r?\n)m=audio /.test(sdp) || sdp.includes("\0")) {
-    return void res.status(400).json({ error: "Gültiges Audio-SDP erforderlich." });
+    return void res.status(400).json({ error: localizedCopy.validAudioSdpRequired });
   }
   if (!rateLimit(req, 15, 5 * 60 * 1000, "live")) {
-    return void res.status(429).json({ error: "Zu viele Anfragen — kurz warten." });
+    return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
   }
   res.setHeader("Cache-Control", "no-store");
   try {
     const basePrompt = await buildPublicSystemPrompt();
-    const instructions = `SPRACHAUSGABE: Sprich natürliches Deutsch in kurzen, gut verständlichen Sätzen.
-
-${basePrompt}`;
+    const instructions = localizedCopy.instructionsSpeakNaturalGermanShortEasy(`${basePrompt}`);
     const session = await createLiveWebRtcSession({
       sdp, instructions, visibility: "public", allowTools: false,
     });
@@ -431,10 +411,10 @@ ${basePrompt}`;
       model: session.model, voice: session.voice,
     });
   } catch (err) {
-    logger.error({ err }, "Public-Live-Session error");
+    logger.error({ err }, "Public Live Session Error");
     recordDebugEvent("public/live-session", err);
     if (!res.headersSent && !res.destroyed) {
-      res.status(502).json({ error: "Sprachverbindung derzeit nicht verfügbar." });
+      res.status(502).json({ error: localizedCopy.voiceConnectionNotCurrentlyAvailable });
     }
   }
 });
@@ -445,63 +425,56 @@ router.post("/public/live-session/:sessionId/close", async (req, res) => {
   const closeToken = req.body?.closeToken;
   if (typeof sessionId !== "string" || !sessionId || sessionId.length > 256 ||
       typeof closeToken !== "string" || closeToken.length < 32 || closeToken.length > 128) {
-    return void res.status(400).json({ error: "Ungültige Sitzung." });
+    return void res.status(400).json({ error: localizedCopy.invalidSitting });
   }
   res.setHeader("Cache-Control", "no-store");
   try {
     const closed = await closeLiveSession(sessionId, closeToken);
     res.sendStatus(closed ? 204 : 404);
   } catch (err) {
-    logger.error({ err }, "Public-Live-Session close error");
-    res.status(502).json({ error: "Sprachverbindung konnte nicht beendet werden." });
+    logger.error({ err }, "Public Live Session close error");
+    res.status(502).json({ error: localizedCopy.voiceConnectionCouldNotTerminated });
   }
 });
 
 router.post("/public/realtime-session", (_req, res) => {
-  res.status(410).json({ error: "Sprachfunktion aktualisiert — bitte die Seite neu laden." });
+  res.status(410).json({ error: localizedCopy.languageFunctionUpdatedPleaseReload });
 });
 
-// ── ANFRAGEN VON DER WEBSITE ───────────────────────────────────────────────
-// Die Website des Betreibers (z. B. /anfrage) schickt das ausgefuellte Formular hierher, und es
-// erscheint im Dashboard unter "Meldungen".
-//
-// Warum ueberhaupt hierher und nicht per E-Mail: eine Mail hat keinen Zustand.
-// Sie ist gelesen oder ungelesen, sie geht im Postfach unter, und ob eine
-// Anfrage noch unbeantwortet ist, sieht man ihr nicht an. Eine Meldung ist
-// OFFEN, bis Betreiber geantwortet hat — genau die Eigenschaft, die eine Anfrage
-// braucht.
-//
-// Auth: Bearer ANFRAGE_TOKEN. Kein Origin-Check, denn der Aufrufer ist die
-// Server-Route der Website, nicht der Browser des Besuchers — es gibt also
-// gar keinen Origin. Der Token liegt auf beiden Seiten als Env-Variable und
-// erreicht den Browser nie.
-const PROJEKTARTEN = [
-  "Komplett neue Website",
-  "Bestehende Website überarbeiten",
+// QUESTIONS FROM THE WEBSITE — – — the operator’s website (e.g. /request) sends the filled-in form
+// here and it appears in the dashboard under “Reportings”. Why come here at all and not by e-mail: a
+// mail has no state, it is read or unread, it goes down in the mailbox, and whether a request is
+// still unanswered, it is not seen. A message is OPEN until Operator responds — the exact property
+// that a request needs. Auth: Bearer QUESTION_TOKEN. No Origin check, because the caller is the
+// server route of the site, not the visitor's browser — so there is no Origin at all. The token is
+// on both sides as an Env variable and never reaches the browser.
+const PROJECT_TYPES = [
+  localizedCopy.completelyNewWebsite,
+  localizedCopy.reviseExistingWebsite,
   "Automatisierung",
-  "Sichtbarkeit erhöhen",
+  localizedCopy.increasingVisibility,
 ] as const;
 
 router.post("/public/anfrage", async (req, res) => {
   try {
     const token = process.env.ANFRAGE_TOKEN?.trim();
     if (!token) {
-      recordDebugEvent("public/anfrage", "ANFRAGE_TOKEN fehlt — 503 an Aufrufer");
-      return void res.status(503).json({ error: "Anfrage-Eingang nicht konfiguriert (ANFRAGE_TOKEN fehlt)" });
+      recordDebugEvent("public/anfrage", localizedCopy.anfrageTokenMissingCallers);
+      return void res.status(503).json({ error: localizedCopy.requestInputNotConfiguredAnfrage });
     }
     const header = req.headers.authorization;
     const provided = header?.startsWith("Bearer ") ? header.slice(7).trim() : undefined;
-    if (!gleicherToken(provided, token)) {
+    if (!sameToken(provided, token)) {
       recordDebugEvent(
         "public/anfrage",
-        `401 Unauthorized — Bearer-Header ${header ? "vorhanden, aber falscher Token" : "fehlt komplett"}`,
+        `401 Unauthorized — Bearer-Header ${header ? localizedCopy.thereButWrongToken : localizedCopy.missingCompletely}`,
       );
       return void res.status(401).json({ error: "Unauthorized" });
     }
 
-    // Grosszuegig: die Website drosselt bereits pro Besucher-IP, und die
-    // Anfragen kommen hier alle von derselben Server-Adresse an. Die Grenze
-    // faengt nur den Fall ab, dass dort etwas kaputtgeht und im Kreis sendet.
+    // Big: the website is already throttling per visitor's IP, and the requests are all coming from
+    // the same server address, and the limit is only the case that something breaks and sends in
+    // circles.
     if (!rateLimit(req, 60, 60 * 60 * 1000, "anfrage")) {
       return void res.status(429).json({ error: "Rate limit" });
     }
@@ -510,55 +483,51 @@ router.post("/public/anfrage", async (req, res) => {
     const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
     const name = str(body.name, 120);
     const email = str(body.email, 200);
-    const nachricht = str(body.nachricht ?? body.message, 5000);
-    const firma = str(body.firma ?? body.company, 160);
-    const quelle = str(body.quelle ?? body.source, 200);
-    const projektartRoh = str(body.projektart ?? body.projectType, 120);
+    const messageValue = str(body.nachricht ?? body.message, 5000);
+    const companyValue = str(body.firma ?? body.company, 160);
+    const sourceValue = str(body.quelle ?? body.source, 200);
+    const projectTypeRaw = str(body.projektart ?? body.projectType, 120);
 
-    if (!name || !email || !nachricht) {
-      return void res.status(422).json({ error: "name, email und nachricht sind Pflicht" });
+    if (!name || !email || !messageValue) {
+      return void res.status(422).json({ error: localizedCopy.nameEmailMessageAreMandatory });
     }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) {
-      return void res.status(422).json({ error: "E-Mail ungültig" });
+      return void res.status(422).json({ error: localizedCopy.emailInvalid });
     }
 
-    // Auf die bekannte Liste zurueckfuehren, statt Freitext zu uebernehmen:
-    // der Betreff wird daraus gebaut, und ein fremder String darin macht die
-    // Meldungsliste unlesbar.
-    const projektart =
-      PROJEKTARTEN.find((p) => p.toLowerCase() === projektartRoh.toLowerCase()) ?? "Anfrage ohne Projektart";
+    // Return to the familiar list instead of accepting free text: the subject is built from it, and
+    // a foreign string in it makes the message list unreadable.
+    const projectTypeValue =
+      PROJECT_TYPES.find((p) => p.toLowerCase() === projectTypeRaw.toLowerCase()) ?? localizedCopy.projectTypeValueRequestWithoutProjectType;
 
-    const row = await anfrageVonWebsite({ name, email, projektart, firma, nachricht, quelle });
+    const row = await enquiryFromWebsite({ name, email, projektart: projectTypeValue, firma: companyValue, nachricht: messageValue, quelle: sourceValue });
     res.status(201).json({ ok: true, id: row.id });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    logger.error({ err }, "Anfrage konnte nicht gespeichert werden");
+    logger.error({ err }, "Request could not be saved");
     recordDebugEvent("public/anfrage", message);
-    res.status(500).json({ error: "Anfrage konnte nicht gespeichert werden" });
+    res.status(500).json({ error: localizedCopy.requestCouldNotSaved });
   }
 });
 
-// ── CUSTOM LLM für ElevenLabs Agents (OpenAI-kompatibel) ───────────────────
-// Der ElevenLabs-Agent nutzt diesen Endpoint als Gehirn → er spricht mit
-// Lukas' Persona, Stimmung und kuratierten public-Memories.
-// Auth: Bearer ELEVENLABS_LLM_TOKEN (in der ElevenLabs-Konsole als API-Key
-// des Custom LLM eintragen).
+// Checks
+// endpoint as his brain → he speaks to Lukas’ persona, mood and curated public memories. Auth:
+// Bearer ELEVENLABS_LLM_TOKEN (insert in the ElevenLabs console as API key of the Custom LLM).
 router.post("/public/llm/v1/chat/completions", async (req, res) => {
   try {
-    // .trim(): Railways Variablen-Editor haengt beim Speichern manchmal einen
-    // Zeilenumbruch an (siehe LUKAS_API_TOKEN-Fix) — hier aus demselben Grund
-    // toleriert.
+    // .trim(): Railways Variable Editor sometimes accepts a line break when it is saved (see
+    // LUKAS_API_TOKEN-Fix) — tolerated here for the same reason.
     const token = process.env.ELEVENLABS_LLM_TOKEN?.trim();
     if (!token) {
-      recordDebugEvent("public/llm", "ELEVENLABS_LLM_TOKEN fehlt — 503 an Aufrufer");
-      return void res.status(503).json({ error: "Custom LLM nicht konfiguriert (ELEVENLABS_LLM_TOKEN fehlt)" });
+      recordDebugEvent("public/llm", localizedCopy.elevenlabsLlmTokenMissingCallers);
+      return void res.status(503).json({ error: localizedCopy.customLlmNotConfiguredElevenlabs });
     }
     const header = req.headers.authorization;
     const provided = header?.startsWith("Bearer ") ? header.slice(7).trim() : undefined;
-    if (!gleicherToken(provided, token)) {
+    if (!sameToken(provided, token)) {
       recordDebugEvent(
         "public/llm",
-        `401 Unauthorized — Bearer-Header ${header ? "vorhanden, aber falscher Token" : "fehlt komplett"}`,
+        `401 Unauthorized — Bearer-Header ${header ? localizedCopy.thereButWrongToken : localizedCopy.missingCompletely}`,
       );
       return void res.status(401).json({ error: "Unauthorized" });
     }
@@ -582,7 +551,7 @@ router.post("/public/llm/v1/chat/completions", async (req, res) => {
       return "";
     };
 
-    // Fremde System-Prompts (Agent-Konfiguration) als Zusatzkontext, Rest als Verlauf
+    // Foreign system prompts (agent configuration) as additional context, rest as history
     const extraSystem = rawMessages
       .filter((m: { role?: string }) => m?.role === "system")
       .map((m: { content?: unknown }) => contentToString(m.content))
@@ -601,12 +570,7 @@ router.post("/public/llm/v1/chat/completions", async (req, res) => {
     }
 
     const basePrompt = await buildPublicSystemPrompt();
-    const systemPrompt = `${basePrompt}
-
-DU SPRICHST GERADE (Sprach-Konversation über ElevenLabs):
-- Antworte SEHR kurz: 1-2 gesprochene Sätze. Keine Listen, kein Markdown, keine Emojis.
-- Natürliche gesprochene Sprache, wie am Telefon.
-${extraSystem ? `\nZUSATZKONTEXT DES VOICE-AGENTEN:\n${extraSystem}` : ""}`;
+    const systemPrompt = localizedCopy.systemPromptSpeakFeatureVoiceConversationAbout(`${basePrompt}`, `${extraSystem ? localizedCopy.voiceContext(`${extraSystem}`) : ""}`);
 
     const messagesForModel: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
       { role: "system", content: systemPrompt },
@@ -624,13 +588,13 @@ ${extraSystem ? `\nZUSATZKONTEXT DES VOICE-AGENTEN:\n${extraSystem}` : ""}`;
         max_completion_tokens: 300,
         messages: messagesForModel,
       });
-      merkeVerbrauch(PUBLIC_MODEL, response.usage, "openai", "portfolio");
+      recordUsage(PUBLIC_MODEL, response.usage, "openai", "portfolio");
       const text = response.choices[0]?.message?.content ?? "";
       if (!text.trim()) {
         const lastUserMsg = String(convo[convo.length - 1]?.content ?? "").slice(0, 200);
         recordDebugEvent(
           "public/llm",
-          `Leere Antwort von OpenAI (model=${PUBLIC_MODEL}, finish_reason=${response.choices[0]?.finish_reason}, ` +
+          localizedCopy.emptyResponseOpenAiModel(`${PUBLIC_MODEL}`, `${response.choices[0]?.finish_reason}`) +
             `nachrichten=${messagesForModel.length}, letzte_user_message="${lastUserMsg}")`,
         );
       }
@@ -679,7 +643,7 @@ ${extraSystem ? `\nZUSATZKONTEXT DES VOICE-AGENTEN:\n${extraSystem}` : ""}`;
     let receivedAnyContent = false;
     let lastFinishReason: string | null | undefined;
     for await (const ev of stream) {
-      if (ev.usage) merkeVerbrauch(PUBLIC_MODEL, ev.usage, "openai", "portfolio");
+      if (ev.usage) recordUsage(PUBLIC_MODEL, ev.usage, "openai", "portfolio");
       const delta = ev.choices[0]?.delta?.content;
       if (delta) {
         receivedAnyContent = true;
@@ -692,7 +656,7 @@ ${extraSystem ? `\nZUSATZKONTEXT DES VOICE-AGENTEN:\n${extraSystem}` : ""}`;
       const lastUserMsg = String(convo[convo.length - 1]?.content ?? "").slice(0, 200);
       recordDebugEvent(
         "public/llm",
-        `Leerer Stream von OpenAI (model=${PUBLIC_MODEL}, finish_reason=${lastFinishReason}, ` +
+        localizedCopy.emptyStreamOpenAiModel(`${PUBLIC_MODEL}`, `${lastFinishReason}`) +
           `nachrichten=${messagesForModel.length}, letzte_user_message="${lastUserMsg}")`,
       );
     }

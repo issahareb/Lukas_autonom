@@ -47,7 +47,7 @@ test("the personal API requires operator credentials even in development, honors
   const q = (sql) => pool.query(sql);
   assert.equal((await q("SELECT current_schema()")).rows[0].current_schema, schema);
   await q(await readFile(new URL("../../lib/lukas-core/spend.sql", import.meta.url), "utf8"));
-  await q(await readFile(new URL("../../lib/db/migrations/0016_notstopp_aktionen.sql", import.meta.url), "utf8"));
+  await q(await readFile(new URL("../../lib/db/migrations/0016_emergency_stop_actions.sql", import.meta.url), "utf8"));
   await q(
     "INSERT INTO lukas_spend_accounts(id,limit_microusd,expires_at,active) VALUES('lab',1000000,now()+interval '1 day',true)",
   );

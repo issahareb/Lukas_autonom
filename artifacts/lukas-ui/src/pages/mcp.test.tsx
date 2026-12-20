@@ -15,7 +15,7 @@ function setup() {
   return requests;
 }
 describe("Verbindungen", () => {
-  it("filtert Dienste und öffnet die Einrichtung erst auf Wunsch", async () => {
+  it("filters services and opens the setup only on request", async () => {
     setup(); render(<Mcp />);
     await screen.findByText("Kalender");
     expect(screen.queryByLabelText("Name des Servers")).not.toBeInTheDocument();
@@ -27,7 +27,7 @@ describe("Verbindungen", () => {
     expect(screen.getByText("Kalender")).toBeInTheDocument();
     expect(screen.queryByText("Ablage")).not.toBeInTheDocument();
   });
-  it("behält beim Anlegen Adresse und Namen bei und schließt den Dialog nach Erfolg", async () => {
+  it("maintains the address and name when creating and closes the dialogue after success", async () => {
     const requests = setup(); render(<Mcp />);
     await userEvent.click(screen.getByRole("button", {name: "Verbindung hinzufügen"}));
     await userEvent.type(screen.getByLabelText("Name des Servers"), "Projekte");

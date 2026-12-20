@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libBrowserMessages as localizedCopy } from "../locales/de";
 import { browserServiceConfigured, browserServiceCall } from "./browser-service";
 import { sshExec, shQuote } from "./code-sandbox";
 import { BROWSER_SCRIPT } from "./browser-script";
@@ -7,26 +8,17 @@ import { BROWSER_OPERATOR_SCRIPT } from "./browser-operator-script";
 import { logger } from "./logger";
 
 /*
- * Ein echter Browser fuer Lukas.
- *
- * fetch_url holt nur das rohe HTML. Bei Higgsfield — und bei so ziemlich jeder
- * modernen Seite — ist das eine leere Huelle: der Inhalt entsteht erst im
- * Browser. Lukas hat deshalb wahrheitsgemaess gemeldet, er sehe die Prompts und
- * Assets nicht. Er konnte sie nicht sehen.
- *
- * Mit LUKAS_BROWSER_URL laufen Lesen und Bedienen im separaten Railway-Dienst
- * ohne SSH/VPS. Nur Installationen OHNE diese Konfiguration nutzen den
- * folgenden alten Droplet-Adapter. Kein stiller Rückfall bei RPC-Fehlern.
- *
- * Historischer Adapter: in einem eigenen Container auf Betreibers Droplet, nicht auf
- * Railway. Zwei Gruende. Erstens ist dort ohnehin schon die Ausfuehrungsumgebung
- * mit SSH-Zugang; ein Browser auf Railway waere ein zweiter Ort mit eigener
- * Installation. Zweitens ist ein Browser, der fremde Seiten oeffnet, genau die
- * Sorte Programm, die man nicht neben dem eigenen Server laufen laesst.
- *
- * Der Container ist langlebig und wird NICHT vom Idle-Cleanup erfasst (anderes
- * Label): die Erstinstallation dauert einige Minuten, die will man nicht alle
- * 15 Minuten erneut bezahlen.
+ * A real browser for Lukas. fetch_url only gets the raw HTML. Higgsfield — and pretty much every
+ * modern site — is an empty hue: the content is created in the browser. Lukas has therefore
+ * truthfully reported that he does not see the prompts and assets. He couldn't see it. With
+ * LUKAS_BROWSER_URL, reading and operation run on separate railway service without SSH/VPS. Only
+ * installations WITHOUT this configuration use the following old droplet adapter. No silent relapse
+ * of RPC errors. Historical adapter: in its own container on Operators Droplet, not Railway. Two
+ * reasons. First, there is already the execution environment with SSH access; a browser on Railway
+ * would be a second location with its own installation. Secondly, a browser that opens foreign pages
+ * is exactly the kind of program that you don’t let run next to your own server. The container is
+ * durable and is NOT covered by the idle cleanup (other label): the initial installation takes a few
+ * minutes, you do not want to pay again every 15 minutes.
  */
 
 const CONTAINER = "lukas-browser";
@@ -34,15 +26,11 @@ const IMAGE = process.env.LUKAS_BROWSER_IMAGE ?? "node:22-bookworm-slim";
 const NETWORK = "lukas-sandbox";
 
 /*
- * In welchem Zustand ist der Container?
- *
- * Vorher wurde nur `docker ps` gefragt — das listet ausschliesslich LAUFENDE
- * Container. Ein gestoppter oder gerade angelegter Container war damit
- * "nicht da", also wurde ein neuer erzeugt, und Docker antwortete mit
- * "The container name /lukas-browser is already in use". Genau dieser Fehler
- * stand im Dashboard.
+ * What is the condition of the container? Before that, only `docker ps` was asked — this lists only
+ * Running containers. A stopped or just created container was thus "not there", so a new one was
+ * created, and Docker replied with "The container name /lukas-browser is already in use".
  */
-async function zustand(): Promise<"laeuft" | "gestoppt" | "fehlt"> {
+async function state(): Promise<"laeuft" | "gestoppt" | "fehlt"> {
   const r = await sshExec(
     `docker ps -a --filter name=^/${CONTAINER}$ --format '{{.State}}'`,
     20000,
@@ -52,8 +40,8 @@ async function zustand(): Promise<"laeuft" | "gestoppt" | "fehlt"> {
   return s === "running" ? "laeuft" : "gestoppt";
 }
 
-/** Läuft der Browser darin auch wirklich? Ein Container allein genügt nicht. */
-async function browserBereit(): Promise<boolean> {
+/** Does the browser really run in it? A container alone is not enough. */
+async function browserReady(): Promise<boolean> {
   const r = await sshExec(
     `docker exec ${CONTAINER} sh -lc ${shQuote(
       "cd /browser && node -e \"require('playwright').chromium.executablePath()\" >/dev/null 2>&1 && echo ja",
@@ -64,26 +52,22 @@ async function browserBereit(): Promise<boolean> {
 }
 
 /*
- * Beim allerersten Mal wird installiert: playwright plus Chromium samt
- * Systempaketen. Das dauert und darf deshalb grosszuegig Zeit bekommen.
- *
- * Bewusst kein fertiges Playwright-Image: dessen Tag muss zur installierten
- * Playwright-Version passen, und eine falsch geratene Version scheitert erst
- * beim ersten Aufruf. `npx playwright install` holt genau den Browser, der zur
- * gerade installierten Bibliothek gehoert — da kann nichts auseinanderlaufen.
+ * The first time it is installed: playwright plus Chromium with system packages. Don’t know that you
+ * have a finished Playwright image: its tag must match the installed Playwright version, and a wrong
+ * version will not fail until the first call. `npx playwright install` gets exactly the browser
+ * belonging to the library that has just been installed — nothing can break up.
  */
-async function starteContainer(): Promise<void> {
+async function startContainer(): Promise<void> {
   await sshExec(`docker network create ${NETWORK} 2>/dev/null || true`, 30000);
 
-  // Erst versuchen, einen vorhandenen wieder zu starten. Wegwerfen und neu
-  // bauen hiesse, die Browser-Installation noch einmal zu bezahlen.
-  if ((await zustand()) === "gestoppt") {
+  // First try to restart an existing one. Throw away and rebuild it means paying for the browser
+  // installation once again.
+  if ((await state()) === "gestoppt") {
     const an = await sshExec(`docker start ${CONTAINER}`, 60000);
-    if (an.code === 0 && (await browserBereit())) return;
+    if (an.code === 0 && (await browserReady())) return;
   }
 
-  // Erst jetzt wegwerfen — und mit `|| true`, damit ein Rest den Neuaufbau
-  // nicht blockiert.
+  // Only now throw away – and with `|| true`, so that a rest does not block the rebuilding.
   await sshExec(`docker rm -f ${CONTAINER} 2>/dev/null || true`, 60000);
 
   const start = await sshExec(
@@ -92,19 +76,16 @@ async function starteContainer(): Promise<void> {
       `--name ${CONTAINER}`,
       "--label lukas-browser=1",
       `--network ${NETWORK}`,
-      // Chromium braucht mehr als die Sandbox: eigene Prozesse pro Tab,
-      // und /dev/shm ist im Standard viel zu klein fuer eine Renderengine.
+      // Chromium needs more than the sandbox: own processes per tab, and /dev/shm is much too small
+      // for a render engine in the standard.
       "--shm-size 1g",
       "--memory 3g --memory-swap 3g --cpus 2 --pids-limit 2048",
       "--security-opt no-new-privileges:true",
       "--workdir /browser",
       /*
-       * Ein benanntes Volume fuer die Browser-Profile.
-       *
-       * Ohne das ist jede Anmeldung beim naechsten Containerstart weg — und
-       * genau die soll halten: Betreiber meldet sich einmal an (bzw. Lukas mit
-       * hinterlegten Zugangsdaten), danach bleibt die Sitzung bestehen wie in
-       * einem echten Browser.
+       * Without that, every login is gone at the next container launch – and that is exactly what
+       * you want: Operator logs in once (or even if it is not.) Lukas with stored access data, after
+       * which the session remains as in a real browser.
        */
       "-v lukas-browser-profile:/browser/profile",
       IMAGE,
@@ -113,19 +94,16 @@ async function starteContainer(): Promise<void> {
     120000,
   );
   if (start.code !== 0) {
-    throw new Error(`Browser-Container startet nicht: ${start.stderr.slice(0, 300)}`);
+    throw new Error(localizedCopy.startContainerBrowserContainerDoesNotStart(`${start.stderr.slice(0, 300)}`));
   }
 
-  logger.info("Browser wird im Container eingerichtet — das dauert beim ersten Mal einige Minuten");
+  logger.info("Browser set up in the container – this takes a few minutes the first time");
 
   /*
-   * chromium UND chromium-headless-shell.
-   *
-   * Ab Playwright 1.49 ist die Headless-Variante ein eigenes Paket. `install
-   * chromium` allein holt sie NICHT, und im Headless-Betrieb startet Playwright
-   * genau sie. Das Ergebnis stand im Dashboard: "Executable doesn't exist at
-   * …/chromium_headless_shell-1148/…". Die Installation meldete Erfolg, der
-   * Browser fehlte trotzdem.
+   * From Playwright 1.49, the headless variant is its own package. `install chromium` alone does NOT
+   * fetch it, and in headless operation Playwright starts exactly it. The result was in the
+   * dashboard: "Executable doesn't exist at .../chromium_headless_shell-1148/...". The installation
+   * reported success, the browser was missing anyway.
    */
   const setup = await sshExec(
     `docker exec ${CONTAINER} sh -lc ${shQuote(
@@ -141,11 +119,8 @@ async function starteContainer(): Promise<void> {
   }
 
   /*
-   * Nachsehen, ob wirklich ein Browser da ist.
-   *
-   * Die Installation hat schon einmal Erfolg gemeldet, ohne dass danach ein
-   * Browser existierte. Eine Erfolgsmeldung ist keine Pruefung — der Startversuch
-   * ist eine.
+   * See if there is a browser, the installation has reported success before, without a browser
+   * having existed after that, and a success message is not a check — the attempt to start is one.
    */
   const probe = await sshExec(
     `docker exec ${CONTAINER} sh -lc ${shQuote(
@@ -155,35 +130,33 @@ async function starteContainer(): Promise<void> {
   );
   if (!probe.stdout.includes("bereit")) {
     throw new Error(
-      `Der Browser lässt sich nach der Installation nicht starten:\n` +
+      localizedCopy.startContainerBrowserCannotStartedAfterInstallation +
         `${(probe.stderr || probe.stdout).slice(0, 600)}`,
     );
   }
-  logger.info("Browser-Container ist bereit");
+  logger.info("Browser container is ready");
 }
 
 /*
- * Nur EINE Einrichtung gleichzeitig.
- *
- * Zwei parallele Aufrufe haben beide "kein Container" gesehen und beide einen
- * angelegt — der zweite lief in "name is already in use". Solange eine
- * Einrichtung laeuft, warten alle anderen auf dasselbe Versprechen.
+ * Just ONE facility at a time. Two parallel calls both saw "no container" and both created one — the
+ * second one ran in "name is already in use." As long as one facility is running, everyone else is
+ * waiting for the same promise.
  */
-let laufendeEinrichtung: Promise<void> | null = null;
+let runningSetup: Promise<void> | null = null;
 
 export async function ensureBrowser(): Promise<void> {
   if (browserServiceConfigured()) { await browserServiceCall("healthz"); return; }
-  if ((await zustand()) === "laeuft" && (await browserBereit())) return;
+  if ((await state()) === "laeuft" && (await browserReady())) return;
 
-  if (!laufendeEinrichtung) {
-    laufendeEinrichtung = starteContainer().finally(() => {
-      laufendeEinrichtung = null;
+  if (!runningSetup) {
+    runningSetup = startContainer().finally(() => {
+      runningSetup = null;
     });
   }
-  await laufendeEinrichtung;
+  await runningSetup;
 }
 
-export type BrowseErgebnis = {
+type BrowseResult = {
   ok: boolean;
   fehler?: string;
   status?: number | null;
@@ -196,51 +169,51 @@ export type BrowseErgebnis = {
 };
 
 /**
- * Eine Seite wirklich oeffnen: warten bis sie gebaut ist, scrollen, "Mehr
- * laden" druecken, und dann Text, Links und Medien herausgeben.
+ * A page really open: wait until it is built, scroll, press "load more", and then publish text,
+ * links and media.
  */
-export async function renderPage(url: string, scrolls = 12): Promise<BrowseErgebnis> {
-  if (browserServiceConfigured()) return browserServiceCall<BrowseErgebnis>("render", { url, scrolls });
+export async function renderPage(url: string, scrolls = 12): Promise<BrowseResult> {
+  if (browserServiceConfigured()) return browserServiceCall<BrowseResult>("render", { url, scrolls });
   const parsed = new URL(url);
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error("Nur http/https URLs sind erlaubt");
+    throw new Error(localizedCopy.renderPageOnlyHttpHttpsUrlsAre);
   }
   await ensureBrowser();
 
-  // Skript bei jedem Aufruf frisch hineinschreiben: so gilt immer die Fassung
-  // aus diesem Repo, auch wenn der Container aus einem alten Deploy stammt.
-  const schreiben = await sshExec(
+  // Write the script freshly on each call: the version from this repo always applies, even if the
+  // container comes from an old deploy.
+  const write = await sshExec(
     `docker exec -i ${CONTAINER} sh -lc ${shQuote("cat > /browser/browse.cjs")}`,
     60000,
     BROWSER_SCRIPT,
   );
-  if (schreiben.code !== 0) {
-    throw new Error(`Browser-Skript liess sich nicht ablegen: ${schreiben.stderr.slice(0, 300)}`);
+  if (write.code !== 0) {
+    throw new Error(localizedCopy.renderPageBrowserScriptCouldNotDiscarded(`${write.stderr.slice(0, 300)}`));
   }
 
-  const lauf = await sshExec(
+  const run = await sshExec(
     `docker exec ${CONTAINER} sh -lc ${shQuote(
       `cd /browser && node browse.cjs ${shQuote(url)} ${Number(scrolls) || 12}`,
     )}`,
     180000,
   );
 
-  const zeile = lauf.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
+  const line = run.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
   try {
-    return JSON.parse(zeile) as BrowseErgebnis;
+    return JSON.parse(line) as BrowseResult;
   } catch {
     return {
       ok: false,
       fehler:
-        `Der Browser hat nichts Lesbares zurueckgegeben (Exit ${lauf.code}).\n` +
-        `${lauf.stderr.slice(0, 500)}`,
+        localizedCopy.fehlerRenderPageBrowserDidNotReturnAnything(`${run.code}`) +
+        `${run.stderr.slice(0, 500)}`,
     };
   }
 }
 
 // ── BEDIENEN ────────────────────────────────────────────────────────────────
 
-export type Schritt = {
+type Step = {
   art: "oeffne" | "klicke" | "tippe" | "taste" | "waehle" | "lade_hoch" | "scrolle" | "warte";
   wahl?: string;
   url?: string;
@@ -253,7 +226,7 @@ export type Schritt = {
   timeout?: number;
 };
 
-export type BedienErgebnis = {
+type OperationResult = {
   ok: boolean;
   fehler?: string;
   url?: string;
@@ -261,77 +234,79 @@ export type BedienErgebnis = {
   schritte?: Array<{ nummer: number; art: string; ok: boolean; info: string }>;
   felder?: string[];
   text?: string;
-  /** Ein JPEG des sichtbaren Bereichs, base64 — damit Lukas die Seite SIEHT. */
+  /** A JPEG of visible area, base64 — so Luke SEEs the side. */
   bild?: string | null;
 };
 
 /**
- * Eine Seite bedienen: klicken, tippen, absenden — in einer Sitzung, die
- * bestehen bleibt.
- *
- * `zugang` traegt die Zugangsdaten in die Umgebung DES CONTAINERS. Sie stehen
- * damit weder im Schrittplan noch im Gespraech; im Plan steht nur {{BENUTZER}}
- * bzw. {{PASSWORT}}.
+ * Serve a page: click, type, send — in a session that remains. `access' carries the access data into
+ * the environment of THE CONTAINER. They are therefore neither in the step plan nor in the
+ * conversation; in the plan only {{USER}} or {{PASSWORT}}.
  */
-export async function bedienePage(
-  sitzung: string,
-  schritte: Schritt[],
-  zugang?: Record<string, string>,
-): Promise<BedienErgebnis> {
-  if (!Array.isArray(schritte) || schritte.length === 0) {
-    return { ok: false, fehler: "Kein Schritt angegeben." };
+async function operatePage(
+  session: string,
+  steps: Step[],
+  access?: Record<string, string>,
+): Promise<OperationResult> {
+  if (!Array.isArray(steps) || steps.length === 0) {
+    return { ok: false, fehler: localizedCopy.fehlerOperatePageNoStepSpecified };
   }
-  if (schritte.length > 40) {
-    return { ok: false, fehler: "Mehr als 40 Schritte auf einmal — teil das in mehrere Aufrufe." };
+  if (steps.length > 40) {
+    return { ok: false, fehler: localizedCopy.fehlerOperatePageMoreThanStepsOncePart };
   }
-  if (browserServiceConfigured()) return browserServiceCall<BedienErgebnis>("operate", { sitzung, schritte, zugang });
+  if (browserServiceConfigured()) return browserServiceCall<OperationResult>("operate", { sitzung: session, schritte: steps, zugang: access });
   await ensureBrowser();
 
-  const ablegen = await sshExec(
+  const store = await sshExec(
     `docker exec -i ${CONTAINER} sh -lc ${shQuote("cat > /browser/bedienen.cjs")}`,
     60000,
     BROWSER_OPERATOR_SCRIPT,
   );
-  if (ablegen.code !== 0) {
-    return { ok: false, fehler: `Skript liess sich nicht ablegen: ${ablegen.stderr.slice(0, 300)}` };
+  if (store.code !== 0) {
+    return { ok: false, fehler: localizedCopy.fehlerOperatePageScriptWasNotPutDown(`${store.stderr.slice(0, 300)}`) };
   }
 
-  const planAblegen = await sshExec(
+  const planStore = await sshExec(
     `docker exec -i ${CONTAINER} sh -lc ${shQuote("cat > /browser/plan.json")}`,
     30000,
-    JSON.stringify(schritte),
+    JSON.stringify(steps),
   );
-  if (planAblegen.code !== 0) {
-    return { ok: false, fehler: `Plan liess sich nicht ablegen: ${planAblegen.stderr.slice(0, 300)}` };
+  if (planStore.code !== 0) {
+    return { ok: false, fehler: localizedCopy.fehlerOperatePagePlanWasNotAbandoned(`${planStore.stderr.slice(0, 300)}`) };
   }
 
   /*
-   * Die Zugangsdaten gehen als -e an docker exec. Sie stehen damit kurz in der
-   * Kommandozeile auf dem Droplet — das ist Betreibers eigener Server, und der
-   * Alternativweg (Datei schreiben) waere nicht besser. Was zaehlt: sie gehen
-   * NICHT durch das Modell und stehen in keinem Protokoll.
+   * The access data goes as -e to docker exec. They are thus briefly in the command line on the
+   * droplet — this is Operator’s own server, and the alternative way (write file) would not be
+   * better. What matters is that they do NOT go through the model and are not in any protocol.
    */
-  const umgebung = Object.entries(zugang ?? {})
+  const environment = Object.entries(access ?? {})
     .filter(([name]) => /^[A-Z_]+$/.test(name))
-    .map(([name, wert]) => `-e LUKAS_WEB_${name}=${shQuote(wert)}`)
+    .map(([name, value]) => `-e LUKAS_WEB_${name}=${shQuote(value)}`)
     .join(" ");
 
-  const lauf = await sshExec(
-    `docker exec ${umgebung} ${CONTAINER} sh -lc ${shQuote(
-      `cd /browser && node bedienen.cjs ${shQuote(sitzung)} plan.json`,
+  const run = await sshExec(
+    `docker exec ${environment} ${CONTAINER} sh -lc ${shQuote(
+      `cd /browser && node bedienen.cjs ${shQuote(session)} plan.json`,
     )}`,
     240000,
   );
 
-  const zeile = lauf.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
+  const line = run.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
   try {
-    return JSON.parse(zeile) as BedienErgebnis;
+    return JSON.parse(line) as OperationResult;
   } catch {
     return {
       ok: false,
       fehler:
-        `Der Browser hat nichts Lesbares zurueckgegeben (Exit ${lauf.code}).\n` +
-        `${lauf.stderr.slice(0, 500)}`,
+        localizedCopy.fehlerRenderPageBrowserDidNotReturnAnything(`${run.code}`) +
+        `${run.stderr.slice(0, 500)}`,
     };
   }
 }
+
+// Preserve the existing module API for consumers.
+export type { BrowseResult as BrowseErgebnis };
+export type { Step as Schritt };
+export type { OperationResult as BedienErgebnis };
+export { operatePage as bedienePage };

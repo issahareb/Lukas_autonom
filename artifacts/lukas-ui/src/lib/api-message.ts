@@ -3,6 +3,15 @@
 // Some endpoints return English, others German. Map known errors only at
 // presentation time. Preserve the HTTP status, provider data and wire values.
 export const apiErrorKeys = new Map<string, string>([
+  ["Invalid ID.", "Ungültige ID."],
+  ["No matching open daily report.", "Kein passender offener Tagesbericht."],
+  ["Could not mark report as read.", "Bericht konnte nicht als gelesen markiert werden."],
+  ["Cannot load phone settings.", "Telefoneinstellungen konnten nicht geladen werden."],
+  ["Invalid number.", "Gib eine gültige Rufnummer mit Vorwahl ein."],
+  ["Cannot save phone settings.", "Telefoneinstellungen konnten nicht gespeichert werden."],
+  ["Invalid selection.", "Die Auswahl ist ungültig."],
+  ["Refresh your selection.", "Auswahl geändert oder noch in Bearbeitung. Bitte aktualisieren und erneut versuchen."],
+  ["Cannot update inquiries.", "Anfragen konnten nicht geändert werden."],
   ["invalid-request", "Prüfe deine Eingaben."],
   ["request-too-large", "Die Anfrage ist zu groß. Kürze deinen Text."],
   ["denied", "Der Zugriff wurde verweigert."],
@@ -82,7 +91,7 @@ export const apiErrorKeys = new Map<string, string>([
 ]);
 
 export function apiMessage(raw: string, t: (key: string) => string): string {
-  if (typeof raw !== "string") return t("Fehler");
+  if (typeof raw !== "string") return t("Error");
   const match = /^(HTTP \d{3} [^:\r\n]*: )([^\r\n]+)$/.exec(raw);
   const message = match?.[2] ?? raw;
   return (match?.[1] ?? "") + t(apiErrorKeys.get(message) ?? message);

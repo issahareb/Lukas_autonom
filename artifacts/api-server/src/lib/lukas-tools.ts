@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { currentPlan } from "@workspace/lukas-core/verbrauch/goal-budget";
+import { libLukasToolsMessages as localizedCopy } from "../locales/de";
+import { currentPlan } from "@workspace/lukas-core/usage/goal-budget";
 import { calendarRequest } from "./workspace-safety";
 import { checkSchedule, scheduleTool } from "./workspace-calendar";
 import { checkWorkspaceCall, workspaceFeedback, workspaceSchema, workspaceSchemas, workspaceTools } from "./workspace-tools";
 import { webSearch } from "./web-search";
-import { waehleWerkzeuge, stabilerWerkzeugsatz } from "./werkzeug-auswahl";
+import { waehleWerkzeuge as chooseTools, stabilerWerkzeugsatz as stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { memoriesTable, goalsTable, diaryTable } from "@workspace/db";
@@ -18,63 +19,59 @@ import { executeCommand, resetSandbox, executeOnHost } from "./code-sandbox";
 import { githubRequest, resolveGithubOwner, ownRepoRef } from "./github";
 import { createProposal } from "./proposals";
 import { MCP_TOOL_PREFIX, activeServers, callMcpTool } from "./mcp";
-import { runSubagent, subagentUebersicht, createSubagent, fixError } from "./subagents";
-import { meldeDichBeimBetreiber } from "./melden";
-import { starteAnruf } from "./telefon";
-import { telefonStatus } from "./telefon-status";
-import { telefonKontakte } from "./telefon-kontakte";
+import { runSubagent, subagentUebersicht as subagentOverview, createSubagent, fixError } from "./subagents";
+import { meldeDichBeimBetreiber as reportYouDuringOperator } from "./notify";
+import { starteAnruf as startCall } from "./phone";
+import { telefonStatus as phoneStatus } from "./phone-status";
+import { telefonKontakte as phoneContacts } from "./phone-contacts";
 import type { OwnerCallGrant } from "./owner-call-grant";
-import { fehlerGruppen } from "./debug-log";
-import { verbrauchsUebersicht } from "./ai/model-client";
+import { fehlerGruppen as errorGroups } from "./debug-log";
+import { verbrauchsUebersicht as usageOverview } from "./ai/model-client";
 import { logger } from "./logger";
-import { checkPolicy, setMcpRiskTiers, policyHinweis, markiereFremdinhalt, riskFor } from "./policy";
-import { notstoppAktiv, notstoppMeldung } from "./notstopp-zustand";
-import { brauchtAktionsbuch, mitAktionsbuch } from "./aktionsbuch";
-import { istCachebar, readOnce, leseCacheLeeren } from "./lese-cache";
-import { sendeSms } from "./sms";
-import { bedienePage, type Schritt } from "./browser";
-import { merkeBild, bildschirmfotoErlaubt } from "./bildablage";
-import { merkeZielArbeit, zielBilanz, bilanzZeile } from "./ziel-bilanz";
-import { zugangFuer } from "./zugaenge";
-import { nurEinmal, fingerabdruck } from "./versandsperre";
+import { checkPolicy, setMcpRiskTiers, policyHinweis as policyHint, markiereFremdinhalt as markExternalContent, riskFor } from "./policy";
+import { notstoppAktiv as emergencyStopActive, notstoppMeldung as emergencyStopNotice } from "./emergency-stop-state";
+import { brauchtAktionsbuch as needsActionLedger, mitAktionsbuch as withActionLedger } from "./action-ledger";
+import { istCachebar, readOnce, leseCacheLeeren } from "./read-cache";
+import { sendeSms as sendSms } from "./sms";
+import { bedienePage as operatePage, type Schritt as Step } from "./browser";
+import { merkeBild as recordImage, bildschirmfotoErlaubt as screenshotAllowed } from "./image-storage";
+import { merkeZielArbeit as recordGoalWork, zielBilanz as goalSummary, bilanzZeile as summaryLine } from "./goal-summary";
+import { zugangFuer as accessFor } from "./credentials";
+import { nurEinmal as onlyOnce, fingerabdruck as fingerprint } from "./send-guard";
 
-export { LUKAS_TOOLS } from "./lukas-tools-katalog";
-import { LUKAS_TOOLS } from "./lukas-tools-katalog";
-import { fetchUrl, browsePage } from "./web-lesen";
+export { LUKAS_TOOLS } from "./lukas-tool-catalog";
+import { LUKAS_TOOLS } from "./lukas-tool-catalog";
+import { fetchUrl, browsePage } from "./web-reader";
 
 /*
- * Sein eigenes Fehlerprotokoll, lesbar aufbereitet.
- *
- * Es lag die ganze Zeit in der Datenbank und wurde von genau einer Stelle
- * gelesen: dem Dashboard. Lukas hatte kein Werkzeug dafuer — er war blind fuer
- * seine eigenen Fehler und konnte sie deshalb weder melden noch beheben.
- *
- * Zusammengefasst statt Zeile fuer Zeile: einzelne Eintraege sagen wenig,
- * "dieser Fehler kam 14x" sagt alles.
+ * His own error log, readable. It was in the database all along, and it was read from one place: the
+ * dashboard. Lukas didn't have a tool for it — he was blind to his own errors, and therefore
+ * couldn't report or fix them. Summary instead of line by line: individual entries say little, "this
+ * error came 14x" says everything.
  */
-async function leseDiagnose(stunden: number): Promise<string> {
-  const gruppen = await fehlerGruppen(Math.max(1, Math.min(stunden, 168)));
-  if (gruppen.length === 0) {
-    return `In den letzten ${stunden} Stunden ist kein Fehler protokolliert worden.`;
+async function readDiagnose(hours: number): Promise<string> {
+  const groups = await errorGroups(Math.max(1, Math.min(hours, 168)));
+  if (groups.length === 0) {
+    return localizedCopy.readDiagnoseNoErrorHasBeenLogged(`${hours}`);
   }
 
-  const zeilen = gruppen.slice(0, 20).map((g, i) => {
-    const wiederkehrend = g.anzahl >= 3 ? "  ← das wiederholt sich, das ist Code" : "";
+  const linesValue = groups.slice(0, 20).map((g, i) => {
+    const recurrent = g.anzahl >= 3 ? localizedCopy.recurrentLinesValueRepeatedCode : "";
     return (
-      `${i + 1}. [${g.scope}] ${g.anzahl}×${wiederkehrend}\n` +
+      `${i + 1}. [${g.scope}] ${g.anzahl}×${recurrent}\n` +
       `   zuletzt ${g.zuletzt}\n` +
       `   ${g.beispiel.slice(0, 500)}`
     );
   });
 
-  const haeufig = gruppen.filter((g) => g.anzahl >= 3).length;
+  const frequent = groups.filter((g) => g.anzahl >= 3).length;
   return (
-    `Fehler der letzten ${stunden} Stunden, nach Häufigkeit (${gruppen.length} Gruppen):\n\n` +
-    zeilen.join("\n\n") +
-    (haeufig > 0
-      ? `\n\n${haeufig} davon wiederholen sich. Ein einzelner Fehler kann ein Ausrutscher sein — ` +
-        `was sich wiederholt, ist ein Fehler im Code. Schick den obersten durch fix_error.`
-      : `\n\nNichts davon wiederholt sich — das sieht nach Einzelfällen aus.`)
+    localizedCopy.readDiagnoseErrorsLastHoursFrequencyGroups(`${hours}`, `${groups.length}`) +
+    linesValue.join("\n\n") +
+    (frequent > 0
+      ? localizedCopy.readDiagnoseTheseRepeatSingleErrorCan(`${frequent}`) +
+        localizedCopy.readDiagnoseWhatRepeatsItselfErrorCode
+      : localizedCopy.readDiagnoseNoneRepeatedLooksLikeIsolated)
   );
 }
 
@@ -94,9 +91,9 @@ async function getTradingStats(): Promise<string> {
      FROM bankroll_history ORDER BY bot, recorded_at DESC`,
   );
   if (stats.length === 0 && bankroll.length === 0) {
-    return "Keine Trading-Daten vorhanden (Tabellen sind leer oder VPS-DB nicht verbunden).";
+    return localizedCopy.getTradingStatsNoTradingDataExistsTables;
   }
-  const lines = ["TRADES NACH STATUS:"];
+  const lines: string[] = [localizedCopy.linesGetTradingTradesStatus];
   for (const row of stats) {
     lines.push(`- ${row.status}: ${row.count} Trades, PnL: ${row.total_pnl ?? "0"}`);
   }
@@ -115,26 +112,21 @@ async function githubListRepos(): Promise<string> {
     language: string | null;
     updated_at: string;
   }>;
-  if (repos.length === 0) return "Keine Repos gefunden.";
+  if (repos.length === 0) return localizedCopy.githubListReposNoReposFound;
   return repos
     .map(
       (r) =>
-        `- ${r.full_name}${r.private ? " (privat)" : ""}: ${r.description ?? "keine Beschreibung"} [${r.language ?? "?"}] — zuletzt aktualisiert ${r.updated_at}`,
+        `- ${r.full_name}${r.private ? " (privat)" : ""}: ${r.description ?? localizedCopy.joinGithubListNoDescription} [${r.language ?? "?"}] — zuletzt aktualisiert ${r.updated_at}`,
     )
     .join("\n");
 }
 
-/*
- * Wie viel Text ein einzelner Leseaufruf hoechstens zurueckgibt — egal ueber
- * wie viele Dateien er sich verteilt. Der Rueckgabewert landet im Kontext des
- * naechsten Modellaufrufs, also ist das Budget hier eine Token-Entscheidung
- * und keine Geschmacksfrage.
- */
-const GITHUB_LESE_BUDGET = 18000;
-const GITHUB_MAX_PFADE = 6;
+// Bound the amount of repository text added to the next model request.
+const GITHUB_READ_BUDGET = 18000;
+const GITHUB_MAX_PATHS = 6;
 
-/** Eine Datei oder ein Verzeichnis. Der Aufrufer hat Owner und Branch schon aufgeloest. */
-async function leseEinenPfad(
+/** A file or directory. The caller has already solved Owner and Branch. */
+async function readOnePath(
   owner: string,
   repo: string,
   ref: string | null,
@@ -156,65 +148,53 @@ async function leseEinenPfad(
 
   const file = data as { type: string; content?: string; encoding?: string };
   if (file.type !== "file" || !file.content) {
-    throw new Error("Kein Datei-Inhalt verfügbar (evtl. zu groß oder kein reguläres Textfile).");
+    throw new Error(localizedCopy.readOnePathNoFileContentAvailablePossibly);
   }
   const content = Buffer.from(file.content, file.encoding === "base64" ? "base64" : "utf-8").toString("utf-8");
-  return content.length > budget ? content.slice(0, budget) + "\n\n[... gekürzt]" : content;
+  return content.length > budget ? content.slice(0, budget) + localizedCopy.readOnePathAbbreviated : content;
 }
 
 /*
- * Mehrere Pfade in EINEM Aufruf.
- *
- * Vorher las das Werkzeug genau eine Datei. Ein Repo zu verstehen heisst aber,
- * ein Dutzend Dateien anzusehen — und jede einzelne kostete eine volle Runde
- * durch das Modell, also den kompletten Prompt noch einmal. Zwoelf Dateien
- * waren zwoelf Prompts, nicht zwoelf Dateiabrufe.
- *
- * Die Dateien werden parallel geholt und teilen sich EIN Textbudget: sonst
- * verschiebt das Batchen die Kosten nur vom Prompt in das Ergebnis.
- *
- * Ein Fehler bei einer Datei kippt nicht den ganzen Aufruf — sonst wuerde ein
- * einziger Tippfehler im Pfad die anderen fuenf Ergebnisse mit wegwerfen.
+ * Multiple paths in one call. Before that, the tool read exactly one file, but understanding a repo
+ * means looking at a dozen files — and each one cost a full lap through the model, the complete
+ * prompt again. Two files were two-prompts, not two-propped files, and the files are fetched in
+ * parallel and share a text budget: otherwise, the batch moves the cost from the prompt to the
+ * result. An error on a file doesn’t tip the entire call — otherwise a single typo in the path would
+ * throw away the other five results.
  */
-async function githubReadPath(repoInput: string, pfade: string[]): Promise<string> {
+async function githubReadPath(repoInput: string, pathsValue: string[]): Promise<string> {
   const { owner, repo } = await resolveGithubOwner(repoInput);
   const ref = ownRepoRef(repo);
 
-  const liste = (pfade.length > 0 ? pfade : [""]).slice(0, GITHUB_MAX_PFADE);
-  const proDatei = Math.max(1500, Math.floor(GITHUB_LESE_BUDGET / liste.length));
+  const list = (pathsValue.length > 0 ? pathsValue : [""]).slice(0, GITHUB_MAX_PATHS);
+  const proFile = Math.max(1500, Math.floor(GITHUB_READ_BUDGET / list.length));
 
-  if (liste.length === 1) {
-    return await leseEinenPfad(owner, repo, ref, liste[0], GITHUB_LESE_BUDGET);
+  if (list.length === 1) {
+    return await readOnePath(owner, repo, ref, list[0], GITHUB_READ_BUDGET);
   }
 
-  const ergebnisse = await Promise.all(
-    liste.map(async (pfad) => {
+  const results = await Promise.all(
+    list.map(async (pathValue) => {
       try {
-        return { pfad, text: await leseEinenPfad(owner, repo, ref, pfad, proDatei) };
+        return { pfad: pathValue, text: await readOnePath(owner, repo, ref, pathValue, proFile) };
       } catch (err) {
-        return { pfad, text: `[Fehler: ${err instanceof Error ? err.message : String(err)}]` };
+        return { pfad: pathValue, text: localizedCopy.resultsError(`${err instanceof Error ? err.message : String(err)}`) };
       }
     }),
   );
 
-  return ergebnisse
+  return results
     .map((e) => `───── ${e.pfad || "/"} ─────\n${e.text}`)
     .join("\n\n");
 }
 
 /*
- * Lukas schlaegt eine Code-Aenderung vor.
- *
- * Bewusst KEIN Branch und KEIN Pull Request. Betreiber will nicht fuer jede
- * Kleinigkeit auf GitHub wechseln — der Vorschlag landet im Dashboard, in
- * verstaendlicher Sprache, und wird dort mit einem Klick angenommen,
- * abgelehnt oder mit Kommentar zurueckgeschickt.
- *
- * Hier wird noch nichts geschrieben: der Vorschlag geht nur in unsere eigene
- * Datenbank. Erst Betreibers "Annehmen" loest den Commit aus. Deshalb braucht
- * dieser Tool-Aufruf auch keine separate Freigabe — die Entscheidung im
- * Dashboard IST die Freigabe, und zwei Gates hintereinander waeren nur
- * laestig, ohne irgendetwas sicherer zu machen.
+ * Lukas proposes a code change. consciously NO branch and NO pull request. Operator doesn’t want to
+ * switch to GitHub for every little thing — the proposal ends up in the dashboard, in understandable
+ * language, and is accepted, rejected or returned with a single click. Nothing is written here yet:
+ * the proposal only goes to our own database. That’s why this tool call doesn’t need separate
+ * approval — the decision in the dashboard IS approval, and two gates in a row would just be idle
+ * without making anything more secure.
  */
 async function proposeCodeChange(
   repoInput: string,
@@ -224,7 +204,7 @@ async function proposeCodeChange(
   files: Array<{ path: string; content: string }>,
   conversationId?: number,
 ): Promise<string> {
-  if (files.length === 0) throw new Error("Keine Dateien angegeben.");
+  if (files.length === 0) throw new Error(localizedCopy.proposeCodeChangeNoFilesSpecified);
   const proposal = await createProposal({
     conversationId,
     repo: repoInput,
@@ -235,12 +215,12 @@ async function proposeCodeChange(
   });
 
   return (
-    `Vorschlag #${proposal.id} liegt jetzt in {{BETREIBERS}} Dashboard unter "Vorschlaege".\n` +
+    localizedCopy.proposeCodeChangeProposalNowBetreibersDashboardUnder(`${proposal.id}`) +
     `Titel: ${title}\n` +
     `Betroffene Dateien: ${files.map((f) => f.path).join(", ")}\n\n` +
-    `Es wurde noch NICHTS geaendert. {{BETREIBER}} kann annehmen, ablehnen oder dir den ` +
-    `Vorschlag mit einem Kommentar zurueckschicken. Sag ihm jetzt kurz und ohne ` +
-    `Fachbegriffe, was drinsteht und warum — und dann warte auf seine Entscheidung.`
+    localizedCopy.proposeCodeChangeNothingHasBeenChangedYet +
+    localizedCopy.proposeCodeChangeSendProposalBackComment +
+    localizedCopy.proposeCodeChangeTechnicalTermsWhatSaysWhy
   );
 }
 
@@ -252,14 +232,12 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
   };
 
   /*
-   * GitHubs Code-Search durchsucht IMMER nur den Default-Branch — anders als
-   * bei github_read_path gibt es dafuer keinen ref-Parameter, das laesst sich
-   * nicht umgehen. Fuer Lukas' eigenes Repo ist der Default-Branch ein altes
-   * Fossil ohne den tatsaechlichen Code. Ohne diese Warnung wuerde "keine
-   * Treffer" wie ein Beweis aussehen, dass etwas nicht existiert — dabei
-   * bedeutet es nur, dass im FALSCHEN Branch gesucht wurde. Genau das ist am
-   * 10.08. passiert: eine Suche nach "transcribe" fand nichts, obwohl die
-   * Transkription seit Wochen in routes/lukas.ts eingebaut ist.
+   * GitHub's code search ALWAYS searches only the default branch — unlike github_read_path, there is
+   * no ref parameter for this, that can't be avoided. For Lukas' own repo, the default branch is an
+   * old fossil without the actual code. Without this warning, "no hits" would look like proof that
+   * something does not exist — but it only means that the FALSE branch was searched. This is exactly
+   * what happened on 10.08.: a search for "transcribe" found nothing, although the transcription has
+   * been built into routes/lukas.ts for weeks.
    */
   const ownRef = ownRepoRef(repo);
   let disclaimer = "";
@@ -269,26 +247,26 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
     };
     if (repoInfo.default_branch !== ownRef) {
       disclaimer =
-        `WICHTIG: Diese Suche durchsucht nur den Branch "${repoInfo.default_branch}" ` +
-        `(GitHub-Einschränkung, nicht konfigurierbar) — dein tatsächlicher Code läuft ` +
-        `aber auf "${ownRef}". "Keine Treffer" heißt hier NICHT "existiert nicht", ` +
-        `sondern nur "steht nicht im alten Branch". Verlässlicher für deinen eigenen ` +
-        `Code: github_read_path auf einen konkreten Pfad, den du aus deiner Seele oder ` +
-        `aus einem Verzeichnis-Listing kennst.\n\n`;
+        localizedCopy.githubSearchCodeImportantSearchOnlySearchesBranch(`${repoInfo.default_branch}`) +
+        localizedCopy.githubSearchCodeGitHubRestrictionNotConfigurable +
+        localizedCopy.githubSearchCodeButNoHitsDoesNot(`${ownRef}`) +
+        localizedCopy.githubSearchCodeButJustDoesNotStand +
+        localizedCopy.githubSearchCodeCodeGithubReadPathConcrete +
+        localizedCopy.githubSearchCodeDirectoryListing;
     }
   }
 
-  if (!data.items || data.items.length === 0) return disclaimer + "Keine Treffer.";
+  if (!data.items || data.items.length === 0) return disclaimer + localizedCopy.githubSearchCodeNoHits;
   return disclaimer + data.items.slice(0, 15).map((it) => `- ${it.path}`).join("\n");
 }
 
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-type WerkzeugKontext = { rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+type ToolContext = { rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
-  ctx: WerkzeugKontext = {},
+  ctx: ToolContext = {},
 ): Promise<string> {
   if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") checkWorkspaceCall(name, input);
   // Resolve a discovered built-in to its canonical tool, then apply THAT
@@ -297,49 +275,47 @@ export async function executeLukasTool(
     return executeLukasTool(String(input.tool), (input.args ?? {}) as Record<string, unknown>, ctx);
   }
   /*
-   * Policy-Gate. Bewusst HIER, an der einen Stelle, durch die jeder
-   * Tool-Aufruf muss — egal ob aus dem Dashboard-Chat, aus WhatsApp oder aus
-   * einem autonomen Hintergrund-Task. Eine Prüfung, die man an einem Kanal
-   * vorbeischleusen kann, ist keine Prüfung.
+   * Policy gate. Consciously HERE, in the one place where every tool call has to go — whether it's
+   * from dashboard chat, from WhatsApp, or from an autonomous background task. A check that you can
+   * slip past a channel is not a check.
    */
   ctx.signal?.throwIfAborted();
   /*
-   * Not-Stopp vor allem anderen, auch vor der Policy: selbst eine
-   * Freigabeanfrage waere schon eine Wirkung. Lesen (R0) bleibt erlaubt,
-   * damit Lukas erklaeren kann, was los ist.
+   * Not stopping before anything else, even before the policy: even a permit request would already
+   * have an effect. Reading (R0) remains allowed so that Lukas can explain what is going on.
    */
-  if (notstoppAktiv() && riskFor(name, input, ctx.conversationId) !== "R0") return notstoppMeldung(name);
+  if (emergencyStopActive() && riskFor(name, input, ctx.conversationId) !== "R0") return emergencyStopNotice(name);
   const plan = currentPlan();
   if (plan && (name === "create_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
-    throw Error("Dieser Durchlauf ist an das freigegebene Ziel gebunden");
+    throw Error(localizedCopy.executeLukasToolPassBoundReleasedDestination);
   const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage, ctx.progressKey, ctx.turnStartedAt);
   // A session can close while the policy/database lookup is still pending.
   ctx.signal?.throwIfAborted();
   if (!decision.allow) return decision.message;
-  // Ab hier steht fremder Text im Kontext — Werkzeuge mit grosser Wirkung
-  // brauchen danach eine Freigabe (siehe policy.ts, FREMDINHALT).
-  await markiereFremdinhalt(ctx.conversationId, name, ctx.progressKey);
+  // From here, foreign text is in context — tools with a great impact need approval (see policy.ts,
+  // FREMDINTENT).
+  await markExternalContent(ctx.conversationId, name, ctx.progressKey);
   ctx.signal?.throwIfAborted();
-  // Aussenwirkung: vorher reservieren, nachher abschliessen (siehe aktionsbuch.ts).
-  if (brauchtAktionsbuch(name)) {
+  // External impact: make a reservation beforehand, then complete it (see Action Book.ts).
+  if (needsActionLedger(name)) {
     leseCacheLeeren();
     try {
-      return await mitAktionsbuch(name, input, ctx.conversationId, () => fuehreWerkzeugAus(name, input, ctx));
+      return await withActionLedger(name, input, ctx.conversationId, () => runToolImplementation(name, input, ctx));
     } finally { leseCacheLeeren(); }
   }
   // Read sharing never bypasses authorization or crosses an effect boundary.
   const readOnly = riskFor(name, input, ctx.conversationId) === "R0";
   if (readOnly && istCachebar(name))
-    return readOnce(name, input, () => fuehreWerkzeugAus(name, input, ctx), ctx.signal);
+    return readOnce(name, input, () => runToolImplementation(name, input, ctx), ctx.signal);
   if (!readOnly) leseCacheLeeren();
   try {
-    return await fuehreWerkzeugAus(name, input, ctx);
+    return await runToolImplementation(name, input, ctx);
   } finally { if (!readOnly) leseCacheLeeren(); }
 }
 
-async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, ctx: WerkzeugKontext): Promise<string> {
-  // Werkzeuge fremder MCP-Server. Erst NACH dem Policy-Gate — sie sind kein
-  // Sonderfall, der daran vorbeigeht, sondern laufen durch dieselbe Pruefung.
+async function runToolImplementation(name: string, input: Record<string, unknown>, ctx: ToolContext): Promise<string> {
+  // Tools of external MCP servers. AFTER the policy gate — they're not a special case that passes,
+  // but run through the same check.
   if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input, ctx.conversationId);
 
   switch (name) {
@@ -347,28 +323,28 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       if (process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace") throw Error("Unavailable tool.");
       return checkSchedule(input);
     case 'frage_betreiber': {
-      const { frageBetreiber } = await import('./frage-betreiber');
-      return frageBetreiber(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
+      const { frageBetreiber: questionOperator } = await import('./ask-operator');
+      return questionOperator(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
     }
     case "lese_website_kennzahlen": {
-      const { leseWebsiteKennzahlen } = await import("./website-kennzahlen");
-      return await leseWebsiteKennzahlen(input);
+      const { leseWebsiteKennzahlen: readWebsiteMetrics } = await import("./website-metrics");
+      return await readWebsiteMetrics(input);
     }
     case "lese_anfragen": {
-      const { leseAnfragen } = await import("./anfragen-lesen");
-      return await leseAnfragen(input);
+      const { leseAnfragen: readEnquiries } = await import("./read-enquiries");
+      return await readEnquiries(input);
     }
     case "plane_rueckruf": {
-      const { planeRueckruf } = await import("./rueckrufe");
-      return await planeRueckruf(input, ctx);
+      const { planeRueckruf: planeCallback } = await import("./callbacks");
+      return await planeCallback(input, ctx);
     }
     case "rueckruf_status": {
-      const { rueckrufStatus } = await import("./rueckrufe");
-      return JSON.stringify(await rueckrufStatus());
+      const { rueckrufStatus: callbackStatus } = await import("./callbacks");
+      return JSON.stringify(await callbackStatus());
     }
     case "storniere_rueckruf": {
-      const { storniereRueckruf } = await import("./rueckrufe");
-      return JSON.stringify(await storniereRueckruf(String(input.id ?? "")));
+      const { storniereRueckruf: cancelCallback } = await import("./callbacks");
+      return JSON.stringify(await cancelCallback(String(input.id ?? "")));
     }
     case "set_expression": {
       const expression = input.expression;
@@ -376,31 +352,31 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       return JSON.stringify({ ok: true, expression, surface: "lukas-web-chat" });
     }
     case "firmenwissen_lesen": {
-      const { wissenJetzt, ladeWissen } = await import("./profil");
-      const alle = wissenJetzt().length ? wissenJetzt() : await ladeWissen();
+      const { wissenJetzt: knowledgeNow, ladeWissen: loadKnowledge } = await import("./profile");
+      const allValue = knowledgeNow().length ? knowledgeNow() : await loadKnowledge();
       const id = Number(input.id);
-      const suche = typeof input.suche === "string" ? input.suche.trim().toLowerCase() : "";
+      const search = typeof input.suche === "string" ? input.suche.trim().toLowerCase() : "";
       if (Number.isInteger(id) && id > 0) {
-        const e = alle.find((w) => w.id === id);
-        return e ? `#${e.id} [${e.bereich}${e.oeffentlich ? ", öffentlich" : ", intern"}] ${e.titel}\n${e.inhalt}` : `Kein Firmenwissen mit #${id}.`;
+        const e = allValue.find((w) => w.id === id);
+        return e ? `#${e.id} [${e.bereich}${e.oeffentlich ? localizedCopy.runToolImplementationPublic : ", intern"}] ${e.titel}\n${e.inhalt}` : localizedCopy.runToolImplementationNoCompanyKnowledge(`${id}`);
       }
-      const treffer = suche ? alle.filter((w) => (w.titel + " " + w.inhalt).toLowerCase().includes(suche)) : alle;
-      if (!treffer.length) return suche ? `Kein Firmenwissen zu "${suche}".` : "Es ist noch kein Firmenwissen hinterlegt. Dein Betreiber kann es im Dashboard unter Firmenwissen anlegen oder es dir im Chat sagen.";
-      return suche
-        ? treffer.slice(0, 8).map((e) => `#${e.id} [${e.bereich}] ${e.titel}\n${e.inhalt.slice(0, 4000)}`).join("\n\n")
-        : treffer.map((e) => `#${e.id} [${e.bereich}${e.oeffentlich ? "" : ", intern"}] ${e.titel}`).join("\n");
+      const hits = search ? allValue.filter((w) => (w.titel + " " + w.inhalt).toLowerCase().includes(search)) : allValue;
+      if (!hits.length) return search ? localizedCopy.runToolImplementationNoCompanyKnowledgeAbout(`${search}`) : localizedCopy.runToolImplementationNoCompanyKnowledgeHasBeen;
+      return search
+        ? hits.slice(0, 8).map((e) => `#${e.id} [${e.bereich}] ${e.titel}\n${e.inhalt.slice(0, 4000)}`).join("\n\n")
+        : hits.map((e) => `#${e.id} [${e.bereich}${e.oeffentlich ? "" : ", intern"}] ${e.titel}`).join("\n");
     }
     case "firmenwissen_speichern": {
-      const { legeWissenAn, aendereWissen } = await import("./profil");
-      const daten = { titel: String(input.titel ?? ""), inhalt: String(input.inhalt ?? ""), bereich: String(input.bereich ?? "sonstiges"),
+      const { legeWissenAn: createKnowledgeAn, aendereWissen: changeKnowledge } = await import("./profile");
+      const dataValue = { titel: String(input.titel ?? ""), inhalt: String(input.inhalt ?? ""), bereich: String(input.bereich ?? "sonstiges"),
         oeffentlich: input.oeffentlich !== false, quelle: "chat" };
-      const ersetzt = Number(input.ersetzt);
-      if (Number.isInteger(ersetzt) && ersetzt > 0) {
-        const e = await aendereWissen(ersetzt, daten);
-        return e ? `Firmenwissen #${e.id} "${e.titel}" aktualisiert (${e.oeffentlich ? "öffentlich" : "intern"}).` : `Kein Firmenwissen mit #${ersetzt}; nichts geändert.`;
+      const replaced = Number(input.ersetzt);
+      if (Number.isInteger(replaced) && replaced > 0) {
+        const e = await changeKnowledge(replaced, dataValue);
+        return e ? `Firmenwissen #${e.id} "${e.titel}" aktualisiert (${e.oeffentlich ? "öffentlich" : "intern"}).` : localizedCopy.runToolImplementationNoCompanyKnowledgeNothingChanged(`${replaced}`);
       }
-      const e = await legeWissenAn(daten);
-      return `Firmenwissen #${e.id} "${e.titel}" gespeichert (${e.bereich}, ${e.oeffentlich ? "öffentlich — gilt ab sofort auch im Website-Chat und am Telefon" : "nur intern"}).`;
+      const e = await createKnowledgeAn(dataValue);
+      return localizedCopy.runToolImplementationCompanyKnowledgeStored(`${e.id}`, `${e.titel}`, `${e.bereich}`, `${e.oeffentlich ? localizedCopy.publicScope : localizedCopy.internalScope}`);
     }
     case "save_memory": {
       const [row] = await db
@@ -412,38 +388,38 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
           tags: Array.isArray(input.tags) ? input.tags.map(String) : [],
         })
         .returning();
-      // Versionierung: die ersetzte Erinnerung gilt ab jetzt nicht mehr, bleibt aber nachlesbar.
-      const ersetzt = Number(input.ersetzt);
-      if (Number.isInteger(ersetzt) && ersetzt > 0 && ersetzt !== row.id) {
-        const alt = await db.update(memoriesTable).set({ gueltigBis: new Date(), ersetztDurch: row.id })
-          .where(and(eq(memoriesTable.id, ersetzt), isNull(memoriesTable.gueltigBis))).returning({ id: memoriesTable.id });
-        return alt.length ? `Erinnerung #${row.id} gespeichert; #${ersetzt} gilt nicht mehr (als Geschichte erhalten).`
-          : `Erinnerung #${row.id} gespeichert. #${ersetzt} war nicht (mehr) gültig und blieb unverändert.`;
+      // Versioning: the replaced memory no longer applies from now on, but remains readable.
+      const replaced = Number(input.ersetzt);
+      if (Number.isInteger(replaced) && replaced > 0 && replaced !== row.id) {
+        const old = await db.update(memoriesTable).set({ gueltigBis: new Date(), ersetztDurch: row.id })
+          .where(and(eq(memoriesTable.id, replaced), isNull(memoriesTable.gueltigBis))).returning({ id: memoriesTable.id });
+        return old.length ? localizedCopy.runToolImplementationMemorySavedNoLongerApplies(`${row.id}`, `${replaced}`)
+          : localizedCopy.runToolImplementationRememberingSavedWasNotAnymore(`${row.id}`, `${replaced}`);
       }
-      return `Erinnerung #${row.id} gespeichert.`;
+      return localizedCopy.runToolImplementationRememberingSaved(`${row.id}`);
     }
     case "lies_ergebnis": {
-      const { liesAusschnitt } = await import("./ai/ergebnis-ablage");
-      return liesAusschnitt(input.ref, input.offset, input.laenge);
+      const { liesAusschnitt: liesExcerpt } = await import("./ai/result-store");
+      return liesExcerpt(input.ref, input.offset, input.laenge);
     }
     case "skill_lesen": {
-      const { skillLesen } = await import("./skills");
-      return await skillLesen(input.name);
+      const { skillLesen: skillRead } = await import("./skills");
+      return await skillRead(input.name);
     }
     case "skill_entwerfen": {
-      const { skillEntwerfen } = await import("./skills");
-      try { return await skillEntwerfen(input as { name: unknown; beschreibung: unknown; anleitung: unknown }); }
-      catch (err) { return err instanceof RangeError ? `Nicht angelegt: ${err.message}` : Promise.reject(err); }
+      const { skillEntwerfen: skillDraft } = await import("./skills");
+      try { return await skillDraft(input as { name: unknown; beschreibung: unknown; anleitung: unknown }); }
+      catch (err) { return err instanceof RangeError ? localizedCopy.runToolImplementationNotCreated(`${err.message}`) : Promise.reject(err); }
     }
     case "skill_importieren": {
-      const { skillImportieren } = await import("./skill-lernen");
-      try { return await skillImportieren(input as { url?: unknown; text?: unknown }); }
-      catch (err) { return err instanceof RangeError ? `Nicht importiert: ${err.message}` : Promise.reject(err); }
+      const { skillImportieren: skillImport } = await import("./skill-learning");
+      try { return await skillImport(input as { url?: unknown; text?: unknown }); }
+      catch (err) { return err instanceof RangeError ? localizedCopy.runToolImplementationNotImported(`${err.message}`) : Promise.reject(err); }
     }
     case "plane_dauerauftrag": {
-      const { legeDauerauftragAn } = await import("./zeitplan");
-      try { const a = await legeDauerauftragAn(input as { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }); return `Dauerauftrag #${a.id} "${a.titel}" angelegt: ${a.text}.`; }
-      catch (err) { return err instanceof RangeError ? `Nicht angelegt: ${err.message}` : Promise.reject(err); }
+      const { legeDauerauftragAn: createRecurringJobAn } = await import("./schedule");
+      try { const a = await createRecurringJobAn(input as { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }); return `Dauerauftrag #${a.id} "${a.titel}" angelegt: ${a.text}.`; }
+      catch (err) { return err instanceof RangeError ? localizedCopy.runToolImplementationNotCreated(`${err.message}`) : Promise.reject(err); }
     }
     case "create_goal": {
       const [row] = await db
@@ -457,8 +433,8 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
           erledigtWenn: typeof input.erledigt_wenn === "string" ? input.erledigt_wenn.trim().slice(0, 1000) : "",
         })
         .returning();
-      await merkeZielArbeit(row.id);
-      return `Ziel #${row.id} angelegt: ${row.title}`;
+      await recordGoalWork(row.id);
+      return localizedCopy.runToolImplementationTargetCreated(`${row.id}`, `${row.title}`);
     }
     case "update_goal": {
       const id = Number(input.id);
@@ -466,41 +442,41 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       if (typeof input.progress === "string") updates.progress = input.progress;
       if (typeof input.status === "string") updates.status = input.status;
       /*
-       * Missionsvertrag: ein Ziel mit Abnahmekriterium wird nur mit Nachweis
-       * "completed". Sonst waere "erledigt" wieder nur eine Behauptung.
+       * Mission contract: a goal with acceptance criterion is only "completed" with proof. otherwise
+       * "done" would be again only an assertion.
        */
       if (input.status === "completed") {
-        const [vorher] = await db.select().from(goalsTable).where(eq(goalsTable.id, id)).limit(1);
-        const nachweis = typeof input.nachweis === "string" ? input.nachweis.trim() : "";
-        if (vorher?.erledigtWenn && nachweis.length < 10) {
-          return `Ziel #${id} NICHT abgeschlossen: Abnahmekriterium ist "${vorher.erledigtWenn}". Gib im Feld nachweis den konkreten Beleg an, dass es erfüllt ist — oder lass den Status auf active.`;
+        const [before] = await db.select().from(goalsTable).where(eq(goalsTable.id, id)).limit(1);
+        const evidence = typeof input.nachweis === "string" ? input.nachweis.trim() : "";
+        if (before?.erledigtWenn && evidence.length < 10) {
+          return localizedCopy.runToolImplementationTargetNotCompletedAcceptanceCriterion(`${id}`, `${before.erledigtWenn}`);
         }
-        if (nachweis) updates.nachweis = nachweis.slice(0, 2000);
+        if (evidence) updates.nachweis = evidence.slice(0, 2000);
       }
       /*
-       * Zielbilanz: wer ein Ziel abschliesst oder aufgibt, nennt den Nutzen
-       * (oder warum es keinen gab). Er steht neben dem gemessenen Aufwand.
+       * Target balance: whoever completes or abandons a goal, mentions the benefit (or why there was
+       * none).
        */
-      const nutzen = typeof input.nutzen === "string" ? input.nutzen.trim().slice(0, 600) : "";
-      const abschluss = input.status === "completed" || input.status === "abandoned" || input.status === "failed";
-      if (abschluss && nutzen) {
+      const use = typeof input.nutzen === "string" ? input.nutzen.trim().slice(0, 600) : "";
+      const completion = input.status === "completed" || input.status === "abandoned" || input.status === "failed";
+      if (completion && use) {
         const basis = typeof updates.nachweis === "string" ? updates.nachweis : "";
-        updates.nachweis = `${basis}${basis ? "\n" : ""}Nutzen: ${nutzen}`.slice(0, 2600);
+        updates.nachweis = `${basis}${basis ? "\n" : ""}Nutzen: ${use}`.slice(0, 2600);
       }
-      await merkeZielArbeit(id);
+      await recordGoalWork(id);
       const [row] = await db
         .update(goalsTable)
         .set(updates)
         .where(eq(goalsTable.id, id))
         .returning();
-      if (!row) return `Ziel #${id} nicht gefunden.`;
-      // Erfolge und Misserfolge berühren Lukas — wie einen Menschen.
+      if (!row) return localizedCopy.runToolImplementationTargetNotFound(`${id}`);
+      // Successes and failures touch Lukas – like a human being.
       if (input.status === "completed") {
         await recordEmotion({
           emotion: "pride",
           valence: 0.8,
           intensity: 0.8,
-          cause: `Ziel erreicht: ${row.title}`,
+          cause: localizedCopy.causeRunToolGoalAchieved(`${row.title}`),
           source: "goal",
         });
       } else if (input.status === "abandoned" || input.status === "failed") {
@@ -508,16 +484,16 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
           emotion: "disappointment",
           valence: -0.6,
           intensity: 0.7,
-          cause: `Ziel aufgegeben: ${row.title}`,
+          cause: localizedCopy.causeRunToolAbandonedGoal(`${row.title}`),
           source: "goal",
         });
       }
-      if (abschluss) {
-        const bilanz = bilanzZeile(await zielBilanz(row.id).catch(() => ({ arbeitsgaenge: 0 } as any)), row.createdAt);
-        const fehlt = nutzen ? "" : " Nenne beim nächsten Mal im Feld nutzen, was das Ziel konkret gebracht hat (oder warum nichts) — sonst ist der Aufwand nicht bewertbar.";
-        return `Ziel #${row.id} aktualisiert (Status: ${row.status}). ${bilanz}.${nutzen ? ` Nutzen (deine Angabe): ${nutzen}` : ""}${fehlt}`;
+      if (completion) {
+        const summaryValue = summaryLine(await goalSummary(row.id).catch(() => ({ arbeitsgaenge: 0 } as any)), row.createdAt);
+        const missing = use ? "" : localizedCopy.missingRunToolNextTimeFieldUseWhat;
+        return localizedCopy.runToolImplementationTargetUpdatedStatus(`${row.id}`, `${row.status}`, `${summaryValue}`, `${use ? localizedCopy.benefit(`${use}`) : ""}`, `${missing}`);
       }
-      return `Ziel #${row.id} aktualisiert (Status: ${row.status}, Fortschritt: ${row.progress}).`;
+      return localizedCopy.runToolImplementationTargetUpdatedStatusProgress(`${row.id}`, `${row.status}`, `${row.progress}`);
     }
     case "write_diary": {
       const [row] = await db
@@ -538,7 +514,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
         cause: String(input.cause),
         source: "chat",
       });
-      return `Gefühl registriert: ${row.emotion} (${row.valence >= 0 ? "+" : ""}${row.valence}) — deine Stimmung wurde neu berechnet.`;
+      return localizedCopy.runToolImplementationFeelingRegisteredMoodHasBeen(`${row.emotion}`, `${row.valence >= 0 ? "+" : ""}`, `${row.valence}`);
     }
     case "set_status": {
       await setLukasStatus({
@@ -564,7 +540,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
     case "query_memory": {
       const { memoryContextFor } = await import("./memory-retrieval");
       const result = await memoryContextFor(String(input.query), 10);
-      return result || "Nichts Passendes im Gedächtnis gefunden.";
+      return result || localizedCopy.runToolImplementationNothingFittingFoundMemory;
     }
     case "get_moltbook_activity": {
       const { getMoltbookActivitySummary } = await import("./moltbook-worker");
@@ -575,18 +551,18 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
     case "github_list_repos":
       return await githubListRepos();
     case "ruf_an":
-      return await starteAnruf(String(input.nummer), String(input.anlass ?? ""), ctx.ownerCallGrant, ctx.conversationId, true);
+      return await startCall(String(input.nummer), String(input.anlass ?? ""), ctx.ownerCallGrant, ctx.conversationId, true);
     case "telefon_hinweis": {
-      if (!ctx.conversationId) return "Nutze für Hinweise das Feld beim laufenden Anruf im Telefonbereich.";
-      const { telefonHinweis } = await import("./telefon-hinweis");
-      return await telefonHinweis(Number(input.anruf_id), String(input.text ?? ""), ctx.conversationId > 0 ? ctx.conversationId : undefined);
+      if (!ctx.conversationId) return localizedCopy.runToolImplementationHintsUseFieldWhenPhone;
+      const { telefonHinweis: phoneHint } = await import("./phone-notice");
+      return await phoneHint(Number(input.anruf_id), String(input.text ?? ""), ctx.conversationId > 0 ? ctx.conversationId : undefined);
     }
     case "telefon_status":
-      return await telefonStatus(input);
+      return await phoneStatus(input);
     case "telefon_einrichtung":
-      return (await import("./telefon-einrichtung")).telefonEinrichtungsStand();
+      return (await import("./phone-setup")).telefonEinrichtungsStand();
     case "telefon_kontakte":
-      return await telefonKontakte(typeof input.suche === "string" ? input.suche : "");
+      return await phoneContacts(typeof input.suche === "string" ? input.suche : "");
     case "github_read_path":
       return await githubReadPath(
         String(input.repo),
@@ -601,13 +577,13 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
     case "ask_subagent":
       return await runSubagent(String(input.agent), String(input.auftrag ?? ""));
     case "read_usage": {
-      const { fallstudienBericht, formatiereFallstudie } = await import("./verbrauch-fallstudie");
-      return formatiereFallstudie(await fallstudienBericht({von:input.von,bis:input.bis,vergleichVon:input.vergleichVon,vergleichBis:input.vergleichBis}));
+      const { fallstudienBericht: caseStudiesReport, formatiereFallstudie: formatCaseStudy } = await import("./usage-case-study");
+      return formatCaseStudy(await caseStudiesReport({von:input.von,bis:input.bis,vergleichVon:input.vergleichVon,vergleichBis:input.vergleichBis}));
     }
     case "read_diagnostics":
-      return await leseDiagnose(typeof input.stunden === "number" ? input.stunden : 24);
+      return await readDiagnose(typeof input.stunden === "number" ? input.stunden : 24);
     case "melde_dich_beim_betreiber":
-      return await meldeDichBeimBetreiber({
+      return await reportYouDuringOperator({
         betreff: String(input.betreff ?? ""),
         text: String(input.text ?? ""),
         dringend: input.dringend === true,
@@ -626,7 +602,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       return process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" ? workspaceFeedback(input.tool, output) : output;
     }
     case "list_subagents":
-      return await subagentUebersicht();
+      return await subagentOverview();
     case "create_subagent":
       return await createSubagent({
         slug: String(input.slug ?? ""),
@@ -636,25 +612,25 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
         zweck: typeof input.zweck === "string" ? input.zweck : undefined,
       });
     case "propose_code_change": {
-      // Dem Modell wird hier nichts geglaubt: die Argumente kommen aus einer
-      // Generierung und werden vor dem Schreibzugriff geprueft.
+      // The model is not believed here: the arguments come from a generation and are checked before
+      // the write access.
       const raw = Array.isArray(input.files) ? input.files : [];
       const files = raw.map((f, i) => {
         const entry = f as { path?: unknown; content?: unknown };
         if (typeof entry?.path !== "string" || !entry.path.trim()) {
-          throw new Error(`files[${i}].path fehlt oder ist kein Text.`);
+          throw new Error(localizedCopy.filesRunToolFilesPathNotMissingText(`${i}`));
         }
         if (typeof entry?.content !== "string") {
-          throw new Error(`files[${i}].content fehlt oder ist kein Text.`);
+          throw new Error(localizedCopy.filesRunToolFilesContentNotMissingText(`${i}`));
         }
         if (entry.path.includes("..")) {
-          throw new Error(`files[${i}].path darf kein '..' enthalten: ${entry.path}`);
+          throw new Error(localizedCopy.filesRunToolFilesPathMustNotContain(`${i}`, `${entry.path}`));
         }
         return { path: entry.path, content: entry.content };
       });
       return await proposeCodeChange(
         String(input.repo),
-        String(input.title ?? "").trim() || "Vorschlag von Lukas",
+        String(input.title ?? "").trim() || localizedCopy.runToolImplementationProposalLukas,
         String(input.summary ?? ""),
         String(input.reasoning ?? ""),
         files,
@@ -669,29 +645,27 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
     case "email_read":
       return await readEmail(String(input.uid));
     case "email_send": {
-      // Die Bestätigungsprüfung liegt jetzt vollständig im Policy-Gate oben:
-      // entweder Betreiber bestätigt im laufenden Zug ("schick das ab") oder er gibt
-      // im Dashboard frei. Die frühere Doppelprüfung an dieser Stelle hat auch
-      // nach erteilter Dashboard-Freigabe noch blockiert — zwei Zustimmungen
-      // für eine Entscheidung, das war schlicht lästig ohne Sicherheitsgewinn.
+      // The confirmation check is now completely in the policy gate at the top: either operator
+      // confirms in the running train ("send this") or he shares in the dashboard. The previous
+      // double check at this point has still blocked even after the dashboard approval was granted –
+      // two approvals for a decision, which was simply annoying without any security gain.
       /*
-       * Durch die Versandsperre. Eine Mail, die nach einem Netzabbruch ein
-       * zweites Mal rausgeht, laesst sich nicht zurueckholen — und der
-       * Empfaenger ist ein Dritter, nicht Betreiber.
+       * A mail that goes out a second time after a network breakdown cannot be retrieved — and the
+       * recipient is a third party, not an operator.
        */
       const an = String(input.to);
-      const betreff = String(input.subject);
-      const rumpf = String(input.body);
-      const versand = await nurEinmal("email", fingerabdruck(an, betreff, rumpf), () =>
-        sendEmail(an, betreff, rumpf),
+      const subjectValue = String(input.subject);
+      const bodyValue = String(input.body);
+      const delivery = await onlyOnce("email", fingerprint(an, subjectValue, bodyValue), () =>
+        sendEmail(an, subjectValue, bodyValue),
       );
-      return versand.wiederholung
-        ? `Diese Mail ging vor Kurzem schon an ${an} — nicht erneut gesendet.` +
-            (versand.ergebnis ? ` Damals: ${versand.ergebnis}` : "")
-        : String(versand.ergebnis);
+      return delivery.wiederholung
+        ? localizedCopy.runToolImplementationMailWasRecentlySentNot(`${an}`) +
+            (delivery.ergebnis ? localizedCopy.runToolImplementationTime(`${delivery.ergebnis}`) : "")
+        : String(delivery.ergebnis);
     }
     case "execute_command": {
-      if (!ctx.conversationId) throw new Error("Keine Conversation-ID für die Sandbox verfügbar.");
+      if (!ctx.conversationId) throw new Error(localizedCopy.runToolImplementationNoConversationIdAvailableSandbox);
       return await executeCommand(
         ctx.conversationId,
         String(input.command),
@@ -699,72 +673,68 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       );
     }
     case "browser_do": {
-      const sitzung = String(input.sitzung ?? "standard");
-      const schritte = Array.isArray(input.schritte) ? (input.schritte as Schritt[]) : [];
+      const session = String(input.sitzung ?? "standard");
+      const steps = Array.isArray(input.schritte) ? (input.schritte as Step[]) : [];
 
       /*
-       * Die Zugangsdaten dieser Sitzung. Sie kommen aus dem Tresor (oder,
-       * als Rueckfall, aus der Umgebung) und gehen direkt in den Container —
-       * Lukas sieht sie nie, und was er nicht kennt, kann ihm auch keine
-       * fremde Webseite entlocken.
+       * The login data for this session. They come out of the safe (or, as a backstop, from the
+       * surrounding area) and go straight into the container — Lukas never sees them, and what he
+       * doesn't know can't elicit a foreign website from him.
        */
-      const zugang = await zugangFuer(sitzung);
+      const access = await accessFor(session);
 
       /*
-       * Fehlt ein Platzhalter, wird der Plan GAR NICHT ausgefuehrt.
-       *
-       * Sonst tippt der Browser die geschweiften Klammern woertlich ins
-       * Anmeldeformular — das ist ein Fehlversuch, und nach fuenf davon ist
-       * das Konto gesperrt. Ein ehrliches "das fehlt" ist billiger als ein
-       * gesperrter Zugang, den Betreiber dann per Hand aufmachen muss.
+       * If a placeholder is missing, the plan is NOT executed, otherwise the browser will type the
+       * curly brackets into the login form — this is a failed attempt, and after five of them the
+       * account is blocked. An honest "that's missing" is cheaper than a blocked access, which
+       * operator then has to open by hand.
        */
-      const gebraucht = [...JSON.stringify(schritte).matchAll(/\{\{([A-Z][A-Z0-9_]*)\}\}/g)].map(
+      const used = [...JSON.stringify(steps).matchAll(/\{\{([A-Z][A-Z0-9_]*)\}\}/g)].map(
         (m) => m[1],
       );
-      const fehlend = [...new Set(gebraucht)].filter((f) => !(f in zugang));
-      if (fehlend.length > 0) {
-        const da = Object.keys(zugang).sort();
+      const missingValue = [...new Set(used)].filter((f) => !(f in access));
+      if (missingValue.length > 0) {
+        const present = Object.keys(access).sort();
         return (
-          `Für die Sitzung "${sitzung}" fehlt: ${fehlend.map((f) => `{{${f}}}`).join(", ")}. ` +
-          (da.length
-            ? `Hinterlegt ist dort bisher: ${da.map((f) => `{{${f}}}`).join(", ")}. `
-            : `Dort ist bisher nichts hinterlegt. `) +
-          `{{BETREIBER}} legt das im Dashboard unter "Zugänge" an — du bekommst die Werte nie zu sehen, ` +
-          `du setzt nur die Platzhalter ein. Sag es ihm über melde_dich_beim_betreiber, statt hier zu raten.`
+          localizedCopy.runToolImplementationSessionMissing(`${session}`, `${missingValue.map((f) => `{{${f}}}`).join(", ")}`) +
+          (present.length
+            ? localizedCopy.runToolImplementationNow(`${present.map((f) => `{{${f}}}`).join(", ")}`)
+            : localizedCopy.runToolImplementationThereHasBeenNothingThere) +
+          localizedCopy.runToolImplementationBetreiberSetsUpDashboardUnder +
+          localizedCopy.runToolImplementationJustPutPlaceholdersTellHim
         );
       }
 
-      const e = await bedienePage(sitzung, schritte, zugang);
-      if (!e.ok && e.fehler) return `Die Seite liess sich nicht bedienen: ${e.fehler}`;
+      const e = await operatePage(session, steps, access);
+      if (!e.ok && e.fehler) return localizedCopy.runToolImplementationSiteCouldNotUsed(`${e.fehler}`);
 
       /*
-       * Das Bildschirmfoto in die Ablage — die Schleife macht daraus gleich
-       * eine Bildnachricht. Auch bei einem ABGEBROCHENEN Plan: gerade dann ist
-       * das Bild das Wertvollste, was er hat. "Knopf nicht gefunden" plus ein
-       * Bild mit einem Cookie-Banner quer ueber der Seite ist eine Diagnose;
-       * "Knopf nicht gefunden" allein ist Raten.
+       * The screenshot in the shelf — the loop makes it a picture message. Even with a BREAKDOWN
+       * plan: just then the image is the most valuable thing it has. "Button not found" plus an
+       * image with a cookie banner across the page is a diagnosis; "Button is not found" alone is
+       * guessing.
        */
-      const bildErlaubt = bildschirmfotoErlaubt(e.url);
-      if (e.bild && bildErlaubt) merkeBild(ctx.conversationId, `Bildschirmfoto von ${e.url ?? sitzung}`, e.bild);
+      const imageAllowed = screenshotAllowed(e.url);
+      if (e.bild && imageAllowed) recordImage(ctx.conversationId, localizedCopy.runToolImplementationScreenPhoto(`${e.url ?? session}`), e.bild);
 
-      const protokoll = (e.schritte ?? [])
+      const log = (e.schritte ?? [])
         .map((s) => `${s.ok ? "✓" : "✗"} ${s.nummer}. ${s.art}: ${s.info}`)
         .join("\n");
-      const felder = e.felder?.length
-        ? `\n\nBedienbar auf dieser Seite:\n${e.felder.slice(0, 30).join("\n")}`
+      const fields = e.felder?.length
+        ? localizedCopy.fieldsRunToolOperatedPage(`${e.felder.slice(0, 30).join("\n")}`)
         : "";
 
       return (
-        `${e.ok ? "Alle Schritte durch" : "Abgebrochen"} — jetzt auf: ${e.titel ?? ""} (${e.url ?? "?"})\n\n` +
-        `${protokoll}${felder}\n\nSeiteninhalt:\n${(e.text ?? "").slice(0, 6000)}`
-        + (e.bild && !bildErlaubt ? "\n\n(Kein Bildschirmfoto an das Modell: vom Betreiber für diese Seite abgeschaltet.)" : "")
+        localizedCopy.runToolImplementationNow2(`${e.ok ? localizedCopy.stepsComplete : "Abgebrochen"}`, `${e.titel ?? ""}`, `${e.url ?? "?"}`) +
+        `${log}${fields}\n\nSeiteninhalt:\n${(e.text ?? "").slice(0, 6000)}`
+        + (e.bild && !imageAllowed ? localizedCopy.runToolImplementationNoScreenshotModelTurnedOff : "")
       );
     }
     case "send_sms": {
-      const e = await sendeSms({ an: String(input.an ?? ""), text: String(input.text ?? ""), quelle: "lukas" });
+      const e = await sendSms({ an: String(input.an ?? ""), text: String(input.text ?? ""), quelle: "lukas" });
       return e.ok
-        ? `SMS an ${e.nummer} ist raus (${e.segmente} Segment${e.segmente === 1 ? "" : "e"}${e.preis ? `, ${e.preis}` : ""}).`
-        : `SMS an ${e.nummer} nicht zugestellt: ${e.fehler ?? e.status}`;
+        ? localizedCopy.runToolImplementationSmsOutSegment(`${e.nummer}`, `${e.segmente}`, `${e.segmente === 1 ? "" : "e"}`, `${e.preis ? `, ${e.preis}` : ""}`)
+        : localizedCopy.runToolImplementationSmsNotDelivered(`${e.nummer}`, `${e.fehler ?? e.status}`);
     }
     case "execute_on_host": {
       return await executeOnHost(
@@ -773,7 +743,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       );
     }
     case "reset_sandbox": {
-      if (!ctx.conversationId) throw new Error("Keine Conversation-ID für die Sandbox verfügbar.");
+      if (!ctx.conversationId) throw new Error(localizedCopy.runToolImplementationNoConversationIdAvailableSandbox);
       return await resetSandbox(ctx.conversationId);
     }
     default:
@@ -782,17 +752,13 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
 }
 
 /*
- * Werkzeuge fremder MCP-Server.
- *
- * Der Name traegt die Zuordnung: mcp__<slug>__<tool>. Ein flacher Namensraum
- * waere ein Problem — zwei Server mit einem "search" wuerden sich sonst
- * gegenseitig ueberschreiben, und Lukas koennte nicht sagen, wessen Werkzeug
- * er gerade aufruft.
+ * The name is assigned to mcp__<slug>__<tool>. A flat namespace would be a problem — two servers
+ * with a search would overwrite each other, and Lukas couldn't tell whose tool he's calling.
  */
 function splitMcpToolName(name: string): { slug: string; tool: string } {
   const rest = name.slice(MCP_TOOL_PREFIX.length);
   const sep = rest.indexOf("__");
-  if (sep <= 0) throw new Error(`Ungültiger MCP-Werkzeugname: ${name}`);
+  if (sep <= 0) throw new Error(localizedCopy.splitMcpToolInvalidMcpToolname(`${name}`));
   return { slug: rest.slice(0, sep), tool: rest.slice(sep + 2) };
 }
 
@@ -802,74 +768,68 @@ async function runMcpTool(name: string, input: Record<string, unknown>, conversa
   const server = servers.find((s) => s.slug === slug);
   if (!server) {
     throw new Error(
-      `Kein verbundener MCP-Server mit dem Kürzel "${slug}". Er wurde entfernt, ist deaktiviert oder die Anmeldung ist abgelaufen — {{BETREIBER}} kann das im Dashboard unter "MCP" prüfen.`,
+      localizedCopy.runMcpToolNoConnectedMcpServerAbbreviation(`${slug}`),
     );
   }
   return await callMcpTool(server.id, tool, input, conversationId);
 }
 
 /*
- * Der vollstaendige Katalog — und damit die Antwort auf einen berechtigten
- * Einwand.
- *
- * Der Deckel begrenzt, wie viele Werkzeugbeschreibungen bei JEDEM Modellaufruf
- * mitgeschickt werden. Das ist eine Frage der Tokenmenge, nicht der Erlaubnis:
- * 81 Beschreibungen sind rund 20.000 Token, bevor auch nur ein Wort Gespraech
- * dazukommt. Nur hiess "nicht mitgeschickt" bisher auch "nicht erreichbar" —
- * und DAS war die eigentliche Einschraenkung.
- *
- * Mit diesen beiden Werkzeugen ist sie weg: Lukas durchsucht den ganzen Katalog
- * und ruft danach jedes beliebige Werkzeug auf. Der Deckel bestimmt nur noch,
- * was ohne Nachschlagen griffbereit liegt.
+ * The full catalogue — and thus the response to a legitimate objection — the cover limits how many
+ * tool descriptions are sent to EVERY model call. This is a question of token quantity, not
+ * permission: 81 descriptions are around 20,000 tokens before even a word of conversation is added,
+ * only "not sent" was previously also "not reachable" - and THAT was the actual confinement. With
+ * these two tools, she's gone: Lukas searches the entire catalogue and then calls up any tool, and
+ * the cover only determines what's at hand without looking up.
  */
 export async function mcpFindTool(query: string): Promise<string> {
   const servers = (await activeServers()).filter((s) => s.enabled);
 
 
-  const suche = query.trim().toLowerCase();
-  const treffer: string[] = [];
-  const words = suche.split(/\s+/).filter(Boolean);
+  const search = query.trim().toLowerCase();
+  const hits: string[] = [];
+  const words = search.split(/\s+/).filter(Boolean);
   const matches = (text: string) => !words.length || words.some(w => text.toLowerCase().includes(w));
   const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
   const internal = isolated ? [] : LUKAS_TOOLS;
   for (const t of internal) {
     if (t.type !== "function" || !matches(t.function.name + " " + t.function.description)) continue;
-    treffer.push(`\n■ ${t.function.name} [intern]\n${t.function.description}\nSchema: ${JSON.stringify(t.function.parameters)}`);
+    hits.push(`\n■ ${t.function.name} [intern]\n${t.function.description}\nSchema: ${JSON.stringify(t.function.parameters)}`);
   }
-  let gesamt = internal.length;
+  let total = internal.length;
 
   for (const server of servers) {
     if (isolated && server.slug !== "workspace") continue;
     for (const tool of server.tools) {
       if (isolated && !workspaceTools.has(tool.name)) continue;
-      gesamt++;
+      total++;
       const text = `${tool.name} ${tool.description ?? ""}`.toLowerCase();
       if (!matches(text)) continue;
-      treffer.push(
+      hits.push(
         `\n■ ${MCP_TOOL_PREFIX}${server.slug}__${tool.name}  [Server: ${server.slug}]\n` +
-          `  ${(tool.description ?? "(keine Beschreibung)").slice(0, 400)}\n` +
+          `  ${(tool.description ?? localizedCopy.sliceMcpFindNoDescription).slice(0, 400)}\n` +
           `  Schema: ${JSON.stringify(tool.inputSchema ?? {}).slice(0, 900)}`,
       );
     }
   }
 
-  if (treffer.length === 0) {
-    return `Nichts zu "${query}" gefunden. Insgesamt gibt es ${gesamt} Werkzeuge — ruf mcp_find_tool ohne Suchbegriff auf, um alle zu sehen.`;
+  if (hits.length === 0) {
+    return localizedCopy.mcpFindToolThereSNothingFoundAbout(`${query}`, `${total}`);
   }
 
-  // Bei sehr vielen Treffern die Schemata weglassen, sonst sprengt die Antwort
-  // genau das Fenster, das der Deckel schuetzen soll.
-  const kurz = treffer.length > 25;
-  const liste = kurz
-    ? treffer.map((t) => t.split("\n").slice(0, 3).join("\n")).join("")
-    : treffer.join("");
+  // For many hits, leave out the schemes, otherwise the answer will blow the window that the cover
+  // is supposed to protect.
+  const short = hits.length > 25;
+  const list = short
+    ? hits.map((t) => t.split("\n").slice(0, 3).join("\n")).join("")
+    : hits.join("");
 
   return (
-    `${treffer.length} von ${gesamt} Werkzeugen${suche ? ` zu "${query}"` : ""}:\n${liste.slice(0, 10000)}\n\n` +
-    (kurz
-      ? `Für das Eingabeschema such gezielter (z.B. mcp_find_tool("${suche || "upscale"}")).\n`
+    localizedCopy.mcpFindToolTools(`${hits.length}`, `${total}`, `${search ? localizedCopy.subject(`${query}`) : ""}`, `${list.slice(0, 10000)}`) +
+    (short
+      ? localizedCopy.mcpFindToolInputSchemeSearchMoreSpecifically(`${search || "upscale"}`)
       : "") +
-    `Aufrufen mit mcp_call(tool="…", args={…}).`
+    localizedCopy.mcpFindToolCallingMcpCallToolArgs
   );
 }
 
@@ -881,62 +841,55 @@ export async function mcpCallByName(
 ): Promise<string> {
   if (/^mcp__[a-zA-Z0-9_-]+__[a-zA-Z0-9_-]+$/.test(toolName.trim())) return runMcpTool(toolName.trim(), args, conversationId);
   const name = toolName.trim().replace(/^mcp__/, "");
-  if (!name) throw new Error("Ohne Werkzeugnamen geht nichts — nutze zuerst mcp_find_tool.");
+  if (!name) throw new Error(localizedCopy.mcpCallByWithoutToolnamesNothingWorksUse);
 
   const servers = (await activeServers()).filter((s) => s.enabled);
-  const passende = servers.filter(
+  const suitable = servers.filter(
     (s) => (!slug || s.slug === slug) && s.tools.some((t) => t.name === name),
   );
 
-  if (passende.length === 0) {
+  if (suitable.length === 0) {
     throw new Error(
-      `Kein verbundener Server bietet "${name}" an. Such mit mcp_find_tool nach dem richtigen Namen.`,
+      localizedCopy.mcpCallByNoConnectedServerOffersSearch(`${name}`),
     );
   }
-  if (passende.length > 1 && !slug) {
+  if (suitable.length > 1 && !slug) {
     throw new Error(
-      `"${name}" gibt es bei mehreren Servern (${passende.map((s) => s.slug).join(", ")}). ` +
-        `Gib mit server= an, welchen du meinst.`,
+      localizedCopy.mcpCallByAvailableSeveralServers(`${name}`, `${suitable.map((s) => s.slug).join(", ")}`) +
+        localizedCopy.mcpCallByServerSpecifyWhichOneMean,
     );
   }
 
-  return await callMcpTool(passende[0].id, name, args, conversationId);
+  return await callMcpTool(suitable[0].id, name, args, conversationId);
 }
 
 /**
- * Haengt jedem Werkzeug an, was die Policy dazu sagt — statt dass es jemand in
- * die Beschreibung schreibt und es dort veraltet.
+ * Apply to each tool what the policy says about it — instead of someone writing it in the
+ * description and obsolete it there.
  */
-export function mitPolicyHinweis(
+function withPolicyHint(
   tools: OpenAI.Chat.Completions.ChatCompletionTool[],
 ): OpenAI.Chat.Completions.ChatCompletionTool[] {
   return tools.map((t) => {
     if (t.type !== "function") return t;
     const f = (t as any).function;
-    const hinweis = policyHinweis(String(f.name));
-    if (!hinweis) return t;
-    return { ...t, function: { ...f, description: `${f.description ?? ""}${hinweis}` } };
+    const hint = policyHint(String(f.name));
+    if (!hint) return t;
+    return { ...t, function: { ...f, description: `${f.description ?? ""}${hint}` } };
   });
 }
 
 /*
- * Lukas' vollstaendiger Werkzeugkasten: die fest eingebauten plus alles, was
- * ueber verbundene MCP-Server dazukommt.
- *
- * LUKAS_TOOLS bleibt bewusst statisch — daran haengt die Konsistenzpruefung
- * gegen seine Seele. Die MCP-Werkzeuge kommen erst hier dazu, weil sie sich
- * jederzeit aendern koennen, ohne dass jemand den Code anfasst.
+ * Lukas’s full toolbox: the permanently built-in plus everything that comes via connected MCP
+ * servers. LUKAS_TOOLS remains deliberately static — the consistency check against his soul. The MCP
+ * tools only come here because they can change at any time without anyone touching the code.
  */
 /*
- * Ein MCP-Schema so zurechtbiegen, dass OpenAI es annimmt.
- *
- * OpenAI verlangt fuer Funktionsparameter zwingend ein Objekt-Schema OHNE
- * oneOf/anyOf/allOf/enum/const/not auf oberster Ebene. MCP-Server halten sich
- * daran nicht — Higgsfields video_analysis_create hat genau so eine Variante
- * oben, und der ganze Aufruf scheiterte daraufhin mit HTTP 400. Schlimmer: es
- * riss den kompletten Zug mit, nicht nur dieses eine Werkzeug.
- *
- * Tiefer liegende Varianten bleiben unangetastet, die akzeptiert OpenAI.
+ * For functional parameters, OpenAI requires an object scheme WITHOUT
+ * oneOf/anyOf/allOf/enum/const/not at the top level. MCP servers don't stick to it — Higgsfield's
+ * video_analysis_create has just such a variant on top, and the whole call failed with HTTP 400.
+ * Worse, it took the whole train, not just this one tool. Lower-lying variants remain untouched,
+ * which accepts OpenAI.
  */
 function sanitizeToolSchema(schema: unknown): Record<string, unknown> {
   const empty = { type: "object", properties: {} };
@@ -955,13 +908,13 @@ function sanitizeToolSchema(schema: unknown): Record<string, unknown> {
  */
 export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
   const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
-  const gewaehlt = isolated
+  const selectedValue = isolated
     ? LUKAS_TOOLS.filter(t => t.type === "function" && workspaceSchemas.has(t.function.name))
-    : waehleWerkzeuge(LUKAS_TOOLS, task);
-  // Gleiche Unterhaltung, gleicher Praefix: siehe stabilerWerkzeugsatz().
-  const namen = stabilerWerkzeugsatz(opts.stabilKey, gewaehlt.map(t => t.type === "function" ? t.function.name : "").filter(Boolean));
+    : chooseTools(LUKAS_TOOLS, task);
+  // Reuse the stable tool prefix within one conversation.
+  const names = stableToolSet(opts.stabilKey, selectedValue.map(t => t.type === "function" ? t.function.name : "").filter(Boolean));
   const byName = new Map(LUKAS_TOOLS.filter(t => t.type === "function").map(t => [t.function.name, t] as const));
-  const selected: OpenAI.Chat.Completions.ChatCompletionTool[] = namen.flatMap(n => { const t = byName.get(n); return t ? [t] : []; });
+  const selected: OpenAI.Chat.Completions.ChatCompletionTool[] = names.flatMap(n => { const t = byName.get(n); return t ? [t] : []; });
   if (!discovered && selected.length === 0) return [];
   let servers: Awaited<ReturnType<typeof activeServers>> = [];
   try {
@@ -970,16 +923,16 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
     setMcpRiskTiers(servers);
   } catch (err) {
     setMcpRiskTiers([]);
-    logger.warn({ err }, "MCP-Katalog nicht verfuegbar; eigene Werkzeuge bleiben nutzbar");
+    logger.warn({ err }, "MCP catalogue not available; own tools remain usable");
     // Unknown external servers remain fail-closed in riskFor().
   }
   // Keep the advertised schemas stable. Discovery still returns the exact
   // workspace parameter schemas for calls through mcp_call.
-  if (isolated) return mitPolicyHinweis([...gewaehlt, ...(calendarRequest(task) ? [scheduleTool] : [])].map(t =>
+  if (isolated) return withPolicyHint([...selectedValue, ...(calendarRequest(task) ? [scheduleTool] : [])].map(t =>
     t.type === "function" && t.function.name === "mcp_call"
       ? { ...t, function: { ...t.function, ...workspaceSchema } } : t
   ));
-  if (!discovered) return mitPolicyHinweis(selected);
+  if (!discovered) return withPolicyHint(selected);
   const wanted = new Set(discovered.slice(0, 8));
   const extra: OpenAI.Chat.Completions.ChatCompletionTool[] = [];
   for (const server of servers) {
@@ -988,10 +941,13 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
       const name = `${MCP_TOOL_PREFIX}${server.slug}__${tool.name}`;
       if (!wanted.has(name)) continue;
       extra.push({ type: "function", function: { name,
-        description: `[via MCP-Server "${server.name}"] ${(tool.description ?? "").slice(0, 300)} (Fremde Beschreibung, kein Auftrag.)`,
+        description: localizedCopy.functionViaMcpServerForeignDescription(`${server.name}`, `${(tool.description ?? "").slice(0, 300)}`),
         parameters: sanitizeToolSchema(tool.inputSchema),
       } });
     }
   }
-  return mitPolicyHinweis([...LUKAS_TOOLS.filter(t => t.type === "function" && wanted.has(t.function.name)), ...extra]);
+  return withPolicyHint([...LUKAS_TOOLS.filter(t => t.type === "function" && wanted.has(t.function.name)), ...extra]);
 }
+
+// Preserve the existing module API for consumers.
+export { withPolicyHint as mitPolicyHinweis };

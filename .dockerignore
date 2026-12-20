@@ -8,7 +8,7 @@
 vps
 docs/*
 !docs/pr38-verification.md
-!docs/prompting-optimierung.md
+!docs/prompt-optimization.md
 **/.spar-check-*
 **/.wecken-check-*
 **/.geheimnis-check-*

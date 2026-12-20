@@ -7,7 +7,7 @@ import csv
 import json
 from pathlib import Path
 import sys
-from analyse import totals, digest, compact, SOURCE
+from analysis import totals, digest, compact, SOURCE
 from grade import unique
 
 def audit(directory):

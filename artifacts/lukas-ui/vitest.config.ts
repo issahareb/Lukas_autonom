@@ -17,8 +17,7 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.tsx", "src/**/*.test.ts"],
     css: false,
-    // npm run test:abdeckung. Untergrenzen als Ratsche: sinkt die Abdeckung,
-    // wird die CI rot. Nur anheben, nie stillschweigend senken.
+    // CI enforces the minimum coverage for each metric.
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],

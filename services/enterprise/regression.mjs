@@ -358,7 +358,7 @@ try {
     201,
   );
   assert.equal((await state(guest2.token)).user.trial, true);
-  // Admins verwalten Mitarbeiterkonten, aber nur innerhalb ihrer eigenen Rechte.
+  // Admins manage employee accounts, but only within their own rights.
   const adminUser = await post("users", { name: "QA Admin", role: "admin", agents: ["knowledge", "writer"] }, owner, 201);
   const adminState = await state(adminUser.token);
   assert.ok(adminState.users.some((u) => u.id === "owner"), "Admin sieht das Team");

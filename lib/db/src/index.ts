@@ -13,22 +13,15 @@ if (!process.env.DATABASE_URL) {
 }
 
 /*
- * Der Pool mit ausdruecklichen Grenzen statt der Voreinstellungen.
- *
- * Vorher stand hier nur die Verbindungszeichenfolge, und damit galt: zehn
- * Verbindungen, kein Zeitlimit beim Verbindungsaufbau, kein Zeitlimit fuer
- * Leerlauf. Jede dieser drei Voreinstellungen hat einen Haken:
- *
- *  - ZEHN ist knapp, seit die Hintergrundlaeufe je eine eigene Verbindung fuer
- *    ihre Sperre halten. Zwanzig ist immer noch weit unter dem, was Postgres
- *    zulaesst, laesst aber Luft.
- *  - OHNE ZEITLIMIT beim Verbindungsaufbau wartet eine Anfrage bei toter
- *    Datenbank unbegrenzt. Der Browser sieht eine Seite, die laedt und laedt;
- *    ein Fehler nach zehn Sekunden ist ehrlicher.
- *  - OHNE LEERLAUF-ZEITLIMIT bleiben Verbindungen nachts offen liegen, bis der
- *    Anbieter sie von seiner Seite kappt — und dann kommt der Fehler auf einer
- *    Verbindung, die keiner Anfrage mehr zuzuordnen ist (siehe pool.on("error")
- *    in abschied.ts).
+ * The pool with express limits instead of the defaults. Previously, it was just the connection
+ * string, and so it was: ten connections, no time limit when establishing a connection, no time
+ * limits for idle. Each of these three presets has a catch: - Ten is scarce, since the background
+ * laefes each hold their own connection for their lock. Twenty is still far below what Postgres
+ * allows, but leaves breath. - WITHOUT TIMELIMIT when establishing a connection, a request to a dead
+ * database waits for unlimited time. The browser sees a page that loads and loads; an error after
+ * ten seconds is more honest. - WITHOUT LOANSLAUF-TIMELIMIT, connections remain open at night until
+ * the provider cuts them from his side - and then the error comes on a connection that is no longer
+ * attributed to a request (see pool.on("error") in farewell.ts).
  */
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL,

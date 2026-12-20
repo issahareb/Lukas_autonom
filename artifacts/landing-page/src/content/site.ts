@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Einzige Quelle für alle Texte der Landingpage.
- *
- * Alles, was auf der Seite steht, steht hier — die Komponenten enthalten
- * keine Inhalte. Zum Anpassen also nur diese Datei bearbeiten.
- *
- * ACHTUNG: Zahlen, Referenzen und Kontaktdaten sind Platzhalter und müssen
- * vor dem Livegang durch echte Werte ersetzt werden.
+ * The only source for all the text on the landing page, everything on the page is here — the
+ * components don't contain any content, so just edit that file to adjust. ATTENTION: Numbers,
+ * references and contact details are placeholders and must be replaced with real values before the
+ * live.
  */
 
 export const brand = {
@@ -210,7 +207,7 @@ export const process = {
 export const testimonials = {
   label: "Stimmen",
   title: "Was Kundinnen und Kunden sagen",
-  // PLATZHALTER — vor dem Livegang durch echte Referenzen ersetzen.
+  // PLACETASTER — replace with real references before the live.
   items: [
     {
       quote:

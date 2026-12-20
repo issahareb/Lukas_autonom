@@ -2,23 +2,18 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Der Integrationslauf — echte Infrastruktur statt Attrappen.
- *
- * Was ihn vom Offline-Lauf unterscheidet: hier laufen ein echtes Postgres,
- * echte HTTP-Weiterleitungen, zwei echte Prozesse und ein echter Browser.
- * Das dauert Sekunden statt Millisekunden und braucht mehr als node — dafuer
- * misst es Dinge, die eine Attrappe prinzipiell nicht zeigen kann.
- *
- * Externe Dienste werden trotzdem NICHT angefasst: keine Modellaufrufe, keine
- * SMS, kein GitHub, kein Moltbook. Das ist der Live-Modus, und der ist
- * ausdruecklich getrennt.
+ * The integration run — real infrastructure instead of dummies. What makes it different from offline
+ * run is that it runs a real Postgres, real HTTP forwards, two real processes and a real browser.
+ * This takes seconds instead of milliseconds and takes more than node — but it measures things that
+ * a dummy can’t show in principle. External services are NOT touched: no model calls, no text
+ * messages, no GitHub, no Moltbook. This is Live Mode, and it's very separate.
  */
 import { writeFileSync, mkdirSync } from "node:fs";
 import { execSync } from "node:child_process";
 
 const HIER = new URL(".", import.meta.url).pathname;
 const ERGEBNISSE = `${HIER}../results`;
-const MODULE = ["postgres", "netz", "nebenlaeufigkeit", "gedaechtnis-echt", "browser", "tokenpfad"];
+const MODULE = ["postgres", "network", "concurrency", "real-memory", "browser", "token-path"];
 
 const commit = () => {
   try {
@@ -78,7 +73,7 @@ writeFileSync(`${ERGEBNISSE}/integration.json`, JSON.stringify(bericht, null, 2)
 
 console.log(`\nIntegration: ${bestanden}/${gesamt} bestanden in ${(bericht.dauerMs / 1000).toFixed(1)} s`);
 if (bericht.uebersprungen.length) {
-  console.log("Übersprungen:");
+  console.log("Skipped:");
   for (const u of bericht.uebersprungen) console.log(`  - ${u.name}: ${u.grund}`);
 }
 if (bericht.fehlgeschlagen.length) {

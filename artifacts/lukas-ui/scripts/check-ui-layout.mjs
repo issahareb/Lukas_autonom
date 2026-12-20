@@ -69,7 +69,7 @@ try {
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     page.on("pageerror", (error) => pageErrors.push(error.message));
-    let neuerKontakt;
+    let newContact;
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
       const method = route.request().method();
@@ -83,7 +83,7 @@ try {
       else if (path === "/api/lukas/websites") body = { websites: [{ domain: "beispiel.de", art: "eigen" }] };
       else if (path === "/api/lukas/websites/analytics") body = { site: "beispiel.de", days: 7, fetchedAt: now, summary: { active: 0, sessions: 0, views: 0, seconds: 0, depth: 0 }, pages: [], clicks: [], sections: [], scroll: [], forms: [], exits: [], devices: [], referrers: [], visits: [] };
       else if (path === "/api/lukas/verbrauch") body = { stand: now, tageswerte: [], modelle: [], liveModelle: [], guthaben: null };
-      else if (path === "/api/lukas/telefon" && method === "POST") { neuerKontakt = route.request().postDataJSON(); body = { id: 2, ...neuerKontakt }; }
+      else if (path === "/api/lukas/telefon" && method === "POST") { newContact = route.request().postDataJSON(); body = { id: 2, ...newContact }; }
       else if (path === "/api/lukas/telefon") body = { anbieter: "telnyx", bereit: { webhook: true, anrufen: true },
         nummern: [{ id: 1, nummer: "4915112345678", name: "Max Muster", stufe: "oeffentlich", darfAngerufenWerden: true, aufnahmeZustimmung: true, aufnahmeQuelle: "homepage", aufnahmeBestaetigtAm: now, mithoerenZustimmung: true, mithoerenQuelle: "email", mithoerenBestaetigtAm: now }],
         anrufe: [{ id: 1, nummer: "4915112345678", richtung: "ausgehend", ergebnis: "beendet", dauer: 34, aufnahmeStatus: "completed", aufnahmeDauer: 34, createdAt: now }, { id: 2, nummer: "4915112345678", richtung: "ausgehend", ergebnis: "verbunden", mithoerenZustimmung: true, createdAt: now }] };
@@ -143,7 +143,7 @@ try {
     const orb = await page.locator(".home-character .lukas-avatar").boundingBox();
     assert.ok(orb.width >= 48, "The robot must remain visible on narrow phones");
     assert.ok(shortcuts.y >= hero.y + hero.height, "Tools belong after the conversation hero");
-    // Die Kacheln stehen direkt unter dem Kopf; kein eigener Sprung zum Arbeitsraum mehr.
+    // The tiles are directly under the head; no more jumping to the workspace.
     if (name === "desktop" || name === "mobil") await screenshot(page, "arbeitsraum-" + name);
     const question = page.getByRole("textbox", { name: "Frage an Lukas" });
     await question.fill("Ein Gedanke vom Dashboard");
@@ -238,12 +238,12 @@ try {
     if (name === "mobil") await screenshot(page, "telefon-kontakt-neu-" + name);
     await page.getByRole("button", { name: "Hinzufügen", exact: true }).click();
     await page.getByRole("dialog").waitFor({ state: "hidden" });
-    assert.equal(neuerKontakt.name, "Maria Muster");
-    assert.equal(neuerKontakt.aufnahmeZustimmung, true);
-    assert.equal(neuerKontakt.aufnahmeQuelle, "email");
-    assert.equal(neuerKontakt.darfAngerufenWerden, true);
-    assert.equal(neuerKontakt.mithoerenZustimmung, true);
-    assert.equal(neuerKontakt.mithoerenQuelle, "homepage");
+    assert.equal(newContact.name, "Maria Muster");
+    assert.equal(newContact.aufnahmeZustimmung, true);
+    assert.equal(newContact.aufnahmeQuelle, "email");
+    assert.equal(newContact.darfAngerufenWerden, true);
+    assert.equal(newContact.mithoerenZustimmung, true);
+    assert.equal(newContact.mithoerenQuelle, "homepage");
     await page.goto(origin + "/mcp");
     await page.getByText("Kalender", { exact: true }).waitFor();
     await noOverflow(page, "Verbindungen " + name);

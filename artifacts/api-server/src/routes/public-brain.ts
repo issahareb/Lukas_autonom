@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Router } from 'express';
-import { baueGehirn } from '../lib/gehirn';
+import { baueGehirn as buildBrain } from '../lib/brain';
 import { publicBrain, type PublicBrain } from '../lib/public-brain';
 
 const router = Router();
@@ -12,7 +12,7 @@ let pending: Promise<PublicBrain> | null = null;
 router.get('/public/lukas-brain', async (_req, res) => {
   try {
     if (!cached || Date.now() >= cached.expires) {
-      pending ??= baueGehirn().then(graph => {
+      pending ??= buildBrain().then(graph => {
         const value = publicBrain(graph);
         cached = { value, expires: Date.now() + 300_000 };
         return value;

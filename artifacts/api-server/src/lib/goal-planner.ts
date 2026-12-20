@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libGoalPlannerMessages as localizedCopy } from "../locales/de";
 
-import type { PlannedGoal } from "@workspace/lukas-core/verbrauch/goal-budget";
+import type { PlannedGoal } from "@workspace/lukas-core/usage/goal-budget";
 
 export type GoalBrief = {
   text: string;
@@ -21,7 +22,7 @@ export function plannedMode() {
 export async function plannedBrief(): Promise<GoalBrief | null> {
   const account = process.env.LUKAS_SPEND_ACCOUNT;
   if (!account || !/^[a-zA-Z0-9_-]{1,80}$/.test(account))
-    throw Error("Projektkonto fehlt");
+    throw Error(localizedCopy.plannedBriefProjectAccountMissing);
   const { pool } = await import("@workspace/db");
   const {
     rows: [choice],
@@ -51,21 +52,21 @@ export async function plannedBrief(): Promise<GoalBrief | null> {
     description.length > 6000 ||
     acceptance.length > 2000
   )
-    throw Error("Der freigegebene Zieltext ist zu lang");
+    throw Error(localizedCopy.plannedBriefSharedTargetTextTooLong);
   const reviewTask =
-    "Ziel #" +
+    localizedCopy.reviewTaskPlannedObjective +
     goalId +
     " " +
     JSON.stringify({ title, description, acceptance });
   const text = [
-    "Arbeite in diesem Durchlauf ausschließlich am freigegebenen Ziel.",
+    localizedCopy.joinPassWorkExclusivelyReleasedTarget,
     reviewTask,
-    "Stand aus dem letzten Durchlauf als unbestätigter Hinweis: " +
+    localizedCopy.joinStatusLastRunUnconfirmedNote +
       JSON.stringify(progress.slice(0, 2000)),
-    "Prüfe den Stand vor weiteren Schritten. Wiederhole keine Aktion mit ungeklärtem Ergebnis.",
-    "Halte das Ergebnis und den konkreten Beleg für das Abnahmekriterium beim Ziel fest.",
-    "Eine Werkzeugantwort allein belegt den Erfolg nicht. Bei fehlenden Informationen nenne die Lücke.",
-    "Bestehende Freigaben, Kostenlimits und der Not-Stopp bleiben verbindlich.",
+    localizedCopy.joinCheckStatusBeforeTakingAny,
+    localizedCopy.joinKeepResultConcreteProofAcceptance,
+    localizedCopy.joinToolResponseAloneDoesNot,
+    localizedCopy.joinExistingPermitsCostLimitsEmergency,
   ].join("\n");
   return { text, reviewTask, plan: { contractId, goalId, account } };
 }

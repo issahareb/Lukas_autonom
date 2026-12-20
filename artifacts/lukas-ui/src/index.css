@@ -63,7 +63,7 @@
 
 :root {
   color-scheme: light;
-  /* Palette: Papier, Tinte, Lime. Alles andere leitet sich ab. */
+  /* Pallet: paper, ink, lime. Everything else is derived. */
   --hd-paper: #f3f1eb;
   --hd-card: #fbfaf6;
   --hd-raised: #ffffff;
@@ -92,7 +92,7 @@
   --bad-line: #a32b3540;
   --info-line: #2c5f8040;
 
-  /* Bewegung: wenige feste Dauern und Kurven für die ganze App. */
+  /* Movement: few fixed durations and curves for the whole app. */
   --ease-out: cubic-bezier(.22, 1, .36, 1);
   --ease-in: cubic-bezier(.55, 0, .75, .2);
   --ease-in-out: cubic-bezier(.65, 0, .35, 1);
@@ -184,9 +184,7 @@
     font-size: 14px;
   }
   :where(.tabular, time, [data-zahl]) { font-variant-numeric: tabular-nums; }
-  /* Verhindert, dass ein zu breites Element die ganze Seite aufzieht (und
-     mobile Browser dadurch rauszoomen). `clip` statt `hidden`, damit
-     position:sticky weiter funktioniert. */
+  /* Prevent horizontal overflow on mobile while retaining sticky positioning. */
   html,
   body {
     overflow-x: clip;
@@ -198,8 +196,8 @@
 }
 
 /*
- * Ein Lichtstreif, der ueber Text wandert. Wird fuer "Lukas denkt nach…"
- * benutzt: ruhiger als hüpfende Punkte und sagt trotzdem, dass etwas laeuft.
+ * A strip of light that wanders over text, used for "Lukas thinks...": calmer than jumping dots
+ * and still says something is going on.
  */
 @keyframes shimmer {
   0% {
@@ -210,7 +208,7 @@
   }
 }
 
-/* Sanftes Auftauchen fuer Karten und Listen. */
+/* Soft showing up for cards and lists. */
 @keyframes rise {
   from {
     opacity: 0;
@@ -227,9 +225,9 @@
     text-wrap: balance;
   }
   /*
-   * Karten, die sich wie eine App anfuehlen statt wie Tabellenzeilen: leichter
-   * Verlauf statt Flaeche, und beim Zeigen hebt sie sich minimal an.
-   */
+ * Cards that feel like an app instead of like rows of tables: easy gradient instead of flat, and
+ * when pointing, it lifts minimally.
+ */
   .card-soft {
     background: linear-gradient(
       160deg,
@@ -281,12 +279,7 @@
 }
 
 /* ───────────────────────────────────────────────────────────────────────
- * Der Orb — Lukas' Gesicht auf der Startseite.
- *
- * Alles hier hängt an einer einzigen Variable: --pegel (0…1), die der
- * Messschleifen-Tick aus components/orb.tsx sechzig Mal pro Sekunde setzt.
- * Größe, Leuchten und Sättigung lesen sie gemeinsam — deshalb wirkt die
- * Bewegung wie EINE Reaktion und nicht wie drei Effekte nebeneinander.
+ * The orb uses one audio level (--pegel, 0 to 1) to synchronize scale, glow and saturation.
  * ─────────────────────────────────────────────────────────────────────── */
 @layer components {
   .orb {
@@ -297,11 +290,10 @@
     aspect-ratio: 1;
     flex: none;
     /*
-     * Die Größenänderung zwischen den Zuständen darf ruhig Zeit brauchen —
-     * sie ist eine Aussage ("jetzt reden wir"), kein Ausschlag. Der Pegel
-     * selbst läuft dagegen ungebremst, sonst hinkt der Orb der Stimme
-     * hinterher und der ganze Eindruck ist weg.
-     */
+ * The change in size between states may take time — it is a statement ("we are talking now"), not
+ * a decisive factor. The level itself, on the other hand, runs unchecked, otherwise the orb will
+ * lag behind the voice and the whole impression will be gone.
+ */
     transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .orb--klein { width: clamp(84px, 21vw, 120px); }
@@ -313,21 +305,18 @@
     height: 100%;
     object-fit: contain;
     /*
-     * Das GIF liegt auf Schwarz. `screen` rechnet Schwarz gegen den
-     * Hintergrund weg — ohne das klebt ein schwarzes Quadrat auf der Seite.
-     * Der Rest der Regel ist die eigentliche Reaktion auf die Stimme.
-     */
+ * The GIF is black. `screen` discards black against the background — without that, a black square
+ * sticks on the side. The rest of the rule is the actual response to the voice.
+ */
     mix-blend-mode: screen;
     /*
-     * `screen` allein reicht NICHT. Das "Schwarz" im GIF ist komprimiert und
-     * damit nicht #000, sondern ein paar Stufen darueber — aufaddiert bleibt
-     * ein sichtbares helleres Quadrat um die Kugel stehen. Die radiale Maske
-     * blendet die Ecken zusaetzlich aus; uebrig bleibt die Kugel mit ihrem
-     * Hof, und der Rahmen ist weg.
-     */
+ * `screen` alone is NOT enough. The "black" in the GIF is compressed, so not #000, but a few steps
+ * above it — added up, a visible brighter square remains around the sphere. The radial mask
+ * additionally masks out the corners; the ball remains with its court, and the frame is gone.
+ */
     -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 48%, transparent 68%);
     mask-image: radial-gradient(circle at 50% 50%, #000 48%, transparent 68%);
-    /* Das GIF hat viel Rand; ohne das Grundmass wirkt die Kugel verloren. */
+    /* The GIF has a lot of edge; without the basic dimension, the ball appears lost. */
     transform: scale(calc(1.38 + var(--pegel) * 0.17));
     filter:
       brightness(calc(1 + var(--pegel) * 0.55))
@@ -351,20 +340,24 @@
     pointer-events: none;
   }
 
-  /* Ruhe: kein Ton, also kein Pegel — eine langsame Eigenbewegung, damit er
-   * lebendig bleibt statt eingefroren zu wirken. */
+  /*
+ * Rest: no sound, therefore no level — a slow movement of its own, so that it remains alive
+ * instead of acting frozen.
+ */
   .orb--ruhe .orb__bild { animation: orb-atmen 6s ease-in-out infinite; }
   .orb--ruhe .orb__schein { animation: orb-atmen-schein 6s ease-in-out infinite; }
 
-  /* Denken: er arbeitet, aber es gibt nichts zu hören. Gleichmäßig, damit
-   * klar ist, dass etwas läuft — und ohne Ausschläge, die Sprache vortäuschen. */
+  /*
+ * Thinking: it works, but there is nothing to hear, evenly, so that it is clear that something is
+ * going on — and without flipping, faking speech.
+ */
   .orb--denkt .orb__bild { animation: orb-denken 2.6s ease-in-out infinite; }
   .orb--denkt .orb__schein { opacity: 0.45; }
 
-  /* Zuhören: kühler, zurückhaltender — er ist nicht dran. */
+  /* Listen: cooler, more reserved — he’s not on. */
   .orb--hoert .orb__bild { filter: brightness(calc(1 + var(--pegel) * 0.4)) saturate(calc(0.85 + var(--pegel) * 0.4)) hue-rotate(-12deg); }
 
-  /* Sprechen: wärmer und heller, er hat das Wort. */
+  /* He said, “Warmer and brighter, he has the word.” */
   .orb--spricht .orb__schein { opacity: calc(0.28 + var(--pegel) * 0.6); }
 
   @keyframes orb-atmen {
@@ -382,10 +375,9 @@
   }
 
   /*
-   * Wer Bewegung reduziert haben will, bekommt sie reduziert. Der Orb ist
-   * hier das auffälligste Element der Seite — ihn auszunehmen wäre genau
-   * der Fall, für den die Einstellung existiert.
-   */
+ * If you want to reduce movement, you get to reduce it. The orb is the most striking element of
+ * the page here — excepting it would be the case for which the setting exists.
+ */
   @media (prefers-reduced-motion: reduce) {
     .orb__bild,
     .orb__schein {
@@ -396,7 +388,7 @@
   }
 }
 
-/* ---------- Morph-Knopf: Breite und Inhalt gleiten statt zu springen ---------- */
+/* ------ ---- ---- Morph button: Glide width and content instead of jumping ---- -- --- */
 .morph-knopf { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 18px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; transition: background-color .25s ease, color .25s ease, box-shadow .25s ease, opacity .2s ease; will-change: transform; }
 .morph-knopf--gross { height: 50px; padding: 0 26px; font-size: 15.5px; }
 .morph-knopf--haupt { background: var(--hd-ink, hsl(var(--primary))); color: var(--hd-paper, hsl(var(--primary-foreground))); box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 6px 18px -6px rgb(0 0 0 / .35); }

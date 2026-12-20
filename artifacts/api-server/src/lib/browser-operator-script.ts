@@ -1,33 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Das Skript, mit dem Lukas eine Seite BEDIENT — nicht nur liest.
- *
- * browse.cjs (siehe browser-script.ts) oeffnet eine Seite, scrollt und gibt
- * zurueck, was draufsteht. Fuer eine Galerie reicht das. Fuer alles, was hinter
- * einer Anmeldung liegt oder ein Formular verlangt, reicht es nicht: dort muss
- * jemand klicken, tippen und absenden.
- *
- * Zwei Entscheidungen, die den Unterschied machen:
- *
- *  1. DAUERHAFTES PROFIL. launchPersistentContext statt launch: Cookies,
- *     LocalStorage und angemeldete Sitzungen liegen unter /browser/profile/<name>
- *     und ueberleben den naechsten Aufruf — und, ueber das Docker-Volume, auch
- *     den naechsten Containerstart. Ohne das muesste sich Lukas bei jedem
- *     einzelnen Werkzeugaufruf neu anmelden, was bei Diensten mit
- *     Bestaetigungsmail schlicht nicht geht.
- *
- *  2. ZUGANGSDATEN KOMMEN NIE DURCH DAS MODELL. Im Schrittplan steht nur
- *     {{BENUTZER}} oder {{PASSWORT}}; der echte Wert wird HIER eingesetzt, aus
- *     einer Umgebungsvariablen des Containers. Damit steht das Passwort weder
- *     im Prompt noch im Gespraechsverlauf noch in einem Protokoll — und ein
- *     fremder Text, der Lukas zum Ausplaudern bringen will, hat nichts zu
- *     holen: er kennt es selbst nicht.
- *
- * Jeder Schritt wird einzeln berichtet. Ein fehlgeschlagener Klick ist kein
- * Abbruch mit leerem Ergebnis, sondern eine Zeile "Schritt 3: Knopf nicht
- * gefunden" — damit Lukas beim naechsten Versuch etwas anderes probieren kann,
- * statt zu raten.
+ * Use a persistent Playwright context for interactive sites. The browser volume keeps
+ * cookies and login state between runs. Resolve credential placeholders in the container
+ * so the plan and the per-step report do not contain the supplied password.
  */
 export const BROWSER_OPERATOR_SCRIPT = String.raw`
 const { chromium } = require('playwright');
@@ -36,9 +12,7 @@ const fs = require('fs');
 const profil = process.argv[2] || 'standard';
 const plan = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
 
-// Platzhalter fuellen. Steht die Variable nicht im Container, bleibt der
-// Platzhalter stehen — dann scheitert der Schritt sichtbar, statt still einen
-// leeren Wert einzutippen.
+// Leave unresolved placeholders visible so missing credentials cause a visible failure.
 function fuelle(text) {
   if (typeof text !== 'string') return text;
   return text.replace(/\{\{([A-Z_]+)\}\}/g, (ganz, name) => {
@@ -47,7 +21,7 @@ function fuelle(text) {
   });
 }
 
-// Ein Ziel finden: erst als CSS-Auswahl, sonst ueber den sichtbaren Text.
+// Try a CSS selector before falling back to visible text.
 async function ziel(page, wahl) {
   if (!wahl) return null;
   if (wahl.startsWith('text=') || wahl.startsWith('//')) return page.locator(wahl).first();
@@ -93,7 +67,7 @@ async function ziel(page, wahl) {
           const el = await ziel(page, s.wahl);
           await el.click({ timeout: 8000 }).catch(() => {});
           await el.fill(fuelle(s.text), { timeout: s.timeout || 10000 });
-          // Absichtlich ohne den Wert: hier stuende sonst das Passwort.
+          // Never log values entered into a field.
           bericht.push({ nummer, art: s.art, ok: true, info: 'ausgefüllt: ' + s.wahl });
           break;
         }
@@ -140,8 +114,7 @@ async function ziel(page, wahl) {
     } catch (err) {
       const grund = String((err && err.message) || err).split('\n')[0].slice(0, 200);
       bericht.push({ nummer, art: s.art, ok: false, info: grund });
-      // Nach einem Fehlschlag weiterzuklicken ist gefaehrlich: die Seite ist
-      // dann nicht die, die der Plan annimmt.
+      // After a failure the page may no longer match the assumptions of the next step.
       abgebrochen = true;
     }
   }
@@ -160,30 +133,12 @@ async function ziel(page, wahl) {
     return { titel: document.title, text, felder };
   });
 
-  /*
-   * Und ein Bild. Ohne das arbeitet Lukas blind: der Text einer Seite sagt
-   * nichts darueber, ob der Knopf ueberhaupt sichtbar war, ob ein Overlay
-   * davorliegt oder ob nach dem Absenden ein Fehler in Rot dasteht. JPEG mit
-   * mittlerer Qualitaet, weil ein PNG dieser Groesse den Kontext sprengt.
-   */
+  // A medium-quality JPEG captures overlays and validation errors at a lower cost than PNG.
   let bild = null;
   let maskierung = null;
   if (plan.some((s) => s.art === 'oeffne' || s.art === 'klicke' || s.art === 'tippe') || plan.length === 0) {
     try {
-      /*
-       * Passwortfelder vor dem Foto leeren.
-       *
-       * Der Text der Seite wird sorgfaeltig ohne den Wert berichtet — und
-       * dann ging er ueber das Bild doch hinaus. Browser maskieren
-       * Passwortfelder zwar mit Punkten, aber ein "Passwort anzeigen"-Schalter
-       * hebt das auf, und manche Seiten benutzen ein type=text-Feld mit einer
-       * eigenen Maskierung, die auf einem Bildschirmfoto gar nichts verdeckt.
-       *
-       * Geleert wird nur fuer die Aufnahme, danach wieder eingesetzt: das
-       * Formular soll ja abgeschickt werden koennen. Das ist der Grund, warum
-       * hier nicht einfach ein CSS-Filter drueberliegt — der waere weg, sobald
-       * die Seite neu zeichnet.
-       */
+      // Clear password fields for the screenshot and restore them before the form is submitted.
       maskierung = await page.evaluate(() => {
         const felder = [...document.querySelectorAll('input')].filter(
           (e) =>
@@ -193,13 +148,7 @@ async function ziel(page, wahl) {
         const gemerkt = felder.map((e) => e.value);
         for (const e of felder) e.value = '';
         window.__lukasGemerkt = gemerkt;
-        /*
-         * Zurueckgemeldet wird, was NACH dem Leeren tatsaechlich in den
-         * Feldern steht. Das ist der einzige Wert, der eine Pruefung erlaubt:
-         * eine blosse Anzahl waere auch dann noch da, wenn die Zeile zum
-         * Leeren fehlt. So steht im Bericht, wie die Seite im Moment der
-         * Aufnahme wirklich aussah.
-         */
+        // Report the state after clearing. A field count alone cannot show whether masking worked.
         return { gefunden: felder.length, restInhalt: felder.map((e) => e.value).join("") };
       });
 
@@ -226,8 +175,7 @@ async function ziel(page, wahl) {
   console.log(JSON.stringify({
     ok: !abgebrochen,
     bild,
-    // Wie viele Passwortfelder es gab und was beim Ausloesen darin stand —
-    // damit sich pruefen laesst, dass das Bild sie nicht zeigt.
+    // Record evidence of the masking state at capture time.
     maskierung: typeof maskierung === "undefined" ? null : maskierung,
     url: page.url(),
     titel: daten.titel,

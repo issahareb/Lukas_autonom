@@ -1,11 +1,33 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Englische Texte. Schluessel = deutscher Originaltext (lib/i18n.tsx).
- * Fehlt ein Eintrag, erscheint der deutsche Text.
+ * English texts. Key = original German text (lib/i18n.tsx).
  */
 export const EN: Record<string, string> = {
-  // Allgemein
+  // Phone inbox and daily reports
+  "Kein passender offener Tagesbericht.": "No matching open daily report.",
+  "Bericht konnte nicht als gelesen markiert werden.": "Could not mark report as read.",
+  "Telefoneinstellungen konnten nicht geladen werden.": "Cannot load phone settings.",
+  "Telefoneinstellungen konnten nicht gespeichert werden.": "Cannot save phone settings.",
+  "Die Auswahl ist ungültig.": "Invalid selection.",
+  "Anfragen konnten nicht geändert werden.": "Cannot update inquiries.",
+  "Persönliche Rufnummer": "Personal phone number",
+  "Deine persönliche Rufnummer": "Your personal phone number",
+  "Lukas blendet frühere Anfragen dieser Nummer aus. Bei neuen Anrufen entfallen Anfragenotiz und Weiterleitung. Anrufverlauf und Zugriffsrechte bleiben unverändert.": "Lukas hides earlier inquiries from this number and skips new inquiry notes and forwarding. Call history and access rights stay unchanged.",
+  "Mit + und Ländervorwahl eingeben. Ortsnummern mit führender 0 gelten als deutsche Nummern (+49).": "Use + and the country code. Local numbers starting with 0 use Germany (+49).",
+  "Gib eine gültige Rufnummer mit Vorwahl ein.": "Enter a valid phone number including area code.",
+  "Nummer entfernen": "Remove number",
+  "Anfrage {v1} auswählen": "Select inquiry {v1}",
+  "Seite auswählen": "Select page",
+  "{v1} ausgewählt": "{v1} selected",
+  "Als bearbeitet markieren": "Mark as handled",
+  "{v1} ausgewählte Anfragen samt Notizen endgültig löschen? Der Anrufverlauf bleibt erhalten.": "Permanently delete {v1} selected inquiries and their notes? Call history will be kept.",
+  "Anfragen gelöscht.": "Inquiries deleted.",
+  "Anfragen als bearbeitet markiert.": "Inquiries marked as handled.",
+  "Auswahl geändert oder noch in Bearbeitung. Bitte aktualisieren und erneut versuchen.": "Selection changed or still processing. Refresh and try again.",
+  "Automatischer Bericht. Keine Antwort nötig.": "Automatic report. No reply needed.",
+  "Als gelesen markieren": "Mark as read",
+  // General
   "Gespeichert": "Saved",
   "Speichern": "Save",
   "Lädt …": "Loading …",
@@ -21,7 +43,7 @@ export const EN: Record<string, string> = {
   "Fehler": "Error",
   "Speichern fehlgeschlagen": "Saving failed",
 
-  // Betrieb: Premium & Herzschlag
+  // Operation: Premium & Heartbeat
   "Bei schweren Aufgaben auf Premium-Modelle wechseln": "Switch to premium models for hard tasks",
   "Scheitert das normale Modell mehrmals, bleibt eine Antwort unfertig oder dauert eine Aufgabe sehr lange, wechselt Lukas für den Rest dieser Aufgabe auf das stärkste Modell. Premium-Modelle kosten ein Vielfaches.":
     "If the regular model fails repeatedly, leaves an answer unfinished or a task drags on, Lukas switches to the strongest model for the rest of that task. Premium models cost several times as much.",
@@ -98,7 +120,7 @@ export const EN: Record<string, string> = {
   "Ich hab das Gefühl, wir werden eine produktive Zeit miteinander haben.": "I have a feeling we're going to have a productive time together.",
   "Dein Dashboard wird vorbereitet …": "Getting your dashboard ready …",
 
-  // KI verbinden
+  // Connecting AI
   "Anmelden": "Sign in",
   "Eigener Schlüssel": "Own key",
   "Lokal": "Local",
@@ -398,7 +420,7 @@ export const EN: Record<string, string> = {
   // App.tsx
   "Lädt": "Loading",
 
-  // arbeitsverlauf.tsx
+  // work-history.tsx
   "Denkt nach …": "Thinking …",
   "Gearbeitet": "Worked",
   "Nachgedacht": "Thought",
@@ -416,7 +438,7 @@ export const EN: Record<string, string> = {
   "Zeichen eingegeben": "characters entered",
   "Prüfe…": "Checking…",
 
-  // befehlspalette.tsx
+  // command-palette.tsx
   "Befehle und Bereiche": "Commands and sections",
   "Wohin – oder frag Lukas …": "Go to a page or ask Lukas …",
   "Befehle durchsuchen": "Search commands",
@@ -430,14 +452,14 @@ export const EN: Record<string, string> = {
   "wechseln": "switch",
   "Abmelden": "Sign out",
 
-  // betrieb-einstellungen.tsx
+  // runtime-settings.tsx
   "aktiv": "active",
 
   // chat-content.tsx
   "Bild öffnen": "Open image",
   "Tabelle horizontal scrollen": "Scroll table horizontally",
 
-  // erinnerungs-import.tsx
+  // memory-import.tsx
   "Erinnerungen": "Memories",
   "Ziele": "Goals",
   "Tagebuch": "Journal",
@@ -485,7 +507,7 @@ export const EN: Record<string, string> = {
   " — bei vielen Einträgen dauert das bis zu einer Minute": " — this can take up to a minute for many items",
   "{v1} von {v2} gespeichert.": "Saved {v1} of {v2}.",
 
-  // externe-website-stats.tsx
+  // external-site-stats.tsx
   "Anruf": "Phone call",
   "E-Mail": "Email",
   "Menü": "Menu",
@@ -529,12 +551,12 @@ export const EN: Record<string, string> = {
   "Tage bis zum Abruf, kein Kalendermonat.": "days up to retrieval, regardless of calendar month.",
   "Besuche und Klicks werden nur nach Zustimmung erfasst. Anrufklicks sind keine bestätigten Telefonate. Mehrere Klicks eines Besuchs zählen einzeln; „Besuche“ zählt die zugehörigen Sitzungen. Ältere Klicks lassen sich nachträglich keiner Button-Position zuordnen.": "Visits and clicks are recorded only with consent. Call clicks do not confirm a phone conversation. Each click counts separately. “Visits” counts the corresponding sessions. Older clicks have no recorded button position.",
 
-  // fehlergrenze.tsx
+  // error-boundary.tsx
   "Diese Seite ist gestolpert": "This page ran into a problem",
   "Der Rest von Lukas läuft weiter — du kommst über das Menü überall sonst hin. Was genau schiefging, steht unter Diagnose und in der Browser-Konsole.": "The rest of Lukas is still available from the menu. Check Diagnostics and the browser console for details.",
   "Nochmal versuchen": "Try again",
 
-  // firmenwissen-import.tsx
+  // company-knowledge-import.tsx
   "Vorschau fehlgeschlagen": "Preview failed",
   "{v1} Einträge gespeichert.{v2}": "Saved {v1} entries.{v2}",
   " Übersprungen: {v1}": " Skipped {v1}",
@@ -550,7 +572,7 @@ export const EN: Record<string, string> = {
   "Firmenwissen als Text": "Company knowledge as text",
   "Einlesen & gliedern": "Read and organize",
 
-  // eintrag.tsx
+  // entry.tsx
   "Kopieren ist hier nicht verfügbar. Du kannst den Text markieren und kopieren.": "Copying is unavailable here. Select the text and copy it manually.",
   "PDF konnte nicht erstellt werden.": "Could not create PDF.",
   "Zum vorherigen Eintrag": "Go to previous entry",
@@ -578,7 +600,7 @@ export const EN: Record<string, string> = {
   // layout.worker.ts
   "Die räumliche Ansicht konnte nicht berechnet werden.": "Could not calculate the spatial layout.",
 
-  // modell.ts
+  // model.ts
   "Wissen": "Knowledge",
   "Erlebnisse": "Experiences",
   "Beziehungen": "Relationships",
@@ -594,7 +616,7 @@ export const EN: Record<string, string> = {
   "Meldung": "Notification",
   "Ungültige Gedächtnisdaten.": "Invalid memory data.",
 
-  // szene.ts
+  // scene.ts
   "Räumliche Gedächtniskarte. Einträge sind auch über Suche und Liste erreichbar.": "Spatial memory map. Use search or the list to access entries as well.",
   "Die 3D-Ansicht wurde vom Gerät pausiert. Die Einträge bleiben in der Liste erreichbar.": "Your device paused the 3D view. Entries are still available in the list.",
 
@@ -622,7 +644,7 @@ export const EN: Record<string, string> = {
   "Weitere Bereiche": "More sections",
   "Kein Bereich passt zu deiner Suche.": "No section matches your search.",
 
-  // modellwahl.tsx
+  // model-selection.tsx
   "Schnelle Antworten": "Quick replies",
   "Kurze Fragen, Danke, Definitionen": "Short questions, acknowledgements, definitions",
   "Allgemein": "General",
@@ -673,7 +695,7 @@ export const EN: Record<string, string> = {
   "{v1} – Ansichten": "{v1} views",
   "Bereich": "Section",
 
-  // rueckfrage.tsx
+  // clarification.tsx
   "Rückfrage beantworten": "Answer follow-up",
   "Lukas hat eine Rückfrage": "Lukas has a follow-up question",
   "Deine Antwort gehört zu diesem Gespräch. Du kannst eine Option wählen oder selbst antworten.": "Your answer stays in this conversation. Select an option or type your own reply.",
@@ -687,10 +709,10 @@ export const EN: Record<string, string> = {
   "Wird gesendet …": "Sending …",
   "Antwort senden": "Send reply",
 
-  // seite.tsx
+  // page.tsx
   "Wird geladen…": "Loading…",
 
-  // telefon-anleitung.tsx
+  // phone-guide.tsx
   "Hilf mir, deine Telefonie einzurichten, damit du Anrufe annehmen und selbst anrufen kannst. Führe mich bitte Schritt für Schritt — immer nur einen Schritt, dann wartest du, bis ich sage, dass es geklappt hat:\n\n1. Kurz erklären, was ich brauche (Telnyx oder Twilio, eine Rufnummer, OpenAI-Projekt für die Live-Stimme) und mir eine Empfehlung geben.\n2. Konto beim Anbieter anlegen und eine Rufnummer besorgen (inkl. Hinweis auf Adress- bzw. Identitätsnachweis für deutsche Nummern).\n3. Die Anwendung beim Anbieter anlegen und auf meine Lukas-Adresse zeigen lassen.\n4. Mir sagen, welche Servervariablen ich auf meinem Server setze (Namen und wo ich die Werte finde). Die Werte trage ich selbst dort ein — nicht hier im Chat.\n5. Den OpenAI-Webhook für eingehende Live-Anrufe einrichten.\n6. Mit der Telefon-Diagnose prüfen, ob alles stimmt, und einen Testanruf machen.\n\nIch starte mit: ": "Help me set up telephony so you can make and take calls. Guide me one step at a time and wait for my confirmation before moving on.\n\n1. Briefly explain what I need (Telnyx or Twilio, a phone number and an OpenAI project for live voice) and make a recommendation.\n2. Create an account with the provider and get a phone number. Explain the address or identity requirements for German numbers.\n3. Create the application with the provider and point it to my Lukas URL.\n4. Tell me the names of the variables to set on my server and where to find their values. I will enter those values on the server myself. Keep secrets out of the chat.\n5. Set up the OpenAI webhook for incoming live calls.\n6. Run phone diagnostics and make a test call.\n\nI am starting with ",
   "Anbieter & Nummer": "Provider and number",
   "Telnyx (empfohlen) oder Twilio, dazu eine eigene Rufnummer.": "Telnyx (recommended) or Twilio and a dedicated number.",
@@ -705,7 +727,7 @@ export const EN: Record<string, string> = {
   "Mit Lukas einrichten": "Set up with Lukas",
   "Öffnet einen Chat mit vorbereiteter Nachricht. Du schickst sie ab, Lukas führt dich Schritt für Schritt.": "Opens a chat with a draft message. Send it for step-by-step guidance from Lukas.",
 
-  // telefon-hinweis.tsx
+  // phone-notice.tsx
   "Wird an Lukas übermittelt …": "Sending to Lukas …",
   "Hinweis nicht übermittelt.": "Could not send the note.",
   "Bitte den Hinweis eintippen; dieser Browser unterstützt keine Sprachaufnahme.": "Type your note. This browser does not support voice recording.",
@@ -719,7 +741,7 @@ export const EN: Record<string, string> = {
   "Hinweis einsprechen": "Record note",
   "Deine Stimme wird nicht ins Telefonat übertragen. Beim Einsprechen ist das Mithören kurz stumm.": "Your voice stays out of the call. Monitoring is muted briefly while you record.",
 
-  // telefon-mithoeren.tsx
+  // call-monitor.tsx
   "Mithören beendet.": "Listening ended.",
   "Mithören pausiert. Zum Fortsetzen erneut starten und diese Seite geöffnet lassen.": "Listening paused. Restart to continue and keep this page open.",
   "Warte auf Gesprächsaudio …": "Waiting for call audio …",
@@ -770,7 +792,7 @@ export const EN: Record<string, string> = {
   "fehlgeschlagen": "failed",
   "Was zurückkam": "Result",
 
-  // verbrauch-fallstudie.tsx
+  // usage-case-study.tsx
   "bis": "to",
 
   // voice-panel.tsx
@@ -853,11 +875,11 @@ export const EN: Record<string, string> = {
   "Stand:": "As of",
   "· Pseudonyme Besuchs-IDs · Keine Zusammenführung beider Websites · Aufbewahrung 90 Tage": "· Pseudonymous visit IDs · Separate data for each website · 90-day retention",
 
-  // zahl.tsx
+  // number.tsx
   "{v1} Mio.": "{v1}M",
   "{v1} Tsd.": "{v1}K",
 
-  // use-sprachsitzung.ts
+  // use-voice-session.ts
   "Die Sprachverbindung konnte nicht aufgebaut werden.": "Could not connect to voice chat.",
   "Sprachaufbau abgebrochen.": "Voice connection canceled.",
   "Der Aufbau der Sprachverbindung dauert zu lange. Bitte erneut versuchen.": "Voice connection timed out. Please try again.",
@@ -872,7 +894,7 @@ export const EN: Record<string, string> = {
   "Der Server hat keine gültige Sprachverbindung geliefert.": "The server returned an invalid voice connection.",
   "Die Sprachverbindung konnte nicht gestartet werden.": "Could not start the voice connection.",
 
-  // ki-anbieter.ts
+  // ai-providers.ts
   "Liste alles auf, was du über mich weißt — aus deinen gespeicherten Erinnerungen und aus unseren bisherigen Gesprächen.\n\nRegeln:\n- Eine Angabe pro Zeile, jede Zeile beginnt mit \"- \".\n- Ordne unter diese Überschriften: Persönliches, Beruf & Firma, Projekte, Vorlieben & Arbeitsweise, Wichtige Personen, Sonstiges.\n- Nur, was du wirklich weißt. Nichts erfinden, nichts schönen, keine Vermutungen.\n- Keine Passwörter, Zugangsdaten oder Kartennummern.\n- Ohne Einleitung und ohne Schlusswort, nur die Liste.": "List everything you know about me from saved memories and previous conversations.\n\nRules\n- One fact per line, starting each line with \"- \".\n- Group the facts under Personal details, Work and company, Projects, Preferences and working style, Important people and Other.\n- Include only what you actually know. Do not invent, embellish or speculate.\n- Exclude passwords, credentials and card numbers.\n- Return only the list, without an introduction or conclusion.",
   "Öffne einen neuen Chat mit eingeschalteten Erinnerungen und schick den Prompt ab. Die gespeicherten Erinnerungen findest du außerdem in den Einstellungen unter Personalisierung — die Liste kannst du auch direkt hier einfügen.": "Start a new chat with memory enabled and send the prompt. You can also find saved memories in Settings under Personalization and paste the list here.",
   "Starte einen neuen Chat (mit Erinnerung bzw. Suche in früheren Chats, falls aktiviert) und schick den Prompt ab. Nutzt du Projekte, kannst du auch deren Anweisungen und Wissen einfügen.": "Start a new chat and send the prompt. Enable memory or search past chats if available. If you use projects, you can paste their instructions and knowledge as well.",
@@ -913,7 +935,7 @@ export const EN: Record<string, string> = {
   "Einstellungen": "Settings",
   "Posteingang": "Inbox",
 
-  // worte.ts
+  // words.ts
   "kühl": "cold",
   "müde": "tired",
   "hoch": "high",
@@ -1055,10 +1077,10 @@ export const EN: Record<string, string> = {
   "Noch nichts geschrieben": "No entries yet",
   "Lukas schreibt nach jedem Gespräch einen Eintrag. Sobald ihr geredet habt, steht hier etwas.": "Lukas writes an entry after each conversation. Talk to Lukas to see your first entry.",
 
-  // einrichtung.tsx
+  // setup-wizard.tsx
   "Entwickelt von": "Developed by",
 
-  // einstellungen.tsx
+  // settings.tsx
   "Nachrichten": "Messages",
   "Erfahrungen": "Experiences",
   "Strategien": "Strategies",
@@ -1101,7 +1123,7 @@ export const EN: Record<string, string> = {
   "Endgültig zurücksetzen": "Reset permanently",
   "Ohne Export gehen die Daten verloren. Du kannst trotzdem fortfahren.": "Without an export, the data will be lost. You can still continue.",
 
-  // firmenwissen.tsx
+  // company-knowledge.tsx
   "Das Firmenwissen konnte nicht geladen werden.": "Could not load company knowledge.",
   "„{v1}“ löschen?": "Delete “{v1}”?",
   "Ich möchte dir Firmenwissen beibringen. Frag mich Schritt für Schritt nach Leistungen, Preisen, Referenzen und was du am Telefon sagen sollst, und speichere es mit firmenwissen_speichern. Fang an mit: ": "I want to teach you about my company. Ask me one question at a time about services, prices, references and what to say over the phone. Save the answers with firmenwissen_speichern. Start by asking about ",
@@ -1121,7 +1143,7 @@ export const EN: Record<string, string> = {
   "Bearbeiten": "Edit",
   "Löschen": "Delete",
 
-  // gehirn.tsx
+  // brain.tsx
   "Unbekannt": "Unknown",
   "Gedächtnis konnte nicht geladen werden (HTTP {v1}).": "Could not load memory (HTTP {v1}).",
   "Gedächtnis nicht erreichbar.": "Memory unavailable.",
@@ -1212,7 +1234,7 @@ export const EN: Record<string, string> = {
   "Nichts unter „{v1}“": "No goals under “{v1}”",
   "Ein Ziel sagt Lukas, woran er zwischen euren Gesprächen arbeiten soll.": "A goal tells Lukas what to work on between conversations.",
 
-  // kennzahlen.tsx
+  // metrics.tsx
   "% ggü. üblich": "% vs. usual",
   "heute": "today",
   "{v1}, Verlauf über {v2} Tage": "{v1}, trend over {v2} days",
@@ -1275,7 +1297,7 @@ export const EN: Record<string, string> = {
   "Keine passenden Dienste": "No matching services",
   "Ändere die Suche oder wähle einen anderen Filter.": "Adjust your search or choose a different filter.",
 
-  // meldungen.tsx
+  // notifications.tsx
   "Meldungen konnten nicht aktualisiert werden.": "Could not refresh notifications.",
   "Als erledigt bestätigt.": "Marked as resolved.",
   "Antwort konnte nicht gespeichert werden. Dein Entwurf bleibt erhalten.": "Could not save your reply. Your draft is still here.",
@@ -1413,7 +1435,7 @@ export const EN: Record<string, string> = {
   "Die Medienaufträge konnten nicht geladen werden.": "Could not load media jobs.",
   "Noch keine Aufträge": "No jobs yet",
 
-  // telefon.tsx
+  // phone.tsx
   "PRIVAT": "PRIVATE",
   "Voller Lukas mit Gedächtnis, Zielen und Tagebuch. Nur für dich.": "Full access to Lukas, including memory, goals and journal. For you only.",
   "ÖFFENTLICH": "PUBLIC",
@@ -1556,7 +1578,7 @@ export const EN: Record<string, string> = {
   "zustellen. Ein hinterlegter Signaturschlüssel bestätigt noch nicht, dass das Ereignis aktiviert ist.": ". Having a signing key on file does not confirm that the event is enabled.",
   "Der Signaturschlüssel für eingehende Anrufe fehlt.": "The signing key for incoming calls is missing.",
 
-  // telefonanfragen.tsx
+  // call-enquiries.tsx
   "Neu": "New",
   "In Bearbeitung": "In progress",
   "Unternehmen": "Company",
@@ -1611,7 +1633,7 @@ export const EN: Record<string, string> = {
   "Neue eingehende Anrufe erscheinen hier automatisch. Bestätigte Kundenwünsche und Rückrufdaten werden zu einer Anfrage zusammengefasst. Frühere Anrufe bleiben im Anrufprotokoll.": "New incoming calls appear here automatically. Confirmed customer requests and callback details are combined into an inquiry. Earlier calls stay in the call log.",
   "Automatisch erstellte Gesprächsnotizen bitte vor einem verbindlichen Angebot prüfen. Interne Gesprächsnotizen und E-Mail-Weiterleitung werden getrennt behandelt. Hier werden keine Audioaufnahmen gespeichert.": "Review automatically generated notes before making a binding offer. Internal notes and email forwarding are handled separately. No audio recordings are stored here.",
 
-  // zugaenge.tsx
+  // credentials.tsx
   "Abruf fehlgeschlagen": "Request failed",
   "Unerwartete Antwort": "Unexpected response",
   "Die Zugänge konnten nicht geladen werden.": "Could not load credentials.",

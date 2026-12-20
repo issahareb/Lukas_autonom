@@ -53,9 +53,9 @@ if (process.argv[2] !== "--test") {
   );
   const { pool } = await import("@workspace/db");
   const { reserveModelAttempt } =
-    await import("@workspace/lukas-core/verbrauch/reservierung");
+    await import("@workspace/lukas-core/usage/reservation");
   const { withDelegationHolds } =
-    await import("@workspace/lukas-core/verbrauch/delegation-budget");
+    await import("@workspace/lukas-core/usage/delegation-budget");
   const { budgetedBatch, safeReader, runTeamBatch, withRepairBudget } =
     await import("../src/lib/team-batch.ts");
   const q = (sql, args) => pool.query(sql, args);

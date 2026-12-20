@@ -1,40 +1,36 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libProposalsMessages as localizedCopy } from "../locales/de";
 import { db } from "@workspace/db";
 import { codeProposals, type CodeProposal, type ProposalFile } from "@workspace/db";
 import { desc, eq, inArray } from "drizzle-orm";
 import { githubRequest, resolveGithubOwner, selfBranch } from "./github";
 import { logger } from "./logger";
-import { betreiberName } from "./betreiber";
+import { betreiberName as operatorName } from "./operator";
 
 /*
- * Lukas' Code-Vorschlaege.
- *
- * Der Weg ist absichtlich kurz: Lukas legt einen Vorschlag an, Betreiber liest ihn
- * im Dashboard in normaler Sprache und entscheidet dort. Kein Branch, kein
- * Pull Request, kein Wechsel zu GitHub.
- *
- * Erst beim "Annehmen" wird ueberhaupt etwas geschrieben — vorher liegt der
- * Vorschlag nur in unserer eigenen Datenbank. Deshalb braucht das Anlegen auch
- * keine separate Freigabe: der Vorschlag selbst kann nichts kaputt machen, und
- * die Entscheidung darueber IST die Freigabe.
+ * Lukas' code proposition. The path is intentionally short: Lukas creates a suggestion, Operator
+ * reads it in the dashboard in normal language and decides there. No branch, no pull request, no
+ * change to GitHub. It's only when we accept that something is written at all — before that, the
+ * proposal is only in our own database, so creating it doesn't need separate approval: the proposal
+ * itself can't break anything, and the decision about it IS approval.
  */
 
-// Branch, auf den eine angenommene Aenderung geschrieben wird — derselbe, den
-// Lukas auch beim Lesen seines eigenen Codes benutzt (lib/github.ts).
+// Branch on which an assumed change is written — the same one that Lukas also uses when reading his
+// own code (lib/github.ts).
 export const targetBranch = selfBranch;
 
 /**
- * Die aktuelle Blob-SHA einer Datei auf dem Zielbranch. `null`, wenn es die
- * Datei dort (noch) nicht gibt.
+ * The current blob SHA of a file on the target branch. `zero` if the file does not (yet) exist
+ * there.
  */
-async function aktuelleSha(
+async function currentSha(
   owner: string,
   repo: string,
-  pfad: string,
+  pathValue: string,
   branch: string | null,
 ): Promise<string | null> {
-  const apiPath = `/repos/${owner}/${repo}/contents/${pfad
+  const apiPath = `/repos/${owner}/${repo}/contents/${pathValue
     .split("/")
     .map(encodeURIComponent)
     .join("/")}`;
@@ -43,7 +39,7 @@ async function aktuelleSha(
     const existing = (await githubRequest(`${apiPath}${query}`)) as { sha?: string };
     return existing?.sha ?? null;
   } catch {
-    return null; // Datei gibt es noch nicht
+    return null; // File is not yet
   }
 }
 
@@ -56,38 +52,33 @@ export async function createProposal(args: {
   files: ProposalFile[];
 }): Promise<CodeProposal> {
   /*
-   * Festhalten, gegen WELCHEN Stand dieser Vorschlag geschrieben ist.
-   *
-   * Ohne das ueberschreibt ein spaeter angenommener Vorschlag stillschweigend
-   * alles, was in der Zwischenzeit an derselben Datei passiert ist — der
-   * Inhalt ist ja der vollstaendige alte Dateiinhalt plus Lukas' Aenderung.
+   * Stick to what state this proposal is written against. Without that, a later adopted proposal
+   * tacitly overwrites everything that has happened to the same file in the meantime — the content
+   * is the full old file content plus Lukas’ change.
    */
   const { owner, repo } = await resolveGithubOwner(args.repo);
   const branch = targetBranch();
   const files: ProposalFile[] = [];
   for (const file of args.files) {
-    const pfad = file.path.replace(/^\/+/, "");
+    const pathValue = file.path.replace(/^\/+/, "");
     files.push({
       ...file,
-      path: pfad,
-      baseSha: await aktuelleSha(owner, repo, pfad, branch),
+      path: pathValue,
+      baseSha: await currentSha(owner, repo, pathValue, branch),
     });
   }
 
   /*
-   * Den Stand des ganzen Branches festhalten, nicht nur den je Datei.
-   *
-   * Die Blob-SHA sagt, ob EINE Datei sich geaendert hat. Der Basiscommit sagt,
-   * gegen welchen Gesamtstand der Vorschlag geschrieben ist — und genau der
-   * wird beim Annehmen der Elternteil des Commits. Laesst er sich nicht
-   * ermitteln, wird der Vorschlag trotzdem angelegt: ein Vorschlag ohne Basis
-   * ist besser als gar keiner, das Annehmen sagt dann Bescheid.
+   * The Blob-SHA says if ONE file has changed, the base commit says against which overall score the
+   * proposal is written — and that's exactly what the parent of the commit will be when accepting.
+   * If it does not allow itself to be determined, the proposal is nevertheless created: a proposal
+   * without a basis is better than no one at all, the acceptance then announces.
    */
   let baseCommit: string | null = null;
   try {
-    baseCommit = await kopfCommit(owner, repo, branch);
+    baseCommit = await headerCommit(owner, repo, branch);
   } catch (err) {
-    logger.warn({ err }, "Basiscommit nicht ermittelbar — Vorschlag ohne Basis");
+    logger.warn({ err }, "Basiccommit not determinable — proposal without basis");
   }
 
   const [row] = await db
@@ -103,7 +94,7 @@ export async function createProposal(args: {
       status: "pending",
     })
     .returning();
-  logger.info({ proposalId: row.id, files: args.files.length }, "Code-Vorschlag angelegt");
+  logger.info({ proposalId: row.id, files: args.files.length }, "Code proposal created");
   return row;
 }
 
@@ -116,104 +107,89 @@ export async function getProposal(id: number): Promise<CodeProposal | null> {
   return row ?? null;
 }
 
-/** Eine Datei, die sich seit dem Vorschlag geaendert hat. */
-export type Konflikt = { pfad: string; grund: string };
+/** A file that has changed since the proposal. */
+type Conflict = { pfad: string; grund: string };
 
 /*
- * Ist der Vorschlag noch auf dem aktuellen Stand?
- *
- * Das ist die Pruefung, die gefehlt hat. Ein Vorschlag enthaelt den
- * VOLLSTAENDIGEN neuen Dateiinhalt — geschrieben gegen den Stand von damals.
- * Wird er spaeter angenommen und die Datei hat sich inzwischen geaendert, geht
- * die Zwischenzeit verloren, ohne dass jemand etwas merkt.
- *
- * Genau so hat Vorschlag #3 beim Annehmen eine Zeile entfernt, die kurz vorher
- * dazugekommen war.
+ * Is the proposal still up to date? That's the check that was missing. One proposal contains the
+ * FULL new file content — written against the state of the day. If it is accepted later and the file
+ * has changed in the meantime, then the interim is lost without anyone noticing, and so when it was
+ * accepted, suggestion #3 removed a line that had just been added.
  */
-async function pruefeAktualitaet(proposal: CodeProposal): Promise<Konflikt[]> {
+async function checkFreshness(proposal: CodeProposal): Promise<Conflict[]> {
   const { owner, repo } = await resolveGithubOwner(proposal.repo);
   const branch = targetBranch();
-  const konflikte: Konflikt[] = [];
+  const conflicts: Conflict[] = [];
 
   for (const file of proposal.files) {
-    const pfad = file.path.replace(/^\/+/, "");
-    const jetzt = await aktuelleSha(owner, repo, pfad, branch);
+    const pathValue = file.path.replace(/^\/+/, "");
+    const now = await currentSha(owner, repo, pathValue, branch);
 
-    // Alte Vorschlaege haben keine baseSha — dann ist keine Pruefung moeglich.
+    // Old propositions have no baseSha — then no examination is possible.
     if (file.baseSha === undefined) continue;
 
-    if ((file.baseSha ?? null) === jetzt) continue;
+    if ((file.baseSha ?? null) === now) continue;
 
-    konflikte.push({
-      pfad,
+    conflicts.push({
+      pfad: pathValue,
       grund:
         file.baseSha === null
-          ? "Die Datei gab es beim Vorschlag noch nicht, inzwischen schon."
-          : jetzt === null
-            ? "Die Datei wurde inzwischen gelöscht."
-            : "Die Datei wurde seit dem Vorschlag geändert.",
+          ? localizedCopy.grundCheckFreshnessFileDidNotExistTime
+          : now === null
+            ? localizedCopy.grundCheckFreshnessFileHasSinceBeenDeleted
+            : localizedCopy.grundCheckFreshnessFileHasBeenChangedSince,
     });
   }
 
-  return konflikte;
+  return conflicts;
 }
 
-/** Der Commit, auf dem der Zielbranch gerade steht. */
-async function kopfCommit(owner: string, repo: string, branch: string | null): Promise<string> {
+/** The commit on which the target branch is currently standing. */
+async function headerCommit(owner: string, repo: string, branch: string | null): Promise<string> {
   if (branch) {
     const ref = (await githubRequest(
       `/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(branch)}`,
     )) as { object?: { sha?: string } };
-    if (!ref?.object?.sha) throw new Error(`Branch ${branch} hat keinen Kopf-Commit.`);
+    if (!ref?.object?.sha) throw new Error(localizedCopy.headerCommitBranchDoesNotHaveHead(`${branch}`));
     return ref.object.sha;
   }
   const info = (await githubRequest(`/repos/${owner}/${repo}`)) as { default_branch?: string };
   const ref = (await githubRequest(
     `/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(info.default_branch ?? "main")}`,
   )) as { object?: { sha?: string } };
-  if (!ref?.object?.sha) throw new Error("Default-Branch hat keinen Kopf-Commit.");
+  if (!ref?.object?.sha) throw new Error(localizedCopy.headerCommitDefaultBranchDoesNotHave);
   return ref.object.sha;
 }
 
 /*
- * Angenommenen Vorschlag anwenden: EIN Commit, eigener Branch, Pull Request.
- *
- * WARUM NICHT MEHR DATEI FUER DATEI. Die Contents-API schreibt je Aufruf eine
- * Datei und damit einen Commit. Scheiterte die dritte, waren die ersten beiden
- * schon geschrieben — ein Zustand, den niemand beschlossen hat, und keiner, aus
- * dem man sauber zurueckkommt. Nachgestellt und bestaetigt.
- *
- * WARUM GEGEN DEN BASISCOMMIT. Vorher holte das Schreiben die AKTUELLE Blob-SHA
- * und schrieb dagegen. Wer zwischen Pruefung und Schreiben etwas aenderte, war
- * damit ueberschrieben — die Pruefung davor half nichts, weil zwischen ihr und
- * dem Schreiben ein Fenster lag. Jetzt ist der Elternteil des Commits fest:
- * `baseCommit`. Ist der Zielbranch weitergelaufen, kann der Pull Request nicht
- * ohne Weiteres mergen und sagt das.
- *
- * WARUM EIN PULL REQUEST STATT DIREKT AUF DEN ZIELBRANCH. Weil ein Konflikt
- * dort sichtbar wird, statt beim Schreiben entweder zu scheitern oder etwas zu
- * ueberfahren. Entschieden wird weiterhin im Dashboard; der Pull Request ist
- * der Beleg, nicht der Entscheidungsweg.
- *
- * Die vier Schritte der Git-Data-API bauen nacheinander aufeinander auf. Bricht
- * einer ab, ist nichts am Zielbranch passiert: Baum und Commit haengen an
- * keinem Branch, solange die Referenz nicht steht.
+ * Applying adopted suggestion: ONE commit, own branch, pull request. WHY NOT MORE FATE FOR FATEI.
+ * The Contents API writes one file per call and thus one commit. If the third failed, the first two
+ * were already written — a state that no one has decided, and no one from which one comes back
+ * clean. Before that, writing got the CURRENT Blob-SHA and wrote against it, and anyone who changed
+ * anything between exam and writing was overwritten — the exam before that didn't help, because
+ * there was a window between it and writing. Now the parent of the commit is fixed: basecommit. Once
+ * the target branch has continued, the pull request cannot merge readily and says so. WHY A PULL
+ * REQUEST STAKE DIRECTLY ON THE GOAL BRANK. Because a conflict is visible there, instead of either
+ * failing or overtaking something when writing. It's still decided in the dashboard; the pull
+ * request is the proof, not the decision-making process. The four steps of the Git Data API build up
+ * one after the other. If one breaks down, nothing has happened at the target branch: Tree and
+ * commit do not hang on any branch unless the reference is there.
  */
 async function applyProposal(proposal: CodeProposal): Promise<string> {
   const { owner, repo } = await resolveGithubOwner(proposal.repo);
   const branch = targetBranch();
 
-  const basis = proposal.baseCommit ?? (await kopfCommit(owner, repo, branch));
-  const ohneBasis = !proposal.baseCommit;
+  const basis = proposal.baseCommit ?? (await headerCommit(owner, repo, branch));
+  const withoutBasis = !proposal.baseCommit;
 
-  // 1. Baum mit ALLEN Dateien auf einmal, auf dem Baum des Basiscommits.
+  // Tree with ALL files at once, on the tree of the basic commit.
   const basisCommit = (await githubRequest(`/repos/${owner}/${repo}/git/commits/${basis}`)) as {
     tree?: { sha?: string };
   };
   if (!basisCommit?.tree?.sha) {
     throw new Error(
-      `Der Basiscommit ${basis.slice(0, 7)} ist nicht mehr auffindbar. ` +
-        "Der Vorschlag muss neu erstellt werden.",
+      localizedCopy.applyProposalBasicComplexNoLongerFindable(`${basis.slice(0, 7)}`) +
+        localizedCopy.applyProposalProposalMustReEstablished,
     );
   }
 
@@ -229,75 +205,74 @@ async function applyProposal(proposal: CodeProposal): Promise<string> {
       })),
     },
   })) as { sha?: string };
-  if (!baum?.sha) throw new Error("GitHub hat keinen Baum zurueckgegeben.");
+  if (!baum?.sha) throw new Error(localizedCopy.applyProposalGitHubHasNotReturned);
 
-  // 2. Ein Commit, Elternteil ist genau der Basiscommit.
+  // A commit, parent is exactly the basic commit.
   const commit = (await githubRequest(`/repos/${owner}/${repo}/git/commits`, {
     method: "POST",
     body: {
       message:
         `${proposal.title}\n\n${proposal.summary}\n\n` +
-        `Vorschlag #${proposal.id} von Lukas, angenommen von ${betreiberName()}.`,
+        localizedCopy.bodyProposalLukasAdopted(`${proposal.id}`, `${operatorName()}`),
       tree: baum.sha,
       parents: [basis],
     },
   })) as { sha?: string; html_url?: string };
-  if (!commit?.sha) throw new Error("GitHub hat keinen Commit zurueckgegeben.");
+  if (!commit?.sha) throw new Error(localizedCopy.applyProposalGitHubDidNotReturn);
 
-  // 3. Eigener Branch. Erst hier wird die Aenderung ueberhaupt sichtbar.
-  const vorschlagsBranch = `lukas/vorschlag-${proposal.id}`;
+  // It's only here that the change becomes visible at all.
+  const proposalBranch = `lukas/vorschlag-${proposal.id}`;
   await githubRequest(`/repos/${owner}/${repo}/git/refs`, {
     method: "POST",
-    body: { ref: `refs/heads/${vorschlagsBranch}`, sha: commit.sha },
+    body: { ref: `refs/heads/${proposalBranch}`, sha: commit.sha },
   });
 
-  // 4. Pull Request. Schlaegt das fehl (fehlende Rechte, Branch-Regel), bleibt
-  //    der Branch trotzdem stehen — die Arbeit ist nicht verloren, sie braucht
-  //    nur einen Handgriff. Deshalb ist das hier kein harter Abbruch.
-  const ziel = branch ?? undefined;
+  // Pull Request. If that goes wrong (lack of rights, branch rule), the branch still stops — the
+  // work is not lost, it just needs a handle. So this is not a hard break.
+  const goal = branch ?? undefined;
   let prUrl: string | null = null;
-  let prHinweis = "";
+  let prHint = "";
   try {
     const pr = (await githubRequest(`/repos/${owner}/${repo}/pulls`, {
       method: "POST",
       body: {
         title: proposal.title,
-        head: vorschlagsBranch,
-        ...(ziel ? { base: ziel } : {}),
+        head: proposalBranch,
+        ...(goal ? { base: goal } : {}),
         body:
-          `${proposal.summary}\n\n**Warum:** ${proposal.reasoning}\n\n` +
-          `Vorschlag #${proposal.id}, im Dashboard angenommen.\n` +
+          localizedCopy.bodyBodyWhy(`${proposal.summary}`, `${proposal.reasoning}`) +
+          localizedCopy.bodyBodyProposalAdoptedDashboard(`${proposal.id}`) +
           `Basis: \`${basis.slice(0, 7)}\``,
       },
     })) as { html_url?: string; mergeable?: boolean };
     prUrl = pr?.html_url ?? null;
   } catch (err) {
-    prHinweis =
-      `\n\nDer Pull Request liess sich nicht anlegen (${(err as Error).message}). ` +
-      `Der Branch \`${vorschlagsBranch}\` steht aber — von dort aus ist alles erhalten.`;
+    prHint =
+      localizedCopy.applyProposalPullRequestCouldNotCreated(`${(err as Error).message}`) +
+      localizedCopy.applyProposalBranchHoweverThereEverythingPreserved(`${proposalBranch}`);
   }
 
   await db
     .update(codeProposals)
-    .set({ branchName: vorschlagsBranch, pullRequestUrl: prUrl })
+    .set({ branchName: proposalBranch, pullRequestUrl: prUrl })
     .where(eq(codeProposals.id, proposal.id));
 
   logger.info(
-    { proposalId: proposal.id, commit: commit.sha, branch: vorschlagsBranch, pr: prUrl },
-    "Vorschlag als ein Commit abgelegt",
+    { proposalId: proposal.id, commit: commit.sha, branch: proposalBranch, pr: prUrl },
+    "Proposal filed as a commit",
   );
 
-  const basisHinweis = ohneBasis
-    ? "\n\nHinweis: Dieser Vorschlag stammt von vor der Einführung des Basiscommits — " +
-      "er wurde gegen den aktuellen Stand gebaut. Bitte den Commit kurz ansehen."
+  const basisHint = withoutBasis
+    ? localizedCopy.basisHintApplyNoteProposalWasMadeBefore +
+      localizedCopy.basisHintApplyWasBuiltAgainstCurrentState
     : "";
 
-  const dateien = proposal.files.map((f) => f.path).join(", ");
+  const filesValue = proposal.files.map((f) => f.path).join(", ");
   return (
-    `Übernommen als **ein** Commit auf \`${vorschlagsBranch}\` (${proposal.files.length} Datei(en): ${dateien}).` +
+    localizedCopy.applyProposalTakenOverCommitFileS(`${proposalBranch}`, `${proposal.files.length}`, `${filesValue}`) +
     (prUrl ? `\n\nPull Request: ${prUrl}` : "") +
-    basisHinweis +
-    prHinweis
+    basisHint +
+    prHint
   );
 }
 
@@ -309,9 +284,9 @@ export async function decideProposal(
   comment?: string,
 ): Promise<CodeProposal> {
   const proposal = await getProposal(id);
-  if (!proposal) throw new Error(`Vorschlag ${id} existiert nicht.`);
+  if (!proposal) throw new Error(localizedCopy.decideProposalProposalDoesNotExist(`${id}`));
   if (proposal.status === "accepted") {
-    throw new Error(`Vorschlag ${id} wurde bereits übernommen.`);
+    throw new Error(localizedCopy.decideProposalProposalHasAlreadyBeenAdopted(`${id}`));
   }
 
   if (decision !== "accept") {
@@ -328,31 +303,29 @@ export async function decideProposal(
   }
 
   /*
-   * Vor dem Schreiben: ist der Vorschlag ueberhaupt noch aktuell?
-   *
-   * Wenn nicht, wird NICHT geschrieben. Der Vorschlag geht stattdessen mit
-   * einer Begruendung an Lukas zurueck, damit er ihn gegen den jetzigen Stand
-   * neu schreibt. Das ist der Unterschied zwischen "Betreiber hat zugestimmt" und
-   * "Betreiber hat zugestimmt, dass die Arbeit der letzten Stunde geloescht wird".
+   * Before writing, is the proposal still relevant? If not, it will NOT be written. Instead, the
+   * proposal goes back to Lukas with a greeting to rewrite it against the current state. That is the
+   * difference between "Operator has agreed" and "Operators have agreed that the work of the last
+   * hour be deleted".
    */
-  const konflikte = await pruefeAktualitaet(proposal);
-  if (konflikte.length > 0) {
-    const begruendung =
-      `Nicht übernommen — der Vorschlag ist nicht mehr aktuell:\n` +
-      konflikte.map((k) => `- ${k.pfad}: ${k.grund}`).join("\n") +
-      `\n\nEr enthält den vollständigen Dateiinhalt von damals. Übernommen würde er ` +
-      `alles überschreiben, was seitdem an diesen Dateien passiert ist. ` +
-      `Lukas soll die betroffenen Dateien neu lesen und den Vorschlag gegen den ` +
-      `jetzigen Stand noch einmal schreiben.`;
+  const conflicts = await checkFreshness(proposal);
+  if (conflicts.length > 0) {
+    const rationale =
+      localizedCopy.rationaleDecideProposalNotAdoptedProposalNoLonger +
+      conflicts.map((k) => `- ${k.pfad}: ${k.grund}`).join("\n") +
+      localizedCopy.rationaleDecideProposalContainsFullFileContentsThat +
+      localizedCopy.rationaleDecideProposalOverwriteEverythingThatHasHappened +
+      localizedCopy.rationaleDecideProposalLukasReReadAffectedFiles +
+      localizedCopy.rationaleDecideProposalWriteCurrentStatusAgain;
 
-    logger.warn({ proposalId: id, konflikte }, "Vorschlag veraltet — nicht übernommen");
+    logger.warn({ proposalId: id, konflikte: conflicts }, "Proposal obsolete — not adopted");
 
     const [row] = await db
       .update(codeProposals)
       .set({
         status: "revision",
-        comment: [comment, begruendung].filter(Boolean).join("\n\n"),
-        appliedResult: begruendung,
+        comment: [comment, rationale].filter(Boolean).join("\n\n"),
+        appliedResult: rationale,
         decidedAt: new Date(),
       })
       .where(eq(codeProposals.id, id))
@@ -360,14 +333,14 @@ export async function decideProposal(
     return row;
   }
 
-  // Erst schreiben, dann als angenommen markieren. Andersherum stuende der
-  // Vorschlag auf "übernommen", obwohl GitHub den Commit abgelehnt hat.
+  // First write, then mark as accepted. On the other hand, the proposal is "taken over", although
+  // GitHub has rejected the commit.
   let appliedResult: string;
   try {
     appliedResult = await applyProposal(proposal);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    logger.error({ err, proposalId: id }, "Vorschlag konnte nicht übernommen werden");
+    logger.error({ err, proposalId: id }, "Proposal could not be accepted");
     const [row] = await db
       .update(codeProposals)
       .set({ appliedResult: `Fehlgeschlagen: ${message}` })
@@ -390,10 +363,9 @@ export async function decideProposal(
 }
 
 /*
- * Was Lukas im Systemprompt ueber seine eigenen Vorschlaege erfaehrt.
- *
- * Ohne das wuerde er nie mitbekommen, dass Betreiber etwas zurueckgeschickt oder
- * abgelehnt hat — er wuerde denselben Vorschlag wieder und wieder machen.
+ * What Lukas experiences in the system prompt about his own advances. Without that, he would never
+ * notice that Operator sent something back or rejected — he would make the same suggestion over and
+ * over again.
  */
 export async function getProposalContext(): Promise<string> {
   const rows = await db
@@ -407,13 +379,16 @@ export async function getProposalContext(): Promise<string> {
   const lines = rows.map((r) => {
     if (r.status === "revision") {
       return (
-        `- #${r.id} "${r.title}" — {{BETREIBER}} hat zurückgeschickt und kommentiert: ` +
+        localizedCopy.linesGetProposalBetreiberHasSentBackCommented(`${r.id}`, `${r.title}`) +
         `"${(r.comment ?? "").slice(0, 400)}" ` +
-        `Arbeite den Kommentar ein und schick den Vorschlag neu.`
+        localizedCopy.linesGetProposalWorkCommentReSendProposal
       );
     }
-    return `- #${r.id} "${r.title}" — liegt im Dashboard und wartet auf {{BETREIBERS}} Entscheidung. Schlag das nicht nochmal vor.`;
+    return localizedCopy.linesGetProposalDashboardWaitingBetreibersDecision(`${r.id}`, `${r.title}`);
   });
 
-  return ["## DEINE OFFENEN CODE-VORSCHLÄGE", ...lines].join("\n");
+  return [localizedCopy.pendingCodeChanges, ...lines].join("\n");
 }
+
+// Preserve the existing module API for consumers.
+export type { Conflict as Konflikt };

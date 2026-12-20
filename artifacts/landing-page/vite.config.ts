@@ -5,7 +5,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-// PORT/BASE_PATH kommen im Deployment aus der Umgebung; lokal gelten Defaults.
+// PORT/BASE_PATH come from the surrounding area in the deployment; local defaults apply.
 const port = Number(process.env.PORT) > 0 ? Number(process.env.PORT) : 5174;
 const basePath = process.env.BASE_PATH ?? "/";
 

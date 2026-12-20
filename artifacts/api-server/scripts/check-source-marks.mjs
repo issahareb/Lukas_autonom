@@ -35,20 +35,20 @@ if(!mode){
   const path=new URL(process.env.DATABASE_URL).pathname;
   assert.match(path,/^\/source_check_[a-f0-9]{32}$/);
   const {pool}=await import("@workspace/db");
-  const {markiereFremdinhalt,checkPolicy,hatFremdinhalt,isAffirmation,setMcpRiskTiers}=await import("../src/lib/policy.ts");
+  const {markiereFremdinhalt: markExternalContent,checkPolicy,hatFremdinhalt: hatExternalContent,isAffirmation,setMcpRiskTiers}=await import("../src/lib/policy.ts");
   const query=(sql,args)=>pool.query(sql,args);
   try {
     if(mode==="save"){
       for(const [n,name] of channels.entries()){
         await query("INSERT INTO lukas_conversations(id,title) VALUES ($1,'source test')",[n+1]);
-        await markiereFremdinhalt(n+1,name);
+        await markExternalContent(n+1,name);
       }
-      await markiereFremdinhalt(-4711,"email_read","worker-order");
+      await markExternalContent(-4711,"email_read","worker-order");
       await query("INSERT INTO lukas_conversations(id,title) VALUES (99,'clean')");
-      await markiereFremdinhalt(99,"query_memory");
+      await markExternalContent(99,"query_memory");
       assert.equal((await query("SELECT count(*)::int AS n FROM lukas_source_marks")).rows[0].n,channels.length+1);
     }else if(mode==="check"){
-      assert.equal(hatFremdinhalt(1),false);
+      assert.equal(hatExternalContent(1),false);
       for(const [n] of channels.entries()){
         const check=await checkPolicy("execute_on_host",{command:"test-only"},n+1);
         assert.equal(check.allow,false);
@@ -118,14 +118,14 @@ if(!mode){
       assert.equal((await query("SELECT 1 FROM lukas_source_marks WHERE conversation_id=2")).rowCount,0);
     }else if(mode==="expired"){
       assert.equal((await checkPolicy("create_subagent",goal,1)).allow,true);
-      await Promise.all([markiereFremdinhalt(1,"web_search"),markiereFremdinhalt(1,"email_read")]);
+      await Promise.all([markExternalContent(1,"web_search"),markExternalContent(1,"email_read")]);
       assert.equal((await query("SELECT 1 FROM lukas_source_marks WHERE conversation_id=1")).rowCount,1);
     }else{
       assert.equal(mode,"failure");
       assert.equal((await checkPolicy("create_subagent",goal,1)).allow,false);
       await query("ALTER TABLE lukas_source_marks RENAME TO inaccessible_marks");
       await assert.rejects(checkPolicy("create_subagent",goal,1));
-      await assert.rejects(markiereFremdinhalt(1,"email_read"));
+      await assert.rejects(markExternalContent(1,"email_read"));
     }
   }finally{await pool.end();}
 }

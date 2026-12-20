@@ -1,27 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { mitFortsetzung } from "@workspace/lukas-core/modell/fortsetzung";
+import { mitFortsetzung } from "@workspace/lukas-core/model/continuation";
 /*
- * LUKAS ALS CODING-AGENT FUER SWE-BENCHMARKS (Claw-SWE-Bench, eigene Aufgaben).
- *
- * Kein zweiter Agent neben Lukas, sondern Lukas' eigene Bausteine:
- *   - Modellwahl, Prompt-Cache, Fallbacks:  callLukasModel / directRoute("code")
- *   - Kuerzen alter Ergebnisse mit Referenz:  verdichteWerkzeugErgebnisse + lies_ergebnis
- *   - Wiederholungs- und Kreiserkennung:      Arbeitsschleife.hinweise
- *   - Denktiefe erst nach Fehlrunden anheben: effort "high" nach zwei Fehlrunden
- *     (oder fest, mit LUKAS_SWE_REASONING_EFFORT, z. B. "xhigh" wie im
- *     Protokoll der Claw-SWE-Bench-Rangliste)
- *   - Kontextfenster waechst mit der Schwierigkeit: KontextRegler (Stufe 0-2),
- *     angehoben durch Nachlesen, volles Fenster, Fehlrunden, lange Arbeit
- *   - Erfolgsbeleg vor "fertig":              finish nur mit Patch und Pruefung nach der letzten Aenderung
- *
- * Neu sind nur die Werkzeuge fuer ein Repository. Sie laufen per `docker exec`
- * im Aufgaben-Container; der Denk-Loop laeuft ausserhalb. Der Container braucht
- * deshalb kein Netz — das Modell spricht nur der Host.
- *
- * Aufruf:
- *   node lukas-coder.mjs --container NAME --prompt-file DATEI --out ORDNER
- *        [--workdir /testbed] [--timeout SEKUNDEN] [--max-turns N]
+ * LUKAS AS CODING AGENT FOR SWE-BENCHMARKS (Claw-SWE-Bench, own tasks). No second agent next to
+ * Lukas, but Lukas' own building blocks: - Model choice, prompt cache, fallbacks: callLukasModel /
+ * directRoute("code") - shorts of old results with reference: verdichteWerkzeugErgebnisse +
+ * lies_ergebnis - Repeat and circle detection: working loop.Notes - lift the depth of thought only
+ * after missed rounds: effort "high" after two missed round (or fixed, with
+ * LUKAS_SWE_REASONING_EFFORT, e.g. "xhigh" as in the protocol of the Claw-SWE-Bench rankings) -
+ * context window wavers with the difficulty: context controller (level 0-2), raised by reading,
+ * full window, missed rounds, long work - proof of success before "finish": finish only with patch
+ * and checking after the last change New are only the tools for a repository. They run on `docker
+ * exec` The container does not need a network — the model speaks only the host. Call: node
+ * lukas-coder.mjs --container NAME --prompt-file DATEI --out ORDNER [--workdir /testbed]
+ * [--timeout SEKUNDEN] [- -max-turns N]
  */
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
@@ -29,32 +21,32 @@ import { join } from "node:path";
 import type OpenAI from "openai";
 import { callLukasModel, verbrauchsUebersicht } from "../lib/ai/model-client";
 import { directRoute } from "../lib/ai/model-router";
-import { verdichteWerkzeugErgebnisse } from "../lib/ai/verdichten";
-import { liesAusschnitt, mitErgebnisAblage } from "../lib/ai/ergebnis-ablage";
-import { Arbeitsschleife } from "../lib/arbeitsschleife";
-import { denktiefeFuerRunde, festeDenktiefeAusUmgebung } from "./denktiefe";
-import { KontextRegler, kontextSignaleDerRunde } from "@workspace/lukas-core/modell/kontext-stufe";
+import { verdichteWerkzeugErgebnisse } from "../lib/ai/compact";
+import { liesAusschnitt, mitErgebnisAblage } from "../lib/ai/result-store";
+import { Arbeitsschleife } from "../lib/agent-loop";
+import { denktiefeFuerRunde, festeDenktiefeAusUmgebung } from "./reasoning-effort";
+import { KontextRegler, kontextSignaleDerRunde } from "@workspace/lukas-core/model/context-tier";
 
-type Nachricht = OpenAI.Chat.Completions.ChatCompletionMessageParam;
-type Werkzeug = OpenAI.Chat.Completions.ChatCompletionTool;
+type ChatMessage = OpenAI.Chat.Completions.ChatCompletionMessageParam;
+type ChatTool = OpenAI.Chat.Completions.ChatCompletionTool;
 
-export type CoderOptionen = {
+export type CoderOptions = {
   container: string;
   aufgabe: string;
   out: string;
   workdir?: string;
   timeoutSek?: number;
   maxRunden?: number;
-  /** Fuer Tests: Befehle ohne Docker ausfuehren. */
+  /** For tests: execute commands without Docker. */
   ausfuehren?: (befehl: string, eingabe?: string, timeoutMs?: number) => Promise<{ code: number; out: string }>;
-  /** Fuer Tests: Modell ersetzen. */
+  /** For tests: Replace model. */
   modell?: typeof callLukasModel;
-  /** Pause vor dem ersten Wiederholversuch nach einem Modellfehler (Tests: 0). */
+  /** Pause before the first repetition after a model error (tests: 0). */
   wiederholPauseMs?: number;
 };
 
-const AUSGABE_MAX = 12_000;
-// Aufruf eines Testlaeufers (Modultests), nicht bloss ein Skript.
+const MAX_OUTPUT = 12_000;
+// Calling a test point (module tests), not just a script.
 const TESTLAEUFER = /\b(pytest|py\.test|runtests\.py|tox|nox|unittest|go\s+test|cargo\s+(test|nextest)|npm\s+(run\s+)?test|npx\s+(jest|vitest|mocha)|yarn\s+(run\s+)?test|pnpm\s+(run\s+)?test|jest|vitest|mocha|mvn\b|gradlew?\b|rspec|rake\s+test|bundle\s+exec|phpunit|composer\s+test|ctest|make\s+(test|check)|meson\s+test|dotnet\s+test|sbt\s+test)/;
 const TESTPFAD = /(^|\/)(tests?|testing|__tests__|spec)\/|(^|\/)test_[^/]*\.py$|_test\.(py|go|rs|rb|js|ts)$|\.(spec|test)\.[jt]sx?$|Test\.java$/;
 
@@ -76,7 +68,7 @@ Rules:
 - If many turns pass without progress, your hypothesis is probably wrong: re-read the issue and the failing behavior instead of piling up workarounds.
 - Do not stop to ask questions. There is no human. Decide and proceed.`;
 
-export const WERKZEUGE: Werkzeug[] = [
+export const TOOLS: ChatTool[] = [
   { type: "function", function: { name: "bash", description: "Run a shell command in the repository (cwd = repository root). Output is truncated to head and tail. Use for running scripts and tests.", parameters: { type: "object", properties: { command: { type: "string" }, timeout: { type: "integer", description: "seconds, default 180, max 900" } }, required: ["command"] } } },
   { type: "function", function: { name: "read_file", description: "Read a file with line numbers. Use start_line/end_line for large files (max 400 lines per call).", parameters: { type: "object", properties: { path: { type: "string" }, start_line: { type: "integer" }, end_line: { type: "integer" } }, required: ["path"] } } },
   { type: "function", function: { name: "search", description: "Search the repository with an extended regex (grep -rnE). Optional path and glob (e.g. '*.py').", parameters: { type: "object", properties: { pattern: { type: "string" }, path: { type: "string" }, glob: { type: "string" } }, required: ["pattern"] } } },
@@ -89,7 +81,7 @@ export const WERKZEUGE: Werkzeug[] = [
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-export function kuerzeAusgabe(text: string, max = AUSGABE_MAX): string {
+export function truncateOutput(text: string, max = MAX_OUTPUT): string {
   if (text.length <= max) return text;
   const kopf = Math.floor(max * 0.4);
   const fuss = max - kopf;
@@ -103,7 +95,7 @@ export function istTestpfad(pfad: string, workdir: string): boolean {
 
 function dockerAusfuehren(container: string, workdir: string) {
   return (befehl: string, eingabe?: string, timeoutMs = 180_000) => new Promise<{ code: number; out: string }>((resolve) => {
-    // Conda-Umgebung der SWE-bench-Bilder, falls vorhanden; sonst harmlos.
+    // Conda environment of the SWE bench images, if any; otherwise harmless.
     const vorspann = "source /opt/miniconda3/bin/activate testbed >/dev/null 2>&1 || true; ";
     const p = spawn("docker", ["exec", "-i", "-w", workdir, container, "bash", "-c", vorspann + befehl], { stdio: ["pipe", "pipe", "pipe"] });
     const teile: Buffer[] = [];
@@ -121,11 +113,11 @@ function dockerAusfuehren(container: string, workdir: string) {
   });
 }
 
-export async function loeseAufgabe(o: CoderOptionen): Promise<{ finish: string; runden: number; patch: string; usage: Record<string, number>; dauerSek: number }> {
+export async function solveTask(o: CoderOptions): Promise<{ finish: string; runden: number; patch: string; usage: Record<string, number>; dauerSek: number }> {
   return mitErgebnisAblage(() => loeseIsoliert(o));
 }
 
-async function loeseIsoliert(o: CoderOptionen) {
+async function loeseIsoliert(o: CoderOptions) {
   const workdir = o.workdir ?? "/testbed";
   const exec = o.ausfuehren ?? dockerAusfuehren(o.container, workdir);
   const modell = o.modell ?? callLukasModel;
@@ -154,23 +146,23 @@ async function loeseIsoliert(o: CoderOptionen) {
         const r = await exec(String(a.command ?? ""), undefined, sek * 1000);
         letztePruefung = runde;
         if (TESTLAEUFER.test(String(a.command ?? ""))) letzterTestlauf = runde;
-        return { text: kuerzeAusgabe(`exit code: ${r.code}\n${r.out}`), ok: r.code === 0 };
+        return { text: truncateOutput(`exit code: ${r.code}\n${r.out}`), ok: r.code === 0 };
       }
       case "read_file": {
         const start = Math.max(1, Number(a.start_line) || 1);
         const ende = Math.min(start + 399, Number(a.end_line) || start + 399);
         const r = await exec(`f=${q(pfad(a.path))}; [ -f "$f" ] || { echo "no such file: $f"; exit 2; }; n=$(wc -l < "$f"); echo "[$f: lines ${start}-${ende} of $n]"; awk 'NR>=${start} && NR<=${ende} { printf "%6d\\t%s\\n", NR, $0 }' "$f"`);
-        return { text: kuerzeAusgabe(r.out, 24_000), ok: r.code === 0 };
+        return { text: truncateOutput(r.out, 24_000), ok: r.code === 0 };
       }
       case "search": {
         const glob = a.glob ? `--include=${q(String(a.glob))}` : "";
         const r = await exec(`grep -rnEI ${glob} --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=target --exclude-dir=__pycache__ -e ${q(String(a.pattern ?? ""))} ${q(pfad(a.path ?? "."))} | head -200; true`);
-        return { text: kuerzeAusgabe(r.out.trim() || "no matches", 16_000), ok: true };
+        return { text: truncateOutput(r.out.trim() || "no matches", 16_000), ok: true };
       }
       case "list_dir": {
         const tiefe = Math.min(4, Math.max(1, Number(a.depth) || 2));
         const r = await exec(`find ${q(pfad(a.path ?? "."))} -maxdepth ${tiefe} \\( -name .git -o -name node_modules -o -name __pycache__ -o -name target -o -name '.*' \\) -prune -o -print | head -400`);
-        return { text: kuerzeAusgabe(r.out, 16_000), ok: r.code === 0 };
+        return { text: truncateOutput(r.out, 16_000), ok: r.code === 0 };
       }
       case "str_replace": {
         const p = pfad(a.path);
@@ -207,7 +199,7 @@ async function loeseIsoliert(o: CoderOptionen) {
         if (letzteAenderung >= 0 && letztePruefung < letzteAenderung && finishVersuche < 2) {
           return { text: "Not accepted yet: you edited code after your last verification run. Run the reproduction and the closest tests once more, then finish.", ok: false };
         }
-        // Einmal: nach der letzten Aenderung keine bestehenden Tests gelaufen.
+        // Once: after the last change, no existing tests were run.
         if (letzteAenderung >= 0 && letzterTestlauf < letzteAenderung && !testTorGenutzt) {
           testTorGenutzt = true;
           return { text: "Not accepted yet: no existing tests were run after your last edit. Run the existing test file(s) of the module you changed with the project's test runner (e.g. pytest path/to/test_x.py, go test ./pkg/..., cargo test, npm test -- file) and fix any failure caused by your change. Also confirm your reproduction passes. Then finish.", ok: false };
@@ -220,40 +212,36 @@ async function loeseIsoliert(o: CoderOptionen) {
   }
 
   const start = Date.now();
-  const convo: Nachricht[] = [
+  const convo: ChatMessage[] = [
     { role: "system", content: SYSTEM.replace("{WORKDIR}", workdir) },
     { role: "user", content: o.aufgabe },
   ];
   const schleife = new Arbeitsschleife();
   let fehlrunden = 0;
   let ende = "max_turns";
-  let ohneWerkzeug = 0;
+  let roundsWithoutTools = 0;
   /*
-   * Ausgabegrenze: Denkmodelle verbrauchen sie mitunter komplett mit
-   * Nachdenken und liefern dann weder Text noch Werkzeugaufruf. Das ist kein
-   * Aufgeben, sondern ein abgeschnittener Zug. Er zaehlt deshalb nicht als
-   * "ohne Werkzeug"; die Grenze wird verdoppelt (bis 65536) und das Modell
-   * aufgefordert, knapp zu denken und zu handeln.
+   * Output limit: Thinking models sometimes consume them completely with thinking and then deliver
+   * neither text nor tool call. It therefore does not count as "without a tool"; the limit is
+   * doubled (up to 65536) and the model is asked to think and act narrowly.
    */
   let ausgabeGrenze = Number(process.env.LUKAS_SWE_MAX_OUTPUT ?? 32768);
   let abgeschnitten = 0;
   let kostenUsd = 0;
-  // Abschaltbar fuer den Vergleich mit dem alten Verhalten (LUKAS_SWE_DENKWEG=0).
+  // Turn off for comparison with the old behavior (LUKAS_SWE_DENKWEG=0).
   const denkwegBehalten = process.env.LUKAS_SWE_DENKWEG !== "0";
-  // Feste Denktiefe fuer jede Runde statt der Anhebung nach Fehlrunden. Fuer
-  // Laeufe nach dem Protokoll der Rangliste, deren Agenten mit "xhigh" liefen.
+  // Fixed mindset for each round instead of raising after missed rounds, for runs according to the
+  // protocol of the rankings, whose agents ran with "xhigh".
   const festeDenktiefe = festeDenktiefeAusUmgebung(process.env.LUKAS_SWE_REASONING_EFFORT);
-  // Dynamisches Kontextfenster: waechst bei Anzeichen einer schweren Aufgabe,
-  // faengt bei der naechsten Aufgabe wieder klein an. LUKAS_SWE_KONTEXT=fest
-  // haelt es auf Stufe 0 (Vergleich mit dem alten Verhalten).
+  // Dynamic context window: rises at signs of a difficult task, starts small again at the next task.
+  // LUKAS_SWE_KONTEXT=holds it at level 0 (comparison with the old behavior).
   const kontext = new KontextRegler(process.env.LUKAS_SWE_KONTEXT === "fest");
   let fensterVoll = false;
   /*
-   * Zeitgefuehl: Ein Denkmodell braucht pro Zug oft eine halbe Minute und
-   * mehr. Ohne Hinweis erkundet es bis zum harten Abbruch und gibt nie einen
-   * Patch ab. Deshalb kennt es sein Budget von Anfang an, und an festen
-   * Marken (50 %, 75 %, 90 % der Zeit) kommt ein Hinweis. Die ersten beiden
-   * nur, solange noch keine Aenderung an der Codebasis anliegt.
+   * Time feeling: a thinking model often takes half a minute or more per move, and without a clue it
+   * explores to the point of hard breaking and never gives a patch, so it knows its budget from the
+   * start, and a clue comes to fixed brands (50%, 75%, 90% of the time). The first two only, as long
+   * as there is no change to the code base.
    */
   const budgetMs = Math.max(1, deadline - start);
   const zeitMarken = [
@@ -263,9 +251,9 @@ async function loeseIsoliert(o: CoderOptionen) {
   ];
   let naechsteMarke = 0;
   /*
-   * Kurswechsel: Ungeloeste Aufgaben liefen im Median 100+ Runden an einer
-   * falschen Annahme entlang. An festen Runden (Standard 40 und 80) einmal
-   * innehalten: Erwartung neu formulieren, Belege pruefen, Alternative nennen.
+   * Change of course: Ungeloeste tasks ran in the median 100+ laps along a false assumption. At
+   * fixed laps (standard 40 and 80) stop once: reformulate expectations, check documents, name
+   * alternative.
    */
   const reflexionsRunden = new Set((process.env.LUKAS_SWE_REFLEXION_RUNDEN ?? "40,80").split(",").map((x) => Number(x.trim())).filter((x) => x > 0));
   convo.push({ role: "user", content: `[system] Time budget: about ${Math.round(budgetMs / 60000)} minutes wall clock in total; each turn takes time. Aim to have a fix applied by the halfway point.` });
@@ -290,18 +278,16 @@ async function loeseIsoliert(o: CoderOptionen) {
     }
     const route = directRoute("code");
     /*
-     * Ein einzelner Fehler des Anbieters (Ueberlastung, Zeitueberschreitung,
-     * abgerissene Verbindung) darf nicht die ganze Aufgabe beenden: bis zu
-     * vier Versuche mit wachsender Pause, immer beim selben Modell (kein
-     * Wechsel auf einen nicht eingerichteten Ersatz). Jeder Fehler steht im
-     * Protokoll.
+     * A single provider error (overload, timeout, disconnected connection) must not end the entire
+     * task: up to four attempts with a growing break, always on the same model (no change to an
+     * unequipped replacement). Every mistake is in the Minutes.
      */
     const effort = denktiefeFuerRunde(festeDenktiefe, fehlrunden, abgeschnitten);
     let r;
     for (let versuch = 1; ; versuch++) {
       try {
         r = await modell({
-          quelle: "sonstige", cacheKey: `lukas-swe-${o.container}`, route, tools: WERKZEUGE, allowFallback: false,
+          quelle: "sonstige", cacheKey: `lukas-swe-${o.container}`, route, tools: TOOLS, allowFallback: false,
           messages: verdichteWerkzeugErgebnisse(convo, true, kontext.einstellung), maxTokens: ausgabeGrenze,
           kontext: kontext.einstellung,
           ...(effort ? { effort } : {}),
@@ -328,15 +314,15 @@ async function loeseIsoliert(o: CoderOptionen) {
       convo.push({ role: "user", content: "[system] Your previous reply hit the output limit while still reasoning, so nothing was sent. Keep your reasoning short and make one concrete tool call now." });
       continue;
     }
-    // Denkweg zurueck in den Verlauf: das Modell denkt weiter statt neu.
-    const fortsetzen = (m: Nachricht) => denkwegBehalten ? mitFortsetzung(m, r) : m;
+    // Thinking back into the course: the model thinks further instead of new.
+    const fortsetzen = (m: ChatMessage) => denkwegBehalten ? mitFortsetzung(m, r) : m;
     if (r.toolCalls.length === 0) {
       convo.push(fortsetzen({ role: "assistant", content: r.content || "" }));
-      if (++ohneWerkzeug >= 3) { ende = "no_tool_calls"; break; }
+      if (++roundsWithoutTools >= 3) { ende = "no_tool_calls"; break; }
       convo.push({ role: "user", content: "[system] Continue autonomously with the tools. When the fix is applied and verified, call finish." });
       continue;
     }
-    ohneWerkzeug = 0;
+    roundsWithoutTools = 0;
     abgeschnitten = 0;
     convo.push(fortsetzen({
       role: "assistant", content: r.content || null,
@@ -347,7 +333,7 @@ async function loeseIsoliert(o: CoderOptionen) {
     let fertig: string | undefined;
     for (const tc of r.toolCalls) {
       let a: Record<string, unknown> = {};
-      try { a = tc.arguments ? JSON.parse(tc.arguments) : {}; } catch { /* Werkzeug meldet fehlende Felder */ }
+      try { a = tc.arguments ? JSON.parse(tc.arguments) : {}; } catch { /* ChatTool meldet fehlende Felder */ }
       let ergebnis: { text: string; ok: boolean; ende?: string };
       try { ergebnis = await werkzeug(tc.name, a); }
       catch (err) { ergebnis = { text: `Error: ${err instanceof Error ? err.message : String(err)}`, ok: false }; }
@@ -380,11 +366,11 @@ function argument(name: string): string | undefined {
   return i > 0 ? process.argv[i + 1] : undefined;
 }
 
-// Direkt gestartet (gebuendelt als lukas-coder.mjs): CLI.
+// Directly started (built as lukas-coder.mjs): CLI.
 if (process.argv[1] && /lukas-coder\.mjs$/.test(process.argv[1])) {
-  // Ein Benchmark-Zug ist ein langer Zug: keine Chat-Grenzen.
+  // A benchmark train is a long train: no chat limits.
   process.env.LUKAS_CONTEXT_MAX_CHARS ??= "400000";
-  // Hoechste Kontextstufe: 4 x 400.000 Zeichen, im Rahmen eines 1-Mio.-Token-Modells.
+  // Highest context level: 4 x 400,000 characters, within the framework of a 1 million token model.
   process.env.LUKAS_CONTEXT_OBERGRENZE ??= "1600000";
   process.env.LUKAS_TURN_TOKEN_BUDGET ??= "0";
   process.env.LUKAS_TURN_MAX_MINUTEN ??= "0";
@@ -395,7 +381,7 @@ if (process.argv[1] && /lukas-coder\.mjs$/.test(process.argv[1])) {
     console.error("usage: lukas-coder.mjs --container NAME --prompt-file FILE --out DIR [--workdir /testbed] [--timeout SEC] [--max-turns N]");
     process.exit(2);
   }
-  loeseAufgabe({
+  solveTask({
     container, out, aufgabe: readFileSync(promptDatei, "utf8"), workdir: argument("workdir"),
     timeoutSek: Number(argument("timeout")) || undefined, maxRunden: Number(argument("max-turns")) || undefined,
   }).then((e) => {
@@ -403,3 +389,6 @@ if (process.argv[1] && /lukas-coder\.mjs$/.test(process.argv[1])) {
     process.exit(0);
   }).catch((err) => { console.error(err); process.exit(1); });
 }
+
+// Existing clients still import these public names.
+export { truncateOutput as kuerzeAusgabe, solveTask as loeseAufgabe, type CoderOptions as CoderOptionen, TOOLS as WERKZEUGE };

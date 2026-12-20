@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiMessage } from "@/lib/api-message";
-import { useSprache, useT } from "@/lib/i18n";
+import { useSprache as useLanguage, useT } from "@/lib/i18n";
 import { useEffect, useState, useCallback } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -14,7 +14,7 @@ import {
   ChevronRight,
   GitPullRequest,
 } from "lucide-react";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/seite";
+import { Seite as Page, Karte as Card, Chip, Leer, Laedt as Loading, Fehler as ErrorValue, staffel as stagger } from "@/components/page";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -32,9 +32,8 @@ type Proposal = {
   appliedResult: string | null;
   targetBranch: string | null;
   /*
-   * Branch und Pull Request entstehen erst beim Annehmen. Sie stehen hier,
-   * weil ein uebernommener Vorschlag sonst nur ein Haken waere: mit dem Link
-   * kann man nachsehen, WAS tatsaechlich hinausgegangen ist.
+   * Branch and Pull Request are only created when accepted, and they are here because an accepted
+   * proposal would otherwise only be a catch: with the link you can see what actually went out.
    */
   branchName: string | null;
   pullRequestUrl: string | null;
@@ -61,7 +60,7 @@ function authHeaders(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-/** Eine offene Karte: was passiert, welche Dateien, drei Knöpfe. */
+/** An open card: what happens, what files, three buttons. */
 function OpenProposal({
   proposal,
   onDone,
@@ -69,7 +68,7 @@ function OpenProposal({
   proposal: Proposal;
   onDone: () => void;
 }) {
-  const { t, locale } = useSprache();
+  const { t, locale } = useLanguage();
   const [showFiles, setShowFiles] = useState(false);
   const [openFile, setOpenFile] = useState<string | null>(null);
   const [comment, setComment] = useState("");
@@ -78,7 +77,7 @@ function OpenProposal({
 
   const decide = async (action: "accept" | "reject" | "revise") => {
     if (action === "revise" && !comment.trim()) {
-      setError(t("Schreib kurz dazu, was Lukas anders machen soll."));
+      setError(t("Briefly describe what Lukas should change."));
       return;
     }
     setBusy(true);
@@ -95,7 +94,7 @@ function OpenProposal({
       }
       onDone();
     } catch (err) {
-      setError(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
+      setError(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
     } finally {
       setBusy(false);
     }
@@ -125,14 +124,14 @@ function OpenProposal({
 
       <div className="space-y-3">
         <div>
-          <h3 className="text-xs text-muted-foreground mb-1">{t("Was passiert")}</h3>
+          <h3 className="text-xs text-muted-foreground mb-1">{t("What will change")}</h3>
           <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">
             {proposal.summary}
           </p>
         </div>
         {proposal.reasoning && (
           <div>
-            <h3 className="text-xs text-muted-foreground mb-1">{t("Warum")}</h3>
+            <h3 className="text-xs text-muted-foreground mb-1">{t("Why")}</h3>
             <p className="text-sm leading-relaxed text-muted-foreground whitespace-pre-wrap break-words">
               {proposal.reasoning}
             </p>
@@ -146,8 +145,8 @@ function OpenProposal({
           className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
         >
           {showFiles ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-          {proposal.files.length} {proposal.files.length === 1 ? t("Datei") : t("Dateien")}
-          {!showFiles && t(" — ansehen")}
+          {proposal.files.length} {proposal.files.length === 1 ? t("File") : t("Files")}
+          {!showFiles && t(" — view")}
         </button>
 
         {showFiles && (
@@ -161,7 +160,7 @@ function OpenProposal({
                   {/* Mono: das ist ein Dateipfad. */}
                   <span className="truncate font-mono">{f.path}</span>
                   <span className="shrink-0 text-muted-foreground">
-                    {f.content.split("\n").length} {t("Zeilen")}
+                    {f.content.split("\n").length} {t("lines")}
                   </span>
                 </button>
                 {openFile === f.path && (
@@ -179,7 +178,7 @@ function OpenProposal({
         <textarea
           value={comment}
           onChange={(e) => setComment(e.target.value)}
-          placeholder={t("Kommentar (nötig zum Zurückschicken, sonst optional)…")}
+          placeholder={t("Comment (required to send back, otherwise optional)…")}
           rows={2}
           className="w-full resize-y rounded-2xl bg-muted/60 px-4 py-3 text-sm outline-none transition-colors placeholder:text-muted-foreground/60 focus:bg-muted/60"
           data-testid={`proposal-comment-${proposal.id}`}
@@ -192,7 +191,7 @@ function OpenProposal({
             onClick={() => decide("accept")}
             className="flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03] disabled:opacity-40 disabled:hover:scale-100"
           >
-            <Check className="h-4 w-4" /> {t("Annehmen")}
+            <Check className="h-4 w-4" /> {t("Accept")}
           </button>
           <button
             type="button"
@@ -200,7 +199,7 @@ function OpenProposal({
             onClick={() => decide("revise")}
             className="flex items-center gap-1.5 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-[var(--hd-hover)] disabled:opacity-40"
           >
-            <Undo2 className="h-4 w-4" /> {t("Mit Kommentar zurück")}
+            <Undo2 className="h-4 w-4" /> {t("Send back with comment")}
           </button>
           <button
             type="button"
@@ -208,18 +207,18 @@ function OpenProposal({
             onClick={() => decide("reject")}
             className="flex items-center gap-1.5 rounded-full bg-destructive/12 px-4 py-2 text-sm text-[color:var(--bad)] transition-colors hover:bg-destructive/20 disabled:opacity-40"
           >
-            <X className="h-4 w-4" /> {t("Ablehnen")}
+            <X className="h-4 w-4" /> {t("Deny")}
           </button>
         </div>
         <p className="text-[11px] text-muted-foreground">
           {proposal.targetBranch ? (
             <>
-              {t("Beim Annehmen geht die Änderung direkt auf")}{" "}
-              <span className="font-mono">{proposal.targetBranch}</span> {t("— den Branch, den Railway baut. Sie ist damit ein paar Minuten später live. Vorher passiert nichts.")}
+              {t("Accepting sends the change directly to")}{" "}
+              <span className="font-mono">{proposal.targetBranch}</span> {t("— the branch Railway builds. It will go live a few minutes later. Nothing happens until you accept.")}
             </>
           ) : (
             <>
-              {t("Erst beim Annehmen wird die Änderung geschrieben. Achtung: es ist kein Deploy-Branch gesetzt, sie landet auf dem Default-Branch und wird nicht ausgeliefert.")}
+              {t("Accepting writes the change to the default branch. No deployment branch is configured, so the change will stay undeployed.")}
             </>
           )}
         </p>
@@ -238,14 +237,14 @@ export default function Proposals() {
     try {
       const res = await fetch(`${BASE}/api/lukas/proposals`, { headers: authHeaders() });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const daten = await res.json();
-      // Geprueft statt blind uebernommen: eine unerwartete Antwort wuerde im
-      // .filter() werfen und die ganze Seite schwarz machen.
-      if (!Array.isArray(daten)) throw new Error(t("unerwartete Antwort vom Server"));
-      setRows(daten);
+      const data = await res.json();
+      // Applied tested instead of blind: an unexpected answer would be thrown in the .filter() and
+      // make the whole page black.
+      if (!Array.isArray(data)) throw new Error(t("Unexpected response from the server"));
+      setRows(data);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? apiMessage(err.message, t) : t("Fehler"));
+      setError(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
     } finally {
       setLoading(false);
     }
@@ -253,7 +252,7 @@ export default function Proposals() {
 
   useEffect(() => {
     load();
-    // Lukas kann jederzeit etwas vorschlagen, auch während man hier draufschaut.
+    // Lukas can suggest something at any time, even while looking at it here.
     const t = setInterval(load, 10000);
     return () => clearInterval(t);
   }, [load]);
@@ -262,28 +261,28 @@ export default function Proposals() {
   const rest = rows.filter((r) => r.status !== "pending");
 
   return (
-    <Seite
+    <Page
       icon={Lightbulb}
-      titel={t("Vorschläge")}
-      unterzeile={t("Änderungen, die Lukas an seinem eigenen Code vornehmen möchte.")}
+      titel={t("Suggestions")}
+      unterzeile={t("Changes Lukas proposes to its own code.")}
       aktionen={
         <button
           type="button"
           onClick={load}
           className="flex items-center gap-2 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-muted/60"
         >
-          <RefreshCw className="h-4 w-4" /> {t("Aktualisieren")}
+          <RefreshCw className="h-4 w-4" /> {t("Refresh")}
         </button>
       }
     >
-      {loading && rows.length === 0 && <Laedt was={t("Vorschläge werden geladen…")} />}
-      {error && <Fehler text={t("Die Vorschläge liessen sich nicht laden: {v1}", { v1: error })} />}
+      {loading && rows.length === 0 && <Loading was={t("Loading proposals…")} />}
+      {error && <ErrorValue text={t("Could not load proposals ({v1})", { v1: error })} />}
 
       {!loading && !error && open.length === 0 && (
         <Leer
           icon={Lightbulb}
-          titel={t("Nichts offen")}
-          hinweis={t("Lukas hat gerade keinen Vorschlag für dich. Fällt ihm beim Arbeiten etwas an seinem Code auf, landet es hier.")}
+          titel={t("Nothing pending")}
+          hinweis={t("No proposals right now. Suggestions from Lukas about its own code will appear here.")}
         />
       )}
 
@@ -306,17 +305,17 @@ export default function Proposals() {
 
       {rest.length > 0 && (
         <div className="mt-9">
-          <h2 className="px-1 text-[11px] tracking-wide text-muted-foreground">{t("Verlauf")}</h2>
+          <h2 className="px-1 text-[11px] tracking-wide text-muted-foreground">{t("History")}</h2>
           <div className="mt-2.5 space-y-2.5">
             {rest.map((r, idx) => (
-              <Karte key={r.id} verzoegerung={staffel(idx)} className="!p-4">
+              <Card key={r.id} verzoegerung={stagger(idx)} className="!p-4">
                 <div className="flex items-center justify-between gap-3">
                   <span className="truncate text-sm">{r.title}</span>
                   <Chip ton={STATUS_TON[r.status] ?? "neutral"}>{t(STATUS_WORT[r.status])}</Chip>
                 </div>
                 {r.comment && (
                   <p className="mt-1.5 text-xs break-words text-muted-foreground">
-                    {t("Dein Kommentar:")} {r.comment}
+                    {t("Your comment")} {r.comment}
                   </p>
                 )}
                 {r.appliedResult && (
@@ -337,14 +336,14 @@ export default function Proposals() {
                     className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-3 py-1.5 text-xs transition-colors hover:bg-muted/60"
                   >
                     <GitPullRequest className="h-3.5 w-3.5" />
-                    {t("Pull Request ansehen")}
+                    {t("View pull request")}
                   </a>
                 )}
-              </Karte>
+              </Card>
             ))}
           </div>
         </div>
       )}
-    </Seite>
+    </Page>
   );
 }

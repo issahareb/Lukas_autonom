@@ -46,7 +46,7 @@ full report, including outages. A missing result leaves the check open.
 npm audit --json > "$proof/all.json"
 npm audit --omit=dev --json > "$proof/runtime.json"
 npm --prefix services/browser audit --json > "$proof/browser.json"
-node artifacts/api-server/scripts/check-abhaengigkeiten.mjs --strict
+node artifacts/api-server/scripts/check-dependencies.mjs --strict
 ```
 
 An advisory count covers known issues in the queried dependency graphs at
@@ -71,7 +71,7 @@ node --import tsx artifacts/api-server/scripts/check-package-compatibility.mjs
 node scripts/check-dependency-audit.mjs
 npm run build -w @workspace/api-server
 node scripts/check-pglite-protocol.mjs
-node scripts/check-start-lokal.mjs
+node scripts/check-local-start.mjs
 ```
 
 The tests cover multiline CSV and TSV, a MIME message built in memory,
@@ -91,7 +91,7 @@ and [the assertions](../../services/enterprise/isolation.test.mjs) before runnin
 ```bash
 : "${DATABASE_URL:?Set the disposable loopback test database}"
 : "${ADMIN_DATABASE_URL:?Set its disposable admin database}"
-node lib/db/check-migrationen.mjs
+node lib/db/check-migrations.mjs
 npm run db:deploy
 node services/enterprise/language.test.mjs
 node services/enterprise/regression.mjs

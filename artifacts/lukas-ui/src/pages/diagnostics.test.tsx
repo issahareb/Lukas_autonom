@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SprachProvider } from "@/lib/i18n";
+import { SprachProvider as LanguageProvider } from "@/lib/i18n";
 import Diagnostics from "./diagnostics";
 
 const saved = { time: "2025-01-03T22:17:45.123Z", scope: "chat", message: "Antwort vorzeitig beendet." };
-const show = () => render(<SprachProvider><Diagnostics /></SprachProvider>);
+const show = () => render(<LanguageProvider><Diagnostics /></LanguageProvider>);
 const refresh = () => fireEvent.click(screen.getByTestId("button-refresh-debug-log"));
 
 afterEach(() => {

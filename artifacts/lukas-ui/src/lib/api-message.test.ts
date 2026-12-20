@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, it } from "vitest";
 import { apiErrorKeys, apiMessage } from "./api-message";
-import { uebersetze } from "./i18n";
+import { uebersetze as translateText } from "./i18n";
 import { EN } from "./i18n-en";
 
-const english = (text: string) => uebersetze("en", text);
-const german = (text: string) => uebersetze("de", text);
+const english = (text: string) => translateText("en", text);
+const german = (text: string) => translateText("de", text);
 
 it("uses the chosen language even when endpoints return different languages", () => {
   for (const [wire, key] of apiErrorKeys) {

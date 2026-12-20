@@ -7,23 +7,19 @@ import { z } from "zod";
 import { conversations } from "./conversations";
 
 /**
- * Ein Arbeitsschritt hinter einer Antwort: welches Werkzeug, womit, was kam
- * zurueck.
- *
- * Im Chat lief das bisher nur als "[⚙ execute_command]" durch und war nach dem
- * Neuladen weg. Betreiber will sehen, was Lukas tatsaechlich getan hat — welchen
- * Befehl er abgesetzt hat, was er einen Subagenten gefragt hat und was der
- * geantwortet hat. Dafuer muss es die Seite ueberleben, also steht es an der
- * Nachricht.
+ * One step behind an answer: which tool, what, what came back. In the chat, this was only done as "[
+ * execute_command]" and was gone after reloading. Operator wants to see what Lukas actually did —
+ * what order he gave, what he asked a subagent, and what he answered. For that, it has to survive
+ * the site, so it's the message.
  */
 export type ToolStep = {
   tool: string;
-  /** Argumente, gekuerzt. */
+  /** Arguments, cut short. */
   input: string;
-  /** Ergebnis, gekuerzt. */
+  /** Result, cut short. */
   result: string;
   ok: boolean;
-  /** Dauer in Millisekunden. */
+  /** Duration in milliseconds. */
   ms: number;
 };
 

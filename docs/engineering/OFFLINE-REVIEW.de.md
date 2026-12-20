@@ -102,14 +102,21 @@ gelten unabhängig davon. Die Anzahl zugelassener Konten gibt keine Auskunft
 | Modul | Einstieg | Prüfgegenstand |
 |---|---|---|
 | [Richtlinien](../../artifacts/api-server/src/lib/policy.ts) | `checkPolicy` | Rechte, Risiko und Freigabe je Aktion |
-| [Erfolgsmeldungen](../../artifacts/api-server/src/lib/erfolgsbeleg.ts) | `unbelegteErfolge` | Erkannte Behauptungen und Werkzeugergebnisse im selben Zug |
+| [Erfolgsmeldungen](../../artifacts/api-server/src/lib/action-receipts.ts) | `unsupportedClaims` | Erkannte Behauptungen und Werkzeugergebnisse im selben Zug |
 | [Autonomie](../../artifacts/api-server/src/lib/autonomy.ts) | `runAutonomyCycle` | Startbedingungen, Fortschritt, optionale Kontrolle |
-| [Wissensansicht](../../artifacts/api-server/src/lib/gehirn.ts) | `baueGehirn`, `gehirnVault` | Graph und Export. Für die Suche siehe [memory-retrieval.ts](../../artifacts/api-server/src/lib/memory-retrieval.ts). |
-| [Skills](../../artifacts/api-server/src/lib/skill-lernen.ts) | `skillImportieren`, `skillPflege` | Import, Belege und Pflege |
+| [Wissensansicht](../../artifacts/api-server/src/lib/brain.ts) | `baueGehirn`, `gehirnVault` | Graph und Export. Für die Suche siehe [memory-retrieval.ts](../../artifacts/api-server/src/lib/memory-retrieval.ts). |
+| [Skills](../../artifacts/api-server/src/lib/skill-learning.ts) | `skillImportieren`, `skillPflege` | Import, Belege und Pflege |
 | [Stimmung](../../artifacts/api-server/src/lib/emotion-engine.ts) | `computeAffect` | Aus Ereignissen berechnete Signale und ihre Grenzen |
 | [Kontrolle](../../artifacts/api-server/src/lib/supervision.ts) | `pickReviewer`, `checkDraft` | Auswahl, Belege und Verbrauch. Die [Vorprüfung](../../artifacts/api-server/src/lib/autonomy-review.ts) hält eine Ablehnung in der Episode fest, ohne eine Modellmessung anzulegen. |
-| [Faktenprüfung](../../artifacts/api-server/src/lib/faktenpruefung.ts) | `pruefeSatz` | Belegte Zahlen und Quelltext. Weitergehende Aussagen brauchen Primärquellen. |
-| [Tagesverbrauch](../../artifacts/api-server/src/lib/tagesbudget.ts) | `budgetTor` | UTC-Zähler und Ausnahme für den Betreiber |
+| [Faktenprüfung](../../artifacts/api-server/src/lib/fact-check.ts) | `pruefeSatz` | Belegte Zahlen und Quelltext. Weitergehende Aussagen brauchen Primärquellen. |
+| [Tagesverbrauch](../../artifacts/api-server/src/lib/daily-budget.ts) | `budgetTor` | UTC-Zähler und Ausnahme für den Betreiber |
+
+## Reichweite der Schutzmechanismen in Personal
+
+- [Aktionsbelege](../../artifacts/api-server/src/lib/action-receipts.ts) erfassen typische deutsche und englische Aussagen zu E-Mails, SMS, Anrufen und Rückrufen. Ein Name allein identifiziert kein Postfach. Erkannte E-Mail-Adressen und SMS-Nummern werden abgeglichen. Der Start eines Anrufs lässt offen, ob jemand abgehoben hat. Wortlaut, Identitäten, Inhalte und Mengen sind nur teilweise prüfbar.
+- [Einzelfreigaben](../../artifacts/api-server/src/lib/policy.ts) binden die Zustimmung an den vollständigen Plan. Die Vorschau im Dashboard umfasst bis zu 64 KiB. Auftragsfreigaben gelten weiter für mehrere Aktionen. Prüfe beim Update bestehende Freigaben und fordere Einzelfreigaben neu an.
+- [Wiederaufnahme](../../artifacts/api-server/src/lib/run-recovery.ts) speichert Schritte nach ihrer Ausführung. Scheitert die Speicherung, stoppt der autonome Lauf vor dem nächsten Schreibzugriff. Eine externe Aktion kann bereits erfolgt sein. Prüfe vor einem erneuten Versuch den tatsächlichen Zustand am Ziel.
+- [Gedächtnis](../../artifacts/api-server/src/lib/memory-writer.ts) verlangt unterschiedliche, nicht leere Quellenkennungen für den Aufstieg auf Stufe drei. Das Schema speichert nur die erste Kennung. Weitere Wiederholungen erhöhen das Vertrauen deshalb nicht. Historische Daten bleiben unverändert. Die Kennungen allein belegen weder unabhängige Urheberschaft noch Wahrheit.
 
 ## Aussagekraft der Prüfungen
 

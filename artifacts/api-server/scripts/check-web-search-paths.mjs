@@ -1,0 +1,101 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+// Web search: throttled DuckDuckGo access must not trigger a "failed" response as long as another
+// way (POST, Lite page) delivers hits.
+import { build } from 'esbuild';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import assert from 'node:assert/strict';
+
+const dir = mkdtempSync(join(process.cwd(), '.websuche-wege-check-'));
+const stub = join(dir, 'stub.mjs');
+const output = join(dir, 'entry.mjs');
+writeFileSync(stub, 'export const browserServiceConfigured=()=>false;export const browserServiceCall=()=>{throw Error("BROWSER MUST NOT RUN")};');
+await build({
+  stdin: { contents: 'export { webSearch, parseHtmlTreffer, parseLiteTreffer } from "./src/lib/web-search";', resolveDir: process.cwd(), loader: 'ts' },
+  bundle: true, platform: 'node', format: 'esm', outfile: output,
+  plugins: [{ name: 'stub', setup(b) { b.onResolve({ filter: /browser-service$/ }, () => ({ path: stub })); } }],
+});
+
+const HTML = '<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa&amp;rut=x">Titel A</a>'
+  + '<a class="result__snippet" href="x">Ausschnitt A</a>';
+const LITE = `<a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fb&amp;rut=y" class='result-link'>Titel B</a>`
+  + `<td class='result-snippet'>Ausschnitt B</td>`;
+const TEST_PAGE = '<html><body>anomaly</body></html>';
+
+const old = globalThis.fetch;
+try {
+  const { webSearch, parseHtmlTreffer: parseHtmlHits, parseLiteTreffer: parseLiteHits } = await import(output);
+
+  // Parser
+  assert.deepEqual(parseHtmlHits(HTML), [{ url: 'https://example.com/a', title: 'Titel A', snippet: 'Ausschnitt A' }]);
+  assert.deepEqual(parseLiteHits(LITE), [{ url: 'https://example.org/b', title: 'Titel B', snippet: 'Ausschnitt B' }]);
+  assert.deepEqual(parseHtmlHits(TEST_PAGE), []);
+
+  // GET works: no further call
+  let callsValue = [];
+  globalThis.fetch = async (url, opt) => { callsValue.push([String(url), opt?.method ?? 'GET']); return new Response(HTML, { status: 200 }); };
+  assert.match(await webSearch('test'), /Titel A/);
+  assert.equal(callsValue.length, 1);
+
+  // GET throttled (202 + test side), POST delivers
+  callsValue = [];
+  globalThis.fetch = async (url, opt) => {
+    callsValue.push([String(url), opt?.method ?? 'GET', opt?.body ? String(opt.body) : '']);
+    return (opt?.method === 'POST') ? new Response(HTML, { status: 200 }) : new Response(TEST_PAGE, { status: 202 });
+  };
+  assert.match(await webSearch('新能源汽车'), /Titel A/);
+  assert.deepEqual(callsValue.map(a => a[1]), ['GET', 'GET', 'POST']);
+  assert.match(callsValue[0][0], /duckduckgo\.com\/html\?q=/);
+  assert.match(callsValue[1][0], /duckduckgo\.com\/html\/\?q=/);
+  assert.equal(new URLSearchParams(callsValue[2][2]).get('q'), '新能源汽车');
+
+  // 3. both GET and POST throttled, Lite delivers
+  callsValue = [];
+  globalThis.fetch = async (url) => {
+    callsValue.push(String(url));
+    return String(url).includes('lite.duckduckgo.com') ? new Response(LITE, { status: 200 }) : new Response(TEST_PAGE, { status: 202 });
+  };
+  assert.match(await webSearch('test'), /Titel B/);
+  assert.equal(callsValue.length, 4);
+
+  // Everything throttled, no browser: honest error message instead of "no hits"
+  globalThis.fetch = async () => new Response(TEST_PAGE, { status: 202 });
+  assert.match(await webSearch('test'), /keine Suchergebnisse verifiziert/);
+
+  // 5 Network errors in all ways
+  globalThis.fetch = async () => { throw Error('fetch failed'); };
+  assert.match(await webSearch('test'), /keine Suchergebnisse verifiziert/);
+
+  // Happening ways: common deadline instead of 4 x 10 s
+  process.env.LUKAS_WEBSUCHE_FRIST_MS = '600';
+  callsValue = [];
+  globalThis.fetch = (url, opt) => new Promise((_, no) => {
+    callsValue.push(String(url));
+    opt.signal.addEventListener('abort', () => no(opt.signal.reason));
+  });
+  const awake = setInterval(() => {}, 100); // AbortSignal.timeout alone does not keep the process awake
+  const start = Date.now();
+  assert.match(await webSearch('test'), /keine Suchergebnisse verifiziert/);
+  assert.ok(Date.now() - start < 1500, `Frist ueberschritten: ${Date.now() - start} ms`);
+  assert.equal(callsValue.length, 1, "No further path after the expiry of the time limit");
+  clearInterval(awake);
+  delete process.env.LUKAS_WEBSUCHE_FRIST_MS;
+
+  // A denial or a rate limit is final for this search, even if another route exists.
+  for (const status of [401,403,429]) {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls++;
+      return new Response("private response", {status, headers:{"retry-after":"23"}});
+    };
+    await assert.rejects(webSearch('test'), err =>
+      err.status === status && !err.message.includes("private response") &&
+      (status !== 429 || err.retryAfter === "23"));
+    assert.equal(calls,1);
+  }
+  console.log("Check web search ways: 9 Faelle ok");
+} finally {
+  globalThis.fetch = old;
+  rmSync(dir, { recursive: true, force: true });
+}

@@ -1,16 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libToolBatchMessages as localizedCopy } from "../locales/de";
 import { workspaceSearch } from "./workspace-tools";
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
-import { pruefeArgumente, schemaHinweis } from "@workspace/lukas-core/agent/argument-schema";
+import { pruefeArgumente as validateArguments, schemaHinweis as schemaHint } from "@workspace/lukas-core/agent/argument-schema";
 import { attemptKey } from "@workspace/lukas-core/agent/attempt-key";
 import { isReusableRead, retryAfterMs } from "./read-outcome";
 import type OpenAI from "openai";
 
 type Attempt = { name: string; arguments: string };
 
-const COOLDOWN = "Fehler: Abruf wegen HTTP 429 vorerst ausgesetzt. Wartezeit respektieren und unabhängige Schritte bearbeiten.";
-const REPEATED = "Fehler: identischer Aufruf nach zwei Fehlrunden nicht erneut ausgeführt.";
+const COOLDOWN = localizedCopy.cooldownErrorAvailableDueHttpSuspended;
+const REPEATED = localizedCopy.repeatedErrorIdenticalCallNotRe;
 
 /** A locally skipped read is not evidence that a different model is needed. */
 export function skippedForCooldown(result: string): boolean {
@@ -92,17 +93,17 @@ export class FailedAttempts {
     const repeated = [...next.values()].includes(2);
     if (rateLimited && !this.rateNotice) {
       this.rateNotice = true;
-      return [{role:"system", content: "HTTP 429. Die betroffene Quelle vorerst ruhen lassen. Nutze gesicherte Ergebnisse und arbeite unabhängig davon weiter. Keine Sperren umgehen."}];
+      return [{role:"system", content: localizedCopy.recordHttpPutAffectedSourceRest}];
     }
     if (changeSource && !rateLimited) return [{ role: "system", content:
       "Repeated empty search responses. Save verified facts. Check remaining query allowance, revisit identifiers and use an independent permitted source. Distinguish missing evidence from a negative answer. Never bypass a denial." }];
     if (!repeated && (this.stalled !== 2 || rateLimited || emptyInBatch)) return [];
     return [{
       role: "system",
-      content: (repeated ? "Strategiewechsel erforderlich. Derselbe Aufruf ist zweimal gescheitert. " :
-        "Zwei Runden mit Fehlersignalen. Prüfe, ob die Ergebnisse erwartet waren. ") +
-        "Sichere verwertbare Teilergebnisse. Prüfe Eingabe und Quelle, nutze bei Bedarf einen anderen freigegebenen Weg. " +
-        "Bei unklarer Außenwirkung nur den Status prüfen. Keine Sperre umgehen.",
+      content: (repeated ? localizedCopy.recordSameCallHasFailedTwice :
+        localizedCopy.recordTwoRoundsErrorSignalsCheck) +
+        localizedCopy.recordCheckInputSourceUseAnother +
+        localizedCopy.recordIfExternalEffectUnclearJust,
     }];
   }
 }
@@ -116,17 +117,17 @@ export function validateToolCall(
 ): { input: Record<string, unknown>; hinweis?: string } | { error: string } {
   const tool = tools.find(t => t.type === "function" && t.function.name === call.name);
   if (!tool || tool.type !== "function")
-    return { error: "Fehler: Werkzeug in dieser Runde nicht freigegeben." };
+    return { error: localizedCopy.validateToolCallErrorToolNotReleasedRound };
   const refusal = attempts?.reason(call);
   if (refusal) return { error: refusal };
   const input = toolArguments(call.arguments);
-  if (!input) return { error: "Fehler: Werkzeugargumente müssen ein gültiges JSON-Objekt mit eindeutigen Schlüsseln und endlichen Zahlen sein." };
-  // Schema erzwingen: unbekannte Felder erreichen das Werkzeug nicht,
-  // falsche Typen, fremde Statuswerte und Namen in Kennungsfeldern stoppen es.
-  const geprueft = pruefeArgumente(input, tool.function.parameters);
-  const hinweis = schemaHinweis(geprueft);
-  if (geprueft.fehler.length) return { error: hinweis! };
-  return hinweis ? { input: geprueft.input, hinweis } : { input: geprueft.input };
+  if (!input) return { error: localizedCopy.validateToolCallErrorToolArgumentsMustValid };
+  // Enforce schema: unknown fields do not reach the tool, wrong types, foreign status values and
+  // names in identifier fields stop it.
+  const checked = validateArguments(input, tool.function.parameters);
+  const hint = schemaHint(checked);
+  if (checked.fehler.length) return { error: hint! };
+  return hint ? { input: checked.input, hinweis: hint } : { input: checked.input };
 }
 
 /** Only audited, stateless reads may overlap. Unknown tools are write barriers. */

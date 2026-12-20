@@ -34,11 +34,11 @@ try {
     'export const logger={info(){},debug(){},warn(){},error(){}};',
     'export const betreiberName=()=>"Test user";'
   ].join("\n"));
-  const imports=["ai/ergebnis-ablage","memory-retrieval","memory-writer","memory-evidence","conversation-memory","projekt-kontext","memory-relevance"];
+  const imports=["ai/result-store","memory-retrieval","memory-writer","memory-evidence","conversation-memory","project-context","memory-relevance"];
   await build({
     stdin:{contents:imports.map(name=>'export * from "./src/lib/'+name+'";').join("\n"), loader:"ts",resolveDir:process.cwd()},
     bundle:true,outfile:bundle,platform:"node",format:"esm",external:["drizzle-orm","drizzle-zod","zod"],
-    plugins:[{name:"in-memory",setup(b){b.onResolve({filter:/^@workspace\/db$|(^|\/)(?:logger|betreiber)$/},()=>({path:stub}));}}],
+    plugins:[{name:"in-memory",setup(b){b.onResolve({filter:/^@workspace\/db$|(^|\/)(?:logger|operator)$/},()=>({path:stub}));}}],
   });
   const api=await import(pathToFileURL(bundle));
   const {searchMemory, memoryContextFor}=api;
@@ -47,6 +47,38 @@ try {
   const clear=async()=>storage.exec("TRUNCATE lukas_memories, lukas_claims, lukas_episodes, lukas_conversations RESTART IDENTITY CASCADE");
   const save=(content,category="fact")=>storage.query(
     "INSERT INTO lukas_memories(content,category,importance,created_at) VALUES($1,$2,7,current_date)",[content,category]);
+  await clear();
+  const observe = (subject, sourceId, value = "blue") => api.upsertClaim({
+    subject, sourceId, value, predicate: "colour", sourceType: "fixture",
+    confidence: 0.4, evidenceLevel: 4,
+  });
+  for (const [subject, first, second] of [
+    ["missing", undefined, undefined], ["blank", "  ", "B"], ["unknown", "A", undefined],
+    ["same", " A ", "A"], ["late", undefined, "A"],
+  ]) {
+    await observe(subject, first);
+    const item = await observe(subject, second);
+    assert.deepEqual([item.status, item.evidenceLevel, item.corroborations, item.confidence],
+      ["unverified", 2, 1, 0.4], subject);
+  }
+  await observe("distinct", "A");
+  const supported = await observe("distinct", "B");
+  assert.deepEqual([supported.status, supported.evidenceLevel, supported.corroborations],
+    ["corroborated", 3, 2]);
+  for (const id of ["B", "A", undefined, "C"]) {
+    const repeat = await observe("distinct", id);
+    assert.equal(repeat.corroborations, 2);
+    assert.equal(repeat.confidence, supported.confidence);
+  }
+  await api.verifyClaim(supported.id);
+  const verified = await observe("distinct", "B");
+  assert.deepEqual([verified.status, verified.evidenceLevel, verified.confidence], ["verified", 4, 0.95]);
+  await observe("conflict", "A");
+  await observe("conflict", "B", "red");
+  const conflict = await observe("conflict", "C", "red");
+  assert.equal(conflict.status, "contradicted");
+  assert.equal(conflict.corroborations, 1);
+  console.log("PASS missing and repeated sources, evidence cap, verification and conflicts");
   await clear();
   const question="Do we have a decision for PR #72?";
   await save("Issue 72 was discussed yesterday.");

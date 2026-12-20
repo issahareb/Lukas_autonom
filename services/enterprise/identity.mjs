@@ -1,14 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Anmeldung über Microsoft Entra ID (OpenID Connect, Authorization Code mit
- * PKCE). Übernommen aus feature/enterprise-maintenance und an das Schema in
- * main angepasst.
- *
- * Ist SSO konfiguriert, gibt es keine Schlüsselanmeldung mehr: Sitzungen
- * entstehen nur über Entra und liegen als Hash in enterprise_sessions. Ein
- * Konto gilt nur, wenn seine Entra-Objekt-ID (oid) einem aktiven, nicht
- * abgelaufenen Konto zugeordnet ist; der Mandant (tid) muss passen.
+ * Sign-in via Microsoft Entra ID (OpenID Connect, Authorization Code with PKCE) taken from
+ * feature/enterprise-maintenance and adapted to the schema in main. If SSO is configured, there is
+ * no more key login: sessions are created only via Entra and are stored as a hash in
+ * enterprise_sessions. An account is only valid if its Entra object ID (oid) is associated with an
+ * active, unexpired account; the tenant (tid) must fit.
  */
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { createHash, randomBytes } from "node:crypto";
@@ -19,7 +16,7 @@ const random = () => randomBytes(32).toString("base64url");
 export const guid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
-/** Liest die Konfiguration. Halbe Konfiguration ist ein Startfehler. */
+/** Read the configuration. Half configuration is a start error. */
 export function entraConfig(env = process.env) {
   const tenant = env.ENTERPRISE_ENTRA_TENANT;
   const client = env.ENTERPRISE_ENTRA_CLIENT;
@@ -108,7 +105,7 @@ export function createEntra(cfg, q, hash, deps = {}) {
     });
     res.writeHead(302, {
       location: cfg.base + "/oauth2/v2.0/authorize?" + params,
-      // Lax, weil der Rückweg von Microsoft eine Top-Level-Navigation ist.
+      // Lax, because the way back from Microsoft is a top-level navigation.
       "set-cookie":
         "__Host-flow=" +
         verifier +
@@ -118,7 +115,7 @@ export function createEntra(cfg, q, hash, deps = {}) {
     res.end();
   }
 
-  /** Liefert die user_id der neuen Sitzung und setzt das Cookie; wirft bei jedem Fehler. */
+  /** Delivers the user_id of the new session and sets the cookie; throws at each error. */
   async function complete(req, res) {
     const params = new URL(req.url, cfg.url).searchParams;
     const verifier = cookieToken(req, "__Host-flow");
@@ -126,7 +123,7 @@ export function createEntra(cfg, q, hash, deps = {}) {
       code = params.get("code");
     if (!verifier || !state || !code || code.length > 4096)
       throw Error("Invalid flow");
-    // Der Zustand ist einmalig: gelöscht wird er vor dem Tausch.
+    // The condition is unique: it is extinguished before the exchange.
     const used = await q(
       "DELETE FROM enterprise_login WHERE state=$1 AND expires>now()",
       [digest(verifier + state)],
@@ -181,7 +178,7 @@ export function createEntra(cfg, q, hash, deps = {}) {
     return result.rows[0].user_id;
   }
 
-  /** Sitzung aus dem Cookie; null ohne gültige Sitzung. */
+  /** session from the cookie; zero without valid session. */
   async function session(req) {
     const token = cookieToken(req);
     if (!token) return null;

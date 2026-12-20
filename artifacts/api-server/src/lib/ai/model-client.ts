@@ -1,23 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-// Lebt im gemeinsamen L.U.K.A.S.-Kern (lib/lukas-core); hier der Anschluss des
-// persoenlichen Lukas.
-import { setzeTagesbudgetHaken } from "../../../../../lib/lukas-core/src/haken";
-import { setzePromptFilter } from "../../../../../lib/lukas-core/src/prompt-filter";
-import { mitBetreiber } from "../betreiber";
+// Lives in the common L.U.K.A.S. core (lib/lukas-core); here the connection of the personal Lukas.
+import { setzeTagesbudgetHaken as setDailyBudgetHooks } from "../../../../../lib/lukas-core/src/hooks";
+import { setzePromptFilter as setPromptFilter } from "../../../../../lib/lukas-core/src/prompt-filter";
+import { mitBetreiber as withOperator } from "../operator";
 import { noteUnmeasuredUsage } from "../daily-usage-gaps";
-export * from "../../../../../lib/lukas-core/src/modell/model-client";
+export * from "../../../../../lib/lukas-core/src/model/model-client";
 
 /*
- * Dauerhaftes Tagesbudget in Postgres. Spaeter Import, mit Absicht: ein
- * statischer zoege ueber @workspace/db den Postgres-Treiber in jeden, der den
- * Modellclient benutzt, auch in Pruefungen ohne Datenbank. Er passiert einmal
- * beim ersten Modellaufruf; die Buchung selbst ist nebenlaeufig.
+ * Spareter import, on purpose: a static zoege via @workspace/db the Postgres driver into everyone
+ * using the model client, even in checks without database. It happens once at the first model call;
+ * the booking itself is sideline.
  */
-setzeTagesbudgetHaken(
-  (b) => import("../tagesbudget").then(({ verbucheTag }) => verbucheTag(b)),
+setDailyBudgetHooks(
+  (b) => import("../daily-budget").then(({ verbucheTag: recordTag }) => recordTag(b)),
   noteUnmeasuredUsage,
 );
 
-// Platzhalter wie {{BETREIBER}} setzt der Kern unmittelbar vor jedem Modellaufruf ein.
-setzePromptFilter(mitBetreiber);
+// Placeholders like {{CONTROL}} put the core immediately before each model call.
+setPromptFilter(withOperator);

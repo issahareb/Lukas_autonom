@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-// /models ist read-only: keine Antworten erzeugen, keine Generierungskosten.
+// /models is read-only: generate no responses, no generation costs.
 import OpenAI from "openai";
 import { build } from "esbuild";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 const key = process.env.AI_INTEGRATIONS_OPENAI_API_KEY?.trim();
 if (!key) {
-  console.error("AI_INTEGRATIONS_OPENAI_API_KEY fehlt. Im Deployment oder mit lokaler .env ausfuehren.");
+  console.error("AI_INTEGRATIONS_OPENAI_API_KEY missing.");
   process.exit(1);
 }
 const dir = mkdtempSync(join(process.cwd(), ".models-check-"));
@@ -34,7 +34,7 @@ try {
     imAccount: r.provider === "openai" ? available.has(r.model) : "separater Provider",
   })));
   console.table(rows);
-  console.log("Nur Katalogzugriff geprueft. Eine gelistete ID beweist keinen erfolgreichen Responses-/Werkzeugaufruf.");
+  console.log("Only catalog access checked. A listed ID does not prove a successful response/tool call.");
   if (rows.some((r) => r.imAccount === false)) process.exitCode = 1;
 } catch (error) {
   console.error("Modellkatalog nicht pruefbar (HTTP " + (error?.status ?? "Netz/SDK") + "). Zugang und /models-Unterstuetzung des Gateways pruefen.");

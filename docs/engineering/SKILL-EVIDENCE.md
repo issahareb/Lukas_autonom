@@ -29,8 +29,8 @@ on new tasks, with criteria fixed before execution and a comparable baseline.
 
 ## Checks
 
-From `artifacts/api-server` run `node scripts/check-skill-lernen.mjs`.
-From the repository root run `node artifacts/api-server/scripts/check-skill-lernen-sql.mjs`
+From `artifacts/api-server` run `node scripts/check-skill-learning.mjs`.
+From the repository root run `node artifacts/api-server/scripts/check-skill-learning-sql.mjs`
 against a disposable PostgreSQL cluster via `ADMIN_DATABASE_URL`. This checks
 an old revision, a reset trial, unrated and repeated traces, training examples,
 incorrect conversation attribution, the most recent user request with a

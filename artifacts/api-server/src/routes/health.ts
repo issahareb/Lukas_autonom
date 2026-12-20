@@ -1,33 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Zwei Fragen, die nicht dasselbe sind — und die vorher beide mit demselben
- * "ok" beantwortet wurden.
- *
- *  /healthz  — LEBT der Prozess? Muss billig sein: eine Weiche fragt das im
- *              Sekundentakt, und eine Gesundheitsprobe, die selbst die
- *              Datenbank belastet, faellt bei Last als Erstes um und loest
- *              damit genau den Neustart aus, den sie verhindern soll.
- *
- *  /readyz   — KANN er gerade arbeiten? Hier wird die Datenbank tatsaechlich
- *              angefasst. Vorher meldete der Server fröhlich "ok", waehrend
- *              jede einzelne Anfrage an einer toten Datenbank scheiterte; im
- *              Dashboard sah alles gruen aus.
- *
- * Und beim Herunterfahren meldet /healthz 503, BEVOR irgendetwas abgebaut
- * wird. Das ist der eigentliche Zweck des Umwegs: eine Weiche soll aufhoeren,
- * Anfragen herzuschicken, solange wir sie noch beantworten koennen.
+ * Two questions that are not the same — and both have been answered with the same "ok" before.
+ * /healthz — Does the process LIVE? Must be cheap: a switch asks this every second, and a health
+ * sample, which loads even the database, turns over under load first and thus solves the restart
+ * that it is supposed to prevent. /readyz — CAN he work right now? This is where the database is
+ * actually touched, and before that, the server cheerfully reported "ok" while every single request
+ * failed on a dead database; in the dashboard, everything looked green, and when it shuts down,
+ * /healthz 503 reports BEFORE anything is mined. That is the real purpose of the detour: to stop
+ * sending requests while we can still answer them.
  */
 import { Router, type IRouter } from "express";
 import { HealthCheckResponse } from "@workspace/api-zod";
 import { pool } from "@workspace/db";
-import { istImAbschied } from "../lib/abschied";
-import { lukasRolle, instanzBusVerbunden } from "../lib/instanz-bus";
+import { istImAbschied as isShuttingDown } from "../lib/farewell";
+import { lukasRolle as lukasRole, instanzBusVerbunden as instanceBusConnected } from "../lib/instance-bus";
 
 const router: IRouter = Router();
 
 router.get("/healthz", (_req, res) => {
-  if (istImAbschied()) {
+  if (isShuttingDown()) {
     res.status(503).json({ status: "shutting_down" });
     return;
   }
@@ -36,22 +28,21 @@ router.get("/healthz", (_req, res) => {
 });
 
 router.get("/readyz", async (_req, res) => {
-  if (istImAbschied()) {
+  if (isShuttingDown()) {
     res.status(503).json({ status: "shutting_down" });
     return;
   }
-  const begonnen = Date.now();
+  const started = Date.now();
   try {
     /*
-     * Mit Frist. Ohne sie haengt die Probe genau so lange wie die kaputte
-     * Datenbank — und eine Gesundheitsprobe, die nicht antwortet, ist
-     * schlimmer als eine, die "nein" sagt.
+     * Without it, the sample will last as long as the broken database — and a health sample that
+     * doesn't respond is worse than one that says "no."
      */
     await Promise.race([
       pool.query("SELECT 1"),
-      new Promise((_, ab) => setTimeout(() => ab(new Error("Zeitüberschreitung")), 3000)),
+      new Promise((_, sourceValue) => setTimeout(() => sourceValue(new Error("Zeitüberschreitung")), 3000)),
     ]);
-    res.json({ status: "ok", datenbankMs: Date.now() - begonnen, rolle: lukasRolle(), instanzBus: instanzBusVerbunden() });
+    res.json({ status: "ok", datenbankMs: Date.now() - started, rolle: lukasRole(), instanzBus: instanceBusConnected() });
   } catch (err) {
     res.status(503).json({
       status: "degraded",

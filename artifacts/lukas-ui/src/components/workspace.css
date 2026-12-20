@@ -1,9 +1,9 @@
 /* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* ═══════════════════════════════════════════════════════════════════════
- * ARBEITSBEREICH — gemeinsamer Aufbau aller Seiten
- * Ein Raster, ein Seitenkopf, ein Kartenstil. Nur Tokens, keine Festfarben.
- * ═══════════════════════════════════════════════════════════════════════ */
+/*
+ * ════=═══≡═══≦═══—═══_═══–═══|═══≧═══―═══̃═══≤═══>═══‭‭=══====—all pages are structured together,
+ * one grid, one head, one card style. Tokens, no fixed colors only.
+ */
 [data-tone] { --area: var(--hd-olive); --area-ink: var(--hd-ink); }
 
 .workspace-page { max-width: 1180px; margin: 0 auto; padding: 0 clamp(18px, 3vw, 40px) 56px; min-height: 100%; }
@@ -53,7 +53,7 @@
 .seitenkopf-unterzeile { max-height: 4.8em; margin: 8px 0 0 58px; font-size: 14px; line-height: 1.6; color: var(--hd-muted); max-width: 64ch; text-wrap: pretty; }
 .seitenkopf-extra { margin-top: 14px; }
 
-/* Beim Scrollen wird der Kopf schmal: Unterzeile weg, Titel kleiner, Linie da. */
+/* When scrolling, the head becomes narrow: subline away, title smaller, line there. */
 @supports (animation-timeline: scroll()) {
   .seitenkopf { animation: kopf-linie linear both; animation-timeline: scroll(nearest); animation-range: 0 64px; }
   .seitenkopf-unterzeile { animation: kopf-unterzeile linear both; animation-timeline: scroll(nearest); animation-range: 0 48px; }
@@ -65,7 +65,7 @@
 @keyframes kopf-titel { to { font-size: 20px; } }
 @keyframes kopf-symbol { to { width: 34px; height: 34px; border-radius: 11px; } }
 
-/* ── Umschalter (Ansichten eines Bereichs, Filter) ───────────────────── */
+/* ── Switch (views of an area, filters) ────♠───―───—──────∞───-───‒───⊖───‰───ن───⁃─── Strategie─── */
 .segmente {
   display: flex;
   gap: 4px;
@@ -207,8 +207,10 @@
   .seitenkopf-symbol { width: 38px; height: 38px; border-radius: 12px; }
   .seitenkopf h1 { font-size: 24px; }
   .seitenkopf-bereich { font-size: 11px; }
-  /* Mobil zählt jeder Pixel über dem Inhalt: die Unterzeile entfällt, die
-     Aktionen bleiben neben dem Titel, solange sie passen. */
+  /*
+ * Mobile counts every pixel above the content: the subline is omitted, the actions remain next to
+ * the title as long as they fit.
+ */
   .seitenkopf-unterzeile { display: none; }
   .seitenkopf-aktionen { margin-left: auto; justify-content: flex-end; min-width: 0; max-width: 100%; }
   .seitenkopf-aktionen > * { max-width: 100%; }
@@ -232,7 +234,7 @@
   .rise, .workspace-page *, .home-page * { animation: none !important; transition: none !important; }
 }
 
-/* ── Auswahlfelder: ein Stil für alle nativen Selects ────────────────── */
+/* ── Selection fields: one style for all native selects ────♠───―───—─── */
 .workspace-page select {
   appearance: none;
   min-height: 40px;
@@ -286,7 +288,7 @@
 @media (max-width: 560px) { .kennzahl-raster { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .kennzahl-balken path, .kennzahl-verlauf, .kennzahl-hinweis, .kennzahl-website { animation: none; } }
 
-/* ── Studio: zwei Spalten, die Warteschlange als eigene Karte ─────────── */
+/* ── Studio: two columns, the queue as its own card ────♠───∞─── */
 .studio-links { padding-inline: clamp(18px, 3vw, 40px); }
 .studio-queue { border-top: 1px solid var(--hd-line); }
 @media (min-width: 1024px) {

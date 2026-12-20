@@ -3,46 +3,35 @@
 import { pgTable, serial, text, timestamp, index } from "drizzle-orm/pg-core";
 
 /*
- * Verschickte und empfangene Kurznachrichten.
- *
- * Warum ueberhaupt eine Tabelle: eine SMS ist raus, sobald sie raus ist. Ohne
- * Protokoll weiss hinterher niemand, was an wen ging — weder Betreiber noch Lukas.
- * Und Lukas soll sich beim naechsten Mal daran erinnern koennen, dass er dieser
- * Nummer schon geschrieben hat.
- *
- * `quelle` trennt die beiden Wege bewusst: aus dem Dashboard hat Betreiber selbst
- * getippt, "lukas" heisst, er hat es formuliert. Das ist im Nachhinein der
- * wichtigste Unterschied.
+ * Sent and received text messages. Why a table at all: a text message is out as soon as it is out.
+ * Without a protocol, no one knows afterwards what went to whom — neither operator nor Lukas. And
+ * Lukas should remember next time that he has already written this number. `quelle` separates the
+ * two ways consciously: from the dashboard operator himself typed, "lukas" means, he formulated it.
+ * That is the most important difference in hindsight.
  */
 export const smsNachrichten = pgTable(
   "lukas_sms",
   {
     id: serial("id").primaryKey(),
-    /** raus | rein */
+    /** Outside | In */
     richtung: text("richtung").notNull().default("raus"),
     nummer: text("nummer").notNull(),
     text: text("text").notNull(),
-    /** dashboard | lukas | antwort */
+    /** dashboard | Luke | Answer */
     quelle: text("quelle").notNull().default("dashboard"),
-    /** Was ClickSend gemeldet hat: SUCCESS, QUEUED, INVALID_RECIPIENT … */
+    /** What ClickSend reported: SUCCESS, QUEUED, INVALID_RECIPIENT ... */
     status: text("status").notNull().default("offen"),
-    /** Kennung beim Anbieter, um eine Zustellung spaeter zuzuordnen. */
+    /** Identifier at the provider to assign a delivery later. */
     anbieterId: text("anbieter_id"),
-    /** Preis laut Anbieter, als Text — Waehrung steht daneben. */
+    /** Price according to the provider, as text — Waehrung is next to it. */
     preis: text("preis"),
     /*
-     * Der Fingerabdruck genau dieser Nachricht.
-     *
-     * Das Problem, gegen das er steht: die SMS geht raus, danach bricht das
-     * Netz weg, der Agent haelt den Aufruf fuer gescheitert und versucht es
-     * noch einmal. Der Empfaenger bekommt sie zweimal, und beim Anbieter
-     * steht sie zweimal auf der Rechnung.
-     *
-     * Zusammengesetzt aus Nummer, Text und Quelle, mit einem Zeitfenster —
-     * dieselbe Nachricht an dieselbe Nummer innerhalb weniger Minuten ist mit
-     * grosser Wahrscheinlichkeit ein Wiederholungsversuch und keine Absicht.
-     * Nach dem Fenster geht sie wieder durch: "Bin da" zweimal am Tag zu
-     * schicken muss moeglich bleiben.
+     * The fingerprint of that message. The problem it's facing is that the text goes out, then the
+     * net breaks, the agent thinks the call has failed and tries again. The recipient gets it twice,
+     * and the provider is twice on the bill. Composed of number, text and source, with a time window
+     * — the same message to the same number within a few minutes is very likely a repetition attempt
+     * and not an intention. After the window she goes through again: "I am there" to send twice a
+     * day must remain possible.
      */
     fingerabdruck: text("fingerabdruck"),
     fehler: text("fehler"),

@@ -1,28 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Sicherung der Enterprise-Datenbank. Betreiberwerkzeug: wird nie vom
- * Webserver oder einem Agenten geladen. Übernommen aus
- * feature/enterprise-maintenance und an main angepasst (kein Mandanten-
- * Arbeitsbereich, auch entfernte Datenbanken, Aufbewahrung, Liste).
- *
- *   node services/enterprise/backup.mjs create          neue Sicherung
- *   node services/enterprise/backup.mjs verify <id>     entschlüsseln + pg_restore --list
- *   node services/enterprise/backup.mjs drill <id>      in eine Wegwerf-Datenbank zurückspielen und prüfen
- *   node services/enterprise/backup.mjs list            Katalog
- *
- * Jede Sicherung ist ein pg_dump (custom format), verschlüsselt mit
- * AES-256-GCM. Die Datenbank und die Sicherungs-ID sind als zusätzliche
- * Daten gebunden: eine Datei lässt sich weder umbenennen noch einer anderen
- * Datenbank unterschieben. Der Katalog (enterprise_snapshots) hält Größe
- * und SHA-256 jeder Datei; eine veränderte Datei fällt bei verify auf.
- *
- * Umgebung: DATABASE_URL, ENTERPRISE_ISOLATED_DB=true,
- * ENTERPRISE_BACKUP_DIR (absolut, nur für den Betreiber lesbar),
- * ENTERPRISE_BACKUP_KEY (32 Byte hex, getrennt vom Plugin-Schlüssel
- * aufbewahren), optional ENTERPRISE_BACKUP_KEEP (Standard 14) und
- * ENTERPRISE_PG_BIN (Verzeichnis von pg_dump/pg_restore in der Hauptversion
- * des Servers, z. B. /usr/lib/postgresql/16/bin).
+ * Enterprise database backup. Operator tool: never loaded from the web server or an agent.
+ * feature/enterprise-maintenance and adapted to main (no client workspace, also remote databases,
+ * storage, list). services/enterprise/backup.mjs Create new security node
+ * services/enterprise/backup.mjs Verify <id> Decryption + pg_restore --list node
+ * services/enterprise/backup.mjs drill <id> play back into a disposable database and check node
+ * services/enterprise/backup.mjs List catalogue Every security is a pg_dump (custom format),
+ * encrypted with AES-256-GCM. The database and the backup ID are bound as additional data: a file
+ * cannot be renamed or moved to another database.enterprise_snapshots) holds the size and SHA-256
+ * of each file; a modified file is noticeable at verify. DATABASE_URL,
+ * ENTERPRISE_ISOLATED_DB=true, ENTERPRISE_BACKUP_DIR (absolute, readable only for the operator),
+ * ENTERPRISE_BACKUP_KEY (32 byte hex, stored separately from the plugin key), optional
+ * ENTERPRISE_BACKUP_KEEP (Standard 14) and ENTERPRISE_PG_BIN (List of pg_dump/pg_restore in the
+ * main version of the server, e.g. /usr/lib/postgresql/16/bin).
  */
 import { spawnSync } from "node:child_process";
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID, createHash } from "node:crypto";
@@ -70,7 +61,7 @@ function cli(cmd, args, db, input) {
       ...(url.searchParams.get("sslmode") ? { PGSSLMODE: url.searchParams.get("sslmode") } : {}),
     },
   });
-  // Keine Ausgabe der Werkzeuge: sie kann Verbindungsdaten enthalten.
+  // No output of the tools: it can contain connection data.
   if (r.status !== 0) throw Error(cmd + " failed. Check PostgreSQL tools, permissions and archive size.");
   return r.stdout;
 }
@@ -108,13 +99,12 @@ try {
   const major = Math.floor(Number((await source.query("SHOW server_version_num")).rows[0].server_version_num) / 10000);
   for (const tool of ["pg_dump", "pg_restore"]) {
     const v = cli(tool, ["--version"], database).toString().match(/PostgreSQL\) (\d+)/);
-    // Genau dieselbe Hauptversion: Ein neueres pg_dump schreibt Einstellungen
-    // (z. B. transaction_timeout ab 17), die ein älterer Server beim
-    // Zurückspielen ablehnt. Dann wäre die Sicherung nicht wiederherstellbar.
+    // Exactly the same main version: a newer pg_dump writes settings (e.g. transaction_timeout from
+    // 17) that an older server refuses when replayed, and then the backup would be unrecoverable.
     if (!v || Number(v[1]) !== major)
       throw Error("Use " + tool + " " + major + " to match the server (set ENTERPRISE_PG_BIN to its directory)");
   }
-  // Nur eine Sicherung oder Probe gleichzeitig.
+  // Only one fuse or sample at a time.
   await source.query("SELECT pg_advisory_lock(7162035)");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (statSync(dir).mode & 0o077) throw Error("Private directory required (chmod 700)");
@@ -129,7 +119,7 @@ try {
     const encrypted = Buffer.concat([iv, enc.update(raw), enc.final(), enc.getAuthTag()]);
     writeFileSync(file, encrypted, { flag: "wx", mode: 0o600, flush: true });
     await source.query("INSERT INTO enterprise_snapshots(id,bytes,digest) VALUES($1,$2,$3)", [id, encrypted.length, sha(encrypted)]);
-    // Aufbewahrung: die neuesten ENTERPRISE_BACKUP_KEEP Sicherungen bleiben.
+    // Retention: the latest ENTERPRISE_BACKUP_KEEP fuses remain.
     const old = await source.query(
       "SELECT id FROM enterprise_snapshots ORDER BY created_at DESC OFFSET $1",
       [keep],
@@ -144,7 +134,7 @@ try {
     if (statSync(file).size > max + 28) throw Error("Archive too large");
     const bytes = readFileSync(file);
     const row = (await source.query("SELECT digest FROM enterprise_snapshots WHERE id=$1", [id])).rows[0];
-    // Eine Probe kann auch ein Archiv ohne Katalogeintrag prüfen (nach Verlust der Datenbank).
+    // A sample can also check an archive without a catalogue entry (after loss of the database).
     if (row && sha(bytes) !== row.digest) throw Error("Archive changed");
     const raw = decrypt(bytes, id);
     cli("pg_restore", ["--list"], database, raw);

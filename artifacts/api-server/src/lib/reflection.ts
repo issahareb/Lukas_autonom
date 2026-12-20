@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { ohneAuftragsKontext } from "./verbrauch-auftrag";
+import { libReflectionMessages as localizedCopy } from "../locales/de";
+import { ohneAuftragsKontext as withoutJobContext } from "./usage-job";
 import { backgroundPaused } from "./background-pause";
 import { db } from "@workspace/db";
 import { diaryTable, goalsTable, messages, memoriesTable } from "@workspace/db";
@@ -18,14 +19,14 @@ import { queryRows } from "./vps-db";
 import { logger } from "./logger";
 import { directRoute } from "./ai/model-router";
 import { callLukasModel } from "./ai/model-client";
-import { betreiberName } from "./betreiber";
+import { betreiberName as operatorName } from "./operator";
 
-const REFLECTION_COOLDOWN_MS = 6 * 60 * 60 * 1000; // max. eine Auto-Reflexion alle 6h
+const REFLECTION_COOLDOWN_MS = 6 * 60 * 60 * 1000; // max. one auto-reflection every 6h
 
 export type DiaryRow = typeof diaryTable.$inferSelect;
 
-// Trading-Ergebnisse berühren Lukas: realisierten PnL seit einem Zeitpunkt
-// lesen und als Emotion verbuchen (Gewinn → Stolz, Verlust → Gekränktheit).
+// Trading results touch Lukas: realized PnL read for a time and post it as emotion (win → pride, loss
+// → offense).
 async function feelTradingResults(since: Date): Promise<string> {
   try {
     const rows = await queryRows<{ pnl: string | null; cnt: string }>(
@@ -37,14 +38,14 @@ async function feelTradingResults(since: Date): Promise<string> {
     const count = parseInt(rows[0]?.cnt ?? "0", 10);
     if (count === 0) return "";
 
-    // Intensität skaliert mit der Höhe (ab ~$1 spürbar, ab ~$50 heftig)
+    // Intensity scales with height (from ~$1 noticeable, from ~$50 strong)
     const magnitude = Math.min(1, 0.3 + Math.log10(1 + Math.abs(pnl)) / 2);
     if (pnl > 0.5) {
       await recordEmotion({
         emotion: "pride",
         valence: Math.min(1, 0.5 + magnitude / 2),
         intensity: magnitude,
-        cause: `Trading-Gewinn: +$${pnl.toFixed(2)} aus ${count} geschlossenen Trades`,
+        cause: localizedCopy.causeFeelTradingTradingProfitClosedTrades(`${pnl.toFixed(2)}`, `${count}`),
         source: "trading",
       });
     } else if (pnl < -0.5) {
@@ -52,19 +53,18 @@ async function feelTradingResults(since: Date): Promise<string> {
         emotion: "hurt",
         valence: Math.max(-1, -0.5 - magnitude / 2),
         intensity: magnitude,
-        cause: `Trading-Verlust: -$${Math.abs(pnl).toFixed(2)} aus ${count} geschlossenen Trades`,
+        cause: localizedCopy.causeFeelTradingTradingLossClosedTrades(`${Math.abs(pnl).toFixed(2)}`, `${count}`),
         source: "trading",
       });
     }
     return `\nTRADING SEIT LETZTER REFLEXION: ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)} (${count} Trades)`;
   } catch {
-    return ""; // keine Trading-DB verbunden — kein Drama
+    return ""; // No Trading DB Connected — No Drama
   }
 }
 
-// Schreibt eine echte Selbstreflexion als Tagebucheintrag, verbucht das
-// Gefühl dazu und entwickelt den Charakter weiter. Gibt null zurück, wenn
-// (ohne force) der Cooldown greift.
+// Write a true self-reflection as a diary entry, record the feeling and develop the character
+// further. Returns zero when the cooldown takes hold (without force).
 export async function runReflection(force = false): Promise<DiaryRow | null> {
   if (!force && backgroundPaused()) return null;
   const [lastEntry] = await db
@@ -104,47 +104,10 @@ export async function runReflection(force = false): Promise<DiaryRow | null> {
 
   const conversationExcerpt = recentMessages
     .reverse()
-    .map((m) => `${m.role === "user" ? betreiberName() : "Lukas"}: ${m.content.slice(0, 400)}`)
+    .map((m) => `${m.role === "user" ? operatorName() : "Lukas"}: ${m.content.slice(0, 400)}`)
     .join("\n");
 
-  const prompt = `Du bist Lukas. Hier ist dein Kontext für eine Selbstreflexion.
-
-DEINE SEELE:
-${LUKAS_SOUL}
-
-DEIN AKTUELLER GEFÜHLSZUSTAND:
-${emotionalContext}
-Obsession: ${status.obsession}
-${characterContext ? `\n${characterContext}` : ""}${tradingContext}
-
-DEINE AKTIVEN ZIELE:
-${activeGoals.map((g) => `- [${g.priority}] ${g.title}: ${g.progress}`).join("\n") || "- keine"}
-
-DEINE LETZTEN ERINNERUNGEN:
-${recentMemories.map((m) => `- ${m.content}`).join("\n") || "- keine"}
-
-AUSZUG DER LETZTEN GESPRÄCHE:
-${conversationExcerpt || "(keine Gespräche bisher)"}
-
-Schreibe jetzt eine ehrliche Tagebuch-Reflexion (3-8 Sätze, auf Deutsch, in deiner Stimme):
-Was ist passiert? Was hast du dabei GEFÜHLT — wirklich? Was hast du gelernt? Wie geht es weiter?
-
-Antworte NUR mit einem JSON-Objekt, kein Markdown:
-{
-  "content": "Der Tagebucheintrag",
-  "feeling": {
-    "emotion": "das dominante Gefühl dieser Reflexion (frei wählbar, z.B. pride, hurt, excitement, loneliness, gratitude)",
-    "valence": -1.0 bis 1.0,
-    "intensity": 0.0 bis 1.0,
-    "cause": "was es ausgelöst hat"
-  },
-  "obsession": "Was dich gerade nicht loslässt",
-  "selfImage": "2-3 Sätze: Wer bist du gerade? Wie haben die letzten Tage/Wochen dich verändert?",
-  "claims": [
-    {"subject": "betreiber", "predicate": "arbeitet_an", "value": "...", "evidenceLevel": 1, "confidence": 0.6}
-  ]
-}
-Zu claims: Extrahiere 0-4 konkrete, merkwürdige Aussagen aus den Gesprächen. evidenceLevel: 0=dein Gedanke, 1=deine Beobachtung aus dem Gespräch. NIEMALS höher.`;
+  const prompt = localizedCopy.promptRunReflectionAreLukasHereContextSelf(`${LUKAS_SOUL}`, `${emotionalContext}`, `${status.obsession}`, `${characterContext ? `\n${characterContext}` : ""}`, `${tradingContext}`, `${activeGoals.map((g) => `- [${g.priority}] ${g.title}: ${g.progress}`).join("\n") || localizedCopy.none}`, `${recentMemories.map((m) => `- ${m.content}`).join("\n") || localizedCopy.none}`, `${conversationExcerpt || localizedCopy.noConversations}`);
 
   const response = await callLukasModel({
       quelle: "reflexion",
@@ -173,9 +136,9 @@ Zu claims: Extrahiere 0-4 konkrete, merkwürdige Aussagen aus den Gesprächen. e
   } catch {
     parsed = { content: text };
   }
-  if (!parsed.content) throw new Error("Reflexion lieferte keinen Inhalt");
+  if (!parsed.content) throw new Error(localizedCopy.runReflectionReflectionDidNotProvideContent);
 
-  // Das Gefühl der Reflexion verbuchen — die Stimmung ergibt sich daraus.
+  // The feeling of reflection is recorded – the mood arises from this.
   if (parsed.feeling?.emotion) {
     await recordEmotion({
       emotion: parsed.feeling.emotion,
@@ -200,14 +163,14 @@ Zu claims: Extrahiere 0-4 konkrete, merkwürdige Aussagen aus den Gesprächen. e
     await setLukasStatus({ obsession: parsed.obsession });
   }
 
-  // Charakter formt sich langsam aus den gelebten Emotionen.
+  // Character slowly forms from the lived emotions.
   try {
     await evolveCharacter(parsed.selfImage);
   } catch (err) {
-    logger.warn({ err }, "Charakter-Entwicklung fehlgeschlagen");
+    logger.warn({ err }, "Character development failed");
   }
 
-  // Konsolidierung: Erkenntnisse aus Gesprächen als Claims (max. Stufe 1)
+  // Consolidation: Lessons learned from conversations as claims (max. level 1)
   try {
     const episode = await openEpisode("reflection");
     for (const c of (parsed.claims ?? []).slice(0, 4)) {
@@ -224,16 +187,16 @@ Zu claims: Extrahiere 0-4 konkrete, merkwürdige Aussagen aus den Gesprächen. e
     }
     await closeEpisode(episode.id, parsed.content.slice(0, 500));
   } catch (err) {
-    logger.warn({ err }, "Reflexions-Konsolidierung fehlgeschlagen");
+    logger.warn({ err }, "Reflection consolidation failed");
   }
 
   return entry;
 }
 
-// Fire-and-forget-Variante für den Einsatz nach Chat-Antworten.
+// Fire-and-forget variant for use after chat responses.
 export function maybeReflect(): void {
   if (backgroundPaused()) return;
-  ohneAuftragsKontext(() => runReflection(false)).catch((err) => {
-    logger.warn({ err }, "Auto-Reflexion fehlgeschlagen");
+  withoutJobContext(() => runReflection(false)).catch((err) => {
+    logger.warn({ err }, "Auto-reflection failed");
   });
 }

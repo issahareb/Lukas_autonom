@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { routesApprovalsMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { approvals } from "@workspace/db";
@@ -16,7 +17,7 @@ const serialize = (r: typeof approvals.$inferSelect) => ({
   expired: r.status === "pending" && r.expiresAt.getTime() < Date.now(),
 });
 
-/** Offene und zuletzt entschiedene Freigaben. */
+/** Open and last decision approvals. */
 router.get("/lukas/approvals", async (req, res) => {
   try {
     const rows = await db
@@ -26,62 +27,57 @@ router.get("/lukas/approvals", async (req, res) => {
       .limit(50);
     res.json(rows.map(serialize));
   } catch (err) {
-    logger.error({ err }, "Approvals laden fehlgeschlagen");
+    logger.error({ err }, "Approvals load failed");
     res.status(500).json({ error: "Failed to load approvals" });
   }
 });
 
 /*
- * Wie weit eine Auftragsfreigabe aus dem Dashboard reicht. Dieselben Werte wie
- * bei der Zustimmung im Chat — es ist dieselbe Entscheidung, nur an einer
- * anderen Stelle getroffen.
+ * How far a job release from the dashboard goes, the same values as the consent in the chat — it's
+ * the same decision, just made in a different place.
  */
-const AUFTRAG_AUFRUFE = Number(process.env.LUKAS_AUFTRAG_AUFRUFE ?? 25);
-const AUFTRAG_MINUTEN = Number(process.env.LUKAS_AUFTRAG_MINUTEN ?? 30);
+const JOB_CALLS = Number(process.env.LUKAS_AUFTRAG_AUFRUFE ?? 25);
+const JOB_MINUTES = Number(process.env.LUKAS_AUFTRAG_MINUTEN ?? 30);
 
 async function decide(
   id: number,
   status: "allowed" | "denied",
-  fuerAuftrag = false,
+  forJob = false,
 ) {
   const now = new Date();
 
   /*
-   * Batch permission requires a positive chat ID and a stable tool identity.
-   * The generic mcp_call dispatcher can target a different service every time.
-   *
-   *   - eine Unterhaltung. Ohne sie waere die Freigabe an nichts gebunden und
-   *     wuerde auch autonome Laeufe decken.
-   *   - eine Stufe unter R3. Geld, Zugangsdaten und Unumkehrbares bleiben bei
-   *     der Einzelfreigabe, auch wenn hier jemand auf den anderen Knopf drueckt.
-   *
-   * Trifft eines davon nicht zu, wird still auf die Einmalfreigabe
-   * zurueckgefallen — und der Aufrufer erfaehrt es am zurueckgegebenen Datensatz.
+   * Batch permission requires a positive chat ID and a stable tool identity. The generic mcp_call
+   * dispatcher can target a different service every time. - a conversation. Without it, the approval
+   * would be bound to nothing and would cover autonomous runs. - a level below R3. Money, access
+   * data and irreversible remain in the individual release, even if someone presses the other button
+   * here. If one of them is not true, then the caller silently reverts to the one-time share and
+   * experiences it on the returned data set.
    */
-  const [vorhanden] = await db.select().from(approvals).where(eq(approvals.id, id)).limit(1);
-  const alsAuftrag =
-    fuerAuftrag &&
+  const [existing] = await db.select().from(approvals).where(eq(approvals.id, id)).limit(1);
+  const alsJob =
+    forJob &&
     status === "allowed" &&
-    vorhanden?.conversationId != null &&
-    vorhanden.conversationId > 0 &&
-    vorhanden.tool !== "mcp_call" &&
-    vorhanden?.riskTier !== "R3";
+    existing?.conversationId != null &&
+    existing.conversationId > 0 &&
+    existing.tool !== "mcp_call" &&
+    existing?.riskTier !== "R3";
 
-  const werte = alsAuftrag
+  const values = alsJob
     ? {
         status,
         decidedAt: now,
         geltung: "auftrag",
-        verbleibend: AUFTRAG_AUFRUFE,
-        expiresAt: new Date(now.getTime() + AUFTRAG_MINUTEN * 60 * 1000),
+        verbleibend: JOB_CALLS,
+        expiresAt: new Date(now.getTime() + JOB_MINUTES * 60 * 1000),
       }
     : { status, decidedAt: now };
 
-  // Nur offene und noch nicht abgelaufene Anfragen sind entscheidbar — sonst
-  // koennte eine alte Anfrage nachtraeglich "wiederbelebt" werden.
+  // Only open and not yet expired requests are decidable – otherwise an old request could be
+  // "revived" afterwards.
   const [row] = await db
     .update(approvals)
-    .set(werte)
+    .set(values)
     .where(
       and(
         eq(approvals.id, id),
@@ -94,15 +90,10 @@ async function decide(
 }
 
 /*
- * Zwei Wege, ja zu sagen.
- *
- *   /allow          — dieser eine Aufruf.
- *   /allow-auftrag  — dieses Werkzeug in dieser Unterhaltung, befristet und
- *                     gezaehlt.
- *
- * Der zweite existiert, weil "generier mir sechs Clips" EINE Entscheidung ist.
- * Sie in sechs Freigaben zu zerlegen macht sie nicht sicherer — nach der
- * dritten klickt niemand mehr sorgfaeltig, sondern nur noch schnell.
+ * Two ways to say yes. /allow — this one call. /al slow order — this tool in this conversation,
+ * temporary and counted. The second one exists because "generate me six clips" is ONE decision.
+ * Breaking them down into six permits does not make them safer – after the third, no one clicks
+ * carefully anymore, only quickly.
  */
 router.post("/lukas/approvals/:id/allow-auftrag", async (req, res) => {
   try {
@@ -110,15 +101,15 @@ router.post("/lukas/approvals/:id/allow-auftrag", async (req, res) => {
     if (!row) {
       return void res
         .status(404)
-        .json({ error: "Nicht gefunden, bereits entschieden oder abgelaufen" });
+        .json({ error: localizedCopy.notFoundAlreadyDecidedExpired });
     }
     logger.info(
       { approvalId: row.id, tool: row.tool, geltung: row.geltung },
-      "Freigabe erteilt",
+      "Approval granted",
     );
     res.json(serialize(row));
   } catch (err) {
-    logger.error({ err }, "Auftragsfreigabe fehlgeschlagen");
+    logger.error({ err }, "Order release failed");
     res.status(500).json({ error: "Failed to allow" });
   }
 });
@@ -129,12 +120,12 @@ router.post("/lukas/approvals/:id/allow", async (req, res) => {
     if (!row) {
       return void res
         .status(404)
-        .json({ error: "Nicht gefunden, bereits entschieden oder abgelaufen" });
+        .json({ error: localizedCopy.notFoundAlreadyDecidedExpired });
     }
-    logger.info({ approvalId: row.id, tool: row.tool }, "Freigabe erteilt");
+    logger.info({ approvalId: row.id, tool: row.tool }, "Approval granted");
     res.json(serialize(row));
   } catch (err) {
-    logger.error({ err }, "Freigabe fehlgeschlagen");
+    logger.error({ err }, "Approval failed");
     res.status(500).json({ error: "Failed to allow" });
   }
 });
@@ -145,12 +136,12 @@ router.post("/lukas/approvals/:id/deny", async (req, res) => {
     if (!row) {
       return void res
         .status(404)
-        .json({ error: "Nicht gefunden, bereits entschieden oder abgelaufen" });
+        .json({ error: localizedCopy.notFoundAlreadyDecidedExpired });
     }
-    logger.info({ approvalId: row.id, tool: row.tool }, "Freigabe verweigert");
+    logger.info({ approvalId: row.id, tool: row.tool }, "Rejection of authorisation");
     res.json(serialize(row));
   } catch (err) {
-    logger.error({ err }, "Ablehnung fehlgeschlagen");
+    logger.error({ err }, "Failure to reject the decision");
     res.status(500).json({ error: "Failed to deny" });
   }
 });

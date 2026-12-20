@@ -1,8 +1,8 @@
 import OpenAI from "openai";
 
-// Lazy-Initialisierung: Der Server soll auch OHNE konfigurierten OpenAI-Key
-// booten können (Healthchecks, Widget-Statics, DB-Endpoints). Erst der erste
-// echte API-Aufruf wirft, wenn der Key fehlt — die Routen fangen das ab.
+// Lazy initialization: The server should also be able to boot WITHOUT configured OpenAI key
+// (healthchecks, widget statics, DB endpoints). Only the first real API call throws when the key is
+// missing – the routes intercept it.
 let _client: OpenAI | null = null;
 
 function getClient(): OpenAI {
@@ -16,10 +16,9 @@ function getClient(): OpenAI {
     );
   }
 
-  // .trim() + Anfuehrungszeichen/Schraegstrich am Rand entfernen: Provider-UIs
-  // (Railway-Variablen-Editor) haengen beim Speichern manchmal Whitespace oder
-  // ein Anfuehrungszeichen an -- das fuehrt sonst zu einer ungueltigen URL und
-  // einer nackten 404 ohne erkennbare Ursache.
+  // .trim() + Remove the lead/stroke at the edge: Provider UIs (Railway Variable Editor) sometimes
+  // hang whitespace or a lead when they are saved -- otherwise this leads to an unguaranteed URL and
+  // a naked 404 with no apparent cause.
   const rawBaseUrl = process.env.AI_INTEGRATIONS_OPENAI_BASE_URL?.trim();
   const baseURL = rawBaseUrl
     ? rawBaseUrl.replace(/^["']+/, "").replace(/["'\s/]+$/, "")
@@ -29,8 +28,8 @@ function getClient(): OpenAI {
   return _client;
 }
 
-// Proxy mit identischer Export-Signatur: `openai.chat.completions.create(...)` etc.
-// funktionieren unverändert; konstruiert wird erst beim ersten Zugriff.
+// Proxy with identical export signature: `openai.chat.completions.create(...)` etc. work unchanged;
+// is constructed only on first access.
 export const openai: OpenAI = new Proxy({} as OpenAI, {
   get(_target, prop) {
     const client = getClient() as unknown as Record<string | symbol, unknown>;

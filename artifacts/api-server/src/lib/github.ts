@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libGithubMessages as localizedCopy } from "../locales/de";
 /*
- * Schmaler GitHub-Zugang. Liegt bewusst eigenstaendig, damit sowohl Lukas'
- * Tools als auch die Vorschlags-Verwaltung ihn nutzen koennen, ohne sich
- * gegenseitig zu importieren.
+ * Narrow GitHub access. It's deliberately peculiar so that both Lukas' tools and suggestion
+ * management can use it without importing each other.
  */
 
 export async function githubRequest(
@@ -13,7 +13,7 @@ export async function githubRequest(
   const token = process.env.GITHUB_TOKEN;
   if (!token) {
     throw new Error(
-      "GITHUB_TOKEN ist nicht gesetzt — {{BETREIBER}} muss einen GitHub Personal Access Token in den Railway-Variablen hinterlegen. Zum Lesen reicht 'Contents: Read-only'; damit Änderungen übernommen werden können, braucht es 'Contents: Read and write'.",
+      localizedCopy.githubRequestGithubTokenNotSetBetreiber,
     );
   }
   const res = await fetch(`https://api.github.com${path}`, {
@@ -85,13 +85,10 @@ export async function resolveGithubOwner(
 const OWN_REPO = (process.env.LUKAS_OWN_REPO?.trim() || "Lukas_autonom").toLowerCase();
 
 /*
- * Branch, auf dem Lukas' eigener Code laeuft — der Branch, aus dem DIESER
- * Server gebaut wurde. Railway setzt RAILWAY_GIT_BRANCH selbst; ohne Railway
- * (lokal) faellt das auf null zurueck.
- *
- * Dieselbe Logik wie in lib/proposals.ts fuer "wohin ein angenommener
- * Vorschlag geschrieben wird" — beides beantwortet dieselbe Frage: welcher
- * Branch ist gerade der lebende Lukas.
+ * Branch running Lukas' own code — the branch that made THIS server. Railway sets RAILWAY_GIT_BRANCH
+ * itself; without Railway (local) it resets to zero. The same logic as in lib/proposals.ts for
+ * "where an accepted proposal is written" - both answer the same question: which branch is the
+ * living Lukas.
  */
 export function selfBranch(): string | null {
   const explicit = process.env.LUKAS_SELF_PATCH_BRANCH?.trim();
@@ -100,14 +97,7 @@ export function selfBranch(): string | null {
   return railway || null;
 }
 
-/*
- * Liefert den Branch, auf dem gelesen werden muss, wenn `repo` Lukas' eigenes
- * Repo ist — sonst null (fremde Repos lesen ganz normal ihren Default-Branch,
- * das ist dort das erwartete Verhalten).
- *
- * Die Contents-API verwendet ohne ref den Default-Branch. Ein Deployment
- * kann von einem anderen Branch stammen.
- */
+// Read our own repository at the deployed ref. Other repositories use their default branch.
 export function ownRepoRef(repo: string): string | null {
   return repo.toLowerCase() === OWN_REPO ? selfBranch() : null;
 }

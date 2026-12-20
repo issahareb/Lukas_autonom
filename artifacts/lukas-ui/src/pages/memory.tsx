@@ -19,8 +19,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Plus, Trash2, Search, Brain, Star } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/seite";
-import { useSprache } from "@/lib/i18n";
+import { Seite as Page, Karte as Card, Chip, Leer, Laedt as Loading, Fehler as Error, staffel as stagger } from "@/components/page";
+import { useSprache as useLanguage } from "@/lib/i18n";
 
 const CATEGORIES = ["personal", "preference", "goal", "project", "finance", "gaming", "health", "learning", "trading", "work", "other"];
 
@@ -53,22 +53,22 @@ function preview(content: string): string {
 }
 
 export default function Memory() {
-  const { t, sprache } = useSprache();
-  const dateLocale = sprache === "de" ? de : enUS;
+  const { t, sprache: language } = useLanguage();
+  const dateLocale = language === "de" ? de : enUS;
   const categoryLabel = (category: string) => {
     switch (category) {
-      case "personal": return t("persönlich");
-      case "preference": return t("Vorliebe");
-      case "goal": return t("Ziel");
-      case "project": return t("Projekt");
-      case "finance": return t("Finanzen");
+      case "personal": return t("personal");
+      case "preference": return t("Preference");
+      case "goal": return t("Goal");
+      case "project": return t("Project");
+      case "finance": return t("Finance");
       case "gaming": return "Gaming";
-      case "health": return t("Gesundheit");
-      case "learning": return t("Lernen");
+      case "health": return t("Health");
+      case "learning": return t("Learning");
       case "trading": return "Trading";
-      case "work": return t("Arbeit");
-      case "conversation": return t("Gespräch");
-      case "other": return t("Sonstiges");
+      case "work": return t("Work");
+      case "conversation": return t("Conversation");
+      case "other": return t("Other #2");
       default: return category;
     }
   };
@@ -87,8 +87,8 @@ export default function Memory() {
   const revision = useRef(0);
   const validImportance = /^(?:[1-9]|10)$/.test(newImportance);
   const saveError = writeError === "unconfirmed"
-    ? t("Speichern nicht bestätigt. Dein Entwurf bleibt erhalten. Prüfe vor dem erneuten Speichern die Liste.")
-    : writeError === "save" ? t("Die Erinnerung konnte nicht gespeichert werden. Dein Entwurf bleibt erhalten.") : "";
+    ? t("Save unconfirmed. Your draft is still here. Check the list before saving again.")
+    : writeError === "save" ? t("Could not save this memory. Your draft is still here.") : "";
 
   // Exclude the chat archive by default so the capped list still shows
   // curated facts. This filter never deletes or edits stored conversations.
@@ -104,8 +104,8 @@ export default function Memory() {
   const isError = readError || !Array.isArray(response) || response.length !== memories.length;
 
   // The status count includes stored items beyond the first page.
-  const { data: uebersicht } = useGetLukasStatus();
-  const gesamt = uebersicht?.memoriesCount;
+  const { data: overview } = useGetLukasStatus();
+  const total = overview?.memoriesCount;
 
   const createMemory = useCreateMemory();
   const deleteMemory = useDeleteMemory();
@@ -162,39 +162,39 @@ export default function Memory() {
   };
 
   return (
-    <Seite
+    <Page
       icon={Brain}
-      titel={t("Gedächtnis")}
+      titel={t("Memory")}
       breit
       unterzeile={
-        gesamt !== undefined && Number.isSafeInteger(gesamt) && gesamt >= memories.length
-          ? t("{n} von {gesamt} geladen", { n: memories.length, gesamt })
-          : t("{n} geladen", { n: memories.length })
+        total !== undefined && Number.isSafeInteger(total) && total >= memories.length
+          ? t("{n} of {gesamt} loaded", { n: memories.length, gesamt: total })
+          : t("{n} loaded", { n: memories.length })
       }
       aktionen={
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button className="gap-2 rounded-full">
-              <Plus className="h-4 w-4" /> {t("Neue Erinnerung")}
+              <Plus className="h-4 w-4" /> {t("New memory")}
             </Button>
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>{t("Erinnerung speichern")}</DialogTitle>
+              <DialogTitle>{t("Save a memory")}</DialogTitle>
             </DialogHeader>
             <div className="space-y-4 pt-2">
               <Textarea
-                aria-label={t("Was soll Lukas wissen?")}
-                placeholder={t("Was soll Lukas wissen?")}
+                aria-label={t("What should Lukas remember?")}
+                placeholder={t("What should Lukas remember?")}
                 value={newContent}
                 onChange={(e) => { revision.current++; setNewContent(e.target.value); }}
                 className="min-h-[100px] text-sm"
               />
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <label className="text-xs text-muted-foreground">{t("Kategorie")}</label>
+                  <label className="text-xs text-muted-foreground">{t("Category")}</label>
                   <Select value={newCat} onValueChange={value => { revision.current++; setNewCat(value); }}>
-                    <SelectTrigger aria-label={t("Kategorie")}><SelectValue /></SelectTrigger>
+                    <SelectTrigger aria-label={t("Category")}><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {CATEGORIES.map((c) => (
                         <SelectItem key={c} value={c}>{categoryLabel(c)}</SelectItem>
@@ -203,19 +203,19 @@ export default function Memory() {
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs text-muted-foreground">{t("Wichtigkeit (1–10)")}</label>
-                  <Input type="number" min="1" step="1" aria-invalid={!validImportance} aria-label={t("Wichtigkeit (1–10)")} max="10" value={newImportance} onChange={(e) => { revision.current++; setNewImportance(e.target.value); }} />
+                  <label className="text-xs text-muted-foreground">{t("Importance (1–10)")}</label>
+                  <Input type="number" min="1" step="1" aria-invalid={!validImportance} aria-label={t("Importance (1–10)")} max="10" value={newImportance} onChange={(e) => { revision.current++; setNewImportance(e.target.value); }} />
                 </div>
               </div>
               <div className="space-y-2">
-                <label className="text-xs text-muted-foreground">{t("Schlagworte (kommagetrennt)")}</label>
-                <Input aria-label={t("Schlagworte (kommagetrennt)")} placeholder={t("ki, projekt, wichtig")} value={newTags} onChange={(e) => { revision.current++; setNewTags(e.target.value); }} className="text-sm" />
+                <label className="text-xs text-muted-foreground">{t("Tags (separated by commas)")}</label>
+                <Input aria-label={t("Tags (separated by commas)")} placeholder={t("ai, project, important")} value={newTags} onChange={(e) => { revision.current++; setNewTags(e.target.value); }} className="text-sm" />
               </div>
               <Button onClick={handleCreate} className="w-full rounded-full" disabled={!validImportance || !newContent.trim() || createMemory.isPending}>
-                {t("Speichern")}
+                {t("Save")}
               </Button>
-              {!validImportance && <Fehler text={t("Wähle eine ganze Zahl von 1 bis 10.")} />}
-              {saveError && <Fehler text={saveError} />}
+              {!validImportance && <Error text={t("Choose a whole number from 1 to 10.")} />}
+              {saveError && <Error text={saveError} />}
             </div>
           </DialogContent>
         </Dialog>
@@ -227,18 +227,18 @@ export default function Memory() {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("Erinnerungen durchsuchen…")}
-              aria-label={t("Erinnerungen durchsuchen")}
+              placeholder={t("Search memories…")}
+              aria-label={t("Search memories")}
               className="h-11 w-full rounded-full bg-muted/60 pl-11 pr-4 text-sm outline-none transition-colors placeholder:text-muted-foreground/60 focus:bg-muted/60"
             />
           </div>
           <Select value={category} onValueChange={setCategory}>
-            <SelectTrigger aria-label={t("Nach Kategorie filtern")} className="h-11 w-full rounded-full border-0 bg-muted/60 px-5 text-sm sm:w-52">
-              <SelectValue placeholder={t("Kategorie")} />
+            <SelectTrigger aria-label={t("Filter by category")} className="h-11 w-full rounded-full border-0 bg-muted/60 px-5 text-sm sm:w-52">
+              <SelectValue placeholder={t("Category")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="kuratiert">{t("Ohne Chatverlauf")}</SelectItem>
-              <SelectItem value="all">{t("Alle")}</SelectItem>
+              <SelectItem value="kuratiert">{t("Exclude chat history")}</SelectItem>
+              <SelectItem value="all">{t("All")}</SelectItem>
               {CATEGORIES.map((c) => (
                 <SelectItem key={c} value={c}>{categoryLabel(c)}</SelectItem>
               ))}
@@ -247,23 +247,23 @@ export default function Memory() {
         </div>
       }
     >
-      {isLoading && <Laedt was={t("Erinnerungen werden geladen…")} />}
-      {isError && <><Fehler text={t("Die Erinnerungen konnten nicht geladen werden.")} /><Button variant="outline" onClick={() => void refetch()}>{t("Erneut laden")}</Button></>}
-      {!open && saveError && <Fehler text={saveError} />}
-      {writeError === "delete" && <Fehler text={t("Die Erinnerung konnte nicht gelöscht werden.")} />}
+      {isLoading && <Loading was={t("Loading memories…")} />}
+      {isError && <><Error text={t("Could not load all memories.")} /><Button variant="outline" onClick={() => void refetch()}>{t("Reload")}</Button></>}
+      {!open && saveError && <Error text={saveError} />}
+      {writeError === "delete" && <Error text={t("Could not delete this memory.")} />}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {memories.map((m, idx) => (
-          <Karte key={m.id} verzoegerung={staffel(idx)} className="group">
+          <Card key={m.id} verzoegerung={stagger(idx)} className="group">
             <div className="flex items-start justify-between gap-3">
               {/* Let unbroken IDs wrap even on a narrow phone screen. */}
               <div className="min-w-0 flex-1"><p id={`memory-content-${m.id}`} className="text-[15px] leading-relaxed break-words whitespace-pre-wrap">{m.content.length > 400 && !expanded.has(m.id) ? preview(m.content) : m.content}</p>
-                {m.content.length > 400 && <button type="button" aria-expanded={expanded.has(m.id)} aria-controls={`memory-content-${m.id}`} className="mt-3 text-xs text-foreground" onClick={() => setExpanded(old => { const next = new Set(old); if (next.has(m.id)) next.delete(m.id); else next.add(m.id); return next; })}>{expanded.has(m.id) ? t("Weniger anzeigen") : t("Vollständig lesen")}</button>}
+                {m.content.length > 400 && <button type="button" aria-expanded={expanded.has(m.id)} aria-controls={`memory-content-${m.id}`} className="mt-3 text-xs text-foreground" onClick={() => setExpanded(old => { const next = new Set(old); if (next.has(m.id)) next.delete(m.id); else next.add(m.id); return next; })}>{expanded.has(m.id) ? t("Show less") : t("Read in full")}</button>}
               </div>
               <button
                 onClick={() => void handleDelete(m.id)}
                 disabled={deleteMemory.isPending}
-                aria-label={t("Erinnerung löschen")}
+                aria-label={t("Delete memory")}
                 // Touchscreens have no hover state.
                 className="mt-0.5 shrink-0 rounded-full p-1.5 text-muted-foreground transition-all hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100"
               >
@@ -283,21 +283,21 @@ export default function Memory() {
                 {formatDistanceToNow(new Date(m.createdAt), { addSuffix: true, locale: dateLocale })}
               </span>
             </div>
-          </Karte>
+          </Card>
         ))}
       </div>
 
       {!isLoading && !isError && memories.length === 0 && (
         <Leer
           icon={Brain}
-          titel={search ? t("Nichts gefunden") : t("Noch keine Erinnerungen")}
+          titel={search ? t("No matches") : t("No memories yet")}
           hinweis={
             search
-              ? t("Zu „{suche}“ liegt nichts vor. Ohne Filter siehst du mehr.", { suche: search })
-              : t("Was Lukas über dich weiß, sammelt sich hier — aus euren Gesprächen oder von Hand eingetragen.")
+              ? t("No results for “{suche}”. Try clearing your filters.", { suche: search })
+              : t("This is where Lukas keeps memories from your conversations and notes you add yourself.")
           }
         />
       )}
-    </Seite>
+    </Page>
   );
 }

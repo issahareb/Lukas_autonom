@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Server-created, one-use capability. Never expose this in a tool schema. */
-export type OwnerCallGrant = (nummer: string) => boolean;
+export type OwnerCallGrant = (number: string) => boolean;
 const PHONE = String.raw`(?<![\p{L}\p{N}])(?:\+|00)[1-9][0-9 ()/.-]*[0-9]`;
 export function ownerCallGrantFromMessage(raw: string): OwnerCallGrant | undefined {
   const text = raw.trim();
@@ -28,7 +28,7 @@ export function ownerCallGrantFromMessage(raw: string): OwnerCallGrant | undefin
   if (tail && !/^(?:[.!?](?:\s|$)|,?\s*(?:wegen|für|zum|und|aber|sag(?:e)?|frag(?:e)?|sprich|verhandle)\b)/iu.test(tail)) return undefined;
   if (/\b(?:stopp?|warte|abbrechen|abbruch)\b|\b(?:doch|lieber)\s+nicht\b|\b(?:nicht|nie|niemals)\b[^.!?\n]{0,40}\b(?:anrufen|wählen|telefonieren)\b|\baber\s+nicht[.!?\s]*$/iu.test(tail)) return undefined;
   // A postponed/retracted call is not an immediate instruction. Scope this
-  // to call-related clauses so "nenne meinen Namen nicht" still works.
+  // to call-related clauses so "don't call my name" still works.
   if (/^(?:,\s*)?(?:(?:aber|und)\s+)?(?:erst\s+|wenn\s+|falls\s+|sofern\s+|sobald\s+)/iu.test(tail)) return undefined;
   const clauses = tail.split(/[.!?]\s+|,\s*/u).map((part) => part.replace(/^[.!?,\s]+|[.!?,\s]+$/gu, ""));
   if (clauses.some((part) => /^(?:(?:aber|bitte|doch|lieber|also|okay)\s+)*(?:nein(?:\b|$)|(?:noch\s+)?nicht(?:\s+(?:jetzt|heute|sofort|mehr))?$|erst\s+(?:morgen|später|spaeter|nach|ab|um)\b|(?:morgen|später|spaeter)\b|(?:tu|tue|mach|mache)\s+(?:das|es)\s+(?:bitte\s+)?nicht\b|lass\s+(?:das|es)\b)/iu.test(part))) return undefined;
@@ -37,8 +37,8 @@ export function ownerCallGrantFromMessage(raw: string): OwnerCallGrant | undefin
   const target = phone[0].replace(/[^0-9]/g, "").replace(/^00/, "");
   if (!/^[1-9][0-9]{6,14}$/.test(target)) return undefined;
   let used = false;
-  return (nummer: string): boolean => {
-    const normalized = nummer.replace(/[^0-9]/g, "").replace(/^00/, "");
+  return (number: string): boolean => {
+    const normalized = number.replace(/[^0-9]/g, "").replace(/^00/, "");
     if (used || normalized !== target) return false;
     used = true;
     return true;

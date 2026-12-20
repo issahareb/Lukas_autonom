@@ -3,17 +3,12 @@ import * as React from "react"
 import { cn } from "@/lib/utils"
 
 /*
- * WARUM DIESE DATEI GEAENDERT WURDE. Der "Terminal-Look" sass nicht nur in
- * den Seiten, sondern hier unten: jedes Feld war ein eckiger Kasten mit
- * 1px-Rahmen auf durchsichtigem Grund. Solange dieser Baustein so aussieht,
- * bleibt jede Seite halb alt, egal wie man sie darueber streicht.
- *
- * Jetzt: kein Rahmen, sondern eine leicht aufgehellte Flaeche, die beim
- * Tippen etwas heller wird. Dieselbe Sprache wie die Kacheln und die
- * Eingabezeile auf der Startseite.
- *
- * Der Fokusring bleibt — er ist kein Zierat, sondern das, woran man mit der
- * Tastatur erkennt, wo man ist.
+ * WHY THAT FILE WAS ENDED. The "terminal look" sat not only in the sides, but down here: each box
+ * was an angular box with 1px frame on a transparent background. As long as this building block
+ * looks like this, each page will remain half-old, no matter how you swipe it over it. Now, not a
+ * frame, but a slightly brightened area that will get a little brighter when you type it, the same
+ * language as the tiles and the input line on the front page. The focus ring remains — it’s not an
+ * ornament, but what you can tell where you are with the keyboard.
  */
 
 const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<"input">>(

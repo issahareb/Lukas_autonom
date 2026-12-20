@@ -1,37 +1,36 @@
-# L.U.K.A.S.-Kern (`@workspace/lukas-core`)
+# Shared core · `@workspace/lukas-core`
 
-[English](README.en.md) · [Glossar](../../docs/GLOSSARY.md)
+[Deutsch](README.de.md) · [Contributing](../../CONTRIBUTING.md) · [Glossary](../../docs/GLOSSARY.md)
 
-Der gemeinsame Kern, auf dem beide Produkte aufbauen: der persönliche Lukas
-(`artifacts/api-server`) und Lukas Enterprise. Wird der Kern klüger,
-sparsamer oder selbstständiger, profitieren beide im selben Commit.
+The [personal API](../../artifacts/api-server) and [Enterprise](../../services/enterprise/README.en.md)
+use the same library for common decisions. Each product owns its data,
+permissions and entry points. A module in this workspace must remain usable
+without importing either product.
 
-## Was hier liegt
+| Question | Start here |
+|---|---|
+| Which model can serve this request? | [Router](src/model/model-router.ts), [route policy](src/model/route-policy.ts) and [client](src/model/model-client.ts) |
+| What fits in context? | [Window](src/model/context-window.ts), [compaction](src/model/compact.ts), [result store](src/model/result-store.ts) |
+| What may an agent do next? | [Loop](src/agent/agent-loop.ts), [round policy](src/agent/rounds.ts), [action ledger](src/agent/action-ledger.ts) |
+| How are inputs and files checked? | [Arguments](src/agent/argument-schema.ts), [strict JSON](src/agent/strict-json.ts), [file validation](src/agent/file-validation.ts) |
+| How is a memory result selected? | [Relevance](src/agent/memory-relevance.ts) and [reciprocal rank fusion](src/agent/rrf.ts) |
+| Where does usage come from? | [Per-task receipts](src/usage/job.ts), [methodology](src/usage/methodology.ts), [reservations](src/usage/reservation.ts) |
+| How can a product supply its own behavior? | [Hooks](src/hooks.ts), including the persistent budget integration |
 
-| Bereich | Dateien | Inhalt |
-|---|---|---|
-| Modell | `modell/model-client.ts`, `model-router.ts` | Aufruf aller Anbieter (OpenAI, Anthropic, Google, lokal/OpenRouter), Profile, Ersatzmodelle, Kundenschlüssel (`providerKey`), strikte Anbietertrennung (`allowFallback: false`) |
-| Kontext | `modell/context-window.ts`, `verdichten.ts`, `ergebnis-ablage.ts`, `cache-marke.ts` | Kontextfenster, Verdichtung alter Werkzeugergebnisse, Cache-Präfix |
-| Verbrauch | `verbrauch/auftrag.ts`, `methodik.ts`, `quelle.ts` | Messung pro Auftrag und Aufruf, gemessen vs. nicht gemessen |
-| Anschlüsse | `haken.ts` | Produktabhängiges, z. B. das dauerhafte Tagesbudget |
-| Protokoll | `logger.ts` | ein gemeinsamer Logger |
+Use package imports such as `@workspace/lukas-core/model/model-client`.
+Keep existing field names, tool IDs and saved values stable. The personal API
+also exposes compatibility exports. When changing a shared rule, test both
+products. Distinguish usage missing from a provider response from measured
+zero consumption.
 
-## Regeln
+From the repository root, with dependencies installed, run the following
+local checks. The protocol fixture needs a loopback socket.
 
-1. **Der Kern kennt kein Produkt.** Kein Import aus `artifacts/` oder
-   `services/`, kein relativer Pfad aus dem Kern hinaus. Was ein Produkt
-   anders macht, hängt es über `haken.ts` ein. `scripts/check-kern.mjs`
-   prüft das in jeder CI.
-2. **Produkte importieren den Kern, nicht einander.** Der persönliche Lukas
-   hat an den alten Pfaden (`src/lib/ai/model-client.ts` usw.) dünne
-   Weiterleitungen; neuer Code importiert `@workspace/lukas-core/...`.
-3. **Eine Änderung am Kern muss beide Produkte grün lassen.** Die Prüfkette
-   des persönlichen Lukas läuft vollständig; Enterprise kommt mit Schritt 2
-   des Kernplans dazu.
+```bash
+(cd artifacts/api-server && node scripts/check-core.mjs)
+npm run test:offline-core -w @workspace/api-server
+node services/enterprise/build.mjs
+```
 
-## Kernplan
-
-1. Modellschicht in den Kern, Enterprise-Erweiterungen eingearbeitet (dieser Stand).
-2. Enterprise als eigener Dienst nach main, nur gegen den Kern gebaut.
-3. Gedächtnissuche und Skills in den Kern (Speicher als Anschluss pro Produkt).
-4. Agentenschleife in den Kern (Abschluss-Prüfung, Schleifenbremse, Budget).
+For tests that exercise the application against PostgreSQL, follow the
+[separate database procedure](../../docs/engineering/INDEPENDENT-REVIEW.md).

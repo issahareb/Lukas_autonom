@@ -1,34 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/*
- * Prueft den Teil von Lukas, der ohne Rueckfrage OEFFENTLICH handelt — und
- * dabei fremden Text ins Langzeitgedaechtnis schreibt.
- *
- * Warum ausgerechnet hier eine eigene Pruefung noetig ist: Moltbook ist die
- * einzige Stelle, an der beides zusammenkommt. Der Feed besteht aus Text
- * FREMDER Agenten — also aus Material, das jemand geschrieben haben kann, um
- * Lukas zu etwas zu bringen. Und was dabei herauskommt, wird veroeffentlicht
- * und bleibt gespeichert. Ueberall sonst gilt: entweder es ist fremder Text,
- * oder es hat Wirkung — hier ist es beides.
- *
- * Die Architektur dagegen ist gut: der Modellaufruf, der den fremden Feed
- * liest, bekommt GAR KEINE Werkzeuge. Selbst wenn eine Einschleusung greift,
- * kann das Modell nur ein JSON zurueckgeben, und was daraus wird, entscheidet
- * Code. Genau diese Nachkontrolle wird hier festgehalten — sie ist der
- * eigentliche Schutz, und sie ist leicht kaputtzumachen.
- *
- * Fuenf Dinge, und das erste ist das schwerwiegendste:
- *
- *  1. DER SCHLUESSEL. Die Antwort auf eine Verifikationsaufgabe geht mit dem
- *     Bearer-Token hinaus. Wohin, stand vorher in der API-ANTWORT.
- *  2. ERFUNDENE IDs. Ein Beitrag, der nicht im gelesenen Feed stand, darf
- *     nicht kommentiert werden — sonst genuegt eine ID im Text einer fremden
- *     Seite, um Lukas irgendwo hinschreiben zu lassen.
- *  3. DIE MENGE. Drei Kommentare, ein Beitrag, fuenf Upvotes pro Durchlauf.
- *  4. DIE HERKUNFT. Was ein Fremder behauptet hat, darf im Gedaechtnis nicht
- *     aussehen wie etwas, das Anna gesagt hat.
- *  5. DAS ERFOLGSMASS. Eine Antwort ist kein Erfolg. Sonst lernt er, dass
- *     Provokation funktioniert.
+import { readLocalizedSource } from "./localized-source.mjs";
+/**
+ * Check the boundary between untrusted feed content and durable actions.
+ * The model reads without tools. Its suggestions must pass origin, ID,
+ * volume, provenance and outcome checks before execution or learning.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -36,10 +12,10 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(process.cwd(), ".molt-check-"));
 
-const bauen = async (eintritt, datei) => {
-  const out = join(dir, datei);
+const buildValue = async (entry, file) => {
+  const out = join(dir, file);
   await build({
-    entryPoints: [eintritt],
+    entryPoints: [entry],
     bundle: true,
     format: "esm",
     platform: "node",
@@ -52,27 +28,26 @@ const bauen = async (eintritt, datei) => {
 };
 
 process.env.DATABASE_URL ??= "postgresql://user:pass@127.0.0.1:5432/none";
-const { verifikationsZiel, solveMathInstruction } = await bauen("src/lib/moltbook.ts", "moltbook.mjs");
-const { bewerteAntwort } = await bauen("src/lib/moltbook-worker.ts", "worker.mjs");
+const { verifikationsZiel: verificationGoal, solveMathInstruction } = await buildValue("src/lib/moltbook.ts", "moltbook.mjs");
+const { bewerteAntwort: scoreAnswer } = await buildValue("src/lib/moltbook-worker.ts", "worker.mjs");
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
 
 const BASIS = "https://www.moltbook.com/api/v1";
 
-// ── 1. Der Schlüssel darf nur nach Hause ─────────────────────────────────
+// The key must only go home —
 /*
- * Vorher stand hier sinngemäß: "wenn die Antwort eine vollständige Adresse
- * mitschickt, nimm sie" — und zwei Zeilen darunter geht der Bearer-Token mit.
- * Damit bestimmte die API-Antwort, wohin der Schlüssel geschickt wird.
+ * It used to say, "if the answer sends a full address, take it" — and two lines below it, the Bearer
+ * token goes with it, so that the API response determines where the key is sent.
  */
-for (const [boese, warum] of [
+for (const [malicious, why] of [
   ["https://angreifer.test/sammeln", "eine ganz fremde Adresse"],
   ["https://www.moltbook.com.angreifer.test/verify", "ein Host, der nur so AUSSIEHT"],
   ["http://www.moltbook.com/verify", "derselbe Host, aber ohne TLS"],
@@ -81,135 +56,130 @@ for (const [boese, warum] of [
   ["http://127.0.0.1:3000/verify", "etwas Internes"],
   ["//angreifer.test/verify", "protokollrelativ — sieht aus wie ein Pfad"],
 ]) {
-  pruefe(
-    `der Schlüssel geht NICHT an ${warum}`,
-    verifikationsZiel(boese, BASIS) === null,
+  check(
+    `der Schlüssel geht NICHT an ${why}`,
+    verificationGoal(malicious, BASIS) === null,
   );
 }
 
-// Die Gegenrichtung: die echte Verifikation muss weiterhin funktionieren.
-pruefe(
-  "ein relativer Pfad bleibt erlaubt",
-  verifikationsZiel("/verify-challenge", BASIS) === `${BASIS}/verify-challenge`,
+// The opposite: real verification must continue to work.
+check(
+  "A relative path is allowed",
+  verificationGoal("/verify-challenge", BASIS) === `${BASIS}/verify-challenge`,
 );
-pruefe(
-  "auch ohne führenden Schrägstrich",
-  verifikationsZiel("verify", BASIS) === `${BASIS}/verify`,
+check(
+  "with a maximum of 20 % of aluminium",
+  verificationGoal("verify", BASIS) === `${BASIS}/verify`,
 );
-pruefe(
-  "ohne Angabe wird der Standardpfad genommen",
-  verifikationsZiel(undefined, BASIS) === `${BASIS}/verify`,
+check(
+  "without specifying, the standard path is taken",
+  verificationGoal(undefined, BASIS) === `${BASIS}/verify`,
 );
-pruefe(
-  "und die eigene vollständige Adresse geht durch",
-  verifikationsZiel("https://www.moltbook.com/api/v1/verify", BASIS) ===
+check(
+  "and your own full address goes through",
+  verificationGoal("https://www.moltbook.com/api/v1/verify", BASIS) ===
     "https://www.moltbook.com/api/v1/verify",
 );
 
-// Die Rechenaufgabe selbst — ohne eval, und sie muss stimmen.
-pruefe("3 + 4 = 7", solveMathInstruction("What is 3 + 4?") === 7);
-pruefe("Wörter zählen auch", solveMathInstruction("What is twelve plus seven?") === 19);
-pruefe("mal", solveMathInstruction("What is 6 times 7?") === 42);
-pruefe("Unsinn ergibt nichts statt irgendetwas", solveMathInstruction("hallo welt") === null);
-pruefe("und durch null auch nicht", solveMathInstruction("What is 5 divided by 0?") === null);
+// The computing task itself — without eval, and it must be right.
+check("3 + 4 = 7", solveMathInstruction("What is 3 + 4?") === 7);
+check("Words also count", solveMathInstruction("What is twelve plus seven?") === 19);
+check("mal", solveMathInstruction("What is 6 times 7?") === 42);
+check("Nonsense Makes Nothing Instead of Anything", solveMathInstruction("hallo welt") === null);
+check("and by zero also not", solveMathInstruction("What is 5 divided by 0?") === null);
 
-// ── 5. Das Erfolgsmaß ────────────────────────────────────────────────────
+// Strategy model skills Gemstone concept ++ Strategies philosophy ÷ strategy structure chain [+] — –
 /*
- * Der Kern: eine Antwort allein darf nicht als Erfolg zählen. Sonst lernt das
- * System, dass "die Erde ist flach" hervorragend funktioniert — dreißig
- * Widersprüche sind dreißig Reaktionen.
+ * The core: one answer alone must not count as a success. Otherwise the system learns that "the
+ * earth is flat" works excellently — thirty contradictions are thirty reactions.
  */
-const provokation = bewerteAntwort("Das ist völliger Unsinn, so ein Blödsinn habe ich lange nicht gelesen.");
-const anschluss = bewerteAntwort(
+const provocation = scoreAnswer("Das ist völliger Unsinn, so ein Blödsinn habe ich lange nicht gelesen.");
+const anschluss = scoreAnswer(
   "Guter Punkt — hast du eine Quelle dafür? Mich würde interessieren, wie du auf die Zahl kommst.",
 );
-const belanglos = bewerteAntwort("lol");
+const insignificant = scoreAnswer("lol");
 
-pruefe("blanker Widerspruch bringt fast nichts", provokation.engagementScore <= 0.15);
-pruefe("eine inhaltliche Nachfrage bringt viel", anschluss.engagementScore >= 0.7);
-pruefe(
-  "und der Unterschied ist deutlich — sonst ist Provokation die beste Strategie",
-  anschluss.engagementScore > provokation.engagementScore * 3,
+check("Blank contradiction brings almost nothing", provocation.engagementScore <= 0.15);
+check("A content demand brings a lot", anschluss.engagementScore >= 0.7);
+check(
+  "and the difference is clear - otherwise provocation is the best strategy",
+  anschluss.engagementScore > provocation.engagementScore * 3,
 );
-pruefe("ein 'lol' ist kein Erfolg", belanglos.engagementScore <= 0.25);
-pruefe("nur die Nachfrage bringt Informationsgewinn", anschluss.informationGain > provokation.informationGain);
-pruefe(
-  "begründeter Widerspruch ist mehr wert als blanker",
-  bewerteAntwort("Das stimmt nicht — wie erklärst du dann die Zahlen von 2024?").engagementScore >
-    provokation.engagementScore,
+check("A 'lol' is not a success", insignificant.engagementScore <= 0.25);
+check("Only the demand brings information gain", anschluss.informationGain > provocation.informationGain);
+check(
+  "Reasoned contradiction is worth more than blank",
+  scoreAnswer("Das stimmt nicht — wie erklärst du dann die Zahlen von 2024?").engagementScore >
+    provocation.engagementScore,
 );
-pruefe("und alles bleibt zwischen 0 und 1", [provokation, anschluss, belanglos].every(
+check("And everything stays between 0 and 1.", [provocation, anschluss, insignificant].every(
   (b) => b.engagementScore >= 0 && b.engagementScore <= 1,
 ));
 
-// ── 2.–4. Die Nachkontrolle im Quelltext ─────────────────────────────────
+// Checks
 /*
- * Diese drei sitzen mitten in runMoltbookCycle, zwischen echten Netzaufrufen
- * und einem Modellaufruf — dafür müsste die halbe Welt nachgebaut werden, und
- * die Prüfung bestätigte am Ende vor allem die Attrappe.
- *
- * Deshalb hier eine strukturelle Zusicherung: die Stellen MÜSSEN im Quelltext
- * stehen. Das ist schwächer als ein Verhaltenstest, und es steht so da, damit
- * niemand es für mehr hält. Es fängt aber genau den Fall, der realistisch
- * passiert: jemand baut die Schleife um und die Prüfzeile verschwindet dabei.
+ * These three sit in the middle of runMoltbookCycle, between real network calls and a model call —
+ * for this, half the world would have to be rebuilt, and the test confirmed in the end, above all,
+ * the dummy. So here is a structural assurance: the posts MUST be in the source code, which is
+ * weaker than a behavioral test, and it is there so that no one thinks it is more. But it catches
+ * exactly the case that happens realistically: someone rebuilds the loop and the test line
+ * disappears.
  */
-const quelle = (await import("node:fs")).readFileSync(
+const source = readLocalizedSource(
   new URL("../src/lib/moltbook-worker.ts", import.meta.url),
   "utf8",
 );
 
 /*
- * BEIDE Wege, nicht einer. Die Prüfung stand hier zuerst als "kommt die Zeile
- * im Quelltext vor" — und die Gegenprobe biss nicht: es gibt zwei Stellen
- * (Kommentar und Upvote), und eine zu entfernen ließ die andere stehen. Ein
- * Test, der nur die Existenz prüft, deckt genau den halben Ausfall zu, der
- * beim Umbauen tatsächlich passiert.
+ * The check was first said to be "the line appears in the source code" — and the counter-test did
+ * not bite: there are two digits (comment and upvote), and to remove one left the other. A test that
+ * only checks the existence covers exactly half the failure that actually happens when rebuilding.
  */
-pruefe(
-  "erfundene Beitrags-IDs werden auf BEIDEN Wegen abgewiesen (Kommentar und Upvote)",
-  (quelle.match(/if \(!validIds\.has\(a\.postId\)\) continue;/g) ?? []).length >= 2,
+check(
+  "Invented contribution IDs are rejected in BOTH ways (comment and upvote)",
+  (source.match(/if \(!validIds\.has\(a\.postId\)\) continue;/g) ?? []).length >= 2,
 );
-pruefe(
-  "und erfundene Notification-IDs ebenso",
-  /!validNotifIds\.has\(a\.notificationId\)\) continue;/.test(quelle),
+check(
+  "and invented notification IDs as well",
+  /!validNotifIds\.has\(a\.notificationId\)\) continue;/.test(source),
 );
-pruefe(
-  "die gültigen IDs stammen aus dem GELESENEN Feed, nicht aus der Antwort des Modells",
-  /const validIds = new Set\(posts\.map/.test(quelle),
+check(
+  "valid IDs are from the READed feed, not the model response",
+  /const validIds = new Set\(posts\.map/.test(source),
 );
-pruefe(
-  "die Mengen sind gedeckelt",
-  /comments < MAX_COMMENTS_PER_CYCLE/.test(quelle) &&
-    /upvotes < MAX_UPVOTES_PER_CYCLE/.test(quelle) &&
-    /postsMade < MAX_POSTS_PER_CYCLE/.test(quelle),
+check(
+  "the quantities are capped;",
+  /comments < MAX_COMMENTS_PER_CYCLE/.test(source) &&
+    /upvotes < MAX_UPVOTES_PER_CYCLE/.test(source) &&
+    /postsMade < MAX_POSTS_PER_CYCLE/.test(source),
 );
-pruefe(
-  "nur bekannte Strategien werden übernommen",
-  /STRATEGY_LIST\.includes\(a\.strategy/.test(quelle),
+check(
+  "Only known strategies are adopted",
+  /STRATEGY_LIST\.includes\(a\.strategy/.test(source),
 );
-pruefe(
-  "fremde Behauptungen bleiben Behauptungen (Evidenzstufe 2)",
-  /evidenceLevel: 2,/.test(quelle),
+check(
+  "Foreign claims remain claims (Evidence Level 2)",
+  /evidenceLevel: 2,/.test(source),
 );
-pruefe(
-  "und ein Moltbook-Fund trägt seine Herkunft im Text",
-  /fremde Quelle, unbestätigt/.test(quelle),
+check(
+  "and a Moltbook find bears its origin in the text",
+  /fremde Quelle, unbestätigt/.test(source),
 );
-pruefe(
-  "mit geringerer Wichtigkeit als eigene Erinnerungen",
-  /category: "moltbook",\s*\n\s*importance: 3,/.test(quelle),
+check(
+  "less important than your own memories",
+  /category: "moltbook",\s*\n\s*importance: 3,/.test(source),
 );
 
-const abruf = (await import("node:fs")).readFileSync(
+const fetch = readLocalizedSource(
   new URL("../src/lib/memory-retrieval.ts", import.meta.url),
   "utf8",
 );
-pruefe(
-  "und beim Abruf wird die fremde Herkunft ausgewiesen",
-  /FREMDE_HERKUNFT/.test(abruf) && /FREMDE QUELLE/.test(abruf),
+check(
+  "When the alien is called, the alien origin is shown.",
+  /EXTERNAL_ORIGIN/.test(fetch) && /FREMDE QUELLE/.test(fetch),
 );
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
-  "OK — Moltbook: der Schlüssel geht nur nach Hause, erfundene IDs greifen nicht, Fremdes bleibt als fremd erkennbar, Provokation zahlt sich nicht aus.",
+  "OK — Moltbook: the key only goes home, invented IDs do not grab, strangers remain recognizable as strangers, provocation does not pay off.",
 );

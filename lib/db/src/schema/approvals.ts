@@ -5,49 +5,34 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
 /*
- * Freigaben fuer riskante Tool-Aufrufe.
- *
- * Kernidee aus der Zielarchitektur: Das Modell entscheidet, WAS es tun will —
- * ob es das DARF, entscheidet deterministischer Code davor. Ein Freigabe-
- * Datensatz gilt darum immer nur fuer exakt einen Aufruf mit exakt diesen
- * Argumenten (argumentsHash) und laeuft ab. Aendert Lukas ein Argument, passt
- * der Hash nicht mehr und es braucht eine neue Freigabe. Damit kann er sich
- * eine Genehmigung nicht "umwidmen".
+ * The core idea of the target architecture: The model decides WHAT it wants to do — whether it is
+ * the DARF, decides deterministic code before it. So an approval record only applies to one call
+ * with the same arguments (argumentsHash) and expires. If Lukas changes an argument, the hash no
+ * longer fits and requires a new approval.
  */
 export const approvals = pgTable("lukas_approvals", {
   id: serial("id").primaryKey(),
   conversationId: integer("conversation_id"),
   tool: text("tool").notNull(),
   riskTier: text("risk_tier").notNull(),
-  // SHA-256 ueber die normalisierten Argumente — die Freigabe gilt nur dafuer.
+  // SHA-256 on normalised arguments — approval is only for this.
   argumentsHash: text("arguments_hash").notNull(),
-  // Lesbare Fassung fuer die Freigabe-Oberflaeche (gekuerzt, ohne Secrets).
+  // Readable version for the approval surface (short, without secrets).
   argumentsPreview: text("arguments_preview").notNull(),
   reason: text("reason"),
   // pending | allowed | denied | used | expired
   status: text("status").notNull().default("pending"),
   /*
-   * Wie WEIT eine Freigabe reicht.
-   *
-   *   "einmal"  — genau dieser Aufruf mit genau diesen Argumenten. Das war
-   *               bisher der einzige Fall.
-   *   "auftrag" — dasselbe Werkzeug in DIESER Unterhaltung, bis das Fenster
-   *               oder die Zahl aufgebraucht ist.
-   *
-   * WARUM ES DAS BRAUCHT: Betreiber beauftragt einen Film aus sechs Clips, und
-   * jeder einzelne Aufruf legt eine neue Anfrage im Dashboard an. Sechs Klicks
-   * fuer eine Entscheidung, die er einmal getroffen hat. Nach dem dritten
-   * klickt man nicht mehr sorgfaeltig, sondern nur noch schnell — und dann
-   * ist die Freigabe keine Pruefung mehr, sondern ein Hindernis, das man
-   * wegdrueckt.
-   *
-   * WARUM SIE TROTZDEM ENG BLEIBT: gebunden an die Unterhaltung (im autonomen
-   * Lauf gibt es keine, dort greift sie also nie), befristet, gezaehlt, und
-   * NIE fuer R3. Geld, Zugangsdaten und Unumkehrbares bleiben bei der
-   * Einzelfreigabe.
+   * How WIDE is a permit. "once" — that exact call with exactly those arguments. That was the only
+   * case so far. "assigned" — same tool in THIS conversation until the window or number is used up.
+   * WHY IT NEEDS IT: Operator hire a six-clip movie, and each call creates a new request in the
+   * dashboard, six clicks for a decision they made once. After the third, you don't click carefully
+   * anymore, but only quickly — and then the approval is no longer a check, but an obstacle that you
+   * put away. WHY THEY LIKE THE ENG: tied to the entertainment (there is no autonomous run, so it
+   * never works there), temporary, counted, and NEVER for R3.
    */
   geltung: text("geltung").notNull().default("einmal"),
-  /** Wie viele Aufrufe eine Auftragsfreigabe noch deckt. */
+  /** How many calls a release order still covers. */
   verbleibend: integer("verbleibend").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   decidedAt: timestamp("decided_at", { withTimezone: true }),

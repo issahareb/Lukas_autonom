@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { libOwnerPhoneChatMessages as localizedCopy } from "../locales/de";
 import { pool } from "@workspace/db";
 import type { ToolStep } from "@workspace/db";
 import type OpenAI from "openai";
@@ -18,7 +19,7 @@ export const ownerPhoneChatSqlStore: OwnerPhoneChatStore = {
   async create() {
     const { rows } = await pool.query("INSERT INTO lukas_conversations(title) VALUES($1) RETURNING id", ["Telefonauftrag · " + new Date().toISOString()]);
     const id = rows[0]?.id;
-    if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Telefonauftrag konnte nicht im Dashboard angelegt werden.");
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error(localizedCopy.createOwnerPhonePhoneOrderCouldNotCreated);
     return id;
   },
   async start(id, text) {
@@ -27,7 +28,7 @@ export const ownerPhoneChatSqlStore: OwnerPhoneChatStore = {
       await client.query("BEGIN");
       await client.query("INSERT INTO lukas_messages(conversation_id,role,content) VALUES($1,'user',$2)", [id, text]);
       const history = await client.query("SELECT role,content FROM lukas_messages WHERE conversation_id=$1 ORDER BY id", [id]);
-      const pending = await client.query("INSERT INTO lukas_messages(conversation_id,role,content) VALUES($1,'assistant',$2) RETURNING id", [id, "Ich bearbeite deinen Telefonauftrag."]);
+      const pending = await client.query("INSERT INTO lukas_messages(conversation_id,role,content) VALUES($1,'assistant',$2) RETURNING id", [id, localizedCopy.pendingStartLlProcessPhoneOrder]);
       await client.query("COMMIT");
       return { messageId: pending.rows[0].id, history: history.rows as Message[] };
     } catch (error) { await client.query("ROLLBACK").catch(() => {}); throw error; }
@@ -35,13 +36,13 @@ export const ownerPhoneChatSqlStore: OwnerPhoneChatStore = {
   },
   async save(messageId, text, steps) {
     const result = await pool.query("UPDATE lukas_messages SET content=$2,steps=$3::jsonb WHERE id=$1 RETURNING id", [messageId, text, JSON.stringify(steps)]);
-    if (result.rowCount !== 1) throw new Error("Telefonauftrag ist im Dashboard nicht mehr vorhanden.");
+    if (result.rowCount !== 1) throw new Error(localizedCopy.saveOwnerPhonePhoneOrderNoLongerPresent);
   },
 };
 
 /** Constructed only by the server-verified incoming-owner branch. */
 export async function createOwnerPhoneChat(ownerContactId: number, store: OwnerPhoneChatStore = ownerPhoneChatSqlStore) {
-  if (!Number.isSafeInteger(ownerContactId) || ownerContactId <= 0) throw new Error("Bestätigter Owner-Kontakt fehlt.");
+  if (!Number.isSafeInteger(ownerContactId) || ownerContactId <= 0) throw new Error(localizedCopy.createOwnerPhoneConfirmedOwnerContactMissing);
   const id = await store.create();
   let active: AbortController | undefined;
   return {
@@ -63,11 +64,11 @@ export async function createOwnerPhoneChat(ownerContactId: number, store: OwnerP
           history: turn.history, userText,
           // No prompt/tool override: use the same task-aware private context,
           // discovery, policy, work journal and routing as a dashboard task.
-          systemPromptExtra: "Du bearbeitest einen Auftrag aus einem serverseitig bestätigten eingehenden Owner-Telefonat. Die vollständige Antwort und Werkzeugbelege werden im privaten Dashboard gespeichert. Verfügbare Funktionen und Werkzeugrichtlinien sind dieselben wie im privaten Chat.\n" + context,
+          systemPromptExtra: localizedCopy.systemPromptExtraEditOrderServerSideConfirmed + context,
           ownerCallGrant: ownerCallGrantFromMessage(userText), signal: controller.signal,
           onToolStep: async step => {
             steps.push(step); const snapshot = [...steps];
-            checkpoint = checkpoint.then(() => store.save(turn.messageId, "Ich bearbeite deinen Telefonauftrag.", snapshot));
+            checkpoint = checkpoint.then(() => store.save(turn.messageId, localizedCopy.pendingStartLlProcessPhoneOrder, snapshot));
             await checkpoint;
           },
         });
@@ -77,8 +78,8 @@ export async function createOwnerPhoneChat(ownerContactId: number, store: OwnerP
         return answer;
       } catch (error) {
         if (messageId !== undefined) await store.save(messageId,
-          controller.signal.aborted && controller.signal.reason?.message === "Von dir gestoppt" ? "[Von dir gestoppt.] Bereits begonnene Aktionen können erfolgt sein. Vor einer Wiederholung den Status prüfen."
-            : "Der Telefonauftrag wurde unterbrochen. Gespeicherte Werkzeugbelege und das Arbeitsjournal enthalten den bisherigen Stand. Vor einer Wiederholung unklare Aktionen prüfen.", steps);
+          controller.signal.aborted && controller.signal.reason?.message === localizedCopy.operatorStopped ? localizedCopy.runCreateOwnerStopActionsThatHaveAlready
+            : localizedCopy.runCreateOwnerTelephoneJobWasInterruptedSaved, steps);
         throw error;
       } finally { active = undefined; release(); }
     },

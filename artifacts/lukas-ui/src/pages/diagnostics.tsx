@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, RefreshCw, ShieldCheck } from "lucide-react";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/seite";
-import { useSprache } from "@/lib/i18n";
+import { Seite as Page, Karte as Card, Chip, Leer, Laedt as Loading, Fehler as ErrorValue, staffel as stagger } from "@/components/page";
+import { useSprache as useLanguage } from "@/lib/i18n";
 
 interface DebugLogEntry {
   time: string;
@@ -29,7 +29,7 @@ async function fetchDebugLog(signal: AbortSignal): Promise<DebugLogEntry[]> {
 }
 
 export default function Diagnostics() {
-  const { t, locale } = useSprache();
+  const { t, locale } = useLanguage();
   const [entries, setEntries] = useState<DebugLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -74,10 +74,10 @@ export default function Diagnostics() {
     minute: "2-digit", second: "2-digit", timeZoneName: "short",
   });
   return (
-    <Seite
+    <Page
       icon={AlertTriangle}
-      titel={t("Diagnose")}
-      unterzeile={t("Die letzten gespeicherten Fehlermeldungen. Die Liste wird alle fünf Sekunden aktualisiert.")}
+      titel={t("Diagnostics")}
+      unterzeile={t("Recent errors recorded by the server. This list refreshes every five seconds.")}
       aktionen={
         <button
           type="button"
@@ -85,18 +85,18 @@ export default function Diagnostics() {
           data-testid="button-refresh-debug-log"
           className="flex items-center gap-2 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-muted/60"
         >
-          <RefreshCw className="h-4 w-4" /> {t("Aktualisieren")}
+          <RefreshCw className="h-4 w-4" /> {t("Refresh")}
         </button>
       }
     >
-      {loading && <Laedt was={t("Protokoll wird geladen…")} />}
-      {error && <Fehler text={entries.length
-        ? t("Aktualisierung fehlgeschlagen. Die angezeigten Einträge können veraltet sein.")
-        : t("Das Fehlerprotokoll konnte nicht geladen werden.")} />}
+      {loading && <Loading was={t("Loading the error log…")} />}
+      {error && <ErrorValue text={entries.length
+        ? t("Refresh failed. The entries shown may be out of date.")
+        : t("Could not load the error log.")} />}
 
       <div className="space-y-3">
         {entries.map((entry, idx) => (
-          <Karte key={`${entry.time}-${idx}`} verzoegerung={staffel(idx)}>
+          <Card key={`${entry.time}-${idx}`} verzoegerung={stagger(idx)}>
             <div className="flex gap-3" data-testid={`debug-entry-${idx}`}>
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
               <div className="min-w-0 flex-1">
@@ -111,16 +111,16 @@ export default function Diagnostics() {
                 </p>
               </div>
             </div>
-          </Karte>
+          </Card>
         ))}
       </div>
       {!loading && !error && entries.length === 0 && (
         <Leer
           icon={ShieldCheck}
-          titel={t("Keine gespeicherten Fehler")}
-          hinweis={t("Das Protokoll enthält zurzeit keine Einträge.")}
+          titel={t("No recorded errors")}
+          hinweis={t("The log is currently empty.")}
         />
       )}
-    </Seite>
+    </Page>
   );
 }

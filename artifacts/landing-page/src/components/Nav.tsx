@@ -34,7 +34,7 @@ export function Nav() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Markiert den Navigationspunkt, dessen Sektion gerade im Blick ist.
+  // Marks the navigation point whose section is currently in view.
   useEffect(() => {
     const sections = nav
       .map((item) => document.querySelector(item.href))
@@ -54,7 +54,7 @@ export function Nav() {
     return () => observer.disconnect();
   }, []);
 
-  // Kein Scrollen im Hintergrund, solange das Mobilmenue offen ist.
+  // No scrolling in the background as long as the mobile menu is open.
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "";
     return () => {

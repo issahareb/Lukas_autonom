@@ -1,0 +1,232 @@
+# L.U.K.A.S. betreiben
+
+[English](README.md) · Deutsch · [Projektstart](../../README.de.md) · [Dokumentation](../README.md)
+
+[Installation](#installation) · [Anbietereinstellungen](#vor-der-anbieterwahl) · [Funktionen](#funktionen) · [Updates](#updates-und-wiederherstellung) · [Quellcode](#entwicklung)
+
+## Installation
+
+- **Windows** · Führe `wsl --install` bei Bedarf in PowerShell mit Administratorrechten aus. Starte den Rechner neu, wenn Windows dazu auffordert. Aktiviere in Docker Desktop unter *Settings → Resources → WSL Integration* deine Linux-Distribution. Führe die weiteren Befehle in Ubuntu in deinem Linux-Heimverzeichnis aus. [Anleitung für WSL 2](https://docs.docker.com/desktop/features/wsl/)
+- **macOS** · Wähle [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) passend zu Apple Silicon oder Intel. Warte, bis Docker läuft. Verwende im Terminal für das Skript ausdrücklich `bash install.sh`, auch bei Zsh als Standardshell.
+- **Linux** · Verwende Bash mit `curl` und [Docker Engine](https://docs.docker.com/engine/install/) mit Compose. Falls Docker fehlt, kann der Installer das Installationsskript von Docker ausführen.
+
+Prüfe in der gewählten Shell `docker info` und `docker compose version`.
+Öffne nach dem Start auf demselben Rechner `http://127.0.0.1:8080` im Browser.
+Für den dauerhaften Betrieb müssen Rechner und Docker aktiv bleiben.
+
+Der [Schnellstart](../../README.de.md#betrieb) verwendet das [Installationsskript](../../install.sh).
+Es benötigt Docker Compose v2. Das Installationsverzeichnis ist standardmäßig
+`$HOME/lukas` oder für root `/opt/lukas`. Die Sprache folgt deinem System.
+Mit `LUKAS_INSTALL_LANG=en` oder `LUKAS_INSTALL_LANG=de` legst du sie beim Start fest.
+
+Die Standardadresse `127.0.0.1:8080` gilt auf dem Rechner, auf dem L.U.K.A.S.
+läuft. Verwende für den Fernzugriff einen SSH-Tunnel oder HTTPS. Für automatisches
+TLS richte die Domain auf den Server, öffne die Ports 80 und 443, ersetze den
+Beispielnamen und starte das geprüfte Skript mit der Domain-Option.
+
+```bash
+LUKAS_DOMAIN=app.example.org \
+  bash install.sh
+```
+
+**Download im Terminal** · In einem leeren Verzeichnis kannst du das
+Skript auch so speichern. Prüfe es vor dem Start mit `bash install.sh`.
+
+```bash
+host=raw.githubusercontent.com
+repo=issahareb/Lukas_autonom
+base=https://$host/$repo/main
+curl -fsSLo install.sh \
+  "$base/install.sh"
+```
+
+### Docker Compose
+
+Prüfe für die manuelle Installation die [Compose-Datei](../../docker-compose.yml),
+setze ein eigenes `POSTGRES_PASSWORD` und starte im Projektordner mit `docker compose up -d`.
+Lass den Port auf der Loopback-Adresse. Compose stellt `DATABASE_URL` bereit und bindet
+das Volume `lukas-daten` unter `/daten` ein. Bei `docker run` brauchst du dieselbe
+dauerhafte Einbindung, etwa `-v lukas-daten:/daten` mit dem tatsächlichen Volume-Namen.
+
+Fehlen `LUKAS_API_TOKEN` und `LUKAS_TRESOR_SCHLUESSEL`, kann das Image sie erzeugen,
+wenn `LUKAS_DATEN_DIR` auf dauerhaften Speicher zeigt. Lies den Anmeldetoken
+vertraulich aus `/daten/geheimnisse.json`. Die Datei enthält auch den Tresorschlüssel.
+Sie gehört weder in Logs noch in Chats oder geteilte Terminals. Bei flüchtigem
+Speicher musst du beide Geheimnisse über die Plattform setzen. Ohne Tresorschlüssel
+können gespeicherte Anbieterzugänge unbrauchbar werden.
+
+## Vor der Anbieterwahl
+
+Nutze für den ersten Test Beispieldaten und ein eingeschränktes Anbieterkonto.
+Lies das [Konfigurationsbeispiel](../../.env.example) zu den folgenden Einstellungen.
+Bei Installation über das Skript gehören eigene Einstellungen in `lukas.env`.
+Explizite Umgebungsvariablen in Compose haben Vorrang. Prüfe die wirksamen
+Einstellungen, ohne geheime Werte auszugeben.
+
+**Datenfluss.** Angebundene Anbieter können Gesprächstexte, abgerufene Dokumente,
+Werkzeugausgaben und Bildschirmfotos verarbeiten. Prüfe Zieladresse, zulässige
+Datenklassen, Speicherfristen und nötige Verträge. `LUKAS_ROUTE_POLICY` kann
+Modellwege im [gemeinsamen Client](../../lib/lukas-core/src/model/route-policy.ts)
+einschränken. Ohne diese Regel greift dort keine Beschränkung. Ein `local`-Endpunkt
+kann an einen kostenpflichtigen externen Dienst weiterleiten. Prüfe Browser,
+Telefonie und weitere Integrationen separat.
+
+**Browser.** Bildschirmfotos sind standardmäßig aktiv. Passwortfelder werden
+für die Aufnahme geleert, andere Informationen können sichtbar bleiben.
+Setze `LUKAS_BROWSER_BILDER=aus` oder trage in `LUKAS_BROWSER_BILDER_SPERRE`
+eine kommagetrennte Domainliste ein. Prüfe Seitentext separat. Der
+[Browserdienst](../../services/browser/engine.mjs) arbeitet mit sichtbarem Text
+oder Selektoren. Verdeckte Bedienelemente können Probleme verursachen.
+
+**Hostzugriff.** Hinterlege SSH-Zugänge nur bei Bedarf für einen separaten
+Ausführungsserver. Behalte `LUKAS_EXECUTION_BACKEND=docker` und `LUKAS_HOST_EXECUTOR_ENABLED=false`.
+Das eigenständige Werkzeug für den entfernten Host besitzt eine eigene Prüfung.
+Compose und die Vorlage setzen `LUKAS_HOST_APPROVAL=true`. Fehlt diese Einstellung,
+stuft [die Richtlinie](../../artifacts/api-server/src/lib/policy.ts) den Befehl
+`execute_on_host` als R1 ein. Dann kann eine gesonderte Freigabe entfallen.
+Prüfe die Einstellung bei jeder Bereitstellung.
+
+**Fremdinhalte.** Die Richtlinie prüft Not-Stopp und Werkzeugrechte.
+Lesen und interne Aktionen gehören meist zu R0 oder R1. Externe oder kritische
+Aktionen erfordern meist die Freigabe auf R2 oder R3. Prüfe Werkzeug und
+Argumente vor der Freigabe. Nach erkannten fremden Eingaben erfordern bestimmte
+R1-Aktionen zusätzlich eine Freigabe. Das Zeitfenster beträgt standardmäßig
+30 Minuten. `LUKAS_FREMDINHALT_MINUTEN=0` schaltet diese Regel ab. Der
+[Neustarttest](../../artifacts/api-server/scripts/check-source-marks.mjs) umfasst
+Chat-IDs und Auftragsschlüssel. Fehlen beide, bleibt die Markierung im Prozess.
+Eine kopierte Information kann länger bestehen oder den Kontext wechseln.
+
+### Kosten
+
+- Der [Tageszähler](../../artifacts/api-server/src/lib/daily-budget.ts) erfasst den
+  Verbrauch nach Aufrufen. `LUKAS_TAGESBUDGET_WARNUNG` steht standardmäßig auf
+  2.000.000 Token je UTC-Tag. `LUKAS_TAGESBUDGET_STOPP` steht auf 0 (aus).
+  Ein positiver Grenzwert kann weitere autonome Starts verhindern. Direkte
+  Betreiberanfragen bleiben davon ausgenommen. Setze bei einem kostenpflichtigen
+  lokalen Vermittler `LUKAS_LOCAL_BILLABLE=true`.
+- `LUKAS_SPEND_ACCOUNT` aktiviert im gemeinsamen Client [Reservierungen vor dem Aufruf](../engineering/BUDGET.md).
+  Die Datenbank braucht ein aktives Konto mit Guthaben, Ablaufzeit und Höchstbeträgen
+  je Modellweg. Ohne die Variable sind Reservierungen aus. Wenn du eine feste
+  Grenze brauchst, verbinde kostenpflichtige Dienste erst nach einer getesteten
+  Ablehnung. Jeder Modellversuch reserviert einen festgelegten Betrag.
+  Bei einem Abbruch kann die Reservierung bestehen bleiben.
+- Setze getrennte Anbieter- und Infrastrukturlimits. Direkte API-Clients, Telefonie
+  und Hosting können außerhalb des gemeinsamen Clients Kosten verursachen.
+  Prüfe die Ablehnung vor unbeaufsichtigter Arbeit in einer getrennten Testumgebung.
+
+## Funktionen
+
+### Personal
+
+- **Ziele.** Die [Autonomiefunktion](../../artifacts/api-server/src/lib/autonomy.ts)
+  prüft standardmäßig alle 270 Minuten, ob Arbeit ansteht. Ohne Änderungen kann
+  der Modellaufruf entfallen. [Zeitpläne](../../artifacts/api-server/src/lib/schedule.ts)
+  und [Zielkriterien](../engineering/GOAL-PLANNER.md) unterstützen wiederkehrende
+  Arbeit und eine ausdrückliche Abnahme. Betreiber können Antworten bewerten und korrigieren.
+- **Gedächtnis.** Die [kombinierte Suche](../../artifacts/api-server/src/lib/memory-retrieval.ts)
+  verbindet Text-, Vektor- und Stichwortsignale. Frühere Faktenstände bleiben als
+  Verlauf erhalten. Ein [Wissensgraph](../../artifacts/api-server/src/lib/brain.ts),
+  Zusammenfassungen und [geprüfte Fähigkeiten](../engineering/SKILL-EVIDENCE.md)
+  fließen in spätere Aktionen ein. Rückmeldungen ändern den Modellkontext.
+- **Werkzeuge.** [Spezialisierte Agenten](../../artifacts/api-server/src/lib/subagents.ts),
+  [externe MCP-Werkzeuge](../../artifacts/api-server/src/lib/mcp.ts), Websuche,
+  GitHub-Lesezugriffe und eine [Sandbox pro Gespräch](../../artifacts/api-server/src/lib/code-sandbox.ts)
+  können bei Aufgaben helfen. Die Standardumgebung für Container braucht einen
+  SSH-Host. Der Betreiber prüft vorgeschlagene Codeänderungen.
+- **Kommunikation.** Dashboard-Chat, WhatsApp, E-Mail, ClickSend-SMS, Website-Chat
+  und Telefonie benötigen unterschiedliche Dienste. Eingehende SMS werden zur
+  Prüfung gespeichert. Die [Telefonanbindung](../TELNYX.md) nutzt einen eigenen
+  Anbieter. Prüfe Konto und Empfänger vor einer Freigabe.
+- **Dashboard.** Einrichtung, Wissensimport, Website-Kennzahlen, Freigaben,
+  Benachrichtigungen, Verbrauch, Zugangsdaten und Exporte findest du in der
+  [React-Oberfläche](../../artifacts/lukas-ui/src/App.tsx). Beachte die Hinweise
+  zusätzlich zur Systemüberwachung.
+
+### Enterprise
+
+[Enterprise](../../services/enterprise/README.de.md) besitzt einen eigenen Prozess
+und eine eigene PostgreSQL-Datenbank. Trenne Installation und Zugangsdaten je
+Kunde. Die Geschäftsführung erteilt Rechte. Administratoren dürfen Mitarbeitern
+nur Agenten zuweisen, auf die sie selbst Zugriff haben. Nutze Zugangsschlüssel
+oder Microsoft Entra ID. Standardmäßig gibt es keine feste Kontogrenze.
+`ENTERPRISE_ACCOUNT_LIMIT` kann die Kontoerstellung begrenzen.
+
+IMAP, ClickUp, Fathom und Markdown/Obsidian liefern Daten. Eine Person gibt
+das Anlegen einer ClickUp-Aufgabe frei. Slack und Teams bieten Chatkanäle.
+Der gemeinsame Modellclient verleiht keinen pauschalen Zugriff auf Personal-Werkzeuge.
+
+### Hintergrundbetrieb
+
+- `LUKAS_AUTONOMY_ENABLED` · `LUKAS_AUTONOMY_INTERVAL_MIN` — Erlaube autonome Arbeit und bestimme den Prüfabstand.
+- `LUKAS_BACKGROUND_PAUSED` — Pausiere selbst angestoßene Arbeit. Ausdrückliche Zeitpläne, Chat und Telefonie können weiterlaufen.
+- `LUKAS_SUPERVISION` · `LUKAS_REVIEW_MODELS` — Wähle ein zweites Modell zur Kontrolle. Dessen Aufrufe können Kosten verursachen.
+- `LUKAS_GOAL_EVENTS_ONLY` — Lasse während einer Pause nur die überwachte Ausnahme für Zielereignisse zu. Der Not-Stopp gilt weiterhin.
+- `LUKAS_STABILE_WERKZEUGE_MAX` · `LUKAS_LESE_CACHE_TTL_MS` — Begrenze die feste Werkzeugauswahl und die Speicherdauer von Leseergebnissen.
+- `LUKAS_ALARM_EMAIL` · `LUKAS_TAGESBERICHT_EMAIL` — Richte dringende Meldungen und die Zustellung des Tagesberichts ein.
+- `LUKAS_TAGESBERICHT_STUNDE` — Lege die Stunde in deutscher Zeit fest (Standard 7 Uhr). `LUKAS_TAGESBERICHT=aus` schaltet den Bericht ab.
+- `LUKAS_OWNER_NAME` · `LUKAS_EINRICHTUNG_IMPORT` — Lege anfängliche Profil- und Firmendaten fest.
+- `LUKAS_WEBSITES` · `LUKAS_WEBSITES_EXTERN` · `LUKAS_PROJEKTE` — Richte Website-Analysen und Projekterkennung ein.
+- `LUKAS_WIDGET_HOSTS` · `LUKAS_VERTRIEBS_CHAT_ORIGINS` · `LUKAS_ANFRAGEN_EMAIL` — Begrenze das öffentliche Widget, erlaubte Chat-Ursprünge und das Anfrageziel.
+
+## Updates und Wiederherstellung
+
+Das Installationsskript löst den Branch oder `LUKAS_REF` zu einem Commit auf
+und speichert den Image-Prüfwert. Mit installiertem `cosign` prüft es auch die
+Signatur. Beim erneuten Start sichert das Skript normalerweise Datenbank und
+Datenordner unter `./sicherungen` und behält 5 Sicherungen. Verwahre zusätzlich
+geschützte Kopien außerhalb des Servers. `LUKAS_ZURUECK=1 bash install.sh` stellt
+die vorherige Version und den damaligen Datenbankstand wieder her. Prüfe zuvor
+neuere Änderungen. Für Enterprise gilt die [Anleitung zur Wiederherstellung](../engineering/INDEPENDENT-REVIEW.md#recovery).
+
+Personal zeigt für neue Einzelfreigaben die vollständige Vorschau. Über
+64 KiB lehnt das System die Anfrage ab. Vor dem Update erteilte Einzelfreigaben
+müssen neu angefragt werden. Prüfe längere Texte, da die Freigabedaten den
+gesamten Entwurf enthalten. Bestehende Auftragsfreigaben gelten weiter.
+Wenn ein Kontrollpunkt nicht gespeichert werden kann, stoppt der autonome Lauf.
+Bereits ausgeführte Aktionen bleiben wirksam.
+
+Nutze den dauerhaften Not-Stopp im Dashboard oder `/api/lukas/notstopp`.
+Prüfe nach einem Neustart [Kontrollpunkte](../../artifacts/api-server/src/lib/run-recovery.ts)
+und das [Aktionsbuch](../../artifacts/api-server/src/lib/action-ledger.ts).
+Kläre externe Aktionen mit ungewissem Ausgang vor einer Wiederholung am Ziel.
+Ein neuer Durchgang kann auf dem gespeicherten Stand aufbauen. Verlasse dich
+weder auf eine exakte Wiederholung noch auf garantierte Zustellung.
+
+Verwende bei mehreren Instanzen PostgreSQL, halte jeden Chat-Datenstrom über
+seine Laufzeit auf derselben Instanz und trenne `LUKAS_ROLLE=web` und `LUKAS_ROLLE=worker`.
+Der [Instanzbus](../../artifacts/api-server/src/lib/instance-bus.ts) verteilt
+Stoppmeldungen. Die [Railway-Konfiguration](../../railway.json) nutzt versionierte
+Migrationen vor dem Start. Probe die Wiederherstellung auf einer getrennten
+Testinstallation, bevor du mit echten Kundendaten arbeitest.
+
+## Entwicklung
+
+Nutze eine neue Arbeitskopie mit Node.js 22.21 oder neuer und npm 10 oder neuer.
+Installiere im Projektordner die festgelegten Abhängigkeiten und erstelle eine
+Konfiguration in einem Ordner ohne bestehende `.env`. Prüfe vor dem Einschalten
+eines Modells alle Werte.
+
+```bash
+npm ci --no-audit --no-fund
+cp .env.example .env
+```
+
+**PostgreSQL.** Setze `DATABASE_URL` vor der Migration auf eine Testdatenbank.
+Starte den letzten Befehl in einem zweiten Terminal.
+
+```bash
+npm run db:deploy
+npm run dev:api
+npm run dev:ui
+```
+
+**PGlite.** Lass für einen privaten Test mit einem Prozess `DATABASE_URL`
+ungesetzt und führe `npm run build && npm run start:lokal` aus. Die API lauscht
+auf `127.0.0.1:5000`, sofern du keinen anderen Port festlegst. Die Datenbank
+liegt unter `.lukas-daten/postgres`. Mit `LUKAS_DATENORDNER` änderst du diesen
+Speicherort. Schütze `.lukas-daten/postgres.zugang/geheimnisse.json` oder das
+konfigurierte Verzeichnis `LUKAS_DATEN_DIR`. Sichere Datenbank und Geheimnisse
+gemeinsam bei gestopptem Betrieb. PGlite-Verbindungen teilen eine Sitzung.
+Nutze PostgreSQL für parallele Instanzen.
+
+[Offline-Prüfungen](../engineering/OFFLINE-REVIEW.de.md) · [Mitwirken](../../CONTRIBUTING.md) · [Sicherheitsmeldungen](../../SECURITY.md) · [Glossar](../GLOSSARY.md)

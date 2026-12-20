@@ -1,0 +1,1109 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+.gehirn-page,
+.gehirn-reader {
+  --brain-ink: var(--foreground);
+  --brain-muted: var(--muted-foreground);
+  --brain-line: var(--border);
+  --brain-panel: var(--card);
+  --brain-accent: var(--ring);
+  color: var(--brain-ink);
+}
+.gehirn-page {
+  padding: 32px;
+  max-width: 1900px;
+  margin: 0 auto;
+  min-height: 100%;
+  background: radial-gradient(
+    ellipse at 65% 0,
+    rgba(44, 68, 111, 0.1),
+    transparent 55%
+  );
+}
+:is(.gehirn-page, .gehirn-reader) button,
+:is(.gehirn-page, .gehirn-reader) input,
+:is(.gehirn-page, .gehirn-reader) select {
+  font: inherit;
+}
+:is(.gehirn-page, .gehirn-reader) button {
+  cursor: pointer;
+}
+:is(.gehirn-page, .gehirn-reader) button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+:is(.gehirn-page, .gehirn-reader) button:focus-visible,
+:is(.gehirn-page, .gehirn-reader) input:focus-visible,
+:is(.gehirn-page, .gehirn-reader) select:focus-visible {
+  outline: 2px solid var(--brain-accent);
+  outline-offset: 4px;
+}
+.gehirn-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 32px;
+}
+.gehirn-eyebrow {
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  letter-spacing: 0.17em;
+  color: var(--brain-muted);
+  font-weight: 500;
+  margin: 0;
+}
+.gehirn-heading h1 {
+  font-size: clamp(38px, 4vw, 60px);
+  font-weight: 500;
+  letter-spacing: -0.065em;
+  line-height: 1.1;
+  margin: 9px 0 8px;
+}
+.gehirn-heading h1 > span {
+  color: var(--brain-accent);
+}
+.gehirn-subtitle {
+  font-size: 13px;
+  color: var(--brain-muted);
+  margin: 0;
+}
+.gehirn-heading-actions,
+.gehirn-inline {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gehirn-button {
+  min-height: 40px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border: 1px solid var(--brain-line);
+  border-radius: 10px;
+  background: var(--brain-panel);
+  color: var(--brain-ink);
+  font-size: 12px !important;
+  transition: background 0.2s;
+}
+.gehirn-button:hover {
+  background: var(--brain-panel);
+}
+.gehirn-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 24px;
+  align-items: start;
+}
+.gehirn-main {
+  min-width: 0;
+  border: 1px solid var(--brain-line);
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--brain-panel);
+}
+.gehirn-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px 0;
+}
+.gehirn-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  color: var(--brain-muted);
+}
+.gehirn-search > svg {
+  flex-shrink: 0;
+}
+.gehirn-search input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--brain-ink);
+  font-size: 13px;
+  min-height: 38px;
+  border-radius: 4px;
+}
+.gehirn-search input::placeholder {
+  color: var(--brain-muted);
+}
+.gehirn-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.gehirn-search button {
+  display: flex;
+  background: none;
+  border: none;
+  color: var(--brain-muted);
+  padding: 8px;
+}
+.gehirn-view-switch {
+  display: flex;
+  flex-shrink: 0;
+  gap: 3px;
+  background: var(--brain-panel);
+  border: 1px solid var(--brain-line);
+  border-radius: 9px;
+  padding: 3px;
+}
+.gehirn-view-switch button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  border-radius: 6px;
+  padding: 7px 9px;
+  color: var(--brain-muted);
+  font-size: 11px;
+}
+.gehirn-view-switch button[aria-pressed="true"] {
+  background: var(--brain-panel);
+  color: var(--brain-muted);
+}
+.gehirn-regions {
+  display: flex;
+  gap: 6px;
+  padding: 12px 18px 16px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #263348 transparent;
+  border-bottom: 1px solid var(--brain-line);
+}
+.gehirn-regions button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  padding: 7px 10px;
+  font-size: 11px;
+  color: var(--brain-muted);
+  background: transparent;
+}
+.gehirn-regions button > span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.gehirn-regions button > small {
+  opacity: 0.7;
+  font-size: 10px;
+}
+.gehirn-regions button[aria-pressed="true"] {
+  background: var(--brain-panel);
+  border-color: var(--brain-line);
+  color: var(--brain-ink);
+}
+.gehirn-stage {
+  position: relative;
+  height: clamp(470px, 65vh, 780px);
+  isolation: isolate;
+  background: var(--brain-panel);
+  overflow: hidden;
+}
+.gehirn-canvas,
+.gehirn-labels {
+  position: absolute;
+  inset: 0;
+}
+.gehirn-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.gehirn-labels {
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2;
+}
+.gehirn-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  max-width: 168px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 6px 9px !important;
+  border: none;
+  border-left: 2px solid var(--neuron-color);
+  border-radius: 2px;
+  background: var(--brain-panel);
+  color: var(--brain-muted);
+  font-size: 11px !important;
+  font-weight: 400;
+  line-height: 18px;
+  transition: color 0.15s;
+}
+.gehirn-label[hidden] {
+  display: none;
+}
+.gehirn-label:hover,
+.gehirn-label.is-selected {
+  background: var(--brain-panel);
+  color: var(--brain-muted);
+}
+.gehirn-stage-top {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  top: 19px;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 3;
+}
+.gehirn-stage-caption {
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  letter-spacing: 0.13em;
+  color: var(--brain-muted);
+}
+.gehirn-snapshot {
+  font-size: 10px;
+  color: var(--brain-muted);
+  white-space: nowrap;
+}
+.gehirn-snapshot:before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  background: var(--brain-panel);
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.gehirn-stage-bottom {
+  position: absolute;
+  bottom: 18px;
+  left: 18px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+  gap: 8px;
+  z-index: 4;
+}
+.gehirn-stage-bottom button {
+  pointer-events: auto;
+}
+.gehirn-stage-reset {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--brain-line);
+  background: var(--brain-panel);
+  color: var(--brain-muted);
+  border-radius: 9px;
+  padding: 9px 11px;
+  font-size: 11px !important;
+}
+.gehirn-stage-tools {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--brain-line);
+  border-radius: 10px;
+  background: var(--brain-panel);
+}
+.gehirn-stage-tools button,
+.gehirn-icon-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--brain-muted);
+}
+.gehirn-stage-tools button:hover,
+.gehirn-icon-button:hover {
+  background: var(--brain-panel);
+}
+.gehirn-stage-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 40px;
+  text-align: center;
+  background: var(--brain-panel);
+  color: var(--brain-muted);
+  font-size: 13px;
+  z-index: 3;
+}
+.gehirn-stage-message p {
+  max-width: 380px;
+}
+.gehirn-stage-message > svg {
+  color: var(--brain-accent);
+}
+.gehirn-help {
+  position: absolute;
+  bottom: 73px;
+  right: 18px;
+  left: 18px;
+  max-width: 340px;
+  margin-left: auto;
+  padding: 20px;
+  background: var(--brain-panel);
+  border: 1px solid var(--brain-line);
+  border-radius: 12px;
+  z-index: 5;
+  font-size: 12px;
+  color: var(--brain-muted);
+}
+.gehirn-help > button {
+  float: right;
+  color: var(--brain-muted);
+  padding: 4px;
+  background: none;
+  border: none;
+}
+.gehirn-help strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.gehirn-help p {
+  line-height: 1.65;
+  margin: 9px 0 0;
+}
+.gehirn-status {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-top: 1px solid var(--brain-line);
+  font-size: 10px;
+  color: var(--brain-muted);
+  font-family: var(--font-mono, monospace);
+}
+.gehirn-status strong {
+  font-weight: 500;
+  color: var(--brain-muted);
+}
+.gehirn-status-dot {
+  margin: 0 9px;
+}
+.gehirn-inspector {
+  padding: 22px 0;
+  min-width: 0;
+}
+.gehirn-inspector-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.gehirn-inspector h2 {
+  font-size: 23px;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+  font-weight: 500;
+  margin: 13px 0 10px;
+  overflow-wrap: anywhere;
+}
+.gehirn-inspector-intro {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--brain-muted);
+  margin: 0 0 22px;
+}
+.gehirn-distribution {
+  height: 3px;
+  display: flex;
+  gap: 3px;
+  margin-bottom: 22px;
+}
+.gehirn-distribution > span {
+  min-width: 2px;
+}
+.gehirn-entry {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  text-align: left;
+  padding: 13px 0;
+  border: none;
+  border-bottom: 1px solid var(--brain-line);
+  background: none;
+  color: var(--brain-ink);
+}
+.gehirn-entry:hover {
+  background: var(--brain-panel);
+}
+.gehirn-entry[aria-pressed="true"] {
+  background: var(--brain-panel);
+}
+.gehirn-entry-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+.gehirn-entry-text {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+.gehirn-entry-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.gehirn-entry-text > small {
+  font-size: 10px;
+  color: var(--brain-muted);
+}
+.gehirn-entry > svg {
+  flex-shrink: 0;
+  color: var(--brain-muted);
+}
+.gehirn-all {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  color: var(--brain-muted);
+  padding: 20px 0;
+  font-size: 12px !important;
+  text-align: left;
+  width: 100%;
+}
+.gehirn-content {
+  font-size: 13px;
+  line-height: 1.85;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--brain-muted);
+  margin: 20px 0;
+}
+.gehirn-metadata {
+  border-top: 1px solid var(--brain-line);
+  padding: 14px 0;
+  margin-bottom: 12px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.gehirn-metadata > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 0;
+}
+.gehirn-metadata dt {
+  color: var(--brain-muted);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.gehirn-metadata dd {
+  text-align: right;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 65%;
+  color: var(--brain-muted);
+}
+.gehirn-connections-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 0;
+  border-top: 1px solid var(--brain-line);
+}
+.gehirn-connections-heading h3 {
+  font-size: 12px;
+  font-weight: 500;
+  margin: 0;
+}
+.gehirn-connections-heading h3 span {
+  color: var(--brain-muted);
+  margin-left: 5px;
+}
+.gehirn-connections-heading label {
+  font-size: 0;
+}
+.gehirn-connections-heading select {
+  font-size: 11px;
+  background: var(--brain-panel);
+  color: var(--brain-muted);
+  border: 1px solid var(--brain-line);
+  border-radius: 7px;
+  padding: 7px;
+}
+.gehirn-connection {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  color: var(--brain-ink);
+  border: 0;
+  border-bottom: 1px solid var(--brain-line);
+  padding: 12px 0;
+  width: 100%;
+  text-align: left;
+}
+.gehirn-connection:hover {
+  background: var(--brain-panel);
+}
+.gehirn-connection > span:first-child {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.gehirn-connection > span:nth-child(2) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.gehirn-connection small {
+  color: var(--brain-muted);
+  font-size: 10px;
+}
+.gehirn-connection > span:nth-child(2) > span {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.gehirn-connection > svg {
+  flex-shrink: 0;
+  color: var(--brain-muted);
+}
+.gehirn-note {
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--brain-muted);
+  margin: 10px 0 18px;
+}
+.gehirn-list-view {
+  padding: 0 18px;
+  min-height: 470px;
+  max-height: 780px;
+  overflow: auto;
+}
+.gehirn-list-view > .gehirn-button {
+  margin: 20px 0;
+}
+.gehirn-error {
+  padding: 12px 16px;
+  margin-bottom: 18px;
+  background: var(--brain-panel);
+  border: 1px solid var(--brain-line);
+  border-radius: 10px;
+  color: var(--brain-muted);
+  font-size: 13px;
+}
+.gehirn-empty {
+  padding: 35px;
+  text-align: center;
+  color: var(--brain-muted);
+  font-size: 13px;
+}
+.gehirn-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+@media (min-width: 1500px) {
+  .gehirn-workspace {
+    grid-template-columns: minmax(0, 1fr) 330px;
+    gap: 32px;
+  }
+  .gehirn-inspector {
+    padding: 22px 8px;
+  }
+}
+@media (max-width: 1150px) {
+  .gehirn-page {
+    padding: 24px;
+  }
+  .gehirn-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gehirn-inspector {
+    padding: 8px 4px;
+  }
+  .gehirn-discovery-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 26px;
+  }
+  .gehirn-heading {
+    margin-bottom: 25px;
+  }
+  .gehirn-stage {
+    height: 560px;
+  }
+}
+@media (max-width: 600px) {
+  .gehirn-page {
+    padding: 22px 14px;
+  }
+  .gehirn-heading {
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 21px;
+  }
+  .gehirn-heading h1 {
+    font-size: 42px;
+  }
+  .gehirn-eyebrow {
+    font-size: 9px;
+  }
+  .gehirn-subtitle {
+    font-size: 11px;
+    max-width: 200px;
+    line-height: 1.6;
+  }
+  .gehirn-heading-actions {
+    gap: 6px;
+    flex-direction: row;
+  }
+  .gehirn-heading-actions .gehirn-button {
+    font-size: 10px !important;
+    padding: 8px 9px;
+    min-height: 38px;
+    gap: 6px;
+  }
+  .gehirn-heading-actions .gehirn-button svg {
+    width: 13px;
+  }
+  .gehirn-workspace {
+    gap: 20px;
+  }
+  .gehirn-main {
+    border-radius: 17px;
+  }
+  .gehirn-toolbar {
+    padding: 12px 12px 0;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .gehirn-search {
+    flex-basis: 100%;
+  }
+  .gehirn-search input {
+    font-size: 16px;
+  }
+  .gehirn-view-switch {
+    margin-left: auto;
+  }
+  .gehirn-regions {
+    padding: 10px 12px 12px;
+  }
+  .gehirn-stage {
+    height: 480px;
+  }
+  .gehirn-stage-top {
+    left: 14px;
+    right: 14px;
+    top: 16px;
+  }
+  .gehirn-stage-caption {
+    font-size: 8px;
+    max-width: 50%;
+    line-height: 1.6;
+  }
+  .gehirn-snapshot {
+    font-size: 9px;
+  }
+  .gehirn-stage-bottom {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+  }
+  .gehirn-status {
+    padding: 12px 14px;
+    gap: 7px;
+    font-size: 9px;
+  }
+  .gehirn-inspector h2 {
+    font-size: 25px;
+  }
+  .gehirn-discovery-list {
+    grid-template-columns: 1fr;
+  }
+  .gehirn-entry {
+    padding: 14px 0;
+  }
+  .gehirn-entry-text > span {
+    font-size: 13px;
+  }
+  .gehirn-entry-text > small {
+    font-size: 11px;
+  }
+  .gehirn-list-view {
+    min-height: 440px;
+  }
+  .gehirn-stage-tools button {
+    width: 34px;
+    height: 38px;
+  }
+}
+@media (pointer: coarse) {
+  .gehirn-stage-tools button {
+    width: 40px;
+    height: 42px;
+  }
+  .gehirn-regions button {
+    min-height: 40px;
+  }
+  .gehirn-stage-reset,
+  .gehirn-button {
+    min-height: 44px;
+  }
+  .gehirn-view-switch button {
+    min-height: 36px;
+  }
+  .gehirn-icon-button {
+    width: 44px;
+    height: 44px;
+  }
+  .gehirn-connections-heading select {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gehirn-page * {
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
+  .gehirn-page .animate-spin {
+    animation: none;
+  }
+}
+
+.gehirn-stage.is-expanded {
+  height: calc(100dvh - 150px);
+  min-height: 360px;
+}
+.gehirn-expand {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--brain-line);
+  border-radius: 14px;
+  color: var(--brain-muted);
+  background: var(--brain-panel);
+}
+.gehirn-dive {
+  position: absolute;
+  z-index: 5;
+  top: 76px;
+  left: 14px;
+  max-width: calc(100% - 28px);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--brain-line);
+  border-radius: 14px;
+  background: var(--brain-panel);
+  color: var(--brain-muted);
+  font-size: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.gehirn-dive svg {
+  flex-shrink: 0;
+}
+@media (pointer: coarse) {
+  .gehirn-stage-tools button {
+    width: 44px;
+    height: 44px;
+  }
+  .gehirn-view-switch button,
+  .gehirn-regions button {
+    min-height: 44px;
+  }
+  .gehirn-label {
+    min-height: 44px;
+  }
+}
+@media (max-width: 600px) {
+  .gehirn-stage-bottom {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .gehirn-stage-tools {
+    margin-left: auto;
+  }
+  .gehirn-help {
+    max-height: calc(100% - 150px);
+    overflow: auto;
+  }
+}
+
+.gehirn-direction {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 10px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+.gehirn-direction input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--brain-accent);
+}
+
+/* The reader scrolls independently of the map. His navigation remains there. */
+.gehirn-inspector.has-selection {
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 80px);
+  min-height: 0;
+  padding-top: 0;
+}
+.gehirn-inspector[hidden] {
+  display: none;
+}
+.gehirn-reader-header {
+  flex-shrink: 0;
+  padding: 8px 0 12px;
+  background: var(--brain-panel);
+  border-bottom: 1px solid var(--brain-line);
+}
+.gehirn-reader-header .gehirn-icon-button {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+.gehirn-reader-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--brain-ink);
+  font-size: 13px !important;
+}
+.gehirn-reader-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding-top: 8px;
+}
+.gehirn-reader-tabs button {
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--brain-panel);
+  color: var(--brain-muted);
+  font-size: 13px;
+}
+.gehirn-reader-tabs button[aria-pressed="true"] {
+  border-color: var(--brain-line);
+  background: var(--brain-panel);
+  color: var(--brain-muted);
+}
+.gehirn-reader-tabs span {
+  margin-left: 4px;
+}
+.gehirn-reader-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y pinch-zoom;
+  scrollbar-width: thin;
+  padding: 4px 2px 24px;
+}
+.gehirn-reader-body .gehirn-content {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.gehirn-copy {
+  min-height: 44px;
+  margin-top: 6px;
+}
+.gehirn-reader-metadata summary {
+  min-height: 44px;
+  padding: 12px 0;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--brain-muted);
+}
+.gehirn-reader-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 69;
+  background: var(--brain-panel);
+}
+.gehirn-reader {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  padding: max(8px, env(safe-area-inset-top)) 18px 0;
+  background: var(--brain-panel);
+}
+.gehirn-reader .gehirn-reader-body {
+  flex: 1;
+  padding-bottom: max(28px, env(safe-area-inset-bottom));
+}
+.gehirn-reader h2 {
+  font-size: 22px;
+  line-height: 1.35;
+}
+.gehirn-reader .gehirn-content {
+  font-size: 16px;
+  line-height: 1.75;
+}
+.gehirn-reader .gehirn-eyebrow {
+  font-size: 11px;
+}
+.gehirn-reader .gehirn-connection {
+  min-height: 56px;
+  padding: 16px 0;
+}
+.gehirn-reader .gehirn-connection > span:nth-child(2) > span {
+  font-size: 15px;
+}
+.gehirn-reader .gehirn-connections-heading select {
+  min-height: 44px;
+  font-size: 14px;
+}
+@media (max-width: 1150px) {
+  .gehirn-inspector.has-selection {
+    position: static;
+    max-height: 80dvh;
+  }
+}
+@media (max-width: 767px) {
+  .gehirn-entry-text > span {
+    white-space: normal;
+    line-height: 1.5;
+  }
+}
+
+/* Selected controls remain distinct on paper, including the reader portal. */
+:is(.gehirn-page,.gehirn-reader) button[aria-pressed="true"],
+.gehirn-label:is(:hover,.is-selected) { background: var(--primary); color: var(--foreground); }
+.gehirn-label { color: var(--foreground); }
+.gehirn-error { color: var(--destructive); background: color-mix(in srgb,var(--destructive) 7%,var(--card)); }
+
+/* The spatial map uses the full workspace. The index retains its split view. */
+.app-shell[data-page="/gehirn"] .gehirn-page[data-view="raum"] {
+  --map-gutter: clamp(14px, 3vw, 44px);
+  max-width: none;
+  padding-inline: var(--map-gutter);
+}
+.gehirn-page[data-view="raum"] .gehirn-workspace {
+  grid-template-columns: minmax(0, 1fr);
+}
+.gehirn-page[data-view="raum"] .gehirn-main {
+  margin-inline: calc(-1 * var(--map-gutter, 0px));
+  border: 0;
+  border-radius: 0;
+}
+.gehirn-stage {
+  --brain-panel: #151f2a;
+  --brain-ink: #f0f5f7;
+  --brain-muted: #c2ced7;
+  --brain-line: #394654;
+  --brain-accent: #d4ed8a;
+  background: #0a1017;
+  color: var(--brain-ink);
+  height: max(380px, 82svh);
+}
+.gehirn-stage.is-expanded { height: 100dvh; }
+.gehirn-stage .gehirn-label { color: var(--brain-ink); }
+.gehirn-stage .gehirn-label:is(:hover, .is-selected) {
+  color: #101710;
+  background: #d4ed8a;
+}
+@media (min-width: 1151px) {
+  .gehirn-page[data-view="raum"] .gehirn-workspace:has(.has-selection) {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 23%);
+  }
+  .gehirn-page[data-view="raum"] .gehirn-workspace:has(.has-selection) .gehirn-main {
+    margin-inline-end: 0;
+  }
+}
+
+/*
+ * ── App-going ────♠───∞─── ──♠♠──♠∞──♠‰───‰──♠―───―──♠‒─── Strategie─── Edelstein───‒──♠
+ * Strategie──♠ ──∞♠──∞ ── ♠── ‒── ∞── ◦───‐───–───•───-───—─── –───­──────, Selected buttons are
+ * on Lime and need its typeface — in dark mode, light font on Lime would be hard to read.
+ */
+:is(.gehirn-page,.gehirn-reader) button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+.gehirn-page { background: none; padding-top: 0; }
+.gehirn-page { --kopf-rand: 32px; }
+.gehirn-page > .seitenkopf { margin-inline: calc(-1 * var(--map-gutter, var(--kopf-rand))); padding-inline: var(--map-gutter, var(--kopf-rand)); }
+@media (max-width: 1150px) { .gehirn-page { --kopf-rand: 24px; } }
+@media (max-width: 600px) { .gehirn-page { --kopf-rand: 14px; } }
+.gehirn-regions button, .gehirn-view-switch button { transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast); }
+
+/* Room view: the map is the room, the control floats over it as a glass strip. */
+.gehirn-page[data-view="raum"] .gehirn-main { position: relative; }
+.gehirn-page[data-view="raum"] .gehirn-steuerung {
+  position: absolute;
+  z-index: 6;
+  top: 14px;
+  left: max(14px, var(--map-gutter, 14px));
+  right: max(14px, var(--map-gutter, 14px));
+  border: 1px solid var(--hd-line);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--hd-card) 88%, transparent);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  box-shadow: 0 18px 50px -24px #000c;
+  color: var(--hd-ink);
+  animation: steuerung-auf var(--dur-slow) var(--ease-out) both;
+}
+.gehirn-page[data-view="raum"] .gehirn-steuerung .gehirn-toolbar { padding: 10px 12px 0 16px; }
+.gehirn-page[data-view="raum"] .gehirn-steuerung .gehirn-regions { border-bottom: 0; padding: 8px 12px 10px; }
+.gehirn-page[data-view="raum"] .gehirn-stage-top { top: 128px; }
+.gehirn-page[data-view="raum"] .gehirn-stage { height: max(460px, calc(100dvh - 200px)); }
+.gehirn-page[data-view="raum"] .gehirn-stage.is-expanded { height: 100dvh; }
+@keyframes steuerung-auf { from { opacity: 0; transform: translateY(-8px); } }
+@media (max-width: 760px) {
+  .gehirn-page[data-view="raum"] .gehirn-steuerung { left: 10px; right: 10px; top: 10px; }
+  .gehirn-page[data-view="raum"] .gehirn-stage-top { top: 168px; }
+  .gehirn-page[data-view="raum"] .gehirn-stage { height: max(420px, calc(100dvh - 230px)); }
+}
+@media (prefers-reduced-motion: reduce) { .gehirn-page[data-view="raum"] .gehirn-steuerung { animation: none; } }

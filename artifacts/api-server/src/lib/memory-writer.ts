@@ -1,15 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { projektSchluessel } from "./projekt-aliasse";
+import { libMemoryWriterMessages as localizedCopy } from "../locales/de";
+import { projektSchluessel as projectKey } from "./project-aliases";
 /*
- * Memory-Writer — die einzige Stelle, die ins Langzeitgedächtnis schreibt.
- *
- * Grundregel gegen falsche Erinnerungen: Modelltext wird NIE automatisch als
- * Wahrheit gespeichert. Evidenz-Stufen:
- *   0 = eigener Gedanke        1 = eigene Beobachtung
- *   2 = fremde Behauptung      3 = mehrfach gestützt
- *   4 = technisch/empirisch verifiziert
- * Stufen 3-4 vergibt nur dieser Writer (Korroboration/Verifikation), nie das LLM.
+ * Memory writer — the only place to write into long-term memory. Principle against false memories:
+ * model text is NEVER automatically stored as truth. Evidence levels: 0 = own thought 1 = own
+ * observation 2 = foreign assertion 3 = supported several times 4 = technically/empirically verified
+ * levels 3-4 is awarded only by this writer (corroboration/verification), never the LLM.
  */
 import { db } from "@workspace/db";
 import {
@@ -72,7 +69,7 @@ export async function recordActionOutcome(actionId: number, outcome: ActionOutco
     .where(eq(memActionsTable.id, actionId));
 }
 
-// Offene Aktion zu einem Ziel finden (z.B. wenn eine Antwort eintrifft)
+// Finding open action to a goal (e.g. when a response arrives)
 export async function findActionByTarget(target: string): Promise<MemAction | null> {
   const [row] = await db
     .select()
@@ -83,13 +80,13 @@ export async function findActionByTarget(target: string): Promise<MemAction | nu
   return row ?? null;
 }
 
-// ── Claims (semantisches Gedächtnis) ───────────────────────────────────────
+// claims (semantic memory) —
 
 export type ClaimInput = {
   subject: string;
   predicate: string;
   value: string;
-  // Was das LLM behaupten darf: level 0-2. 3-4 vergibt nur der Writer selbst.
+  // What the LLM can claim: level 0-2. 3-4 is only awarded by the writer himself.
   evidenceLevel?: 0 | 1 | 2;
   confidence?: number;
   sourceType: string;
@@ -100,14 +97,12 @@ export type ClaimInput = {
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, "_").slice(0, 120);
 
 /**
- * Claim einfügen ODER bestehenden fortschreiben:
- * - gleiche Aussage (subject+predicate, ähnlicher value) → Korroboration:
- *   corroborations++, confidence steigt, ab 2 unabhängigen Quellen Level 3
- * - gleiches subject+predicate, anderer value → Widerspruch: beide auf
- *   status contradicted, confidence sinkt
+ * Two distinct source IDs can support an assertion. They do not prove
+ * independent authorship. Only explicit verification can assign level four.
  */
 export async function upsertClaim(input: ClaimInput): Promise<Claim> {
-  const subject = projektSchluessel(input.subject);
+  const sourceId = typeof input.sourceId === "string" ? input.sourceId.trim() || null : null;
+  const subject = projectKey(input.subject);
   const predicate = norm(input.predicate);
   const value = input.value.trim().slice(0, 500);
   const level = clamp(Math.round(input.evidenceLevel ?? 2), 0, 2);
@@ -130,7 +125,7 @@ export async function upsertClaim(input: ClaimInput): Promise<Claim> {
         confidence,
         evidenceLevel: level,
         sourceType: input.sourceType,
-        sourceId: input.sourceId ?? null,
+        sourceId,
         episodeId: input.episodeId ?? null,
       })
       .returning();
@@ -138,30 +133,34 @@ export async function upsertClaim(input: ClaimInput): Promise<Claim> {
   }
 
   const sameValue = existing.value.trim().toLowerCase() === value.toLowerCase();
-  const sameSource = existing.sourceId != null && existing.sourceId === (input.sourceId ?? null);
 
   if (sameValue) {
-    // Korroboration (nur wenn aus anderer Quelle)
-    const corroborations = sameSource ? existing.corroborations : existing.corroborations + 1;
-    const newLevel = corroborations >= 2 && existing.status !== "contradicted"
-      ? Math.max(existing.evidenceLevel, 3)
-      : existing.evidenceLevel;
+    // The schema retains only the original ID. Cap the boost at one:
+    // a third observation could just repeat the second source.
+    const original = existing.sourceId?.trim();
+    const corroborates = existing.status === "unverified" &&
+      existing.corroborations === 1 && !!original && !!sourceId && original !== sourceId;
     const [row] = await db
       .update(claimsTable)
       .set({
-        corroborations,
-        confidence: clamp(existing.confidence + (sameSource ? 0 : 0.15), 0, 0.9),
-        evidenceLevel: newLevel,
-        status: existing.status === "contradicted" ? "contradicted" : corroborations >= 2 ? "corroborated" : existing.status,
+        ...(corroborates ? {
+          corroborations: 2,
+          confidence: Math.max(existing.confidence, Math.min(0.9, existing.confidence + 0.15)),
+          evidenceLevel: Math.max(existing.evidenceLevel, 3),
+          status: "corroborated",
+        } : {}),
         observedAt: new Date(),
-        embedding: null, // Text unverändert, aber Re-Embed schadet nicht — null = neu einbetten
       })
-      .where(eq(claimsTable.id, existing.id))
+      .where(and(eq(claimsTable.id, existing.id), eq(claimsTable.status, existing.status)))
       .returning();
-    return row;
+    // A concurrent verification or contradiction takes precedence.
+    if (row) return row;
+    const [latest] = await db.select().from(claimsTable).where(eq(claimsTable.id, existing.id));
+    if (!latest) throw new Error("Claim removed during update");
+    return latest;
   }
 
-  // Widerspruch: alten Claim markieren, neuen als contradicted-verdächtig anlegen
+  // Contradiction: Mark old claim, create new ones as contradicted suspect
   await db
     .update(claimsTable)
     .set({ status: "contradicted", confidence: clamp(existing.confidence - 0.2, 0.05, 1) })
@@ -176,16 +175,16 @@ export async function upsertClaim(input: ClaimInput): Promise<Claim> {
       confidence: clamp(confidence - 0.1, 0.05, 1),
       evidenceLevel: level,
       sourceType: input.sourceType,
-      sourceId: input.sourceId ?? null,
+      sourceId,
       episodeId: input.episodeId ?? null,
       status: "contradicted",
     })
     .returning();
-  logger.info({ subject, predicate }, "Widersprüchliche Claims markiert");
+  logger.info({ subject, predicate }, "Contradictory claims marked");
   return row;
 }
 
-// Explizite Verifikation (z.B. technisch geprüft) — einziger Weg zu Level 4
+// Explicit verification (e.g. technically tested) — only way to Level 4
 export async function verifyClaim(claimId: number, note?: string): Promise<void> {
   await db
     .update(claimsTable)
@@ -196,10 +195,10 @@ export async function verifyClaim(claimId: number, note?: string): Promise<void>
       lastVerifiedAt: new Date(),
     })
     .where(eq(claimsTable.id, claimId));
-  if (note) logger.info({ claimId, note }, "Claim verifiziert");
+  if (note) logger.info({ claimId, note }, "Claim verified");
 }
 
-// Claim menschenlesbar UND ehrlich formulieren (nie als Fakt, wenn unbelegt)
+// Claim human readable AND honestly formulate (never as a fact if unfilled)
 export function formatClaim(c: Claim): string {
   const date = c.observedAt.toISOString().slice(0, 10);
   const statusText =
@@ -208,16 +207,16 @@ export function formatClaim(c: Claim): string {
       : c.status === "verified"
       ? "verifiziert"
       : c.status === "corroborated"
-        ? `von ${c.corroborations} Quellen gestützt`
+        ? localizedCopy.statusTextFormatMultipleCapturesSourceIndependenceUnchecked
         : c.status === "contradicted"
           ? "WIDERSPRÜCHLICH"
           : c.evidenceLevel <= 1
-            ? "eigene Einschätzung, unbelegt"
+            ? localizedCopy.statusTextFormatOwnAssessmentUnsupported
             : "behauptet, unbelegt";
   return `${c.subject} → ${c.predicate}: "${c.value}" (${statusText}, Vertrauen ${(c.confidence * 100).toFixed(0)}%, ${date}, Quelle: ${c.sourceType})`;
 }
 
-// ── Bekannte Agenten ───────────────────────────────────────────────────────
+// Known agents
 
 export async function updateKnownAgent(input: {
   handle: string;

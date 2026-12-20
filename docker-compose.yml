@@ -1,20 +1,20 @@
-# Lukas mit eigener Datenbank.
+# Lukas with his own database.
 #
 #   docker compose up -d
 #
-# Erreichbar unter http://127.0.0.1:8080 (nur dieser Rechner). Für Zugriff von
-# außen: LUKAS_BIND=0.0.0.0 in .env setzen — besser: eine Domain mit HTTPS über
-# das Profil "https" (Caddy holt das Zertifikat selbst):
+# Available at http://127.0.0.1:8080 (only this computer).
+# external: LUKAS_BIND =0.0.0.0 in .env — better: a domain with HTTPS over
+# the profile "https" (Caddy gets the certificate himself):
 #
 #   LUKAS_DOMAIN=lukas.example.com docker compose --profile https up -d
 #
-# Der Installer setzt LUKAS_IMAGE in .env auf ein festes Image (Prüfsumme).
-# Ohne Installer gilt :latest – für Produktivbetrieb besser eine feste
-# Version setzen (LUKAS_IMAGE=ghcr.io/issahareb/lukas_autonom:sha-<commit>).
+# The installer sets LUKAS_IMAGE in .env to a fixed image (checksum).
+# Without installer, :latest – better for productive operation a fixed
+# Set version (LUKAS_IMAGE = ghcr.io/issahareb/lukas_autonom :sha- <commit> ).
 #
-# Das Login-Token steht nach dem ersten Start in
+# The login token is available after the first launch
 #   docker compose exec lukas cat /daten/geheimnisse.json
-# (oder in .env, wenn der Installer es dort gesetzt hat).
+# (or in .env if the installer has put it there).
 
 services:
   lukas:

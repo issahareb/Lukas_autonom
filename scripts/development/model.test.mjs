@@ -112,7 +112,7 @@ test("the approved model is called only after an atomic debit, with no tool acce
   await assert.rejects(request());
   assert.equal(calls.length, 2);
   assert.equal((await q("SELECT * FROM lukas_spend_attempts")).rowCount, 2);
-  const { verbrauchLeeren } = await import("../../lib/lukas-core/src/verbrauch/quelle.ts");
+  const { verbrauchLeeren } = await import("../../lib/lukas-core/src/usage/source.ts");
   await verbrauchLeeren();
   const measured = await q("SELECT eingabe, ausgabe FROM lukas_verbrauch_aufrufe WHERE eingabe IS NOT NULL");
   assert.deepEqual(measured.rows, [{ eingabe: 120, ausgabe: 64 }]);

@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 export const sources = [
   "server.mjs", "account-capacity.mjs", "isolated-fixture.mjs", "isolation.test.mjs",
   "dist/enterprise-runtime.mjs", "workspace.mjs", "identity.mjs", "actions.mjs",
-  "dist/wissen.mjs", "flow-worker.mjs", "mcp.mjs", "models.mjs", "operations.mjs",
+  "dist/knowledge.mjs", "flow-worker.mjs", "mcp.mjs", "models.mjs", "operations.mjs",
   "plugins.mjs", "preflight.mjs", "review-evidence.mjs", "sources.mjs", "teams.mjs",
   "isolation-evidence.mjs", "../../package-lock.json",
 ];

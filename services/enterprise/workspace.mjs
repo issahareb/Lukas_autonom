@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { ohneGeheimnisse } from "./dist/wissen.mjs";
+import { ohneGeheimnisse as withoutSecrets } from "./dist/knowledge.mjs";
 import yaml from "js-yaml";
 import crypto from "node:crypto";
 import { AGENT_IDS } from "./sources.mjs";
@@ -62,7 +62,7 @@ export function parseSkill(raw, name) {
     text.length > 12000
   )
     throw Error("Invalid skill");
-  if (ohneGeheimnisse(name) !== name || ohneGeheimnisse(text) !== text)
+  if (withoutSecrets(name) !== name || withoutSecrets(text) !== text)
     throw Error("Skill contains credentials");
   return { name: name.trim(), instructions: text };
 }

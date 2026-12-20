@@ -14,7 +14,7 @@ import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { AGENTS, AGENT_IDS, allowed, graphConfigured, executeSource } from "./sources.mjs";
-import { createDevelopmentService, enterpriseDeveloper, enterpriseTurn, maxModelRounds, mitAktionsbuch, aktionsFingerabdruck } from "./dist/enterprise-runtime.mjs";
+import { createDevelopmentService, enterpriseDeveloper, enterpriseTurn, maxModelRounds, mitAktionsbuch as withActionLedger, aktionsFingerabdruck as actionFingerprint } from "./dist/enterprise-runtime.mjs";
 import { schema as actionsSchema, createActions, KINDS, kindForAgent } from "./actions.mjs";
 if (process.env.ENTERPRISE_ISOLATED_DB !== "true" || !process.env.DATABASE_URL)
   throw Error("Dedicated enterprise database required");
@@ -59,8 +59,8 @@ if (checkMarker) {
   )
     models = models.filter((m) => !/^openai:gpt-4[.]1(-mini)?$/.test(m));
 }
-// Mit Entra-SSO gibt es keine Schlüsselanmeldung; ohne SSO ist der
-// Bootstrap-Schlüssel der einzige Weg zum Geschäftsführungskonto.
+// With Entra-SSO, there is no key registration; without SSO, the bootstrap key is the only way to
+// get to the management account.
 const entraCfg = entraConfig();
 const sso = !!entraCfg;
 const bootstrap = process.env.ENTERPRISE_BOOTSTRAP_TOKEN;
@@ -126,8 +126,7 @@ await q(
 await q("INSERT INTO enterprise_policy VALUES(1,1) ON CONFLICT DO NOTHING");
 await q(identitySchema);
 if (sso) {
-  // Das Konto hat einen zufälligen, nie ausgegebenen Schlüssel; anmelden geht
-  // nur über die zugeordnete Entra-Objekt-ID. Die Laufzeit läuft wie bisher.
+  // The account has a random, never issued key; login is only via the assigned Entra object ID.
   await q(
     "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at,entra_id) VALUES('owner','Geschäftsführung','owner',$1,$2,now()+interval '14 days',$3) ON CONFLICT(id) DO UPDATE SET agents=EXCLUDED.agents, entra_id=EXCLUDED.entra_id",
     [hash(crypto.randomBytes(32).toString("base64url")), AGENT_IDS, entraCfg.owner],
@@ -137,7 +136,7 @@ if (sso) {
     "INSERT INTO enterprise_users(id,name,role,token_hash,agents,expires_at) VALUES('owner','Geschäftsführung','owner',$1,$2,now()+interval '14 days') ON CONFLICT(id) DO UPDATE SET token_hash=EXCLUDED.token_hash, agents=EXCLUDED.agents, expires_at=CASE WHEN enterprise_users.token_hash<>EXCLUDED.token_hash THEN EXCLUDED.expires_at ELSE enterprise_users.expires_at END",
     [hash(bootstrap), AGENT_IDS],
   );
-  // Schlüsselanmeldung: Entra-Sitzungen aus einem früheren Betrieb gelten nicht.
+  // Key login: Entra sessions from a previous operation do not apply.
   await q("DELETE FROM enterprise_sessions");
 }
 const entra = sso ? createEntra(entraCfg, q, hash) : null;
@@ -145,7 +144,7 @@ await q(actionsSchema);
 const actions = createActions({
   q,
   connect: () => pool.connect(),
-  core: { mitAktionsbuch, aktionsFingerabdruck },
+  core: { mitAktionsbuch: withActionLedger, aktionsFingerabdruck: actionFingerprint },
 });
 {
   const n = await actions.orphaned();
@@ -188,8 +187,8 @@ const audit = (user, agent, event) =>
   ]);
 const tokenAuth = async (req, login) => {
   if (sso) {
-    // Cookie-Sitzung: schreibende Anfragen brauchen den eigenen Kopf, den eine
-    // fremde Seite ohne CORS-Freigabe nicht setzen kann.
+    // Cookie session: writing requests need their own head, which a foreign page cannot set without
+    // CORS approval.
     if (req.method !== "GET" && req.headers["x-lukas-request"] !== "1") return null;
     return asUser(await entra.session(req));
   }
@@ -585,10 +584,9 @@ async function dispatch(user, members, query, model, channel) {
 }
 const ownerOnly = (user) => user?.role === "owner";
 /*
- * Personalverwaltung: Die Geschäftsführung verwaltet alle Konten. Ein Admin
- * verwaltet Mitarbeiterkonten, aber nur innerhalb seiner eigenen Rechte:
- * keine Admins oder Geschäftsführung anlegen oder ändern, niemanden zum Admin
- * machen und nur Agenten vergeben oder entziehen, die er selbst hat.
+ * Personnel management: Management manages all accounts. An admin manages employee accounts, but
+ * only within his own rights: do not create or change admins or management, do not make anyone an
+ * admin, and only forgive or withdraw agents he has himself.
  */
 const managesPeople = (user) => user?.role === "owner" || user?.role === "admin";
 function mayManage(actor, target) {
@@ -678,7 +676,7 @@ async function putDoc(c, p) {
   return d.id;
 }
 if (process.env.ENTERPRISE_PUBLIC_REFERENCES === "true") {
-  for (const name of ["pr38-verification.md", "prompting-optimierung.md"]) {
+  for (const name of ["pr38-verification.md", "prompt-optimization.md"]) {
     const source =
       "https://github.com/issahareb/Lukas_autonom/blob/main/docs/" + name;
     if (
@@ -923,7 +921,7 @@ const server = http.createServer(async (req, res) => {
         const uid = await entra.complete(req, res);
         await audit({ id: uid }, "login", "entra_login");
       } catch (e) {
-        // Keine Einzelheiten nach außen; im Protokoll nur die Fehlerart.
+        // No details to the outside; in the protocol only the type of error.
         await audit(null, "login", "entra_denied:" + String(e?.message ?? "error").slice(0, 40));
         if (!res.headersSent) {
           res.writeHead(303, { location: "/?anmeldung=abgelehnt", "cache-control": "no-store" });
@@ -998,8 +996,8 @@ const server = http.createServer(async (req, res) => {
           [own, user.id],
         )
       ).rows;
-      // Sicherungsstand nur für die Geschäftsführung; die Tabelle legt erst
-      // das Betreiberwerkzeug backup.mjs an.
+      // Security status only for the management; the table only creates the operator tool
+      // backup.mjs.
       const backups =
         own && (await q("SELECT to_regclass('enterprise_snapshots') AS t")).rows[0].t
           ? (
@@ -1106,14 +1104,14 @@ const server = http.createServer(async (req, res) => {
             p.role,
             hash(token),
             agents,
-            // 48 Stunden ab erster Anmeldung gibt es nur mit Schlüssel.
+            // 48 hours from the first registration there is only with key.
             !sso && p.trial48h === true,
             entraId,
           ],
         );
       });
       await audit(user, "admin", "user_created");
-      // Mit SSO wird kein Schlüssel ausgegeben.
+      // With SSO, no key is issued.
       return json(res, 201, sso ? { id: uid } : { id: uid, token });
     }
     if (path === "/api/users/update" && req.method === "POST") {
@@ -1135,7 +1133,7 @@ const server = http.createServer(async (req, res) => {
         if (!mayManage(user, prior) || !mayManage(user, { role: p.role }))
           throw new Forbidden("Admins verwalten nur Mitarbeiterkonten");
         if (user.role !== "owner") {
-          // Agenten außerhalb der eigenen Rechte bleiben, wie sie sind.
+          // Agents remain outside of their own rights as they are.
           const wanted = grants(p.agents);
           const gained = wanted.filter((a) => !prior.agents.includes(a));
           const lost = prior.agents.filter((a) => !wanted.includes(a));
@@ -1155,7 +1153,7 @@ const server = http.createServer(async (req, res) => {
             "UPDATE enterprise_users SET role=$2,agents=$3,active=$4,slack_id=$5 WHERE id=$1",
             [p.id, p.role, agents, p.active, slackId],
           );
-          // Deaktiviert heißt sofort abgemeldet, nicht erst beim nächsten Abgleich.
+          // Deactivated means immediately logged out, not only at the next match.
           if (!p.active)
             await c.query("DELETE FROM enterprise_sessions WHERE user_id=$1", [p.id]);
         }

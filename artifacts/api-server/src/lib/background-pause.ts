@@ -1,26 +1,32 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { selbststartGesperrt } from "./notstopp-zustand";
+import { selbststartGesperrt as autoStartBlocked } from "./emergency-stop-state";
 /**
  * Persistent pause for self-started work. Read at execution time as well as
  * scheduler startup; user-requested chat and telephone turns remain available.
  */
-/** Nur die Konfiguration. Fuer Startentscheidungen: ein spaeter aufgehobener
- * Not-Stopp soll die Arbeiter nicht bis zum naechsten Neustart aushebeln. */
-export function pauseKonfiguriert(): boolean {
+/**
+ * Just the configuration. For start-up decisions: a later released emergency stop should not be used
+ * to disable the workers until the next restart.
+ */
+function pauseConfigured(): boolean {
   return (process.env.LUKAS_BACKGROUND_PAUSED ?? "false").trim().toLowerCase() === "true";
 }
-export const goalEventsKonfiguriert = () =>
+const goalEventsConfigured = () =>
   supervised() && process.env.LUKAS_GOAL_EVENTS_ONLY === "true";
 
 export function backgroundPaused(): boolean {
-  // Not-Stopp und gescheiterte Startpruefung halten selbst gestartete Arbeit ebenso an.
-  return selbststartGesperrt() || (process.env.LUKAS_BACKGROUND_PAUSED ?? "false").trim().toLowerCase() === "true";
+  // Emergency stop and failed start exam also stop self-started work.
+  return autoStartBlocked() || (process.env.LUKAS_BACKGROUND_PAUSED ?? "false").trim().toLowerCase() === "true";
 }
 
 export const supervised = () => process.env.LUKAS_SUPERVISION === "true";
 
-// An explicit event-only exception. Never affects unrelated workers or the old timer.
-// Die Ausnahme gilt nie gegen Not-Stopp oder eine gescheiterte Startpruefung.
+// Never affects unrelated workers or the old timer. The exception never applies against emergency
+// stops or a failed start test.
 export const goalEventsOnly = () =>
-  !selbststartGesperrt() && supervised() && process.env.LUKAS_GOAL_EVENTS_ONLY === "true";
+  !autoStartBlocked() && supervised() && process.env.LUKAS_GOAL_EVENTS_ONLY === "true";
+
+// Preserve the existing module API for consumers.
+export { pauseConfigured as pauseKonfiguriert };
+export { goalEventsConfigured as goalEventsKonfiguriert };
