@@ -1142,7 +1142,7 @@ paths:
       operationId: setSkillStatus
       tags: [lukas]
       summary: "Start a trial, approve, archive or roll back a skill"
-      description: "During a trial, two successful runs activate a skill and two failures return it to draft. Approval archives the previous active version with the same name."
+      description: "Starting a trial of a learned procedure keeps it out of the model context. Two distinct positive held-out traces must pass offline checks, and any negative evidence blocks promotion. Activation archives the previous version. To restore it, archive the current revision with restorePrevious set to true."
       security:
         - LukasBearer: []
       parameters:
@@ -1151,11 +1151,17 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [status], properties: { status: { type: string, enum: [entwurf, probe, aktiv, archiviert] } } }
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [entwurf, probe, aktiv, archiviert] }
+                restorePrevious: { type: boolean, description: "Restore the exact archived predecessor when archiving this active revision." }
       responses:
         "200": { description: "Updated" }
         "400": { description: "Invalid input" }
         "404": { description: "Not found" }
+        "409": { description: "The revision changed, the trial is incomplete or the predecessor cannot be restored." }
   /lukas/aktionen:
     get:
       operationId: listAktionen

@@ -7,6 +7,7 @@ import { legeDauerauftragAn as createRecurringJobAn, listeDauerauftraege as list
 import { listeSkills as listSkills, setzeSkillStatus as setSkillStatus } from "../lib/skills";
 import { skillImportieren as skillImport, skillPflege as skillMaintain } from "../lib/skill-learning";
 import { logger } from "../lib/logger";
+import { SkillConflict } from "../lib/skill-revisions";
 
 // Mounted behind lukasAuth: standing orders and skills only manages Operator.
 const router = Router();
@@ -47,11 +48,16 @@ router.get("/lukas/skills", async (_req, res) => {
 
 router.post("/lukas/skills/:id/status", async (req, res) => {
   const id = Number(req.params.id);
-  const body = z.object({ status: z.enum(["entwurf", "probe", "aktiv", "archiviert"]) }).safeParse(req.body);
+  const body = z.object({ status: z.enum(["entwurf", "probe", "aktiv", "archiviert"]), restorePrevious: z.boolean().optional() }).strict().safeParse(req.body);
   if (!Number.isInteger(id) || id <= 0 || !body.success) { res.status(400).json({ error: localizedCopy.idStatusDraftProbeActive }); return; }
-  const ok = await setSkillStatus(id, body.data.status);
-  if (!ok) { res.status(404).json({ error: localizedCopy.skillNotFound }); return; }
-  res.json({ id, status: body.data.status });
+  try {
+    const ok = await setSkillStatus(id, body.data.status, body.data.restorePrevious);
+    if (!ok) { res.status(404).json({ error: localizedCopy.skillNotFound }); return; }
+    res.json({ id, status: body.data.status });
+  } catch (error) {
+    if (error instanceof SkillConflict) { res.status(409).json({ error: error.message }); return; }
+    res.status(503).json({ error: localizedCopy.skillsAreNotReadable });
+  }
 });
 
 router.post("/lukas/skills/import", async (req, res) => {

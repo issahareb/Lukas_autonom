@@ -62,12 +62,13 @@ try {
   const runWith = async (skill, ok, task="Prüf bitte die Seite", rating) => {
     await client.query("INSERT INTO lukas_messages(conversation_id,role,content) VALUES ($1,'user',$2)", [conv,task]);
     const steps = [
-      { tool: "skill_lesen", input: JSON.stringify({ name: skill }), result: await m.skillLesen(skill), ok: true, ms: 1 },
+      ...(skill ? [{ tool: "skill_lesen", input: JSON.stringify({ name: skill }), result: await m.skillLesen(skill), ok: true, ms: 1 }] : []),
       { tool: "fetch_url", input: "{}", result: "", ok: true, ms: 1 },
       { tool: "browse_page", input: "{}", result: "", ok, ms: 1 },
     ];
     const insert = await client.query("INSERT INTO lukas_messages(conversation_id,role,content,steps) VALUES ($1,'assistant','fertig',$2) RETURNING id", [conv, JSON.stringify(steps)]);
     if (rating !== undefined) await client.query("INSERT INTO lukas_erfahrungen(werkzeug,kontext,gelungen,grund,conversation_id) VALUES ('antwort',$1,$2,'',$3)", ["nachricht:"+insert.rows[0].id,rating,conv]);
+    return insert.rows[0].id;
   };
   await runWith("seo-check", true); await runWith("seo-check", true);
   const runs = await m.ladeLaeufe();
@@ -98,13 +99,18 @@ try {
   assert.equal((await client.query("SELECT status FROM lukas_skills WHERE id=$1", [second])).rows[0].status, "entwurf");
 
   // Training examples do not validate their own draft, including after a trial reset.
-  const training = ["Alpha","Beta","Gamma"].map(m.taskFingerprint);
-  const staged = (await client.query("INSERT INTO lukas_skills(name,beschreibung,anleitung,status,herkunft,quelle) VALUES ('trial-validation','x','Text','entwurf','destilliert',$1) RETURNING id",
-    [JSON.stringify({laeufe:[10,11,12], trainingTaskHashes:training})])).rows[0].id;
+  const tasks = ["Alpha","Beta","Gamma"];
+  const training = tasks.map(m.taskFingerprint);
+  const trainingIds = [];
+  for (const task of tasks) trainingIds.push(await runWith(null,true,task,true));
+  const staged = (await client.query("INSERT INTO lukas_skills(name,beschreibung,anleitung,status,herkunft,quelle) VALUES ('trial-validation','x','1. fetch_url read\n2. browse_page check','entwurf','destilliert',$1) RETURNING id",
+    [JSON.stringify({laeufe:trainingIds, signatur:"browse_page+fetch_url", trainingTaskHashes:training})])).rows[0].id;
   await m.setzeSkillStatus(staged,"probe");
-  await runWith("trial-validation",true,"  ALPHA  ",true);
-  await runWith("trial-validation",true,"Beta",true);
-  await runWith("trial-validation",true,"Unseen A",true);
+  assert.doesNotMatch(await m.skillPromptText(),/trial-validation/);
+  assert.doesNotMatch(await m.skillLesen("trial-validation"),/^SKILL /);
+  await runWith(null,true,"  ALPHA  ",true);
+  await runWith(null,true,"Beta",true);
+  await runWith(null,true,"Unseen A",true);
   const recent = (await m.ladeLaeufe(30,1))[0];
   assert.equal(recent.aufgabe, "Unseen A", "latest user turn, even with many preceding messages");
   await client.query("INSERT INTO lukas_erfahrungen(werkzeug,kontext,gelungen,grund,conversation_id) VALUES ('antwort',$1,false,'',$2)",
@@ -112,7 +118,7 @@ try {
   assert.equal((await m.ladeLaeufe(30,1))[0].bewertung,true,"feedback isolated by conversation");
   assert.deepEqual((await m.skillPflege({hoechstensNeu:0})).befoerdert,[]);
   assert.equal((await client.query("SELECT erfolge FROM lukas_skills WHERE id=$1",[staged])).rows[0].erfolge,1);
-  await runWith("trial-validation",true,"Unseen B",true);
+  await runWith(null,true,"Unseen B",true);
   assert.deepEqual((await m.skillPflege({hoechstensNeu:0})).befoerdert,["trial-validation"]);
   const legacy = (await client.query("INSERT INTO lukas_skills(name,beschreibung,anleitung,status,herkunft) VALUES ('missing-evidence','x','Text','probe','destilliert') RETURNING id")).rows[0].id;
   for (const task of ["Foo","Bar"]) await runWith("missing-evidence",true,task,true);

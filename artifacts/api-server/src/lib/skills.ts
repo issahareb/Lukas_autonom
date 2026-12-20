@@ -9,6 +9,9 @@ import { libSkillsMessages as localizedCopy } from "../locales/de";
  * introduced manual ("send to X for every mail") would permanently migrate into every train.
  */
 import { pool } from "@workspace/db";
+import { privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
+import { revisionDigest } from "@workspace/lukas-core/agent/skill-trial";
+import { insertRevision, changeRevision as setSkillStatus } from "./skill-revisions";
 
 export type Skill = {
   id: number; name: string; beschreibung: string; anleitung: string; status: string; version: number; nutzungen: number;
@@ -17,7 +20,12 @@ export type Skill = {
 export type SkillStatus = "entwurf" | "probe" | "aktiv" | "archiviert";
 
 const PROMPT_CAP = 900;
-let cache: { text: string; bis: number } | null = null;
+const visible = "(status='aktiv' OR (status='probe' AND herkunft <> 'destilliert'))";
+function released(s: Skill): boolean {
+  const release = s.quelle?.release as { digest?: unknown } | undefined;
+  // Preserve already active legacy procedures, and verify every new release.
+  return s.status !== "aktiv" || release === undefined || release?.digest === revisionDigest(s);
+}
 
 export function skillName(name: unknown): string {
   const n = String(name ?? "").trim().toLowerCase().replace(/[^a-z0-9äöüß_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
@@ -40,25 +48,26 @@ function skillOverview(skills: (Pick<Skill, "name" | "beschreibung"> & { status?
 }
 
 export async function skillPromptText(): Promise<string> {
-  if (cache && cache.bis > Date.now()) return cache.text;
+  if (!privateKnowledgeAllowed()) return "";
   try {
-    const { rows } = await pool.query<Skill>("SELECT id, name, beschreibung, status FROM lukas_skills WHERE status IN ('aktiv','probe') ORDER BY (status='aktiv') DESC, nutzungen DESC, name LIMIT 40");
-    cache = { text: skillOverview(rows), bis: Date.now() + 60_000 };
-  } catch { cache = { text: "", bis: Date.now() + 60_000 }; }
-  return cache.text;
+    const { rows } = await pool.query<Skill>(`SELECT * FROM lukas_skills WHERE ${visible} ORDER BY (status='aktiv') DESC, nutzungen DESC, name LIMIT 40`);
+    return skillOverview(rows.filter(released));
+  } catch { return ""; }
 }
 
 async function skillRead(name: unknown): Promise<string> {
+  if (!privateKnowledgeAllowed()) return localizedCopy.skillReadThereAreNoActiveSkills;
   if (String(name ?? "").trim() === "?") {
-    const { rows } = await pool.query<Skill>("SELECT id, name, beschreibung, status FROM lukas_skills WHERE status IN ('aktiv','probe') ORDER BY name LIMIT 200");
+    const result = await pool.query<Skill>(`SELECT * FROM lukas_skills WHERE ${visible} ORDER BY name LIMIT 200`);
+    const rows = result.rows.filter(released);
     return rows.length ? rows.map(r => `- ${r.name}${r.status === "probe" ? "#" + r.id + " (Probe)" : ""}: ${r.beschreibung}`).join("\n") : localizedCopy.skillReadThereAreNoActiveSkills;
   }
   const selected = /^(.+)#([1-9]\d{0,9})$/.exec(String(name ?? "").trim());
   const n = skillName(selected?.[1] ?? name);
   const { rows } = await pool.query<Skill>(`UPDATE lukas_skills SET nutzungen = nutzungen + 1
-    WHERE status IN ('aktiv','probe') AND id = (SELECT id FROM lukas_skills WHERE name=$1 AND status IN ('aktiv','probe')
+    WHERE ${visible} AND id = (SELECT id FROM lukas_skills WHERE name=$1 AND ${visible}
       AND ($2::bigint IS NULL OR id=$2) ORDER BY (status='aktiv') DESC, version DESC LIMIT 1) RETURNING *`, [n, selected?.[2] ?? null]);
-  if (!rows[0]) return localizedCopy.skillReadNoActiveSkillSkillLesen(`${n}`);
+  if (!rows[0] || !released(rows[0])) return localizedCopy.skillReadNoActiveSkillSkillLesen(`${n}`);
   const probe = rows[0].status === "probe" ? localizedCopy.probeSkillReadSampleCheckEveryStepSkill : "";
   return `SKILL ${rows[0].name} (v${rows[0].version}) [${rows[0].id}:${rows[0].quelle?.trialId ?? "0"}]${probe}\n${rows[0].anleitung}`;
 }
@@ -68,36 +77,20 @@ async function skillDraft(input: { name: unknown; beschreibung: unknown; anleitu
   const description = String(input.beschreibung ?? "").trim().slice(0, 200);
   const guide = String(input.anleitung ?? "").trim().slice(0, 6000);
   if (!description || guide.length < 20) throw new RangeError(localizedCopy.skillDraftDescriptionInstructionsMinimumCharactersAre);
-  const { rows } = await pool.query<{ v: number }>("SELECT COALESCE(MAX(version),0)::int AS v FROM lukas_skills WHERE name=$1", [name]);
-  const version = rows[0].v + 1;
-  const r = await pool.query<Skill>("INSERT INTO lukas_skills(name, beschreibung, anleitung, version) VALUES ($1,$2,$3,$4) RETURNING id",
-    [name, description, guide, version]);
-  return localizedCopy.skillDraftSkillDesignVCreatedWill(`${r.rows[0].id}`, `${name}`, `${version}`);
+  const { id, version } = await insertRevision({ name, beschreibung: description, anleitung: guide,
+    herkunft: "manuell", quelle: {}, warnungen: [] });
+  return localizedCopy.skillDraftSkillDesignVCreatedWill(`${id}`, `${name}`, `${version}`);
 }
 
 async function listSkills(): Promise<Skill[]> {
+  if (!privateKnowledgeAllowed()) return [];
   const { rows } = await pool.query<Skill>("SELECT * FROM lukas_skills ORDER BY name, version DESC LIMIT 300");
   return rows;
 }
 
-/** Operator approval: active switches older active versions of the same name to archived. */
-function skillCacheClear(): void { cache = null; }
-
-/** Operators decision: sample (retest), active (direct), archived, draft (back). */
-async function setSkillStatus(id: number, status: SkillStatus): Promise<boolean> {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const { rows } = await client.query<Skill>("SELECT * FROM lukas_skills WHERE id=$1 FOR UPDATE", [id]);
-    if (!rows[0]) { await client.query("ROLLBACK"); return false; }
-    if (status === "aktiv") await client.query("UPDATE lukas_skills SET status='archiviert', updated_at=now() WHERE name=$1 AND status='aktiv' AND id<>$2", [rows[0].name, id]);
-    await client.query("UPDATE lukas_skills SET status=$2, updated_at=now(), quelle=CASE WHEN $2='probe' THEN quelle || jsonb_build_object('trialId', gen_random_uuid()::text) ELSE quelle END WHERE id=$1", [id, status]);
-    await client.query("COMMIT");
-    cache = null;
-    return true;
-  } catch (err) { await client.query("ROLLBACK").catch(() => {}); throw err; }
-  finally { client.release(); }
-}
+/** Compatibility shim. Reload on each turn so a rollback in one process
+ * is effective before the next prompt in every other process. */
+function skillCacheClear(): void {}
 
 // Preserve the existing module API for consumers.
 export { skillOverview as skillUebersicht };

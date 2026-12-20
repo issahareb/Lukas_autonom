@@ -37,6 +37,25 @@ function withServer(rows: unknown[], answers: Record<string, { status?: number; 
 const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Skills /></QueryClientProvider>);
 
 describe("Skills", () => {
+  it("keeps self-learned candidates out of the direct approval flow",async()=>{
+    withServer([{...draft,herkunft:"destilliert",warnungen:[]}]);
+    show();
+    await screen.findByText("seo-check");
+    expect(screen.queryByRole("button",{name:/direkt freigeben/i})).not.toBeInTheDocument();
+    expect(screen.getByText(/isoliert geprüft/i)).toBeInTheDocument();
+  });
+
+  it("requests one atomic restore for the displayed active revision",async()=>{
+    const calls=withServer([{...active,quelle:{release:{previousId:3,evaluation:"shadow-v1"}}}]);
+    show();
+    await screen.findByText("angebot-website");
+    await userEvent.click(screen.getByRole("button",{name:"Vorherige Version wiederherstellen"}));
+    const sent=calls.filter(r=>r.init?.method==="POST");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].url).toMatch(/skills\/4\/status$/);
+    expect(JSON.parse(String(sent[0].init?.body))).toEqual({status:"archiviert",restorePrevious:true});
+  });
+
   it("Shows designs with origin and warning and tests them instead of releasing them immediately", async () => {
     const calls = withServer([draft, active]);
     show();
