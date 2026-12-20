@@ -142,12 +142,12 @@ async function briefing(): Promise<GoalBrief | null> {
  * and does not start an additional run.
  */
 export async function runAutonomyCycle(event = false, onlyAtInterruption = false): Promise<void> {
+  if (backgroundPaused() && !(event && goalEventsOnly())) return;
   const {inSpendScope} = await import("@workspace/lukas-core/usage/spend-policy");
-  return inSpendScope("autonomie", () => runFundedCycle(event, onlyAtInterruption));
+  return inSpendScope("autonomie", () => runFundedCycle(onlyAtInterruption));
 }
 
-async function runFundedCycle(event: boolean, onlyAtInterruption: boolean): Promise<void> {
-  if (backgroundPaused() && !(event && goalEventsOnly())) return;
+async function runFundedCycle(onlyAtInterruption: boolean): Promise<void> {
   /*
    * First, see if there's anything to do — that costs four little queries and no token — and without
    * that question, every 30 minutes, it ran full run, even if nothing had changed since the last

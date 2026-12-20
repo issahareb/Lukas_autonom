@@ -66,7 +66,7 @@ type CallInput = {
   providerKey?: string;
   /** Strict separation of providers, especially for on-premises customers. */
   allowFallback?: boolean;
-  dataCategory?: "enterprise" | "enterprise-review";
+  dataCategory?: "enterprise" | "enterprise-review" | "reflexion";
   quelle?: UsageSource;
   route: ModelRoute;
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[];

@@ -66,6 +66,7 @@ async function nextError(): Promise<FaultGroup | null> {
 }
 
 async function runSelfRepair(): Promise<void> {
+  if (backgroundPaused()) return;
   if (!(await hasBackgroundBudget())) return;
   return inSpendScope("autonomie", repairWithinBudget);
 }

@@ -67,8 +67,10 @@ async function feelTradingResults(since: Date): Promise<string> {
 // further. Returns zero when the cooldown takes hold (without force).
 export async function runReflection(force = false): Promise<DiaryRow | null> {
   if (!force && backgroundPaused()) return null;
-  const {hasBackgroundBudget} = await import("@workspace/lukas-core/usage/spend-policy");
-  if (!(await hasBackgroundBudget())) return null;
+  if (!force) {
+    const {hasBackgroundBudget} = await import("@workspace/lukas-core/usage/spend-policy");
+    if (!(await hasBackgroundBudget())) return null;
+  }
   const [lastEntry] = await db
     .select()
     .from(diaryTable)
@@ -112,7 +114,10 @@ export async function runReflection(force = false): Promise<DiaryRow | null> {
   const prompt = localizedCopy.promptRunReflectionAreLukasHereContextSelf(`${LUKAS_SOUL}`, `${emotionalContext}`, `${status.obsession}`, `${characterContext ? `\n${characterContext}` : ""}`, `${tradingContext}`, `${activeGoals.map((g) => `- [${g.priority}] ${g.title}: ${g.progress}`).join("\n") || localizedCopy.none}`, `${recentMemories.map((m) => `- ${m.content}`).join("\n") || localizedCopy.none}`, `${conversationExcerpt || localizedCopy.noConversations}`);
 
   const response = await callLukasModel({
-      quelle: "reflexion",
+    // A user-triggered reflection stays subject to the same data category
+    // even when its spending authority comes from an interactive request.
+    quelle: force ? "chat" : "reflexion",
+    dataCategory: "reflexion",
     route: directRoute("general"),
     maxTokens: 4096,
     messages: [{ role: "user", content: prompt }],
