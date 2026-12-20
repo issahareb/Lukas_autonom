@@ -99,6 +99,10 @@ try {
   await assert.rejects(api.createLiveWebRtcSession(createOptions), /OpenAI-Projekt/);
   assert.equal(fixture.requests.length, 0);
   process.env.OPENAI_PROJECT_ID = "proj_phone_test";
+  process.env.LUKAS_REQUIRE_MODEL_BUDGET = "true";
+  await assert.rejects(api.createLiveWebRtcSession(createOptions), /spending account/);
+  assert.equal(fixture.requests.length, 0, "A session cannot open before a spending reservation");
+  delete process.env.LUKAS_REQUIRE_MODEL_BUDGET;
   const first = await api.createLiveWebRtcSession(createOptions);
   assert.equal(first.model, "gpt-live-1"); assert.equal(first.voice, "cedar");
   assert.match(first.closeToken, /^[a-f0-9]{64}$/); assert.ok(!JSON.stringify(first).includes("fake-test-key"));

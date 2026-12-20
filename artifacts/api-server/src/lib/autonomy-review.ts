@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libAutonomyReviewMessages as localizedCopy } from "../locales/de";
 import { pool } from "@workspace/db";
+import { hasBackgroundBudget, inSpendScope } from "@workspace/lukas-core/usage/spend-policy";
 import {
   reviewSchema,
   category,
@@ -139,8 +140,13 @@ export async function processReview() {
           x.startsWith("local:"),
       );
     const preliminary = preliminaryTest(job.evidence);
+    if (!preliminary && !(await hasBackgroundBudget())) {
+      // No request was attempted. Leave the review pending until funded or expired.
+      await q("UPDATE lukas_review_queue SET claimed_at=NULL WHERE episode=$1", [job.episode]);
+      return;
+    }
     const reviewer = preliminary ? "deterministisch" : await pickReviewer(q, scope, kind, options, job.authors);
-    const verdict = preliminary ?? await checkDraft({ ...job, reviewer });
+    const verdict = preliminary ?? await inSpendScope("autonomie", () => checkDraft({ ...job, reviewer }));
     const client = await pool.connect();
     try {
       await client.query("BEGIN");

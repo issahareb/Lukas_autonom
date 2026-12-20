@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { routesHiggsfieldMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
+import { reserveDirectAttempt } from "@workspace/lukas-core/usage/direct-spend";
 import { db } from "@workspace/db";
 import { mediaJobsTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
@@ -214,8 +215,10 @@ router.post("/higgsfield/generate", async (req, res) => {
         if (duration && mediaType === "video") body.duration = duration;
         if (resolution) body.resolution = resolution;
 
+        await reserveDirectAttempt("higgsfield", model, 1, "studio");
         const response = await fetch(`${HIGGSFIELD_BASE}/${model}`, {
           method: "POST",
+          redirect: "error",
           headers: {
             Authorization: `Key ${apiKey}`,
             "Content-Type": "application/json",

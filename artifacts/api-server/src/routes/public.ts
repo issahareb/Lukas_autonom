@@ -9,6 +9,7 @@ import { db } from "@workspace/db";
 import { memoriesTable } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
 import { openai } from "@workspace/integrations-openai-ai";
+import { reserveDirectAttempt, SpendingDenied } from "@workspace/lukas-core/usage/direct-spend";
 import { buildPublicSystemPrompt } from "../lib/public-prompt";
 import { anfrageVonWebsite as enquiryFromWebsite } from "../lib/notify";
 import { logger } from "../lib/logger";
@@ -108,6 +109,7 @@ async function suggestFollowUp(
   answer: string,
 ): Promise<string | null> {
   const lastUser = convo[convo.length - 1];
+  await reserveDirectAttempt("openai", PUBLIC_MODEL, 40, "portfolio");
   const resp = await openai.chat.completions.create({
     model: PUBLIC_MODEL,
     max_completion_tokens: 40,
@@ -123,7 +125,7 @@ async function suggestFollowUp(
       { role: "user", content: `Besucher fragte: "${lastUser?.content ?? ""}"` },
       { role: "assistant", content: answer.slice(0, 800) },
     ],
-  });
+  }, {maxRetries:0});
   recordUsage(PUBLIC_MODEL, resp.usage, "openai", "portfolio");
   const suggestion = resp.choices[0]?.message?.content?.trim() ?? "";
   return suggestion.length > 0 && suggestion.length < 160 ? suggestion : null;
@@ -177,7 +179,9 @@ router.post("/public/chat", async (req, res) => {
      * model only, as long as nothing has been streamed: after that a second attempt would double a
      * half answer.
      */
-    const enquiry = (m: string) => openai.chat.completions.create({
+    const enquiry = async (m: string) => {
+      await reserveDirectAttempt("openai", m, 400, "portfolio");
+      return openai.chat.completions.create({
       model: m,
       max_completion_tokens: 400,
       messages: [{ role: "system", content: systemPrompt }, ...convo],
@@ -185,13 +189,14 @@ router.post("/public/chat", async (req, res) => {
       prompt_cache_key: salesChat ? "lukas-vertriebs-chat" : "lukas-widget-chat",
       stream: true,
       stream_options: { include_usage: true },
-    });
+      }, {maxRetries:0});
+    };
     let used = model;
     let stream;
     try {
       stream = await enquiry(model);
     } catch (err) {
-      if (PUBLIC_FALLBACK_MODEL === model) throw err;
+      if (err instanceof SpendingDenied || PUBLIC_FALLBACK_MODEL === model) throw err;
       logger.warn({ err, model }, "Public Chat: Replacement model");
       recordDebugEvent("public/chat", err);
       used = PUBLIC_FALLBACK_MODEL;
@@ -284,10 +289,13 @@ async function streamTts(text: string, res: Response): Promise<void> {
   if (!text.trim()) return void res.status(400).json({ error: "text required" });
 
   const voiceId = process.env.ELEVENLABS_VOICE_ID ?? "JBFqnCBsd6RMkjVDRZzb";
+  const speechModel = process.env.ELEVENLABS_MODEL_ID ?? "eleven_flash_v2_5";
+  await reserveDirectAttempt("elevenlabs-tts", speechModel, text.length, "speech");
   const upstream = await fetch(
     `${ELEVENLABS_BASE}/text-to-speech/${voiceId}/stream?optimize_streaming_latency=3&output_format=mp3_22050_32`,
     {
       method: "POST",
+      redirect: "error",
       headers: {
         "xi-api-key": apiKey,
         "Content-Type": "application/json",
@@ -295,7 +303,7 @@ async function streamTts(text: string, res: Response): Promise<void> {
       body: JSON.stringify({
         text,
         // Flash v2.5: ~75ms model latency — the fastest natural voice
-        model_id: process.env.ELEVENLABS_MODEL_ID ?? "eleven_flash_v2_5",
+        model_id: speechModel,
       }),
       signal: AbortSignal.timeout(30000),
     },
@@ -365,9 +373,10 @@ router.get("/public/voice-session", async (req, res) => {
     if (!apiKey || !agentId) {
       return void res.status(404).json({ error: localizedCopy.voiceSessionNotConfigured });
     }
+    await reserveDirectAttempt("elevenlabs-session", agentId, 1, "speech");
     const upstream = await fetch(
       `${ELEVENLABS_BASE}/convai/conversation/get_signed_url?agent_id=${encodeURIComponent(agentId)}`,
-      { headers: { "xi-api-key": apiKey }, signal: AbortSignal.timeout(15000) },
+      { headers: { "xi-api-key": apiKey }, redirect: "error", signal: AbortSignal.timeout(15000) },
     );
     if (!upstream.ok) {
       const errText = await upstream.text().catch(() => "");
@@ -583,11 +592,12 @@ router.post("/public/llm/v1/chat/completions", async (req, res) => {
     const wantsStream = req.body?.stream !== false;
 
     if (!wantsStream) {
+      await reserveDirectAttempt("openai", PUBLIC_MODEL, 300, "portfolio");
       const response = await openai.chat.completions.create({
         model: PUBLIC_MODEL,
         max_completion_tokens: 300,
         messages: messagesForModel,
-      });
+      }, {maxRetries:0});
       recordUsage(PUBLIC_MODEL, response.usage, "openai", "portfolio");
       const text = response.choices[0]?.message?.content ?? "";
       if (!text.trim()) {
@@ -632,13 +642,14 @@ router.post("/public/llm/v1/chat/completions", async (req, res) => {
 
     chunk({ role: "assistant" });
 
+    await reserveDirectAttempt("openai", PUBLIC_MODEL, 300, "portfolio");
     const stream = await openai.chat.completions.create({
       model: PUBLIC_MODEL,
       max_completion_tokens: 300,
       messages: messagesForModel,
       stream: true,
       stream_options: { include_usage: true },
-    });
+    }, {maxRetries:0});
 
     let receivedAnyContent = false;
     let lastFinishReason: string | null | undefined;

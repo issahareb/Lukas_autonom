@@ -7,6 +7,7 @@ import { fixError } from "./subagents";
 import { runLukasTurn } from "./lukas-brain";
 import { logger } from "./logger";
 import { mitSperre as withLock } from "./run-lock";
+import { hasBackgroundBudget, inSpendScope } from "@workspace/lukas-core/usage/spend-policy";
 
 /*
  * Finding errors without anyone reporting them, the repair chain was well built and still had a gap:
@@ -65,6 +66,12 @@ async function nextError(): Promise<FaultGroup | null> {
 }
 
 async function runSelfRepair(): Promise<void> {
+  if (backgroundPaused()) return;
+  if (!(await hasBackgroundBudget())) return;
+  return inSpendScope("autonomie", repairWithinBudget);
+}
+
+async function repairWithinBudget(): Promise<void> {
   if (backgroundPaused()) return;
   let group: FaultGroup | null = null;
   try {

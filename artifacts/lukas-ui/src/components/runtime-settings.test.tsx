@@ -64,6 +64,25 @@ describe("Premium switches", () => {
 });
 
 describe("Herzschlag", () => {
+  it("explains an unfunded background worker in German without promising an execution", async () => {
+    server(stand({}, {autonomousSpending:"missing"}));
+    render(<LanguageProvider start="de"><HeartbeatSetting /></LanguageProvider>);
+    expect(await screen.findByText(/Kein Modellbudget/)).toBeInTheDocument();
+    expect(screen.queryByText(/Nächster Herzschlag/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link",{name:/Budget einrichten/})).toHaveAttribute("href",expect.stringContaining("BUDGET.md"));
+  });
+  it("distinguishes an exhausted account from the free local mode", async () => {
+    server(stand({}, {autonomousSpending:"unavailable"}));
+    render(<LanguageProvider start="en"><HeartbeatSetting /></LanguageProvider>);
+    expect(await screen.findByText(/No funded model route/)).toBeInTheDocument();
+    expect(screen.queryByText(/Next heartbeat/)).not.toBeInTheDocument();
+  });
+  it("identifies local-only background spending authority and preserves scheduling", async () => {
+    server(stand({}, {autonomousSpending:"local"}));
+    render(<LanguageProvider start="en"><HeartbeatSetting /></LanguageProvider>);
+    expect(await screen.findByText(/approved free local model/)).toBeInTheDocument();
+    expect(screen.getByText(/Next heartbeat/)).toBeInTheDocument();
+  });
   it("shows the active clock and saves a new clock", async () => {
     const calls = server(stand());
     render(<HeartbeatSetting />);

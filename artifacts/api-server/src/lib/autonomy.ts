@@ -143,6 +143,11 @@ async function briefing(): Promise<GoalBrief | null> {
  */
 export async function runAutonomyCycle(event = false, onlyAtInterruption = false): Promise<void> {
   if (backgroundPaused() && !(event && goalEventsOnly())) return;
+  const {inSpendScope} = await import("@workspace/lukas-core/usage/spend-policy");
+  return inSpendScope("autonomie", () => runFundedCycle(onlyAtInterruption));
+}
+
+async function runFundedCycle(onlyAtInterruption: boolean): Promise<void> {
   /*
    * First, see if there's anything to do — that costs four little queries and no token — and without
    * that question, every 30 minutes, it ran full run, even if nothing had changed since the last
@@ -183,6 +188,11 @@ export async function runAutonomyCycle(event = false, onlyAtInterruption = false
     return;
   }
 
+  const {hasBackgroundBudget} = await import("@workspace/lukas-core/usage/spend-policy");
+  if (!(await hasBackgroundBudget())) {
+    logger.info("Autonomous model work paused until a spending account or free loopback route is configured");
+    return;
+  }
   const brief = await briefing();
   if (!brief) {
     logger.info("Autonomy: no active goals — nothing to do");

@@ -18,6 +18,7 @@ import type {
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { logger } from "./logger";
 import { purchaseContract } from "@workspace/lukas-core/agent/order-proof";
+import { reserveDirectAttempt, SpendingDenied } from "@workspace/lukas-core/usage/direct-spend";
 import { notstoppAktiv as emergencyStopActive } from "./emergency-stop-state";
 import type { OrderChannel } from "./order-resolution";
 
@@ -279,9 +280,17 @@ export async function callMcpTool(
   if (contract?.server===row.slug && (toolName===contract.tool || toolName===contract.statusTool))
     throw Error("Use the bound order channel for this operation.");
 
+  const adaptedArgs = adaptArgsToToolSchema(row, toolName, args);
+  if (/^generate_(?:image|video)$/i.test(toolName)) {
+    // Both Studio and delegated calls pass this boundary. Reserve only once,
+    // before OAuth or connecting. Never accept two competing rate selectors.
+    const payload = adaptedArgs.params ?? adaptedArgs;
+    if (payload !== adaptedArgs && Object.hasOwn(adaptedArgs, "model")) throw new SpendingDenied();
+    const model = payload && typeof payload === "object" && "model" in payload ? payload.model : undefined;
+    await reserveDirectAttempt("higgsfield", typeof model === "string" ? model : "", 1, "studio");
+  }
   const client = await connect(row);
   try {
-    const adaptedArgs = adaptArgsToToolSchema(row, toolName, args);
     const result = await client.callTool({ name: toolName, arguments: adaptedArgs });
 
     return mcpOutput({ content: result.content, isError: result.isError }, row.url, toolName, conversationId);

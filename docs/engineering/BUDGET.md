@@ -1,28 +1,63 @@
-# Expenditure control in the common model client
+# Spending controls
 
-Status 16.12.2026. Only activated in an isolated test database. No authorization for paid calls.
+## What runs by default
 
-## Behaviour
+A paid autonomous Personal run requires a funded operator account. The same rule covers recurring work, reviews, self-repair, automatic reflection, Moltbook, background indexing and their model helpers. The scheduler checks availability before claiming work. Each provider attempt still needs its own reservation. The dashboard reports whether background work has a budget, can run locally or needs attention. Availability does not promise that any particular model or remaining plan fits.
 
-The existing day counter adds tokens after the call. When `LUKAS_SPEND_ACCOUNT` is set, `callLukasModel` also reserves its entire released maximum amount before each specific provider attempt. This also applies to an evasive route, a closing round or a separate reviewer, if they use the common client. The OpenAI SDK repetitions are set to zero when actively booking for this call.
+With no account configured, interactive requests (including manually requested reflection), public chat, incoming speech sessions and explicitly requested Enterprise jobs can still incur charges. Use `LUKAS_REQUIRE_MODEL_BUDGET=true` to require spending authority for these server-side model paths too. Setting `LUKAS_SPEND_ACCOUNT` also applies the account to interactive calls. An empty value is invalid. The daily token counter runs after a call. It remains a separate operational threshold.
 
-The account is in the database of the instance, it knows an absolute total amount in millionths of a US dollar, a reserved amount, an expiration time and an explicit activation. Per provider and model, a route with maximum output in tokens and a binding maximum amount per request must be stored. A local model adapter can point to a paid intermediary and therefore also needs an approved route when the control is activated.
+For an isolated, free model, leave the account unset. Set `LUKAS_FREE_LOCAL_ROUTE=["example-model","http://127.0.0.1:11434/v1"]` and set `LUKAS_LOCAL_BASE_URL` to the same canonical endpoint. Select that exact local model. Leave `LUKAS_LOCAL_API_KEY` and `LUKAS_LOCAL_BILLABLE` unset. Only numeric loopback endpoints qualify. Do not expose a paid relay through this exception. A free route grants no permission to fall back to a hosted model, speech service or embedding API. Use `LUKAS_ROUTE_POLICY` and network controls to limit data flows separately.
 
-The conditional update and the new booking receipt are SQL statements, and a postgreSQL error, missing route, over-expenditure limit, expired account or insufficient balance prevents shipping. Without any environmental variable, the previous behavior is maintained; if cancelled after booking, the amount remains blocked; there is no automatic refund or budget renewal.
+## Provisioning a dedicated account
 
-## Demonstration
+1. Make a backup, restrict database privileges and apply [spend.sql](../../lib/lukas-core/spend.sql) once to the installation's trusted PostgreSQL database. The application does not create accounts or set prices. Use the same account and database for all workers sharing a ceiling.
+2. An administrator chooses a short expiry, absolute limit and provider/model allowlist. One dollar equals 1,000,000 micro-USD. For each permitted route, verify a binding upper bound for **one entire request** including the maximum input, output, reasoning, cache charges, media, surcharges and any provider-side retries. Leave a route disabled if that amount is unknown. Use separate provider limits for live sessions and other variable costs.
+3. Review the bound against the provider and enforce it there too. Activate an account only after approval. Set `LUKAS_SPEND_ACCOUNT` to its exact ID and restart the intended workers. Restrict changes to rates, limits and activation to trusted administrators. Never expose these settings to the agent.
+4. To suspend work, deactivate the account, keep its ID configured and stop dispatch. For a route or price change, drain jobs before reprovisioning. Keep all existing holds until reconciled. Record the provider request, attempt and account identifiers. The ledger does not issue automatic refunds, reset at midnight or reconcile invoices on its own.
 
-```sh
-python3 -B artifacts/api-server/bench/paw/check_budget.py
+The following dry run rolls back. The amounts are synthetic and the account remains inactive.
+
+```sql
+BEGIN;
+INSERT INTO lukas_spend_accounts(id, limit_microusd, expires_at, active)
+VALUES ('offline_example', 100, now() + interval '10 minutes', false);
+INSERT INTO lukas_spend_routes(account_id, provider, model, max_output_tokens, maximum_microusd)
+VALUES ('offline_example', 'local', 'example-model', 128, 10);
+SELECT id, active, expires_at, limit_microusd - reserved_microusd AS remaining_microusd
+FROM lukas_spend_accounts WHERE id = 'offline_example';
+ROLLBACK;
 ```
 
-PAW_PG_BIN The test creates and migrates a separate cluster on a private Unix socket, and the model API is a local HTTP test service. 100 Test units and the route configured at ten units per request, and a deliberately failed HTTP call kept its reservation. 48 The database contained ten bookings and nine bookings made at the same time. 100 The test service did not reach another call, and it also checked deactivated and expired account, empty configuration, unknown route, excessive token request and rollback in the event of forced booking error.
+## Reservation boundaries
 
-## Limits before approval
+A conditional debit and the matching attempt record commit in a single statement. Missing tables, malformed configuration, unknown routes, excessive units, inactive accounts, expiry and insufficient funds stop funded calls before dispatch. A failed request, cancellation or lost reply retains the hold. A supported fallback or a retry after explicit rejection of streaming needs a fresh reservation. The configured maximum is charged in full to the ledger for each attempt. It is never a measured invoice.
 
-- [spend.sql](../../lib/lukas-core/spend.sql) is a separate, unfilled scheme. No automatic change to existing instances. Account and routes come exclusively from trusted administration. Check for operation of separate database roles and write privileges restriction.
-- The test occupies a limit for reservations and the actual invoice is only lower if the limit covers the entire most expensive permitted request including input, output, reasoning, cache, surcharges and provider repetitions. Before approval, check provider limits and tariffs and independently hedge maximum amounts. An estimate of average tokens is not enough.
-- An account only includes processes with the same configuration and database, and the implementation does not separate customers within a shared account. Direct SDK calls outside of callLukasModel, external rating software, server rental and other services are not covered.
+The legacy column `max_output_tokens` stores a route-specific per-attempt limit.
+
+| Provider key | Exact model field | Unit |
+| --- | --- | --- |
+| `local`, `openai`, `anthropic`, `google` | Configured model, including each replacement and reviewer | Maximum output tokens |
+| `openai` on public chat | Public or sales model | Maximum output tokens for that call |
+| `openai-live` | Realtime model | One session creation or incoming call acceptance |
+| `openai-transcription` | `gpt-4o-mini-transcribe` | Uploaded bytes |
+| `elevenlabs-tts` | Speech model | UTF-16 code units |
+| `elevenlabs-session` | Agent ID | One signed session request |
+| `voyage` | `voyage-3.5-lite` | Number of inputs in a batch |
+| `higgsfield` | REST model or MCP catalogue model | One generation submission, including the shared MCP path |
+
+This limits **reservations**. A mispriced request, an unbounded live session or a different process can still cause a higher invoice. The browser-only demo with a visitor's own key, arbitrary external tools, hosting, carriers, purchases and external graders have separate costs. Use dedicated accounts per installation. Do not rely on the ledger to isolate multiple customers in a shared account. Provider catalog queries and hangups do not start a new generation.
+
+## Offline verification
+
+With a disposable loopback PostgreSQL administrator URL in `ADMIN_DATABASE_URL`, run the following from the repository root. Tests use synthetic rates, local fixtures and intercepted transports.
+
+```sh
+node artifacts/api-server/bench/regression/spend-envelopes.mjs
+node artifacts/api-server/bench/regression/direct-spend.mjs
+node artifacts/api-server/bench/regression/requests-sql.mjs
+```
+
+The older isolated cluster probe is available via `python3 -B artifacts/api-server/bench/paw/check_budget.py` with PostgreSQL tools in `PAW_PG_BIN`.
 
 ## Optional team reservations
 

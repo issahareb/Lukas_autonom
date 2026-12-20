@@ -12,13 +12,15 @@ function check(value, message) { assert.ok(value, message); checks++; }
 const dir = mkdtempSync(join(process.cwd(), ".live-public-check-"));
 const fixture = join(dir, "fixture.mjs"), output = join(dir, "route.mjs");
 const state = {
-  handlers: new Map(), calls: [], closes: [], chatCalls: [], promptCalls: 0, fail: false,
+  handlers: new Map(), calls: [], closes: [], chatCalls: [], promptCalls: 0, fail: false, holds: [],
   session: { sdp: "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n", sessionId: "live-public-1",
     closeToken: "only-close-this-session-capability-0123456789", model: "gpt-live-1", voice: "cedar", internalSecret: "DO-NOT-RETURN" },
 };
 globalThis.__livePublicCheck = state;
 writeFileSync(fixture, [
  'const state = globalThis.__livePublicCheck;',
+ 'export class SpendingDenied extends Error {}',
+ 'export async function reserveDirectAttempt(provider,model,units) { state.holds.push([provider,model,units]); if(state.declined)throw new SpendingDenied(); }',
  'export function Router() { return { post(path, handler) { state.handlers.set(path, handler); }, get() {} }; }',
  'export const db = {}; export const memoriesTable = {};',
  'export const merkeVerbrauch = () => {};',
@@ -72,6 +74,12 @@ try {
   check(unrelated.statusCode === 403 && state.chatCalls.length === 2, "Unrelated origins cannot select agency chat");
   const portfolio = await invoke("/public/chat", { body: chatBody });
   check(state.promptCalls === 1 && portfolio.events.some(event => event.includes("suggestion")), "Portfolio prompt and follow-up are retained");
+  assert.deepEqual(state.holds.map(h => h[2]), [400, 400, 400, 40]);
+  assert.deepEqual(state.holds.map(h => h[1]), state.chatCalls.map(c => c.model));
+  state.declined = true;
+  await invoke("/public/chat", { body: chatBody });
+  check(state.chatCalls.length === 4 && state.holds.length === 5, "Budget refusal prevents both generation and fallback");
+  state.declined = false;
 
   const sdp = state.session.sdp;
   for (const headers of [{}, { origin: "https://attacker.invalid" }]) {

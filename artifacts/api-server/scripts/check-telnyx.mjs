@@ -110,6 +110,7 @@ try {
   const stub = join(dir, 'stub.mjs');
   writeFileSync(stub, `
 export const db = {}, telefonNummern = {}, desc = () => {}, eq = () => {};
+export async function reserveDirectAttempt() { throw Error("Webhook fixture cannot initiate billable work"); }
 export const logger = { warn(...args){ globalThis.telefonLogs?.push(args); }, info(...args){ globalThis.telefonLogs?.push(args); }, error(){} };
 import OpenAI from "openai";
 export const openai = new OpenAI({ apiKey: "local-test-only", webhookSecret: process.env.OPENAI_WEBHOOK_SECRET });

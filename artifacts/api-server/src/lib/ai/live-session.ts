@@ -10,6 +10,7 @@ import { shutdownOwnerPhoneWork } from "../chat-work-state";
 /** GPT Live: server-owned delegation over the authenticated sideband. */
 import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { WebSocket } from "undici";
+import { reserveDirectAttempt } from "@workspace/lukas-core/usage/direct-spend";
 import type OpenAI from "openai";
 import { logger } from "../logger";
 import { verbrauchSchreiben as usageWrite } from "../usage-source";
@@ -827,6 +828,7 @@ async function createWebRtc(options: LiveSessionOptions & { sdp: string }): Prom
   let state: ManagedSession | undefined;
   try {
     const connection = connectionConfig(), config = liveConfig();
+    await reserveDirectAttempt("openai-live", config.model, 1, "speech");
     const response = await apiRequest(connection, "/live/sessions", {
       session: sessionConfig(config, true), transport: { type: "webrtc", sdp: options.sdp },
     });
@@ -888,6 +890,7 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
         } catch { logger.error({ phase: "enquiry_prepare_failed" }, "Phone request memory not available"); }
       }
       const acceptSession = sessionConfig(config, false, [...phoneStartInput(options.initialCommentary), ...(phoneMemory?.input ?? [])], ownerSession ? "\n\n" + OWNER_PHONE_INSTRUCTIONS : businessReception ? "\n\n" + phoneBusinessPrompt() + "\n" + phoneCallbackContext(options.telefonPeer?.nummer ?? "") + (!phoneEnquiry ? requestMemoryMissing() : "") : "");
+      await reserveDirectAttempt("openai-live", config.model, 1, "speech");
       await apiRequest(connection, "/live/sessions/" + encodeURIComponent(options.sessionId) + "/accept", {
         // Startup context is available before the first generated phoneme.
         // Runtime thinking appends arrive gradually and must not carry the initial brief.

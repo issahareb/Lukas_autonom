@@ -19,6 +19,7 @@ import { db } from "@workspace/db";
 import { telefonNummern as phoneNumbers } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
 import { openai } from "@workspace/integrations-openai-ai";
+import { reserveDirectAttempt } from "@workspace/lukas-core/usage/direct-spend";
 import {
   nimmAn as takeAn, weiseAb as assignFrom, nummerAusSip as numberOffSip, normalisiere as normalize, letzteAnrufe as lastCalls, protokolliere as log, twilioZugang as twilioAccess,
   twilioStand, twilioEinrichten as twilioConfigure, starteAnruf as startCall,
@@ -287,6 +288,7 @@ router.post("/lukas/telefon/anrufe/:id/einfluestern", (req, res, next) => {
   try {
     await hintCall(id);
     const file = await toFile(req.file.buffer, req.file.mimetype.includes("mp4") ? "hinweis.mp4" : req.file.mimetype.includes("webm") ? "hinweis.webm" : "hinweis.wav", { type: req.file.mimetype });
+    await reserveDirectAttempt("openai-transcription", "gpt-4o-mini-transcribe", req.file.size, "speech");
     const result = await openai.audio.transcriptions.create({ model: "gpt-4o-mini-transcribe", file, language: "de" }, { timeout: 30000, maxRetries: 0 });
     const text = result.text.trim();
     res.json({ text, message: await phoneHint(id, text) });
