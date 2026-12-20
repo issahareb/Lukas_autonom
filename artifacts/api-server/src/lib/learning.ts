@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { libLearningMessages as localizedCopy } from "../locales/de";
 /*
  * Learn from what actually happened. What was there before. A closed loop — but only for Moltbook:
@@ -86,6 +87,7 @@ async function recordExperience(input: {
   conversationId?: number;
   episodeId?: number;
 }): Promise<void> {
+  if (!privateKnowledgeAllowed()) return;
   try {
     const succeeded = input.gelungen ?? !istMisserfolg(input.ergebnis);
     await db.insert(experiencesTable).values({
@@ -177,6 +179,7 @@ function summarizeTogether(lines: Array<Pick<Experience, "werkzeug" | "kontext" 
  * works.
  */
 async function badLessons(limitValue = 8): Promise<Lesson[]> {
+  if (!privateKnowledgeAllowed()) return [];
   const since = new Date(Date.now() - WINDOW_DAYS * 24 * 3600 * 1000);
   const lines = await db
     .select({
@@ -223,6 +226,7 @@ async function recordRating(input: {
   gut: boolean;
   notiz?: string;
 }): Promise<void> {
+  if (!privateKnowledgeAllowed()) return;
   await db.insert(experiencesTable).values({
     werkzeug: RATING,
     kontext: `nachricht:${input.messageId}`,
@@ -233,6 +237,7 @@ async function recordRating(input: {
 }
 
 async function operatorCorrectionsText(limitValue = 6): Promise<string> {
+  if (!privateKnowledgeAllowed()) return "";
   const since = new Date(Date.now() - 60 * 24 * 3600 * 1000);
   const lines = await db
     .select({ grund: experiencesTable.grund, createdAt: experiencesTable.createdAt })
@@ -272,6 +277,7 @@ async function previousFailed(
   tool: string,
   inputValue: Record<string, unknown>,
 ): Promise<{ versuche: number; gelungen: number; grund: string }> {
+  if (!privateKnowledgeAllowed()) return {versuche:0, gelungen:0, grund:""};
   const context = contextOff(tool, inputValue);
   const since = new Date(Date.now() - WINDOW_DAYS * 24 * 3600 * 1000);
   const lines = await db
@@ -299,6 +305,7 @@ async function previousFailed(
 
 /** For the dashboard and read_diagnostics: the last experiences in the raw state. */
 async function lastExperiences(limitValue = 50): Promise<Experience[]> {
+  if (!privateKnowledgeAllowed()) return [];
   return db
     .select()
     .from(experiencesTable)

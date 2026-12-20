@@ -47,6 +47,7 @@ if (!rawPort) {
 }
 
 const port = Number(rawPort);
+const isolatedWorker = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
 
 if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
@@ -58,7 +59,7 @@ if (Number.isNaN(port) || port <= 0) {
  * autonomy), everything initiated by Operator continues, and the lock is visible under
  * /lukas/notstopp.
  */
-if(process.env.LUKAS_SUPERVISION==="true" && process.env.LUKAS_GOAL_EVENTS_ONLY==="true"){
+if(!isolatedWorker && process.env.LUKAS_SUPERVISION==="true" && process.env.LUKAS_GOAL_EVENTS_ONLY==="true"){
   try{
     // Deployments and restarts only read a receipt. A missing table or row
     // must stop autonomous starts without triggering paid model requests.
@@ -77,7 +78,7 @@ await Promise.race([
 ]);
 startEmergencyStopComparison();
 // Profile and company knowledge before the first conversation: prompts use the name synchronously.
-await Promise.race([
+if (!isolatedWorker) await Promise.race([
   startProfileInterval().catch(() => logger.warn("Profile not readable at start; clock continues")),
   new Promise(resolve => setTimeout(resolve, 5000).unref()),
 ]);
@@ -96,7 +97,7 @@ async function recoverActions() {
 }
 void recoverActions();
 const actionRecovery = setInterval(recoverActions, 5 * 60_000).unref();
-const bind = process.env.LUKAS_DATENBANK === "pglite" ? { port, host: "127.0.0.1" } : { port };
+const bind = isolatedWorker || process.env.LUKAS_DATENBANK === "pglite" ? { port, host: "127.0.0.1" } : { port };
 const server = app.listen(bind, (err) => {
   if (err) {
     logger.error({ err }, "Error listening on port");
@@ -140,7 +141,7 @@ const server = app.listen(bind, (err) => {
       : localizedCopy.serverLukasApiTokenMissingPrivate);
   }
 
-  if (process.env.LUKAS_BROWSER_URL && process.env.LUKAS_BROWSER_STARTUP_CHECK === "true") {
+  if (!isolatedWorker && process.env.LUKAS_BROWSER_URL && process.env.LUKAS_BROWSER_STARTUP_CHECK === "true") {
     void import("./lib/browser-service").then(async ({ browserServiceCall }) => {
       const result = await browserServiceCall<{ ok: boolean; status?: number }>("render", { url: "https://example.com", scrolls: 0 });
       logger.info({ ok: result.ok, status: result.status, backend: "railway" }, "Browser connection without VPS checked");
@@ -151,17 +152,17 @@ const server = app.listen(bind, (err) => {
 
   // Resolve the configured owner without logging phone numbers or private content.
   // This only reads configuration, contact metadata and one repository file.
-  void inspectPhoneOwnerContact().then(async owner => {
+  if (!isolatedWorker) void inspectPhoneOwnerContact().then(async owner => {
     if (owner.enabled) logger.info({ ...owner, code: await inspectPhoneCodeAccess() }, "Telephone owner access checked");
   }).catch(() => logger.warn("Phone owner access could not be checked"));
 
   // One setup pass per startup; no calls and no autonomous work.
-  void configurePhoneAudioOnce().then(report => {
+  if (!isolatedWorker) void configurePhoneAudioOnce().then(report => {
     if (report.enabled) logger.info(report, "Telephone Audio Quality: Setup tested");
   }).catch(() => logger.warn("Phone audio quality could not be set up"));
 
   // One read-only provider check per startup; never log keys or the signed XML.
-  if (isTelnyx()) {
+  if (!isolatedWorker && isTelnyx()) {
     void Promise.resolve().then(() => {
       telnyxXml("", "eingehend"); // Validate the configured OpenAI SIP destination.
       return telnyxStand();
@@ -169,7 +170,7 @@ const server = app.listen(bind, (err) => {
       .catch(err => logger.warn({ grund: err instanceof Error ? err.message : localizedCopy.grundServerConfigurationIncomplete }, "Telnyx-Status"));
   }
 
-  if (process.env.LUKAS_TELEFON_DIAGNOSE === "true" || process.env.LUKAS_TELEFON_WEBHOOK_REPAIR === "true") {
+  if (!isolatedWorker && (process.env.LUKAS_TELEFON_DIAGNOSE === "true" || process.env.LUKAS_TELEFON_WEBHOOK_REPAIR === "true")) {
     void (async () => {
       const options = { publicBaseUrl: process.env.LUKAS_PUBLIC_URL };
       const repair = await repairPhoneWebhookOnce(options);
@@ -181,7 +182,7 @@ const server = app.listen(bind, (err) => {
     })().catch(() => logger.warn("Telephony configuration check failed"));
   }
 
-  if (process.env.LUKAS_BACKGROUND_PAUSED === "true" && process.env.LUKAS_PAUSE_VPS_BACKGROUND === "true") {
+  if (!isolatedWorker && process.env.LUKAS_BACKGROUND_PAUSED === "true" && process.env.LUKAS_PAUSE_VPS_BACKGROUND === "true") {
     // Fixed operational helper: uses existing SSH credentials without exposing them.
     execFile(process.execPath, [join(__dirname, "../scripts/pause-vps-background.mjs")],
       { timeout: 95_000, maxBuffer: 131072 }, (error, stdout, stderr) => {
@@ -197,7 +198,7 @@ const server = app.listen(bind, (err) => {
    * LUKAS_ROLLE=web: this instance only serves requests (chat, telephone, dashboard); the background
    * work runs in an instance with LUKAS-ROLLE = worker.
    */
-  if (backgroundHere()) {
+  if (!isolatedWorker && backgroundHere()) {
     void development.start().catch(() => logger.warn("Development workspace unavailable"));
     startUsageArchive();
     startCallbacks();
@@ -217,7 +218,7 @@ const server = app.listen(bind, (err) => {
    * Only now that the clocks are running is it known what to stop at the shutdown. Railway sends a
    * SIGTERM every deployment — without this, it cuts off in the middle of a response.
    */
-  const stopMonitor = startPhoneMonitor(server);
+  const stopMonitor = isolatedWorker ? () => {} : startPhoneMonitor(server);
   setFarewellOne(server, () => {
     const developmentStopped = development.stop();
     clearInterval(actionRecovery);

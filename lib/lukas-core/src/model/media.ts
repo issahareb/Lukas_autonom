@@ -64,6 +64,30 @@ export class MedienFehler extends Error {
 
 const IMAGE_HINT = localizedCopy.leastOneToolImageCould;
 
+// Narrow wording guard for *direct* first-person sight claims. Preserve
+// independent text evidence and do not infer which image was missing if
+// any earlier request actually carried pixels. This is not a vision model.
+const directSight = /^(?:i (?:(?:can |could )?see|saw|have seen|(?:have )?(?:looked at|(?:visually )?(?:inspected|reviewed|verified|viewed))) (?:in |on )?(?:(?:the|this|your|that|an?) )?(?:pixels?|images?|screenshots?|photos?|photographs?|pictures?)\b|ich (?:sehe|sah) (?:(?:in|auf) )?(?:(?:dem|den|diesem|das|einem) )?(?:bild|foto|screenshot)\b|ich habe (?:(?:das|den|dieses|die) )?(?:bild|foto|screenshot|pixel) (?:gesehen|angesehen|betrachtet|visuell (?:geprüft|überprüft))\b)/iu;
+const textBasis = /\b(?:ocr|metadata|dimensions?|paths?|file ?names?|urls?|links?|sizes?|headers?|formats?|hash|metadaten|dateiname|abmessungen|pfad|exif|python|imagemagick|pillow|opencv)\b/iu;
+
+export function withImageOmission(answer: string, receivedVisualInput: boolean): string {
+  const trimmed = answer.trim();
+  const clean = trimmed.startsWith(IMAGE_HINT) ? trimmed.slice(IMAGE_HINT.length).trim() : trimmed;
+  if (!clean) return IMAGE_HINT;
+  if (receivedVisualInput) return IMAGE_HINT + "\n\n" + clean;
+  let code = false;
+  const kept = clean.split("\n").map(line => {
+    if (/^\s*(?:```|~~~)/.test(line)) { code = !code; return line; }
+    if (code) return line;
+    return line.split(/(?<=[.!?])(?=\s)/u).filter(part => {
+      const probe = part.trimStart().replace(/^(?:[-*+] |>\s*)/, "").replace(/[*_]/g, "")
+        .replace(/^i['’]ve /i, "I have ");
+      return !directSight.test(probe) || textBasis.test(probe);
+    }).join("");
+  }).join("\n").trim();
+  return kept ? IMAGE_HINT + "\n\n" + kept : IMAGE_HINT;
+}
+
 function mediaForRoute(route: Route, messages: Message[]) {
   const hasMedia = hatMedia(messages);
   if (!hasMedia || !onlyTextModel(route)) return { messages, hasMedia, omitted: 0 };

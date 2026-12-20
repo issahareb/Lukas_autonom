@@ -16,7 +16,7 @@ import { randomInt } from "node:crypto";
 import type OpenAI from "openai";
 import { allLukasTools, executeLukasTool } from "./lukas-tools";
 import { nimmBilder as takeImages, entwerteAlteBilder as invalidateOldImages } from "./image-storage";
-import { BILD_HINWEIS as IMAGE_HINT, toolImageWithSources as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
+import { withImageOmission, toolImageWithSources as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
 import { merkeErfahrung as recordExperience } from "./learning";
 import { buildSystemPrompt } from "./system-prompt";
 import { ensureResultReader } from "./result-reader";
@@ -157,6 +157,7 @@ export async function runLukasTurn(opts: {
   const discoveredNames = new Set<string>();
   let hasAttachments = historyHasMultimodal(opts.history);
   let imageMissing = false;
+  let sentImage = false;
 
   /*
    * He works as long as he moves forward; if he repeats himself, he gets told that instead of being
@@ -215,6 +216,7 @@ export async function runLukasTurn(opts: {
     opts.onModelUsed?.(result.route.provider+":"+result.route.model);
     windowFull = result.kontextVoll === true;
     if (result.ausgelasseneWerkzeugbilder) imageMissing = true;
+    if (result.sentImage) sentImage = true;
     if (!assistant) {
       observe(result, []);
       const stopped = stoppedAnswer(result);
@@ -450,6 +452,7 @@ export async function runLukasTurn(opts: {
       opts.onModelUsed?.(last.route.provider+":"+last.route.model);
       observe(last, []);
       if (last.ausgelasseneWerkzeugbilder) imageMissing = true;
+        if (last.sentImage) sentImage = true;
       loop.verbucht(last.usage);
       const stopped = stoppedAnswer(last);
       if (stopped) {
@@ -524,7 +527,7 @@ export async function runLukasTurn(opts: {
   }
 
   opts.signal?.throwIfAborted();
-  if (imageMissing) return IMAGE_HINT + "\n\n" + checkFinalAnswer(draft, receipts,"",receiptBook);
+  if (imageMissing) return withImageOmission(checkFinalAnswer(draft, receipts,"",receiptBook), sentImage);
   if (fixedRoute) return draft;
   const rendered = await renderLukasVoice({ systemPrompt, conversation: convo, draft, signal: opts.signal });
   return checkFinalAnswer(rendered, receipts, draft,receiptBook);

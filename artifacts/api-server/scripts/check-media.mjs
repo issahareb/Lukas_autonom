@@ -54,6 +54,28 @@ try {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   process.env.LUKAS_LOCAL_BASE_URL = "http://127.0.0.1:" + server.address().port + "/v1";
   const api = await import(pathToFileURL(out).href);
+  // A text-only omission does not invalidate OCR, measurements or earlier
+  // visual input. It cannot support a direct claim of having seen pixels.
+  const note = api.withImageOmission;
+  const hint = api.BILD_HINWEIS;
+  for (const claim of ["I inspected the pixels in grid.png.", "I've looked at the screenshot.",
+    "I can see the image.", "I have visually verified the photograph.",
+    "Ich habe das Bild gesehen.", "Ich habe den Screenshot visuell geprüft.",
+    "**I inspected the image** and found 20 people.", "Ich sehe auf dem Foto ein Auto."]) {
+    assert.equal(note(claim, false), hint);
+    assert.equal(note(claim + " OCR reports 8.", false), hint + "\n\nOCR reports 8.");
+    assert.equal(note(claim, true), hint + "\n\n" + claim);
+  }
+  for (const text of ["I could not see the image.", "I checked the image metadata.",
+    "I inspected the file with Python.", "I inspected the pixels using Python.",
+    "I checked the image dimensions.", "OCR reports 8.\n42 × 84 pixels.",
+    "Ich habe das Bild nicht gesehen.", "Die Farbe laut OCR ist rot.",
+    "I can see the image path.", "I looked at the screenshot filename.",
+    "I can see the image URL.", '{"example":"I inspected the pixels."}']) {
+    assert.equal(note(text, false), hint + "\n\n" + text);
+  }
+  assert.equal(note(hint, false), hint);
+  assert.equal(note(hint+"\nI have seen the photo.",false),hint);
   const local = model => ({ provider:"local", model, profile:"vision", reason:"test" });
   const call = (model, messages, extra = {}) => api.callLukasModel({ route:local(model), messages, ...extra });
   for (const id of ["zai.glm-5","eu.zai.glm-5:0","bedrock/zai.glm-5","GLM-5","z-ai/glm-5"])
@@ -81,6 +103,7 @@ try {
   for (const model of ["zai.glm-5","my-alias"]) {
     const r = await call(model,history);
     assert.equal(r.ausgelasseneWerkzeugbilder,2);
+    assert.equal(r.sentImage,undefined);
     assert.equal(r.content,"Textnachweis A");
     const payload = JSON.stringify(requests.at(-1));
     assert.match(payload,/Quelle A/);
@@ -98,6 +121,7 @@ try {
   assert.equal(requests.length,2,"direct uploads must stop before any network request");
   const success = await call("glm-5v",history);
   assert.equal(success.ausgelasseneWerkzeugbilder,undefined);
+  assert.equal(success.sentImage,true);
   assert.ok(JSON.stringify(requests.at(-1)).includes(png.data));
   assert.equal(requests.length,3);
   await assert.rejects(call("reject",history,{onDelta(){}}),

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libMcpMessages as localizedCopy } from "../locales/de";
 import { evidenceVersion, revokeWorkspaceEvidence } from "./workspace-evidence";
-import { mcpOutput } from "./mcp-images";
+import { checkWorkspaceReceipt, mcpOutput } from "./mcp-images";
+import { workspaceFetch, workspaceWaitMs } from "./workspace-transport";
 import crypto from "node:crypto";
 import { db } from "@workspace/db";
 import { mcpServers, type McpServer, type McpToolSpec } from "@workspace/db";
@@ -174,9 +175,19 @@ async function getRow(id: number): Promise<McpServer> {
  * First, streamable HTTP (the current transport), if a failure SSE (the older one) is not reliable
  * anywhere, so try instead of guessing and leave the user with a meaningless error message.
  */
-async function connect(row: McpServer, authorizationCode?: string): Promise<Client> {
+async function connect(row: McpServer, authorizationCode?: string, signal?: AbortSignal): Promise<Client> {
   const provider = new DbOAuthProvider(row.id, row.name);
   const url = new URL(row.url);
+  if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") {
+    if (row.slug !== "workspace" || authorizationCode) throw Error("Invalid isolated workspace registration");
+    const client = new Client({ name: "lukas", version: "1.0.0" });
+    const transport = new StreamableHTTPClientTransport(url, {fetch:workspaceFetch(url,signal)});
+    try {
+      signal?.throwIfAborted();
+      await client.connect(transport,{signal,timeout:15_000});
+      return client;
+    } catch (error) { await client.close().catch(()=>{}); throw error; }
+  }
   const attempt = async (kind: "http" | "sse") => {
     const client = new Client({ name: "lukas", version: "1.0.0" });
     const transport =
@@ -274,7 +285,9 @@ export async function callMcpTool(
   toolName: string,
   args: Record<string, unknown>,
   conversationId?: number,
+  signal?: AbortSignal,
 ): Promise<string> {
+  signal?.throwIfAborted();
   const row = await getRow(serverId);
   if (!row.enabled) throw new Error(localizedCopy.callMcpToolMcpServerDisabledDashboard(`${row.name}`));
   const contract=purchaseContract(process.env.LUKAS_PURCHASE_ADAPTER);
@@ -290,13 +303,19 @@ export async function callMcpTool(
     const model = payload && typeof payload === "object" && "model" in payload ? payload.model : undefined;
     await reserveDirectAttempt("higgsfield", typeof model === "string" ? model : "", 1, "studio");
   }
-  const client = await connect(row);
+  const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
+  const timeout = isolated ? workspaceWaitMs(toolName, adaptedArgs.timeout) : undefined;
+  const client = await connect(row, undefined, isolated ? signal : undefined);
   try {
+    signal?.throwIfAborted();
     const path = row.slug === "workspace" && typeof adaptedArgs.path === "string" ? adaptedArgs.path : undefined;
     if (path && toolName === "write_file") revokeWorkspaceEvidence(path);
     const version = evidenceVersion();
-    const result = await client.callTool({ name: toolName, arguments: adaptedArgs });
+    const result = await client.callTool({ name: toolName, arguments: adaptedArgs }, undefined, {timeout,signal});
+    signal?.throwIfAborted();
 
+    if (isolated && !result.isError)
+      checkWorkspaceReceipt(toolName, adaptedArgs, result.content, row.url, conversationId);
     return mcpOutput({ content: result.content, isError: result.isError }, row.url, toolName, conversationId, path, adaptedArgs.offset, version);
   } finally {
     await client.close().catch(() => {});

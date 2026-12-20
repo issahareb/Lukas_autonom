@@ -42,7 +42,7 @@ function preferredName(name: string): string {
 }
 
 function profileNow(): ProfileStand | null {
-  return stand;
+  return process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" ? null : stand;
 }
 
 /** For tests and after a writing process. */
@@ -52,6 +52,7 @@ function setProfileStand(p: ProfileStand | null): void {
 
 /** Full name, as entered in the profile (for display and author matching). */
 function operatorFullName(): string | null {
+  if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") return null;
   return validName(stand?.name) ?? validName(process.env.LUKAS_OWNER_NAME);
 }
 
