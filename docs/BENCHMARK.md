@@ -167,3 +167,21 @@ latency and checked responses against controlled tools. Changing models within
 a pair invalidates the comparison. The [stored live status](tool-live-results.json)
 records whether a run took place. Inspect independently verified task outcomes
 before interpreting tool returns as successful business actions.
+
+## Reading the memory measures
+
+The offline fixture contains 18 entries. Two require graph integration. Among
+the 16 offline questions, 14 have an expected answer and two test abstention.
+Only the 14 answerable questions contribute to recall, mean reciprocal rank
+and the shares with a wrong or missing first result. Two of those 14 have an
+explicit retraction check. The denominator for the retraction rate is two.
+The foreign-source check and database-call averages use all 16 executed cases.
+The test identifies the top result by source ID and type in the fixture,
+independently of the language used to display a source label.
+
+In the original reference, 64 ORM calls were divided by 18 entries. That
+produced 3.56 calls per question. Dividing by 16 actually executed cases gives
+4. The frozen report is unchanged. The regression check compares the original
+64 calls with the current count on the same roster. Raw SQL calls are separate
+and the combined average includes both. These are counts from test doubles,
+not estimates of production latency.

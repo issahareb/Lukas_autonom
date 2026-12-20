@@ -267,6 +267,7 @@ jobs:
         run: |
           node bench/check-runner-status.mjs
           node --test bench/comparison.test.mjs
+          node --test bench/memory-measurement.test.mjs
           node --test bench/integration/integration.test.mjs
           node --test bench/regression/*.test.mjs
           node bench/regression/verify.mjs
