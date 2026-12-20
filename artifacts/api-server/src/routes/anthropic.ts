@@ -459,12 +459,17 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
      * Arbeitsverlauf auch nach dem Neuladen in der richtigen Reihenfolge.
      */
     let rundenGedanken: string[] = [];
+    const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
     const onDelta = (d: StromDelta) => {
+      // A secret may span arbitrary delta boundaries. Only emit the masked
+      // complete answer in isolated mode. Progress and done events remain.
+      if (isolated) return;
       if (d.art === "neu") sende({ neustart: true });
       else if (d.art === "denken") { if (d.text) { rundenGedanken.push(d.text); sende({ denken: d.text }); } }
       else if (d.text) sende({ delta: d.text });
     };
     const gedankenAblegen = (zwischentext?: string) => {
+      if (isolated) return;
       const text = [rundenGedanken.join("").trim(), zwischentext?.trim() ?? ""].filter(Boolean).join("\n\n");
       rundenGedanken = [];
       if (text) schritte.push({ tool: "gedanke", input: "", result: text.length > 8000 ? text.slice(0, 8000) + "\n\n[…]" : text, ok: true, ms: 0 });
@@ -586,7 +591,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
       const toolMessages = await runToolBatch(result.toolCalls, async (toolCall) => {
         let message: OpenAI.Chat.Completions.ChatCompletionMessageParam;
         usedTools.push(toolCall.name);
-        sende({ tool: toolCall.name });
+        sende({ tool: protectWorkspaceText(toolCall.name) });
 
         const checked = validateToolCall(toolCall, angeboteneTools, failedAttempts);
         if ("error" in checked) {
@@ -630,8 +635,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
             zeigeSchritt(toolCall.name, input, toolResult, !istMisserfolg(toolResult), Date.now() - begonnen, sende),
           );
         } catch (err) {
-          logger.warn({ err, tool: toolCall.name }, "Lukas tool failed");
-          const grund = `Fehler: ${err instanceof Error ? err.message : String(err)}`;
+          const grund = protectWorkspaceText(`Fehler: ${err instanceof Error ? err.message : String(err)}`);
+          const diagnostic = isolated ? new Error(grund) : err;
+          logger.warn({ err: diagnostic, tool: protectWorkspaceText(toolCall.name) }, "Lukas tool failed");
           failedAttempts.observeError(toolCall, err);
           const remainingTools = werkzeugeNachFehler(angeboteneTools, toolCall.name, err);
           for (const name of gesperrteWerkzeugNamen(toolCall.name, err)) blockedTools.add(name);
@@ -648,7 +654,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => mitVerb
            * ansehen kann. Deshalb konnte er weder merken noch melden, dass
            * browse_page zwanzigmal am selben Container gescheitert ist.
            */
-          recordDebugEvent(`tool:${toolCall.name}`, err);
+          recordDebugEvent(`tool:${protectWorkspaceText(toolCall.name)}`, diagnostic);
           await finishWorkStep(toolCall, grund, true);
           message = {
             role: "tool",

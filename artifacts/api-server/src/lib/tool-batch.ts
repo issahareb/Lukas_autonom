@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { workspaceSearch } from "./workspace-tools";
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
 import { pruefeArgumente, schemaHinweis } from "@workspace/lukas-core/agent/argument-schema";
 import { attemptKey } from "@workspace/lukas-core/agent/attempt-key";
@@ -29,6 +30,7 @@ export class FailedAttempts {
   private previous = new Map<string, number>();
   private cooldown = new Map<string, number>();
   private stalled = 0;
+  private emptySearches = 0;
   private rateNotice = false;
 
   observeError(call: Attempt, error: unknown) {
@@ -59,6 +61,8 @@ export class FailedAttempts {
   record(calls: Attempt[], failed: boolean[], results: readonly string[] = []): {role: "system"; content: string}[] {
     const next = new Map<string, number>();
     const successes = new Set<string>();
+    let changeSource = false;
+    let emptyInBatch = false;
     let progress = false;
     let rateLimited = false;
     for (const [i, call] of calls.entries()) {
@@ -66,7 +70,17 @@ export class FailedAttempts {
       const text = results[i] ?? "";
       if (failed[i] === false) {
         successes.add(key);
-        if (!commandSetback(call, text)) progress = true;
+        const evidence = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" && call.name === "mcp_call"
+          ? workspaceSearch(toolArguments(call.arguments)?.tool, text) : undefined;
+        if (evidence === "hits") {
+          this.emptySearches = 0;
+          changeSource = false;
+        }
+        if (evidence === "empty") {
+          emptyInBatch = true;
+          if (++this.emptySearches === 2) changeSource = true;
+        }
+        if (evidence !== "empty" && !commandSetback(call, text)) progress = true;
       } else if (failed[i] === true) {
         if (this.waiting(key) || skippedForCooldown(text)) rateLimited = true;
         else next.set(key, (this.previous.get(key) ?? 0) + 1);
@@ -80,7 +94,9 @@ export class FailedAttempts {
       this.rateNotice = true;
       return [{role:"system", content: "HTTP 429. Die betroffene Quelle vorerst ruhen lassen. Nutze gesicherte Ergebnisse und arbeite unabhängig davon weiter. Keine Sperren umgehen."}];
     }
-    if (!repeated && (this.stalled !== 2 || rateLimited)) return [];
+    if (changeSource && !rateLimited) return [{ role: "system", content:
+      "Repeated empty search responses. Save verified facts. Check remaining query allowance, revisit identifiers and use an independent permitted source. Distinguish missing evidence from a negative answer. Never bypass a denial." }];
+    if (!repeated && (this.stalled !== 2 || rateLimited || emptyInBatch)) return [];
     return [{
       role: "system",
       content: (repeated ? "Strategiewechsel erforderlich. Derselbe Aufruf ist zweimal gescheitert. " :

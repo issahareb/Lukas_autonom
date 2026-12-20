@@ -325,6 +325,7 @@ export function riskFor(tool: string, input: Record<string, unknown> = {}, conve
 }
 
 function basisStufe(tool: string): RiskTier {
+  if (tool === "check_schedule" && process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") return "R0";
   /*
    * Werkzeuge fremder MCP-Server. Was ein Server unter "create_event" oder
    * "send_message" wirklich tut, wissen wir nicht — die Beschreibung stammt

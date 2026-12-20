@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { currentPlan } from "@workspace/lukas-core/verbrauch/goal-budget";
+import { calendarRequest } from "./workspace-safety";
+import { checkSchedule, scheduleTool } from "./workspace-calendar";
 import { checkWorkspaceCall, workspaceFeedback, workspaceSchema, workspaceSchemas, workspaceTools } from "./workspace-tools";
 import { webSearch } from "./web-search";
 import { waehleWerkzeuge, stabilerWerkzeugsatz } from "./werkzeug-auswahl";
@@ -349,6 +351,9 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
   if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input, ctx.conversationId);
 
   switch (name) {
+    case "check_schedule":
+      if (process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace") throw Error("Unavailable tool.");
+      return checkSchedule(input);
     case 'frage_betreiber': {
       const { frageBetreiber } = await import('./frage-betreiber');
       return frageBetreiber(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
@@ -978,7 +983,7 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
   }
   // Keep the advertised schemas stable. Discovery still returns the exact
   // workspace parameter schemas for calls through mcp_call.
-  if (isolated) return mitPolicyHinweis(gewaehlt.map(t =>
+  if (isolated) return mitPolicyHinweis([...gewaehlt, ...(calendarRequest(task) ? [scheduleTool] : [])].map(t =>
     t.type === "function" && t.function.name === "mcp_call"
       ? { ...t, function: { ...t.function, ...workspaceSchema } } : t
   ));
