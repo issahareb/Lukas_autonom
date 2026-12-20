@@ -49,10 +49,10 @@ function withAnswer(dataValue: unknown): Call[] {
 }
 
 describe("Waiting for you", () => {
-  it("Shares mcp_call only for the displayed call", async () => {
-    withAnswer({ meldungen: [], freigaben: [{ ...approval, tool: "mcp_call" }], gesamt: { meldungen: 0, freigaben: 1 } });
+  it.each(["mcp_call","email_send","send_sms","firmenwissen_speichern"])("Limits %s to the displayed action", async (tool) => {
+    withAnswer({ meldungen: [], freigaben: [{ ...approval, tool }], gesamt: { meldungen: 0, freigaben: 1 } });
     render(<PendingOnYou />);
-    await screen.findByText("mcp_call");
+    await screen.findByText(tool);
     expect(screen.queryByRole("button", { name: /Für die Aufgabe/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Erlauben/ })).toBeInTheDocument();
   });
@@ -106,10 +106,11 @@ describe("Waiting for you", () => {
    * single call. It leads to a OTHER route — if it is lost, he clicks on it six times more, without
    * any error appearing anywhere.
    */
-  it("releases for the whole task – own route", async () => {
-    const callsValue = withAnswer({ meldungen: [], freigaben: [approval], gesamt: { meldungen: 0, freigaben: 1 } });
+  it("offers the existing task route for a named, scoped tool", async () => {
+    const tool = "mcp__office__preview";
+    const callsValue = withAnswer({ meldungen: [], freigaben: [{ ...approval, tool }], gesamt: { meldungen: 0, freigaben: 1 } });
     render(<PendingOnYou />);
-    await screen.findByText("email_send");
+    await screen.findByText(tool);
 
     await userEvent.click(screen.getByRole("button", { name: /Für die Aufgabe/ }));
 
@@ -212,15 +213,16 @@ describe("Waiting for you", () => {
 
 describe("home inbox integrity", () => {
   const data = { meldungen: [notice], freigaben: [approval], gesamt: { meldungen: 1, freigaben: 1 } };
-  it("keeps the original message and tool arguments while localizing decisions", async () => {
-    const calls = withAnswer(data);
+  it.each([["email_send","Allow once","allow"],["mcp__office__preview","Allow for this task","allow-auftrag"]])("keeps the original message and tool arguments while localizing %s", async (tool,label,path) => {
+    const calls = withAnswer({...data,freigaben:[{...approval,tool}]});
     render(<LanguageProvider start="en"><PendingOnYou /></LanguageProvider>);
     expect(await screen.findByText(notice.betreff)).toBeVisible();
     expect(screen.getByText(notice.text)).toBeVisible();
     expect(screen.getByText(/kunde@example\.com/)).toHaveTextContent("Angebot");
-    expect(screen.getByText(/even with different arguments/)).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Allow for this task" }));
-    expect(calls.filter(r => r.init?.method === "POST").map(r => r.url)).toEqual(["/api/lukas/approvals/42/allow-auftrag"]);
+    if (path === "allow-auftrag") expect(screen.getByText(/even with different arguments/)).toBeVisible();
+    else expect(screen.queryByText(/even with different arguments/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: label }));
+    expect(calls.filter(r => r.init?.method === "POST").map(r => r.url)).toEqual(["/api/lukas/approvals/42/" + path]);
   });
 
   it.each(["HTTP", "network"])("retains a reply after a failed %s request", async mode => {

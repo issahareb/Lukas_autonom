@@ -146,6 +146,11 @@ jobs:
           node artifacts/api-server/bench/regression/child-channel.mjs
           node --import tsx artifacts/api-server/bench/regression/best-answer.mjs
           node --import tsx artifacts/api-server/bench/regression/opinion-trial.mjs
+          node --import tsx artifacts/api-server/bench/regression/business-calendar.mjs
+          node --import tsx artifacts/api-server/bench/regression/mail-coverage.mjs
+          node artifacts/api-server/bench/regression/mail-delivery.mjs
+          node artifacts/api-server/bench/regression/attachment-scope.mjs
+          node artifacts/api-server/bench/regression/workspace-evidence.mjs
           node --input-type=module -e 'await import("@workspace/lukas-core/agent/review-verdict")'
           node --import tsx artifacts/api-server/bench/regression/verdicts.mjs
           node --import tsx artifacts/api-server/bench/regression/read-only-correction.mjs

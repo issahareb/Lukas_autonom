@@ -183,9 +183,10 @@ describe("English approval controls", () => {
     ["Allow for this task", "allow-auftrag"],
     ["Deny", "deny"],
   ])("preserves the action and payload for %s", async (label, action) => {
-    const calls = withApprovals([{ ...pending, riskTier: "R2" }]);
+    const tool = "mcp__office__preview";
+    const calls = withApprovals([{ ...pending, tool, riskTier: "R2" }]);
     render(<LanguageProvider start="en"><Approvals /></LanguageProvider>);
-    expect(await screen.findByText("email_send")).toBeInTheDocument();
+    expect(await screen.findByText(tool)).toBeInTheDocument();
     expect(screen.getByText("sensitive")).toBeInTheDocument();
     expect(screen.getByText(/kunde@example\.com/)).toHaveTextContent("Angebot");
     await waitFor(() => expect(screen.getByText(/Defaults are up to 30 minutes and 25 calls/)).toBeVisible());
@@ -200,6 +201,9 @@ describe("English approval controls", () => {
     ["email_send", "R3", 1],
     ["mcp_call", "R2", 1],
     ["email_send", "R2", null],
+    ["email_send", "R2", 1],
+    ["send_sms", "R2", 1],
+    ["firmenwissen_speichern", "R2", 1],
     ["other_tool", "unknown", 1],
   ])("does not offer task-wide approval for %s, %s, conversation %s", async (tool, riskTier, conversationId) => {
     const calls = withApprovals([{ ...pending, riskTier, tool, conversationId }]);

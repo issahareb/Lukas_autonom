@@ -22,7 +22,7 @@ import type { StepBinding } from "./work-progress";
 import type { PurchaseAuthorization } from "./purchase-policy";
 import type { PoolClient } from "pg";
 import { logger } from "./logger";
-import { deliveryKey } from "./delivery-key";
+import { emailReservation } from "./email-envelope";
 import { createActionLease, type ActionLease } from "@workspace/lukas-core/agent/action-lease";
 // The rules are at the common core; here only the book in lukas_Aktions.
 export { stabil, wirkungUnklar, type Buch } from "@workspace/lukas-core/agent/action-ledger";
@@ -202,9 +202,10 @@ async function withActionLedger(
 ): Promise<string> {
   const effect = purchaseEffect(tool, input);
   const ledgerTool = effect ? "mcp_call" : tool;
-  const fingerprint = tool === "email_send" ? deliveryKey(input.to, input.subject, input.body)
-    : effect?.key ?? actionFingerprint(tool, input);
-  const prior = step?.previous(ledgerTool, fingerprint);
+  const mail = tool === "email_send" ? emailReservation(input.to, input.subject, input.body) : undefined;
+  const fingerprint = mail?.key ?? effect?.key ?? actionFingerprint(tool, input);
+  const prior = step?.previous(ledgerTool, fingerprint) ??
+    (mail?.legacy ? step?.previous(ledgerTool, mail.legacy) : undefined);
   if (prior) return JSON.stringify({
     status: prior === "completed" ? "blocked" : "uncertain",
     reason: prior === "completed" ? "Recorded in the interrupted task. No new action was sent."
@@ -229,7 +230,13 @@ async function withActionLedger(
     if (tool !== "email_send") return mitBuch(tool, input, conversation, guarded, target, { log: logger });
     const key = fingerprint;
     const linked: Buch = {
-      offeneUnklare: () => target.offeneUnklare(tool, key),
+      offeneUnklare: async () => {
+        if (mail?.legacy) {
+          const priorMail = await target.offeneUnklare(tool, mail.legacy);
+          if (priorMail) return priorMail;
+        }
+        return target.offeneUnklare(tool, key);
+      },
       reserviere: () => target.reserviere(tool, key, conversation),
       schliesse: (id, status, result) => target.schliesse(id, status, result),
     };

@@ -27,7 +27,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     },
   },
 {"type": "function", "function": {"name": "lese_anfragen", "description": localizedCopy.readPhoneNotesAllCall, "parameters": {"type": "object", "properties": {"tage": {"type": "number", "minimum": 1, "maximum": 90, "description": localizedCopy.periodNowStandardDays}, "status": {"type": "string", "enum": ["alle", "offen"]}, "limit": {"type": "number", "minimum": 1, "maximum": 20}, "offset": {"type": "number", "minimum": 0, "maximum": 10000}}}}},
-{"type": "function", "function": {"name": "plane_rueckruf", "description": localizedCopy.planRealCallBackPermanently, "parameters": {"type": "object", "properties": {"nummer": {"type": "string"}, "in_minuten": {"type": "number", "minimum": 1, "maximum": 43200}, "zeitpunkt": {"type": "string", "description": localizedCopy.isoExplicitTimeZoneAlternative}, "anlass": {"type": "string"}}, "required": []}}},
+{"type": "function", "function": {"name": "plane_rueckruf", "description": localizedCopy.planRealCallBackPermanently, "parameters": {"type": "object", "properties": {"nummer": {"type": "string"}, "in_minuten": {"type": "number", "minimum": 1, "maximum": 43200}, "zeitpunkt": {"type": "string", "description": localizedCopy.isoExplicitTimeZoneAlternative}, "timeZone": {"type":"string","description":"Optional IANA zone for the written local time. Supply the matching UTC offset."}, "anlass": {"type": "string"}}, "required": []}}},
 {"type": "function", "function": {"name": "rueckruf_status", "description": localizedCopy.readScheduledRecallsMaturitiesActual, "parameters": {"type": "object", "properties": {}, "required": []}}},
 {"type": "function", "function": {"name": "storniere_rueckruf", "description": localizedCopy.cancelCallBackThatHas, "parameters": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}},
   { type: "function", function: {
@@ -721,8 +721,10 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       parameters: {
         type: "object",
         properties: {
-          query: { type: "string", description: "Suchbegriff, leer = neueste Mails" },
-          limit: { type: "integer", description: localizedCopy.limitMaxNumberHitsStandard },
+          query: { type: "string", description: "Search term. Blank lists the latest messages. Follow next until exhausted. Missing IDs mean the result is incomplete." },
+          limit: { type: "integer", minimum:1, maximum:50,description: localizedCopy.limitMaxNumberHitsStandard },
+          mailboxVersion:{type:"string"},
+          beforeUid:{type:"integer",description:"Copy next.beforeUid and next.mailboxVersion. Keep the same query."},
         },
       },
     },
@@ -736,6 +738,9 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
         type: "object",
         properties: {
           uid: { type: "string", description: localizedCopy.uidUidMailEmailSearch },
+          mailboxVersion:{type:"string",description:"Use the mailboxVersion from email_search."},
+          offset:{type:"integer",minimum:0,description:"For longer messages copy all fields from next. Stop only at next=null."},
+          messageUid:{type:"string"},
         },
         required: ["uid"],
       },

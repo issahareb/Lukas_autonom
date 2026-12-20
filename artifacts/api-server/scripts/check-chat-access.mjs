@@ -55,7 +55,7 @@ const modules = {
     const state=globalThis.__chatAccessCheck;
     function chain(result){const c={then:(a,b)=>Promise.resolve(result).then(a,b)};
       for(const name of ['where','orderBy','limit','returning']) c[name]=()=>c; return c;}
-    export const db={select:()=>({from:table=>chain(table===conversations?[{id:1}]:state.rows)}),
+    export const db={select:()=>({from:table=>chain(table===conversations?[{id:1}]:table===attachments?[]:state.rows)}),
       update:()=>({set:()=>chain([])}),insert:()=>({values:row=>{
         const saved={...row,id:state.rows.length+1,createdAt:new Date()};state.rows.push(saved);return chain([saved]);}})};`,
   'usage-job': `export const markiereAuftrag=()=>{}; export const aktuellerAuftragId=()=> 'test-root';

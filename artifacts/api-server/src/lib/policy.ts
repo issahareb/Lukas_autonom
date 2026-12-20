@@ -268,7 +268,7 @@ export function riskFor(tool: string, input: Record<string, unknown> = {}, conve
 }
 
 function basisTier(tool: string): RiskTier {
-  if (tool === "check_schedule" && process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") return "R0";
+  if ((tool === "check_schedule" || tool === "check_observation") && process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") return "R0";
   /*
    * What a server does under "create_event" or "send_message" we don't know — the description comes
    * from itself, therefore, the level that Operator gave to this server, and in case of doubt, R2.
@@ -545,14 +545,19 @@ export async function checkPolicy(
    * week.
    */
   if (!afterSource && tier !== "R3" && tool !== "mcp_call" && tool !== "firmenwissen_speichern" && conversationId !== undefined && conversationId > 0) {
+    // Older dashboards could grant a whole-job scope for an outbound draft.
+    // Redeem it once, only for the exact recipient and message originally displayed.
+    const exactDraft = tool === "email_send" || tool === "send_sms";
     const [job] = await db
       .update(approvals)
-      .set({ verbleibend: sql`${approvals.verbleibend} - 1` })
+      .set(exactDraft ? { status: "used", decidedAt: now, verbleibend: 0 }
+        : { verbleibend: sql`${approvals.verbleibend} - 1` })
       .where(
         and(
           eq(approvals.tool, tool),
           eq(approvals.conversationId, conversationId),
           eq(approvals.geltung, "auftrag"),
+          ...(exactDraft ? [eq(approvals.argumentsHash, hash)] : []),
           eq(approvals.status, "allowed"),
           gt(approvals.verbleibend, 0),
           gt(approvals.expiresAt, now),
@@ -562,7 +567,7 @@ export async function checkPolicy(
 
     if (job) {
       logger.info(
-        { tool, approvalId: job.id, verbleibend: job.verbleibend - 1 },
+        { tool, approvalId: job.id, verbleibend: job.verbleibend },
         "Order release used",
       );
       return { allow: true };

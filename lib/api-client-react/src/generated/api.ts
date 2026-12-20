@@ -9592,7 +9592,7 @@ return customFetch<unknown>(getSendAnthropicMessageUrl(id),
 
 export const getSendAnthropicMessageMutationKey = () => ['sendAnthropicMessage'] as const;
 
-export const getSendAnthropicMessageMutationOptions = <TError = ErrorType<unknown>,
+export const getSendAnthropicMessageMutationOptions = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendAnthropicMessage>>, TError,SendAnthropicMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof sendAnthropicMessage>>, TError,SendAnthropicMessageMutationVariables, TContext> => {
 
@@ -9621,13 +9621,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type SendAnthropicMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendAnthropicMessage>>>
     export type SendAnthropicMessageMutationBody = BodyType<AnthropicMessageInput>
-    export type SendAnthropicMessageMutationError = ErrorType<unknown>
+    export type SendAnthropicMessageMutationError = ErrorType<void>
     export type SendAnthropicMessageMutationVariables = {id: number;data: BodyType<AnthropicMessageInput>}
 
     /**
  * @summary Send a message and receive an AI response (SSE stream)
  */
-export const useSendAnthropicMessage = <TError = ErrorType<unknown>,
+export const useSendAnthropicMessage = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendAnthropicMessage>>, TError,SendAnthropicMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof sendAnthropicMessage>>,

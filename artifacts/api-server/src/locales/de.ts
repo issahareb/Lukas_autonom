@@ -1418,7 +1418,7 @@ export const libLukasToolCatalogMessages = {
   completeNewContentsFile: "Der KOMPLETTE neue Inhalt der Datei",
   searchBetreibersEmailInboxBetreff: "Durchsuche {{BETREIBERS}} E-Mail-Postfach (Betreff/Absender/Inhalt) und erhalte eine Liste von Treffern mit uid. Nutze uid danach mit email_read, um eine konkrete Mail vollständig zu lesen.",
   limitMaxNumberHitsStandard: "Max. Anzahl Treffer, Standard 10",
-  readSpecificEmailCompletelyBased: "Lies eine konkrete E-Mail vollständig anhand ihrer uid (aus email_search).",
+  readSpecificEmailCompletelyBased: "Lies eine Seite anhand der UID aus email_search. Folge für die ganze Nachricht jedem next-Verweis mit derselben UID.",
   uidUidMailEmailSearch: "Die uid der Mail aus email_search",
   sendEmailBetreibersNameImportant: "Verschicke eine E-Mail in {{BETREIBERS}} Namen. WICHTIG: Rufe dieses Tool NUR auf, wenn {{BETREIBER}} in seiner aktuellen Nachricht ausdrücklich das Versenden bestätigt hat (z.B. 'senden', 'schick das ab'). Andernfalls zeige den Entwurf stattdessen nur im Chat-Text und frage nach Bestätigung — rufe das Tool in diesem Fall nicht auf. Ein serverseitiger Schutz blockt den Versand zusätzlich, falls die Bestätigung fehlt.",
   runAnyShellCommandOwn: "Führe einen beliebigen Shell-Befehl in deiner eigenen Ausführungsumgebung aus (root, volles Internet, Linux; Verbindung über VPS-SSH). Die Umgebung bleibt über das Gespräch hinweg erhalten (Dateien, installierte Pakete etc.), bis sie zurückgesetzt wird. Nutze das, um Code zu schreiben, zu testen, Pakete zu installieren, Daten zu verarbeiten oder Recherchen technisch zu untermauern.",

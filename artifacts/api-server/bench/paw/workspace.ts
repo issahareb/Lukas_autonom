@@ -35,6 +35,7 @@ tools.push(
     parameters: { type: "object", properties: {
       path: { type: "string" }, title: { type: "string" },
       start: { type: "string" }, end: { type: "string" },
+      timeZone: { type: "string",description:"Optional IANA wall-clock constraint. The offset must match at each endpoint." },
       attendees: { type: "array", items: { type: "string", format: "email" } },
       location: { type: "string" }, description: { type: "string" },
     }, required: ["path", "title", "start"], additionalProperties: false },

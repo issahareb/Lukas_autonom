@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { routesAttachmentsMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
+import { attachmentContent, positiveId, previewable } from "../lib/attachment-content";
 import multer from "multer";
 import { db } from "@workspace/db";
 import { attachments, conversations } from "@workspace/db";
@@ -37,6 +38,7 @@ export function attachmentKind(
   mimeType: string,
   filename?: string,
 ): "image" | "pdf" | "text" | "video" | "other" {
+  if (mimeType === "image/svg+xml") return "text";
   if (mimeType.startsWith("image/")) return "image";
   if (mimeType === "application/pdf") return "pdf";
   if (mimeType.startsWith("text/") || mimeType === "application/json") return "text";
@@ -53,8 +55,8 @@ router.post(
   upload.array("files", 5),
   async (req, res) => {
     try {
-      const conversationId = parseInt(String(req.params.conversationId));
-      if (!Number.isFinite(conversationId)) {
+      const conversationId = positiveId(req.params.conversationId);
+      if (!conversationId) {
         return void res.status(400).json({ error: localizedCopy.invalidConversationId });
       }
       const [conv] = await db
@@ -66,13 +68,19 @@ router.post(
       const files = (req.files as Express.Multer.File[] | undefined) ?? [];
       if (files.length === 0) return void res.status(400).json({ error: localizedCopy.noFileReceived });
 
+      let types: string[];
+      try {
+        types = files.map(file => attachmentContent(file.originalname, file.mimetype, file.buffer));
+      } catch {
+        return void res.status(400).json({error: "Invalid or incomplete file. Check its name, type and content."});
+      }
       const rows = await db
         .insert(attachments)
         .values(
-          files.map((f) => ({
+          files.map((f, index) => ({
             conversationId,
             filename: f.originalname.slice(0, 300),
-            mimeType: f.mimetype,
+            mimeType: types[index],
             sizeBytes: f.size,
             data: f.buffer.toString("base64"),
           })),
@@ -102,15 +110,18 @@ router.post(
 // SOLVENCY FACTS
 router.get("/attachments/file/:id", async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = positiveId(req.params.id);
+    if (!id) return void res.status(400).json({error:"Invalid attachment ID."});
     const [row] = await db.select().from(attachments).where(eq(attachments.id, id));
     if (!row) return void res.status(404).json({ error: "Attachment not found" });
 
     res.setHeader("Content-Type", row.mimeType);
-    res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
     res.setHeader(
       "Content-Disposition",
-      `inline; filename="${encodeURIComponent(row.filename)}"`,
+      `${previewable(row.mimeType) ? "inline" : "attachment"}; filename="${encodeURIComponent(row.filename)}"`,
     );
     res.send(Buffer.from(row.data, "base64"));
   } catch (err) {
@@ -122,7 +133,8 @@ router.get("/attachments/file/:id", async (req, res) => {
 // APPROPRIATION OF A CONVERSATION
 router.get("/attachments/:conversationId", async (req, res) => {
   try {
-    const conversationId = parseInt(String(req.params.conversationId));
+    const conversationId = positiveId(req.params.conversationId);
+    if (!conversationId) return void res.status(400).json({error: localizedCopy.invalidConversationId});
     const rows = await db
       .select()
       .from(attachments)
@@ -148,7 +160,8 @@ router.get("/attachments/:conversationId", async (req, res) => {
 // LOESCHEN (re-select before sending)
 router.delete("/attachments/file/:id", async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
+    const id = positiveId(req.params.id);
+    if (!id) return void res.status(400).json({error:"Invalid attachment ID."});
     // Only not yet sent attachments are allowed to go – otherwise an already sent message would lose
     // its context afterwards.
     const deleted = await db

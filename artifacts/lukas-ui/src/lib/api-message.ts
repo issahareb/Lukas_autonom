@@ -4,6 +4,12 @@
 // presentation time. Preserve the HTTP status, provider data and wire values.
 export const apiErrorKeys = new Map<string, string>([
   ["Invalid ID.", "Ungültige ID."],
+  ["Invalid conversation or message.","Der Chat oder die Nachricht ist ungültig."],
+  ["Invalid attachment selection.","Die Auswahl der Anhänge ist ungültig."],
+  ["Select the files to send or send an empty attachmentIds list.","Wähle die Anhänge für diese Nachricht aus. Sende für reinen Text eine leere Liste in attachmentIds."],
+  ["Some files are no longer available. Review your selection before sending.","Einige Dateien sind nicht mehr verfügbar. Prüfe deine Auswahl vor dem Senden."],
+  ["Invalid or incomplete file. Check its name, type and content.","Die Datei ist ungültig oder unvollständig. Prüfe Name, Format und Inhalt."],
+  ["Invalid attachment ID.","Die Anhangs-ID ist ungültig."],
   ["No matching open daily report.", "Kein passender offener Tagesbericht."],
   ["Could not mark report as read.", "Bericht konnte nicht als gelesen markiert werden."],
   ["Cannot load phone settings.", "Telefoneinstellungen konnten nicht geladen werden."],

@@ -23,7 +23,7 @@ try {
   const png = {
     type: "image",
     mimeType: "image/png",
-    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
   };
   const url = "https://example.org/mcp";
   const send = (part = png, endpoint = url, tool = "read") =>
@@ -43,6 +43,8 @@ try {
   );
   for (const part of [
     { ...png, mimeType: "image/jpeg" },
+    // The compressed data is intact, but the IDAT checksum is invalid.
+    { ...png, data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=" },
     { ...png, data: "AAA=" },
     { ...png, data: "A".repeat(3000000) },
     { ...png, mimeType: "image/svg+xml" },

@@ -3,6 +3,7 @@
 import { libActionReceiptsMessages as localizedCopy } from "../locales/de";
 import { istMisserfolg as failed } from "./tool-result";
 import type { ReceiptBook, Receipt } from "@workspace/lukas-core/agent/effect-receipt";
+import { unconfirmedObservation } from "./workspace-evidence";
 import { createAnswerReview } from "@workspace/lukas-core/agent/answer-review";
 
 // Keep the tool-result wire format stable for callers. Only accept receipts from
@@ -341,6 +342,7 @@ function render(text: string, book?: ReceiptBook) {
 /** A wording guard for common completion claims, not a general fact checker. */
 export function unsupportedClaims(answer: string, outcomes: ToolOutcome[], book?: ReceiptBook): string[] {
   const missing = new Set<string>();
+  if (unconfirmedObservation(answer)) missing.add("Unconfirmed file observation, excerpt or coordinates.");
   for (const statement of statements(answer)) {
     if (statement.endsWith("?")) continue;
     for (const claim of claims) {
@@ -363,6 +365,7 @@ export function checkFinalAnswer(text: string, outcomes: ToolOutcome[], draft = 
   const missing = unsupportedClaims(text, outcomes, book);
   if (!missing.length) return render(text, book);
   if (draft.trim() && !unsupportedClaims(draft, outcomes, book).length) return render(draft, book);
+  if (unconfirmedObservation(text)) return "I could not verify the file reference, excerpt or image coordinates.";
   if (claims.some((claim) => claim.en.test(normalized(text)) && missing.includes(claim.description))) {
     return "I could not verify the reported action. Please check its status before trying again.";
   }

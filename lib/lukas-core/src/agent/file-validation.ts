@@ -1,10 +1,48 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { parseStrictJson } from "./strict-json";
+import { parseStrictJson } from "./strict-json.ts";
+import {calendarInstant,calendarLocal} from "./calendar-instant.ts";
 import { extname } from "node:path";
 import { parse as parseRows } from "csv-parse/sync";
 import ICAL from "ical.js";
 import { SaxesParser } from "saxes";
+
+// Read the original property values before ical.js normalizes impossible
+// dates. A DATE ends on the exclusive end day. Timed entries use instants.
+function instant(prop:ICAL.Property) {
+  const [,params,type,value]=prop.toJSON();
+  if(typeof value!=="string")throw Error();
+  const zone=params.tzid;
+  if(type==="date" && /^\d{4}-\d\d-\d\d$/.test(value)&&zone===undefined)
+    return {kind:"date",ms:calendarInstant(value+"T00:00:00Z")};
+  if(type!=="date-time"||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ?$/.test(value))throw Error();
+  if(zone!==undefined){
+    if(typeof zone!=="string"||value.endsWith("Z"))throw Error();
+    return {kind:"absolute",ms:calendarLocal(value,zone)};
+  }
+  if(value.endsWith("Z"))return {kind:"absolute",ms:calendarInstant(value)};
+  return {kind:"floating",ms:calendarInstant(value+"Z")};
+}
+
+function eventProblem(item:ICAL.Component){
+  const starts=item.getAllProperties("dtstart"),ends=item.getAllProperties("dtend"),durations=item.getAllProperties("duration");
+  if(starts.length>1||ends.length+durations.length>1)return "Duplicate or conflicting event time properties";
+  try{
+    const start=starts[0]&&instant(starts[0]);
+    if(ends[0]){
+      const end=instant(ends[0]);
+      if(!start||start.kind!==end.kind||start.ms>=end.ms)throw Error();
+    }
+    if(durations[0]){
+      const value=durations[0].toJSON()[3];
+      if(!start||typeof value!=="string"||!/^\+?P(?:\d+W|(?:\d+D)?(?:T(?:\d+H)?(?:\d+M)?(?:\d+S)?)?)$/.test(value)||
+        value.endsWith("T")||(start.kind==="date"&&value.includes("T")))throw Error();
+      const seconds=ICAL.Duration.fromString(value).toSeconds();
+      if(!Number.isSafeInteger(seconds)||seconds<=0)throw Error();
+    }
+  }catch{return "Invalid or ambiguous calendar interval. Check local dates, time zone and duration or use UTC.";}
+  return undefined;
+}
 
 // Structural checks for small, generated UTF-8 deliverables. Never return
 // parser exceptions: they may quote confidential content from the file.
@@ -51,6 +89,12 @@ export function fileProblem(path: string, text: string): string | undefined {
         for (const key of ["uid", "dtstamp"]) {
           if (item.getAllProperties(key).length !== 1 || !item.getFirstPropertyValue(key))
             return "Missing or duplicate " + key.toUpperCase() + " in " + item.name;
+        }
+        const stamp=item.getFirstProperty("dtstamp")!;
+        if(!String(stamp.toJSON()[3]).endsWith("Z") || instant(stamp).kind!=="absolute")return "Expected UTC DTSTAMP";
+        if(item.name==="vevent"){
+          const issue=eventProblem(item);
+          if(issue)return issue;
         }
         if (item.name === "vevent" && !calendar.hasProperty("method") && !item.hasProperty("dtstart"))
           return "Event requires DTSTART when METHOD is absent";

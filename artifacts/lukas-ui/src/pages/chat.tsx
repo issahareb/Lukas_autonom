@@ -443,7 +443,7 @@ export default function Chat() {
 
   const handleSend = useCallback(async (provided?: string, questionId?: string): Promise<boolean> => {
     const text = typeof provided === 'string' ? provided : input;
-    if ((!text.trim() && pending.length === 0) || !activeId || streaming || sendLock.current) return false;
+    if ((!text.trim() && pending.length === 0) || !activeId || streaming || uploading || sendLock.current) return false;
     sendLock.current = true;
     let confirmed = false;
     const preserveDraft = provided !== undefined && text !== input;
@@ -506,7 +506,7 @@ export default function Chat() {
           "Content-Type": "application/json",
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ content: msg }),
+        body: JSON.stringify({ content: msg, attachmentIds: pending.map(file => file.id) }),
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -633,7 +633,7 @@ export default function Chat() {
       qc.invalidateQueries({ queryKey: getGetAnthropicConversationQueryKey(activeId) });
     }
     return confirmed;
-  }, [input, activeId, streaming, qc, pending]);
+  }, [input, activeId, streaming, uploading, qc, pending]);
 
   // Keep the handoff until the server accepts it. StrictMode may run the
   // effect twice; the ref and send lock prevent duplicate creation/submission.
@@ -879,7 +879,7 @@ export default function Chat() {
                           <Square className="w-5 h-5 fill-current" />
                         </button>
                       ) : (
-                        <button onClick={() => void handleSend()} disabled={(!input.trim() && pending.length === 0)} className="chat-send-button" aria-label={t("Send")}>
+                        <button onClick={() => void handleSend()} disabled={uploading || (!input.trim() && pending.length === 0)} className="chat-send-button" aria-label={t("Send")}>
                           <ArrowUp className="w-5 h-5" />
                         </button>
                       )}

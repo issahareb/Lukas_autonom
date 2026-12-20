@@ -1980,8 +1980,15 @@ export const SendAnthropicMessageParams = zod.object({
   "id": zod.coerce.number().int()
 })
 
+export const sendAnthropicMessageBodyAttachmentIdsItemMax = 2147483647;
+
+export const sendAnthropicMessageBodyAttachmentIdsMax = 25;
+
+
+
 export const SendAnthropicMessageBody = zod.object({
-  "content": zod.string()
+  "content": zod.string(),
+  "attachmentIds": zod.array(zod.int().min(1).max(sendAnthropicMessageBodyAttachmentIdsItemMax)).max(sendAnthropicMessageBodyAttachmentIdsMax).optional().describe('The exact pending attachments selected in this conversation, in display order. Send an empty array for text only. If omitted while files are pending, the server asks for a selection.')
 })
 
 export const SendAnthropicMessageResponse = zod.unknown()

@@ -22,6 +22,7 @@ async function onlyOnce<T>(
   key: string,
   work: () => Promise<T>,
   actionId?: number,
+  previousKey?: string,
 ): Promise<DeliveryResult<T>> {
   if (!Number.isSafeInteger(windowMs) || windowMs <= 0) throw Error("Invalid delivery window");
   const since = new Date(Date.now() - windowMs);
@@ -33,6 +34,12 @@ async function onlyOnce<T>(
     uncertain: !row?.erledigt || !row.ergebnis,
     ergebnis: row?.erledigt ? row.ergebnis : "",
   });
+  if (previousKey && previousKey !== key) {
+    const [old] = await db.select().from(deliveryTable).where(
+      and(eq(deliveryTable.art, art), eq(deliveryTable.fingerabdruck, previousKey)),
+    ).limit(1);
+    if (old && (!old.erledigt || old.createdAt >= since)) return duplicate(old);
+  }
   const existing = await read();
   if (existing && (!existing.erledigt || existing.createdAt >= since)) return duplicate(existing);
   try {

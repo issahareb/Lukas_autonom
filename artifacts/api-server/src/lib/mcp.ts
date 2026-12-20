@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libMcpMessages as localizedCopy } from "../locales/de";
+import { evidenceVersion, revokeWorkspaceEvidence } from "./workspace-evidence";
 import { mcpOutput } from "./mcp-images";
 import crypto from "node:crypto";
 import { db } from "@workspace/db";
@@ -291,9 +292,12 @@ export async function callMcpTool(
   }
   const client = await connect(row);
   try {
+    const path = row.slug === "workspace" && typeof adaptedArgs.path === "string" ? adaptedArgs.path : undefined;
+    if (path && toolName === "write_file") revokeWorkspaceEvidence(path);
+    const version = evidenceVersion();
     const result = await client.callTool({ name: toolName, arguments: adaptedArgs });
 
-    return mcpOutput({ content: result.content, isError: result.isError }, row.url, toolName, conversationId);
+    return mcpOutput({ content: result.content, isError: result.isError }, row.url, toolName, conversationId, path, adaptedArgs.offset, version);
   } finally {
     await client.close().catch(() => {});
   }
