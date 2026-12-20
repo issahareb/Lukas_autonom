@@ -39,7 +39,7 @@ try {
   for (const file of [...files.map(row => row[1]), "reflection.ts", "skill-learning.ts", "skills.ts"]) {
     const source = readFileSync(join("src/lib", file), "utf8");
     for (const match of source.matchAll(/import\s*\{([\s\S]*?)\}\s*from\s*["']([^"']+)["']/g)) {
-      if (/(?:^|\/)background-pause(?:\.ts)?$/.test(match[2])) continue;
+      if (/(?:^|\/)(?:background-pause|knowledge-privacy)(?:\.ts)?$/.test(match[2])) continue;
       dependencies.add(match[2]);
       for (const entry of match[1].split(",")) {
         const specifier = entry.trim();
@@ -119,6 +119,13 @@ try {
     assert.equal(await modules.reflection.runReflection(false), null);
     assert.equal(await modules.reflection.runReflection(), null);
     assert.deepEqual(state.calls, []);
+  });
+  await check("An isolated process cannot bypass privacy by forcing reflection", async () => {
+    process.env.LUKAS_ISOLATED_WORKSPACE = "workspace";
+    try {
+      assert.equal(await modules.reflection.runReflection(true), null);
+      assert.deepEqual(state.calls, []);
+    } finally { delete process.env.LUKAS_ISOLATED_WORKSPACE; }
   });
   await check("Explicit manual reflection is not disabled by the background flag", async () => {
     await assert.rejects(modules.reflection.runReflection(true), /Unexpected background service: db\.select/);

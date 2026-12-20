@@ -407,7 +407,7 @@ export async function executeLukasTool(
 async function runToolImplementation(name: string, input: Record<string, unknown>, ctx: ToolContext, actionId?: number, record?:RecordEvidence): Promise<string> {
   // Tools of external MCP servers. AFTER the policy gate — they're not a special case that passes,
   // but run through the same check.
-  if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input, ctx.conversationId);
+  if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input, ctx.conversationId,ctx.signal);
 
   switch (name) {
     case "check_observation":
@@ -687,6 +687,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         (input.args ?? {}) as Record<string, unknown>,
         typeof input.server === "string" ? input.server : undefined,
         ctx.conversationId,
+        ctx.signal,
       );
       return process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" ? workspaceFeedback(input.tool, output) : output;
     }
@@ -870,7 +871,7 @@ function splitMcpToolName(name: string): { slug: string; tool: string } {
   return { slug: rest.slice(0, sep), tool: rest.slice(sep + 2) };
 }
 
-async function runMcpTool(name: string, input: Record<string, unknown>, conversationId?: number): Promise<string> {
+async function runMcpTool(name: string, input: Record<string, unknown>, conversationId?: number, signal?: AbortSignal): Promise<string> {
   const { slug, tool } = splitMcpToolName(name);
   const servers = await activeServers();
   const server = servers.find((s) => s.slug === slug);
@@ -879,7 +880,7 @@ async function runMcpTool(name: string, input: Record<string, unknown>, conversa
       localizedCopy.runMcpToolNoConnectedMcpServerAbbreviation(`${slug}`),
     );
   }
-  return await callMcpTool(server.id, tool, input, conversationId);
+  return await callMcpTool(server.id, tool, input, conversationId,signal);
 }
 
 /*
@@ -946,8 +947,9 @@ export async function mcpCallByName(
   args: Record<string, unknown>,
   slug?: string,
   conversationId?: number,
+  signal?: AbortSignal,
 ): Promise<string> {
-  if (/^mcp__[a-zA-Z0-9_-]+__[a-zA-Z0-9_-]+$/.test(toolName.trim())) return runMcpTool(toolName.trim(), args, conversationId);
+  if (/^mcp__[a-zA-Z0-9_-]+__[a-zA-Z0-9_-]+$/.test(toolName.trim())) return runMcpTool(toolName.trim(), args, conversationId,signal);
   const name = toolName.trim().replace(/^mcp__/, "");
   if (!name) throw new Error(localizedCopy.mcpCallByWithoutToolnamesNothingWorksUse);
 
@@ -968,7 +970,7 @@ export async function mcpCallByName(
     );
   }
 
-  return await callMcpTool(suitable[0].id, name, args, conversationId);
+  return await callMcpTool(suitable[0].id, name, args, conversationId,signal);
 }
 
 /**
