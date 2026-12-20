@@ -67,6 +67,8 @@ def collect(run, instances, bench, work, dest, effort):
                     raise ValueError(f"{iid}: expected one official report")
                 report = read_under(reports, matches[0])
                 verdict = unique_json(report)[iid]
+                if verdict.get("synthetic", False) is not False or (artifacts / iid / ".synthetic").exists():
+                    raise ValueError(f"{iid}: cannot package a rehearsal as real evidence")
                 if type(verdict.get("resolved")) is not bool:
                     raise ValueError(f"{iid}: invalid verdict")
                 patch = read_under(artifacts, artifacts / iid / "git.patch")

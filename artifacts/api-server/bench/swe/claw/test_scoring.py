@@ -33,6 +33,12 @@ class Auswertung(unittest.TestCase):
         if valid:
             return json.loads((self.root / "lauf.json").read_text())
 
+    def test_never_grade_synthetic_data(self):
+        self.report("django__x-1", True)
+        path = self.root / "logs/run_evaluation/lauf/test/django__x-1/report.json"
+        path.write_text(json.dumps({"django__x-1":{"resolved":True,"synthetic":True}}))
+        self.auswerten(valid=False)
+
     def test_partial(self):
         self.report("django__x-1", True)
         result = self.auswerten()

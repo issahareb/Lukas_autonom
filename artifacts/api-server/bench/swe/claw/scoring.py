@@ -83,6 +83,8 @@ def main() -> None:
             ap.error(f"{iid}: mehrere offizielle Berichte, Zuordnung prüfen")
         if rep_files:
             r = json.load(open(rep_files[0]))[iid]
+            if r.get("synthetic", False) is not False or (Path(a.bench) / "artifacts" / rid / iid / ".synthetic").exists():
+                ap.error(f"{iid}: synthetic data cannot be scored")
             if type(r.get("resolved")) is not bool:
                 ap.error(f"{iid}: ungültiges Urteil im Bericht")
             verdict = "gelöst" if r.get("resolved") else "ungelöst"
