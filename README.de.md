@@ -3,52 +3,126 @@
 [English](README.md) · Deutsch
 
 L.U.K.A.S. ist ein selbst gehosteter KI-Agent für wiederkehrende Aufgaben.
-Du gibst ihm ein Ziel, verbindest ein Modell und legst fest, welche Aktionen
-du freigeben willst. Im Dashboard siehst du die erledigten Schritte, die Kosten
-und die Entscheidungen, die noch bei dir liegen.
+Du gibst ihm ein Ziel, verbindest ein Modell und legst fest, was du freigeben
+willst. Er kann Antworten nachverfolgen, Dokumente bearbeiten und Kundenanfragen
+im Chat oder am Telefon betreuen. Im Dashboard siehst du Aktionen, Kosten
+und anstehende Entscheidungen.
 
 > **Beispiel** · „Gleiche jeden Montag offene Anfragen mit unserer Preisliste ab.
 > Entwirf Antworten, markiere fehlende Preise und warte vor jeder E-Mail auf meine Freigabe.“
+
+Entwickelt von [Issa Hareb](#unabhängige-prüfung) mit einem iPhone 13 Pro Max und gemieteten Servern.
 
 [Installation](#betrieb) · [Funktionen](#was-er-kann) · [Ergebnisse](#wie-hier-geprüft-wird) · [Unabhängige Prüfung](#unabhängige-prüfung) · [Grenzen](#aktuelle-grenzen)
 
 ## Betrieb
 
-**Du möchtest die Ergebnisse nachrechnen?** [Prüfe die öffentlichen Daten](#wie-hier-geprüft-wird)
-direkt im Repository. Dafür brauchst du weder eine Installation von L.U.K.A.S. noch ein Modell.
+**Personal unter Linux.** Nutze einen privaten Rechner mit Bash und `curl`.
+Das [Installationsskript](install.sh) kann Docker unter Linux installieren
+und benötigt Docker Compose v2. Starte unter macOS zuerst Docker Desktop.
+Unter Windows nutze [WSL 2 mit Docker-Integration](https://docs.docker.com/desktop/features/wsl/).
+[Enterprise wird separat eingerichtet](services/enterprise/README.md).
 
-Lade [install.sh](https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh)
-auf einen privaten Linux-Rechner oder nutze die [Datei im Projektordner](install.sh).
-Prüfe sie und starte sie aus ihrem Verzeichnis. Sie kann Docker installieren,
-PostgreSQL starten und Zugangsdaten anlegen. Starte unter macOS zuerst Docker
-Desktop. Unter Windows nutze [WSL 2 mit Docker-Integration](https://docs.docker.com/desktop/features/wsl/).
+### Herunterladen und installieren
+
+Speichere [install.sh](https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh)
+mit dem folgenden Befehl in einem leeren Verzeichnis. Hast du das Skript bereits
+im Projektordner, kannst du den Download überspringen.
+
+```bash
+host=raw.githubusercontent.com
+repo=issahareb/Lukas_autonom
+base=https://$host/$repo/main
+curl -fsSLo install.sh \
+  "$base/install.sh"
+```
+
+Lies das gespeicherte Skript vor dem Start. Es startet L.U.K.A.S. und PostgreSQL,
+erzeugt Zugangsdaten und speichert sie in `.env` unter `$HOME/lukas` oder für
+root unter `/opt/lukas`. Eigene Einstellungen gehören dort in `lukas.env`.
 
 ```bash
 bash install.sh
 ```
 
-1. Öffne die angezeigte Dashboard-Adresse und verwahre den ersten Anmeldetoken sicher.
-2. Wähle Deutsch, Englisch oder die automatische Sprachauswahl. Das Gedächtnis ist bei einer Neuinstallation leer.
-3. [Prüfe Datenflüsse und Kostengrenzen](#aktuelle-grenzen), bevor du einen Anbieter
-   verbindest. Beginne mit einer erfundenen Anfrage. Prüfe die Freigaben vor dem ersten echten E-Mail-Versand.
+### Erste Anmeldung und Fernzugriff
 
-[Manuelle Einrichtung, Updates und Rückkehr zur vorherigen Version](docs/operations/README.de.md) · [Offline entwickeln](docs/engineering/OFFLINE-REVIEW.de.md) · [Konfiguration](.env.example)
+1. Sichere den Anmeldetoken, den das Terminal einmal anzeigt. Halte ihn und `.env` geheim.
+2. Öffne auf demselben Rechner `http://127.0.0.1:8080`. Nutze bei einem VPS HTTPS
+   oder leite in der SSH-App den lokalen Port `8080` an `127.0.0.1:8080` auf dem Server weiter.
+   Lass den Tunnel offen, während du den Browser auf dem Handy nutzt.
+3. Wähle Deutsch, Englisch oder die automatische Sprachauswahl. Der Assistent
+   startet mit leerem Gedächtnis und fragt nach Profil und Modellanbieter.
+   [Prüfe Datenflüsse und Kostengrenzen](#aktuelle-grenzen) vor der Anbindung
+   eines Modells. Teste Freigaben vor dem ersten E-Mail-Versand mit einer erfundenen Anfrage.
+
+**Eigene Domain?** Richte den DNS-Eintrag auf den Server und öffne die Ports
+80 und 443. Ersetze den Beispielnamen und verwende diesen Befehl anstelle des
+normalen Startbefehls. [HTTPS und Installationsoptionen](docs/operations/README.de.md#installation)
+
+```bash
+LUKAS_DOMAIN=app.example.org \
+  bash install.sh
+```
+
+### Weitere Betriebsarten
+
+- **[Docker Compose von Hand](docs/operations/README.de.md#docker-compose).**
+  Setze in einer separaten Projektkopie ein zufälliges alphanumerisches `POSTGRES_PASSWORD`
+  in `.env` vor dem ersten `docker compose up -d`. Behalte die Datenvolumes.
+  [Compose-Datei](docker-compose.yml)
+- **[Aus dem Quellcode](docs/operations/README.de.md#entwicklung).** Nutze Node.js 22.21
+  oder neuer und npm 10 oder neuer. Installiere die Pakete mit `npm ci`. Für einen
+  Einzelplatztest mit PGlite lässt du `DATABASE_URL` ungesetzt und führst
+  `npm run build` und anschließend `npm run start:lokal` aus. Der lokale Standardport ist `5000`.
+- **[Updates und Wiederherstellung](docs/operations/README.de.md#updates-und-wiederherstellung).**
+  Sichere zuerst Datenbank, Datenordner und Zugangsdaten. Führe das geprüfte Skript
+  mit demselben Benutzerkonto und denselben Optionen erneut aus. Beim Zurücksetzen
+  wird auch der frühere Datenbankstand wiederhergestellt.
+
+[Betriebsanleitung](docs/operations/README.de.md) · [Konfiguration](.env.example) · [Offline entwickeln](docs/engineering/OFFLINE-REVIEW.de.md) · [Ergebnisse ohne Installation prüfen](#wie-hier-geprüft-wird)
 
 ## Was er kann
 
 - **Aufträge weiterverfolgen.** Plane Ziele, greife auf frühere Entscheidungen in
   PostgreSQL zurück und setze unterbrochene Arbeit ab einem Kontrollpunkt fort.
   Bei einer externen Aktion mit unklarem Ausgang kann vor dem nächsten Versuch eine Entscheidung nötig sein.
+  Die [Zielbilanz](artifacts/api-server/src/lib/ziel-bilanz.ts) stellt dem gemessenen Aufwand den von L.U.K.A.S. geschätzten Nutzen gegenüber.
 - **Werkzeuge einsetzen.** L.U.K.A.S. liest Dokumente, recherchiert im Web,
   beauftragt spezialisierte Agenten, führt Code in einer eingerichteten Sandbox
   aus und entwirft Antworten. Die [Berechtigungsprüfung](artifacts/api-server/src/lib/policy.ts)
   erfolgt vor der Ausführung. Das Dashboard enthält einen Not-Stopp.
+
+### Personal im Alltag
+
+- **Spezialisten koordinieren.** Personal bietet [über 40 Werkzeuge](artifacts/api-server/src/lib/lukas-tools-katalog.ts)
+  und [9 vordefinierte Rollen](artifacts/api-server/src/lib/subagent-profiles.ts)
+  von der Recherche bis zur Codeprüfung. Über [MCP](artifacts/api-server/src/lib/mcp.ts)
+  lassen sich weitere Werkzeuge anbinden. Verfügbarkeit und Zugriff hängen von Konfiguration und Rechten ab.
+- **Modelle je Aufgabe wählen.** Die [Modellauswahl](docs/modellrouting.md) unterstützt
+  externe Anbieter und lokale Endpunkte. Denktiefe und Kontextfenster können sich der
+  Aufgabe anpassen. [Wie der Verbrauch gesteuert wird](docs/prompting-optimierung.md)
+- **Aus Rückmeldungen lernen.** Ein Wissensgraph verknüpft Fakten. Bei Änderungen
+  bleiben frühere Versionen erhalten. Wiederkehrende Abläufe können zu [Skill-Entwürfen](docs/engineering/SKILL-EVIDENCE.md)
+  werden. Der Betreiber steuert die Erprobung. Negative Bewertungen können einen Skill in den Entwurf zurücksetzen.
+  Die [Emotions-Engine](artifacts/api-server/src/lib/emotion-engine.ts) leitet aus Ereignissen wie wiederholten Fehlschlägen Hinweise für den nächsten Schritt ab.
+- **Kundenzusagen prüfen.** Binde WhatsApp, E-Mail, SMS, Website-Chat oder
+  [Telefonie](docs/TELNYX.md) an. Die [Zahlenprüfung](artifacts/api-server/src/lib/faktenpruefung.ts)
+  kann unbelegte Preise, Prozentsätze oder Fristen im Website-Chat ersetzen.
+  Am Telefon markiert sie bereits gesprochene Aussagen zur Nachprüfung.
+- **Ausgeführte Aktionen prüfen.** Vor der Meldung, dass eine E-Mail verschickt wurde,
+  [prüft L.U.K.A.S. das Werkzeugergebnis](artifacts/api-server/src/lib/erfolgsbeleg.ts).
+  Ein [Tagesbericht](artifacts/api-server/src/lib/tagesbericht.ts) fasst Aktionen, Freigaben und Verbrauch zusammen.
+  Bei [wiederkehrenden Fehlern](artifacts/api-server/src/lib/selbstheilung.ts) kann L.U.K.A.S. Korrekturen zur Prüfung vorschlagen.
+
+### Enterprise und weitere Optionen
+
 - **Im Team arbeiten.** [Enterprise](services/enterprise/README.md) ist eine
   separate Testversion mit Rollen, Dokumentenrechten und einer Installation je
   Kunde. Standardmäßig gelten 40 Aufträge pro Tag, 10 pro Person und 3 gleichzeitige
   Aufträge. Ein Kontolimit lässt sich separat einstellen.
 
-[Funktionen und Quellcode](docs/operations/README.de.md#funktionen) · [Architektur](docs/ARCHITEKTUR.md) · [Dokumentation](docs/README.md)
+[Funktionen und Quellcode](docs/operations/README.de.md#funktionen) · [Architektur](docs/ARCHITEKTUR.md) · [Sicherheitsmodell](docs/SICHERHEITSMODELL.md) · [Dokumentation](docs/README.md)
 
 ## Wie hier geprüft wird
 
@@ -142,10 +216,15 @@ nach Serververlust bleiben offen. [Testabdeckung und Gedächtnis](docs/benchmark
 
 ## Unabhängige Prüfung
 
-Ich entwickle L.U.K.A.S. mit einem iPhone 13 Pro Max in Cloud-Umgebungen und auf
-gemieteten Servern. Ich habe keinen eigenen Rechner oder Server. Ich würde mich
-freuen, wenn ein unabhängiges Team den [festgelegten Adapter](artifacts/api-server/bench/swe/claw/README.md)
-testet und alle Ergebnisse einschließlich der Fehlschläge unter eigenem Namen veröffentlicht.
+Ich bin [Issa Hareb](https://issahareb.me). Ich entwickle und betreue L.U.K.A.S.
+eigenständig und ausschließlich über mein iPhone 13 Pro Max. Ich habe keinen
+eigenen Rechner oder Server. Mit begrenztem Budget nutze ich Cloud-Umgebungen
+und gemietete Server.
+
+Besonders schwierig ist es, lange Läufe zu überwachen und alle Nachweise zu
+sichern, bevor ein Mietserver wegfällt. Ich würde mich freuen, wenn ein
+unabhängiges Team den [festgelegten Adapter](artifacts/api-server/bench/swe/claw/README.md)
+testet und die Ergebnisse jeder Aufgabe einschließlich der Fehlschläge unter eigenem Namen veröffentlicht.
 
 Das [Prüfprotokoll](docs/benchmarks/README.md#independent-run) beschreibt den Ablauf.
 Ein Pilot mit `verified_mini_50` deckt nur Python ab. Für einen vollständigen Vergleich

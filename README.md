@@ -2,51 +2,123 @@
 
 English · [Deutsch](README.de.md)
 
-L.U.K.A.S. is a self-hosted AI agent for recurring work. Give it a goal, connect
-a model and choose which actions need your approval. The dashboard shows what
-it did, what it spent and which decisions are yours.
+L.U.K.A.S. is a self-hosted AI agent for recurring work. Set a goal, connect
+a model and decide what needs approval. It can follow up on replies, work
+with documents and handle customer enquiries by chat or phone. The dashboard
+shows actions, costs and decisions that need your attention.
 
 > **Example** · “Every Monday, check open enquiries against our price list.
 > Draft replies, flag missing prices and wait for me to approve each email.”
+
+Built by [Issa Hareb](#independent-review) using an iPhone 13 Pro Max and rented servers.
 
 [Install](#running-it) · [Capabilities](#what-it-can-do) · [Results](#how-it-is-tested) · [Independent review](#independent-review) · [Limits](#current-limits)
 
 ## Running it
 
-**Just checking the evidence?** [Recalculate the public results](#how-it-is-tested)
-without installing L.U.K.A.S. or connecting a model.
-
-Download [install.sh](https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh)
-onto a private Linux machine or use the [file in your checkout](install.sh).
-Review the script and run it from its directory. It can install Docker, start
-PostgreSQL and create credentials. On macOS start Docker Desktop first. On Windows use
+**Personal on Linux.** Use a private machine with Bash and `curl`. The
+[installer](install.sh) can install Docker on Linux and needs Docker Compose v2.
+On macOS start Docker Desktop first. On Windows use
 [WSL 2 with Docker integration](https://docs.docker.com/desktop/features/wsl/).
+[Enterprise has its own setup](services/enterprise/README.en.md).
+
+### Download and install
+
+In an empty directory, save [install.sh](https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh)
+with the following command. Skip the download if you already have the script in a checkout.
+
+```bash
+host=raw.githubusercontent.com
+repo=issahareb/Lukas_autonom
+base=https://$host/$repo/main
+curl -fsSLo install.sh \
+  "$base/install.sh"
+```
+
+Read the saved script before running it. It starts L.U.K.A.S. and PostgreSQL,
+creates credentials and stores them in `.env` under `$HOME/lukas` or `/opt/lukas`
+for root. Use `lukas.env` in that directory for your own settings.
 
 ```bash
 bash install.sh
 ```
 
-1. Open the dashboard URL printed by the installer. Save the first login token privately.
-2. Choose English, German or automatic language selection. A fresh installation starts with empty memory.
-3. Before connecting a provider, [check data flows and spending limits](#current-limits).
-   Try a synthetic enquiry first. Verify the approval settings before enabling real email.
+### First sign-in and remote access
 
-[Manual setup, updates and rollback](docs/operations/README.md) · [Offline development](docs/engineering/OFFLINE-REVIEW.md) · [Configuration](.env.example)
+1. Save the login token shown once in the terminal. Keep it and `.env` private.
+2. On the same machine, open `http://127.0.0.1:8080`. For a VPS, set up HTTPS
+   or forward local port `8080` to `127.0.0.1:8080` on the server in your SSH app.
+   Keep the tunnel open while using the browser on your phone.
+3. Choose English, German or automatic language selection. The setup wizard
+   starts with empty memory and asks for your profile and model provider.
+   [Check data flows and spending limits](#current-limits) before connecting
+   a model. Test approvals with a fictional enquiry before enabling real email.
+
+**Using your own domain?** Point its DNS record at the server and allow ports
+80 and 443. Replace the example hostname and use this command in place of
+the default start command. [HTTPS and installer settings](docs/operations/README.md#installation)
+
+```bash
+LUKAS_DOMAIN=app.example.org \
+  bash install.sh
+```
+
+### Other ways to run it
+
+- **[Manual Docker Compose](docs/operations/README.md#docker-compose).** In a separate
+  checkout, set a random alphanumeric `POSTGRES_PASSWORD` in `.env` before the first
+  `docker compose up -d`. Keep the data volumes. [Compose file](docker-compose.yml)
+- **[From source](docs/operations/README.md#development).** Use Node.js 22.21 or newer
+  and npm 10 or newer. Install dependencies with `npm ci`. For a single-user
+  PGlite test, leave `DATABASE_URL` unset and run `npm run build` followed by
+  `npm run start:lokal`. The default local port is `5000`.
+- **[Updates and rollback](docs/operations/README.md#updates-and-recovery).**
+  Back up the database, data directory and secrets first. Run the reviewed
+  installer again with the same account and options. A rollback also restores
+  the earlier database state.
+
+[Operator guide](docs/operations/README.md) · [Configuration](.env.example) · [Offline development](docs/engineering/OFFLINE-REVIEW.md) · [Check results without installing](#how-it-is-tested)
 
 ## What it can do
 
 - **Follow up on work.** Schedule goals, recall earlier decisions from PostgreSQL
   and continue from checkpoints. An interrupted external action can require a
-  decision before another attempt.
+  decision before another attempt. The [goal report](artifacts/api-server/src/lib/ziel-bilanz.ts)
+  shows measured effort alongside the agent’s estimate of the benefit.
 - **Use tools.** Read documents, browse the web, delegate to specialist agents,
   run code in a configured sandbox and prepare replies. The [tool policy](artifacts/api-server/src/lib/policy.ts)
   checks permissions before execution. The dashboard includes an emergency stop.
+
+### Personal in practice
+
+- **Coordinate specialists.** Personal can draw on [more than 40 tools](artifacts/api-server/src/lib/lukas-tools-katalog.ts)
+  and [9 built-in roles](artifacts/api-server/src/lib/subagent-profiles.ts), from
+  research to code review. [MCP](artifacts/api-server/src/lib/mcp.ts) can connect additional tools.
+  Availability depends on permissions and configuration.
+- **Choose a model for each task.** [Model routing](docs/modellrouting.md)
+  supports hosted providers and local endpoints. Reasoning effort and the
+  context window can adapt to the task. [How usage is managed](docs/prompting-optimierung.md)
+- **Learn from feedback.** A knowledge graph connects facts. Past versions remain
+  available when a fact changes. Repeated workflows can become [skill drafts](docs/engineering/SKILL-EVIDENCE.md).
+  The operator controls trials. Negative feedback can return a skill to draft.
+  The [emotion engine](artifacts/api-server/src/lib/emotion-engine.ts) turns events such as repeated failures into guidance for the next step.
+- **Check customer commitments.** Connect WhatsApp, email, SMS, website chat or
+  [telephony](docs/TELNYX.md). The [number check](artifacts/api-server/src/lib/faktenpruefung.ts)
+  can replace unsupported prices, percentages or deadlines in website chat.
+  On a call it flags them for review after they have been spoken.
+- **Check completed actions.** Before reporting that an email was sent,
+  L.U.K.A.S. [checks the tool result](artifacts/api-server/src/lib/erfolgsbeleg.ts).
+  A [daily report](artifacts/api-server/src/lib/tagesbericht.ts) summarizes actions, approvals and usage.
+  [Recurring errors](artifacts/api-server/src/lib/selbstheilung.ts) can lead to proposed fixes for review.
+
+### Enterprise and other options
+
 - **Work with a team.** [Enterprise](services/enterprise/README.en.md) is a
   separate evaluation service with roles, document access and one installation per
   customer. The default limits are 40 jobs per day, 10 per person and 3 concurrent
   jobs. The optional account limit is separate.
 
-[Feature and code map](docs/operations/README.md#capabilities) · [Architecture](docs/ARCHITEKTUR.md) · [Documentation](docs/README.md)
+[Feature and code map](docs/operations/README.md#capabilities) · [Architecture](docs/ARCHITEKTUR.md) · [Security model](docs/SICHERHEITSMODELL.md) · [Documentation](docs/README.md)
 
 ## How it is tested
 
@@ -134,10 +206,14 @@ remain unverified. [Coverage and memory tests](docs/benchmarks/README.md#enginee
 
 ## Independent review
 
-I develop L.U.K.A.S. on an iPhone 13 Pro Max using cloud environments and rented
-servers. I have no computer or server of my own. I would welcome an independent
-team running the [pinned adapter](artifacts/api-server/bench/swe/claw/README.md)
-and sharing every outcome, including failures, under its own name.
+I’m [Issa Hareb](https://issahareb.me). I develop and maintain L.U.K.A.S. independently,
+entirely from my iPhone 13 Pro Max. I have no computer or server of my own.
+I use cloud environments and rented servers on a limited budget.
+
+Monitoring long runs and preserving the evidence when a server goes away are
+the hardest parts of that setup. I’d welcome an independent team running the
+[pinned adapter](artifacts/api-server/bench/swe/claw/README.md) and publishing
+the results for every task, including failures, under its own name.
 
 Start with the [independent review protocol](docs/benchmarks/README.md#independent-run).
 A `verified_mini_50` pilot covers Python only. A complete comparison needs

@@ -155,6 +155,7 @@ Der gemeinsame Modellclient verleiht keinen pauschalen Zugriff auf Personal-Werk
 - `LUKAS_GOAL_EVENTS_ONLY` — Lasse während einer Pause nur die überwachte Ausnahme für Zielereignisse zu. Der Not-Stopp gilt weiterhin.
 - `LUKAS_STABILE_WERKZEUGE_MAX` · `LUKAS_LESE_CACHE_TTL_MS` — Begrenze die feste Werkzeugauswahl und die Speicherdauer von Leseergebnissen.
 - `LUKAS_ALARM_EMAIL` · `LUKAS_TAGESBERICHT_EMAIL` — Richte dringende Meldungen und die Zustellung des Tagesberichts ein.
+- `LUKAS_TAGESBERICHT_STUNDE` — Lege die Stunde in deutscher Zeit fest (Standard 7 Uhr). `LUKAS_TAGESBERICHT=aus` schaltet den Bericht ab.
 - `LUKAS_OWNER_NAME` · `LUKAS_EINRICHTUNG_IMPORT` — Lege anfängliche Profil- und Firmendaten fest.
 - `LUKAS_WEBSITES` · `LUKAS_WEBSITES_EXTERN` · `LUKAS_PROJEKTE` — Richte Website-Analysen und Projekterkennung ein.
 - `LUKAS_WIDGET_HOSTS` · `LUKAS_VERTRIEBS_CHAT_ORIGINS` · `LUKAS_ANFRAGEN_EMAIL` — Begrenze das öffentliche Widget, erlaubte Chat-Ursprünge und das Anfrageziel.

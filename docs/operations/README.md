@@ -147,6 +147,7 @@ The shared model client does not grant access to all Personal tools.
 - `LUKAS_GOAL_EVENTS_ONLY` — Permit only the supervised goal-event exception during a pause. The emergency stop still applies.
 - `LUKAS_STABILE_WERKZEUGE_MAX` · `LUKAS_LESE_CACHE_TTL_MS` — Set the size of the stable tool set and the read-cache lifetime.
 - `LUKAS_ALARM_EMAIL` · `LUKAS_TAGESBERICHT_EMAIL` — Configure urgent alerts and delivery of the daily report.
+- `LUKAS_TAGESBERICHT_STUNDE` — Set the hour in German local time (default 7 am). `LUKAS_TAGESBERICHT=aus` turns the report off.
 - `LUKAS_OWNER_NAME` · `LUKAS_EINRICHTUNG_IMPORT` — Provide initial profile and company settings.
 - `LUKAS_WEBSITES` · `LUKAS_WEBSITES_EXTERN` · `LUKAS_PROJEKTE` — Configure website analytics and project recognition.
 - `LUKAS_WIDGET_HOSTS` · `LUKAS_VERTRIEBS_CHAT_ORIGINS` · `LUKAS_ANFRAGEN_EMAIL` — Limit the public widget, chat origins and enquiry destination.
