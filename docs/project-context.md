@@ -1,11 +1,36 @@
 # Project context in canonical memory
 
-`project-aliases.ts` reads the project identities from the variable `LUKAS_PROJEKTE` (JSON list with id, title, domain, repository, aliases), each identity connecting the name, domain and repositance to a fixed key. This key remains compatible for existing claims and graph nodes; there is no second project database.
+Give each project one stable ID. A change to this ID creates a different identity for claims and graph nodes. Keep the ID unchanged when a project changes its name. For example, set the following environment variable and restart the application.
 
-The `project-context.ts` supplement formats the already retrieved memory sources into a limited project view. Open-point questions prioritize tasks and blockers, technical questions the technical sources. Condition, decisions and other sources remain recognizable as stored statements with source type, ID and, where available, observation time. Missing sources mean unknown status, never done work.
+```dotenv
+LUKAS_PROJECTS='[{"id":"beacon","title":"Beacon","domain":"beacon.example","repository":"team/beacon","aliases":["Beacon","Lighthouse","beacon.example","team/beacon"]}]'
+```
 
-The entire context is limited to 6,000 characters, the project part to 3,000. That's character boundaries, not token measurement. The same source doesn't appear again in the rest of the context. The existing retrieval selection, graph database, retention and access control remain in charge; the formatter does not execute any additional database or model calls. Relative projects of a joint owner are not declared a project state for this reason alone.
+[Project configuration](../artifacts/api-server/src/lib/project-aliases.ts) loads a JSON array with up to 50 projects and 40 explicit aliases per project. Choose a unique lowercase ID and include any name you want recognized in ordinary text in `aliases`. The ID and `project:<id>` are included automatically. The title is used for display. Review aliases before enabling them. Avoid ambiguous names and collisions between projects.
 
-HTTP(S) project addresses are resolved via the parsed authority. subpages of the known domain belong to the same project. Foreign hosts, user info and different ports are not accepted as project identity. A reference to a foreign URL path with the project name is not an identity document. Fuzzy Matching is still excluded.
+A nonempty `LUKAS_PROJECTS` takes precedence over the existing `LUKAS_PROJEKTE`. An explicit empty list or invalid JSON disables recognition. Leaving the new variable blank preserves the previous setting. The older field `titel` remains supported when `title` is missing.
 
-Regressions: `check-usage-projects.mjs` checks name, domain, repository, subpages, URL confusion, question-relevant order, source reference, missing state, deduplication, and character boundaries. `check-memory-graph.mjs` checks the connection of both edge directions and external projects. Real productive project completeness is not claimed.
+## How matching works
+
+- HTTP(S) addresses are resolved against the configured domain or the specified GitHub repository. A path on an unrelated host, credentials in a URL or an unexpected port cannot establish a match.
+- A two-word query such as “Beacon appointment” can now match “Lighthouse appointment” when both names identify one reviewed project. The exact requested property must occur in the same clause. This extra match is unavailable if the name is ambiguous or the record names multiple projects.
+- A project alias never substitutes for an explicit pull request, issue or record identifier. Project recognition grants no permissions. The normal retrieval, source freshness and access checks still apply.
+
+## What appears in the answer
+
+[Project context](../artifacts/api-server/src/lib/project-context.ts) arranges the sources already selected by memory retrieval. Questions about outstanding work prioritize tasks and blockers. Technical questions prioritize technical sources. Each statement retains its source type, ID and observation time when available. Missing evidence leaves the status unknown. Sharing an owner alone does not establish a project relationship.
+
+The entire context is limited to 6,000 characters, including up to 3,000 for the project section. A source already used there is omitted from the remainder. The formatter makes no extra database or model requests.
+
+## Local checks
+
+From the repository root with dependencies installed, run
+
+```sh
+cd artifacts/api-server
+node --test bench/regression/project-query.test.mjs bench/regression/query-context.test.mjs
+node scripts/check-usage-projects.mjs
+node scripts/check-memory-graph.mjs
+```
+
+These fixtures cover matching, separation, URL handling, ranking, source references, unknown status, deduplication and length limits. They cannot establish that the project list of an individual installation is complete.

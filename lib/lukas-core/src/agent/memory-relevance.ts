@@ -103,7 +103,24 @@ export function prepareMemoryQuery(query: string, projectsInText: Identities = (
     // just the owner of a possessive is also insufficient evidence.
     const matched = content.filter(w => (hits.get(w) ?? 0) > 0);
     const ownerOnly = owner && matched.length === 1 && matched[0] === owner;
-    if (!refs.length && content.length >= 2 && ((keywords && matched.length < 2) || ownerOnly)) return 0;
+    if (!refs.length && content.length >= 2 && ownerOnly) return 0;
+    if (!refs.length && content.length >= 2 && keywords && matched.length < 2) {
+      // A reviewed alias can replace exactly one missing name. Never infer
+      // the requested property from a stem, another sentence or a URL.
+      const property = matched[0];
+      if (content.length !== 2 || !property || projects.length !== 1 ||
+          !identityWords.has(content.find(w => w !== property)!) ||
+          identityWords.has(property) || !tokens.has(property)) return 0;
+      const candidates = projectsInText(text);
+      if (candidates.length !== 1 || !projectIds.has(candidates[0]!.id)) return 0;
+      const plain = text.replace(/https?:\/\/\S+|\S+@\S+/giu, " ");
+      for (const clause of plain.split(/[.!?;。\r\n]+/u)) {
+        if (!splitValue(clause).tokens.has(property)) continue;
+        const found = projectsInText(clause);
+        if (found.length === 1 && projectIds.has(found[0]!.id)) return 0.9;
+      }
+      return 0;
+    }
     const onlyGeneric = content.length > 0 && !matched.length;
     const sum = words.reduce((s, w) => s + weightValue(w), 0);
     const lex = sum && !onlyGeneric ? words.reduce((s, w) => s + weightValue(w) * (hits.get(w) ?? 0), 0) / sum : 0;

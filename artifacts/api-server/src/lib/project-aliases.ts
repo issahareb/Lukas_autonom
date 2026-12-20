@@ -3,14 +3,16 @@
 import { libProjectAliasesMessages as localizedCopy } from "../locales/de";
 /**
  * Reviewed project identities. Add aliases only with evidence; never infer an identity from fuzzy
- * similarity ("Shopbot" is not "Shop B"). Configuration instead of code: LUKAS_PROJEKTE is a JSON
+ * similarity ("Shopbot" is not "Shop B"). Configuration uses LUKAS_PROJECTS (legacy LUKAS_PROJEKTE), a JSON
  * array with { id, title, domain, repository, aliases[] } per project of the operator. Without
  * variables, Lukas knows no fixed project identities.
  */
 type Project = { id: string; titel: string; domain: string; repository: string; aliases: string[] };
 function loadProjects(): Project[] {
   try {
-    const raw = JSON.parse(process.env.LUKAS_PROJEKTE?.trim() || "[]") as unknown;
+    // Never combine installations. An invalid override must not silently
+    // import a potentially unrelated legacy set of project identities.
+    const raw = JSON.parse(process.env.LUKAS_PROJECTS?.trim() || process.env.LUKAS_PROJEKTE?.trim() || "[]") as unknown;
     if (!Array.isArray(raw)) return [];
     return raw.flatMap((p) => {
       const o = p as Record<string, unknown>;
@@ -18,7 +20,7 @@ function loadProjects(): Project[] {
       const id = str(o.id).toLowerCase().replace(/[^a-z0-9_-]/g, "");
       if (!id) return [];
       const aliases = Array.isArray(o.aliases) ? o.aliases.map(str).filter(Boolean).slice(0, 40) : [];
-      return [{ id, titel: str(o.titel) || id, domain: str(o.domain).toLowerCase(), repository: str(o.repository), aliases: [...new Set([id, "project:" + id, ...aliases])] }];
+      return [{ id, titel: str(o.title) || str(o.titel) || id, domain: str(o.domain).toLowerCase(), repository: str(o.repository), aliases: [...new Set([id, "project:" + id, ...aliases])] }];
     }).slice(0, 50);
   } catch {
     return [];
